@@ -25,6 +25,7 @@ run them from a clone of the repository.
 - [Data explorer](#data-explorer)
 - [Figure viewer](#figure-viewer)
 - [Batman](#batman)
+- [Cantilever beam](#cantilever-beam)
 - [Web hello](#web-hello)
 - [Textual demo](#textual-demo)
 
@@ -60,6 +61,7 @@ options, such as `--language` and `-f FILE`.
 | [`dataexplorer.py`](../src/examples/dataexplorer.py) | web | A user's CSV or Parquet file: an upload, a summary, a large table of any columns, and the rows shown exported |
 | [`figureviewer.py`](../src/examples/figureviewer.py) | web | An image from a file, and a Matplotlib figure that a slider redraws in a task |
 | [`batman.py`](../src/examples/batman.py) | qt | Series colors, fills, and clicks on a chart |
+| [`beam.py`](../src/examples/beam.py) | qt | A 3D mesh in VTK: its groups in color, the other cells transparent, its edges, a new mesh, and the user's camera |
 | [`webhello.py`](../src/examples/webhello.py) | web only | A form on the web backend, built with `WebApplication` |
 | [`textual_demo.py`](../src/examples/textual_demo.py) | textual | A small form in a terminal |
 
@@ -93,6 +95,7 @@ The other examples each show one topic:
   dataframe, in a large table.
 - [Figure viewer](#figure-viewer): an analysis's own Matplotlib figure, redrawn by a slider.
 - [Batman](#batman): the look of a chart, and clicks on it.
+- [Cantilever beam](#cantilever-beam): a 3D mesh, its groups, and its camera.
 - [Web hello](#web-hello): an app that only the web shows.
 - [Textual demo](#textual-demo): an app in a terminal.
 
@@ -672,6 +675,32 @@ It shows:
 - [clicks on a chart](user-guide/charts.md#clicks-on-a-chart): `clicked` emits the point, and the
   view says whether it is on the bat. Textual draws the logo too, but a terminal has no
   pointer to click it with.
+
+## Cantilever beam
+
+[`beam.py`](../src/examples/beam.py) shows a cantilever beam of hexahedra in a 3D view, clamped
+at one end and loaded at the other. It needs the `mesh` extra.
+
+```bash
+uv run python -m examples.beam   # qt; or --backend web, or textual: the sidebar alone
+```
+
+On Qt:
+
+![A beam in 3D, its two ends in color and the rest transparent, on Qt](images/beam-qt.png)
+
+It shows:
+
+- [the mesh and its groups](user-guide/meshes.md#the-mesh-and-its-groups): a `Mesh` of
+  hexahedra built with NumPy, with a group for each end and one for the top layer.
+- [shown groups and other cells](user-guide/meshes.md#camera-groups-and-edges): the sidebar
+  picks the groups in color, and how the other cells show: transparent, in grey, or hidden.
+  It also turns the edges on and off.
+- [a new mesh](user-guide/meshes.md#the-mesh-and-its-groups): the slider makes a beam of
+  another length, which the view fits unless the user moved the camera.
+- [the user's camera](user-guide/meshes.md#camera-groups-and-edges): when the user stops
+  rotating the beam, the sidebar shows where the camera is. "Fit the beam" sets `camera` to
+  `None`.
 
 ## Web hello
 
