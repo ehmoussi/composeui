@@ -40,9 +40,10 @@ what exists. This file holds only the work that is left.
 2. **Built once, then reactive.** A short API must not hide a rerun of the whole script.
 3. **Optional dependencies.** Integrations go in extras. `composeui.core` imports no backend.
    Dataframes go through Narwhals, so the app chooses its dataframe library.
-4. **The same widgets on each backend.** A core widget has a renderer and tests on Qt, Textual
-   and the web. The exceptions are maps (not on Textual) and the Python console (never on the
-   web). A backend that cannot show a view says so, and never drops it silently.
+4. **The same widgets on each backend.** Inputs, tables, layouts, navigation and the basic
+   charts have a renderer and tests on Qt, Textual and the web. A visualization that needs a
+   graphics toolkit, such as a map or a 3D view, names the backends that it supports, and the
+   widget catalog shows them. A backend that cannot show a view logs a warning.
 5. **The core computes, the backends draw.** Bins, quartiles, stacks, layouts and colors are
    computed once in the core. Each backend draws simple shapes: bars, lines, points, text.
 6. **Clear data ownership.** Keep view state, session data, shared data and lasting records
@@ -140,8 +141,9 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
 - **Nested routes** (Next). A router inside a page, with addresses such as `/results/42/tables`.
 - **A Python console** (Next). For apps that offer scripting. It runs on Qt and Textual only,
   never on the web.
-- **An app's own renderers** (Next). A public way to register a renderer, and a placeholder when
-  a backend cannot show a view.
+- **A warning for a view that a backend can't show** (Now). The backend logs a warning once
+  per kind of view that it has no renderer for, such as a `MapView` on Textual.
+- **An app's own renderers** (Next). A public way to register a renderer.
 - **Catalogs of a library** (Next). A package of views adds its translation catalogs, after the
   app's and before ComposeUI's, so that the app's own translation wins. `composeui translations`
   checks the library's text too.
@@ -191,12 +193,27 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
 - **Full resolution on zoom** (Next). The web fetches the points of the range shown, for long
   series.
 
-## 3D and geometry
+## Meshes
+
+Not on Textual.
+
+- **A 3D mesh view** (Now). A mesh of points, cells and groups, held in the core, in an
+  interactive VTK view on Qt and as an image on the web.
+- **Fields on a mesh** (Now). A field on the points or the cells, colored by a color scale with
+  its legend, and a choice of the field shown. After the color scales.
+- **Mesh files** (Now). A mesh read from a file with its groups and fields, in an extra. meshio
+  and MED, the format of Code_Aster, are candidates.
+- **Interactive 3D on the web** (Now). Rotate and zoom the mesh in the browser. First choose the
+  renderer, such as vtk.js, three.js or deck.gl, measured on a large mesh.
+- **Picking cells and groups** (Now). A click on the 3D view emits the cell or the group under
+  it.
+- **Where the mesh views live** (To research). In ComposeUI, as an extra tested in a CI job of
+  its own, or in a separate library, once a package can add its renderers and scripts.
+
+## Geometry
 
 - **Geometry files** (Next). A CAD file, such as STEP or IGES, with a tree of its parts, picked
   faces and measurements. [cad-3d-viewer](https://github.com/tegos/cad-3d-viewer) is the model.
-- **Meshes and 3D results** (Next). A mesh from a file, with its groups and the fields on it, in
-  a VTK view. How the web draws it is to research.
 
 ## The web page
 
