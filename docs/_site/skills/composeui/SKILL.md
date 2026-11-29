@@ -373,11 +373,11 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   See https://ehmoussi.github.io/composeui/user-guide/maps.html
 - **Use `MeshView` for a 3D mesh,** with the `mesh` extra: assign a new `Mesh(points, cells,
   groups)` to change it; its arrays are read-only. `Mesh.from_meshlane` makes one of a meshlane
-  or meshio mesh, such as a MED file that it reads, and `Mesh.from_medcoupling` one of a
-  MEDCoupling mesh. `camera=None` fits the mesh. `other_cells`
-  draws the cells outside `shown_groups`. The study saves the camera, `shown_groups` and
-  `other_cells`, not the mesh: build it again from the model after a load. Qt and the web draw
-  it, Textual doesn't.
+  or meshio mesh, such as a MED file that it reads, `Mesh.from_medcoupling` one of a
+  MEDCoupling mesh, and `Mesh.from_mefikit` one of a mefikit mesh. `camera=None` fits the
+  mesh. `other_cells` draws the cells outside `shown_groups`. The study saves the camera,
+  `shown_groups` and `other_cells`, not the mesh: build it again from the model after a load.
+  Qt and the web draw it, Textual doesn't.
   See https://ehmoussi.github.io/composeui/user-guide/meshes.html
 - **Mark user-visible text for translation** with `T("...")` or `self.tr("...")`
   (`T` is in `composeui.core.view`). Join translated text with `join_text(separator, parts)`,

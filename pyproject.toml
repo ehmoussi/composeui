@@ -92,6 +92,7 @@ dev = [
     "hypothesis>=6.141.1",
     # the libraries whose meshes `Mesh` converts, on the Python versions they support
     "h5py>=3.12.1; python_version >= '3.10'",  # MED files in meshlane
+    "mefikit>=0.7.1; python_version >= '3.10'",
     "meshlane>=5.6.0; python_version >= '3.10'",
     # its wheels: Linux x86_64 and Windows x64, up to Python 3.13
     "medcoupling>=9.15.0; python_version < '3.14' and ((sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'win32' and platform_machine == 'AMD64'))",

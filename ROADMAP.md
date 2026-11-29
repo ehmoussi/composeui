@@ -195,9 +195,9 @@ Not on Textual.
 
 - **Fields on a mesh** (Now). A field on the points or the cells, colored by a color scale with
   its legend, and a choice of the field shown. After the color scales.
-- **Fields of mesh files** (Now). The fields of a file read with meshlane or MEDCoupling, on
-  the mesh that `Mesh.from_meshlane` or `Mesh.from_medcoupling` makes of it. After "Fields on a
-  mesh".
+- **Fields of mesh files** (Now). The fields of a mesh of meshlane, MEDCoupling or mefikit, on
+  the `Mesh` that `Mesh.from_meshlane`, `from_medcoupling` or `from_mefikit` makes of it. After
+  "Fields on a mesh".
 - **Picking cells and groups** (Now). A click on the 3D view emits the cell or the group under
   it.
 
