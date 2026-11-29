@@ -287,6 +287,35 @@ class Mesh:
         points = _med_points(levels[0][1].getCoords()) if levels else np.zeros((0, _SPACE))
         return _gathered(points, parts, first, groups)
 
+    @classmethod
+    def from_mefikit(cls, umesh: MefikitUMeshLike) -> Mesh:
+        """Make a mesh of a mefikit `UMesh`, with its groups.
+
+        A cell of higher order keeps its corners, and a vertex cell is left out. A polygon, a
+        polyhedron or another kind of cell raises a `ValueError`.
+        """
+        import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+        parts: list[_Part] = []
+        #: the first number, the count and the name of each block's cells
+        blocks: dict[str, tuple[int, int, str]] = {}
+        first = 0
+        for name, block in umesh.blocks().items():
+            blocks[name] = (first, len(block), f"block {name}")
+            kind = _mefikit_kind(name)
+            if kind is not None:
+                corners = np.asarray(block)[:, : kind.point_count]
+                parts.append((kind, corners, np.arange(first, first + len(corners))))
+            first += len(block)
+        groups = {
+            name: [
+                _in_block(name, numbers, *blocks[block_name])
+                for block_name, numbers in group.ids().items()
+            ]
+            for name, group in umesh.groups.items()
+        }
+        return _gathered(umesh.coords(), parts, first, groups)
+
 
 class MeshioCellBlockLike(Protocol):
     """A block of cells of one kind of a meshio or meshlane mesh."""
@@ -341,6 +370,21 @@ class MedFileMeshLike(Protocol):
     ) -> MedCouplingArrayLike: ...
 
 
+class MefikitGroupLike(Protocol):
+    """A group of a mefikit mesh: the numbers of its cells in each block."""
+
+    def ids(self, /) -> Mapping[str, ArrayLike]: ...
+
+
+class MefikitUMeshLike(Protocol):
+    """A mefikit `UMesh`: points, a block of cells per kind, and named groups of cells."""
+
+    def coords(self, /) -> ArrayLike: ...
+    def blocks(self, /) -> Mapping[str, Any]: ...
+    @property
+    def groups(self) -> Mapping[str, MefikitGroupLike]: ...
+
+
 #: cells of one kind from another library: their corners in VTK's order, and their numbers there
 _Part = tuple[CellType, "NDArray[Any]", "NDArray[Any]"]
 #: meshio's names of cells whose first points are the corners, as in VTK: "triangle6" and such
@@ -391,6 +435,34 @@ _MED_CORNERS: Final = {
     CellType.WEDGE: (3, 4, 5, 0, 1, 2),
     CellType.HEXAHEDRON: (4, 5, 6, 7, 0, 1, 2, 3),
 }
+
+
+#: the kind of each kind of mefikit's cells, None for a vertex
+_MEFIKIT_KINDS: Final = {
+    "VERTEX": None,
+    "SEG2": CellType.LINE,
+    "SEG3": CellType.LINE,
+    "SEG4": CellType.LINE,
+    "TRI3": CellType.TRIANGLE,
+    "TRI6": CellType.TRIANGLE,
+    "TRI7": CellType.TRIANGLE,
+    "QUAD4": CellType.QUAD,
+    "QUAD8": CellType.QUAD,
+    "QUAD9": CellType.QUAD,
+    "TET4": CellType.TETRA,
+    "TET10": CellType.TETRA,
+    "WEDGE6": CellType.WEDGE,
+    "WEDGE15": CellType.WEDGE,
+    "HEX8": CellType.HEXAHEDRON,
+    "HEX21": CellType.HEXAHEDRON,
+}
+
+
+def _mefikit_kind(name: str) -> Optional[CellType]:
+    if name not in _MEFIKIT_KINDS:
+        cells = f"mefikit's {name}"
+        raise _unknown_cells(cells)
+    return _MEFIKIT_KINDS[name]
 
 
 def _is_med_file_mesh(

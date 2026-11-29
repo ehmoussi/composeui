@@ -108,6 +108,8 @@ def read_part(path: str) -> Mesh:
   faces of a volume mesh, and its groups of cells. A structured mesh, such as a
   `MEDCouplingCMesh` or a `MEDFileCMesh`, becomes unstructured first. MEDCoupling has wheels
   for Linux on x86-64 and for Windows, up to Python 3.13 (`pip install medcoupling`).
+- **mefikit.** `Mesh.from_mefikit(umesh)` takes a mefikit `UMesh`, with its groups. mefikit
+  has no pyramids (`pip install mefikit`).
 - **Cells of higher order.** A cell of higher order, such as a quadratic tetrahedron, keeps
   its corners: the mesh view draws its straight edges.
 - **Cells left out.** A vertex cell is left out, as it has nothing to draw. A polygon, a

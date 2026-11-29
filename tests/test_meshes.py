@@ -753,3 +753,79 @@ def test_a_structured_medcoupling_mesh_and_a_line_s_points_give_their_cells_and_
         (2, 1, 0),
         (2, 2, 0),
     ]
+
+
+class _MefikitGroup(NamedTuple):
+    numbers: dict[str, list[int]]
+
+    def ids(self) -> dict[str, list[int]]:
+        return self.numbers
+
+
+class _MefikitUMesh(NamedTuple):
+    """What a mefikit `UMesh` has: on every Python, as mefikit needs 3.10."""
+
+    points: Any
+    cell_blocks: dict[str, Any]
+    groups: dict[str, _MefikitGroup]
+
+    def coords(self) -> Any:
+        return self.points
+
+    def blocks(self) -> dict[str, Any]:
+        return self.cell_blocks
+
+
+def test_a_mefikit_mesh_gives_its_blocks_corners_and_groups_and_skips_vertices() -> None:
+    blocks = {
+        "VERTEX": [[5]],
+        "HEX8": [list(range(8))],
+        "TRI6": [[0, 1, 2, 8, 8, 8]],  # its corners, then its mid-side points
+        "TET4": [list(_TETRAHEDRA[0])],
+        "QUAD4": [[0, 1, 2, 3]],
+    }
+    groups = {
+        "base": _MefikitGroup({"QUAD4": [0], "VERTEX": [0]}),
+        "solids": _MefikitGroup({"TET4": [0], "HEX8": [0]}),
+    }
+    mesh = Mesh.from_mefikit(_MefikitUMesh([*_CUBE, (0.5, 0.5, 0.5)], blocks, groups))
+    assert list(mesh.cells) == [
+        CellType.HEXAHEDRON,
+        CellType.TRIANGLE,
+        CellType.TETRA,
+        CellType.QUAD,
+    ]
+    assert mesh.cells[CellType.TRIANGLE].tolist() == [[0, 1, 2]]
+    assert mesh.cells[CellType.TETRA].tolist() == [list(_TETRAHEDRA[0])]
+    assert mesh.groups["base"].tolist() == [3]
+    assert mesh.groups["solids"].tolist() == [0, 2]
+
+
+@pytest.mark.parametrize("kind", ["PGON", "PHED"])
+def test_a_mefikit_mesh_of_cells_that_a_mesh_cannot_hold_raises(kind: str) -> None:
+    blocks = {"TRI3": [[0, 1, 2]], kind: ([0, 1, 2], [3])}
+    with pytest.raises(ValueError, match=f"mefikit's {kind} cells"):
+        Mesh.from_mefikit(_MefikitUMesh(_POINTS, blocks, {}))
+
+
+def test_a_mefikit_mesh_keeps_its_cells_their_order_and_its_groups() -> None:
+    mf = pytest.importorskip("mefikit")
+    points, cells = _mixed_block()
+    del cells[CellType.PYRAMID]  # mefikit has no pyramids
+    names = {CellType.HEXAHEDRON: "HEX8", CellType.TETRA: "TET4", CellType.WEDGE: "WEDGE6"}
+    umesh = mf.UMesh(points)
+    umesh.add_regular_block("VERTEX", np.array([[20]], dtype=np.uint64))
+    for kind, indices in cells.items():
+        umesh.add_regular_block(names[kind], indices.astype(np.uint64))
+    umesh.add_regular_block("QUAD4", _bottom().astype(np.uint64))
+    umesh.groups["bottom"] = {"QUAD4": range(4)}
+    umesh.groups["wedges"] = {"WEDGE6": [0, 1], "VERTEX": [0]}
+    # signed: positive for a cell in mefikit's order
+    assert all((umesh.measure()[name] > 0).all() for name in names.values())
+
+    mesh = Mesh.from_mefikit(umesh)
+    assert _same_cells(mesh, {**cells, CellType.QUAD: _bottom()})
+    assert _rows(mesh, mesh.groups["bottom"]) == {tuple(face) for face in _bottom().tolist()}
+    wedges = {tuple(cell) for cell in cells[CellType.WEDGE].tolist()}
+    assert _rows(mesh, mesh.groups["wedges"]) == wedges  # without the vertex
+    assert _normals_point_out(_solids(mesh))
