@@ -192,7 +192,8 @@ vtk.js. uPlot's stylesheet, `css/uPlot.min.css`, is committed too. The package t
 download, and the page works offline. `make web-deps` downloads these files from npm at the
 versions in the `Makefile`, and checks their SHA-256. It adds Cally's license to `cally.js`
 as a comment. It removes the block at the start of vtk.js's file that adds a `<style>` element,
-which the page's policy refuses, and checks the SHA-256 of the result too.
+which the page's policy refuses (see [The mesh view](web-backend.md#the-mesh-view)), and checks
+the SHA-256 of the result too.
 It keeps the licenses of deck.gl, vtk.js and uPlot beside their scripts, in `deckgl.LICENSE`,
 `vtk.LICENSE` and `uPlot.LICENSE`, and daisyUI's beside `app.css`, in `daisyui.LICENSE`.
 `make js-check` downloads TypeScript's compiler once into `js/vendor/`, which is not

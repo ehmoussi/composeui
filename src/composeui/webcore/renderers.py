@@ -63,7 +63,11 @@ from composeui.webcore._renderers.forms import (
     WebFormRenderer,
     WebGroupFormRenderer,
 )
-from composeui.webcore._renderers.graphics import WebDrawingRenderer, WebMapRenderer
+from composeui.webcore._renderers.graphics import (
+    WebDrawingRenderer,
+    WebMapRenderer,
+    WebMeshRenderer,
+)
 from composeui.webcore._renderers.inputs import (
     WebDateInputRenderer,
     WebDateRangeInputRenderer,
@@ -92,6 +96,7 @@ RENDERERS: Final[dict[str, Callable[[Any], Renderer[Any, Any]]]] = {
     "chart": WebChartRenderer,
     "drawing": WebDrawingRenderer,
     "map": WebMapRenderer,
+    "mesh": WebMeshRenderer,
     "checkbox": WebCheckBoxRenderer,
     "check_list": WebCheckListRenderer,
     "combobox": WebComboBoxRenderer,

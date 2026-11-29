@@ -12,10 +12,11 @@ backends' modules included, can change in any release without an entry here.
 ### Added
 
 - `MeshView` shows a 3D `Mesh` of points, cells and named groups on Qt, in VTK, which the new
-  `mesh` extra installs. The user rotates, pans and zooms it, and `camera_changed` reports the
-  new `camera`, a `MeshCamera`. `shown_groups` shows some groups, each in its color, and
-  `other_cells` the other cells in a transparent or opaque grey, or not at all. A study saves
-  the camera, the shown groups and `other_cells`. The web and Textual don't show it yet.
+  `mesh` extra installs, and on the web, in vtk.js. The user rotates, pans and zooms it, and
+  `camera_changed` reports the new `camera`, a `MeshCamera`. `shown_groups` shows some groups,
+  each in its color, and `other_cells` the other cells in a transparent or opaque grey, or not
+  at all. A study saves the camera, the shown groups and `other_cells`. Textual doesn't show
+  it yet.
 
 - `WebSettings(logout_url="/oauth2/sign_out")` shows the user at the right of the web page's
   header, in a menu with their email and a Log out entry, which sends the page to the login

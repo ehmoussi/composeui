@@ -42,7 +42,8 @@ $icon_link
 <!-- built from css/app.css by `make css`: no CDN, so the page works offline -->
 <link href="$css_url" rel="stylesheet" type="text/css" />
 $style_links<script src="$page_url" data-uplot="$uplot_url" data-cally="$cally_url"
-  data-deckgl="$deckgl_url" data-charts="$charts_url" data-maps="$maps_url"></script>
+  data-deckgl="$deckgl_url" data-charts="$charts_url" data-maps="$maps_url"
+  data-vtk="$vtk_url" data-meshes="$meshes_url"></script>
 <script src="$tables_url"></script>
 </head>
 
@@ -72,11 +73,12 @@ _STATIC_URLS = {
     "css_url": _static_url("app.css"),
     # a file, not inline: a policy can then allow the page's own scripts by address
     "page_url": _static_url("page.js"),
-    # the tables' script, after the page's; those of the charts and the maps, which the
-    # page's loads with their libraries
+    # the tables' script, after the page's; those of the charts, the maps and the meshes,
+    # which the page's loads with their libraries
     "tables_url": _static_url("tables.js"),
     "charts_url": _static_url("charts.js"),
     "maps_url": _static_url("maps.js"),
+    "meshes_url": _static_url("meshes.js"),
     # uPlot 1.6.32 (https://github.com/leeoniya/uPlot), its stylesheet in css/uPlot.min.css,
     # its license in uPlot.LICENSE
     "uplot_url": _static_url("uPlot.iife.min.js"),
@@ -84,6 +86,9 @@ _STATIC_URLS = {
     "cally_url": _static_url("cally.js"),
     # deck.gl 9.2.6 (https://github.com/visgl/deck.gl), its license in deckgl.LICENSE
     "deckgl_url": _static_url("deckgl.min.js"),
+    # vtk.js 38.0.9 (https://github.com/Kitware/vtk-js), its license in vtk.LICENSE, without
+    # the style block that starts npm's file (`make web-deps`)
+    "vtk_url": _static_url("vtk.min.js"),
 }
 
 

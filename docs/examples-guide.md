@@ -61,7 +61,7 @@ options, such as `--language` and `-f FILE`.
 | [`dataexplorer.py`](../src/examples/dataexplorer.py) | web | A user's CSV or Parquet file: an upload, a summary, a large table of any columns, and the rows shown exported |
 | [`figureviewer.py`](../src/examples/figureviewer.py) | web | An image from a file, and a Matplotlib figure that a slider redraws in a task |
 | [`batman.py`](../src/examples/batman.py) | qt | Series colors, fills, and clicks on a chart |
-| [`beam.py`](../src/examples/beam.py) | qt | A 3D mesh in VTK: its groups in color, the other cells transparent, its edges, a new mesh, and the user's camera |
+| [`beam.py`](../src/examples/beam.py) | qt | A 3D mesh in VTK or vtk.js: its groups in color, the other cells transparent, its edges, a new mesh, and the user's camera |
 | [`webhello.py`](../src/examples/webhello.py) | web only | A form on the web backend, built with `WebApplication` |
 | [`textual_demo.py`](../src/examples/textual_demo.py) | textual | A small form in a terminal |
 
@@ -688,6 +688,10 @@ uv run python -m examples.beam   # qt; or --backend web, or textual: the sidebar
 On Qt:
 
 ![A beam in 3D, its two ends in color and the rest transparent, on Qt](images/beam-qt.png)
+
+On the web:
+
+![A beam in 3D, its two ends in color and the rest transparent, on the web](images/beam-web.png)
 
 It shows:
 

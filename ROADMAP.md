@@ -201,9 +201,6 @@ Not on Textual.
   its legend, and a choice of the field shown. After the color scales.
 - **Mesh files** (Now). A mesh read from a file with its groups and fields, in an extra. meshio
   and MED, the format of Code_Aster, are candidates.
-- **Interactive 3D on the web** (Now). A `MeshView` that the user rotates and zooms in the
-  browser. First choose the renderer, measured on a large mesh: deck.gl, already on the page,
-  or vtk.js, whose bundle must load without a bundler and under the page's policy.
 - **Picking cells and groups** (Now). A click on the 3D view emits the cell or the group under
   it.
 

@@ -5,7 +5,8 @@ part before a simulation, with the groups where it is fixed and where a load app
 diagram in the plane, use a [`DrawingView`](widgets.md#drawing).
 
 These sections cover the mesh and its groups, the view's camera, and what each backend draws.
-The view needs the `mesh` extra, which installs NumPy and VTK:
+The view needs the `mesh` extra, which installs NumPy and VTK. Add it to the extra of your
+backend, `pyside6` or `web`:
 
 ```bash
 pip install "composeui[pyside6,mesh]"
@@ -88,9 +89,10 @@ class BeamMainView(MainView):
   To fit the mesh again, set `camera` to `None`. `MeshView.fitted_camera(mesh)` gives the camera
   of the automatic fit.
 - **The user's camera.** The user rotates the mesh with the left button, pans with the
-  middle button, and zooms with the wheel. When the move ends, `camera` holds the user's
-  camera and `camera_changed` emits, with no arguments. When code sets `camera`, the signal
-  doesn't emit.
+  middle button, and zooms with the wheel. On the web, the user can also rotate the mesh with
+  the arrow keys and zoom with + and -, once the view has the focus. When the move ends,
+  `camera` holds the user's camera and `camera_changed` emits, with no arguments. When code
+  sets `camera`, the signal doesn't emit. A disabled view doesn't take the user's moves.
 - **Height.** `height` is in pixels, 400 by default.
 - **State.** The study saves `camera`, `shown_groups` and `other_cells`, and a saved `None`
   fits the mesh again. The study doesn't save `mesh`, `edges`, `height`, the title or the
@@ -102,7 +104,15 @@ class BeamMainView(MainView):
   the `mesh` extra. It draws on Linux, with X or Wayland, on Windows and on macOS. On a Qt
   platform without OpenGL windows, such as `offscreen` for tests, or without VTK, the view
   shows its title and its `description`, and logs a warning.
-- **The web** doesn't show a `MeshView` yet. The other views of the app still show.
+- **The web** shows the same surface, which vtk.js draws in the browser with WebGL. The
+  browser loads vtk.js once the page shows its first mesh. In a browser without WebGL, the
+  view shows its title and its `description`.
+- **Large meshes on the web.** The server sends the outer surface, not the cells: a block of
+  1,000,000 hexahedra sends 3.6 MB, 1.1 MB compressed, which the server makes in about
+  0.6 s. A surface of 1,000,000 triangles, such as a skin mesh, sends about 30 MB. The
+  browser keeps the surface: the server sends it again only when `mesh`, `shown_groups` or
+  `other_cells` changes. Without a GPU, as in a virtual machine, the browser turns such a
+  mesh slowly.
 - **Textual** doesn't show a `MeshView`. The other views of the app still show.
 
 To show a table of the groups instead on a backend without meshes, see

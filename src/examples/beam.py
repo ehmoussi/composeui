@@ -5,8 +5,8 @@ picks the groups to show in color, and how the other cells show: in a transparen
 opaque one, or not at all. It also turns the cells' edges on and off, and changes the beam's
 length, which makes a new mesh: the view fits it unless the user moved the camera. The user
 rotates the beam with the left button, pans with the middle one and zooms with the wheel; the
-sidebar shows the camera once the move ends, and fits the beam again on a click. Only Qt draws
-the mesh, with the `mesh` extra.
+sidebar shows the camera once the move ends, and fits the beam again on a click. Qt and the web
+draw the mesh, with the `mesh` extra.
 """
 
 from __future__ import annotations

@@ -363,7 +363,14 @@ def _examples() -> list[Example]:
             "figureviewer", figureviewer.FigureViewerMainView, _figureviewer, fits_height=BACKENDS
         ),
         Example("batman", batman.BatmanMainView, fits_height=BACKENDS),
-        Example("beam", beam.BeamMainView, backends=("qt",), window=(1200, 660), on_display=True),
+        Example(
+            "beam",
+            beam.BeamMainView,
+            backends=("qt", "web"),
+            window=(1200, 660),
+            fits_height=("web",),
+            on_display=True,
+        ),
         Example(
             "largetable",
             largetable.LargeTableMainView,
@@ -565,6 +572,8 @@ def web_screenshot(browser: Browser, example: Example, path: Path) -> None:
         page.wait_for_load_state("networkidle")
         if example.name == "uberpickups":
             page.locator('[data-map][aria-busy="false"]').wait_for()
+        if example.name == "beam":
+            page.locator('[data-mesh][aria-busy="false"]').wait_for()
         page.wait_for_timeout(500)
         if "web" in example.fits_height:
             # the page's own height, under a smaller window than its views: `min-h-screen` is out

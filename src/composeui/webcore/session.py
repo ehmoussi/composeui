@@ -44,6 +44,7 @@ from composeui.webcore._renderers.actions import WebActionRenderer
 from composeui.webcore._renderers.charts import WebChartRenderer
 from composeui.webcore._renderers.content import WebConsoleRenderer, WebImageRenderer
 from composeui.webcore._renderers.files import WebFilePathInputRenderer, WebFileUploadRenderer
+from composeui.webcore._renderers.graphics import WebMeshRenderer
 from composeui.webcore._renderers.navigation import WebMainRenderer, page_path
 from composeui.webcore._renderers.tables import WebSourceTableRenderer, WebTableRenderer
 from composeui.webcore.changes import collect_dirty
@@ -1036,6 +1037,16 @@ class WebSession(RenderTarget):
             return None
         # outside the lock: a file can take a while to read, and the session's requests go on
         return renderer.picture(version)
+
+    def mesh_geometry(self, widget_id: str, version: str) -> bytes | None:
+        """Get the geometry of one of this session's mesh views at `version`; None if not one."""
+        with self.lock:
+            renderer = self.renderers.get(widget_id)
+            if not isinstance(renderer, WebMeshRenderer):
+                return None
+            make = renderer.geometry(version)
+        # outside the lock: a large mesh's surfaces take a while, and the session's requests go on
+        return None if make is None else make()
 
     def console_text(self, widget_id: str) -> tuple[str, str] | None:
         """Get the file name and the text of one of this session's consoles; None if not one."""

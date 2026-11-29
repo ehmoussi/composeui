@@ -1,4 +1,4 @@
-"""A mesh's checks, its groups, the camera that fits it, and the state of a mesh view."""
+"""A mesh's checks, its groups, its surface, the camera that fits it, and a mesh view's state."""
 
 from __future__ import annotations
 
@@ -9,7 +9,10 @@ import pickle
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
+from composeui.core._views.meshes import mesh_surface
 from composeui.core.view import (
     CellType,
     MainView,
@@ -22,6 +25,7 @@ from composeui.core.view import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 np = pytest.importorskip("numpy")
@@ -176,3 +180,255 @@ def test_a_mesh_view_state_keeps_its_camera_and_groups_but_not_its_mesh(
     assert restored.mesh.mesh is None
     assert restored.mesh.edges
     assert restored.mesh.height == 400
+
+
+#: the corners of a unit cube, in VTK's order of a hexahedron's points
+_CUBE = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+
+
+def _grid(size: tuple[int, int, int], first: tuple[int, int, int] = (0, 0, 0)) -> tuple[Any, Any]:
+    """Get the points of a block of unit cubes and its hexahedra, from the corner `first`."""
+    nx, ny, nz = (count + 1 for count in size)
+    x, y, z = np.meshgrid(np.arange(nx), np.arange(ny), np.arange(nz), indexing="ij")
+    points = np.column_stack([x.ravel(), y.ravel(), z.ravel()]) + np.array(first)
+    i, j, k = (axis.ravel() for axis in np.meshgrid(*map(np.arange, size), indexing="ij"))
+    hexahedra = np.column_stack([((i + dx) * ny + j + dy) * nz + k + dz for dx, dy, dz in _CUBE])
+    return points.astype(float), hexahedra
+
+
+#: a cube cut into 6 tetrahedra around its diagonal 0-6, and into 2 wedges along its face 0-2-6-4,
+#: in VTK's order: a tetrahedron's first face points to its last point, a wedge's away from its top
+_TETRAHEDRA = [(0, 1, 2, 6), (0, 2, 3, 6), (0, 3, 7, 6), (0, 7, 4, 6), (0, 4, 5, 6), (0, 5, 1, 6)]
+_WEDGES = [(0, 2, 1, 4, 6, 5), (0, 3, 2, 4, 7, 6)]
+#: a cube's faces, each the base of a pyramid to its center, its normal pointing in (VTK's order)
+_PYRAMID_BASES = [
+    (0, 1, 2, 3),
+    (4, 7, 6, 5),
+    (0, 4, 5, 1),
+    (1, 5, 6, 2),
+    (2, 6, 7, 3),
+    (3, 7, 4, 0),
+]
+
+
+_SOLIDS = (CellType.TETRA, CellType.PYRAMID, CellType.WEDGE, CellType.HEXAHEDRON)
+
+
+def _split(hexahedra: Any, corners: Sequence[tuple[int, ...]]) -> Any:
+    return np.concatenate([hexahedra[:, list(cell)] for cell in corners])
+
+
+def _pyramids(points: Any, hexahedra: Any) -> tuple[Any, Any]:
+    """Get the points with each cube's center, and each cube as 6 pyramids to its center."""
+    centers = points[hexahedra].mean(axis=1)
+    apex = len(points) + np.arange(len(hexahedra))
+    bases = [hexahedra[:, list(base)] for base in _PYRAMID_BASES]
+    pyramids = np.concatenate([np.column_stack([base, apex]) for base in bases])
+    return np.concatenate([points, centers]), pyramids
+
+
+def _normals_point_out(mesh: Mesh) -> bool:
+    """Tell whether each triangle of the whole mesh's surface faces away from its cell's center."""
+    surface = mesh_surface(mesh, np.arange(mesh.cell_count))
+    corners = mesh.points[surface.triangles]
+    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    cells = [cell for indices in mesh.cells.values() for cell in indices.tolist()]
+    centers = np.array(
+        [mesh.points[cells[number]].mean(axis=0) for number in surface.triangle_cells]
+    )
+    return bool((np.einsum("ij,ij->i", normals, corners.mean(axis=1) - centers) > 0).all())
+
+
+@pytest.mark.parametrize(
+    ("kind", "cells", "triangles", "edges", "segments"),
+    [
+        (CellType.LINE, [[0, 1]], 0, 0, 1),
+        (CellType.TRIANGLE, [[0, 1, 2]], 1, 3, 0),
+        (CellType.QUAD, [[0, 1, 2, 3]], 2, 4, 0),
+        (CellType.TETRA, _TETRAHEDRA[:1], 4, 6, 0),
+        (CellType.PYRAMID, [(0, 1, 2, 3, 6)], 6, 8, 0),
+        (CellType.WEDGE, _WEDGES[:1], 8, 9, 0),
+        (CellType.HEXAHEDRON, [tuple(range(8))], 12, 12, 0),
+    ],
+)
+def test_a_cell_s_surface_is_its_faces_as_triangles_and_their_edges_without_diagonals(
+    kind: CellType, cells: list[tuple[int, ...]], triangles: int, edges: int, segments: int
+) -> None:
+    mesh = Mesh(_CUBE, {kind: cells})
+    surface = mesh_surface(mesh, [0])
+    assert len(surface.triangles) == triangles
+    assert surface.triangle_cells.tolist() == [0] * triangles
+    assert len(surface.edges) == edges
+    assert surface.segments.tolist() == ([list(cells[0])] if segments else [])
+    if kind in _SOLIDS:
+        assert _normals_point_out(mesh)
+
+
+def test_two_cells_hide_the_face_they_share_unless_one_is_alone() -> None:
+    points, hexahedra = _grid((2, 1, 1))
+    mesh = Mesh(points, {CellType.HEXAHEDRON: hexahedra})
+    both = mesh_surface(mesh, [0, 1])
+    assert len(both.triangles) == 2 * 10
+    assert sorted(both.triangle_cells.tolist()) == [0] * 10 + [1] * 10
+    assert len(both.edges) == 20  # 12 points and 10 faces, a closed surface: 12 + 10 - 2
+    # a group of one: its face against the other cell shows
+    first = mesh_surface(mesh, [0])
+    assert len(first.triangles) == 2 * 6
+    assert mesh.points[first.triangles].max() == 1
+    # faces that share 3 of their 4 points are two faces: a cube on another, its corner moved
+    above = [(0, 0, 2), (1, 0, 2), (1, 1, 2), (0, 1.2, 2), (0, 1.2, 1)]
+    hexahedra = [range(8), [4, 5, 6, 12, 8, 9, 10, 11]]
+    twisted = Mesh([*_CUBE, *above], {CellType.HEXAHEDRON: hexahedra})
+    assert len(mesh_surface(twisted, [0, 1]).triangles) == 2 * 12
+
+
+def test_flat_cells_and_lines_pass_through_and_cells_are_numbered_across_kinds() -> None:
+    points, hexahedra = _grid((1, 1, 1))
+    mesh = Mesh(
+        points,
+        {
+            CellType.LINE: [[0, 7]],
+            CellType.QUAD: [hexahedra[0, :4]],
+            CellType.HEXAHEDRON: hexahedra,
+        },
+    )
+    surface = mesh_surface(mesh, [2, 1, 0])
+    assert surface.segments.tolist() == [[0, 7]]
+    # the quad lies on the cube's face, and is drawn as well
+    assert sorted(surface.triangle_cells.tolist()) == [1] * 2 + [2] * 12
+    assert mesh_surface(mesh, [2]).segments.tolist() == []
+
+
+def _vtk_counts(mesh: Mesh) -> tuple[int, int, int]:
+    """Get the triangles, the faces' edges and the lines that VTK's surface filter draws."""
+    from vtkmodules.util.numpy_support import numpy_to_vtk  # noqa: PLC0415 (VTK: skipped without)
+    from vtkmodules.vtkCommonCore import vtkIdList, vtkPoints  # noqa: PLC0415 (VTK's)
+    from vtkmodules.vtkCommonDataModel import (  # noqa: PLC0415 (VTK's)
+        vtkPolyData,
+        vtkUnstructuredGrid,
+    )
+    from vtkmodules.vtkFiltersCore import vtkExtractEdges  # noqa: PLC0415 (VTK's)
+    from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter  # noqa: PLC0415 (VTK's)
+
+    vtk_types = {
+        CellType.LINE: 3,
+        CellType.TRIANGLE: 5,
+        CellType.QUAD: 9,
+        CellType.TETRA: 10,
+        CellType.HEXAHEDRON: 12,
+        CellType.WEDGE: 13,
+        CellType.PYRAMID: 14,
+    }
+    grid = vtkUnstructuredGrid()
+    vtk_points = vtkPoints()
+    vtk_points.SetData(numpy_to_vtk(mesh.points, deep=True))
+    grid.SetPoints(vtk_points)
+    for kind, indices in mesh.cells.items():
+        for cell in indices.tolist():
+            ids = vtkIdList()
+            for index in cell:
+                ids.InsertNextId(index)
+            grid.InsertNextCell(vtk_types[kind], ids)
+    surface = vtkDataSetSurfaceFilter()
+    surface.SetInputData(grid)
+    surface.Update()
+    polygons = surface.GetOutput()
+    cells = [polygons.GetCell(number) for number in range(polygons.GetNumberOfCells())]
+    triangles = sum(cell.GetNumberOfPoints() - 2 for cell in cells if cell.GetCellDimension() == 2)
+    lines = sum(cell.GetCellDimension() == 1 for cell in cells)
+    # of the faces only: VTK 9.7 also takes the lines' edges, which 9.6 left out
+    faces = vtkPolyData()
+    faces.SetPoints(polygons.GetPoints())
+    faces.SetPolys(polygons.GetPolys())
+    edges = vtkExtractEdges()
+    edges.SetInputData(faces)
+    edges.Update()
+    return triangles, edges.GetOutput().GetNumberOfCells(), lines
+
+
+def test_the_surface_draws_what_vtk_s_surface_filter_draws() -> None:
+    pytest.importorskip("vtkmodules.vtkFiltersGeometry")
+    points, hexahedra = _grid((3, 2, 2))
+    blocks = [(points, {CellType.HEXAHEDRON: hexahedra})]
+    for kind, corners in ((CellType.TETRA, _TETRAHEDRA), (CellType.WEDGE, _WEDGES)):
+        moved, cubes = _grid((3, 2, 2), first=(0, 0, 3 * (len(blocks))))
+        blocks.append((moved, {kind: _split(cubes, corners)}))
+    centered, pyramids = _pyramids(*_grid((3, 2, 2), first=(0, 0, 9)))
+    blocks.append((centered, {CellType.PYRAMID: pyramids}))
+    # flat cells and a line, apart from the blocks: two quads, a triangle on one's side
+    flat = [(0, 0, 13), (1, 0, 13), (2, 0, 13), (0, 1, 13), (1, 1, 13), (2, 1, 13), (3, 1, 13)]
+    blocks.append(
+        (
+            np.array(flat, dtype=float),
+            {
+                CellType.QUAD: [[0, 1, 4, 3], [1, 2, 5, 4]],
+                CellType.TRIANGLE: [[2, 6, 5]],
+                CellType.LINE: [[0, 6]],
+            },
+        )
+    )
+    all_points: list[Any] = []
+    all_cells: dict[CellType, list[Any]] = {}
+    for block_points, cells in blocks:
+        start = sum(len(p) for p in all_points)
+        all_points.append(block_points)
+        for kind, indices in cells.items():
+            all_cells.setdefault(kind, []).append(np.asarray(indices) + start)
+    mesh = Mesh(
+        np.concatenate(all_points),
+        {kind: np.concatenate(parts) for kind, parts in all_cells.items()},
+    )
+    surface = mesh_surface(mesh, np.arange(mesh.cell_count))
+    counts = (len(surface.triangles), len(surface.edges), len(surface.segments))
+    assert counts == _vtk_counts(mesh)
+    solids = {kind: mesh.cells[kind] for kind in _SOLIDS}
+    assert _normals_point_out(Mesh(mesh.points, solids))
+
+
+@given(
+    first=st.tuples(st.integers(0, 2), st.integers(0, 2), st.integers(0, 2)),
+    size=st.tuples(st.integers(1, 2), st.integers(1, 2), st.integers(1, 2)),
+    tetrahedra=st.booleans(),
+    order=st.randoms(use_true_random=False),
+)
+def test_a_block_s_surface_is_closed_and_has_the_block_s_faces(
+    first: tuple[int, int, int], size: tuple[int, int, int], tetrahedra: bool, order: Any
+) -> None:
+    """Any block of a grid of cubes, or of tetrahedra, numbered after a line, in any order."""
+    points, hexahedra = _grid((4, 4, 4))
+    cube = np.arange(64).reshape(4, 4, 4)
+    numbers = cube[tuple(slice(f, f + s) for f, s in zip(first, size))].reshape(-1)
+    cells = _split(hexahedra, _TETRAHEDRA) if tetrahedra else hexahedra
+    if tetrahedra:
+        numbers = np.concatenate([numbers + 64 * part for part in range(len(_TETRAHEDRA))])
+    kind = CellType.TETRA if tetrahedra else CellType.HEXAHEDRON
+    mesh = Mesh(points, {CellType.LINE: [[0, 1]], kind: cells})
+    shuffled = numbers.tolist()
+    order.shuffle(shuffled)
+    surface = mesh_surface(mesh, np.array(shuffled) + 1)
+
+    a, b, c = size
+    squares = 2 * (a * b + b * c + c * a)
+    assert len(surface.triangles) == 2 * squares
+    # closed: each side of a triangle is a side of one other triangle
+    sides = np.sort(surface.triangles[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
+    _, counts = np.unique(sides, axis=0, return_counts=True)
+    assert set(counts.tolist()) == {2}
+    if not tetrahedra:
+        # the squares' sides: Euler's formula on the block's surface, of genus 0
+        corners = (a + 1) * (b + 1) * (c + 1) - (a - 1) * (b - 1) * (c - 1)
+        assert len(surface.edges) == corners + squares - 2
+    assert surface.segments.tolist() == []
+
+
+def test_a_mesh_s_digest_names_its_content_and_survives_a_pickle() -> None:
+    restored = pickle.loads(pickle.dumps(_TETRA))  # noqa: S301 (the test's own bytes)
+    assert restored.digest == _TETRA.digest
+    assert Mesh(_POINTS, {CellType.TETRA: [[0, 1, 2, 3]]}, {"volume": [0]}).digest == _TETRA.digest
+    others = [
+        Mesh(_POINTS, {CellType.TETRA: [[0, 1, 2, 3]]}),
+        Mesh(_POINTS, {CellType.TETRA: [[0, 1, 2, 3]]}, {"cell": [0]}),
+        Mesh(_POINTS, {CellType.QUAD: [[0, 1, 2, 3]]}, {"volume": [0]}),
+        Mesh(np.array(_POINTS) * 2, {CellType.TETRA: [[0, 1, 2, 3]]}, {"volume": [0]}),
+    ]
+    assert len({_TETRA.digest, *(mesh.digest for mesh in others)}) == 5

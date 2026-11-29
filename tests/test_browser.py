@@ -43,6 +43,7 @@ from composeui.core.view import (
     LabelView,
     MainView,
     MapView,
+    MeshView,
     Series,
     SidebarView,
     StreamContent,
@@ -681,6 +682,268 @@ def test_map_renders_osm_tiles_with_attribution_and_an_origin_referrer(browser: 
         assert len(referrers) > 0
         assert set(referrers) == {url + "/"}
         assert errors == []
+
+
+def _pause_clock(page: Page) -> None:
+    """Stop the page's timers (`page.clock.install()` first) until the test runs them.
+
+    A move's post then waits for the test's `page.clock.run_for`, not for real time.
+    """
+    now = page.evaluate("() => Date.now()")
+    page.clock.pause_at(datetime.datetime.fromtimestamp(now / 1000 + 1, tz=datetime.timezone.utc))
+
+
+def _beam_page(context: BrowserContext) -> tuple[Page, Locator, list[str]]:
+    """Open the beam example, drawn: its region, and each address of a geometry it fetched."""
+    page = context.new_page()
+    fetched: list[str] = []
+    page.on(
+        "request", lambda request: fetched.append(request.url) if "/mesh?" in request.url else None
+    )
+    page.goto("/")
+    region = page.get_by_role("region", name="Cantilever beam")
+    expect(region.locator("canvas")).to_be_visible()
+    expect(region).to_have_attribute("aria-busy", "false")
+    return page, region, fetched
+
+
+def _beam_app() -> Starlette:
+    pytest.importorskip("numpy")  # the mesh extra's
+    from examples.beam import BeamMainView  # noqa: PLC0415 (NumPy's)
+
+    return WebApplication(build_main_view=BeamMainView).create_starlette_app()
+
+
+def test_a_mesh_draws_turns_with_the_user_and_keeps_its_canvas_across_swaps(
+    browser: Browser,
+) -> None:
+    image = pytest.importorskip("PIL.Image")
+    with _serve(_beam_app()) as url, browser.new_context(base_url=url) as context:
+        page, region, fetched = _beam_page(context)
+        canvas = region.locator("canvas")
+
+        def colors() -> set[str]:
+            """Get the hues drawn: the groups' blue and orange, the other cells' grey."""
+            pixels = image.open(io.BytesIO(canvas.screenshot())).convert("RGB").getdata()
+            hues = set()
+            for red, _green, blue in pixels:
+                if blue > red + 60:
+                    hues.add("blue")
+                elif red > blue + 60:
+                    hues.add("orange")
+            return hues
+
+        def drawn_in_color() -> None:
+            assert colors() == {"blue", "orange"}
+
+        _eventually(drawn_in_color)
+        camera = page.get_by_text(re.compile("^Camera at"))
+        bounds = region.bounding_box()
+        assert bounds is not None
+        x, y = bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 80, y + 40, steps=8)
+        page.mouse.up()
+        expect(camera).to_be_visible()
+        turned = camera.inner_text()
+        region.press("+")  # the click gave it the focus
+        expect(camera).not_to_have_text(turned)
+        # a swap of the view's fragment: the same canvas, the same surfaces
+        shown = canvas.element_handle()
+        with _posted(page):
+            page.get_by_label("Cell edges").uncheck()
+        expect(region).not_to_have_attribute("data-mesh", re.compile('"edges":true'))
+        assert page.evaluate("canvas => canvas.closest('[data-mesh]') !== null", shown)
+        assert len(fetched) == 1
+        # other surfaces: fetched again, on the same canvas
+        with _posted(page):
+            page.get_by_label("Other cells").select_option("Hidden")
+        expect(region).to_have_attribute("aria-busy", "false")
+
+        def fetched_again() -> None:
+            assert len(fetched) == 2
+
+        _eventually(fetched_again)
+        assert page.evaluate("canvas => canvas.closest('[data-mesh]') !== null", shown)
+
+
+def test_a_camera_that_the_app_sets_is_shown_and_not_posted_back(browser: Browser) -> None:
+    with _serve(_beam_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.clock.install()
+        posts: list[str] = []
+
+        def record(request: PageRequest) -> None:
+            if request.method == "POST":
+                posts.append(request.post_data or "")
+
+        page.on("request", record)
+        page.goto("/")
+        region = page.get_by_role("region", name="Cantilever beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+        _pause_clock(page)
+        region.focus()
+        region.press("+")
+        with _posted(page):
+            page.clock.run_for(1000)  # past the pause after a move
+        expect(page.get_by_text(re.compile("^Camera at"))).to_be_visible()
+        with _posted(page):
+            page.get_by_role("button", name="Fit the beam").click()
+        fitted = page.get_by_text("Fitted to the beam")
+        expect(fitted).to_be_visible()
+        page.clock.run_for(1000)
+        with _posted(page):
+            page.get_by_label("Cell edges").uncheck()
+        expect(fitted).to_be_visible()
+        assert sum("event=camera" in post for post in posts) == 1
+
+
+def test_a_mesh_shows_its_description_without_webgl(browser: Browser) -> None:
+    with _serve(_beam_app()) as url, browser.new_context(base_url=url) as context:
+        # a browser that has no WebGL: no context of either kind
+        context.add_init_script(
+            "const getContext = HTMLCanvasElement.prototype.getContext;"
+            "HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {"
+            "  return kind.startsWith('webgl') ? null : getContext.call(this, kind, ...rest);"
+            "};"
+        )
+        page = context.new_page()
+        page.goto("/")
+        description = page.get_by_text(
+            "A beam of hexahedra, clamped at x = 0 and loaded at its free end"
+        )
+        expect(page.get_by_role("region", name="Cantilever beam")).to_be_hidden()
+        # shown, not only read out: a screen reader's text is a pixel wide
+        expect(description).not_to_have_class(re.compile("sr-only"))
+        box = description.bounding_box()
+        assert box is not None
+        assert box["width"] > 100
+
+
+@define_view
+class _HeldMeshMainView(MainView):
+    mesh: MeshView = child(MeshView, title="Held beam", description="A beam")
+    remove: ButtonView = child(ButtonView, text="Remove the mesh")
+    describe: ButtonView = child(ButtonView, text="Describe the mesh")
+    camera: LabelView = child(LabelView, text="Not moved")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.remove.clicked.connect(self._remove)
+        self.describe.clicked.connect(self._describe)
+        self.mesh.camera_changed.connect(self._show_camera)
+
+    def _remove(self) -> None:
+        self.mesh.mesh = None
+
+    def _describe(self) -> None:
+        self.mesh.description = "A beam described again"
+
+    def _show_camera(self) -> None:
+        assert self.mesh.camera is not None
+        self.camera.text = "Moved to {:.1f}, {:.1f}, {:.1f}".format(*self.mesh.camera.position)
+
+
+def _held_mesh_app() -> Starlette:
+    pytest.importorskip("numpy")  # the mesh extra's
+    from examples.beam import beam  # noqa: PLC0415 (NumPy's)
+
+    def build() -> _HeldMeshMainView:
+        main_view = _HeldMeshMainView()
+        main_view.mesh.mesh = beam(4)
+        return main_view
+
+    return WebApplication(build_main_view=build).create_starlette_app()
+
+
+#: counts the bodies that the page's fetches read, before the script's own callback runs
+_COUNT_BODIES = """
+const arrayBuffer = Response.prototype.arrayBuffer;
+window.bodiesRead = 0;
+Response.prototype.arrayBuffer = function () {
+  return arrayBuffer.call(this).then((buffer) => { window.bodiesRead += 1; return buffer; });
+};
+"""
+
+
+def _drawn_pixels(region: Locator) -> int:
+    """Count the pixels of the canvas that the mesh's blue colors."""
+    image = pytest.importorskip("PIL.Image")
+    pixels = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
+    return sum(blue > red + 60 for red, _green, blue in pixels.getdata())
+
+
+def test_a_mesh_removed_while_its_surfaces_load_is_not_drawn_when_they_arrive(
+    browser: Browser,
+) -> None:
+    with _serve(_held_mesh_app()) as url, browser.new_context(base_url=url) as context:
+        context.add_init_script(_COUNT_BODIES)
+        page = context.new_page()
+        held: list[Route] = []
+
+        def hold(route: Route) -> None:
+            held.append(route)  # until the test lets it through
+
+        page.route("**/mesh?*", hold)
+        page.goto("/")
+        region = page.get_by_role("region", name="Held beam")
+        expect(region).to_have_attribute("aria-busy", "true")
+        assert len(held) == 1
+        # the server's answer, made before the removal, reaches the page after it
+        answer = held[0].fetch()
+        assert answer.status == 200
+        with _posted(page):
+            page.get_by_role("button", name="Remove the mesh").click()
+        expect(region).to_have_attribute("data-mesh", re.compile('"version":null'))
+        expect(region).to_have_attribute("aria-busy", "false")
+        held[0].fulfill(response=answer)
+        # the script's callback runs in the microtask after the count: done before the next call
+        page.wait_for_function("() => window.bodiesRead === 1")
+        assert _drawn_pixels(region) == 0
+
+
+def test_a_mesh_whose_surfaces_fail_to_load_is_no_longer_busy(browser: Browser) -> None:
+    with _serve(_held_mesh_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        failed: list[str] = []
+
+        def fail(route: Route) -> None:
+            failed.append(route.request.url)
+            route.abort()
+
+        page.route("**/mesh?*", fail)
+        page.goto("/")
+        region = page.get_by_role("region", name="Held beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+        assert len(failed) == 1
+
+
+def test_a_swap_during_the_user_s_move_keeps_the_move_that_the_page_then_posts(
+    browser: Browser,
+) -> None:
+    with _serve(_held_mesh_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.clock.install()
+        page.goto("/")
+        region = page.get_by_role("region", name="Held beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+        _pause_clock(page)
+        region.focus()
+        fitted = region.locator("canvas").screenshot()
+        region.press("+")
+        moved = region.locator("canvas").screenshot()
+        assert moved != fitted
+        # a swap of the view, its camera the server's, before the move is posted
+        with _posted(page):
+            page.get_by_role("button", name="Describe the mesh").click()
+        expect(page.get_by_text("A beam described again")).to_be_attached()
+        assert region.locator("canvas").screenshot() == moved
+        with _posted(page):
+            page.clock.run_for(1000)  # past the pause after a move
+        expect(page.get_by_text(re.compile("^Moved to"))).to_be_visible()
+        assert region.locator("canvas").screenshot() == moved
 
 
 @pytest.fixture
@@ -3262,6 +3525,11 @@ class _SwappingMapMainView(_SwappingMainView):
 
 
 @define_view
+class _SwappingMeshMainView(_SwappingMainView):
+    mesh: MeshView = child(MeshView, title="No mesh yet")
+
+
+@define_view
 class _SwappingDateMainView(_SwappingMainView):
     arrival: DateInputView = child(DateInputView)
 
@@ -3273,6 +3541,8 @@ class _SwappingDateMainView(_SwappingMainView):
         (_SwappingChartMainView, "charts.js", "ComposeUI.charts !== undefined"),
         (_SwappingMapMainView, "deckgl.min.js", "typeof deck !== 'undefined'"),
         (_SwappingMapMainView, "maps.js", "ComposeUI.maps !== undefined"),
+        (_SwappingMeshMainView, "vtk.min.js", "typeof vtk !== 'undefined'"),
+        (_SwappingMeshMainView, "meshes.js", "ComposeUI.meshes !== undefined"),
         (_SwappingDateMainView, "cally.js", "customElements.get('calendar-date') !== undefined"),
     ],
 )

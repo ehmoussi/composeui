@@ -153,17 +153,17 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
     script's work after a change of the page.
   - `tables.js` runs once after `page.js`, before the body: row activation, cell editing, the
     check-all box, a large table's scroll windows, and its clipboard.
-  - `charts.js` loads with uPlot, and `maps.js` with deck.gl, once the page shows the first
-    chart or map.
+  - `charts.js` loads with uPlot, `maps.js` with deck.gl, and `meshes.js` with vtk.js, once
+    the page shows the first chart, map or mesh.
 - **Classic scripts, no bundler.** Each script keeps its code in a closure, and shares only
   what the others use, under `window.ComposeUI`: `dispatch` from `page.js`, and the `sync`
-  functions of `charts.js` and `maps.js`, which they add once loaded. `page.js` calls them
-  from its observer.
+  functions of `charts.js`, `maps.js` and `meshes.js`, which they add once loaded. `page.js`
+  calls them from its observer.
 - **The library, then the script.** `page.js` loads uPlot, then `charts.js` (deck.gl, then
-  `maps.js`), one after the other. A failed load is forgotten, and asked again on a later change
-  of the page, up to five times: never as the other file arrives. Once both are there, each
-  change of the page goes to the script before any check that a chart is shown, so a chart
-  swapped out is destroyed, and a map finalized.
+  `maps.js`; vtk.js, then `meshes.js`), one after the other. A failed load is forgotten, and asked
+  again on a later change of the page, up to five times: never as the other file arrives. Once both
+  are there, each change of the page goes to the script before any check that a chart is shown, so a
+  chart swapped out is destroyed, and a map finalized.
 - **A chart's bars.** The server places the bars: the JSON of a chart holds each bar series'
   offset and width (`ChartView.bar_slots`), and the room between two bars' x. A series of
   another kind takes no room, so a line stands at the categories, over the bars. Without
@@ -224,12 +224,66 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   captured: else the sidebar's Escape in `page.js` would first move the focus, and the cell
   would post the text typed.
 - **Types without Node.** The scripts carry JSDoc types. `make js-check` checks them with
-  TypeScript's compiler, a binary, in strict mode, with `noUncheckedIndexedAccess`: an element
-  read from an array or a map may be missing (`js/tsconfig.json`). `js/composeui.d.ts` declares
-  the globals, the JSON of a chart and of a map, and the events of htmx; `make web-deps`
-  downloads the declarations of htmx and uPlot beside it. deck.gl's bundle has none: its
-  classes are unchecked. A JSDoc cast, such as of `event.target`, is not checked: it says what
-  the page holds.
+  TypeScript's compiler, a binary, in strict mode, with `noUncheckedIndexedAccess`: an element read
+  from an array or a map may be missing (`js/tsconfig.json`). `js/composeui.d.ts` declares the
+  globals, the JSON of a chart and of a map, and the events of htmx; `make web-deps` downloads the
+  declarations of htmx and uPlot beside it. The bundles of deck.gl and vtk.js have none: their
+  classes are unchecked. A JSDoc cast, such as of `event.target`, is not checked: it says what the
+  page holds.
+
+## The mesh view
+
+A `MeshView` is the largest thing that the page draws: its surface can be megabytes. The
+renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
+
+- **The core makes the surface.** `mesh_surface` in `core/_views/meshes.py` turns a set of
+  cells into triangles, the faces' edges without the diagonals of split quads, and the line
+  cells. It keeps the faces that one cell of the set has, as VTK's `vtkDataSetSurfaceFilter`
+  does on Qt, and sorts two keys per face to find the shared ones (`np.unique` on rows took
+  three times as long). The renderer makes a part per shown group, then one for the other cells.
+- **The fragment holds the look, the route the geometry.** The element's `data-mesh` JSON holds
+  the parts' colors in both themes, their opacity and edges, the camera (the fitted one for
+  `None`), and the geometry's version: a hash of the mesh's `digest`, `shown_groups` and
+  `other_cells`. A change of edges, camera, title or height sends this JSON alone.
+  `GET /_composeui/widget/{id}/mesh?version=...` gives the geometry, as `picture` gives an
+  image: the session's lock guards the lookup and the read of the view, and the surface is
+  made outside it, in the thread pool. A wrong version, another kind of widget, or no session
+  answers 404. Its address names its content, so the browser keeps it (`private`, `immutable`).
+- **Binary, not JSON.** The body is a JSON header's length and the header, then the points as
+  little-endian float32, then each part's triangles, the cell of each triangle, the edges and
+  the segments as uint32, each on 4 bytes, so that the script reads typed arrays in place.
+  The gzip of the responses applies. The renderer keeps the last geometry, by its version: a
+  page load, or a second tab, doesn't make it again.
+- **One render window per widget, across swaps.** A swap of the fragment brings a new
+  element: `meshes.js` moves the old element's canvas into it, applies the new JSON, and
+  fetches the geometry only when its version changed. An answer for a version that the page
+  no longer shows is dropped, also once the mesh is gone (`mesh=None`). A failed fetch ends
+  the element's `aria-busy`; later changes of the page ask again, until five fetches failed.
+  When the widget leaves the page, the script deletes its render window and frees its WebGL
+  context at once: a browser keeps about 16.
+- **The user's camera.** `meshes.js` posts the camera once a move ends, after a pause
+  (`camera` event). The server sets it inside `stop_refresh()` and emits `camera_changed`, so
+  the page gets no fragment back. A camera in the JSON that differs from the one the script
+  last set or moved is the app's: the script shows it and posts nothing. Until a move's post
+  is answered, the server's camera is older than the user's: a swap in that time, such as of
+  a new description, keeps the user's camera, which the post then sets. A disabled view drops
+  the post, so its swaps show the server's camera. vtk.js's own keys
+  (wireframe, reset) are off: they would change the view without the server knowing.
+- **Depth offsets.** vtk.js resolves lines on faces with polygon offsets, as VTK does. A
+  group's faces come forward, so that they win over the other cells' faces they lie on, and
+  their edges come forward as much, so that the edges stay in front.
+- **The clipping range before each frame.** vtk.js doesn't reset the camera's clipping range when
+  it renders. The script makes the render window and sets the camera before the geometry comes,
+  so the range is that of an empty scene. A frame with this range has no usable depth: back faces
+  draw over front faces, and hidden edges show through opaque faces. `showGeometry` resets the
+  range after it adds the actors and before `paint` renders. `setCamera` and the keyboard
+  handler also reset it before a frame; vtk.js's interactor style resets it during a mouse move.
+- **The style block of vtk.js.** npm's file starts with a block that adds a `<style>` element,
+  the CSS of vtk.js's own widgets, which the page doesn't use. The page's policy refuses it
+  (`style-src 'self'`), and the browser would log an error at each load, which the browser
+  tests fail on. `make web-deps` removes the block and checks the result's SHA-256, so a
+  change of that block upstream fails there. vtk.js needs no `unsafe-eval`; it holds code
+  that starts workers from `data:` addresses, in modules the page never calls.
 
 ## Tables on the web
 

@@ -5,8 +5,9 @@ import type htmxApi from "./htmx";
 
 declare global {
   const htmx: typeof htmxApi;
-  /* deck.gl's bundle has no declarations: its classes, unchecked */
+  /* deck.gl's and vtk.js's bundles have no declarations: their classes, unchecked */
   const deck: any;
+  const vtk: any;
 
   interface ComposeUI {
     dispatch(target: EventTarget, type: string): void;
@@ -14,6 +15,8 @@ declare global {
     charts?: { sync(): void; redraw(): void; drawn: Map<HTMLElement, uPlot | null> };
     /* added by `maps.js` */
     maps?: { sync(): void };
+    /* added by `meshes.js` */
+    meshes?: { sync(): void; repaint(): void };
   }
   interface Window {
     ComposeUI: ComposeUI;
@@ -136,5 +139,66 @@ declare global {
     latitude: number;
     longitude: number;
     zoom: number;
+  }
+
+  /* a mesh view's JSON (`WebMeshRenderer.to_html`) */
+  interface MeshCameraSpec {
+    position: number[];
+    focal_point: number[];
+    view_up: number[];
+  }
+  interface MeshPartSpec {
+    /* in the light theme, then the dark one, as #rrggbb */
+    colors: [string, string];
+    opacity: number;
+    edges: boolean;
+    /* a group's, or the whole mesh's; not the other cells' */
+    group: boolean;
+  }
+  interface MeshSpec {
+    /* the geometry's, which the route gives; null without a mesh */
+    version: string | null;
+    parts: MeshPartSpec[];
+    edge_color: string;
+    line_width: number;
+    camera: MeshCameraSpec;
+    view_angle: number;
+    enabled: boolean;
+  }
+  /* the header of a mesh view's geometry (`_geometry` in `graphics.py`): the count of points,
+     and each part's counts of triangles, edges and segments */
+  interface MeshGeometryHeader {
+    points: number;
+    parts: [number, number, number][];
+  }
+  /* what `meshes.js` keeps of each widget */
+  interface MeshPart {
+    faces: any;
+    edges: any | null;
+    lines: any | null;
+  }
+  interface MeshEntry {
+    id: string;
+    element: HTMLElement;
+    /* holds vtk.js's canvas, moved into each new element of the widget */
+    container: HTMLElement;
+    window: any;
+    renderer: any;
+    spec: MeshSpec;
+    /* the element's JSON that `spec` comes from */
+    text: string;
+    parts: MeshPart[];
+    /* the geometry's version shown, and the one being fetched */
+    version: string | null;
+    loading: string | null;
+    failures: number;
+    /* the camera last set or moved, as its 9 numbers */
+    camera: number[] | null;
+    timer: number | undefined;
+    /* the user's moves so far, and whether the last one is not posted yet */
+    moves: number;
+    isMoving: boolean;
+    observer: ResizeObserver;
+    isDeleted: boolean;
   }
 }

@@ -425,6 +425,22 @@ async def picture(request: Request) -> Response:
     return Response(content, media_type=media_type, headers=_PICTURE_HEADERS)
 
 
+async def mesh_geometry(request: Request) -> Response:
+    """Serve the surfaces of one of the session's `MeshView`s, at the version its page names."""
+    session = await _session_off_loop(request)
+    if session is None:
+        return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
+    body = await run_in_threadpool(
+        session.mesh_geometry,
+        request.path_params["widget_id"],
+        request.query_params.get("version", ""),
+    )
+    if body is None:
+        return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
+    # its address names its content, as an image's: the browser keeps it, no one else
+    return Response(body, media_type="application/octet-stream", headers=_PICTURE_HEADERS)
+
+
 def _attachment(filename: str) -> str:
     """Get the `Content-Disposition` of a download named `filename`."""
     # the name's own letters, which a header's latin-1 may not have, and a fallback of
