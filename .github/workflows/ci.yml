@@ -12,12 +12,15 @@ jobs:
   # whether the push or pull request changes more than the documentation (docs/ and the
   # Markdown files) and the benchmarks' results (benchmarks/results/, data that no check
   # reads): a change of these only needs the docs job. And whether it changes the specs of
-  # specs/, the code they model, or how they are checked: else the specs job has nothing new
+  # specs/, the code they model, or how they are checked: else the specs job has nothing new.
+  # And whether it changes the mesh view, its tests or its dependencies, or reaches main: else
+  # the mesh job has nothing new
   changes:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.diff.outputs.code }}
       specs: ${{ steps.diff.outputs.specs }}
+      mesh: ${{ steps.diff.outputs.mesh }}
       tests: ${{ steps.diff.outputs.tests }}
     steps:
       - uses: actions/checkout@v7
@@ -31,9 +34,11 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             code=false  # the release workflow checks the tagged code
             specs=false
+            mesh=false
           elif ! git diff --name-only "$BASE...$HEAD" > changed.txt; then
             code=true  # nothing to compare with: check everything
             specs=true
+            mesh=true
           else
             if grep -qvE '^docs/|\.md$|^benchmarks/results/' changed.txt; then
               code=true
@@ -47,6 +52,13 @@ jobs:
             else
               specs=false
             fi
+            # the mesh view, its tests and what they run on; on main, each push of code: a
+            # change elsewhere, such as in the Qt renderers' base, can break it too
+            if { [ "$GITHUB_EVENT_NAME" = push ] && [ "$code" = true ]; } || grep -qE '^src/composeui/core/(_views/(meshes|base)|chartcolors)\.py$|^src/composeui/qtcore/(meshrenderer|qtrenderer|_renderers/graphics|widgets/qmesh)\.py$|^tests/(test_meshes|qtcore/test_meshrenderer)\.py$|^(pyproject\.toml|uv\.lock|Makefile|make\.ps1)$|^\.github/workflows/ci\.yml$' changed.txt; then
+              mesh=true
+            else
+              mesh=false
+            fi
           fi
           # the test modules that the pull request adds or changes, for the repeat and slow jobs
           tests=""
@@ -57,6 +69,7 @@ jobs:
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "specs=$specs" >> "$GITHUB_OUTPUT"
+          echo "mesh=$mesh" >> "$GITHUB_OUTPUT"
           echo "tests=$tests" >> "$GITHUB_OUTPUT"
 
   check:
@@ -279,6 +292,50 @@ jobs:
       - run: java -version
       - run: make specs
 
+  # the mesh view's tests with VTK, which draws only in Qt's OpenGL widget of a window: Xvfb on
+  # Linux, Mesa's OpenGL on Windows (its runners have no GPU), the runner's display on macOS. They
+  # measure VTK's renderer, which the other jobs run offscreen and leave out
+  mesh:
+    needs: changes
+    if: needs.changes.outputs.mesh == 'true'
+    # a window that never draws hangs a test: VTK's old widget stalled macOS for 85 minutes
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # the platform in the job's name, the runner's image beside it
+        include:
+          - platform: linux
+            runner: ubuntu-latest
+          - platform: windows
+            runner: windows-latest
+          - platform: macos
+            runner: macos-latest
+    name: mesh (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    env:
+      UV_PYTHON_PREFERENCE: only-managed  # as in the macos job
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # the tags: setuptools-scm makes the version from them
+      - uses: pyvista/setup-headless-display-action@v5.2.0
+        with:
+          qt: true
+          pyvista: false
+          # Mesa's OpenGL for Qt's OpenGL widget, not VTK's off-screen window
+          install-mesa3d-offscreen: false
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          python-version: "3.9"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked --group dev --all-extras
+      - if: runner.os == 'Windows'
+        run: ./make.ps1 mesh-test
+      - if: runner.os != 'Windows'
+        run: make mesh-test
+
   docs:
     runs-on: ubuntu-latest
     steps:
@@ -379,7 +436,7 @@ jobs:
   required:
     name: Required checks
     if: always()
-    needs: [changes, check, typecheck, windows, repeat, slow, macos, browser, specs, docs]
+    needs: [changes, check, typecheck, windows, repeat, slow, macos, browser, specs, mesh, docs]
     runs-on: ubuntu-latest
     steps:
       - name: Verify the required jobs passed
@@ -393,18 +450,20 @@ jobs:
 
           results = json.loads(os.environ["RESULTS"])
           outputs = results["changes"].get("outputs", {})
-          code, specs = outputs.get("code"), outputs.get("specs")
+          code, specs, mesh = outputs.get("code"), outputs.get("specs"), outputs.get("mesh")
           expected = "success" if code == "true" else "skipped"
           passed = (
               results["changes"]["result"] == "success"
               and results["docs"]["result"] == "success"
               and code in ("true", "false")
               and specs in ("true", "false")
+              and mesh in ("true", "false")
               and all(
                   results[job]["result"] == expected
                   for job in ("check", "typecheck", "windows", "macos", "browser")
               )
               and results["specs"]["result"] == ("success" if specs == "true" else "skipped")
+              and results["mesh"]["result"] == ("success" if mesh == "true" else "skipped")
               and all(
                   results[job]["result"]
                   == ("success" if code == "true" and outputs.get("tests") else "skipped")

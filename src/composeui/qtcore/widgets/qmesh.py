@@ -1,0 +1,444 @@
+"""A VTK view of a mesh in a Widgets layout, loaded only when an application shows a mesh."""
+
+from __future__ import annotations
+
+import ctypes
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+import vtkmodules.vtkRenderingOpenGL2  # noqa: F401 (registers the OpenGL classes)
+from qtpy.QtCore import QEvent, Qt
+from qtpy.QtCore import Signal as QtSignal
+from qtpy.QtGui import QMouseEvent, QOpenGLContext, QSurfaceFormat, QWheelEvent
+from qtpy.QtOpenGLWidgets import QOpenGLWidget
+from qtpy.QtWidgets import QLabel, QVBoxLayout, QWidget
+from typing_extensions import override
+from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
+from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, vtkCommand, vtkPoints
+from vtkmodules.vtkCommonDataModel import (
+    VTK_HEXAHEDRON,
+    VTK_LINE,
+    VTK_PYRAMID,
+    VTK_QUAD,
+    VTK_TETRA,
+    VTK_TRIANGLE,
+    VTK_WEDGE,
+    vtkCellArray,
+    vtkUnstructuredGrid,
+)
+from vtkmodules.vtkFiltersCore import vtkExtractCells
+from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter
+from vtkmodules.vtkInteractionStyle import vtkInteractorStyleTrackballCamera
+from vtkmodules.vtkRenderingCore import vtkActor, vtkMapper, vtkPolyDataMapper, vtkRenderer
+from vtkmodules.vtkRenderingOpenGL2 import vtkGenericOpenGLRenderWindow
+from vtkmodules.vtkRenderingUI import vtkGenericRenderWindowInteractor
+
+from composeui.core.chartcolors import series_color
+from composeui.core.view import CellType, Mesh, MeshCamera, OtherCells
+from composeui.qtcore.widgets.qplaintext import plain_label
+
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
+    from qtpy.QtGui import QOffscreenSurface, QSurface
+    from vtkmodules.vtkCommonDataModel import vtkDataSet
+
+_VTK_CELL_TYPES = {
+    CellType.LINE: VTK_LINE,
+    CellType.TRIANGLE: VTK_TRIANGLE,
+    CellType.QUAD: VTK_QUAD,
+    CellType.TETRA: VTK_TETRA,
+    CellType.PYRAMID: VTK_PYRAMID,
+    CellType.WEDGE: VTK_WEDGE,
+    CellType.HEXAHEDRON: VTK_HEXAHEDRON,
+}
+#: the lightness of a color past which a background is light
+_LIGHT = 128
+#: the width of a line cell on screen, in pixels: a cell, not an edge
+_LINE_WIDTH = 2.0
+#: the grey of the cells in none of the shown groups, on a light and on a dark background
+_OTHER_GREY = {False: "#a0a0a0", True: "#707070"}
+#: the opacity of those cells when transparent: the groups show through
+_OTHER_OPACITY = 0.2
+#: how far a group's faces come forward, in the units of VTK's polygon offset: a group of faces
+#: lies on the surface of the cells around it, and would flicker through them
+_GROUP_OFFSET = -2.0
+
+# VTK's mappers resolve faces at the same depth only in this mode, which is process-wide
+vtkMapper.SetResolveCoincidentTopologyToPolygonOffset()
+
+
+def _grid(mesh: Mesh) -> vtkUnstructuredGrid:
+    """Get the mesh as VTK's unstructured grid, its cells numbered as the mesh numbers them."""
+    points = vtkPoints()
+    points.SetData(numpy_to_vtk(mesh.points, deep=True))
+    blocks = [(kind, indices) for kind, indices in mesh.cells.items() if len(indices) > 0]
+    connectivity = np.concatenate(
+        [indices.reshape(-1) for _kind, indices in blocks] or [np.zeros(0, np.int64)]
+    )
+    sizes = np.concatenate(
+        [np.full(len(indices), kind.point_count) for kind, indices in blocks]
+        or [np.zeros(0, np.int64)]
+    )
+    offsets = np.concatenate([[0], np.cumsum(sizes)]).astype(np.int64)
+    types = np.concatenate(
+        [np.full(len(indices), _VTK_CELL_TYPES[kind], np.uint8) for kind, indices in blocks]
+        or [np.zeros(0, np.uint8)]
+    )
+    cells = vtkCellArray()
+    cells.SetData(
+        numpy_to_vtkIdTypeArray(offsets, deep=True),
+        numpy_to_vtkIdTypeArray(connectivity.astype(np.int64), deep=True),
+    )
+    grid = vtkUnstructuredGrid()
+    grid.SetPoints(points)
+    grid.SetCells(numpy_to_vtk(types, deep=True, array_type=VTK_UNSIGNED_CHAR), cells)
+    return grid
+
+
+def _extract(grid: vtkUnstructuredGrid, numbers: NDArray[Any]) -> vtkDataSet:
+    """Get the cells `numbers` of `grid`."""
+    extract = vtkExtractCells()
+    extract.SetInputData(grid)
+    extract.SetCellIds(numbers.tolist(), len(numbers))
+    extract.Update()
+    output: vtkDataSet = extract.GetOutput()
+    return output
+
+
+#: the OpenGL constants that the canvas uses with Qt's functions
+_GL_DRAW_FRAMEBUFFER = 0x8CA9
+_GL_COLOR_BUFFER_BIT = 0x4000
+_GL_NEAREST = 0x2600
+_GL_LEQUAL = 0x0203
+_GL_DEPTH_TEST = 0x0B71
+#: the channels that OpenGL writes: red, green, blue and alpha
+_ALPHA_ONLY = (False, False, False, True)
+_ALL_CHANNELS = (True, True, True, True)
+#: whether VTK may draw: only in a context that it initialized
+_READY, _NOT_READY = True, False
+#: VTK's events for a press and a release of each mouse button
+_BUTTON_EVENTS = {
+    Qt.MouseButton.LeftButton: ("LeftButtonPressEvent", "LeftButtonReleaseEvent"),
+    Qt.MouseButton.MiddleButton: ("MiddleButtonPressEvent", "MiddleButtonReleaseEvent"),
+    Qt.MouseButton.RightButton: ("RightButtonPressEvent", "RightButtonReleaseEvent"),
+}
+#: the signature of the function that finds an OpenGL function by its name, for VTK
+_GetProcAddress = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_char_p)
+
+
+def _find_gl_function(name: bytes) -> int:
+    # the current context's: OpenGL's functions are process-wide in VTK, which may look one up
+    # after the widget whose context loaded them is gone. VTK looks them up in
+    # OpenGLInitContext, with the widget's context current
+    return int(QOpenGLContext.currentContext().getProcAddress(name) or 0)
+
+
+#: VTK finds OpenGL's functions through Qt's, on every platform
+_LOADER = _GetProcAddress(_find_gl_function)
+
+
+def _with_vtk_profile(surface_format: QSurfaceFormat) -> QSurfaceFormat:
+    """Get `surface_format` with desktop OpenGL 3.2, core profile: what VTK's shaders need.
+
+    Desktop OpenGL also of Wayland's EGL, which may give OpenGL ES otherwise.
+    """
+    surface_format.setRenderableType(QSurfaceFormat.RenderableType.OpenGL)
+    surface_format.setVersion(3, 2)
+    surface_format.setProfile(QSurfaceFormat.OpenGLContextProfile.CoreProfile)
+    return surface_format
+
+
+def _use_vtk_profile_by_default() -> None:
+    """Give the window's own OpenGL context VTK's profile, before it holds a canvas.
+
+    Qt draws a window's OpenGL widgets with a context of the default format, which shares the
+    canvas's objects. macOS shares only between contexts of one profile: with its default
+    OpenGL 2.1, the window can't show the canvas. Qt reads the default when a window gets its
+    first OpenGL widget, so a window shown before a mesh takes it too.
+    """
+    default = QSurfaceFormat.defaultFormat()
+    QSurfaceFormat.setDefaultFormat(_with_vtk_profile(default))
+
+
+def _surface_format() -> QSurfaceFormat:
+    """Get the canvas's format: VTK's profile, a depth and a stencil buffer, and alpha."""
+    surface_format = _with_vtk_profile(QSurfaceFormat())
+    surface_format.setDepthBufferSize(24)
+    surface_format.setStencilBufferSize(8)
+    surface_format.setAlphaBufferSize(8)
+    return surface_format
+
+
+class VtkCanvas(QOpenGLWidget):
+    """A VTK render window drawn in Qt's own OpenGL widget, which the user turns with the mouse.
+
+    VTK draws in the widget's OpenGL context, which Qt owns, then its frame is copied to the
+    widget: no window of VTK's own, so it draws on Wayland as on X, Windows and macOS. The order
+    of the calls follows pyvistaqt's widget and VTK's C++ ``QVTKOpenGLNativeWidget``. The canvas
+    leaves VTK's keys out: they would change the view without the view's fields knowing.
+    """
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        _use_vtk_profile_by_default()
+        self.setFormat(_surface_format())
+        self.setMouseTracking(True)  # VTK's style follows the pointer between the buttons
+        self.render_window = vtkGenericOpenGLRenderWindow()
+        self.render_window.SetReadyForRendering(_NOT_READY)
+        self.interactor = vtkGenericRenderWindowInteractor()
+        self.interactor.SetRenderWindow(self.render_window)
+        self.interactor.SetInteractorStyle(vtkInteractorStyleTrackballCamera())
+        # Qt paints: a render that VTK asks for is a paint that Qt schedules
+        self.interactor.EnableRenderOff()
+        self.interactor.AddObserver(vtkCommand.RenderEvent, self._request_paint)
+        self.render_window.AddObserver(vtkCommand.WindowMakeCurrentEvent, self._make_current)
+        self.render_window.AddObserver(vtkCommand.WindowIsCurrentEvent, self._is_current)
+        #: the widget's OpenGL context and its surface, from initializeGL until Qt drops them
+        self._gl: tuple[QOpenGLContext, QSurface | QOffscreenSurface] | None = None
+
+    @override
+    def initializeGL(self) -> None:
+        # again for each new context: Qt makes one when the widget moves to another window
+        context = self.context()
+        assert context is not None
+        self._gl = (context, context.surface())
+        context.aboutToBeDestroyed.connect(self._release_context)
+        render_window = self.render_window
+        loader_address = ctypes.cast(_LOADER, ctypes.c_void_p).value
+        render_window.SetOpenGLSymbolLoader2(int(loader_address or 0), 0)
+        render_window.SetOwnContext(0)
+        # the canvas copies each frame to the widget's framebuffer, which Qt makes again on
+        # a resize: VTK's own copy would go to the one it saw here
+        render_window.SetFrameBlitModeToNoBlit()
+        render_window.OpenGLInitContext()
+        render_window.OpenGLInit()
+        state = render_window.GetState()
+        state.Reset()
+        state.vtkglDepthFunc(_GL_LEQUAL)  # Qt's is GL_LESS
+        state.vtkglEnable(_GL_DEPTH_TEST)
+        render_window.SetReadyForRendering(_READY)
+
+    @override
+    def resizeGL(self, width: int, height: int) -> None:
+        ratio = self.devicePixelRatioF()  # VTK counts device pixels
+        self.interactor.UpdateSize(max(1, round(width * ratio)), max(1, round(height * ratio)))
+
+    @override
+    def paintGL(self) -> None:
+        render_window = self.render_window
+        state = render_window.GetState()
+        state.Reset()  # Qt drew with OpenGL since VTK last did: VTK reads its state again
+        state.Push()
+        state.vtkglDepthFunc(_GL_LEQUAL)
+        render_window.Render()
+        assert self._gl is not None
+        functions = self._gl[0].extraFunctions()
+        functions.glBindFramebuffer(_GL_DRAW_FRAMEBUFFER, self.defaultFramebufferObject())
+        width, height = render_window.GetSize()
+        render_window.BlitDisplayFramebuffer(
+            0, 0, 0, width, height, 0, 0, width, height, _GL_COLOR_BUFFER_BIT, _GL_NEAREST
+        )
+        # an opaque frame: a compositor would blend a pixel whose alpha VTK left below 1
+        functions.glColorMask(*_ALPHA_ONLY)
+        functions.glClearColor(0.0, 0.0, 0.0, 1.0)
+        functions.glClear(_GL_COLOR_BUFFER_BIT)
+        functions.glColorMask(*_ALL_CHANNELS)
+        state.Pop()
+
+    def _make_current(self, _caller: object, _event: str) -> None:
+        # the context's own call: the widget's would bind its framebuffer in VTK's place. VTK
+        # asks only while it draws or frees its objects, between initializeGL and the release
+        assert self._gl is not None
+        context, surface = self._gl
+        context.makeCurrent(surface)
+
+    def _is_current(self, _caller: object, _event: str) -> None:
+        # the event's answer is a pointer that Python can't write: VTK reads this one instead
+        context = self._gl[0] if self._gl is not None else None
+        self.render_window.SetIsCurrent(QOpenGLContext.currentContext() is context)
+
+    def _request_paint(self, _caller: object, _event: str) -> None:
+        self.update()
+
+    def _release_context(self) -> None:
+        """Free VTK's OpenGL objects while the context that holds them still exists."""
+        self.render_window.Finalize()  # VTK makes the context current first
+        self.render_window.SetReadyForRendering(_NOT_READY)
+        self._gl = None
+
+    def _send(self, event: QMouseEvent | QWheelEvent, name: str) -> None:
+        ratio = self.devicePixelRatioF()
+        position = event.position()
+        modifiers = event.modifiers()
+        self.interactor.SetEventInformationFlipY(
+            round(position.x() * ratio),
+            round(position.y() * ratio),
+            int(bool(modifiers & Qt.KeyboardModifier.ControlModifier)),
+            int(bool(modifiers & Qt.KeyboardModifier.ShiftModifier)),
+        )
+        self.interactor.InvokeEvent(name)
+
+    @override
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() in _BUTTON_EVENTS:
+            self._send(event, _BUTTON_EVENTS[event.button()][0])
+
+    @override
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if event.button() in _BUTTON_EVENTS:
+            self._send(event, _BUTTON_EVENTS[event.button()][1])
+
+    @override
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        self._send(event, "MouseMoveEvent")
+
+    @override
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        delta = event.angleDelta().y()
+        if delta != 0:
+            forward = "MouseWheelForwardEvent"
+            self._send(event, forward if delta > 0 else "MouseWheelBackwardEvent")
+
+
+def _rgb(color: str) -> tuple[float, float, float]:
+    return (int(color[1:3], 16) / 255, int(color[3:5], 16) / 255, int(color[5:7], 16) / 255)
+
+
+class QMesh(QWidget):
+    """A title above a VTK view of a mesh's surface, which the user rotates, pans and zooms."""
+
+    #: the user moved the camera, and stopped
+    camera_moved = QtSignal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.title: QLabel = plain_label()
+        layout.addWidget(self.title)
+        self.canvas = VtkCanvas(self)
+        self.canvas.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        layout.addWidget(self.canvas)
+        layout.addStretch()  # the canvas has its height: the title stays on it
+        self.renderer = vtkRenderer()
+        render_window = self.canvas.render_window
+        render_window.AddRenderer(self.renderer)
+        style = self.canvas.interactor.GetInteractorStyle()
+        style.AddObserver(vtkCommand.EndInteractionEvent, self._end_interaction)
+        # see-through cells drawn in any order: VTK peels the layers of depth
+        render_window.SetAlphaBitPlanes(1)
+        render_window.SetMultiSamples(0)
+        self.renderer.UseDepthPeelingOn()
+        #: each actor shown, with its series color's index, or None for the other cells' grey
+        self.actors: list[vtkActor] = []
+        self._colors: list[int | None] = []
+        self._grid: tuple[Mesh, vtkUnstructuredGrid] | None = None
+        self._shown: tuple[Mesh | None, tuple[str, ...], OtherCells] = (
+            None,
+            (),
+            OtherCells.HIDDEN,
+        )
+        self._edges = True
+        self._show_background()
+
+    def show_mesh(self, mesh: Mesh | None, groups: list[str], other_cells: OtherCells) -> None:
+        """Show `mesh`, or its `groups` each in its color and the other cells as `other_cells`."""
+        shown = (mesh, tuple(groups), other_cells)
+        if shown == self._shown:
+            return  # the surfaces of a large mesh take long to make again
+        self._shown = shown
+        for actor in self.actors:
+            self.renderer.RemoveActor(actor)
+        self.actors, self._colors = [], []
+        if mesh is not None:
+            if self._grid is None or self._grid[0] is not mesh:
+                self._grid = (mesh, _grid(mesh))
+            grid = self._grid[1]
+            if len(groups) == 0:
+                self._add_actor(grid, 0)
+            for index, name in enumerate(groups):
+                self._add_actor(_extract(grid, mesh.group_cells([name])), index)
+            if len(groups) > 0 and other_cells is not OtherCells.HIDDEN:
+                numbers = np.setdiff1d(np.arange(mesh.cell_count), mesh.group_cells(groups))
+                if len(numbers) > 0:
+                    self._add_actor(_extract(grid, numbers), None, other_cells)
+        self.canvas.update()
+
+    def set_edges(self, *, edges: bool) -> None:
+        """Draw the cells' edges, or not: the other cells' never."""
+        self._edges = edges
+        for actor, color in zip(self.actors, self._colors):
+            actor.GetProperty().SetEdgeVisibility(edges and color is not None)
+        self.canvas.update()
+
+    def _add_actor(
+        self,
+        data: vtkDataSet,
+        color: int | None,
+        other_cells: OtherCells = OtherCells.SHOWN,
+    ) -> None:
+        surface = vtkDataSetSurfaceFilter()
+        surface.SetInputData(data)
+        mapper = vtkPolyDataMapper()
+        mapper.SetInputConnection(surface.GetOutputPort())
+        actor = vtkActor()
+        actor.SetMapper(mapper)
+        prop = actor.GetProperty()
+        prop.SetEdgeColor(*_rgb("#404040"))
+        prop.SetLineWidth(_LINE_WIDTH)
+        prop.SetEdgeVisibility(self._edges and color is not None)
+        if color is None:
+            if other_cells is OtherCells.TRANSPARENT:
+                prop.SetOpacity(_OTHER_OPACITY)
+        else:
+            mapper.SetRelativeCoincidentTopologyPolygonOffsetParameters(
+                _GROUP_OFFSET, _GROUP_OFFSET
+            )
+        self.renderer.AddActor(actor)
+        self.actors.append(actor)
+        self._colors.append(color)
+        self._color_actor(actor, color)
+
+    def _color_actor(self, actor: vtkActor, color: int | None) -> None:
+        is_dark = self._is_dark()
+        hex_color = _OTHER_GREY[is_dark] if color is None else series_color(color, is_dark=is_dark)
+        actor.GetProperty().SetColor(*_rgb(hex_color))
+
+    def set_camera(self, camera: MeshCamera) -> None:
+        """Look at the mesh with `camera`."""
+        vtk_camera = self.renderer.GetActiveCamera()
+        vtk_camera.SetPosition(camera.position)
+        vtk_camera.SetFocalPoint(camera.focal_point)
+        vtk_camera.SetViewUp(camera.view_up)
+        self.renderer.ResetCameraClippingRange()
+        self.canvas.update()
+
+    def camera(self) -> MeshCamera:
+        """Get the camera that the view looks with."""
+        vtk_camera = self.renderer.GetActiveCamera()
+        return MeshCamera(
+            position=vtk_camera.GetPosition(),
+            focal_point=vtk_camera.GetFocalPoint(),
+            view_up=vtk_camera.GetViewUp(),
+        )
+
+    def _end_interaction(self, _caller: object, _event: str) -> None:
+        self.camera_moved.emit()
+
+    def _is_dark(self) -> bool:
+        return self.palette().base().color().lightness() < _LIGHT
+
+    def _show_background(self) -> None:
+        color = self.palette().base().color()
+        self.renderer.SetBackground(color.redF(), color.greenF(), color.blueF())
+
+    @override
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        # other changes come, or not, as each platform sends them: Xvfb sent none
+        if event.type() == QEvent.Type.PaletteChange:  # pragma: no branch
+            # a group's color follows the background
+            self._show_background()
+            for actor, color in zip(self.actors, self._colors):
+                self._color_actor(actor, color)
+            self.canvas.update()

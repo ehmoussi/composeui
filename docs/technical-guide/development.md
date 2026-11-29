@@ -8,7 +8,7 @@ ComposeUI uses [uv](https://docs.astral.sh/uv/) and Python 3.9 or later. `.pytho
 pins 3.9. Install every backend, because the tests cover Qt, Textual, and the web:
 
 ```bash
-uv sync --group dev --all-extras   # extras: pyside6, tui (Textual), web (Starlette), report, terminal-images, reload
+uv sync --group dev --all-extras   # extras: pyside6, tui (Textual), web (Starlette), report, mesh, terminal-images, reload
 ```
 
 Always run the tools through `uv run` or the `make` targets, never a global Python. For
@@ -27,6 +27,7 @@ make typecheck     # mypy on source + tests; Pyright, Pyrefly and ty on tests
 make pyright pyrefly ty  # individual test checkers
 make test          # pytest in parallel, with coverage (browser tests excluded)
 make slow-test     # the tests three times, one side of their races late each time
+make mesh-test     # the mesh view's tests with VTK, on a display (not offscreen)
 make hooks         # git's hooks of .githooks/ in this clone
 make browser-test  # the web backend in headless Chromium (tests/test_browser.py, Playwright)
 make translations  # each app's catalogs against the text it translates
@@ -110,6 +111,11 @@ Every behavior change needs a test in `tests/`.
   `tests/slow_runner.py`). A test that waits by chance fails there each time, on any machine.
   Run it on a test that you add or change: `make slow-test SLOW_TESTS=tests/<module>.py`.
   It doesn't slow Qt's own timers.
+- `make test` runs Qt offscreen, which has no OpenGL widget for VTK: it leaves out the mesh
+  view's VTK renderer, `qtcore/meshrenderer.py` and `qtcore/widgets/qmesh.py`. `make mesh-test`
+  runs its tests in a window and measures them, on a display: on Linux, X or Wayland, or Xvfb,
+  with Mesa's software OpenGL. CI's `mesh` job runs it on Linux, Windows and macOS, for a
+  change of the mesh view, its tests or its dependencies, and for each push to `main`.
 - Don't wait for a value that later work replaces, such as a repeating task's result or a
   progress report: hold that work with an event until the test has read the value. On
   Textual, wait for what a timer or a thread makes with `_wait_until`, and click a button

@@ -214,6 +214,13 @@ from composeui.core._views.main import (
     FileView,
     MainView,
 )
+from composeui.core._views.meshes import (
+    CellType,
+    Mesh,
+    MeshCamera,
+    MeshView,
+    OtherCells,
+)
 from composeui.core._views.navigation import (
     Router,
     SidebarView,
@@ -268,6 +275,7 @@ __all__ = [
     "ButtonView",
     "CellKind",
     "CellStyle",
+    "CellType",
     "CellWidget",
     "ChartKind",
     "ChartView",
@@ -365,6 +373,9 @@ __all__ = [
     "MarkdownView",
     "Menu",
     "MenuButtonView",
+    "Mesh",
+    "MeshCamera",
+    "MeshView",
     "MetricView",
     "MultiComboBoxMixin",
     "MultiComboBoxView",
@@ -373,6 +384,7 @@ __all__ = [
     "NotificationBar",
     "OkCancelDialogView",
     "Orientation",
+    "OtherCells",
     "PageView",
     "PageWidth",
     "ParsedInputMixin",

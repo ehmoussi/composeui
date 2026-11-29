@@ -62,6 +62,8 @@ web = [
     "uvicorn>=0.39.0",
 ]
 report = ["matplotlib>=3.9"]
+# 3D meshes on Qt: VTK 9.6 draws in Qt's own OpenGL widget, Wayland's too
+mesh = ["numpy>=1.22", "vtk>=9.6"]
 # images in pixels on Textual: it needs Python 3.12 or later
 terminal-images = ["textual-image>=0.14.2; python_version >= '3.12'"]
 reload = ["watchfiles>=1.1.1"]
@@ -134,8 +136,9 @@ strict_bytes = true
 local_partial_types = true
 warn_unreachable = true
 disallow_any_unimported = true
-# pytest-qt leaves QtBot's key and mouse methods untyped, matplotlib its date helpers
-untyped_calls_exclude = ["matplotlib", "pytestqt"]
+# pytest-qt leaves QtBot's key and mouse methods untyped, matplotlib its date helpers, VTK
+# its Qt widget and its NumPy helpers
+untyped_calls_exclude = ["matplotlib", "pytestqt", "vtkmodules.qt", "vtkmodules.util"]
 enable_error_code = [
     "deprecated",
     "exhaustive-match",
@@ -208,6 +211,12 @@ qt_log_ignore = [
 branch = true
 # the reload tests run the apps in child processes
 patch = ["subprocess"]
+# VTK's renderer of the mesh view, which draws only with a display: `make mesh-test` measures
+# it (COMPOSEUI_VTK_OMIT=none), `make test` runs Qt offscreen
+omit = [
+    "${COMPOSEUI_VTK_OMIT-*/composeui/qtcore/meshrenderer.py}",
+    "${COMPOSEUI_VTK_OMIT-*/composeui/qtcore/widgets/qmesh.py}",
+]
 
 [tool.coverage.report]
 # every line and branch: a new one comes with its test, or a pragma saying why

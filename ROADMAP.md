@@ -197,18 +197,15 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
 
 Not on Textual.
 
-- **A 3D mesh view** (Now). A mesh of points, cells and groups, held in the core, in an
-  interactive VTK view on Qt and as an image on the web.
 - **Fields on a mesh** (Now). A field on the points or the cells, colored by a color scale with
   its legend, and a choice of the field shown. After the color scales.
 - **Mesh files** (Now). A mesh read from a file with its groups and fields, in an extra. meshio
   and MED, the format of Code_Aster, are candidates.
-- **Interactive 3D on the web** (Now). Rotate and zoom the mesh in the browser. First choose the
-  renderer, such as vtk.js, three.js or deck.gl, measured on a large mesh.
+- **Interactive 3D on the web** (Now). A `MeshView` that the user rotates and zooms in the
+  browser. First choose the renderer, measured on a large mesh: deck.gl, already on the page,
+  or vtk.js, whose bundle must load without a bundler and under the page's policy.
 - **Picking cells and groups** (Now). A click on the 3D view emits the cell or the group under
   it.
-- **Where the mesh views live** (To research). In ComposeUI, as an extra tested in a CI job of
-  its own, or in a separate library, once a package can add its renderers and scripts.
 
 ## Geometry
 

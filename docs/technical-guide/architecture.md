@@ -61,8 +61,9 @@ When a view needs a renderer, the registry imports the renderers module for that
   Qt and the web use this mode. Textual renders the content of every page and tab up front.
   See [Pages, tabs, and dialogs](web-backend.md#pages-tabs-and-dialogs) for the web backend.
 
-The three backends register the same keys except for maps, which Textual omits.
-`test_every_backend_registers_the_same_renderer_keys_except_graphical_maps` checks this contract.
+The three backends register the same keys, except for maps, which Textual omits, and meshes,
+which only Qt draws.
+`test_every_backend_registers_the_same_renderer_keys_except_graphical_views` checks this contract.
 
 ## Views and renderers
 

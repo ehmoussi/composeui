@@ -138,9 +138,9 @@ The backends then find the view's renderer:
    `MODEL_APPLICATION`. They are built from `build_main_view=`, plus `build_model=` and
    `setup_model=` for the model application.
 4. Add the new backend's `RENDERERS` to
-   `test_every_backend_registers_the_same_renderer_keys_except_graphical_maps` in
-   `tests/test_renderer_registry.py`. Register each supported view; Textual omits maps.
-   Then add tests for its renderers and its application. See
+   `test_every_backend_registers_the_same_renderer_keys_except_graphical_views` in
+   `tests/test_renderer_registry.py`. Register each supported view; Textual omits maps, and
+   only Qt draws meshes. Then add tests for its renderers and its application. See
    [Tests](development.md#tests).
 5. Add the backend and its extra to the "Backends" table of the
    [user guide](../user-guide/running-the-app.md#backends). In each feature section of the user

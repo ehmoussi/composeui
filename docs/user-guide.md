@@ -140,6 +140,10 @@ not in the package: run them from a clone of the repository (see
   - [Coordinates, points, and viewport](user-guide/maps.md#coordinates-points-and-viewport)
   - [Tiles and network access](user-guide/maps.md#tiles-and-network-access)
   - [What each backend draws](user-guide/maps.md#what-each-backend-draws)
+- [Meshes](user-guide/meshes.md)
+  - [The mesh and its groups](user-guide/meshes.md#the-mesh-and-its-groups)
+  - [Camera, groups, and edges](user-guide/meshes.md#camera-groups-and-edges)
+  - [What each backend draws](user-guide/meshes.md#what-each-backend-draws)
 - [Running work in threads](user-guide/threads.md)
   - [Job or task: which should you use?](user-guide/threads.md#job-or-task-which-should-you-use)
   - [Independent exports with jobs](user-guide/threads.md#independent-exports-with-jobs)
@@ -207,6 +211,7 @@ user-guide/organizing-the-window
 user-guide/tables
 user-guide/charts
 user-guide/maps
+user-guide/meshes
 user-guide/threads
 user-guide/sqlite-model
 user-guide/csv-import
