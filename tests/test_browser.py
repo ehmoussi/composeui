@@ -2701,6 +2701,8 @@ def test_a_narrow_text_editor_wraps_its_long_lines_each_beside_its_number(
         beside(2)
         beside(3)
     expect(lines.nth(2).locator(".cui-hl-string")).to_have_count(1)
+    # and once htmx settled them: it gives the colors the server's attributes again
+    expect(page.locator(".cui-editor-colors")).not_to_have_class(re.compile("htmx-settling"))
     beside(3)
     assert field.evaluate("field => field.scrollWidth - field.clientWidth") == 0
     page.close()

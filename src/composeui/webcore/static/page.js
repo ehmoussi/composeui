@@ -892,8 +892,9 @@
   /* a text editor: its field's text is transparent, over a `<pre>` that shows it, colored
      by the server. Typing shows the new text in the `<pre>` at once, plain; the server's
      colors replace it only while they are of the same text: a late answer is of an older
-     one. The numbers follow the lines, and both follow the field's scrolling: the text never
-     wraps, so a line of the text is a line of the numbers. The bar says where the caret is. */
+     one. The numbers follow the lines, and both follow the field's scrolling: a line of the
+     text is a line of the numbers, taller in a narrow editor, where the lines wrap. The bar
+     says where the caret is. */
   /** @param {HTMLTextAreaElement} field */
   function syncEditor(field) {
     var frame = /** @type {HTMLElement} */ (field.closest("[data-cui]"));
@@ -937,6 +938,16 @@
   var editorSizes = new ResizeObserver(function (entries) {
     entries.forEach(function (entry) {
       syncEditor(/** @type {HTMLTextAreaElement} */ (entry.target));
+    });
+  });
+  /* colors swapped in, or a whole editor: htmx settles the swap 20 ms later, and gives the
+     `<pre>` the server's `style` again, without the padding of `syncEditor`, so the lines wrap
+     anew. The page's observers don't see it: they watch the children and the field's size. */
+  document.addEventListener("htmx:afterSettle", function (event) {
+    var settled = /** @type {Element} */ (event.target);
+    var editor = settled.closest(".cui-editor") || settled;
+    editor.querySelectorAll("[data-text-editor]").forEach(function (element) {
+      syncEditor(/** @type {HTMLTextAreaElement} */ (element));
     });
   });
   /** @param {HTMLTextAreaElement} field */
