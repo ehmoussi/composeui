@@ -12,7 +12,7 @@ quickstart, `docs/user-guide/` for each feature, `docs/examples-guide.md` for th
 - Install everything needed for development:
 
   ```bash
-  uv sync --group dev --all-extras   # extras: pyside6, tui (Textual), web (Starlette), report, mesh, terminal-images, reload
+  uv sync --group dev --all-extras   # extras: pyside6, tui (Textual), web (Starlette), report, mesh, vtk, terminal-images, reload
   ```
 
   Add `--group textual-dev` for Textual's console (`textual console`). It is not in `dev`:

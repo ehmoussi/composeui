@@ -411,7 +411,7 @@ MESH_OTHER_OPACITY: Final = 0.2
 class MeshView(View):
     """An interactive 3D view of a mesh, its groups shown in their own colors.
 
-    Qt draws it with VTK, which the `mesh` extra installs, and the web with vtk.js: the user
+    Qt draws it with VTK, which the `vtk` extra installs, and the web with vtk.js: the user
     rotates the mesh with the left button, pans with the middle one, and zooms with the wheel.
     Textual doesn't render this view. Qt shows the `description` instead, without VTK or on a
     platform without OpenGL windows, such as Qt's ``offscreen`` one for tests, and the web in a

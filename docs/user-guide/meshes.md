@@ -5,11 +5,12 @@ part before a simulation, with the groups where it is fixed and where a load app
 diagram in the plane, use a [`DrawingView`](widgets.md#drawing).
 
 These sections cover the mesh and its groups, the view's camera, and what each backend draws.
-The view needs the `mesh` extra, which installs NumPy and VTK. Add it to the extra of your
-backend, `pyside6` or `web`:
+The view needs NumPy, which the `mesh` extra installs. On Qt, install the `vtk` extra instead,
+which installs NumPy and VTK. Add it to the extra of your backend:
 
 ```bash
-pip install "composeui[pyside6,mesh]"
+pip install "composeui[web,mesh]"      # the web
+pip install "composeui[pyside6,vtk]"   # Qt
 ```
 
 ```python
@@ -101,7 +102,7 @@ class BeamMainView(MainView):
 ## What each backend draws
 
 - **Qt** shows the outer surface of the mesh, which VTK draws in Qt's own OpenGL widget, with
-  the `mesh` extra. It draws on Linux, with X or Wayland, on Windows and on macOS. On a Qt
+  the `vtk` extra. It draws on Linux, with X or Wayland, on Windows and on macOS. On a Qt
   platform without OpenGL windows, such as `offscreen` for tests, or without VTK, the view
   shows its title and its `description`, and logs a warning.
 - **The web** shows the same surface, which vtk.js draws in the browser with WebGL. The

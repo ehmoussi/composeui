@@ -56,7 +56,8 @@ Each extra adds a backend or a feature:
 | `pyside6` | PySide6 | The Qt backend, a desktop window |
 | `tui` | Textual | The Textual backend, a terminal |
 | `report` | Matplotlib | The report images of charts |
-| `mesh` | NumPy, VTK | [3D meshes](https://ehmoussi.github.io/composeui/user-guide/meshes.html) on Qt |
+| `mesh` | NumPy | [3D meshes](https://ehmoussi.github.io/composeui/user-guide/meshes.html) on the web |
+| `vtk` | NumPy, VTK | [3D meshes](https://ehmoussi.github.io/composeui/user-guide/meshes.html) on Qt |
 | `terminal-images` | textual-image | [Images](https://ehmoussi.github.io/composeui/user-guide/widgets.html#image) in pixels on Textual, on Python 3.12 or later |
 | `reload` | watchfiles | Faster reloads in development |
 
