@@ -157,8 +157,6 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
 
 - **Color scales** (Now). A scale that maps values to colors, a table column colored by it, and a
   legend.
-- **Editing a record of a large table** (Now). A recipe: select the row, edit it in a form
-  dialog, write it with the app's own query.
 - **Moving rows** (Next). Move up and Move down in small tables, by keys or commands, and by drag
   and drop on Qt.
 - **Editing cells of a large table** (When needed).

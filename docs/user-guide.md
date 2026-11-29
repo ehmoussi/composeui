@@ -122,6 +122,7 @@ not in the package: run them from a clone of the repository (see
     - [Sorting and filtering a large table](user-guide/tables.md#sorting-and-filtering-a-large-table)
     - [Cells, selection, copy, and export](user-guide/tables.md#cells-selection-copy-and-export)
     - [Rows in SQLite](user-guide/tables.md#rows-in-sqlite)
+    - [Editing a record of a large table](user-guide/tables.md#editing-a-record-of-a-large-table)
     - [Rows in a dataframe](user-guide/tables.md#rows-in-a-dataframe)
 - [Charts](user-guide/charts.md)
   - [Kinds of chart](user-guide/charts.md#kinds-of-chart)
