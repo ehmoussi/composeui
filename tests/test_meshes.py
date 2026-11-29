@@ -197,9 +197,9 @@ def _grid(size: tuple[int, int, int], first: tuple[int, int, int] = (0, 0, 0)) -
 
 
 #: a cube cut into 6 tetrahedra around its diagonal 0-6, and into 2 wedges along its face 0-2-6-4,
-#: in VTK's order: a tetrahedron's first face points to its last point, a wedge's away from its top
+#: in VTK's order: the first face of a tetrahedron, and of a wedge, points to its other points
 _TETRAHEDRA = [(0, 1, 2, 6), (0, 2, 3, 6), (0, 3, 7, 6), (0, 7, 4, 6), (0, 4, 5, 6), (0, 5, 1, 6)]
-_WEDGES = [(0, 2, 1, 4, 6, 5), (0, 3, 2, 4, 7, 6)]
+_WEDGES = [(0, 1, 2, 4, 5, 6), (0, 2, 3, 4, 6, 7)]
 #: a cube's faces, each the base of a pyramid to its center, its normal pointing in (VTK's order)
 _PYRAMID_BASES = [
     (0, 1, 2, 3),
@@ -299,16 +299,11 @@ def test_flat_cells_and_lines_pass_through_and_cells_are_numbered_across_kinds()
     assert mesh_surface(mesh, [2]).segments.tolist() == []
 
 
-def _vtk_counts(mesh: Mesh) -> tuple[int, int, int]:
-    """Get the triangles, the faces' edges and the lines that VTK's surface filter draws."""
+def _vtk_grid(mesh: Mesh) -> Any:
+    """Get VTK's grid of the cells of `mesh`."""
     from vtkmodules.util.numpy_support import numpy_to_vtk  # noqa: PLC0415 (VTK: skipped without)
     from vtkmodules.vtkCommonCore import vtkIdList, vtkPoints  # noqa: PLC0415 (VTK's)
-    from vtkmodules.vtkCommonDataModel import (  # noqa: PLC0415 (VTK's)
-        vtkPolyData,
-        vtkUnstructuredGrid,
-    )
-    from vtkmodules.vtkFiltersCore import vtkExtractEdges  # noqa: PLC0415 (VTK's)
-    from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter  # noqa: PLC0415 (VTK's)
+    from vtkmodules.vtkCommonDataModel import vtkUnstructuredGrid  # noqa: PLC0415 (VTK's)
 
     vtk_types = {
         CellType.LINE: 3,
@@ -329,6 +324,26 @@ def _vtk_counts(mesh: Mesh) -> tuple[int, int, int]:
             for index in cell:
                 ids.InsertNextId(index)
             grid.InsertNextCell(vtk_types[kind], ids)
+    return grid
+
+
+def _vtk_valid(grid: Any) -> bool:
+    """Tell whether VTK finds each cell of `grid` valid: its points in its order, its faces out."""
+    from vtkmodules.vtkFiltersGeneral import vtkCellValidator  # noqa: PLC0415 (VTK's)
+
+    validator = vtkCellValidator()
+    validator.SetInputData(grid)
+    validator.Update()
+    states = validator.GetOutput().GetCellData().GetArray("ValidityState")
+    return all(states.GetTuple1(number) == 0 for number in range(states.GetNumberOfTuples()))
+
+
+def _vtk_counts(grid: Any) -> tuple[int, int, int]:
+    """Get the triangles, the faces' edges and the lines that VTK's surface filter draws."""
+    from vtkmodules.vtkCommonDataModel import vtkPolyData  # noqa: PLC0415 (VTK's)
+    from vtkmodules.vtkFiltersCore import vtkExtractEdges  # noqa: PLC0415 (VTK's)
+    from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter  # noqa: PLC0415 (VTK's)
+
     surface = vtkDataSetSurfaceFilter()
     surface.SetInputData(grid)
     surface.Update()
@@ -380,7 +395,13 @@ def test_the_surface_draws_what_vtk_s_surface_filter_draws() -> None:
     )
     surface = mesh_surface(mesh, np.arange(mesh.cell_count))
     counts = (len(surface.triangles), len(surface.edges), len(surface.segments))
-    assert counts == _vtk_counts(mesh)
+    grid = _vtk_grid(mesh)
+    assert counts == _vtk_counts(grid)
+    from vtkmodules.vtkCommonCore import vtkVersion  # noqa: PLC0415 (VTK's)
+
+    # VTK 9.7 turned its wedges over: 9.6 finds a wedge of 9.7's order inside out
+    if (vtkVersion.GetVTKMajorVersion(), vtkVersion.GetVTKMinorVersion()) >= (9, 7):
+        assert _vtk_valid(grid)
     solids = {kind: mesh.cells[kind] for kind in _SOLIDS}
     assert _normals_point_out(Mesh(mesh.points, solids))
 
