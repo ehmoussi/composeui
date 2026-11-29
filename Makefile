@@ -13,6 +13,7 @@ check_fix:
 .PHONY: lint
 lint: format check_fix
 	
+# then the scripts of `make specs`, files outside any package
 .PHONY: mypy
 mypy:
 	uv run --locked --group browser --all-extras mypy \
@@ -25,6 +26,7 @@ mypy:
 		--always-false=PYQT6 \
 		--always-true=PYSIDE6 \
 		--show-traceback
+	uv run --locked --group browser --all-extras mypy --config-file pyproject.toml specs/*.py
 
 # Tests import every backend and Playwright; static checks need their packages, not Chromium.
 TYPECHECK_RUN = uv run --locked --group typecheck --group browser --all-extras
@@ -206,29 +208,43 @@ js-check: $(TSC)
 		|| { echo "Delete $(JS_VENDOR)/ to download it again"; exit 1; }
 	$(TSC) -p js/tsconfig.json
 
-# TLC, TLA+'s model checker: it checks each design of specs/ (Name.tla, with its properties
-# in Name.cfg) in every state it can reach, each spec reported before failing. It needs Java
-# 11 or later. Downloaded once into specs/vendor/ (not committed), with TLC's states.
-TLA_TOOLS_VERSION := 1.7.4
+# everystate, a TLA+ model checker without Java: it checks each design of specs/ (Name.tla,
+# with its properties in Name.cfg) in every state it can reach, then the real code's runs of
+# the specs with a recorder, each spec reported before failing (specs/check_specs.py).
+# Downloaded once into specs/vendor/ (not committed), its platform in the name, the same names
+# as TypeScript's: override it as for TypeScript, e.g. `make specs EVERYSTATE_PLATFORM=linux-arm64`.
+EVERYSTATE_VERSION := 0.4.2
 SPECS_VENDOR := specs/vendor
-TLA_TOOLS := $(SPECS_VENDOR)/tla2tools-$(TLA_TOOLS_VERSION).jar
-# the SHA-256 of tla2tools.jar, a release asset of github.com/tlaplus/tlaplus: change it with
-# the version
-TLA_TOOLS_SHA256 := 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+EVERYSTATE_PLATFORMS := linux-x64 linux-arm64 darwin-x64 darwin-arm64 win32-x64
+EVERYSTATE_PLATFORM ?= $(TSC_PLATFORM)
+EVERYSTATE_SUFFIX := $(if $(filter win32-%,$(EVERYSTATE_PLATFORM)),.exe)
+EVERYSTATE_DIR := $(SPECS_VENDOR)/everystate-$(EVERYSTATE_VERSION)-$(EVERYSTATE_PLATFORM)
+EVERYSTATE := $(EVERYSTATE_DIR)/everystate$(EVERYSTATE_SUFFIX)
+# the SHA-256 of each release archive (github.com/mattzcarey/everystate): change them with the
+# version, which CI then checks against TLC (the specs job of ci.yml)
+EVERYSTATE_SHA256_linux-x64 := 3235228424c786aff28896a7c96f3ffb3656394f67a0a0b563d59b0a5a0570a5
+EVERYSTATE_SHA256_linux-arm64 := f8b6caf3cf54a403d28b736fadc0c37669d2d464cdce6c264700e53ce0c823ca
+EVERYSTATE_SHA256_darwin-x64 := e8737148b168b3a632cc63c4f12019c91d4413beab9110fdeeb4b3b49d19ed9f
+EVERYSTATE_SHA256_darwin-arm64 := 9e8be01eb94b926ee52e30db17c38bf9af74148e1fabb8dc97913e8500277937
+EVERYSTATE_SHA256_win32-x64 := f0d7a7300265077df75ee1832f797cc092e95109d25fb3fec077f2cae0381bd5
+EVERYSTATE_SHA256 := $(EVERYSTATE_SHA256_$(EVERYSTATE_PLATFORM))
 
-$(TLA_TOOLS):
-	$(call fetch,https://github.com/tlaplus/tlaplus/releases/download/v$(TLA_TOOLS_VERSION)/tla2tools.jar,$@,$(TLA_TOOLS_SHA256))
+$(EVERYSTATE):
+	$(if $(filter $(EVERYSTATE_PLATFORM),$(EVERYSTATE_PLATFORMS)),,\
+		$(error No everystate binary for '$(EVERYSTATE_PLATFORM)': pass one of \
+		$(EVERYSTATE_PLATFORMS) as EVERYSTATE_PLATFORM))
+	$(call fetch,https://github.com/mattzcarey/everystate/releases/download/v$(EVERYSTATE_VERSION)/everystate-$(EVERYSTATE_PLATFORM).tar.gz,$(EVERYSTATE_DIR).tar.gz,$(EVERYSTATE_SHA256))
+	mkdir -p $(EVERYSTATE_DIR) && tar -xzf $(EVERYSTATE_DIR).tar.gz -C $(EVERYSTATE_DIR)
+	# the archive's binary has no execute bit
+	chmod +x $@
 
+# the archive kept beside it: checked again on each run, as TypeScript's is. The recorders
+# run the web backend
 .PHONY: specs
-specs: $(TLA_TOOLS)
-	@echo "$(TLA_TOOLS_SHA256)  $(TLA_TOOLS)" | $(SHA256SUM) -c \
+specs: $(EVERYSTATE)
+	@echo "$(EVERYSTATE_SHA256)  $(EVERYSTATE_DIR).tar.gz" | $(SHA256SUM) -c \
 		|| { echo "Delete $(SPECS_VENDOR)/ to download it again"; exit 1; }
-	@status=0; for config in specs/*.cfg; do \
-		name=$$(basename $$config .cfg); \
-		java -XX:+UseParallelGC -cp $(TLA_TOOLS) tlc2.TLC -cleanup \
-			-metadir $(SPECS_VENDOR)/states/$$name -config $$config specs/$$name.tla \
-			|| status=1; \
-	done; exit $$status
+	uv run --locked --extra web python specs/check_specs.py everystate $(EVERYSTATE)
 
 # the web page's scripts from npm, through unpkg, and uPlot's stylesheet, which app.css
 # imports: committed, so the package needs no download. Change a version and its SHA-256,

@@ -32,7 +32,7 @@ make hooks         # git's hooks of .githooks/ in this clone
 make browser-test  # the web backend in headless Chromium (tests/test_browser.py, Playwright)
 make translations  # each app's catalogs against the text it translates
 make js-check      # the page's scripts against their JSDoc types (TypeScript's compiler)
-make specs         # the TLA+ specs of specs/ in TLC, TLA+'s model checker (needs Java 11 or later)
+make specs         # the TLA+ specs of specs/, and the code's runs against them, in everystate
 make check         # lint + mypy + translations + js-check
 make all           # clean + check + test
 make css           # rebuild webcore/static/app.css after changing classes in webcore
@@ -46,8 +46,8 @@ the Windows job in CI, run `.\make.ps1 translations test`. The Linux `check` job
 `make mypy`. The `browser` job runs `make js-check`. Locally, `make check` includes both.
 
 In PowerShell, pass `EXAMPLES` as `-Examples pipeform, batman`, `TAILWIND_PLATFORM` as
-`-TailwindPlatform`, `TSC_PLATFORM` as `-TscPlatform`, `PYTEST_WORKERS` as `-Workers`, and
-`SLOW_TESTS` as `-SlowTests`.
+`-TailwindPlatform`, `TSC_PLATFORM` as `-TscPlatform`, `EVERYSTATE_PLATFORM` as
+`-EverystatePlatform`, `PYTEST_WORKERS` as `-Workers`, and `SLOW_TESTS` as `-SlowTests`.
 When you change a target in the `Makefile`, change it in `make.ps1` too:
 `tests/test_code_rules.py` checks that both have the same targets and translated apps.
 
@@ -163,12 +163,23 @@ Every behavior change needs a test in `tests/`.
 - `specs/` holds TLA+ specs: models of a design that several threads share, such as `Task`'s repeats
   in `core/jobs.py` (`RepeatingTasks.tla`), or of a state that events reach in any order, such as
   the web's Log out in `webcore/routes.py` and `webcore/session.py` (`LogOut.tla`). A spec's `.cfg`
-  file names the properties to check. `make specs` checks each spec with TLC, TLA+'s model checker,
-  in every state that the spec can reach. It needs Java 11 or later.
-- `make specs` downloads TLC once into `specs/vendor/`, which is not committed. TLC keeps its
-  states there too. It checks the file's SHA-256 against the one in the `Makefile` and
-  `make.ps1`. When you change `TLA_TOOLS_VERSION`, change the SHA-256 in both files, and
-  delete `specs/vendor/`.
+  file names the properties to check. `make specs` checks each spec with everystate, a TLA+ model
+  checker without Java, in every state that the spec can reach (`specs/check_specs.py`).
+- A spec's `.cfg` also records what checking it finds, in a comment:
+  `\* checked: N distinct states, depth D`. `make specs` fails when the checker finds other
+  numbers. Change the line with the spec. A checker that misses states would pass a broken spec:
+  the numbers show it.
+- Then `make specs` records runs of the real code, and checks that the spec allows each run
+  (`everystate conform`). `specs/log_out_traces.py` drives the web's Log out with Starlette's test
+  client, and logs the session's state after each request with the spec's variable names. A run
+  that the spec doesn't allow means that the spec no longer describes the code, which model
+  checking alone can't see. When the spec's variables change, or the code that the recorder
+  reads, change the recorder too.
+- `make specs` downloads everystate once into `specs/vendor/`, which is not committed, its
+  platform in the name. It checks the archive's SHA-256 against the one in the `Makefile` and
+  `make.ps1`. When you change `EVERYSTATE_VERSION`, change the SHA-256 of each platform in both
+  files. CI then checks the specs with TLC too, TLA+'s first model checker: it must find the same
+  numbers.
 
 ## Translations
 
@@ -267,8 +278,8 @@ files, and delete `js/vendor/`.
   swaps, reload, dialogs and screens, or a file being replaced.
 - When you change code that a TLA+ spec of `specs/` models, change the spec in the same
   commit and run `make specs` (see [Tests](#tests)). For a design that is not settled yet, you
-  can write the spec before the code: TLC finds a bad order of events sooner. A new spec adds
-  the module it models to the file filter of the `specs` job in `ci.yml`.
+  can write the spec before the code: the model checker finds a bad order of events sooner. A
+  new spec adds the module it models to the file filter of the `specs` job in `ci.yml`.
 - The `__all__` of each module of `composeui.core` is its public API. The API reference
   shows only these names, and `tests/test_docs.py` checks that the docs and the examples
   import no other name. Add a name that apps use to `__all__`. The other names, also those
@@ -322,9 +333,11 @@ the lint, `make mypy`, `make translations`, and `make test` on Python 3.9 to 3.1
 `make js-check`, `make browser-test` and `make docs` on Python 3.13. On Windows, it runs
 `.\make.ps1 translations test`, and on macOS `make translations test`, on Python 3.9 and
 3.14. The `without-extras` job runs the tests on Python 3.9 without any extra, as an app with
-one backend installs ComposeUI. The `specs` job runs `make specs` with the runner's Java. It
-runs only for a change of `specs/`, `core/jobs.py`, the `Makefile` or `ci.yml`. When it runs,
-the "Required checks" job needs it to pass. Run `make check test` before you commit.
+one backend installs ComposeUI. The `specs` job runs `make specs`. It runs only for a change of
+`specs/`, the modules that the specs model, the `Makefile` or `ci.yml`. When the pull request
+changes `EVERYSTATE_VERSION` or its SHA-256, the job also checks the specs with TLC, on the
+runner's Java. When it runs, the "Required checks" job needs it to pass. Run `make check test`
+before you commit.
 
 On a pull request, the `repeat` job runs each test module that the pull request adds or
 changes on Windows with Python 3.9, the slowest runner. It runs each module 20 times, and

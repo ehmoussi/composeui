@@ -7,6 +7,7 @@
     .\make.ps1 screenshots -Examples pipeform, batman
     .\make.ps1 css -TailwindPlatform windows-x64
     .\make.ps1 js-check -TscPlatform win32-x64
+    .\make.ps1 specs -EverystatePlatform win32-x64
     .\make.ps1 test -Workers 8
     .\make.ps1 slow-test -SlowTests tests/textualcore/test_files.py
 #>
@@ -25,6 +26,8 @@ param(
     [string] $TailwindPlatform = '',
     # TypeScript's release name for this machine, detected when empty
     [string] $TscPlatform = '',
+    # everystate's release name for this machine, detected when empty
+    [string] $EverystatePlatform = '',
     # the test workers (pytest-xdist): a number, or 'auto' for a worker per CPU
     [string] $Workers = 'auto',
     # the tests that slow-test runs (all of them by default)
@@ -77,14 +80,20 @@ $TscSha256 = @{
     'win32-arm64'  = '0a73534e6ee50cdbb2a29ac48657ca0ad13cf0f424cf63808e4df7baeb87b8be'
 }
 
-# TLC, TLA+'s model checker: it checks each design of specs/ (Name.tla, with its properties
-# in Name.cfg). It needs Java 11 or later. Downloaded once into specs/vendor/, with TLC's
-# states.
-$TlaToolsVersion = '1.7.4'
+# everystate, a TLA+ model checker without Java: it checks each design of specs/ (Name.tla,
+# with its properties in Name.cfg) in every state it can reach, then the real code's runs of
+# the specs with a recorder (specs/check_specs.py). Downloaded once into specs/vendor/.
+$EverystateVersion = '0.4.2'
 $SpecsVendor = 'specs/vendor'
-# the SHA-256 of tla2tools.jar, a release asset of github.com/tlaplus/tlaplus: change it with
-# the version
-$TlaToolsSha256 = '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88'
+# the SHA-256 of each release archive (github.com/mattzcarey/everystate): change them with the
+# version, which CI then checks against TLC (the specs job of ci.yml)
+$EverystateSha256 = @{
+    'linux-x64'    = '3235228424c786aff28896a7c96f3ffb3656394f67a0a0b563d59b0a5a0570a5'
+    'linux-arm64'  = 'f8b6caf3cf54a403d28b736fadc0c37669d2d464cdce6c264700e53ce0c823ca'
+    'darwin-x64'   = 'e8737148b168b3a632cc63c4f12019c91d4413beab9110fdeeb4b3b49d19ed9f'
+    'darwin-arm64' = '9e8be01eb94b926ee52e30db17c38bf9af74148e1fabb8dc97913e8500277937'
+    'win32-x64'    = 'f0d7a7300265077df75ee1832f797cc092e95109d25fb3fec077f2cae0381bd5'
+}
 
 # the web page's scripts from npm, through unpkg, and uPlot's stylesheet, which app.css
 # imports: committed, so the package needs no download. Change a version and its SHA-256,
@@ -257,6 +266,9 @@ function Invoke-Mypy {
         '--always-true=PYSIDE6',
         '--show-traceback'
     )
+    # the scripts of `make specs`, files outside any package
+    Invoke-Native uv @('run', '--locked', '--group', 'browser', '--all-extras', 'mypy',
+        '--config-file', 'pyproject.toml', 'specs/check_specs.py', 'specs/log_out_traces.py')
 }
 
 # Tests import every backend and Playwright; static checks do not need Chromium.
@@ -401,20 +413,30 @@ function Invoke-JsCheck {
     Invoke-Native (Resolve-Path $tsc).Path @('-p', 'js/tsconfig.json')
 }
 
-# each spec reported before failing
+# the archive kept beside it: checked again on each run, as TypeScript's is. The recorders
+# run the web backend
 function Invoke-Specs {
-    $tlaTools = "$SpecsVendor/tla2tools-$TlaToolsVersion.jar"
-    $url = 'https://github.com/tlaplus/tlaplus/releases/download/' +
-        "v$TlaToolsVersion/tla2tools.jar"
-    Invoke-Download $url $tlaTools $TlaToolsSha256 -Vendor $SpecsVendor
-    $failed = @()
-    foreach ($config in Get-ChildItem specs -Filter *.cfg) {
-        $name = $config.BaseName
-        & java -XX:+UseParallelGC -cp $tlaTools tlc2.TLC -cleanup `
-            -metadir "$SpecsVendor/states/$name" -config "specs/$name.cfg" "specs/$name.tla"
-        if ($LASTEXITCODE -ne 0) { $failed += $name }
+    $platform = $EverystatePlatform
+    if (-not $platform) { $platform = Get-Platform -MacOS 'darwin' -Windows 'win32' }
+    if (-not $EverystateSha256.ContainsKey($platform)) {
+        throw ("No everystate binary for '$platform': pass one of " +
+            "$($EverystateSha256.Keys -join ' ') as -EverystatePlatform")
     }
-    if ($failed.Count -gt 0) { throw "TLC found an error in: $($failed -join ', ')" }
+    $suffix = if ($platform -like 'win32-*') { '.exe' } else { '' }
+    $directory = "$SpecsVendor/everystate-$EverystateVersion-$platform"
+    $url = 'https://github.com/mattzcarey/everystate/releases/download/' +
+        "v$EverystateVersion/everystate-$platform.tar.gz"
+    $everystate = "$directory/everystate$suffix"
+    $isNew = -not (Test-Path "$directory.tar.gz")
+    Invoke-Download $url "$directory.tar.gz" $EverystateSha256[$platform] -Vendor $SpecsVendor
+    if ($isNew -or -not (Test-Path $everystate)) {
+        New-Item -ItemType Directory -Force $directory | Out-Null
+        Invoke-Native tar @('-xzf', "$directory.tar.gz", '-C', $directory)
+        # the archive's binary has no execute bit
+        if ($suffix -eq '') { Invoke-Native chmod @('+x', $everystate) }
+    }
+    Invoke-Native uv @('run', '--locked', '--extra', 'web', 'python', 'specs/check_specs.py',
+        'everystate', (Resolve-Path $everystate).Path)
 }
 
 # Cally's file has no license comment: it gets Cally's LICENSE as one; uPlot's has only its

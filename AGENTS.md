@@ -36,7 +36,7 @@ make hooks   # git's hooks of .githooks/ in this clone (core.hooksPath)
 make browser-test  # the web backend in headless Chromium (tests/test_browser.py, Playwright)
 make translations  # each app's catalogs against the text it translates (TRANSLATED_MAIN_VIEWS)
 make js-check  # the page's scripts against their JSDoc types (TypeScript's compiler, no Node)
-make specs  # the TLA+ specs of specs/ in TLC, TLA+'s model checker (needs Java 11 or later)
+make specs  # the TLA+ specs of specs/, and the code's runs against them, in everystate (no Java)
 make check   # lint + mypy + translations + js-check
 make all     # clean + check + test
 make css     # rebuild webcore/static/app.css after changing classes in webcore (commit it)
@@ -49,8 +49,8 @@ On Windows without `make`, the matching targets are in `make.ps1`. Run
 `.\make.ps1 translations test` to match the Windows CI job. The Linux `check` job runs
 `make mypy`. The `browser` job runs `make js-check`. Locally, `make check` includes both.
 In PowerShell, use `-Examples pipeform, batman` for `EXAMPLES`, `-TailwindPlatform` for
-`TAILWIND_PLATFORM`, `-TscPlatform` for `TSC_PLATFORM`, `-Workers` for `PYTEST_WORKERS`, and
-`-SlowTests` for `SLOW_TESTS`.
+`TAILWIND_PLATFORM`, `-TscPlatform` for `TSC_PLATFORM`, `-EverystatePlatform` for
+`EVERYSTATE_PLATFORM`, `-Workers` for `PYTEST_WORKERS`, and `-SlowTests` for `SLOW_TESTS`.
 Keep `make.ps1` in step with the `Makefile`, including its `$TranslatedMainViews` list
 (`TRANSLATED_MAIN_VIEWS`): `tests/test_code_rules.py` checks both.
 
@@ -85,7 +85,7 @@ src/composeui/
     _renderers/  # its renderers, a module per family (renderers.py maps their keys)
 css/             # source of webcore/static/app.css (`make css`; tools land in css/vendor/)
 js/              # the scripts' type check (`make js-check`; TypeScript lands in js/vendor/)
-specs/           # TLA+ specs, checked by TLC (`make specs`; TLC lands in specs/vendor/)
+specs/           # TLA+ specs, checked by everystate (`make specs`; it lands in specs/vendor/)
 src/examples/    # example apps (pipeform.py, pipecatalogue.py, ...), also used by tests; not in the wheel
 tests/           # pytest suite (pytest-qt, pytest-asyncio, Textual run_test pilot)
   qtcore/        # the Qt backend's tests, a module per family, as in _renderers/
@@ -214,6 +214,13 @@ docs/            # user guide, examples guide, technical guide; Sphinx site (con
   and `LogOut.tla` the web's Log out in `webcore/routes.py` and `webcore/session.py`.
   The spec can come before the code, for a design that is not settled yet. A new spec adds the
   module it models to the file filter of the `specs` job in `ci.yml`.
+- A spec's `.cfg` records what checking it finds (`\* checked: N distinct states, depth D`):
+  change the line with the spec. A checker that misses states finds fewer and passes a broken
+  spec. CI checks the same numbers with TLC when `EVERYSTATE_VERSION` changes.
+- `make specs` also records runs of the real code and checks that the spec allows each
+  (`everystate conform`): `specs/log_out_traces.py` for `LogOut.tla`. When the spec's variables
+  or the code they read change, change the recorder too. A run that the spec doesn't allow means
+  that the spec no longer describes the code: fix the spec or the code, not the run.
 - The public API is the `__all__` of each `composeui.core` module: the API reference shows
   only it, and `tests/test_docs.py` checks that the docs and examples import nothing else.
   Add a name that apps use to it. The other names, also those the backends import, can
