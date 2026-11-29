@@ -563,3 +563,193 @@ def test_a_med_file_read_with_meshlane_keeps_its_cells_their_order_and_its_face_
     assert _same_cells(mesh, {**cells, CellType.QUAD: _bottom()})
     assert _rows(mesh, mesh.groups["bottom"]) == {tuple(face) for face in _bottom().tolist()}
     assert _normals_point_out(_solids(mesh))
+
+
+class _MedArray(NamedTuple):
+    values: list[int]
+
+    def toNumPyArray(self) -> Any:  # noqa: N802 (MEDCoupling's name)
+        return np.array(self.values)
+
+
+class _MedCouplingUMesh(NamedTuple):
+    """What a `MEDCouplingUMesh` has: on every Python and platform, as MEDCoupling's wheels aren't.
+
+    Each cell is its type, then its points, in MED's order.
+    """
+
+    coords: Any
+    cells: list[tuple[int, ...]]
+
+    def getCoords(self) -> _MedArray:  # noqa: N802 (MEDCoupling's name)
+        return _MedArray(self.coords)
+
+    def getNodalConnectivity(self) -> _MedArray:  # noqa: N802 (MEDCoupling's name)
+        return _MedArray([value for cell in self.cells for value in cell])
+
+    def getNodalConnectivityIndex(self) -> _MedArray:  # noqa: N802 (MEDCoupling's name)
+        return _MedArray(np.cumsum([0, *map(len, self.cells)]).tolist())
+
+
+class _MedFileUMesh(NamedTuple):
+    """What a `MEDFileUMesh` has: its levels, and the groups of each, in its numbers of cells."""
+
+    coords: Any
+    levels: dict[int, tuple[list[tuple[int, ...]], dict[str, list[int]]]]
+
+    def getCoords(self) -> _MedArray:  # noqa: N802 (MEDCoupling's name)
+        return _MedArray(self.coords)
+
+    def getNonEmptyLevels(self) -> tuple[int, ...]:  # noqa: N802 (MEDCoupling's name)
+        return tuple(self.levels)
+
+    def getMeshAtLevel(self, level: int) -> _MedCouplingUMesh:  # noqa: N802 (MEDCoupling's name)
+        return _MedCouplingUMesh(self.coords, self.levels[level][0])
+
+    def getGroupsOnSpecifiedLev(self, level: int) -> list[str]:  # noqa: N802 (MEDCoupling's name)
+        return list(self.levels[level][1])
+
+    def getGroupArr(  # noqa: N802 (MEDCoupling's name)
+        self, level: int, name: str, renumber: bool
+    ) -> _MedArray:
+        assert not renumber  # the numbers in the level
+        return _MedArray(self.levels[level][1][name])
+
+
+#: MEDCoupling's types of cells (`NORM_*`)
+_POINT1, _SEG2, _TRI3, _QUAD4, _POLYGON, _TETRA4, _PYRA5, _TETRA10 = 0, 1, 3, 4, 5, 14, 15, 20
+
+
+def test_a_medcoupling_mesh_gives_the_cells_of_its_levels_in_vtk_s_order_and_their_groups() -> None:
+    points = [*_CUBE, (0.5, 0.5, 0.5)]
+    volume: list[tuple[int, ...]] = [
+        (_TETRA10, 0, 1, 6, 2, *[8] * 6),  # its corners in MED's order, then its mid-side points
+        (_PYRA5, 0, 3, 2, 1, 8),
+        (_TETRA4, 0, 1, 6, 2),
+        (_POINT1, 5),
+    ]
+    faces: list[tuple[int, ...]] = [(_QUAD4, 0, 1, 2, 3), (_SEG2, 0, 4)]
+    file_mesh = _MedFileUMesh(
+        points,
+        {
+            0: (volume, {"apex": [1, 3], "tetrahedra": [0, 2], "edge": [2]}),
+            -1: (faces, {"bottom": [0], "edge": [1]}),
+            -3: ([(_POINT1, 7)], {"corner": [0]}),
+        },
+    )
+    mesh = Mesh.from_medcoupling(file_mesh)
+    assert list(mesh.cells) == [CellType.TETRA, CellType.PYRAMID, CellType.LINE, CellType.QUAD]
+    assert mesh.cells[CellType.TETRA].tolist() == [[0, 1, 2, 6], [0, 1, 2, 6]]
+    assert mesh.cells[CellType.PYRAMID].tolist() == [[0, 1, 2, 3, 8]]
+    assert mesh.cells[CellType.LINE].tolist() == [[0, 4]]
+    assert mesh.cells[CellType.QUAD].tolist() == [[0, 1, 2, 3]]
+    groups = {name: numbers.tolist() for name, numbers in mesh.groups.items()}
+    assert groups == {
+        "apex": [2],
+        "tetrahedra": [0, 1],
+        "edge": [0, 3],
+        "bottom": [4],
+        "corner": [],
+    }
+    assert _normals_point_out(_solids(mesh))
+    alone = Mesh.from_medcoupling(_MedCouplingUMesh(points, volume))
+    assert alone.cells[CellType.PYRAMID].tolist() == [[0, 1, 2, 3, 8]]
+    assert dict(alone.groups) == {}
+
+
+@pytest.mark.parametrize(("code", "name"), [(_POLYGON, "NORM_POLYGON"), (22, "type 22")])
+def test_a_medcoupling_mesh_of_cells_that_a_mesh_cannot_hold_raises(code: int, name: str) -> None:
+    cells: list[tuple[int, ...]] = [(_TRI3, 0, 1, 2), (code, 0, 1, 2, 3)]
+    with pytest.raises(ValueError, match=f"MEDCoupling's {name} cells"):
+        Mesh.from_medcoupling(_MedCouplingUMesh(_POINTS, cells))
+
+
+def test_a_medcoupling_group_of_cells_outside_its_level_raises() -> None:
+    # the cell 1 of the volumes would be the triangle, the cell 1 of the mesh
+    levels: dict[int, tuple[list[tuple[int, ...]], dict[str, list[int]]]] = {
+        0: ([(_TETRA4, 0, 1, 2, 3)], {"apex": [1]}),
+        -1: ([(_TRI3, 0, 1, 2)], {}),
+    }
+    with pytest.raises(ValueError, match="'apex' of cells outside the 1 cells of level 0"):
+        Mesh.from_medcoupling(_MedFileUMesh(_POINTS, levels))
+
+
+def test_a_med_file_read_with_medcoupling_keeps_its_cells_their_order_and_its_face_group(
+    tmp_path: Path,
+) -> None:
+    mc = pytest.importorskip("medcoupling")
+    points, cells = _mixed_block()
+    types = {
+        CellType.TETRA: mc.NORM_TETRA4,
+        CellType.PYRAMID: mc.NORM_PYRA5,
+        CellType.WEDGE: mc.NORM_PENTA6,
+        CellType.HEXAHEDRON: mc.NORM_HEXA8,
+    }
+    # the corners in MED's order, which MEDCoupling checks below
+    med_corners = {
+        CellType.TETRA: [0, 1, 3, 2],
+        CellType.PYRAMID: [0, 3, 2, 1, 4],
+        CellType.WEDGE: [3, 4, 5, 0, 1, 2],
+        CellType.HEXAHEDRON: [4, 5, 6, 7, 0, 1, 2, 3],
+    }
+    coords = mc.DataArrayDouble(np.ascontiguousarray(points))
+    volume = mc.MEDCouplingUMesh("block", 3)
+    volume.setCoords(coords)
+    volume.allocateCells()
+    for kind in sorted(cells, key=types.__getitem__):  # a MED file's order: by type
+        for cell in cells[kind][:, med_corners[kind]].tolist():
+            volume.insertNextCell(types[kind], cell)
+    volume.finishInsertingCells()
+    absolute = False  # signed volumes: positive for a cell in MED's order
+    assert (volume.getMeasureField(absolute).getArray().toNumPyArray() > 0).all()
+    faces = mc.MEDCouplingUMesh("block", 2)
+    faces.setCoords(coords)
+    faces.allocateCells()
+    for quad in _bottom().tolist():
+        faces.insertNextCell(mc.NORM_QUAD4, quad)
+    faces.finishInsertingCells()
+    file_mesh = mc.MEDFileUMesh()
+    file_mesh.setMeshAtLevel(0, volume)
+    file_mesh.setMeshAtLevel(-1, faces)
+    bottom = mc.DataArrayInt([0, 1, 2, 3])  # a NumPy array must have its width: 32 bits on Windows
+    bottom.setName("bottom")
+    file_mesh.setGroupsAtLevel(-1, [bottom])
+    path = str(tmp_path / "block.med")
+    file_mesh.write(path, 2)
+
+    mesh = Mesh.from_medcoupling(mc.MEDFileUMesh.New(path))
+    assert _same_cells(mesh, {**cells, CellType.QUAD: _bottom()})
+    assert _rows(mesh, mesh.groups["bottom"]) == {tuple(face) for face in _bottom().tolist()}
+    assert _normals_point_out(_solids(mesh))
+    assert _same_cells(Mesh.from_medcoupling(volume), cells)
+
+
+def test_a_structured_medcoupling_mesh_and_a_line_s_points_give_their_cells_and_groups(
+    tmp_path: Path,
+) -> None:
+    mc = pytest.importorskip("medcoupling")
+    axis = mc.DataArrayDouble([0.0, 1.0, 2.0])
+    line = mc.MEDCouplingCMesh("line")
+    line.setCoords(axis)  # its points: one coordinate each
+    mesh = Mesh.from_medcoupling(line)
+    assert mesh.points.tolist() == [[0, 0, 0], [1, 0, 0], [2, 0, 0]]
+    assert mesh.cells[CellType.LINE].tolist() == [[0, 1], [1, 2]]
+    grid = mc.MEDCouplingCMesh("grid")
+    grid.setCoords(axis, axis)
+    file_mesh = mc.MEDFileCMesh.New()
+    file_mesh.setMesh(grid)
+    corner = mc.DataArrayInt([3])
+    corner.setName("corner")
+    file_mesh.setGroupsAtLevel(0, [corner])
+    path = str(tmp_path / "grid.med")
+    file_mesh.write(path, 2)
+
+    mesh = Mesh.from_medcoupling(mc.MEDFileCMesh.New(path))
+    assert len(mesh.cells[CellType.QUAD]) == 4
+    corner_cell = mesh.cells[CellType.QUAD][mesh.groups["corner"]]
+    assert sorted(map(tuple, mesh.points[corner_cell[0]].tolist())) == [
+        (1, 1, 0),
+        (1, 2, 0),
+        (2, 1, 0),
+        (2, 2, 0),
+    ]

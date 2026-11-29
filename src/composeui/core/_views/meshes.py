@@ -7,10 +7,10 @@ import hashlib
 import math
 import re
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, Optional, Protocol
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, Optional, Protocol, Union
 
 import attrs
-from typing_extensions import override
+from typing_extensions import TypeIs, override
 
 from composeui.core._views.base import OMIT, UI_TEXT, View, define_view
 from composeui.core.signal import SignalNoArgs
@@ -246,6 +246,47 @@ class Mesh:
         }
         return _gathered(mesh.points, parts, first, groups)
 
+    @classmethod
+    def from_medcoupling(
+        cls, mesh: Union[MedCouplingUMeshLike, MedCouplingStructuredLike, MedFileMeshLike]
+    ) -> Mesh:
+        """Make a mesh of a MEDCoupling mesh, such as a `MEDCouplingUMesh` or a `MEDFileUMesh`.
+
+        A `MEDFileUMesh`, such as ``MEDFileUMesh.New(path)`` reads, gives the cells of each of its
+        levels, the faces of a volume mesh too, and its groups of cells. A structured mesh, such
+        as a `MEDCouplingCMesh` or a `MEDFileCMesh`, becomes unstructured first. A cell of higher
+        order keeps its corners, and a vertex cell is left out. A polygon, a polyhedron or
+        another kind of cell raises a `ValueError`. The groups of points are left out.
+        """
+        import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+        levels = (
+            [
+                (
+                    f"level {level}",
+                    _unstructured(mesh.getMeshAtLevel(level)),
+                    {
+                        name: mesh.getGroupArr(level, name, _IN_LEVEL).toNumPyArray()
+                        for name in mesh.getGroupsOnSpecifiedLev(level)
+                    },
+                )
+                for level in mesh.getNonEmptyLevels()
+            ]
+            if _is_med_file_mesh(mesh)
+            else [("the mesh", _unstructured(mesh), {})]
+        )
+        parts: list[_Part] = []
+        groups: dict[str, list[NDArray[Any]]] = {}
+        first = 0
+        for where, level_mesh, level_groups in levels:
+            count = _medcoupling_parts(level_mesh, first, parts)
+            for name, numbers in level_groups.items():
+                groups.setdefault(name, []).append(_in_block(name, numbers, first, count, where))
+            first += count
+        # the levels share their points; a file of points only has nothing to draw
+        points = _med_points(levels[0][1].getCoords()) if levels else np.zeros((0, _SPACE))
+        return _gathered(points, parts, first, groups)
+
 
 class MeshioCellBlockLike(Protocol):
     """A block of cells of one kind of a meshio or meshlane mesh."""
@@ -267,6 +308,39 @@ class MeshioMeshLike(Protocol):
     def cell_sets(self) -> Mapping[str, Sequence[Optional[ArrayLike]]]: ...
 
 
+class MedCouplingArrayLike(Protocol):
+    """A MEDCoupling array: a `DataArrayDouble` or a `DataArrayInt`."""
+
+    def toNumPyArray(self, /) -> NDArray[Any]: ...  # noqa: N802 (MEDCoupling's name)
+
+
+class MedCouplingUMeshLike(Protocol):
+    """A MEDCoupling `MEDCouplingUMesh`: points, and the cells of one dimension."""
+
+    def getCoords(self, /) -> MedCouplingArrayLike: ...  # noqa: N802 (MEDCoupling's name)
+    def getNodalConnectivity(self, /) -> MedCouplingArrayLike: ...  # noqa: N802 (MEDCoupling's name)
+    def getNodalConnectivityIndex(self, /) -> MedCouplingArrayLike: ...  # noqa: N802 (MEDCoupling's name)
+
+
+class MedCouplingStructuredLike(Protocol):
+    """A structured MEDCoupling mesh, such as a `MEDCouplingCMesh`: its cells unstructured."""
+
+    def buildUnstructured(self, /) -> MedCouplingUMeshLike: ...  # noqa: N802 (MEDCoupling's name)
+
+
+class MedFileMeshLike(Protocol):
+    """A MEDCoupling `MEDFileUMesh` or `MEDFileCMesh`: the cells of each level, and their groups."""
+
+    def getNonEmptyLevels(self, /) -> Sequence[int]: ...  # noqa: N802 (MEDCoupling's name)
+    def getMeshAtLevel(  # noqa: N802 (MEDCoupling's name)
+        self, level: int, /
+    ) -> Union[MedCouplingUMeshLike, MedCouplingStructuredLike]: ...
+    def getGroupsOnSpecifiedLev(self, level: int, /) -> Sequence[str]: ...  # noqa: N802 (MEDCoupling's name)
+    def getGroupArr(  # noqa: N802 (MEDCoupling's name)
+        self, level: int, name: str, renumber: bool, /
+    ) -> MedCouplingArrayLike: ...
+
+
 #: cells of one kind from another library: their corners in VTK's order, and their numbers there
 _Part = tuple[CellType, "NDArray[Any]", "NDArray[Any]"]
 #: meshio's names of cells whose first points are the corners, as in VTK: "triangle6" and such
@@ -281,6 +355,93 @@ def _meshio_kind(name: str) -> Optional[CellType]:
         return None
     cells = f"meshio's {name}"
     raise _unknown_cells(cells)
+
+
+#: the kind of each type of MEDCoupling's cells (its `NORM_*`), None for a vertex
+_MEDCOUPLING_KINDS: Final = {
+    0: None,  # POINT1
+    1: CellType.LINE,  # SEG2
+    2: CellType.LINE,  # SEG3
+    10: CellType.LINE,  # SEG4
+    3: CellType.TRIANGLE,  # TRI3
+    6: CellType.TRIANGLE,  # TRI6
+    7: CellType.TRIANGLE,  # TRI7
+    4: CellType.QUAD,  # QUAD4
+    8: CellType.QUAD,  # QUAD8
+    9: CellType.QUAD,  # QUAD9
+    14: CellType.TETRA,  # TETRA4
+    20: CellType.TETRA,  # TETRA10
+    15: CellType.PYRAMID,  # PYRA5
+    23: CellType.PYRAMID,  # PYRA13
+    16: CellType.WEDGE,  # PENTA6
+    25: CellType.WEDGE,  # PENTA15
+    28: CellType.WEDGE,  # PENTA18
+    18: CellType.HEXAHEDRON,  # HEXA8
+    30: CellType.HEXAHEDRON,  # HEXA20
+    27: CellType.HEXAHEDRON,  # HEXA27
+}
+#: the names of MEDCoupling's types of cells that a mesh cannot hold, for the error
+_MEDCOUPLING_NAMES: Final = {5: "NORM_POLYGON", 32: "NORM_QPOLYG", 31: "NORM_POLYHED"}
+#: `renum` of `MEDFileUMesh.getGroupArr`: the numbers of a group's cells in their level
+_IN_LEVEL: Final = False
+#: the corners of a 3D cell of MED in VTK's order: MED turns them the other way; self-inverse
+_MED_CORNERS: Final = {
+    CellType.TETRA: (0, 1, 3, 2),
+    CellType.PYRAMID: (0, 3, 2, 1, 4),
+    CellType.WEDGE: (3, 4, 5, 0, 1, 2),
+    CellType.HEXAHEDRON: (4, 5, 6, 7, 0, 1, 2, 3),
+}
+
+
+def _is_med_file_mesh(
+    mesh: Union[MedCouplingUMeshLike, MedCouplingStructuredLike, MedFileMeshLike],
+) -> TypeIs[MedFileMeshLike]:
+    return hasattr(mesh, "getNonEmptyLevels")
+
+
+def _is_unstructured(
+    mesh: Union[MedCouplingUMeshLike, MedCouplingStructuredLike],
+) -> TypeIs[MedCouplingUMeshLike]:
+    return hasattr(mesh, "getNodalConnectivity")
+
+
+def _unstructured(
+    mesh: Union[MedCouplingUMeshLike, MedCouplingStructuredLike],
+) -> MedCouplingUMeshLike:
+    return mesh if _is_unstructured(mesh) else mesh.buildUnstructured()
+
+
+def _med_points(coords: MedCouplingArrayLike) -> NDArray[Any]:
+    """Get the points of MEDCoupling's coordinates, of 1, 2 or 3 components, in 3 columns."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    points = np.asarray(coords.toNumPyArray(), dtype=np.float64)
+    # one component: a flat array, the points of a line
+    points = points if points.ndim == _TABLE else points.reshape(-1, 1)
+    return np.pad(points, ((0, 0), (0, max(0, _SPACE - points.shape[1]))))
+
+
+def _medcoupling_parts(mesh: MedCouplingUMeshLike, first: int, parts: list[_Part]) -> int:
+    """Add the cells of `mesh`, numbered from `first`, to `parts`, and get their count.
+
+    Each cell is its type followed by its points in the connectivity, from its index there.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    connectivity = mesh.getNodalConnectivity().toNumPyArray()
+    starts = mesh.getNodalConnectivityIndex().toNumPyArray()[:-1]
+    types = connectivity[starts]
+    for code in np.unique(types).tolist():
+        if code not in _MEDCOUPLING_KINDS:
+            cells = f"MEDCoupling's {_MEDCOUPLING_NAMES.get(code, f'type {code}')}"
+            raise _unknown_cells(cells)
+        kind = _MEDCOUPLING_KINDS[code]
+        if kind is not None:
+            numbers = np.flatnonzero(types == code)
+            corners = _MED_CORNERS.get(kind, tuple(range(kind.point_count)))
+            indices = connectivity[starts[numbers, None] + 1 + np.array(corners)]
+            parts.append((kind, indices, numbers + first))
+    return len(starts)
 
 
 def _unknown_cells(name: str) -> ValueError:
