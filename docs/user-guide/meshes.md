@@ -60,6 +60,9 @@ class BeamMainView(MainView):
   the indices of its k points in the order of VTK and meshio. The kinds are `LINE`,
   `TRIANGLE`, `QUAD`, `TETRA`, `PYRAMID`, `WEDGE` and `HEXAHEDRON`. An index that isn't an
   integer, or that names no point, raises an error.
+- **Wedges.** The first triangle of a wedge turns toward its other triangle, by the right-hand
+  rule, as in meshio and VTK 9.7. VTK 9.6, the last version for Python 3.9, turns a wedge the
+  other way.
 - **Groups.** A group maps its name to the numbers of its cells, for example the faces where a
   load applies. The cells are numbered across the kinds, in the order of `cells`: with 10
   hexahedra then 4 quads, the quads are the cells 10 to 13. A number that names no cell

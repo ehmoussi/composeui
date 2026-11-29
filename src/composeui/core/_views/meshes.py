@@ -216,11 +216,11 @@ class Mesh:
         return np.unique(np.concatenate(arrays)) if arrays else np.zeros(0, dtype=np.int64)
 
 
-#: the faces of each kind of 3D cell, in VTK's point order: each one's normal points out
+#: the faces of each kind of 3D cell, in VTK 9.7's point order: each one's normal points out
 _FACES: Final = {
     CellType.TETRA: ((0, 1, 3), (1, 2, 3), (2, 0, 3), (0, 2, 1)),
     CellType.PYRAMID: ((0, 3, 2, 1), (0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)),
-    CellType.WEDGE: ((0, 1, 2), (3, 5, 4), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)),
+    CellType.WEDGE: ((0, 2, 1), (3, 4, 5), (0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5)),
     CellType.HEXAHEDRON: (
         (0, 4, 7, 3),
         (1, 2, 6, 5),
