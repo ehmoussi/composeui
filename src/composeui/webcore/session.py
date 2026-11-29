@@ -307,8 +307,8 @@ class WebSession(RenderTarget):
         self._held_uploads: dict[str, Path] = {}
         #: the directories of uploads that were replaced, removed once no job may read them
         self._replaced_uploads: list[Path] = []
-        #: the jobs that the last Log out's `on_log_out` started: while one runs, or its
-        #: outcome waits, Log out is under way, and another click on it does nothing
+        #: the jobs that the last Log out's `on_log_out` started: while one runs, Log out is
+        #: under way, and another click on it does nothing
         self._log_out_jobs: set[Job[Any, Any]] = set()
         #: the order of each page's posts, which the routes handle in it
         self.post_order = PostOrder()
@@ -455,14 +455,20 @@ class WebSession(RenderTarget):
     def log_out_clicked(self) -> tuple[str, str | None]:
         """Answer the user's Log out (`MainView.on_log_out`); returns what `handle_event` does.
 
-        Ignored while a job that the last one's `on_log_out` started is under way: its own
-        `log_out` would come after the second one's, once the user is back from the proxy.
+        Ignored while a job that the last one's `on_log_out` started runs, and once the app
+        asked to log out (`MainView.log_out`), until the page leaves: a second `on_log_out`'s
+        job would log out again once the user is back from the proxy.
         """
         with self.lock:
-            # a job stays there until its outcome is delivered
+            # a job leaves it as its thread ends: its callback runs then, on that thread
             running = self.main_view.jobs._running  # noqa: SLF001 (the session's own Log out)
             self._log_out_jobs &= running
-            if self._log_out_jobs:
+            renderer = self.main_view.renderer
+            # once the app asked to log out (e.g. that callback), this answer leaves: a
+            # second `on_log_out` would start what the page doesn't wait for, e.g. a job
+            # whose `log_out` sends the user back from the proxy
+            leaving = isinstance(renderer, WebMainRenderer) and renderer.is_logging_out
+            if self._log_out_jobs or leaving:
                 return self._respond(lambda: None)  # still what changed, e.g. its outcome
             before = set(running)
             answer = self._respond(self.main_view.on_log_out)

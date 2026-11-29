@@ -891,10 +891,11 @@ URL. It needs `user_header`. Log out works as follows:
   the page to `logout_url`: the answer of the click on Log out, of a dialog's answer, of the
   poll that brings a job's result, or of the page's load. Without `logout_url`, and on Qt and
   Textual, `log_out` does nothing.
-- **One Log out at a time.** While a job that `on_log_out` started runs, and until its result
-  arrives, another click on Log out does nothing. Else the second job's `log_out` would wait in
-  the session, and send the user back to the proxy once they log in again. Only the jobs that
-  `on_log_out` starts count: start such a job there, not in a dialog's answer.
+- **One Log out at a time.** While a job that `on_log_out` started runs, another click on Log
+  out does nothing. Once the app called `log_out`, a click on Log out leaves without calling
+  `on_log_out` again. Else a second job's `log_out` would send the user back to the proxy once
+  they log in again. Only the jobs that `on_log_out` starts count: start such a job there, not in
+  a dialog's answer.
 
 For example, this main view asks before Log out, and ends the session once the user agrees:
 

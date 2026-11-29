@@ -9,16 +9,18 @@
 (* the session.                                                            *)
 (*                                                                         *)
 (* A request holds the session's lock from its start to its answer, so it  *)
-(* is one atomic step: it runs the session's pending work first (a job's   *)
-(* outcome waits there for the next request, and its callback may call     *)
-(* `log_out`), then the request's own app code, then its answer.           *)
+(* is one atomic step: the request's app code, then its answer. A job's    *)
+(* callback runs on the job's own thread as that thread ends, under the    *)
+(* same lock (`call_in_session`): it may call `log_out` at once, and the   *)
+(* flag waits for the session's next request. So does the page's poller,   *)
+(* which polls until an answer that follows the jobs' end.                 *)
 (*                                                                         *)
-(* The kinds of request that run the pending work are the widget posts     *)
+(* The kinds of request that check the flag can be the widget posts        *)
 (* ("click": a control or a dialog's answer), the route of Log out         *)
 (* ("logout"), the jobs poll ("poll"), the page's load ("page") and a      *)
 (* widget's fragment ("fragment"). `Checked` names those whose answer      *)
-(* checks the flag. Save's and Open's routes run no pending work, and an   *)
-(* app's Save or Open doesn't log out: they are left out.                  *)
+(* checks it. An app's Save or Open doesn't log out: their routes are left *)
+(* out.                                                                    *)
 (*                                                                         *)
 (* The app's `on_log_out` (`mode`, the same for the whole behavior) does   *)
 (* one of six things: log out now, close then log out, ask first (then log *)
@@ -26,9 +28,9 @@
 (* callback logs out, or nothing. A job that a dialog's OK starts isn't    *)
 (* one of `on_log_out`'s: the session doesn't track it.                    *)
 (*                                                                         *)
-(* While a job that `on_log_out` started runs, or its outcome waits, Log   *)
-(* out is under way: the session ignores another click on it               *)
-(* (`WebSession.log_out_clicked`), when `IgnoresUnderWay`.                 *)
+(* While a job that `on_log_out` started runs, or the flag waits for the   *)
+(* answer that leaves, Log out is under way: the session ignores another   *)
+(* click on it (`WebSession.log_out_clicked`), when `IgnoresUnderWay`.     *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -48,11 +50,10 @@ VARIABLES
     closed,    \* MainView.close() was called (WebMainRenderer.is_closed)
     asking,    \* the app's confirmation: "no", "plain" or "close" (what OK does)
     jobs,      \* log-out jobs running
-    pending,   \* their outcomes, waiting for the session's next request
     \* ghost variable, for the properties only
-    leftover   \* an answer that ran the pending work left the flag set
+    leftover   \* an answer left the flag set
 
-vars == <<mode, browser, session, flag, closed, asking, jobs, pending, leftover>>
+vars == <<mode, browser, session, flag, closed, asking, jobs, leftover>>
 
 TypeOK ==
     /\ mode \in Choices
@@ -60,32 +61,31 @@ TypeOK ==
     /\ session \in {"live", "dropped"}
     /\ {flag, closed, leftover} \subseteq BOOLEAN
     /\ asking \in {"no", "plain", "close"}
-    /\ jobs \in 0..MaxJobs /\ pending \in 0..MaxJobs
+    /\ jobs \in 0..MaxJobs
 
 \* a new session: what `SessionStore` builds for a browser without one
 Fresh ==
     /\ session' = "live" /\ flag' = FALSE /\ closed' = FALSE
-    /\ asking' = "no" /\ jobs' = 0 /\ pending' = 0
+    /\ asking' = "no" /\ jobs' = 0
 
 Init ==
     /\ mode \in Choices
     /\ browser = "app" /\ session = "live" /\ flag = FALSE /\ closed = FALSE
-    /\ asking = "no" /\ jobs = 0 /\ pending = 0 /\ leftover = FALSE
+    /\ asking = "no" /\ jobs = 0 /\ leftover = FALSE
 
 (* One request of `kind` in a live session, its app code doing `mode` when *)
 (* it is the click on Log out (nothing while Log out is under way), or     *)
 (* answering the confirmation when it is a click (`answer`: "ok",          *)
 (* "cancel", or "none" for another control).                               *)
 (* f, c, a, j: the flag, `closed`, the question and the jobs after the app *)
-(* code; the pending outcomes all ran first, each calling `log_out`.       *)
+(* code.                                                                   *)
 Request(kind, answer) ==
-    LET underWay == IgnoresUnderWay /\ jobs + pending > 0
+    LET underWay == IgnoresUnderWay /\ (jobs > 0 \/ flag)
         choice == IF kind = "logout" /\ ~underWay THEN mode ELSE "stay"
-        f0 == flag \/ pending > 0
         logOut == kind = "logout" /\ choice \in {"now", "close"}
         okCloses == kind = "click" /\ answer = "ok" /\ asking = "close"
         okLogsOut == kind = "click" /\ answer = "ok" /\ asking # "no"
-        f == f0 \/ logOut \/ okLogsOut
+        f == flag \/ logOut \/ okLogsOut
         c == closed \/ (kind = "logout" /\ choice = "close") \/ okCloses
         a == CASE kind = "logout" /\ choice = "ask" -> "plain"
                [] kind = "logout" /\ choice = "askclose" -> "close"
@@ -95,7 +95,6 @@ Request(kind, answer) ==
         leaves == kind \in Checked /\ f
     IN
     /\ j <= MaxJobs
-    /\ pending' = 0
     /\ jobs' = j
     /\ asking' = a
     /\ closed' = c
@@ -115,28 +114,29 @@ Act ==
        \/ Request("page", "none")
        \/ Request("fragment", "none")
 
-\* the page polls while the jobs run, and until their outcomes came back
+\* the page polls while the jobs run, and until an answer follows their end:
+\* each one's callback sets the flag, which that answer clears
 Poll ==
-    /\ browser = "app" /\ session = "live" /\ jobs + pending > 0
+    /\ browser = "app" /\ session = "live" /\ (jobs > 0 \/ flag)
     /\ Request("poll", "none")
 
-\* a job's thread ends: its outcome waits for the session's next request
+\* a job's thread ends: its callback calls `log_out` there, at once
 JobEnd ==
     /\ session = "live" /\ jobs > 0
-    /\ jobs' = jobs - 1 /\ pending' = pending + 1
-    /\ UNCHANGED <<browser, session, flag, closed, asking, leftover>>
+    /\ jobs' = jobs - 1 /\ flag' = TRUE
+    /\ UNCHANGED <<browser, session, closed, asking, leftover>>
 
 \* the session ends (`session_ttl`), the page open or not
 Expire ==
     /\ session = "live"
     /\ session' = "dropped"
-    /\ UNCHANGED <<browser, flag, closed, asking, jobs, pending, leftover>>
+    /\ UNCHANGED <<browser, flag, closed, asking, jobs, leftover>>
 
 \* Log out without the session: the route sends the page to the proxy at once
 LogOutWithoutSession ==
     /\ browser = "app" /\ session = "dropped"
     /\ browser' = "proxy"
-    /\ UNCHANGED <<session, flag, closed, asking, jobs, pending, leftover>>
+    /\ UNCHANGED <<session, flag, closed, asking, jobs, leftover>>
 
 \* the page's request without the session: it reloads into a new one
 Reload ==
@@ -161,26 +161,27 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(JobEnd /\ UNCHANGED mode) /\ WF_vars(Po
 -----------------------------------------------------------------------------
 (* Properties *)
 
-\* every answer that runs the pending work leaves with a log out asked
-\* there: none leaves the flag for a later, unrelated answer
+\* every answer leaves when the flag is set, by the request's app code or by a
+\* job's callback before it: none leaves it for a later, unrelated answer
 NoLeftoverFlag == ~leftover
 
 \* a closed session never stays once its page left for the proxy
 ClosedIsDropped == (browser = "proxy" /\ closed) => session = "dropped"
 
-\* a flag set is never seen by the page: it is cleared as the page leaves
-FlagClearedAsThePageLeaves == browser = "proxy" => ~flag
+\* a flag set is never seen by the page: it is cleared as the page leaves (a
+\* dropped session's flag no page can see)
+FlagClearedAsThePageLeaves == (browser = "proxy" /\ session = "live") => ~flag
 
 \* once the page left for the proxy, the session that stays has no log out on
 \* its way: the user back from the proxy isn't sent there again, unless they
 \* click Log out (a dropped session delivers nothing)
-NoLogOutLeftBehind == (browser = "proxy" /\ session = "live") => jobs + pending = 0
+NoLogOutLeftBehind == (browser = "proxy" /\ session = "live") => jobs = 0
 
 \* a log out on its way, in a job, takes the page to the proxy, even if the
 \* user does nothing more: the poll brings it. Unless the session ends first:
 \* an ended session runs nothing more, its log out included
 JobLogsOut ==
-    (browser = "app" /\ session = "live" /\ jobs + pending > 0)
+    (browser = "app" /\ session = "live" /\ (jobs > 0 \/ flag))
         ~> (browser = "proxy" \/ session = "dropped")
 
 =============================================================================

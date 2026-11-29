@@ -624,6 +624,51 @@ def test_a_second_log_out_while_the_first_one_s_job_runs_does_nothing() -> None:
     assert left_again == "/oauth2/sign_out?rd=%2F"
 
 
+def _wait_for_job_threads(main_view: _SavedLogOutMainView) -> None:
+    """Wait until every job's thread ended: their callbacks ran, under the session's lock."""
+    for _ in range(600):
+        if not main_view.jobs.has_workers:
+            break
+        time.sleep(0.05)
+    assert not main_view.jobs.has_workers
+
+
+def test_a_log_out_clicked_after_the_first_one_s_job_ended_starts_no_other() -> None:
+    """Its job's callback logged out, but no request took it yet: the click leaves.
+
+    Another `on_log_out` would start a job whose log out sends the user back from the proxy.
+    """
+    app = _SavedLogOutApp()
+    with _Browser(app.create_starlette_app(), {"Remote-User": "ada"}) as browser:
+        browser.get("/")
+        (main_view,) = app.session_views
+        _LOG_OUTS.clear()
+        _SAVE_RELEASE.clear()
+        try:
+            first = browser.post("/_composeui/log-out")
+        finally:
+            _SAVE_RELEASE.set()
+        _wait_for_job_threads(main_view)  # before the page polls
+        # a second job, if one started, runs until the user is back from the proxy
+        _SAVE_RELEASE.clear()
+        try:
+            second = browser.post("/_composeui/log-out")
+            back = browser.get("/", follow_redirects=False)
+        finally:
+            _SAVE_RELEASE.set()
+        _wait_for_job_threads(main_view)
+        typed = browser.post(
+            f"/_composeui/widget/{_field_id(main_view.form.name)}",
+            data={"value": "Bob", "event": "input"},
+        )
+
+    assert "hx-redirect" not in first.headers
+    assert second.headers["hx-redirect"] == "/oauth2/sign_out?rd=%2F"
+    assert len(_LOG_OUTS) == 1
+    assert back.status_code == 200
+    assert "hx-redirect" not in typed.headers
+
+
 @pytest.mark.parametrize("request_kind", ["page", "fragment"])
 def test_log_out_from_a_job_s_callback_leaves_with_the_next_request_after_it(
     request_kind: str,
@@ -644,11 +689,7 @@ def test_log_out_from_a_job_s_callback_leaves_with_the_next_request_after_it(
         finally:
             _SAVE_RELEASE.set()
         # its result waits for the session's next request, as no poll fetches it
-        for _ in range(600):
-            if not main_view.jobs.has_workers:
-                break
-            time.sleep(0.05)
-        assert not main_view.jobs.has_workers
+        _wait_for_job_threads(main_view)
         loaded = browser.get(where, follow_redirects=False)
         again = browser.get(where, follow_redirects=False)
 
