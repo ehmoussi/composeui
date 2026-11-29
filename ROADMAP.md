@@ -195,8 +195,8 @@ Not on Textual.
 
 - **Fields on a mesh** (Now). A field on the points or the cells, colored by a color scale with
   its legend, and a choice of the field shown. After the color scales.
-- **Mesh files** (Now). A mesh read from a file with its groups and fields, in an extra. meshio
-  and MED, the format of Code_Aster, are candidates.
+- **Fields of mesh files** (Now). The fields of a file read with meshlane, on the mesh that
+  `Mesh.from_meshlane` makes of it. After "Fields on a mesh".
 - **Picking cells and groups** (Now). A click on the 3D view emits the cell or the group under
   it.
 

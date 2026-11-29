@@ -6,7 +6,7 @@ import copy
 import json
 import math
 import pickle
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 import pytest
 from hypothesis import given
@@ -453,3 +453,113 @@ def test_a_mesh_s_digest_names_its_content_and_survives_a_pickle() -> None:
         Mesh(np.array(_POINTS) * 2, {CellType.TETRA: [[0, 1, 2, 3]]}, {"volume": [0]}),
     ]
     assert len({_TETRA.digest, *(mesh.digest for mesh in others)}) == 5
+
+
+def _mixed_block() -> tuple[Any, dict[CellType, Any]]:
+    """Get a row of 4 cubes: a hexahedron, 6 tetrahedra, 2 wedges and 6 pyramids (VTK's order)."""
+    points, hexahedra = _grid((4, 1, 1))
+    centered, pyramids = _pyramids(points, hexahedra[3:])
+    return centered, {
+        CellType.HEXAHEDRON: hexahedra[:1],
+        CellType.TETRA: _split(hexahedra[1:2], _TETRAHEDRA),
+        CellType.WEDGE: _split(hexahedra[2:3], _WEDGES),
+        CellType.PYRAMID: pyramids,
+    }
+
+
+def _bottom() -> Any:
+    """Get the quads under the row of 4 cubes of `_mixed_block`, on the plane z = 0."""
+    _points, hexahedra = _grid((4, 1, 1))
+    return hexahedra[:, :4]
+
+
+def _same_cells(mesh: Mesh, cells: dict[CellType, Any]) -> bool:
+    """Tell whether `mesh` has `cells`, the points of each in the same order, in any order."""
+    return {
+        kind: {tuple(cell) for cell in indices.tolist()} for kind, indices in cells.items()
+    } == {kind: {tuple(cell) for cell in mesh.cells[kind].tolist()} for kind in cells}
+
+
+def _rows(mesh: Mesh, numbers: Any) -> set[tuple[int, ...]]:
+    """Get the points of the cells `numbers` of `mesh`, a tuple per cell."""
+    cells = [tuple(cell) for indices in mesh.cells.values() for cell in indices.tolist()]
+    return {cells[number] for number in np.asarray(numbers).tolist()}
+
+
+def _solids(mesh: Mesh) -> Mesh:
+    return Mesh(mesh.points, {kind: mesh.cells[kind] for kind in _SOLIDS if kind in mesh.cells})
+
+
+class _MeshioBlock(NamedTuple):
+    type: str
+    data: list[list[int]]
+
+
+class _MeshioMesh(NamedTuple):
+    """What a meshio or meshlane mesh has: on every Python, as meshlane needs 3.10."""
+
+    points: Any
+    cells: list[_MeshioBlock]
+    cell_sets: dict[str, list[Optional[list[int]]]]
+
+
+def test_a_meshio_mesh_joins_its_blocks_of_a_kind_keeps_the_corners_and_skips_vertices() -> None:
+    points = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1]]
+    tetra10 = [0, 1, 2, 3, *[4] * 6]  # its mid-side points after its corners
+    blocks = [
+        _MeshioBlock("vertex", [[4]]),
+        _MeshioBlock("triangle", [[0, 2, 1]]),
+        _MeshioBlock("tetra10", [tetra10]),
+        _MeshioBlock("triangle6", [[0, 1, 3, 4, 4, 4], [1, 2, 3, 4, 4, 4]]),
+        _MeshioBlock("quad", []),
+    ]
+    sets: dict[str, list[Optional[list[int]]]] = {
+        "faces": [None, [0], [], [1], []],
+        "corner": [[0], None, None, None, None],
+    }
+    mesh = Mesh.from_meshlane(_MeshioMesh(points, blocks, sets))
+    assert list(mesh.cells) == [CellType.TRIANGLE, CellType.TETRA]
+    assert mesh.cells[CellType.TRIANGLE].tolist() == [[0, 2, 1], [0, 1, 3], [1, 2, 3]]
+    assert mesh.cells[CellType.TETRA].tolist() == [[0, 1, 2, 3]]
+    assert mesh.groups["faces"].tolist() == [0, 2]
+    assert mesh.groups["corner"].tolist() == []
+
+
+@pytest.mark.parametrize("kind", ["polygon", "polyhedron6", "VTK_LAGRANGE_TRIANGLE"])
+def test_a_meshio_mesh_of_cells_that_a_mesh_cannot_hold_raises(kind: str) -> None:
+    blocks = [_MeshioBlock("triangle", [[0, 1, 2]]), _MeshioBlock(kind, [[0, 1, 2]])]
+    with pytest.raises(ValueError, match=f"meshio's {kind} cells"):
+        Mesh.from_meshlane(_MeshioMesh(_POINTS, blocks, {}))
+
+
+@pytest.mark.parametrize("number", [-1, 2])
+def test_a_meshio_set_of_cells_outside_their_block_raises(number: int) -> None:
+    # the cell 2 of the first block would be the quad, the cell 2 of the mesh
+    blocks = [
+        _MeshioBlock("triangle", [[0, 1, 2], [0, 1, 3]]),
+        _MeshioBlock("quad", [[0, 1, 2, 3]]),
+    ]
+    sets: dict[str, list[Optional[list[int]]]] = {"faces": [[number], None]}
+    with pytest.raises(
+        ValueError, match=r"'faces' of cells outside the 2 cells of block 0 \(triangle\)"
+    ):
+        Mesh.from_meshlane(_MeshioMesh(_POINTS, blocks, sets))
+
+
+def test_a_med_file_read_with_meshlane_keeps_its_cells_their_order_and_its_face_group(
+    tmp_path: Path,
+) -> None:
+    meshlane = pytest.importorskip("meshlane")
+    pytest.importorskip("h5py")
+    points, cells = _mixed_block()
+    blocks = [("vertex", [[0]]), *((kind.value, indices) for kind, indices in cells.items())]
+    blocks.append(("quad", _bottom()))
+    sets = {"bottom": [np.zeros(0, dtype=int)] * (len(blocks) - 1) + [np.arange(4)]}
+    path = tmp_path / "block.med"
+    meshlane.write(path, meshlane.Mesh(points, blocks, cell_sets=sets))
+
+    mesh = Mesh.from_meshlane(meshlane.read(path))
+    assert mesh.cell_count == 1 + 6 + 2 + 6 + 4  # the vertex left out
+    assert _same_cells(mesh, {**cells, CellType.QUAD: _bottom()})
+    assert _rows(mesh, mesh.groups["bottom"]) == {tuple(face) for face in _bottom().tolist()}
+    assert _normals_point_out(_solids(mesh))

@@ -14,6 +14,10 @@ backends' modules included, can change in any release without an entry here.
 - `histogram` in `composeui.core.histogram` computes count, percent, or density for bins
   with the edges the app supplies.
 
+- `Mesh.from_meshlane(mesh)` makes a `Mesh` of a mesh of meshlane or meshio, its cell sets as
+  groups, for example of a MED file that `meshlane.read` reads. A cell of higher order keeps
+  its corners.
+
 - When a backend cannot show a view, ComposeUI logs a warning once per backend and renderer
   key. The warning names the backend and the view class.
 

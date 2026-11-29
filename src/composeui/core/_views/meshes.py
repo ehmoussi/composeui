@@ -5,8 +5,9 @@ from __future__ import annotations
 import enum
 import hashlib
 import math
+import re
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, Optional
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, Optional, Protocol
 
 import attrs
 from typing_extensions import override
@@ -15,7 +16,7 @@ from composeui.core._views.base import OMIT, UI_TEXT, View, define_view
 from composeui.core.signal import SignalNoArgs
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Mapping, Sequence
 
     from numpy.typing import ArrayLike, NDArray
 
@@ -214,6 +215,125 @@ class Mesh:
 
         arrays = [self._groups[name] for name in names if name in self._groups]
         return np.unique(np.concatenate(arrays)) if arrays else np.zeros(0, dtype=np.int64)
+
+    @classmethod
+    def from_meshlane(cls, mesh: MeshioMeshLike) -> Mesh:
+        """Make a mesh of a meshlane `Mesh`, or of a meshio one, its cell sets as groups.
+
+        A cell of higher order keeps its corners, and a vertex cell is left out. A polygon, a
+        polyhedron or another kind of cell raises a `ValueError`. The point sets are left out.
+        """
+        import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+        parts: list[_Part] = []
+        #: the first number, the count and the name of each block's cells
+        blocks: list[tuple[int, int, str]] = []
+        first = 0
+        for index, block in enumerate(mesh.cells):
+            blocks.append((first, len(block.data), f"block {index} ({block.type})"))
+            kind = _meshio_kind(block.type)
+            if kind is not None and len(block.data) > 0:  # an empty block: of shape (0,)
+                corners = np.asarray(block.data)[:, : kind.point_count]
+                parts.append((kind, corners, np.arange(first, first + len(corners))))
+            first += len(block.data)
+        groups = {
+            name: [
+                _in_block(name, numbers, *block)
+                for numbers, block in zip(numbers_per_block, blocks)
+                if numbers is not None
+            ]
+            for name, numbers_per_block in mesh.cell_sets.items()
+        }
+        return _gathered(mesh.points, parts, first, groups)
+
+
+class MeshioCellBlockLike(Protocol):
+    """A block of cells of one kind of a meshio or meshlane mesh."""
+
+    @property
+    def type(self) -> str: ...
+    @property
+    def data(self) -> Sequence[Any]: ...
+
+
+class MeshioMeshLike(Protocol):
+    """A meshio or meshlane mesh: points, blocks of cells, and named sets of cells."""
+
+    @property
+    def points(self) -> ArrayLike: ...
+    @property
+    def cells(self) -> Sequence[MeshioCellBlockLike]: ...
+    @property
+    def cell_sets(self) -> Mapping[str, Sequence[Optional[ArrayLike]]]: ...
+
+
+#: cells of one kind from another library: their corners in VTK's order, and their numbers there
+_Part = tuple[CellType, "NDArray[Any]", "NDArray[Any]"]
+#: meshio's names of cells whose first points are the corners, as in VTK: "triangle6" and such
+_MESHIO_KIND: Final = re.compile(r"(line|triangle|quad|tetra|pyramid|wedge|hexahedron)[0-9]*")
+
+
+def _meshio_kind(name: str) -> Optional[CellType]:
+    """Get the kind of meshio's cells `name`, None for a vertex, which has nothing to draw."""
+    if (match := _MESHIO_KIND.fullmatch(name)) is not None:
+        return CellType(match[1])
+    if name == "vertex":
+        return None
+    cells = f"meshio's {name}"
+    raise _unknown_cells(cells)
+
+
+def _unknown_cells(name: str) -> ValueError:
+    return ValueError(
+        f"Cannot make a mesh of {name} cells: give lines, triangles, quads, tetrahedra,"
+        " pyramids, wedges or hexahedra, of any order."
+    )
+
+
+def _in_block(group: str, numbers: ArrayLike, first: int, count: int, block: str) -> NDArray[Any]:
+    """Get the numbers of the cells of `group` in a block of `count` cells, numbered from `first`.
+
+    A number outside the block would name a cell of another block.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    array = np.asarray(numbers, dtype=np.int64).reshape(-1)
+    if array.size > 0 and (array.min() < 0 or array.max() >= count):
+        msg = f"Cannot make the group {group!r} of cells outside the {count} cells of {block}."
+        raise ValueError(msg)
+    return array + first
+
+
+def _gathered(
+    points: ArrayLike,
+    parts: Iterable[_Part],
+    source_count: int,
+    groups: Mapping[str, Iterable[NDArray[Any]]],
+) -> Mesh:
+    """Make a mesh of the cells of another library, and of its groups of cells.
+
+    The parts of one kind join, in their order, and a group's numbers, those of the other
+    library and inside it, follow its cells. A cell that no part has, such as a vertex, leaves
+    its groups.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    kinds: dict[CellType, list[tuple[NDArray[Any], NDArray[Any]]]] = {}
+    for kind, corners, numbers in parts:
+        kinds.setdefault(kind, []).append((corners, numbers))
+    renumbered = np.full(source_count, -1, dtype=np.int64)
+    cells: dict[CellType, NDArray[Any]] = {}
+    first = 0
+    for kind, kind_parts in kinds.items():
+        cells[kind] = np.concatenate([corners for corners, _numbers in kind_parts])
+        numbers = np.concatenate([numbers for _corners, numbers in kind_parts])
+        renumbered[numbers] = np.arange(first, first + len(numbers))
+        first += len(numbers)
+    mesh_groups: dict[str, NDArray[Any]] = {}
+    for name, arrays in groups.items():
+        numbers = renumbered[np.concatenate([np.zeros(0, dtype=np.int64), *arrays])]
+        mesh_groups[name] = numbers[numbers >= 0]
+    return Mesh(points, cells, mesh_groups)
 
 
 #: the faces of each kind of 3D cell, in VTK 9.7's point order: each one's normal points out
