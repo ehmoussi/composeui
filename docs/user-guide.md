@@ -144,6 +144,7 @@ not in the package: run them from a clone of the repository (see
   - [What each backend draws](user-guide/maps.md#what-each-backend-draws)
 - [Meshes](user-guide/meshes.md)
   - [The mesh and its groups](user-guide/meshes.md#the-mesh-and-its-groups)
+  - [Meshes from other libraries](user-guide/meshes.md#meshes-from-other-libraries)
   - [Camera, groups, and edges](user-guide/meshes.md#camera-groups-and-edges)
   - [What each backend draws](user-guide/meshes.md#what-each-backend-draws)
 - [Running work in threads](user-guide/threads.md)

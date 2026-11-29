@@ -71,6 +71,33 @@ class BeamMainView(MainView):
   assign a new `Mesh` to `mesh`. `mesh.bounds()` gives the extent of its points, and
   `mesh.group_cells(names)` the numbers of the cells in the groups `names`.
 
+## Meshes from other libraries
+
+A class method of `Mesh` makes a mesh of the mesh of another library, with its groups of
+cells. ComposeUI doesn't install these libraries: install the one that your app uses. For
+example, read a MED file, the format of Code_Aster, with meshlane:
+
+```python
+import meshlane
+
+from composeui.core.view import Mesh
+
+
+def read_part(path: str) -> Mesh:
+    """Get the mesh of a file, its cell sets as groups."""
+    return Mesh.from_meshlane(meshlane.read(path))
+```
+
+- **meshlane and meshio.** `Mesh.from_meshlane(mesh)` takes a `meshlane.Mesh`, and also a
+  `meshio.Mesh`: meshlane continues meshio. Its cell sets become the groups.
+  `meshlane.read(path)` reads the formats of meshio, and MED files with h5py
+  (`pip install "meshlane[all]"`).
+- **Cells of higher order.** A cell of higher order, such as a quadratic tetrahedron, keeps
+  its corners: the mesh view draws its straight edges.
+- **Cells left out.** A vertex cell is left out, as it has nothing to draw. A polygon, a
+  polyhedron or another kind of cell raises a `ValueError`.
+- **Groups of points.** A mesh has groups of cells only, so the groups of points are left out.
+
 ## Camera, groups, and edges
 
 - **Shown groups.** `shown_groups` is empty by default: the view shows the whole mesh in one

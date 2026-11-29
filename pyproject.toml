@@ -90,6 +90,9 @@ dev = [
     "httpx>=0.28.1; python_version < '3.11'",
     "httpx2>=2.16.2; python_version >= '3.11'",
     "hypothesis>=6.141.1",
+    # the libraries whose meshes `Mesh` converts, on the Python versions they support
+    "h5py>=3.12.1; python_version >= '3.10'",  # MED files in meshlane
+    "meshlane>=5.6.0; python_version >= '3.10'",
     "mypy>=1.19.1",
     "pandas>=2.3.3",
     "pandas-stubs>=2.2.2.240807",
