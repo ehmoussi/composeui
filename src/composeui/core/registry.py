@@ -17,7 +17,9 @@ import enum
 import functools
 import importlib
 import importlib.metadata
+import logging
 import re
+from threading import Lock
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 
 if TYPE_CHECKING:
@@ -69,6 +71,9 @@ class RendererType(enum.Enum):
 
 
 _Factory = Callable[[Any], "Renderer[Any, Any]"]
+_logger = logging.getLogger("COMPOSEUI")
+_warned_missing_renderers: set[tuple[RendererType, str]] = set()
+_warning_lock = Lock()
 
 
 def _built_in(renderer_type: RendererType) -> Mapping[str, _Factory]:
@@ -152,13 +157,28 @@ def renders_on_demand(renderer_type: RendererType, key: str) -> bool:
     return bool(getattr(_factory(renderer_type, key), "renders_on_demand", False))
 
 
+def _warn_missing_renderer(renderer_type: RendererType, key: str, view: Any) -> None:
+    missing = (renderer_type, key)
+    with _warning_lock:
+        if missing in _warned_missing_renderers:
+            return
+        _warned_missing_renderers.add(missing)
+    _logger.warning(
+        "The %s backend has no renderer for %s (%s).",
+        renderer_type.name.lower(),
+        type(view).__name__,
+        key,
+    )
+
+
 def create_renderer(renderer_type: RendererType, key: str, view: Any) -> Renderer[Any, Any] | None:
     """Create the renderer registered under `key` by `renderer_type`'s backend.
 
-    Returns None when the backend doesn't register `key`, meaning it doesn't
-    support that widget: the view is then not rendered.
+    If no renderer is registered for `key`, return ``None`` and log a warning once per
+    backend and key.
     """
     factory = _factory(renderer_type, key)
     if factory is None:
+        _warn_missing_renderer(renderer_type, key, view)
         return None
     return factory(view)

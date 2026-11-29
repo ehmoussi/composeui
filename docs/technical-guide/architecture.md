@@ -52,8 +52,8 @@ When a view needs a renderer, the registry imports the renderers module for that
   and looks up the key. When the backend does not register the key, it looks for it in the
   package that the key's first part names, through the `composeui.renderers` entry points (see
   [Add a widget from another package](extending.md#add-a-widget-from-another-package)). When no
-  package registers the key either, it returns `None`, and the view is not rendered. So a
-  partial backend works.
+  package registers the key either, it returns `None` and logs a warning once per backend
+  and key. The backend leaves the view out.
 - A renderer for the `"router"` or `"tabs"` key can set `renders_on_demand = True`.
   `Router` and `TabView` read this flag with `renders_on_demand(renderer_type, key)`.
   With this flag, the backend waits until a page or tab is first shown to render its content.

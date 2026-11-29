@@ -11,6 +11,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- When a backend cannot show a view, ComposeUI logs a warning once per backend and renderer
+  key. The warning names the backend and the view class.
+
 - `MeshView` shows a 3D `Mesh` of points, cells and named groups on Qt, in VTK, which the new
   `vtk` extra installs, and on the web, in vtk.js, with the new `mesh` extra (NumPy alone). The
   user rotates, pans and zooms it, and `camera_changed` reports the new `camera`, a
