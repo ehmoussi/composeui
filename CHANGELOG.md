@@ -22,7 +22,8 @@ backends' modules included, can change in any release without an entry here.
   proxy's logout address. The session stays, as when the tab closes. An app overrides
   `MainView.on_log_out` to ask first or to end the session too, and calls `MainView.log_out`
   when the user can leave. While a job that `on_log_out` started runs, another click on Log out
-  does nothing.
+  does nothing. Once the app called `log_out`, another click on Log out leaves without calling
+  `on_log_out` again.
 
 - `WebSettings(user_header="Remote-User")` takes the user from a login proxy in front of the
   server, such as nginx with Basic Auth or OAuth2 Proxy for OIDC, and `MainView.user` gives it
