@@ -228,6 +228,20 @@ def test_a_check_list_checks_the_view_s_values_its_check_all_box_those_the_searc
     assert [box.text() for box in check_list.boxes] == ["Dawn", "Day", "Dusk", "Night"]
 
 
+def test_a_check_list_leaves_the_spare_height_of_its_column_below_it(qtbot: QtBot) -> None:
+    view = ChoicesMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 800)
+    window.show()
+    qtbot.waitExposed(window)
+    check_list = _widget(view.hours)
+    # as tall as its rows: no gaps between its check-all box, its rows and the next view
+    qtbot.waitUntil(lambda: check_list.height() == check_list.sizeHint().height())
+    assert window.height() - check_list.mapTo(window, check_list.rect().bottomLeft()).y() > 400
+
+
 def test_a_multi_combobox_shows_the_choice_on_its_button_and_the_boxes_in_its_menu(
     qtbot: QtBot,
 ) -> None:

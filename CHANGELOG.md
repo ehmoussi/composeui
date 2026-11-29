@@ -299,6 +299,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On Qt, a `CheckListView` is only as tall as its rows. Before, in a sidebar, a page or a window
+  with height to spare, it took that height and showed it as gaps above and below its rows.
+
 - On the web, a chart's zoom shows the x range that the user selected. Before, the range grew
   to each vertical reference line out of it, so the user couldn't zoom into a part of the chart
   without its lines.
