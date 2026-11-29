@@ -128,6 +128,7 @@ not in the package: run them from a clone of the repository (see
   - [Kinds of chart](user-guide/charts.md#kinds-of-chart)
     - [Stacked bars](user-guide/charts.md#stacked-bars)
     - [Horizontal bars](user-guide/charts.md#horizontal-bars)
+    - [Histogram bins](user-guide/charts.md#histogram-bins)
   - [Axes](user-guide/charts.md#axes)
     - [Axis bounds](user-guide/charts.md#axis-bounds)
     - [Dates and times](user-guide/charts.md#dates-and-times)

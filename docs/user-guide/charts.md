@@ -148,6 +148,32 @@ Qt, Textual, the web, and report images draw horizontal bars. A terminal has few
 Textual, give a horizontal chart with many bars a `height`, or neighbouring bars cover each
 other.
 
+### Histogram bins
+
+`histogram` computes the heights of bins with the edges you give it. Give at least two finite
+edges in increasing order.
+A sample on an inner edge goes in the bin to its right. The final edge belongs to the last
+bin. The calculation skips NaNs and samples outside the edges.
+
+```python
+from composeui.core.histogram import HistogramMode, histogram
+
+samples = [0, 1, 1, 3]
+edges = [0, 1, 3]
+counts = histogram(samples, edges)  # (1, 3)
+percentages = histogram(samples, edges, mode=HistogramMode.PERCENT)  # (25.0, 75.0)
+densities = histogram(samples, edges, mode=HistogramMode.DENSITY)  # (0.25, 0.375)
+```
+
+`PERCENT` gives each bin's share of the samples inside the edges, as a percentage.
+`DENSITY` divides that share, as a fraction, by the bin width. With samples inside the edges,
+the sum of the bin areas is 1 apart from floating-point rounding. A positive density outside
+the range of finite floats raises `ValueError`. With no samples inside the edges, all bin
+heights are zero.
+
+Use the heights in a chart of categories to compare bins. Its bars have equal widths, so
+represent the bin intervals in the category labels.
+
 ## Axes
 
 The `x` and `y` of the chart are its axes. Each one is an `Axis`: a title, a `unit`, and a

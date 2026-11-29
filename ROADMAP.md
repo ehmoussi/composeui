@@ -167,7 +167,7 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
 
 - **Evaluate [`textual-plot`](https://github.com/davidfokkema/textual-plot)** (Now). Zoom and pan
   on Textual, if it matches `textual-plotext`'s charts and keeps Python 3.9 support.
-- **Histograms** (Now). Bins computed in the core, by count, percent or density.
+- **Histograms** (Now). Draw each bin across its interval on the x axis.
 - **Range selection** (Now). Selecting an x range emits it, for example to filter a table. Not
   on Textual.
 - **Pie charts** (Now). A view of its own, with a slice for the rest and an optional hole.
