@@ -6,7 +6,8 @@ Each example is set up as a reader would leave it (a form filled in, records add
 run to its end) before it is rendered, so that the three backends show the same state.
 The images go to `docs/images/`, as `<example>-<backend>.png`, in the light theme.
 
-Qt renders offscreen and grabs its window, Textual exports its screen as an SVG, and
+Qt renders offscreen and grabs its window, or in a window of the display for an example that
+VTK draws in, Textual exports its screen as an SVG, and
 headless Chromium shows the web page and turns Textual's SVG into a PNG. It needs the
 `browser` dependency group and a Chromium: `uv run --group browser playwright install
 chromium` once.
@@ -22,6 +23,7 @@ import os
 import random
 import re
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -43,6 +45,7 @@ from composeui.textualcore.textualapplication import TextualApplication, Textual
 from composeui.webcore.webapplication import WebApplication, WebModelApplication
 from examples import (
     batman,
+    beam,
     dataexplorer,
     figureviewer,
     largetable,
@@ -98,6 +101,9 @@ class Example:
     #: the backends whose window fits the views' height: the height to spare goes under them, an
     #: empty area in an image, and a fixed window trims taller views. Not Qt where a view stretches
     fits_height: tuple[str, ...] = ()
+    #: VTK draws a view of it in Qt's OpenGL widget, which Qt's offscreen platform lacks: Qt
+    #: takes it in a window of the display, in a process of its own
+    on_display: bool = False
 
 
 def _quiet(main_view: MainView) -> None:
@@ -357,6 +363,7 @@ def _examples() -> list[Example]:
             "figureviewer", figureviewer.FigureViewerMainView, _figureviewer, fits_height=BACKENDS
         ),
         Example("batman", batman.BatmanMainView, fits_height=BACKENDS),
+        Example("beam", beam.BeamMainView, backends=("qt",), window=(1200, 660), on_display=True),
         Example(
             "largetable",
             largetable.LargeTableMainView,
@@ -423,6 +430,16 @@ def qt_screenshot(example: Example, path: Path) -> None:
     window.grab().save(str(path))
     window.close()
     _close(app)
+
+
+def _qt_on_display(example: Example) -> None:
+    """Take the Qt screenshot of `example` in a window, in a process of its own."""
+    environment = dict(os.environ)
+    environment.pop("QT_QPA_PLATFORM", None)  # the platform's own windows, not offscreen
+    # the script's own command, from the repository: no input of a user
+    subprocess.run(  # noqa: S603
+        [sys.executable, __file__, "--qt-on-display", example.name], check=True, env=environment
+    )
 
 
 def _content_rows(screen: Any) -> int:
@@ -560,6 +577,10 @@ def web_screenshot(browser: Browser, example: Example, path: Path) -> None:
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["--qt-on-display"]:
+        (example,) = [example for example in _examples() if example.name == sys.argv[2]]
+        qt_screenshot(example, IMAGES / f"{example.name}-qt.png")
+        return
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     names = set(sys.argv[1:])
     examples = [example for example in _examples() if not names or example.name in names]
@@ -570,7 +591,10 @@ def main() -> None:
     for example in examples:
         if "qt" in example.backends:
             path = IMAGES / f"{example.name}-qt.png"
-            qt_screenshot(example, path)
+            if example.on_display:
+                _qt_on_display(example)
+            else:
+                qt_screenshot(example, path)
             print(path.relative_to(ROOT))  # noqa: T201 (the command's output)
         if "textual" in example.backends:
             svgs[IMAGES / f"{example.name}-textual.png"] = textual_svg(example)

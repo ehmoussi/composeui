@@ -107,3 +107,7 @@ class BeamMainView(MainView):
 
 To show a table of the groups instead on a backend without meshes, see
 [Adapt the views to the backend](running-the-app.md#adapt-the-views-to-the-backend).
+
+The [Cantilever beam](../examples-guide.md#cantilever-beam) example,
+[`beam.py`](../../src/examples/beam.py), shows a beam's groups, its other cells and its camera,
+picked from a sidebar.
