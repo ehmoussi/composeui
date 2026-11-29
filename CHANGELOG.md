@@ -39,9 +39,10 @@ backends' modules included, can change in any release without an entry here.
   while the task waits.
 
 - `TextEditorView` is a box where the user edits the text of a file, such as a solver's input
-  file: a fixed-width font, numbered lines that never wrap, and Tab that indents. A bar shows
-  the file's name and the caret's line and column. The user saves the text to a file or copies
-  it, and searches it. With a `language`, such as `"python"` or an app's own Pygments lexer, it
+  file: a fixed-width font, numbered lines, and Tab that indents. A long line scrolls sideways,
+  except on the web in a narrow frame, where it wraps beside its number. A bar shows the file's
+  name and the caret's line and column. The user saves the text to a file or copies it, and
+  searches it. With a `language`, such as `"python"` or an app's own Pygments lexer, it
   colors the syntax of a text up to 50 000 characters, or 1 000 000 with `is_read_only`, which
   lets the user read, select, copy and search the text but not change it. Its `text` is study
   data, as a text area's. The `pyside6`, `tui` and `web` extras now install Pygments.
