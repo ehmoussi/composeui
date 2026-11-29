@@ -40,7 +40,7 @@ make specs  # the TLA+ specs of specs/ in TLC, TLA+'s model checker (needs Java 
 make check   # lint + mypy + translations + js-check
 make all     # clean + check + test
 make css     # rebuild webcore/static/app.css after changing classes in webcore (commit it)
-make web-deps  # htmx, uPlot, Cally and deck.gl from npm at pinned versions and SHA-256 (commit them)
+make web-deps  # htmx, uPlot, Cally, deck.gl and vtk.js from npm at pinned versions and SHA-256 (commit them)
 make docs    # Sphinx + MyST site in docs/_build/html, warnings as errors (needs `--group docs`)
 make screenshots   # docs/images/<example>-<backend>.png for the docs and README (Chromium)
 ```
