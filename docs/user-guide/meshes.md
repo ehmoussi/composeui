@@ -75,7 +75,7 @@ class BeamMainView(MainView):
 
 A class method of `Mesh` makes a mesh of the mesh of another library, with its groups of
 cells. ComposeUI doesn't install these libraries: install the one that your app uses. For
-example, read a MED file, the format of Code_Aster, with meshlane:
+example, read a MED file, the format of Code_Aster, with meshlane or with MEDCoupling:
 
 ```python
 import meshlane
@@ -88,10 +88,26 @@ def read_part(path: str) -> Mesh:
     return Mesh.from_meshlane(meshlane.read(path))
 ```
 
+```python
+from medcoupling import MEDFileUMesh
+
+from composeui.core.view import Mesh
+
+
+def read_part(path: str) -> Mesh:
+    """Get the mesh of a MED file, the faces and the groups of each level too."""
+    return Mesh.from_medcoupling(MEDFileUMesh.New(path))
+```
+
 - **meshlane and meshio.** `Mesh.from_meshlane(mesh)` takes a `meshlane.Mesh`, and also a
   `meshio.Mesh`: meshlane continues meshio. Its cell sets become the groups.
   `meshlane.read(path)` reads the formats of meshio, and MED files with h5py
   (`pip install "meshlane[all]"`).
+- **MEDCoupling.** `Mesh.from_medcoupling(mesh)` takes a `MEDFileUMesh` or a
+  `MEDCouplingUMesh`. A `MEDFileUMesh` gives the cells of each of its levels, for example the
+  faces of a volume mesh, and its groups of cells. A structured mesh, such as a
+  `MEDCouplingCMesh` or a `MEDFileCMesh`, becomes unstructured first. MEDCoupling has wheels
+  for Linux on x86-64 and for Windows, up to Python 3.13 (`pip install medcoupling`).
 - **Cells of higher order.** A cell of higher order, such as a quadratic tetrahedron, keeps
   its corners: the mesh view draws its straight edges.
 - **Cells left out.** A vertex cell is left out, as it has nothing to draw. A polygon, a
