@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import enum
 import json
 import re
@@ -389,6 +390,10 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     _NotesMainView,
     _PicturesMainView,
 ]
+with contextlib.suppress(ImportError):  # the beam needs NumPy, of the mesh extra
+    from examples.beam import BeamMainView
+
+    _MAIN_VIEW_TYPES.append(BeamMainView)
 
 
 @define_view

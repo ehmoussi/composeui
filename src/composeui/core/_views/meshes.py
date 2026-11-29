@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import enum
+import hashlib
 import math
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, Optional
 
 import attrs
 from typing_extensions import override
@@ -70,7 +71,7 @@ class Mesh:
     It needs NumPy, which the `mesh` extra installs.
     """
 
-    __slots__ = ("_cells", "_groups", "_points")
+    __slots__ = ("_cells", "_digest", "_groups", "_points")
 
     def __init__(
         self,
@@ -103,6 +104,7 @@ class Mesh:
                 for name, numbers in (groups or {}).items()
             }
         )
+        self._digest: Optional[str] = None
 
     def _cell_array(self, kind: CellType, indices: ArrayLike) -> NDArray[Any]:
         import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
@@ -169,6 +171,25 @@ class Mesh:
         return self._groups
 
     @property
+    def digest(self) -> str:
+        """Get the SHA-256 of the points, cells and groups, in hexadecimal: a digest per mesh."""
+        if self._digest is None:
+            import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+            digest = hashlib.sha256()
+            # each part after its length: two meshes can't give the same bytes
+            parts = [self._points.data]
+            for kind, indices in self._cells.items():
+                parts += [memoryview(kind.value.encode()), indices.data]
+            for name, numbers in self._groups.items():
+                parts += [memoryview(name.encode()), numbers.data]
+            for part in parts:
+                digest.update(np.int64(part.nbytes).tobytes())
+                digest.update(part)
+            self._digest = digest.hexdigest()  # once: a mesh doesn't change
+        return self._digest
+
+    @property
     def cell_count(self) -> int:
         """Get the count of cells of every kind."""
         return sum(len(indices) for indices in self._cells.values())
@@ -193,6 +214,122 @@ class Mesh:
 
         arrays = [self._groups[name] for name in names if name in self._groups]
         return np.unique(np.concatenate(arrays)) if arrays else np.zeros(0, dtype=np.int64)
+
+
+#: the faces of each kind of 3D cell, in VTK's point order: each one's normal points out
+_FACES: Final = {
+    CellType.TETRA: ((0, 1, 3), (1, 2, 3), (2, 0, 3), (0, 2, 1)),
+    CellType.PYRAMID: ((0, 3, 2, 1), (0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)),
+    CellType.WEDGE: ((0, 1, 2), (3, 5, 4), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)),
+    CellType.HEXAHEDRON: (
+        (0, 4, 7, 3),
+        (1, 2, 6, 5),
+        (0, 1, 5, 4),
+        (3, 7, 6, 2),
+        (0, 3, 2, 1),
+        (4, 5, 6, 7),
+    ),
+}
+#: the bits of a point's index in a key that packs two of them
+_INDEX_BITS = 32
+
+
+class MeshSurface(NamedTuple):
+    """The surface of some of a mesh's cells, as a backend draws it: indices of its points.
+
+    A face shared by two of the cells is inside them, and left out.
+    """
+
+    #: the points of each triangle, an array of shape (t, 3)
+    triangles: NDArray[Any]
+    #: the number of the cell that each triangle comes from, an array of shape (t,)
+    triangle_cells: NDArray[Any]
+    #: the faces' edges, without the diagonals that split a quad, an array of shape (e, 2)
+    edges: NDArray[Any]
+    #: the line cells, an array of shape (s, 2)
+    segments: NDArray[Any]
+
+
+def mesh_surface(mesh: Mesh, numbers: ArrayLike) -> MeshSurface:
+    """Get the surface of the cells `numbers` of `mesh`.
+
+    A 3D cell gives its faces that no other of these cells shares, a 2D cell itself, and a line
+    cell a segment.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    chosen = np.asarray(numbers, dtype=np.int64).reshape(-1)
+    faces: list[tuple[NDArray[Any], NDArray[Any]]] = []
+    solid_faces: dict[int, list[tuple[NDArray[Any], NDArray[Any]]]] = {}
+    segments: list[NDArray[Any]] = [np.zeros((0, 2), dtype=np.uint32)]
+    first = 0
+    for kind, indices in mesh.cells.items():
+        cell_numbers = chosen[(chosen >= first) & (chosen < first + len(indices))]
+        # half the memory of int64: a mesh of 2**32 points would take 100 GB
+        cells = indices[cell_numbers - first].astype(np.uint32)
+        first += len(indices)
+        if kind is CellType.LINE:
+            segments.append(cells)
+        elif kind in (CellType.TRIANGLE, CellType.QUAD):
+            faces.append((cells, cell_numbers))
+        else:
+            for face in _FACES[kind]:
+                solid_faces.setdefault(len(face), []).append((cells[:, face], cell_numbers))
+    faces += [_outer_faces(parts) for parts in solid_faces.values()]
+    triangles: list[NDArray[Any]] = [np.zeros((0, 3), dtype=np.uint32)]
+    triangle_cells: list[NDArray[Any]] = [np.zeros(0, dtype=np.int64)]
+    edges: list[NDArray[Any]] = [np.zeros(0, dtype=np.uint64)]
+    for points, cell_numbers in faces:
+        size = points.shape[1]
+        # a quad as two triangles that share its diagonal 0-2
+        for corners in ((0, 1, 2), (0, 2, 3))[: size - 2]:
+            triangles.append(points[:, corners])
+            triangle_cells.append(cell_numbers)
+        edges.extend(
+            _pair_keys(points[:, corner], points[:, (corner + 1) % size]) for corner in range(size)
+        )
+    keys = np.unique(np.concatenate(edges))
+    return MeshSurface(
+        triangles=np.concatenate(triangles).astype(np.int64),
+        triangle_cells=np.concatenate(triangle_cells),
+        edges=np.column_stack([keys >> _INDEX_BITS, keys & (2**_INDEX_BITS - 1)]).astype(np.int64),
+        segments=np.concatenate(segments).astype(np.int64),
+    )
+
+
+def _pair_keys(first: NDArray[Any], second: NDArray[Any]) -> NDArray[Any]:
+    """Get a key per pair of points, the same in either order."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    low, high = np.minimum(first, second), np.maximum(first, second)
+    keys: NDArray[Any] = (low.astype(np.uint64) << _INDEX_BITS) | high.astype(np.uint64)
+    return keys
+
+
+def _outer_faces(
+    parts: list[tuple[NDArray[Any], NDArray[Any]]],
+) -> tuple[NDArray[Any], NDArray[Any]]:
+    """Get the faces of one size that one cell only has, and their cells' numbers."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    points = np.concatenate([face for face, _numbers in parts])
+    cell_numbers = np.concatenate([numbers for _face, numbers in parts])
+    corners = np.sort(points, axis=1)
+    # two keys per face, the same for the faces of two cells, whatever the order of their
+    # points: sorting them puts such faces side by side, faster than np.unique on the rows
+    high = _pair_keys(corners[:, 0], corners[:, 1])
+    low = (
+        _pair_keys(corners[:, 2], corners[:, 3]) if points.shape[1] > _PLANE + 1 else corners[:, 2]
+    )
+    del corners  # the largest array: room for the sort
+    order = np.lexsort((low, high))
+    high, low = high[order], low[order]
+    same = (high[1:] == high[:-1]) & (low[1:] == low[:-1])
+    alone = np.ones(len(order), dtype=bool)
+    alone[1:] &= ~same
+    alone[:-1] &= ~same
+    kept = np.sort(order[alone])
+    return points[kept], cell_numbers[kept]
 
 
 def _check_vector(
@@ -261,18 +398,25 @@ class OtherCells(enum.Enum):
 
 #: the angle that a 3D view's camera sees, top to bottom, in degrees: VTK's own
 MESH_VIEW_ANGLE = 30.0
+#: how each backend draws a mesh view: the width of a line cell on screen, in pixels; the color of
+#: the cells' edges; the grey of the cells in none of the shown groups, on a light and on a dark
+#: background, and their opacity when transparent, which the groups show through
+MESH_LINE_WIDTH: Final = 2.0
+MESH_EDGE_COLOR: Final = "#404040"
+MESH_OTHER_GREY: Final = {False: "#a0a0a0", True: "#707070"}
+MESH_OTHER_OPACITY: Final = 0.2
 
 
 @define_view
 class MeshView(View):
     """An interactive 3D view of a mesh, its groups shown in their own colors.
 
-    Qt uses VTK, which the `mesh` extra installs: the user rotates the mesh with the left
-    button, pans with the middle one, and zooms with the wheel. Textual and the web don't
-    render this view. Qt shows the `description` instead, without VTK or on a platform without
-    OpenGL windows, such as Qt's ``offscreen`` one for tests. With ``camera=None``, the view
-    fits the mesh. A user's move sets `camera`. A study saves `camera`, `shown_groups` and
-    `other_cells`, but not the mesh.
+    Qt draws it with VTK, which the `mesh` extra installs, and the web with vtk.js: the user
+    rotates the mesh with the left button, pans with the middle one, and zooms with the wheel.
+    Textual doesn't render this view. Qt shows the `description` instead, without VTK or on a
+    platform without OpenGL windows, such as Qt's ``offscreen`` one for tests, and the web in a
+    browser without WebGL. With ``camera=None``, the view fits the mesh. A user's move sets
+    `camera`. A study saves `camera`, `shown_groups` and `other_cells`, but not the mesh.
     """
 
     _renderer_key = "mesh"

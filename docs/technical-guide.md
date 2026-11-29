@@ -34,6 +34,7 @@ This guide explains how ComposeUI works and how to contribute to it. To build an
   - [A button click on the web](technical-guide/web-backend.md#a-button-click-on-the-web)
   - [Requests and updates](technical-guide/web-backend.md#requests-and-updates)
   - [The page's scripts](technical-guide/web-backend.md#the-pages-scripts)
+  - [The mesh view](technical-guide/web-backend.md#the-mesh-view)
   - [Tables on the web](technical-guide/web-backend.md#tables-on-the-web)
   - [Order and sessions](technical-guide/web-backend.md#order-and-sessions)
   - [Pages, tabs, and dialogs](technical-guide/web-backend.md#pages-tabs-and-dialogs)

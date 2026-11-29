@@ -1,14 +1,25 @@
-"""The web renderers of maps and drawings, which the page's scripts and SVG draw."""
+"""The web renderers of maps, meshes and drawings, which the page's scripts and SVG draw."""
 
 from __future__ import annotations
 
+import functools
+import hashlib
 import json
 import math
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Callable, Final
 
 from markupsafe import Markup
 from typing_extensions import Protocol, override
 
+from composeui.core._views.meshes import (
+    MESH_EDGE_COLOR,
+    MESH_LINE_WIDTH,
+    MESH_OTHER_GREY,
+    MESH_OTHER_OPACITY,
+    MESH_VIEW_ANGLE,
+    mesh_surface,
+)
+from composeui.core.chartcolors import series_color
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
     ArrowShape,
@@ -20,6 +31,10 @@ from composeui.core.view import (
     LineWeight,
     MapPoint,
     MapView,
+    Mesh,
+    MeshCamera,
+    MeshView,
+    OtherCells,
     PolygonShape,
     TextAnchor,
     TextShape,
@@ -29,6 +44,8 @@ from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+    from numpy.typing import NDArray
 
     from composeui.core.signal import Signal, SignalNoArgs
     from composeui.core.view import Shape
@@ -120,6 +137,230 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
                 self._view.center = point
                 self._view.zoom = zoom
             self._view.viewport_changed.emit()
+
+
+class MeshViewLike(ViewLike, Protocol):
+    title: str
+    mesh: Mesh | None
+    description: str
+    shown_groups: list[str]
+    other_cells: OtherCells
+    edges: bool
+    camera: MeshCamera | None
+    height: int
+    camera_changed: SignalNoArgs
+
+
+def _geometry_version(mesh: Mesh, groups: list[str], other_cells: OtherCells) -> str:
+    """Get the version of the surfaces that a mesh view shows: what they are made from."""
+    parts = [mesh.digest, *groups, other_cells.value if groups else ""]
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
+
+
+def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> bytes:
+    """Get the surfaces of a mesh view's parts, as the page's script reads them.
+
+    A little-endian uint32, the length of a JSON header; the header, padded with spaces to 4
+    bytes; the points used, as float32 x, y, z; then each part's triangles, the cell of each
+    triangle, the edges and the segments, as uint32. The other cells' part has no edges: it
+    never draws them.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: a mesh view comes with it)
+
+    if len(groups) == 0:
+        cells: list[NDArray[Any]] = [np.arange(mesh.cell_count)]
+    else:
+        cells = [mesh.group_cells([name]) for name in groups]
+        if other_cells is not OtherCells.HIDDEN:
+            cells.append(np.setdiff1d(np.arange(mesh.cell_count), mesh.group_cells(groups)))
+    surfaces = [mesh_surface(mesh, numbers) for numbers in cells]
+    has_edges = [len(groups) == 0 or index < len(groups) for index in range(len(cells))]
+    edges = [
+        surface.edges if shown else surface.edges[:0] for surface, shown in zip(surfaces, has_edges)
+    ]
+    used = np.unique(
+        np.concatenate(
+            [np.zeros(0, dtype=np.int64)]
+            + [s.triangles.reshape(-1) for s in surfaces]
+            + [e.reshape(-1) for e in edges]
+            + [s.segments.reshape(-1) for s in surfaces]
+        )
+    )
+
+    def numbered(indices: NDArray[Any]) -> bytes:
+        return np.searchsorted(used, indices).astype("<u4").tobytes()
+
+    header = json.dumps(
+        {
+            "points": len(used),
+            "parts": [[len(s.triangles), len(e), len(s.segments)] for s, e in zip(surfaces, edges)],
+        },
+        separators=(",", ":"),
+    ).encode()
+    header += b" " * (-len(header) % 4)
+    blocks = [
+        np.uint32(len(header)).astype("<u4").tobytes(),
+        header,
+        mesh.points[used].astype("<f4").tobytes(),
+    ]
+    for surface, part_edges in zip(surfaces, edges):
+        blocks += [
+            numbered(surface.triangles),
+            surface.triangle_cells.astype("<u4").tobytes(),
+            numbered(part_edges),
+            numbered(surface.segments),
+        ]
+    return b"".join(blocks)
+
+
+def _vector_field(form: Mapping[str, str], name: str) -> list[float]:
+    return [float(component) for component in form.get(name, "").split(",")]
+
+
+class WebMeshRenderer(WebRenderer[MeshViewLike]):
+    """A mesh that the page's script draws with vtk.js, from surfaces of the session's route.
+
+    The fragment holds what the script needs but the geometry, as JSON: the geometry's
+    version, the parts' colors in both themes, the camera. The script fetches the geometry
+    only when its version changes, so a change of edges, camera, title or height sends no
+    surface again.
+    """
+
+    _role = "mesh"
+    is_labelable = False
+
+    def __init__(self, view: MeshViewLike) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(
+            dict.fromkeys(
+                (
+                    "title",
+                    "mesh",
+                    "description",
+                    "shown_groups",
+                    "other_cells",
+                    "edges",
+                    "camera",
+                    "height",
+                ),
+                self._mark_dirty,
+            )
+        )
+        #: the last geometry made, at its version: a large mesh takes a while to make again.
+        #: Set by one thread at a time, whole
+        self._geometry: tuple[str, bytes] | None = None
+
+    def _parts(self) -> list[dict[str, Any]]:
+        """Get how each part is drawn: the groups shown, then the other cells, or the mesh."""
+        view = self._view
+        edges = view.edges
+        groups = view.shown_groups
+        parts = [
+            {
+                "colors": [series_color(index, is_dark=False), series_color(index, is_dark=True)],
+                "opacity": 1.0,
+                "edges": edges,
+                "group": True,
+            }
+            for index in range(max(1, len(groups)))
+        ]
+        if len(groups) > 0 and view.other_cells is not OtherCells.HIDDEN:
+            transparent = view.other_cells is OtherCells.TRANSPARENT
+            parts.append(
+                {
+                    "colors": [MESH_OTHER_GREY[False], MESH_OTHER_GREY[True]],
+                    "opacity": MESH_OTHER_OPACITY if transparent else 1.0,
+                    "edges": False,
+                    "group": False,
+                }
+            )
+        return parts
+
+    @override
+    def to_html(self, *, oob: bool = False) -> Markup:
+        view = self._view
+        mesh = view.mesh
+        camera = MeshView.fitted_camera(mesh) if view.camera is None else view.camera
+        spec = json.dumps(
+            {
+                "version": None
+                if mesh is None
+                else _geometry_version(mesh, view.shown_groups, view.other_cells),
+                "parts": self._parts(),
+                "edge_color": MESH_EDGE_COLOR,
+                "line_width": MESH_LINE_WIDTH,
+                "camera": {
+                    "position": camera.position,
+                    "focal_point": camera.focal_point,
+                    "view_up": camera.view_up,
+                },
+                "view_angle": MESH_VIEW_ANGLE,
+                "enabled": self.is_enabled,
+            },
+            allow_nan=False,
+            separators=(",", ":"),
+        )
+        label = Markup(' aria-label="{}"').format(view.title) if view.title else Markup()
+        return Markup(
+            '<figure {root} class="flex w-full flex-col gap-2">'
+            "{caption}"
+            '<div data-mesh="{spec}" data-widget="{widget}" role="region"{label}'
+            ' aria-describedby="{widget}-description" tabindex="0" class="bg-base-100"'
+            ' style="height:{height}px;position:relative;width:100%"></div>'
+            '<p id="{widget}-description" class="sr-only">{description}</p></figure>'
+        ).format(
+            root=self._root_attributes(oob=oob),
+            caption=Markup("<figcaption>{}</figcaption>").format(view.title)
+            if view.title
+            else Markup(),
+            spec=spec,
+            widget=self.widget_id,
+            label=label,
+            height=view.height,
+            description=view.description,
+        )
+
+    def geometry(self, version: str) -> Callable[[], bytes] | None:
+        """Get what makes the geometry at `version`; None if the view shows another one.
+
+        Called under the session's lock, which guards the view: it takes what the geometry
+        is made from. The call it gives makes the geometry outside the lock, from those values.
+        """
+        view = self._view
+        mesh = view.mesh
+        if mesh is None or _geometry_version(mesh, view.shown_groups, view.other_cells) != version:
+            return None
+        return functools.partial(
+            self._make_geometry, version, mesh, tuple(view.shown_groups), view.other_cells
+        )
+
+    def _make_geometry(
+        self, version: str, mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells
+    ) -> bytes:
+        kept = self._geometry
+        if kept is not None and kept[0] == version:
+            return kept[1]
+        # two requests at once may both make it: the same bytes, the last one kept
+        geometry = _geometry(mesh, groups, other_cells)
+        self._geometry = (version, geometry)
+        return geometry
+
+    @override
+    def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        # a disabled view's events: refused before, by `takes_events`
+        if event != "camera":
+            super().dispatch(event, form)
+        try:
+            camera = MeshCamera(
+                position=_vector_field(form, "position"),
+                focal_point=_vector_field(form, "focal_point"),
+                view_up=_vector_field(form, "view_up"),
+            )
+        except ValueError:
+            raise UnsupportedEventError(self, event) from None
+        with self.stop_refresh():
+            self._view.camera = camera
+        self._view.camera_changed.emit()
 
 
 class DrawingViewLike(ViewLike, Protocol):

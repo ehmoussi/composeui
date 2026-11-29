@@ -33,6 +33,12 @@ from vtkmodules.vtkRenderingCore import vtkActor, vtkMapper, vtkPolyDataMapper, 
 from vtkmodules.vtkRenderingOpenGL2 import vtkGenericOpenGLRenderWindow
 from vtkmodules.vtkRenderingUI import vtkGenericRenderWindowInteractor
 
+from composeui.core._views.meshes import (
+    MESH_EDGE_COLOR,
+    MESH_LINE_WIDTH,
+    MESH_OTHER_GREY,
+    MESH_OTHER_OPACITY,
+)
 from composeui.core.chartcolors import series_color
 from composeui.core.view import CellType, Mesh, MeshCamera, OtherCells
 from composeui.qtcore.widgets.qplaintext import plain_label
@@ -53,12 +59,6 @@ _VTK_CELL_TYPES = {
 }
 #: the lightness of a color past which a background is light
 _LIGHT = 128
-#: the width of a line cell on screen, in pixels: a cell, not an edge
-_LINE_WIDTH = 2.0
-#: the grey of the cells in none of the shown groups, on a light and on a dark background
-_OTHER_GREY = {False: "#a0a0a0", True: "#707070"}
-#: the opacity of those cells when transparent: the groups show through
-_OTHER_OPACITY = 0.2
 #: how far a group's faces come forward, in the units of VTK's polygon offset: a group of faces
 #: lies on the surface of the cells around it, and would flicker through them
 _GROUP_OFFSET = -2.0
@@ -384,12 +384,12 @@ class QMesh(QWidget):
         actor = vtkActor()
         actor.SetMapper(mapper)
         prop = actor.GetProperty()
-        prop.SetEdgeColor(*_rgb("#404040"))
-        prop.SetLineWidth(_LINE_WIDTH)
+        prop.SetEdgeColor(*_rgb(MESH_EDGE_COLOR))
+        prop.SetLineWidth(MESH_LINE_WIDTH)
         prop.SetEdgeVisibility(self._edges and color is not None)
         if color is None:
             if other_cells is OtherCells.TRANSPARENT:
-                prop.SetOpacity(_OTHER_OPACITY)
+                prop.SetOpacity(MESH_OTHER_OPACITY)
         else:
             mapper.SetRelativeCoincidentTopologyPolygonOffsetParameters(
                 _GROUP_OFFSET, _GROUP_OFFSET
@@ -401,7 +401,9 @@ class QMesh(QWidget):
 
     def _color_actor(self, actor: vtkActor, color: int | None) -> None:
         is_dark = self._is_dark()
-        hex_color = _OTHER_GREY[is_dark] if color is None else series_color(color, is_dark=is_dark)
+        hex_color = (
+            MESH_OTHER_GREY[is_dark] if color is None else series_color(color, is_dark=is_dark)
+        )
         actor.GetProperty().SetColor(*_rgb(hex_color))
 
     def set_camera(self, camera: MeshCamera) -> None:

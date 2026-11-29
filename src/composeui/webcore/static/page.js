@@ -1,10 +1,11 @@
 /* The page's script (see `page.py`), run in its <head> before the body is parsed.
    Its <script> element carries the addresses of the libraries and of the scripts of the
-   charts and the maps, which carry their content's hash. `tables.js` runs after it. */
+   charts, the maps and the meshes, which carry their content's hash. `tables.js` runs
+   after it. */
 (function () {
   var PAGE_SCRIPT = /** @type {HTMLScriptElement} */ (document.currentScript);
-  /* what the page's other scripts share: `dispatch` from here, then `charts` and `maps`,
-     which their scripts add once loaded */
+  /* what the page's other scripts share: `dispatch` from here, then `charts`, `maps` and
+     `meshes`, which their scripts add once loaded */
   window.ComposeUI = {dispatch: dispatch};
   /* a library the page loads only once it needs it. A request that fails is forgotten, so a
      later change of the page asks again, a few times: not at each change of a page offline. */
@@ -35,11 +36,11 @@
     };
     document.head.appendChild(script);
   }
-  /* charts (`charts.js`, uPlot) and maps (`maps.js`, deck.gl): the page loads the library,
-     then the script, only once it shows the first, from a swap too. One after the other: a
-     failed one loads again on a later change of the page, not as the other arrives. Once
-     both are there, each change of the page goes to the script, before any check that one
-     is shown: it destroys those swapped out. */
+  /* charts (`charts.js`, uPlot), maps (`maps.js`, deck.gl) and meshes (`meshes.js`,
+     vtk.js): the page loads the library, then the script, only once it shows the first,
+     from a swap too. One after the other: a failed one loads again on a later change of the
+     page, not as the other arrives. Once both are there, each change of the page goes to the
+     script, before any check that one is shown: it destroys those swapped out. */
   var uPlotLoader = newLoader();
   var chartsLoader = newLoader();
   function syncCharts() {
@@ -68,6 +69,20 @@
       }
     }
   }
+  var vtkLoader = newLoader();
+  var meshesLoader = newLoader();
+  function syncMeshes() {
+    var meshes = window.ComposeUI.meshes;
+    if (meshes !== undefined && typeof vtk !== "undefined") {
+      meshes.sync();
+    } else if (document.querySelector("[data-mesh]") !== null) {
+      if (typeof vtk === "undefined") {
+        loadLibrary(vtkLoader, /** @type {string} */ (PAGE_SCRIPT.dataset.vtk), syncMeshes);
+      } else {
+        loadLibrary(meshesLoader, /** @type {string} */ (PAGE_SCRIPT.dataset.meshes), syncMeshes);
+      }
+    }
+  }
   /* the theme picked in the header's Theme menu: Light or Dark win over the browser's
      light/dark preference and are remembered by this browser; System forgets the choice
      and follows the browser again. Applied here, before the body renders, so a reload
@@ -92,6 +107,7 @@
     });
     // uPlot can't recolor a chart: drawn again
     if (window.ComposeUI.charts !== undefined) window.ComposeUI.charts.redraw();
+    if (window.ComposeUI.meshes !== undefined) window.ComposeUI.meshes.repaint();
   }
   /** @param {string} choice */
   function setTheme(choice) {
@@ -1255,6 +1271,7 @@
     startDownloads();
     syncCharts();
     syncMaps();
+    syncMeshes();
     loadCalendars();
     syncSidebarToggles();
     keepConsoles();
@@ -1267,6 +1284,7 @@
       syncPage();
       syncCharts();
       syncMaps();
+      syncMeshes();
       loadCalendars();
       keepConsoles();
       keepEditors();

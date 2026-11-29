@@ -51,8 +51,8 @@ def test_importing_the_core_does_not_import_any_backend_toolkit() -> None:
 
 
 def test_every_backend_registers_the_same_renderer_keys_except_graphical_views() -> None:
-    """Textual omits street maps, and only Qt draws 3D meshes; the rest render everywhere."""
-    assert set(QT_RENDERERS) - {"mesh"} == set(WEB_RENDERERS) == set(TEXTUAL_RENDERERS) | {"map"}
+    """Textual omits street maps and 3D meshes; the rest render everywhere."""
+    assert set(QT_RENDERERS) == set(WEB_RENDERERS) == set(TEXTUAL_RENDERERS) | {"map", "mesh"}
     assert "markdown" in QT_RENDERERS
 
 
