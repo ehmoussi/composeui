@@ -829,3 +829,159 @@ def test_a_mefikit_mesh_keeps_its_cells_their_order_and_its_groups() -> None:
     wedges = {tuple(cell) for cell in cells[CellType.WEDGE].tolist()}
     assert _rows(mesh, mesh.groups["wedges"]) == wedges  # without the vertex
     assert _normals_point_out(_solids(mesh))
+
+
+class _PyvistaGrid(NamedTuple):
+    """What a PyVista `UnstructuredGrid` has: on every Python, as PyVista needs 3.10."""
+
+    points: Any
+    celltypes: Any
+    cell_connectivity: Any
+    offset: Any
+    cell_data: dict[str, Any]
+
+
+def _pyvista_grid(
+    points: Any, rows: list[tuple[int, Sequence[int]]], cell_data: Optional[dict[str, Any]] = None
+) -> _PyvistaGrid:
+    """Get a stand-in grid of the cells `rows`, each its VTK type and its points, in order."""
+    return _PyvistaGrid(
+        points,
+        np.array([cell_type for cell_type, _cell in rows]),
+        np.array([index for _type, cell in rows for index in cell], dtype=np.int64),
+        np.cumsum([0, *(len(cell) for _type, cell in rows)]),
+        cell_data or {},
+    )
+
+
+class _PyvistaImage(NamedTuple):
+    """What another PyVista dataset has: a grid that it becomes."""
+
+    grid: _PyvistaGrid
+
+    def cast_to_unstructured_grid(self) -> _PyvistaGrid:
+        return self.grid
+
+
+#: VTK's types of cells
+_VTK_VERTEX, _VTK_TRIANGLE, _VTK_POLYGON, _VTK_PIXEL, _VTK_VOXEL, _VTK_WEDGE = 1, 5, 7, 8, 11, 13
+_VTK_QUADRATIC_TETRA, _VTK_LAGRANGE_CURVE = 24, 68
+
+
+def test_a_pyvista_grid_keeps_its_cells_corners_and_order_and_its_boolean_groups() -> None:
+    points = [*_CUBE, (0.5, 0.5, 0.5)]
+    rows: list[tuple[int, Sequence[int]]] = [
+        (_VTK_VOXEL, [0, 1, 3, 2, 4, 5, 7, 6]),  # along x, then y, then z
+        (_VTK_VERTEX, [8]),
+        (_VTK_TRIANGLE, [0, 1, 2]),
+        (_VTK_QUADRATIC_TETRA, [*_TETRAHEDRA[0], *[8] * 6]),
+        (_VTK_PIXEL, [0, 1, 3, 2]),  # along x, then y
+        (_VTK_TRIANGLE, [0, 2, 3]),
+        (_VTK_LAGRANGE_CURVE, [0, 1]),  # of two orders: cells of one type and two sizes
+        (_VTK_LAGRANGE_CURVE, [1, 2, 8]),
+    ]
+    chosen = [True, True, False, False, False, True, False, True]
+    grid = _pyvista_grid(points, rows, {"chosen": np.array(chosen), "level": np.arange(8)})
+    mesh = Mesh.from_pyvista(_PyvistaImage(grid), groups=["chosen"])
+    assert list(mesh.cells) == [
+        CellType.TRIANGLE,
+        CellType.QUAD,
+        CellType.HEXAHEDRON,
+        CellType.TETRA,
+        CellType.LINE,
+    ]
+    assert mesh.cells[CellType.QUAD].tolist() == [[0, 1, 2, 3]]
+    assert mesh.cells[CellType.HEXAHEDRON].tolist() == [list(range(8))]
+    assert mesh.cells[CellType.TETRA].tolist() == [list(_TETRAHEDRA[0])]
+    assert mesh.cells[CellType.LINE].tolist() == [[0, 1], [1, 2]]
+    # the second triangle, the voxel and the second curve
+    assert mesh.groups["chosen"].tolist() == [1, 3, 6]
+    with pytest.raises(ValueError, match="'level' of int64 cell data: give booleans"):
+        Mesh.from_pyvista(grid, groups=["level"])
+    with pytest.raises(TypeError, match=r"give a list of names, \['chosen'\]"):
+        Mesh.from_pyvista(grid, groups="chosen")
+
+
+@pytest.mark.parametrize(("code", "name"), [(_VTK_POLYGON, "polygon"), (16, "type 16")])
+def test_a_pyvista_grid_of_cells_that_a_mesh_cannot_hold_raises(code: int, name: str) -> None:
+    grid = _pyvista_grid(_POINTS, [(_VTK_TRIANGLE, [0, 1, 2]), (code, [0, 1, 2, 3])])
+    with pytest.raises(ValueError, match=rf"VTK's {name} cells: .* grid\.triangulate\(\)"):
+        Mesh.from_pyvista(grid)
+
+
+def test_a_pyvista_grid_turns_its_wedges_of_vtk_9_6_s_order_outward() -> None:
+    # the second wedge in VTK 9.6's order: each of its triangles turned the other way
+    turned = [_WEDGES[1][corner] for corner in (0, 2, 1, 3, 5, 4)]
+    grid = _pyvista_grid(_CUBE, [(_VTK_WEDGE, _WEDGES[0]), (_VTK_WEDGE, turned)])
+    mesh = Mesh.from_pyvista(grid)
+    assert mesh.cells[CellType.WEDGE].tolist() == [list(wedge) for wedge in _WEDGES]
+    assert _normals_point_out(mesh)
+
+
+def test_pyvista_s_grid_image_and_polygons_give_their_cells_in_vtk_s_order_or_raise() -> None:
+    pv = pytest.importorskip("pyvista")
+    points, cells = _mixed_block()
+    # a quadratic tetrahedron too, its mid-side points after the block's
+    tetra = cells[CellType.TETRA][0]
+    middles = (points[tetra[[0, 1, 2, 0, 1, 2]]] + points[tetra[[1, 2, 0, 3, 3, 3]]]) / 2
+    quadratic = [*tetra.tolist(), *range(len(points), len(points) + 6)]
+    types = {
+        CellType.HEXAHEDRON: pv.CellType.HEXAHEDRON,
+        CellType.TETRA: pv.CellType.TETRA,
+        CellType.WEDGE: pv.CellType.WEDGE,
+        CellType.PYRAMID: pv.CellType.PYRAMID,
+    }
+    # the kinds mixed: a pyramid first, the quadratic tetrahedron and the quads last
+    rows = [(types[kind], cell) for kind, indices in cells.items() for cell in indices.tolist()]
+    rows = [rows[-1], *rows[:-1], (pv.CellType.QUADRATIC_TETRA, quadratic)]
+    rows += [(pv.CellType.QUAD, face) for face in _bottom().tolist()]
+    grid = pv.UnstructuredGrid(
+        np.concatenate([[len(cell), *cell] for _type, cell in rows]),
+        np.array([cell_type for cell_type, _cell in rows], dtype=np.uint8),
+        np.concatenate([points, middles]),
+    )
+    grid.cell_data["bottom"] = np.array([cell_type == pv.CellType.QUAD for cell_type, _ in rows])
+    assert _vtk_valid(grid)  # in VTK's order
+
+    mesh = Mesh.from_pyvista(grid, groups=["bottom"])
+    tetrahedra = np.concatenate([cells[CellType.TETRA], [tetra]])
+    assert _same_cells(mesh, {**cells, CellType.TETRA: tetrahedra, CellType.QUAD: _bottom()})
+    assert len(mesh.cells[CellType.TETRA]) == 7  # the quadratic one too
+    assert _rows(mesh, mesh.groups["bottom"]) == {tuple(face) for face in _bottom().tolist()}
+    assert _normals_point_out(_solids(mesh))
+    voxels = Mesh.from_pyvista(pv.ImageData(dimensions=(3, 2, 2)))
+    assert len(voxels.cells[CellType.HEXAHEDRON]) == 2
+    assert _vtk_valid(_vtk_grid(voxels))
+    assert _normals_point_out(voxels)
+    corners = [(0, 0, 0), (1, 0, 0), (1.5, 1, 0), (0.5, 1.5, 0), (-0.5, 1, 0)]
+    pentagon = pv.PolyData(np.array(corners, dtype=float), faces=[5, 0, 1, 2, 3, 4])
+    with pytest.raises(ValueError, match="VTK's polygon cells"):
+        Mesh.from_pyvista(pentagon)
+    assert len(Mesh.from_pyvista(pentagon.triangulate()).cells[CellType.TRIANGLE]) == 3
+
+
+def test_pyvista_s_cells_of_higher_order_keep_their_corners_in_vtk_s_order() -> None:
+    pv = pytest.importorskip("pyvista")
+    from vtkmodules.vtkFiltersSources import vtkCellTypeSource  # noqa: PLC0415 (VTK's)
+
+    def cells_of(cell_type: int, order: int) -> Any:
+        source = vtkCellTypeSource()
+        source.SetCellType(cell_type)
+        source.SetCellOrder(order)
+        source.SetBlocksDimensions(1, 1, 1)
+        source.Update()
+        return pv.wrap(source.GetOutput())
+
+    # the types that VTK's source makes: cubic lines, triquadratic pyramids, and Lagrange and
+    # Bezier cells, each of two orders in the grid
+    grids = [cells_of(cell_type, 2) for cell_type in (35, 37)]
+    grids += [
+        cells_of(cell_type, order)
+        for cell_type in (68, 69, 70, 71, 72, 73, 75, 76, 77, 78, 79, 80)
+        for order in (2, 3)
+    ]
+    grid = pv.merge(grids, merge_points=False)
+    mesh = Mesh.from_pyvista(grid)
+    assert mesh.cell_count == grid.n_cells
+    assert _vtk_valid(_vtk_grid(mesh))
+    assert _normals_point_out(_solids(mesh))

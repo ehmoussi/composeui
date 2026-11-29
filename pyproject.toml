@@ -107,6 +107,7 @@ dev = [
     "pytest-qt>=4.5.0",
     "pytest-repeat>=0.9.4",
     "pytest-xdist>=3.6.1",
+    "pyvista>=0.49.3; python_version >= '3.10'",
     "ruff>=0.15.17",
     "types-pygments>=2.19.0",
     "watchfiles>=1.1.1",
