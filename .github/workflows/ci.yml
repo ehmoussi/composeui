@@ -12,7 +12,8 @@ jobs:
   # whether the push or pull request changes more than the documentation (docs/ and the
   # Markdown files) and the benchmarks' results (benchmarks/results/, data that no check
   # reads): a change of these only needs the docs job. And whether it changes the specs of
-  # specs/, the code they model, or how they are checked: else the specs job has nothing new.
+  # specs/, the code they model, or how they are checked: else the specs job has nothing new;
+  # and whether it changes everystate's version: then TLC checks the specs too.
   # And whether it changes the mesh view, its tests or its dependencies, or reaches main: else
   # the mesh job has nothing new
   changes:
@@ -20,6 +21,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
       specs: ${{ steps.diff.outputs.specs }}
+      checker: ${{ steps.diff.outputs.checker }}
       mesh: ${{ steps.diff.outputs.mesh }}
       tests: ${{ steps.diff.outputs.tests }}
     steps:
@@ -34,10 +36,12 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             code=false  # the release workflow checks the tagged code
             specs=false
+            checker=false
             mesh=false
           elif ! git diff --name-only "$BASE...$HEAD" > changed.txt; then
             code=true  # nothing to compare with: check everything
             specs=true
+            checker=true
             mesh=true
           else
             if grep -qvE '^docs/|\.md$|^benchmarks/results/' changed.txt; then
@@ -51,6 +55,12 @@ jobs:
               specs=true
             else
               specs=false
+            fi
+            # everystate's version or its archives' SHA-256 in the Makefile
+            if git diff "$BASE...$HEAD" -- Makefile | grep -qE '^[-+]EVERYSTATE_(VERSION|SHA256)'; then
+              checker=true
+            else
+              checker=false
             fi
             # the mesh view, its tests and what they run on; on main, each push of code: a
             # change elsewhere, such as in the Qt renderers' base, can break it too
@@ -69,6 +79,7 @@ jobs:
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "specs=$specs" >> "$GITHUB_OUTPUT"
+          echo "checker=$checker" >> "$GITHUB_OUTPUT"
           echo "mesh=$mesh" >> "$GITHUB_OUTPUT"
           echo "tests=$tests" >> "$GITHUB_OUTPUT"
 
@@ -274,23 +285,43 @@ jobs:
       - run: uv run playwright install --with-deps chromium
       - run: make browser-test
 
-  # the designs of specs/ in TLC, TLA+'s model checker: Java only, no Python. The runner's
-  # Java (Temurin 17) is enough. TLC's jar is cached: a failed download from GitHub doesn't
-  # block a merge; `make specs` checks its SHA-256 all the same
+  # the designs of specs/ in everystate, a TLA+ model checker, and the code's runs that it
+  # checks against them. Its archive is cached: a failed download from GitHub doesn't block a
+  # merge; `make specs` checks its SHA-256 all the same. For a new version of everystate, TLC,
+  # TLA+'s first model checker, must find the same states: a checker that misses some passes a
+  # broken spec. TLC runs on the runner's Java, which needs to be 11 or later
   specs:
     needs: changes
     if: needs.changes.outputs.specs == 'true'
     runs-on: ubuntu-latest
+    env:
+      TLA_TOOLS_VERSION: 1.7.4
+      # the SHA-256 of tla2tools.jar, a release asset of github.com/tlaplus/tlaplus: change it
+      # with the version
+      TLA_TOOLS_SHA256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
     steps:
       - uses: actions/checkout@v7
-      - id: tla
-        run: echo "version=$(sed -n 's/^TLA_TOOLS_VERSION := //p' Makefile)" >> "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - id: everystate
+        run: echo "version=$(sed -n 's/^EVERYSTATE_VERSION := //p' Makefile)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
-          path: specs/vendor/tla2tools-${{ steps.tla.outputs.version }}.jar
-          key: tla2tools-${{ steps.tla.outputs.version }}
-      - run: java -version
+          path: |
+            specs/vendor/everystate-${{ steps.everystate.outputs.version }}-linux-x64
+            specs/vendor/everystate-${{ steps.everystate.outputs.version }}-linux-x64.tar.gz
+          key: everystate-${{ steps.everystate.outputs.version }}-linux-x64
       - run: make specs
+      - if: needs.changes.outputs.checker == 'true'
+        run: |
+          curl -sSfL -o tla2tools.jar \
+            "https://github.com/tlaplus/tlaplus/releases/download/v$TLA_TOOLS_VERSION/tla2tools.jar"
+          echo "$TLA_TOOLS_SHA256  tla2tools.jar" | sha256sum -c
+          java -version
+          uv run --locked python specs/check_specs.py tlc tla2tools.jar
 
   # the mesh view's tests with VTK, which draws only in Qt's OpenGL widget of a window: Xvfb on
   # Linux, Mesa's OpenGL on Windows (its runners have no GPU), the runner's display on macOS. They
