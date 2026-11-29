@@ -13,6 +13,7 @@ from qtpy.QtWidgets import (
     QMenu,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
     QWidgetAction,
@@ -65,6 +66,9 @@ class QCheckList(QWidget):
         self._scroll.setFrameShape(QFrame.Shape.NoFrame)
         self._scroll.setWidgetResizable(True)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # as tall as its rows (`_build_boxes`): a column's spare height goes below the
+        # list, not between its rows and the views around it
+        self._scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._scroll.setWidget(rows)
         # the background of what holds it, e.g. a menu's
         self._scroll.viewport().setAutoFillBackground(False)
