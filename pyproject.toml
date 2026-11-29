@@ -62,8 +62,10 @@ web = [
     "uvicorn>=0.39.0",
 ]
 report = ["matplotlib>=3.9"]
+# 3D meshes: NumPy holds them, the web draws them in the browser
+mesh = ["numpy>=1.22"]
 # 3D meshes on Qt: VTK 9.6 draws in Qt's own OpenGL widget, Wayland's too
-mesh = ["numpy>=1.22", "vtk>=9.6"]
+vtk = ["numpy>=1.22", "vtk>=9.6"]
 # images in pixels on Textual: it needs Python 3.12 or later
 terminal-images = ["textual-image>=0.14.2; python_version >= '3.12'"]
 reload = ["watchfiles>=1.1.1"]

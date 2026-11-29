@@ -43,7 +43,7 @@ def _mesh_renderer(view: Any) -> Renderer[Any, Any]:
     reason = (
         f"Qt's {platform} platform has no window for VTK to draw in"
         if has_vtk
-        else "the mesh needs VTK, which the mesh extra installs"
+        else "the mesh needs VTK, which the vtk extra installs"
     )
     _LOGGER.warning("Qt shows the mesh view's description: %s", reason)
     return QtMeshDescriptionRenderer(view)

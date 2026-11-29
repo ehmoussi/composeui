@@ -885,8 +885,6 @@ mesh = [
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "vtk", version = "9.6.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
-    { name = "vtk", version = "9.7.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
 ]
 pyside6 = [
     { name = "pygments" },
@@ -914,6 +912,14 @@ tui = [
     { name = "textual-fspicker", version = "0.6.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
     { name = "textual-fspicker", version = "1.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
     { name = "textual-plotext" },
+]
+vtk = [
+    { name = "numpy", version = "2.0.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
+    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "vtk", version = "9.6.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "vtk", version = "9.7.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
 ]
 web = [
     { name = "itsdangerous" },
@@ -999,6 +1005,7 @@ requires-dist = [
     { name = "matplotlib", marker = "extra == 'report'", specifier = ">=3.9" },
     { name = "narwhals", specifier = ">=2.21.0" },
     { name = "numpy", marker = "extra == 'mesh'", specifier = ">=1.22" },
+    { name = "numpy", marker = "extra == 'vtk'", specifier = ">=1.22" },
     { name = "pygments", marker = "extra == 'pyside6'", specifier = ">=2.17" },
     { name = "pygments", marker = "extra == 'tui'", specifier = ">=2.17" },
     { name = "pygments", marker = "extra == 'web'", specifier = ">=2.17" },
@@ -1013,10 +1020,10 @@ requires-dist = [
     { name = "textual-plotext", marker = "extra == 'tui'", specifier = ">=1.0.1" },
     { name = "typing-extensions", specifier = ">=4.15.0" },
     { name = "uvicorn", marker = "extra == 'web'", specifier = ">=0.39.0" },
-    { name = "vtk", marker = "extra == 'mesh'", specifier = ">=9.6" },
+    { name = "vtk", marker = "extra == 'vtk'", specifier = ">=9.6" },
     { name = "watchfiles", marker = "extra == 'reload'", specifier = ">=1.1.1" },
 ]
-provides-extras = ["pyside6", "tui", "web", "report", "mesh", "terminal-images", "reload", "dataframe"]
+provides-extras = ["pyside6", "tui", "web", "report", "mesh", "vtk", "terminal-images", "reload", "dataframe"]
 
 [package.metadata.requires-dev]
 browser = [{ name = "playwright", specifier = ">=1.60.0" }]

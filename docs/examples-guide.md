@@ -679,7 +679,8 @@ It shows:
 ## Cantilever beam
 
 [`beam.py`](../src/examples/beam.py) shows a cantilever beam of hexahedra in a 3D view, clamped
-at one end and loaded at the other. It needs the `mesh` extra.
+at one end and loaded at the other. It needs the `vtk` extra on Qt, and the `mesh` extra on the
+web.
 
 ```bash
 uv run python -m examples.beam   # qt; or --backend web, or textual: the sidebar alone
