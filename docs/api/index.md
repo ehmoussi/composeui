@@ -28,6 +28,7 @@ translationcheck
 renderer
 registry
 chartimage
+histogram
 ```
 
 ```{toctree}
