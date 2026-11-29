@@ -555,6 +555,114 @@ main_view.readings.source = SqliteSource(
 [`largetable.py`](../../src/examples/largetable.py) writes its readings into SQLite in a job,
 then shows them this way.
 
+### Editing a record of a large table
+
+Use a [form dialog](organizing-the-window.md#form-dialogs) to edit a row in a large SQLite
+table. Update the row by its primary key, which stays the same when sorting moves the row.
+
+```python
+from __future__ import annotations
+
+from typing import Optional
+
+from attrs import Factory, field, setters
+
+from composeui.core.application import run
+from composeui.core.model import RefusedError
+from composeui.core.sqlitemodel import (
+    DatabaseModel, SqliteDatabase, SqliteSource, SqliteTable, per_session, table,
+)
+from composeui.core.view import (
+    OMIT, FormView, LabelRowInputView, MainView, SourceColumn, SourceTableView,
+    TypedFormDialogView, child, define_view,
+)
+
+
+class Orders(SqliteTable):
+    create = """
+        CREATE TABLE orders (id INTEGER PRIMARY KEY, city TEXT NOT NULL);
+        INSERT INTO orders (id, city) VALUES (1, 'Paris'), (2, 'Lyon');
+    """
+
+    def save_city(self, order_id: int, city: str) -> None:
+        with self.connection() as db:
+            result = db.execute("UPDATE orders SET city = ? WHERE id = ?", (city, order_id))
+            if result.rowcount == 0:
+                raise RefusedError("This order was removed.")
+
+
+class OrderDatabase(SqliteDatabase):
+    orders = table(Orders)
+
+
+class OrderModel(DatabaseModel):
+    study = per_session(OrderDatabase)
+
+
+@define_view
+class DeliveryForm(FormView):
+    city: LabelRowInputView = child(LabelRowInputView, label="Delivery city")
+
+
+@define_view
+class DeliveryDialog(TypedFormDialogView[DeliveryForm]):
+    form: DeliveryForm = Factory(DeliveryForm)
+    order_id: Optional[int] = field(
+        default=None, init=False, on_setattr=setters.NO_OP, metadata={OMIT: True},
+    )
+
+
+@define_view
+class OrderMainView(MainView):
+    app_title = "Orders"
+    orders: SourceTableView = Factory(SourceTableView)
+    edit: DeliveryDialog = child(DeliveryDialog, title="Edit order", accept_text="Save")
+
+
+def setup(main_view: OrderMainView, model: OrderModel) -> None:
+    orders = model.study.orders
+    dialog = main_view.edit
+    source = SqliteSource(
+        orders,
+        "SELECT id, city FROM orders",
+        id_column="id",
+        columns=[SourceColumn("city", "Delivery city")],
+    )
+    main_view.orders.source = source
+
+    def edit_order(order_id: int) -> None:
+        if dialog.is_visible:
+            return
+        cells = source.cells([order_id], ["city"])
+        if order_id in cells:
+            dialog.order_id = order_id
+            dialog.form.city.text = cells[order_id][0]
+            dialog.open()
+
+    def save_order() -> None:
+        order_id = dialog.order_id
+        assert order_id is not None
+        with dialog.refusing("Can't save the order: {error}"):
+            orders.save_city(order_id, dialog.form.city.text)
+
+    main_view.orders.row_activated.connect(edit_order)
+    dialog.accepting.connect(save_order)
+
+
+if __name__ == "__main__":
+    run(OrderMainView, build_model=OrderModel, setup_model=setup)
+```
+
+The table's `row_activated` signal gives `edit_order` the row's id. The callback reads the
+delivery city and stores the id in `dialog.order_id`. `OMIT` excludes the id from the saved
+study. `setters.NO_OP` skips renderer updates for that field.
+
+When the user clicks "Save" and the checks pass, the dialog emits `accepting`.
+`save_order` uses the stored id in the `UPDATE` query. If the order has been deleted,
+`refusing` shows a message and keeps the dialog open with the entered city.
+After SQLite commits the update, the `SqliteTable.changed` signal tells the view to read
+the rows again. "Cancel" closes the dialog and leaves the stored city unchanged.
+
 ### Rows in a dataframe
 
 A `DataFrameSource` gives a large table the rows of a dataframe. The frame's library sorts and
