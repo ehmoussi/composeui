@@ -36,7 +36,7 @@ make specs         # the TLA+ specs of specs/ in TLC, TLA+'s model checker (need
 make check         # lint + mypy + translations + js-check
 make all           # clean + check + test
 make css           # rebuild webcore/static/app.css after changing classes in webcore
-make web-deps      # download htmx, uPlot, Cally and deck.gl at pinned versions (commit them)
+make web-deps      # download htmx, uPlot, Cally, deck.gl and vtk.js at pinned versions (commit them)
 make docs          # build the documentation site into docs/_build/html
 make screenshots   # the screenshots of the examples guide, on every backend
 ```
@@ -187,12 +187,14 @@ committed. It needs no Node or npm. It checks the SHA-256 of each file against t
 `DAISYUI_VERSION`, change the SHA-256 values in both files, and delete `css/vendor/`. A new
 daisyUI version also needs `make web-deps`, which downloads its license.
 
-The page's scripts are committed in `webcore/static/`: htmx, uPlot, Cally, and deck.gl.
-uPlot's stylesheet, `css/uPlot.min.css`, is committed too. The package then needs no
+The page's scripts are committed in `webcore/static/`: htmx, uPlot, Cally, deck.gl, and
+vtk.js. uPlot's stylesheet, `css/uPlot.min.css`, is committed too. The package then needs no
 download, and the page works offline. `make web-deps` downloads these files from npm at the
 versions in the `Makefile`, and checks their SHA-256. It adds Cally's license to `cally.js`
-as a comment. It keeps the licenses of deck.gl and uPlot beside their scripts, in
-`deckgl.LICENSE` and `uPlot.LICENSE`, and daisyUI's beside `app.css`, in `daisyui.LICENSE`.
+as a comment. It removes the block at the start of vtk.js's file that adds a `<style>` element,
+which the page's policy refuses, and checks the SHA-256 of the result too.
+It keeps the licenses of deck.gl, vtk.js and uPlot beside their scripts, in `deckgl.LICENSE`,
+`vtk.LICENSE` and `uPlot.LICENSE`, and daisyUI's beside `app.css`, in `daisyui.LICENSE`.
 `make js-check` downloads TypeScript's compiler once into `js/vendor/`, which is not
 committed, as `make css` does Tailwind. It checks the archive's SHA-256 against the one in the
 `Makefile` and `make.ps1`. When you change `TSC_VERSION`, change the SHA-256 values in both

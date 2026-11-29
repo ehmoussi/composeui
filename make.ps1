@@ -94,6 +94,9 @@ $HtmxVersion = '2.0.10'
 $UplotVersion = '1.6.32'
 $CallyVersion = '0.9.2'
 $DeckglVersion = '9.2.6'
+$VtkjsVersion = '38.0.9'
+# vtk.js's file without its style block (see Invoke-WebDeps)
+$VtkjsStrippedSha256 = 'e264a02c45fbca3111214212fa1a0694d59b55bf0e937a5f7a2512f2e070a6ae'
 $WebDeps = @(
     # the declarations of htmx and uPlot, for js-check, not in the package
     @{
@@ -115,6 +118,16 @@ $WebDeps = @(
         Url    = "https://unpkg.com/deck.gl@$DeckglVersion/LICENSE"
         Path   = "$Static/deckgl.LICENSE"
         Sha256 = 'e499a2c2ba3b9faabe91fdfddf43e329439263264b7148e5548d0ec605cce9f2'
+    }
+    @{
+        Url    = "https://unpkg.com/vtk.js@$VtkjsVersion/vtk.js"
+        Path   = "$Static/vtk.dist.js"
+        Sha256 = '090c125d6f6a1a340b42139f32634049ad52fc446fc461e4b58a55480b68c5aa'
+    }
+    @{
+        Url    = "https://unpkg.com/vtk.js@$VtkjsVersion/LICENSE"
+        Path   = "$Static/vtk.LICENSE"
+        Sha256 = '975132688e5330fc9bef98cf3260af11d74f7ef2ffe8309b5d10bd73e212a5fc'
     }
     @{
         Url    = "https://unpkg.com/htmx.org@$HtmxVersion/dist/htmx.min.js"
@@ -405,7 +418,10 @@ function Invoke-Specs {
 }
 
 # Cally's file has no license comment: it gets Cally's LICENSE as one; uPlot's has only its
-# address, and its LICENSE goes beside it
+# address, and its LICENSE goes beside it. vtk.js's file starts with a block (lines 1 to 5)
+# that adds a <style> element, the CSS of vtk.js's own widgets, which the page doesn't use and
+# whose policy refuses it (`style-src 'self'`, headers.py): removed, and the result checked
+# too, so a change of that block upstream fails here
 function Invoke-WebDeps {
     foreach ($dependency in $WebDeps) {
         Save-Verified $dependency.Url $dependency.Path $dependency.Sha256
@@ -420,6 +436,20 @@ function Invoke-WebDeps {
     [IO.File]::WriteAllText("$PSScriptRoot/$Static/cally.js", ($lines -join "`n") + "`n" + $body,
         (New-Object System.Text.UTF8Encoding $false))
     Remove-Item "$Static/cally.dist.js", "$Static/cally.LICENSE" -Force
+    $bytes = [IO.File]::ReadAllBytes("$PSScriptRoot/$Static/vtk.dist.js")
+    $start = 0
+    for ($line = 0; $line -lt 5; $line++) {
+        $start = [Array]::IndexOf($bytes, [byte] 10, $start) + 1
+    }
+    $stripped = "$PSScriptRoot/$Static/vtk.min.js.tmp"
+    $file = [IO.File]::Create($stripped)
+    try { $file.Write($bytes, $start, $bytes.Length - $start) } finally { $file.Close() }
+    Remove-Item "$Static/vtk.dist.js" -Force
+    if (-not (Test-Sha256 $stripped $VtkjsStrippedSha256)) {
+        Remove-Item $stripped -Force
+        throw "The SHA-256 of vtk.js without its style block is not ${VtkjsStrippedSha256}"
+    }
+    Move-Item -Force $stripped "$Static/vtk.min.js"
 }
 
 # git's hooks of .githooks/ in this clone: a commit's message and branch follow AGENTS.md

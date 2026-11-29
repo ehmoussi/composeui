@@ -240,6 +240,11 @@ CALLY_VERSION := 0.9.2
 DECKGL_VERSION := 9.2.6
 DECKGL_SHA256 := 234e0af97a691b8e5aea6c6ca9e703a7ba5206fd1f53daa9f670e41db089de2d
 DECKGL_LICENSE_SHA256 := e499a2c2ba3b9faabe91fdfddf43e329439263264b7148e5548d0ec605cce9f2
+VTKJS_VERSION := 38.0.9
+# npm's file, then the file without its style block (see web-deps)
+VTKJS_SHA256 := 090c125d6f6a1a340b42139f32634049ad52fc446fc461e4b58a55480b68c5aa
+VTKJS_STRIPPED_SHA256 := e264a02c45fbca3111214212fa1a0694d59b55bf0e937a5f7a2512f2e070a6ae
+VTKJS_LICENSE_SHA256 := 975132688e5330fc9bef98cf3260af11d74f7ef2ffe8309b5d10bd73e212a5fc
 HTMX_TYPES_SHA256 := bdd6a73baa16cc0e10e892e3d7a7ebe9119d1d6761c6c6b8b42a4f98b53a338a
 UPLOT_TYPES_SHA256 := af44374f6e808be4f7f3fa5888b9c7574dca9f8a15a66d54b6763535802c8080
 HTMX_SHA256 := 71ea67185bfa8c98c39d31717c6fce5d852370fcdfd129db4543774d3145c0de
@@ -252,14 +257,23 @@ UPLOT_LICENSE_SHA256 := 8f989229699b4fe2f1a0432d0e9edc338a8a911e250e2d1b01ecd770
 DAISYUI_LICENSE_SHA256 := 8709e3ac65c84637c422dc8082b893d9997fce093751c77b2f1983bf29dbf9ea
 
 # Cally's file has no license comment: it gets Cally's LICENSE as one; uPlot's has only its
-# address, and its LICENSE goes beside it. The declarations of htmx and uPlot go to js/, for
-# `make js-check`, not in the package.
+# address, and its LICENSE goes beside it. vtk.js's file starts with a block (lines 1 to 5)
+# that adds a <style> element, the CSS of vtk.js's own widgets, which the page doesn't use and
+# whose policy refuses it (`style-src 'self'`, headers.py): removed, and the result checked
+# too, so a change of that block upstream fails here. The declarations of htmx and uPlot go to
+# js/, for `make js-check`, not in the package.
 .PHONY: web-deps
 web-deps:
 	$(call fetch,https://unpkg.com/htmx.org@$(HTMX_VERSION)/dist/htmx.esm.d.ts,js/htmx.d.ts,$(HTMX_TYPES_SHA256))
 	$(call fetch,https://unpkg.com/uplot@$(UPLOT_VERSION)/dist/uPlot.d.ts,js/uPlot.d.ts,$(UPLOT_TYPES_SHA256))
 	$(call fetch,https://unpkg.com/deck.gl@$(DECKGL_VERSION)/dist.min.js,$(STATIC)/deckgl.min.js,$(DECKGL_SHA256))
 	$(call fetch,https://unpkg.com/deck.gl@$(DECKGL_VERSION)/LICENSE,$(STATIC)/deckgl.LICENSE,$(DECKGL_LICENSE_SHA256))
+	$(call fetch,https://unpkg.com/vtk.js@$(VTKJS_VERSION)/vtk.js,$(STATIC)/vtk.dist.js,$(VTKJS_SHA256))
+	$(call fetch,https://unpkg.com/vtk.js@$(VTKJS_VERSION)/LICENSE,$(STATIC)/vtk.LICENSE,$(VTKJS_LICENSE_SHA256))
+	sed 1,5d $(STATIC)/vtk.dist.js > $(STATIC)/vtk.min.js.tmp && rm -f $(STATIC)/vtk.dist.js \
+		&& { echo "$(VTKJS_STRIPPED_SHA256)  $(STATIC)/vtk.min.js.tmp" | $(SHA256SUM) -c \
+			|| { rm -f $(STATIC)/vtk.min.js.tmp; exit 1; }; } \
+		&& mv $(STATIC)/vtk.min.js.tmp $(STATIC)/vtk.min.js
 	$(call fetch,https://unpkg.com/htmx.org@$(HTMX_VERSION)/dist/htmx.min.js,$(STATIC)/htmx.min.js,$(HTMX_SHA256))
 	$(call fetch,https://unpkg.com/uplot@$(UPLOT_VERSION)/dist/uPlot.iife.min.js,$(STATIC)/uPlot.iife.min.js,$(UPLOT_SHA256))
 	$(call fetch,https://unpkg.com/uplot@$(UPLOT_VERSION)/LICENSE,$(STATIC)/uPlot.LICENSE,$(UPLOT_LICENSE_SHA256))
