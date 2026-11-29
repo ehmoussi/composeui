@@ -110,10 +110,18 @@ def read_part(path: str) -> Mesh:
   for Linux on x86-64 and for Windows, up to Python 3.13 (`pip install medcoupling`).
 - **mefikit.** `Mesh.from_mefikit(umesh)` takes a mefikit `UMesh`, with its groups. mefikit
   has no pyramids (`pip install mefikit`).
-- **Cells of higher order.** A cell of higher order, such as a quadratic tetrahedron, keeps
-  its corners: the mesh view draws its straight edges.
+- **PyVista.** `Mesh.from_pyvista(grid, groups=())` takes an `UnstructuredGrid`, or another
+  dataset, such as a `PolyData` or an `ImageData`, which becomes an `UnstructuredGrid` first.
+  PyVista has no groups: each name of `groups` names a boolean array of `grid.cell_data`, and
+  the group holds the cells where the array is true. For example,
+  `grid.cell_data["fixed"] = grid.cell_centers().points[:, 0] < 1.0` and
+  `Mesh.from_pyvista(grid, groups=["fixed"])` (`pip install pyvista`). A grid's wedges can
+  follow VTK 9.6 or VTK 9.7: a wedge turned the way of VTK 9.6 is turned over.
+- **Cells of higher order.** A cell of higher order, such as a quadratic tetrahedron or a
+  Lagrange hexahedron, keeps its corners: the mesh view draws its straight edges.
 - **Cells left out.** A vertex cell is left out, as it has nothing to draw. A polygon, a
-  polyhedron or another kind of cell raises a `ValueError`.
+  polyhedron or another kind of cell raises a `ValueError`. With PyVista, split them into
+  triangles and tetrahedra first, with `grid.triangulate()`.
 - **Groups of points.** A mesh has groups of cells only, so the groups of points are left out.
 
 ## Camera, groups, and edges
