@@ -141,8 +141,6 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
 - **Nested routes** (Next). A router inside a page, with addresses such as `/results/42/tables`.
 - **A Python console** (Next). For apps that offer scripting. It runs on Qt and Textual only,
   never on the web.
-- **A warning for a view that a backend can't show** (Now). The backend logs a warning once
-  per kind of view that it has no renderer for, such as a `MapView` on Textual.
 - **An app's own renderers** (Next). A public way to register a renderer.
 - **Catalogs of a library** (Next). A package of views adds its translation catalogs, after the
   app's and before ComposeUI's, so that the app's own translation wins. `composeui translations`

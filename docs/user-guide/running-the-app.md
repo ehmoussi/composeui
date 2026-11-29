@@ -78,8 +78,9 @@ The app knows its backend before it builds its main view. So the views can adapt
 they are built:
 
 - **`renders(view_type)`** tells whether the backend shows views of that type. For example,
-  Textual shows no `MapView`, and an app can show a table of the points instead. Without
-  it, a view that the backend does not show is left out, with no error.
+  Textual shows no `MapView`, and an app can show a table of the points instead. If the app
+  tries to show a view that the backend does not support, ComposeUI leaves it out and logs a
+  warning.
 - **`current_backend()`** gives the backend, a `RendererType`, for what depends on it in
   another way, such as a hint that names a mouse action.
 

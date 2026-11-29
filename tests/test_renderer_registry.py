@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 import pytest
 from attrs import Factory
 
+from composeui.core.application import logs_in_file
 from composeui.core.registry import RendererType, _entry_points, create_renderer
 from composeui.core.reload import rerun_program
 from composeui.core.view import LabelRowInputView, LabelView, MainView, StatusBar, View, define_view
@@ -74,9 +75,31 @@ def test_create_renderer_resolves_a_key_to_the_backend_renderer() -> None:
     )
 
 
-def test_create_renderer_returns_none_for_a_key_the_backend_does_not_provide() -> None:
-    """A partial backend degrades to not rendering the view, instead of crashing."""
-    assert create_renderer(RendererType.QT, "not_a_widget_any_backend_knows", StatusBar()) is None
+def test_an_unsupported_view_warns_in_the_app_log_once_per_backend_and_key(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    log_path = tmp_path / "app.log"
+    first_key = f"first_{tmp_path.name}"
+    second_key = f"second_{tmp_path.name}"
+    view = LabelView()
+    with logs_in_file(log_path, names_file=False):
+        for backend, key in (
+            (RendererType.QT, first_key),
+            (RendererType.QT, first_key),
+            (RendererType.QT, second_key),
+            (RendererType.TEXTUAL, first_key),
+        ):
+            assert create_renderer(backend, key, view) is None
+
+    warnings = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+    assert len(warnings) == 3
+    for message, (backend_name, key) in zip(
+        warnings, (("qt", first_key), ("qt", second_key), ("textual", first_key))
+    ):
+        assert all(part in message for part in (backend_name, "LabelView", key))
+
+    log = log_path.read_text(encoding="utf-8")
+    assert all(log.count(message) == 1 for message in warnings)
 
 
 def test_a_labelled_row_isn_t_rendered_by_a_backend_without_its_label(

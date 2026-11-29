@@ -19,8 +19,8 @@ A backend binds each view that it shows to a widget with a renderer. The rendere
 two in sync in both directions, so the app's code never calls it. The
 [technical guide](../technical-guide/architecture.md#views-and-renderers) explains renderers.
 
-A backend leaves out, with no error, a view that it has no renderer for. For example, Textual
-shows no `MapView`. See
+A backend leaves out a view that it cannot show, such as a `MapView` on Textual. ComposeUI
+logs a warning once per backend and renderer key. See
 [Adapt the views to the backend](running-the-app.md#adapt-the-views-to-the-backend).
 
 ## How ComposeUI maps to MVVM
