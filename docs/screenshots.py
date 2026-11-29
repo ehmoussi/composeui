@@ -35,7 +35,9 @@ from typing import TYPE_CHECKING, Any, Callable, Optional, cast
 import attrs
 import uvicorn
 from playwright.sync_api import sync_playwright
+from qtpy.QtCore import QEvent, QObject
 from qtpy.QtWidgets import QApplication
+from typing_extensions import override
 
 from composeui.core.model import Model
 from composeui.core.registry import RendererType
@@ -417,25 +419,63 @@ def _close(app: Any) -> None:
         model.close()
 
 
+#: what the user types or points at: a window on the display takes the keyboard's focus
+_USER_INPUT = frozenset(
+    {
+        QEvent.Type.KeyPress,
+        QEvent.Type.KeyRelease,
+        QEvent.Type.ShortcutOverride,
+        QEvent.Type.MouseButtonPress,
+        QEvent.Type.MouseButtonRelease,
+        QEvent.Type.MouseButtonDblClick,
+        QEvent.Type.MouseMove,
+        QEvent.Type.Wheel,
+        QEvent.Type.Enter,
+        QEvent.Type.HoverEnter,
+        QEvent.Type.HoverMove,
+        QEvent.Type.TouchBegin,
+        QEvent.Type.TouchUpdate,
+        QEvent.Type.TouchEnd,
+    }
+)
+
+
+class _IgnoreUserInput(QObject):
+    """Drop the user's input to the app's windows, which a screenshot must not show.
+
+    On the display, the new window takes the keyboard's focus, its first button with it (the
+    sidebar's): a Space typed in another window then retracts the sidebar.
+    """
+
+    @override
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        return event.type() in _USER_INPUT
+
+
 def qt_screenshot(example: Example, path: Path) -> None:
     qt_app = QApplication.instance() or QApplication(sys.argv[:1])
-    app = _application(example, QtApplication, QtModelApplication)
-    app.render(RendererType.QT)
-    window = app.main_view.renderer.qt_object
-    window.resize(*example.window)
-    window.show()
-    # a few passes: layouts settle, and pyqtgraph draws its charts once shown
-    for _ in range(100 if example.name == "uberpickups" else 10):
-        qt_app.processEvents()
-        time.sleep(0.05)
-    if "qt" in example.fits_height:
-        window.setMinimumSize(0, 0)  # the app's own floor, under which its views still fit
-        window.resize(example.window[0], window.sizeHint().height())
-        for _ in range(10):
+    ignore_user_input = _IgnoreUserInput()
+    qt_app.installEventFilter(ignore_user_input)
+    try:
+        app = _application(example, QtApplication, QtModelApplication)
+        app.render(RendererType.QT)
+        window = app.main_view.renderer.qt_object
+        window.resize(*example.window)
+        window.show()
+        # a few passes: layouts settle, and pyqtgraph draws its charts once shown
+        for _ in range(100 if example.name == "uberpickups" else 10):
             qt_app.processEvents()
             time.sleep(0.05)
-    window.grab().save(str(path))
-    window.close()
+        if "qt" in example.fits_height:
+            window.setMinimumSize(0, 0)  # the app's own floor, under which its views still fit
+            window.resize(example.window[0], window.sizeHint().height())
+            for _ in range(10):
+                qt_app.processEvents()
+                time.sleep(0.05)
+        window.grab().save(str(path))
+        window.close()
+    finally:
+        qt_app.removeEventFilter(ignore_user_input)
     _close(app)
 
 
