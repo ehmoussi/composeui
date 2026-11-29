@@ -14,7 +14,7 @@
 param(
     [Parameter(Position = 0, ValueFromRemainingArguments = $true)]
     [ValidateSet('format', 'check', 'check_fix', 'lint', 'mypy', 'typecheck',
-        'pyright', 'pyrefly', 'ty', 'translations', 'test', 'slow-test',
+        'pyright', 'pyrefly', 'ty', 'translations', 'test', 'slow-test', 'mesh-test',
         'browser-test', 'docs', 'screenshots', 'css', 'js-check', 'specs', 'web-deps', 'hooks',
         'clean',
         'all')]
@@ -307,6 +307,19 @@ function Invoke-SlowTest {
     if ($failed.Count -gt 0) { throw "slow-test failed with these late: $($failed -join ', ')" }
 }
 
+# the mesh view's tests with VTK, which draws only in a window, not in Qt's offscreen
+# platform. They measure VTK's renderer, which `test` leaves out (COMPOSEUI_VTK_OMIT)
+function Invoke-MeshTest {
+    $previous = $env:COMPOSEUI_VTK_OMIT
+    $env:COMPOSEUI_VTK_OMIT = 'none'
+    try {
+        Invoke-Native uv @('run', 'pytest', 'tests/test_meshes.py',
+            'tests/qtcore/test_meshrenderer.py', '--cov=composeui.qtcore.meshrenderer',
+            '--cov=composeui.qtcore.widgets.qmesh', '--cov-report=term-missing')
+    }
+    finally { $env:COMPOSEUI_VTK_OMIT = $previous }
+}
+
 # the web backend in headless Chromium; skipped unless Chromium is installed:
 # uv run --group browser playwright install chromium
 # No pytest-qt: it refuses to start without a Qt binding, which these tests don't need.
@@ -444,6 +457,7 @@ $actions = @{
     'translations' = { Invoke-Translations }
     'test'         = { Invoke-Test }
     'slow-test'    = { Invoke-SlowTest }
+    'mesh-test'    = { Invoke-MeshTest }
     'browser-test' = { Invoke-BrowserTest }
     'docs'         = { Invoke-Docs }
     'screenshots'  = { Invoke-Screenshots }

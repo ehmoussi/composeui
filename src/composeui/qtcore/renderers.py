@@ -63,7 +63,11 @@ from composeui.qtcore._renderers.forms import (
     QtFormRenderer,
     QtGroupFormRenderer,
 )
-from composeui.qtcore._renderers.graphics import QtDrawingRenderer, _map_renderer
+from composeui.qtcore._renderers.graphics import (
+    QtDrawingRenderer,
+    _map_renderer,
+    _mesh_renderer,
+)
 from composeui.qtcore._renderers.inputs import (
     QtDateInputRenderer,
     QtDateRangeInputRenderer,
@@ -95,6 +99,7 @@ RENDERERS: dict[str, Callable[[Any], Renderer[Any, Any]]] = {
     "chart": QtChartRenderer,
     "drawing": QtDrawingRenderer,
     "map": _map_renderer,
+    "mesh": _mesh_renderer,
     "checkbox": QtCheckBoxRenderer,
     "check_list": QtCheckListRenderer,
     "combobox": QtComboBoxRenderer,

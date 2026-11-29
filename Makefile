@@ -78,6 +78,17 @@ slow-test:
 			-n $(PYTEST_WORKERS) --slow-runner=$$lateness || status=1; \
 	done; exit $$status
 
+# the mesh view's tests with VTK, which draws only in a window of a display (X, Wayland, Windows
+# or macOS), not in Qt's offscreen platform. They measure VTK's renderer, which `make test`
+# leaves out (COMPOSEUI_VTK_OMIT). On Linux, Mesa's software OpenGL, as CI's: WSLg's GPU driver
+# crashes after a few OpenGL windows, VTK's or not
+.PHONY: mesh-test
+mesh-test:
+	$(if $(filter Linux,$(shell uname -s)),LIBGL_ALWAYS_SOFTWARE=1) COMPOSEUI_VTK_OMIT=none uv run pytest \
+		tests/test_meshes.py tests/qtcore/test_meshrenderer.py \
+		--cov=composeui.qtcore.meshrenderer --cov=composeui.qtcore.widgets.qmesh \
+		--cov-report=term-missing
+
 # the web backend in headless Chromium; skipped unless Chromium is installed:
 # uv run --group browser playwright install chromium
 # No pytest-qt: it refuses to start without a Qt binding, which these tests don't need.

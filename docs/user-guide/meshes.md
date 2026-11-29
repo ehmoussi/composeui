@@ -1,0 +1,109 @@
+# Meshes
+
+A `MeshView` shows a 3D mesh that the user rotates, pans and zooms, for example the mesh of a
+part before a simulation, with the groups where it is fixed and where a load applies. For a
+diagram in the plane, use a [`DrawingView`](widgets.md#drawing).
+
+These sections cover the mesh and its groups, the view's camera, and what each backend draws.
+The view needs the `mesh` extra, which installs NumPy and VTK:
+
+```bash
+pip install "composeui[pyside6,mesh]"
+```
+
+```python
+import numpy as np
+
+from composeui.core.view import (
+    CellType,
+    MainView,
+    Mesh,
+    MeshView,
+    OtherCells,
+    child,
+    define_view,
+)
+
+
+def beam(length: int) -> Mesh:
+    """Get a beam of `length` unit cubes along x, its ends in the groups "fixed" and "load"."""
+    x, y, z = np.meshgrid(np.arange(length + 1), [0, 1], [0, 1], indexing="ij")
+    points = np.column_stack([x.ravel(), y.ravel(), z.ravel()])
+    first = 4 * np.arange(length)[:, None]  # the point (x, 0, 0) of each cube
+    corners = np.array([0, 4, 6, 2, 1, 5, 7, 3])  # a hexahedron's corners, in VTK's order
+    return Mesh(
+        points, {CellType.HEXAHEDRON: first + corners}, {"fixed": [0], "load": [length - 1]}
+    )
+
+
+@define_view
+class BeamMainView(MainView):
+    app_title = "Beam"
+
+    beam: MeshView = child(
+        MeshView,
+        title="Beam",
+        description="A beam of 10 cubes, fixed at its left end",
+        mesh=beam(10),
+        shown_groups=["fixed", "load"],
+        other_cells=OtherCells.TRANSPARENT,
+    )
+```
+
+## The mesh and its groups
+
+- **Points.** `Mesh(points, cells, groups)` takes the points as an array of shape (n, 3), or
+  (n, 2) for a mesh in the plane z = 0. A point that is not finite raises an error.
+- **Cells.** `cells` maps each `CellType` to an array of shape (m, k): a row per cell, with
+  the indices of its k points in the order of VTK and meshio. The kinds are `LINE`,
+  `TRIANGLE`, `QUAD`, `TETRA`, `PYRAMID`, `WEDGE` and `HEXAHEDRON`. An index that isn't an
+  integer, or that names no point, raises an error.
+- **Groups.** A group maps its name to the numbers of its cells, for example the faces where a
+  load applies. The cells are numbered across the kinds, in the order of `cells`: with 10
+  hexahedra then 4 quads, the quads are the cells 10 to 13. A number that names no cell
+  raises an error.
+- **A new mesh.** The mesh copies the arrays and makes them read-only. To change the mesh,
+  assign a new `Mesh` to `mesh`. `mesh.bounds()` gives the extent of its points, and
+  `mesh.group_cells(names)` the numbers of the cells in the groups `names`.
+
+## Camera, groups, and edges
+
+- **Shown groups.** `shown_groups` is empty by default: the view shows the whole mesh in one
+  color. With names, it shows the cells of these groups, each group in its color, in the order
+  of the list. For example, `shown_groups=["fixed", "load"]` shows the two ends of the beam in
+  color. A name that the mesh doesn't have shows nothing.
+- **Other cells.** `other_cells` sets how the view draws the cells in none of the shown groups,
+  while groups are shown. `OtherCells.TRANSPARENT`, the default, draws them in a grey that the
+  groups show through, also a group inside the part. `OtherCells.SHOWN` draws them in an
+  opaque grey, and `OtherCells.HIDDEN` leaves them out: the groups show alone. The view
+  doesn't draw the edges of these cells.
+- **Edges.** `edges` is `True` by default: the view draws the edges of the cells. Set it to
+  `False` for a large mesh, whose edges hide its shape.
+- **Automatic fit.** `camera` is `None` by default. The view then fits the mesh, seen from
+  the side of +x, -y and +z, or from +z for a flat mesh. It fits again when the mesh changes.
+- **Your own camera.** Set `camera` to a `MeshCamera(position=..., focal_point=...,
+  view_up=...)`: where the camera stands, the point it looks at, and the direction that is
+  up on screen, (0, 0, 1) by default. `view_up` must point across the line from `position` to
+  `focal_point`: for a camera above the mesh, give (0, 1, 0). A new mesh then keeps the camera.
+  To fit the mesh again, set `camera` to `None`. `MeshView.fitted_camera(mesh)` gives the camera
+  of the automatic fit.
+- **The user's camera.** The user rotates the mesh with the left button, pans with the
+  middle button, and zooms with the wheel. When the move ends, `camera` holds the user's
+  camera and `camera_changed` emits, with no arguments. When code sets `camera`, the signal
+  doesn't emit.
+- **Height.** `height` is in pixels, 400 by default.
+- **State.** The study saves `camera`, `shown_groups` and `other_cells`, and a saved `None`
+  fits the mesh again. The study doesn't save `mesh`, `edges`, `height`, the title or the
+  description. After a study opens, build the mesh again from the model.
+
+## What each backend draws
+
+- **Qt** shows the outer surface of the mesh, which VTK draws in Qt's own OpenGL widget, with
+  the `mesh` extra. It draws on Linux, with X or Wayland, on Windows and on macOS. On a Qt
+  platform without OpenGL windows, such as `offscreen` for tests, or without VTK, the view
+  shows its title and its `description`, and logs a warning.
+- **The web** doesn't show a `MeshView` yet. The other views of the app still show.
+- **Textual** doesn't show a `MeshView`. The other views of the app still show.
+
+To show a table of the groups instead on a backend without meshes, see
+[Adapt the views to the backend](running-the-app.md#adapt-the-views-to-the-backend).

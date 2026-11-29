@@ -371,6 +371,11 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   viewport, not the points: build them again from the model after a load. Textual shows no
   map. Follow OpenStreetMap's tile policy.
   See https://ehmoussi.github.io/composeui/user-guide/maps.html
+- **Use `MeshView` for a 3D mesh,** with the `mesh` extra: assign a new `Mesh(points, cells,
+  groups)` to change it; its arrays are read-only. `camera=None` fits the mesh. `other_cells`
+  draws the cells outside `shown_groups`. The study saves the camera, `shown_groups` and
+  `other_cells`, not the mesh: build it again from the model after a load. Only Qt draws it.
+  See https://ehmoussi.github.io/composeui/user-guide/meshes.html
 - **Mark user-visible text for translation** with `T("...")` or `self.tr("...")`
   (`T` is in `composeui.core.view`). Join translated text with `join_text(separator, parts)`,
   not `str.join`, whose result stays in its language.
