@@ -292,11 +292,11 @@ class RoomsDataMainView(MainView):
 
 
 class GatedSource:
-    """`size` rows, valued by their ids, whose order asked in a job's thread waits for `gate`.
+    """`size` rows, valued by their ids, whose order and range in a job wait for `gate`.
 
     So a test sees a table while a job orders its rows; on the main thread, it doesn't wait.
     It records the sort of each order asked (`orders`). Descending reverses the rows; any
-    other order keeps them.
+    other order keeps them. It records on which thread it counts and reads a range.
     """
 
     columns = (SourceColumn("value", "Value", int),)
@@ -309,6 +309,8 @@ class GatedSource:
         self.orders: list[Optional[Sort]] = []
         #: for each count asked, whether on the main thread
         self.counted_on_main: list[bool] = []
+        #: for each range asked, whether on the main thread
+        self.ranged_on_main: list[bool] = []
 
     def ordered_ids(
         self, sort: Optional[Sort], search: str, filters: Mapping[str, Filter]
@@ -327,6 +329,14 @@ class GatedSource:
 
     def cells(self, ids: Sequence[int], columns: Sequence[str]) -> dict[int, list[int]]:
         return {row_id: [row_id] for row_id in ids if row_id < self.size}
+
+    def column_range(self, _name: str) -> tuple[float, float]:
+        on_main = threading.current_thread() is threading.main_thread()
+        self.ranged_on_main.append(on_main)
+        size = self.size
+        if not on_main:
+            self.gate.wait(10)
+        return 0, size - 1
 
 
 @define_view

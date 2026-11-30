@@ -9,9 +9,12 @@ import datetime
 import decimal
 import enum
 import io
+import math
+import numbers
 import operator
 import os
 import re
+import types
 import weakref
 from collections import Counter, OrderedDict
 from collections.abc import Callable, Hashable, Mapping, Sequence
@@ -48,8 +51,10 @@ from composeui.core._views.base import (
     emit_if_made,
     notify_renderer,
 )
+from composeui.core._views.charts import ColorLegendView
 from composeui.core._views.choices import NodeMark
 from composeui.core._views.files import _write_csv, path_of_text, text_of_path
+from composeui.core.colorscale import ColorScale
 from composeui.core.reactivity import (
     set_value,
 )
@@ -271,11 +276,21 @@ class ColumnKind(enum.Enum):
     BOOLEAN = enum.auto()
 
 
+#: the origins of an optional type: ``Optional[X]``, and ``X | None`` since Python 3.10
+_UNIONS = (Union, getattr(types, "UnionType", Union))
+
+
+def _without_none(field_type: Any) -> Any:
+    """Get `field_type` without its None, if optional: ``Optional[X]`` or ``X | None``."""
+    others = [arg for arg in get_args(field_type) if arg is not type(None)]
+    if get_origin(field_type) in _UNIONS and len(others) == 1:
+        return others[0]
+    return field_type
+
+
 def column_kind(field_type: Any) -> ColumnKind:
     """Get the kind of a column showing a field of `field_type` (`Optional` or not)."""
-    types = [arg for arg in get_args(field_type) if arg is not type(None)]
-    if get_origin(field_type) is Union and len(types) == 1:
-        field_type = types[0]
+    field_type = _without_none(field_type)
     if field_type is bool:
         return ColumnKind.BOOLEAN
     if field_type in (int, float, decimal.Decimal, datetime.timedelta):
@@ -283,6 +298,19 @@ def column_kind(field_type: Any) -> ColumnKind:
     if field_type in (datetime.date, datetime.datetime):
         return ColumnKind.DATE
     return ColumnKind.TEXT
+
+
+def has_range(field_type: Any) -> bool:
+    """Tell whether a column of `field_type` has a range of numbers: an int, float or Decimal."""
+    return _without_none(field_type) in (int, float, decimal.Decimal)
+
+
+def finite_number(value: Any) -> Optional[float]:
+    """Get `value` as a float if it's a finite number, else None: None, NaN, a bool, a text."""
+    if isinstance(value, bool) or not isinstance(value, (numbers.Real, decimal.Decimal)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
 
 
 def _parse_value(text: str, field_type: Any, kind: ColumnKind) -> Any:
@@ -692,11 +720,37 @@ class CellStyle:
     @property
     def text_color(self) -> Optional[str]:
         """Get the color of the text on `background`, black or white; None without one."""
-        if self.background is None:
-            return None
-        red, green, blue = (int(self.background[i : i + 2], 16) / 255 for i in (1, 3, 5))
-        brightness = 0.299 * red + 0.587 * green + 0.114 * blue
-        return "#000000" if brightness > _LIGHT_BACKGROUND else "#ffffff"
+        return None if self.background is None else text_color(self.background)
+
+
+def text_color(background: str) -> str:
+    """Get the color of a text on `background` (#rrggbb): black or white, which reads on it."""
+    red, green, blue = (int(background[i : i + 2], 16) / 255 for i in (1, 3, 5))
+    brightness = 0.299 * red + 0.587 * green + 0.114 * blue
+    return "#000000" if brightness > _LIGHT_BACKGROUND else "#ffffff"
+
+
+def _range_used(
+    scale: ColorScale, found: Optional[tuple[float, float]]
+) -> Optional[tuple[float, float]]:
+    """Get the range a column colors by: the scale's own ends, else those of its numbers.
+
+    An end of the scale's own past the numbers' other end wins: the range is then a value.
+    """
+    low = scale.low if scale.low is not None else None if found is None else found[0]
+    high = scale.high if scale.high is not None else None if found is None else found[1]
+    if low is None or high is None:
+        return None
+    if low > high:
+        low, high = (low, low) if scale.low is not None else (high, high)
+    return low, high
+
+
+def _fill_legend(
+    legend: ColorLegendView, scale: ColorScale, span: Optional[tuple[float, float]]
+) -> None:
+    legend.scale = scale
+    legend.low, legend.high = (None, None) if span is None else span
 
 
 #: a cell without a style of its own
@@ -1419,6 +1473,8 @@ class Column:
     #: the widget in each of its cells (see `CellWidget`); a combobox without options, on
     #: an enum field, offers the enum's members
     widget: Optional[CellWidget] = None
+    #: colors each cell by its value; a scale without a range takes the column's numbers'
+    color_scale: Optional[ColorScale] = None
 
 
 def _cell_text(value: Any) -> str:
@@ -1459,6 +1515,12 @@ class RecordTableView(TableView, Generic[RecordT]):
     old and the new record while `records` still holds the old one. Then the new record
     replaces the old one, unless the callbacks assigned `records` themselves. Refusing the
     edit works as with `cell_edited` (`View.refusing`).
+
+    A column with a `Column.color_scale` colors each cell by its value, its text black or
+    white on it. A scale without a range takes the lowest and the highest number of the
+    column, in all the records, whatever the search and the filters show. A cell of
+    `cell_styles` with a background keeps its own. `fill_legend` shows the scale in a
+    `ColorLegendView`.
     """
 
     def _reconcile_columns(
@@ -1473,6 +1535,7 @@ class RecordTableView(TableView, Generic[RecordT]):
             index for index, column in enumerate(columns) if column.filterable
         ]
         self.cell_widgets = self._cell_widgets()
+        self._color_cells()  # first: the rows show with their colors
         self.rows = [self._cells(record, columns) for record in self.records]
         return columns
 
@@ -1507,8 +1570,33 @@ class RecordTableView(TableView, Generic[RecordT]):
         # the records' type may be known only since: ``RecordTableView[Room](...)`` sets it
         # once built
         self.cell_widgets = self._cell_widgets()
+        self._color_cells()  # first: the rows show with their colors, even the same rows
         self.rows = [self._cells(record, self.columns) for record in records]
         return records
+
+    def _color_cells(self) -> None:
+        """Color the cells of the columns with a scale, and fill their legends."""
+        ranges: dict[int, Optional[tuple[float, float]]] = {}
+        colors: dict[tuple[int, int], str] = {}
+        for index, column in enumerate(self.columns):
+            scale = column.color_scale
+            if scale is None:
+                continue
+            values = [getattr(record, column.field) for record in self.records]
+            numbers = [number for number in map(finite_number, values) if number is not None]
+            found = (min(numbers), max(numbers)) if len(numbers) > 0 else None
+            span = ranges[index] = _range_used(scale, found)
+            if span is not None:  # else no number to color
+                for row, value in enumerate(values):
+                    color = scale.color(value, low=span[0], high=span[1])
+                    if color is not None:
+                        colors[row, index] = color
+        self._color_ranges, self._column_colors = ranges, colors
+        for field, legend in self._legends.items():
+            place = next((i for i, c in enumerate(self.columns) if c.field == field), None)
+            scale = None if place is None else self.columns[place].color_scale
+            if place is not None and scale is not None:
+                _fill_legend(legend, scale, ranges[place])
 
     # the table's setup, by the app: not study data
     columns: list[Column] = attrs.field(
@@ -1517,6 +1605,18 @@ class RecordTableView(TableView, Generic[RecordT]):
     records: list[RecordT] = attrs.field(factory=list, on_setattr=_reconcile_records)
     #: the user edited a record: the old one, then the new one
     record_edited: Signal[RecordT, RecordT] = attrs.Factory(Signal[RecordT, RecordT])
+    #: the range each colored column colors by, by index; None: no number to color
+    _color_ranges: dict[int, Optional[tuple[float, float]]] = attrs.field(
+        factory=dict, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+    #: the color of each cell its column colors, by index in `records` and column
+    _column_colors: dict[tuple[int, int], str] = attrs.field(
+        factory=dict, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+    #: the legend of each colored column, by field (see `fill_legend`)
+    _legends: dict[str, ColorLegendView] = attrs.field(
+        factory=dict, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
 
     @override
     def __attrs_post_init__(self) -> None:
@@ -1551,6 +1651,41 @@ class RecordTableView(TableView, Generic[RecordT]):
                 return index
         msg = f"{type(self).__name__} has no column showing {field!r}."
         raise ValueError(msg)
+
+    def fill_legend(self, field: str, legend: ColorLegendView) -> None:
+        """Show the scale of the column of `field` in `legend`, and the range it colors by.
+
+        The legend follows the column: new records or columns fill it again. Raise
+        `ValueError` when no column shows `field` with a `Column.color_scale`.
+        """
+        index = self.column_index(field)
+        scale = self.columns[index].color_scale
+        if scale is None:
+            msg = f"Cannot fill a legend of {field!r}: its column has no color_scale."
+            raise ValueError(msg)
+        self._legends[field] = legend
+        _fill_legend(legend, scale, self._color_ranges.get(index))
+
+    @override
+    def cell_style(self, row: int, column: int) -> CellStyle:
+        style = super().cell_style(row, column)
+        color = self._column_colors.get((row, column))
+        if color is None or style.background is not None:
+            return style
+        return attrs.evolve(style, background=color)
+
+    @override
+    def shown_cell_styles(self) -> dict[tuple[int, int], CellStyle]:
+        styles = super().shown_cell_styles()
+        if len(self._column_colors) == 0:
+            return styles
+        for position, row in enumerate(self.shown_rows):
+            for column in self._color_ranges:
+                color = self._column_colors.get((row, column))
+                style = styles.get((position, column), PLAIN_CELL)
+                if color is not None and style.background is None:
+                    styles[position, column] = attrs.evolve(style, background=color)
+        return styles
 
     @property
     def selected_record(self) -> Optional[RecordT]:
@@ -1652,6 +1787,12 @@ class TableSource(Protocol[IdT]):
     A source whose ids are only positions also has a ``row_ids_scope`` attribute: a new
     object each time that new rows replace the others, which clears a table's selection,
     unless the source had no rows before.
+
+    A source may also have a ``column_range(name)`` method: the lowest and the highest
+    finite number of a column of numbers (`has_range`), over all its rows, or None without
+    one. A table colors a column by a scale without a range of its own with it
+    (`SourceTableView.column_colors`). `ListSource`, `DataFrameSource` and `SqliteSource` have
+    it.
     """
 
     @property
@@ -1801,6 +1942,14 @@ class ListSource(Generic[RecordT]):
             if row_id in rows
         }
 
+    def column_range(self, name: str) -> Optional[tuple[float, float]]:
+        """Get the lowest and the highest finite number of a column of numbers, or None."""
+        if not has_range(self._column(name).type):
+            return None
+        values = [finite_number(getattr(record, name)) for record in self._records]
+        numbers = [value for value in values if value is not None]
+        return (min(numbers), max(numbers)) if len(numbers) > 0 else None
+
     def _column(self, name: str) -> SourceColumn:
         column = self._columns.get(name)
         if column is None:
@@ -1854,29 +2003,81 @@ class _Order(NamedTuple):
 
     #: the source's rows' count, if counted with the order
     total: Optional[int]
-    ids: Sequence[Any]
+    #: None: the ranges alone were read, the rows keep their order
+    ids: Optional[Sequence[Any]]
     #: the ids selected when the order was asked that it shows
     shown_selected: frozenset[Any]
+    #: the range each colored column colors by, if read with the order
+    ranges: Optional[dict[str, Optional[tuple[float, float]]]] = None
 
 
 def _ordered_ids(
     _job: Optional[Job[_Order]],
     source: TableSource[Any],
-    settings: tuple[Optional[Sort], str, Mapping[str, Filter]],
+    settings: Optional[tuple[Optional[Sort], str, Mapping[str, Filter]]],
     *,
     is_counting: bool,
     selected: frozenset[Any],
+    colors: Optional[Mapping[str, ColorScale]] = None,
 ) -> _Order:
     """Ask `source` for its rows' count, if `is_counting`, then the ids of those shown.
 
     `settings` are the sort, the search and the filters the source orders them by. Then
     find which ids of `selected` the order shows: in a job, this pass over every id runs
-    on the job's thread too.
+    on the job's thread too. Read the range of each column of `colors` too, if given: a
+    query of all the rows, as the count. Without `settings`, read the ranges alone.
     """
     total = source.count() if is_counting else None
+    ranges = None if colors is None else _column_ranges(source, colors)
+    if settings is None:
+        return _Order(total, None, frozenset(), ranges)
     ids = _compact_ids(source.ordered_ids(*settings))
     shown = frozenset(row_id for row_id in ids if row_id in selected) if selected else frozenset()
-    return _Order(total, ids, shown)
+    return _Order(total, ids, shown, ranges)
+
+
+class _RangedSource(Protocol):
+    """A source that reads a column's range (see `TableSource`)."""
+
+    def column_range(self, name: str) -> Optional[tuple[float, float]]: ...
+
+
+def _column_ranges(
+    source: Optional[TableSource[Any]], colors: Mapping[str, ColorScale]
+) -> dict[str, Optional[tuple[float, float]]]:
+    """Get the range each column of `colors` colors by in `source`'s rows.
+
+    A scale without a range of its own takes the source's ``column_range``, which
+    `_check_ranges_readable` checked.
+    """
+    ranges: dict[str, Optional[tuple[float, float]]] = {}
+    for name, scale in colors.items():
+        found = None
+        if source is not None and _reads_range(scale):
+            found = cast("_RangedSource", source).column_range(name)
+        ranges[name] = _range_used(scale, found)
+    return ranges
+
+
+def _reads_range(scale: ColorScale) -> bool:
+    """Tell whether `scale` takes its range from the source: it lacks a low or a high."""
+    return scale.low is None or scale.high is None
+
+
+def _check_ranges_readable(
+    view: object, source: Optional[TableSource[Any]], colors: Mapping[str, ColorScale]
+) -> None:
+    """Raise `TypeError` for a scale without a range when `source` has no ``column_range``."""
+    if source is None or hasattr(source, "column_range"):
+        return
+    for name, scale in colors.items():
+        if _reads_range(scale):
+            msg = (
+                f"Cannot color {type(view).__name__}'s column {name!r} by a scale without a"
+                f" low and a high: {type(source).__name__} has no column_range. Give the scale"
+                " a low and a high."
+            )
+            raise TypeError(msg)
 
 
 def _compact_ids(ids: Sequence[Any]) -> Sequence[Any]:
@@ -1923,6 +2124,14 @@ class SourceTableView(View):
     rows.
     `export_filename` None takes Export CSV away, e.g. from a list with nothing to keep.
 
+    `column_colors` colors each cell of a column by its value, with a `ColorScale`, its text
+    black or white on it (`cell_colors`). A scale without a range takes the lowest and the
+    highest number of the column, in all the source's rows, whatever the search and the
+    filters show: the source's ``column_range`` computes them (see `TableSource`), with the
+    order, in its job, again on its `changed`, and alone for new `column_colors`. A source
+    without it needs scales with a `low` and a `high`.
+    `fill_legend` shows a column's scale in a `ColorLegendView`.
+
     While `filterable_columns` names columns, a filter bar shows above the rows, as a
     `TableView`'s: a search, "+ Filter" opening an editor of a column and a value, and the
     filters as chips. It counts the rows shown while some are hidden (`count_text`).
@@ -1958,15 +2167,58 @@ class SourceTableView(View):
             msg = f"Cannot set {name}.selected_ids to {ids}: a row is selected twice."
             raise ValueError(msg)
 
+    def _check_column_colors(
+        self, _attribute: attrs.Attribute[Any], colors: dict[str, ColorScale]
+    ) -> None:
+        for column in colors:
+            self._source_column(column, "color")
+
+    def _reconcile_column_colors(
+        self, attribute: attrs.Attribute[Any], colors: dict[str, ColorScale]
+    ) -> dict[str, ColorScale]:
+        """Read the columns' ranges, not the order, and have the renderer show the scales.
+
+        A scale with its own range reads nothing. The others read theirs in a job when the
+        source has many rows, as its order: the scales show with the old ranges until it's
+        over. While the order is read, it reads them too, once more.
+        """
+        _check_ranges_readable(self, self.source, colors)  # first: refused, nothing changes
+        set_value(self, attribute.name, colors)
+        if self._ordering:  # its ranges are the old scales': the order and them again
+            self._rerange = True
+            self._read_order()
+        elif self.source is None or not any(map(_reads_range, colors.values())):
+            self._set_color_ranges(_column_ranges(self.source, colors))
+            self._repaint_colors()
+        else:
+            self._rerange = True
+            self._read_order(ranges_only=True)  # without a job: shown already
+        if self._ordering:
+            self._repaint_colors()
+        return colors
+
+    def _repaint_colors(self) -> None:
+        """Have the renderer draw the rows shown again, in their columns' colors."""
+        renderer = self.renderer
+        if isinstance(renderer, (Renderer, RendererContainer)):
+            renderer.refresh_attribute("column_colors", self.column_colors)
+
     def _reconcile_source(
         self, attribute: attrs.Attribute[Any], source: Optional[TableSource[Any]]
     ) -> Optional[TableSource[Any]]:
         """Read the new source's rows, and read them again each time they change.
 
-        The renderer shows the new source's columns, e.g. in the filter bar. The filters
-        and the sort on columns it doesn't have go: they'd filter and sort nothing, and
-        the bar couldn't show them.
+        The renderer shows the new source's columns, e.g. in the filter bar. The filters,
+        the sort and the colors on columns it doesn't have go: they'd filter, sort and
+        color nothing, and the bar couldn't show them.
         """
+        names = None if source is None else {column.name for column in source.columns}
+        colors = {
+            name: scale
+            for name, scale in self.column_colors.items()
+            if names is None or name in names
+        }
+        _check_ranges_readable(self, source, colors)  # first: refused, nothing changes
         set_value(self, attribute.name, source)
         if source is not None:
             self._drop_other_columns_settings(source)
@@ -1993,6 +2245,9 @@ class SourceTableView(View):
         if self.sort_column is not None and self.sort_column not in names:
             _store(self, fields.sort_column, None)
             _store(self, fields.sort_descending, value=False)
+        colors = {name: scale for name, scale in self.column_colors.items() if name in names}
+        if colors != self.column_colors:
+            _store(self, fields.column_colors, colors)
 
     def _reconcile_mode(
         self, attribute: attrs.Attribute[Any], mode: SelectionMode
@@ -2016,6 +2271,13 @@ class SourceTableView(View):
     )
     #: the format of each column's values, by column name (e.g. ``".6g"``): `format`'s
     column_formats: dict[str, str] = attrs.field(factory=dict[str, str])
+    #: the scale coloring each column's cells, by column name; the app's, not a study's
+    column_colors: dict[str, ColorScale] = attrs.field(
+        factory=dict[str, ColorScale],
+        validator=[_check_column_colors],
+        on_setattr=[attrs.setters.validate, _reconcile_column_colors],
+        metadata={OMIT: True},
+    )
     #: the text the web shows (see `SOURCE_TABLE_TEXTS`)
     texts: dict[str, str] = attrs.field(
         factory=lambda: dict(SOURCE_TABLE_TEXTS), metadata={UI_TEXT: True}
@@ -2106,6 +2368,17 @@ class SourceTableView(View):
     #: whether the source of `_row_ids_scope` had no rows, so that its ids named none
     _scope_had_no_rows: bool = attrs.field(
         default=False, init=False, repr=False, metadata={OMIT: True}
+    )
+    #: the range each colored column colors by, by name; None: no number to color
+    _color_ranges: dict[str, Optional[tuple[float, float]]] = attrs.field(
+        factory=dict, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+    #: the source or the scales changed since `_color_ranges` were read: the next order
+    #: reads them
+    _rerange: bool = attrs.field(default=False, init=False, repr=False, metadata={OMIT: True})
+    #: the legend of each colored column, by name (see `fill_legend`)
+    _legends: dict[str, ColorLegendView] = attrs.field(
+        factory=dict, init=False, repr=False, eq=False, metadata={OMIT: True}
     )
 
     @override
@@ -2373,6 +2646,7 @@ class SourceTableView(View):
         source = self.source
         self._selection_cleared |= self._drop_selection_of_other_rows(source)
         self._cache.clear()
+        self._rerange = True  # new values: new ranges for the scales without their own
         if source is None:
             self._total, self._recount = 0, False
         elif source is not self._order_source or self._ordering_jobs() is None:
@@ -2427,13 +2701,14 @@ class SourceTableView(View):
         """Tell whether a job is ordering the rows, the old order shown meanwhile."""
         return self._ordering
 
-    def _read_order(self) -> None:
+    def _read_order(self, *, ranges_only: bool = False) -> None:
         """Ask the source for the ids of the rows shown, in their order, then show them.
 
         A source of `SOURCE_TABLE_JOB_ROWS` rows or more, in an app whose window the main
         thread draws (Qt, Textual), orders them in a job, the app staying responsive
         meanwhile (`is_ordering`). One job at a time: the settings changed while it runs
-        order the rows again once it's over, its order dropped.
+        order the rows again once it's over, its order dropped. With `ranges_only`, read the
+        scales' ranges alone, the same way; while a job runs, the next order reads them.
         """
         # any order asked before, a job's still running, is outdated
         self._order_request += 1
@@ -2443,10 +2718,15 @@ class SourceTableView(View):
         if source is None:
             self._show_order(None, _Order(0, [], frozenset()))
         elif jobs is None:
-            settings = self._order_settings(source)
+            settings = None if ranges_only else self._order_settings(source)
             selected = frozenset(self._selected)
             order = _ordered_ids(
-                None, source, settings, is_counting=self._recount, selected=selected
+                None,
+                source,
+                settings,
+                is_counting=self._recount,
+                selected=selected,
+                colors=self._colors_to_range(),
             )
             self._show_order(source, order, selected)
         elif self._ordering:
@@ -2454,14 +2734,23 @@ class SourceTableView(View):
         else:
             request = self._order_request
             self._set_ordering(is_ordering=True)
-            settings = self._order_settings(source)
+            settings = None if ranges_only else self._order_settings(source)
             # a copy: the user selects rows of the old order while the job runs
             selected = frozenset(self._selected)
             job = jobs.start(
-                _ordered_ids, source, settings, is_counting=self._recount, selected=selected
+                _ordered_ids,
+                source,
+                settings,
+                is_counting=self._recount,
+                selected=selected,
+                colors=self._colors_to_range(),
             )
             job.finished.connect(lambda order: self._ordered(request, order, selected))
             job.failed.connect(lambda _error: self._ordered(request, None))
+
+    def _colors_to_range(self) -> Optional[dict[str, ColorScale]]:
+        """Get the scales whose ranges the next order reads; None while they're read."""
+        return dict(self.column_colors) if self._rerange else None
 
     def _ordering_jobs(self) -> Optional[Jobs]:
         """Get the jobs to order the rows in, or None to order them on the main thread."""
@@ -2515,6 +2804,43 @@ class SourceTableView(View):
     def _read_source_again(self) -> None:
         self._source_changed()
 
+    def _set_color_ranges(self, ranges: dict[str, Optional[tuple[float, float]]]) -> None:
+        """Color by `ranges` and fill the legends; the order shown with them redraws the rows."""
+        self._color_ranges, self._rerange = ranges, False
+        for name, legend in self._legends.items():
+            if name in self.column_colors:
+                _fill_legend(legend, self.column_colors[name], ranges.get(name))
+
+    def fill_legend(self, column: str, legend: ColorLegendView) -> None:
+        """Show the scale of `column` in `legend`, and the range it colors by.
+
+        The legend follows the column: the source's `changed` fills it again. Raise
+        `ValueError` when `column_colors` has no scale for `column`.
+        """
+        scale = self.column_colors.get(column)
+        if scale is None:
+            msg = f"Cannot fill a legend of {column!r}: column_colors has no scale for it."
+            raise ValueError(msg)
+        self._legends[column] = legend
+        _fill_legend(legend, scale, self._color_ranges.get(column))
+
+    def cell_colors(self, row_id: Any) -> list[Optional[str]]:
+        """Get the background of each cell of a row that `rows` read, as #rrggbb, or None.
+
+        By column, in the source's order; empty without `column_colors`.
+        """
+        values = self._cache.get(row_id, ())
+        if len(self.column_colors) == 0 or self.source is None or len(values) == 0:
+            return []
+        colors: list[Optional[str]] = []
+        for column, value in zip(self.source.columns, values):
+            scale, span = self.column_colors.get(column.name), self._color_ranges.get(column.name)
+            if scale is None or span is None:
+                colors.append(None)
+            else:
+                colors.append(scale.color(value, low=span[0], high=span[1]))
+        return colors
+
     def _show_order(
         self,
         source: Optional[TableSource[Any]],
@@ -2528,6 +2854,11 @@ class SourceTableView(View):
         """
         if order.total is not None:
             self._total, self._recount = order.total, False
+        if order.ranges is not None:
+            self._set_color_ranges(order.ranges)
+        if order.ids is None:  # the ranges alone: the same rows in their new colors
+            self._repaint_colors()
+            return
         self._order, self._order_source = order.ids, source
         self._refresh_order()
         emit_if_made(self, "ordered")  # most tables' isn't connected: don't make it

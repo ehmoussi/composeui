@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import itertools
 import json
 import math
 from abc import abstractmethod
@@ -14,7 +15,12 @@ from markupsafe import Markup, escape
 from typing_extensions import Protocol, override
 
 from composeui.core._views.files import is_within_roots
-from composeui.core._views.tables import PLAIN_CELL, SourceTableByPosition, split_pattern
+from composeui.core._views.tables import (
+    PLAIN_CELL,
+    SourceTableByPosition,
+    split_pattern,
+    text_color,
+)
 from composeui.core.model import RefusedError
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
@@ -1370,6 +1376,7 @@ class SourceTableViewLike(ViewLike, Protocol):
     @property
     def count_text(self) -> str: ...
     def rows(self, start: int, stop: int) -> list[tuple[Any, list[str]]]: ...
+    def cell_colors(self, row_id: Any) -> list[str | None]: ...
     def sort_by(self, column: str) -> None: ...
     def is_selected(self, row_id: Any) -> bool: ...
     def select_at(self, position: int) -> None: ...
@@ -1442,7 +1449,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
                 ),
                 "row_count": self._reorder,
                 **dict.fromkeys(
-                    ("column_formats", "selected_ids", "selection_mode"),
+                    ("column_formats", "column_colors", "selected_ids", "selection_mode"),
                     self._part_marker("rows"),
                 ),
                 "search": self._part_marker("bar"),
@@ -1632,7 +1639,9 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         ).format(
             position=f"{position + 1:,}",
             cells=Markup("").join(
-                Markup('<td class="whitespace-nowrap">{}</td>').format(cell) for cell in cells
+                self._source_cell_html(cell, color)
+                for cell, color in itertools.zip_longest(cells, self._view.cell_colors(row_id))
+                if cell is not None
             ),
         )
         if not self.is_enabled:
@@ -1655,6 +1664,15 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             vals=json.dumps({"event": "select", "position": str(position)}),
             content=content,
         )
+
+    @staticmethod
+    def _source_cell_html(cell: str, color: str | None) -> Markup:
+        """Render a cell: on its column's color, if any, its text black or white on it."""
+        if color is None:
+            return Markup('<td class="whitespace-nowrap">{}</td>').format(cell)
+        return Markup(
+            '<td class="whitespace-nowrap" style="background-color: {}; color: {}">{}</td>'
+        ).format(color, text_color(color), cell)
 
     def _frame_html(self, *, oob: bool = False) -> Markup:
         """Render the scrolled frame: the headers, then the window of rows between fillers.

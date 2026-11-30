@@ -64,7 +64,7 @@ from tests.bookings import BookingMainView
 from tests.buildings import SiteMainView, SitePlanMainView
 from tests.charts import ChartPagesMainView
 from tests.choices import ChoicesMainView
-from tests.colorscales import ColorsMainView
+from tests.colorscales import ColoredTablesMainView, ColorsMainView
 from tests.console import RunMainView
 from tests.datafiles import DataFileMainView
 from tests.deck import CommMainView, DeckMainView
@@ -368,6 +368,7 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     HelpMainView,
     JobsMainView,
     ColorsMainView,
+    ColoredTablesMainView,
     PagesMainView,
     SidebarMainView,
     TabsMainView,

@@ -16,7 +16,7 @@ import attrs
 import narwhals.stable.v2 as nw
 
 from composeui.core._views.graphics import MAP_LATITUDE_LIMIT
-from composeui.core._views.tables import ColumnKind, column_kind
+from composeui.core._views.tables import ColumnKind, column_kind, has_range
 from composeui.core.model import RefusedError
 from composeui.core.signal import SignalNoArgs
 from composeui.core.view import FilterOperator, MapPoint, Series, SourceColumn
@@ -250,6 +250,22 @@ class DataFrameSource:
             _python_value(row[0]): [_python_value(value) for value in row[1:]]
             for row in rows.iter_rows()
         }
+
+    def column_range(self, name: str) -> Optional[tuple[float, float]]:
+        """Get the lowest and the highest finite number of a column of numbers, or None.
+
+        The frame's library computes them, NaN and infinities left out.
+        """
+        if not has_range(self._column(name).type):
+            return None
+        frame, cell = self._frame, nw.col(name)
+        if frame.collect_schema()[name].is_float():
+            frame = frame.filter(cell.is_finite())
+        ends = _collected(frame.select(cell.min(), cell.max().alias(_SORT_KEY))).row(0)
+        low, high = (_python_value(end) for end in ends)  # pandas' NA: None
+        if low is None:
+            return None
+        return float(low), float(high)
 
     def _column(self, name: str) -> SourceColumn:
         column = self._columns.get(name)

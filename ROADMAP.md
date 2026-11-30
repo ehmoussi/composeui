@@ -155,8 +155,6 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
 
 ## Tables
 
-- **Color scales** (Now). A scale that maps values to colors, a table column colored by it, and a
-  legend.
 - **Moving rows** (Next). Move up and Move down in small tables, by keys or commands, and by drag
   and drop on Qt.
 - **Editing cells of a large table** (When needed).
@@ -194,7 +192,7 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
 Not on Textual.
 
 - **Fields on a mesh** (Now). A field on the points or the cells, colored by a color scale with
-  its legend, and a choice of the field shown. After the color scales.
+  its legend, and a choice of the field shown.
 - **Fields of mesh files** (Now). The fields of a mesh of meshlane, MEDCoupling or mefikit, on
   the `Mesh` that `Mesh.from_meshlane`, `from_medcoupling` or `from_mefikit` makes of it. After
   "Fields on a mesh".

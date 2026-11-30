@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from rich.segment import Segment
+from rich.style import Style
 from textual.binding import Binding, BindingType
 from textual.containers import Vertical
 from textual.geometry import Size
@@ -15,6 +16,7 @@ from textual_fspicker import FileSave, Filters
 from textual_fspicker.path_filters import Filter
 from typing_extensions import override
 
+from composeui.core._views.tables import text_color
 from composeui.core.signal import Signal, SignalNoArgs
 from composeui.textualcore.widgets.composefiltertable import ComposeFilterBar
 
@@ -43,6 +45,7 @@ class SourceTableLike(Protocol):
     @property
     def row_count(self) -> int: ...
     def rows(self, start: int, stop: int) -> list[tuple[Any, list[str]]]: ...
+    def cell_colors(self, row_id: Any) -> list[str | None]: ...
     def is_selected(self, row_id: Any) -> bool: ...
 
 
@@ -227,15 +230,26 @@ class ComposeSourceTable(ScrollView, can_focus=True):
             return Strip.blank(width, self.rich_style)
         row_id, cells = rows[0]
         position = f"{row + 1:,}".rjust(number_width - 1) + " "
-        text = self._line(position, cells, width - number_width)
         style = self.rich_style
-        if self._table.is_selected(row_id):
+        is_selected = self._table.is_selected(row_id)
+        if is_selected:
             style += self.get_component_rich_style("data-table--selected")
         elif row % 2 == 1:
             style += self.get_component_rich_style("data-table--even-row")
         if row == self.cursor and self.has_focus:
             style += self.get_component_rich_style("data-table--cursor")
-        return Strip([Segment(text, style)])
+        colors = [] if is_selected else self._table.cell_colors(row_id)
+        if not any(color is not None for color in colors):
+            return Strip([Segment(self._line(position, cells, width - number_width), style)])
+        # a colored cell, its text black or white on it; the selection's colors win
+        parts = self._parts(cells, width - number_width)
+        segments = [Segment(position, style)]
+        for part, color in zip(parts, colors):
+            colored = Style(color=text_color(color), bgcolor=color) if color is not None else None
+            segments.append(Segment(part, style if colored is None else style + colored))
+        rest = width - len(position) - sum(len(part) for part in parts)
+        segments.append(Segment(" " * max(rest, 0), style))
+        return Strip(segments)
 
     def _shown_rows(self) -> int:
         """Get the number of rows shown at once, under the headers' line."""
@@ -258,19 +272,23 @@ class ComposeSourceTable(ScrollView, can_focus=True):
         """Get the width of the rows' positions, before their cells."""
         return len(f"{self._table.row_count:,}") + 1
 
-    @staticmethod
-    def _line(start: str, cells: list[str], width: int) -> str:
+    @classmethod
+    def _line(cls, start: str, cells: list[str], width: int) -> str:
         """Get a line of `cells` after `start`, each in an equal share of `width`."""
+        return (start + "".join(cls._parts(cells, width))).ljust(len(start) + max(width, 0))
+
+    @staticmethod
+    def _parts(cells: list[str], width: int) -> list[str]:
+        """Get each of `cells` in an equal share of `width`, cut with "…" if longer."""
         if len(cells) == 0:
-            return start.ljust(len(start) + max(width, 0))
+            return []
         share = max(width // len(cells), 1)
         # a line break or a tab would break the line: a space, as Ctrl+C copies it
         flat = [cell.translate(_SPACES) for cell in cells]
-        parts = [
+        return [
             (cell if len(cell) < share else cell[: max(share - 2, 0)] + "…").ljust(share)
             for cell in flat
         ]
-        return (start + "".join(parts)).ljust(len(start) + max(width, 0))
 
 
 class ComposeDataFilterTable(Vertical):

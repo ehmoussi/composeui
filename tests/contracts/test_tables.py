@@ -1,0 +1,89 @@
+"""The rules of the tables that every backend follows: their colored columns."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import attrs
+import pytest
+
+from composeui.core.colorscale import ColorScale
+from composeui.core.view import ListSource
+from tests.colorscales import SAMPLES, ColoredTablesMainView
+
+if TYPE_CHECKING:
+    from composeui.core.view import RecordTableView, SourceTableView
+    from tests.colorscales import Sample
+    from tests.contracts.support import Driver
+
+#: viridis's ends and middle, with the text that reads on each
+_DARK_BLUE = ("#440154", "#ffffff")
+_TEAL = ("#21918c", "#ffffff")
+_YELLOW = ("#fde725", "#000000")
+_PLAIN = (None, None)
+
+
+def _table(
+    main_view: ColoredTablesMainView, kind: str
+) -> RecordTableView[Sample] | SourceTableView:
+    return main_view.tables.records if kind == "records" else main_view.tables.source
+
+
+def _change_rows(main_view: ColoredTablesMainView, kind: str) -> None:
+    """Give the table its rows again, as new ones."""
+    if kind == "records":
+        main_view.tables.records.records = list(SAMPLES)
+    else:
+        source = main_view.tables.source.source
+        assert isinstance(source, ListSource)
+        source.records = list(SAMPLES)  # its `changed`
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["records", "source"])
+async def test_a_cell_of_a_colored_column_shows_the_scale_s_color_with_readable_text(
+    driver: Driver, kind: str
+) -> None:
+    main_view = ColoredTablesMainView()
+    table = _table(main_view, kind)
+    async with driver.open(main_view):
+        # 0 to 10, the range of the column's numbers, NaN left plain, the name column too
+        looks = [driver.cell_look(table, position, 1) for position in range(4)]
+        assert looks == [_DARK_BLUE, _TEAL, _YELLOW, _PLAIN]
+        assert driver.cell_look(table, 0, 0) == _PLAIN
+
+        async with driver.by_code():
+            table.search = "c"  # 10 alone shown, the highest
+            _change_rows(main_view, kind)  # the range read again while rows are hidden
+        # the range of all the rows, not of those shown: alone, 10 would be the middle's
+        assert driver.cell_look(table, 0, 1) == _YELLOW
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["records", "source"])
+@pytest.mark.parametrize(
+    ("scale", "look"),
+    [
+        # its own range: 10 halfway
+        (ColorScale(["#000000", "#ffffff"], low=0, high=20), ("#808080", "#000000")),
+        # the column's range, read again: 10 the highest
+        (ColorScale(["#ffffff", "#000000"]), ("#000000", "#ffffff")),
+    ],
+)
+async def test_a_new_scale_colors_the_cells_again(
+    driver: Driver, kind: str, scale: ColorScale, look: tuple[str, str]
+) -> None:
+    main_view = ColoredTablesMainView()
+    table = _table(main_view, kind)
+    async with driver.open(main_view):
+        assert driver.cell_look(table, 2, 1) == _YELLOW  # read: Qt keeps the row read last
+        async with driver.by_code():
+            if kind == "records":
+                records = main_view.tables.records
+                records.columns = [
+                    attrs.evolve(column, color_scale=scale if column.color_scale else None)
+                    for column in records.columns
+                ]
+            else:
+                main_view.tables.source.column_colors = {"temperature": scale}
+        assert driver.cell_look(table, 2, 1) == look

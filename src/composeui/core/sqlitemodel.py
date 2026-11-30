@@ -52,7 +52,7 @@ import attrs
 from typing_extensions import dataclass_transform, override
 
 from composeui.core._files import partial_path, scratch_directory
-from composeui.core._views.tables import ColumnKind, column_kind
+from composeui.core._views.tables import ColumnKind, column_kind, has_range
 from composeui.core.jobs import current_job
 from composeui.core.model import InvalidStateError, Model, RefusedError
 from composeui.core.shared import SharedData
@@ -986,6 +986,10 @@ def _regexp(pattern: str, value: Any) -> bool:
     return _compiled(pattern).search("" if value is None else str(value)) is not None
 
 
+#: the largest finite real: past it, SQLite's infinities
+_LARGEST_REAL = "1.7976931348623157e308"
+
+
 class SqliteSource:
     """A `TableSource` of a query's rows, which a large table reads a window at a time.
 
@@ -1162,6 +1166,24 @@ class SqliteSource:
                         for value, field_type in zip(tuple(row)[1:], types)
                     ]
         return found
+
+    def column_range(self, name: str) -> tuple[float, float] | None:
+        """Get the lowest and the highest finite number of a column of numbers, or None.
+
+        SQLite reads each end apart, from the column's index if it has one. A value between
+        the largest finite reals is a number: NULL, a text, a blob and the infinities sort
+        outside them, and a NaN is stored as NULL.
+        """
+        if not has_range(self._column(name).type):
+            return None
+        cell = _identifier(name)
+        finite = f"BETWEEN -{_LARGEST_REAL} AND {_LARGEST_REAL}"
+        numbers = f"FROM ({self._query}) WHERE {cell} {finite}"
+        # one aggregate a query: SQLite reads MIN or MAX alone from an index
+        sql = f"SELECT (SELECT MIN({cell}) {numbers}), (SELECT MAX({cell}) {numbers})"
+        with self._table.reading() as db:
+            ((low, high),) = db.execute(sql).fetchall()
+        return None if low is None else (float(low), float(high))
 
     def _column(self, name: str) -> SourceColumn:
         column = self._columns.get(name)

@@ -54,9 +54,10 @@ class ColorScale:
     a value between two stops takes a color between theirs. A value below `low` takes
     `low`'s color, and a value above `high` takes `high`'s. None, NaN and text take none.
 
-    Without `low` or `high`, the scale needs a range from elsewhere: `color` takes one.
-    With `middle`, the first half of the stops covers `low` to `middle`, and the second half
-    `middle` to `high`, e.g. a diverging scale's neutral color on zero.
+    Without `low` or `high`, the scale needs a range from elsewhere: a table gives it its
+    column's, and `color` takes one. With `middle`, the first half of the stops
+    covers `low` to `middle`, and the second half `middle` to `high`, e.g. a diverging
+    scale's neutral color on zero.
 
     `sequential` and `diverging` build the usual scales. The colors are data: the same in
     every theme.

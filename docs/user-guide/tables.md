@@ -444,6 +444,10 @@ responsive:
 - While the job runs, the table shows the previous order, and `is_ordering` is true.
 - A setting changed while the job runs orders the rows once more, when the job is over.
 - When the source changed, the job also counts its rows.
+- When the source changed, the job also reads the ranges of the
+  [colored columns](#colored-columns).
+- When only `column_colors` changed, a job reads the new ranges alone. The rows keep their
+  order.
 
 The web orders the rows in the thread of the request. The page never freezes.
 
@@ -745,7 +749,8 @@ scale.color(None)  # None: no color
 A value below `low` takes the color of `low`, and a value above `high` the color of `high`.
 `None`, NaN, and text take no color. The colors are data: they are the same in every theme.
 
-A scale without `low` or `high` needs a range from elsewhere: give it to
+A scale without `low` or `high` needs a range from elsewhere. A table gives it the range of
+the column's numbers (see [Colored columns](#colored-columns)). Elsewhere, give it to
 `color(value, low=..., high=...)`. `colors_of(values, low=..., high=...)` colors a
 list or a NumPy array at once. `table(count)` gives `count` colors evenly spaced from the first
 to the last, for example for a lookup table.
@@ -764,6 +769,77 @@ table.cell_styles = {
     for row, value in enumerate(temperatures)
 }
 ```
+
+### Colored columns
+
+A `RecordTableView` colors a column by the `color_scale` of its `Column`. A
+`SourceTableView` colors the columns of `column_colors`, a `ColorScale` by column name:
+
+```python
+import attrs
+
+from composeui.core.colorscale import ColorScale
+from composeui.core.view import (
+    Column,
+    ListSource,
+    RecordTableView,
+    SourceTableView,
+    VerticalView,
+    child,
+    define_view,
+)
+
+
+@attrs.frozen
+class Sample:
+    name: str
+    temperature: float
+
+
+SAMPLES = [Sample("a", 12.5), Sample("b", 48.0), Sample("c", 96.1)]
+
+
+@define_view
+class SamplesView(VerticalView):
+    small: RecordTableView[Sample] = child(
+        RecordTableView[Sample],
+        columns=[
+            Column("name", "Name"),
+            Column("temperature", "Temperature", color_scale=ColorScale.sequential()),
+        ],
+        records=SAMPLES,
+    )
+    large: SourceTableView = child(
+        SourceTableView,
+        source=ListSource(Sample, {"name": "Name", "temperature": "Temperature"}, SAMPLES),
+        column_colors={"temperature": ColorScale.sequential()},
+    )
+```
+
+- **A scale without a range takes the column's.** The range goes from the lowest to the
+  highest number of the column, in all the rows, also the rows that the search and the
+  filters hide. So a cell keeps its color while the user filters. NaN and the infinities
+  are left out.
+- **The range follows the rows.** New records, or the source's `changed`, compute it again.
+- **A large table asks its source for the range** (`column_range`): with the order of its
+  rows when the source changed, alone when `column_colors` changed. On Qt and Textual, a job
+  reads it from a source of 100,000 rows or more. A scale with a `low` and a `high` asks for
+  nothing.
+  `ListSource`, `DataFrameSource`, and `SqliteSource` compute the range: the frame's library
+  or SQLite does the work, not Python. SQLite reads each end from the column's index, or else
+  reads the whole column: index a column that a large table colors. A source of your own
+  without `column_range` needs scales with a `low` and a `high`, else the table raises a
+  `TypeError`.
+- **A cell's own background wins.** On a `RecordTableView`, a `CellStyle` of `cell_styles`
+  with a `background` keeps it. A `CellStyle` without one, for example with a mark only, takes
+  the column's color.
+- **The text is black or white,** whichever reads better on the color.
+
+The study does not save the scales: the app sets them.
+
+Qt and the web color the cell. Textual colors the text of a small table's cell, as for
+`cell_styles`, and the whole cell in a large table. Qt and Textual show a selected row of a
+large table in the selection's colors.
 
 ### A color legend
 
@@ -785,6 +861,14 @@ class ResultsView(VerticalView):
 The bar runs from the color of `low` to the color of `high`: the scale's own, else the
 legend's `low` and `high` fields. Without a range, the legend shows no values. Set `low`
 and `high` when the values are known, for example `legend.low, legend.high = -2.0, 5.0`.
+
+A colored table fills the legend of a column with its scale and the range it uses, and
+fills it again when the range changes:
+
+```python
+results.table.fill_legend("temperature", results.legend)  # a column's field, or its name
+```
+
 The study does not save `scale`, `low`, or `high`: the app sets them.
 
 What each backend shows:

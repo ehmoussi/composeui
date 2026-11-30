@@ -12,7 +12,7 @@ from qtpy.QtCore import (
     Qt,
     Signal,
 )
-from qtpy.QtGui import QAction, QKeySequence, QPalette
+from qtpy.QtGui import QAction, QColor, QKeySequence, QPalette
 from qtpy.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -25,6 +25,7 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import override
 
+from composeui.core._views.tables import text_color
 from composeui.qtcore.widgets.qfiltertable import QTableFilterBar
 from composeui.qtcore.widgets.qplaintext import plain_label
 
@@ -42,6 +43,7 @@ class SourceTableLike(Protocol):
     @property
     def row_count(self) -> int: ...
     def rows(self, start: int, stop: int) -> list[tuple[Any, list[str]]]: ...
+    def cell_colors(self, row_id: Any) -> list[str | None]: ...
     def is_selected(self, row_id: Any) -> bool: ...
 
 
@@ -51,7 +53,8 @@ class QSourceTableModel(QAbstractTableModel):
     Qt asks for the cells it draws, and the view reads them from its source a window at
     a time. `reset` shows a new order of the rows; `repaint` the same rows, formatted or
     selected again. The rows' headers are their positions, from 1. A selected row has the
-    palette's highlight colors.
+    palette's highlight colors; else a cell of a colored column has its color, its text
+    black or white on it.
 
     Qt asks for each cell's text and colors apart: the model keeps the row it read last.
     So the view formats each row drawn once, not once a cell and a role.
@@ -60,8 +63,8 @@ class QSourceTableModel(QAbstractTableModel):
     def __init__(self, table: SourceTableLike, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
         self._table = table
-        #: the row read last: its position, its id and its cells
-        self._row: Optional[tuple[int, Any, list[str]]] = None
+        #: the row read last: its position, its id, its cells and their colors
+        self._row: Optional[tuple[int, Any, list[str], list[str | None]]] = None
 
     def reset(self) -> None:
         self.beginResetModel()
@@ -96,12 +99,19 @@ class QSourceTableModel(QAbstractTableModel):
                 # a paint between the source's change and the model's reset: no test
                 # reaches that moment
                 return None  # pragma: no cover
-            self._row = (index.row(), *rows[0])
-        _position, row_id, cells = self._row
+            row_id, cells = rows[0]
+            self._row = (index.row(), row_id, cells, self._table.cell_colors(row_id))
+        _position, row_id, cells, colors = self._row
+        column = index.column()
         if role in looks:
-            is_selected = self._table.is_selected(row_id)
-            return QApplication.palette().brush(looks[role]) if is_selected else None
-        return cells[index.column()] if index.column() < len(cells) else None
+            if self._table.is_selected(row_id):
+                return QApplication.palette().brush(looks[role])
+            background = colors[column] if column < len(colors) else None
+            if background is None:
+                return None
+            is_text = role == Qt.ItemDataRole.ForegroundRole
+            return QColor(text_color(background) if is_text else background)
+        return cells[column] if column < len(cells) else None
 
     @override
     def headerData(

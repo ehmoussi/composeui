@@ -16,6 +16,12 @@ backends' modules included, can change in any release without an entry here.
   (`ColorScale.diverging`), or colors of the app's own. `ColorLegendView` shows a scale's
   colors with round values under them, on Qt, Textual, and the web.
 
+- A table colors a column by a `ColorScale`: `Column(color_scale=...)` on a
+  `RecordTableView`, and `column_colors` on a `SourceTableView`. A scale without a range takes
+  the range of the column's numbers in all the rows, which `ListSource`, `DataFrameSource`, and
+  `SqliteSource` compute with `column_range`. `fill_legend` shows a column's scale and range
+  in a `ColorLegendView`.
+
 - `histogram` in `composeui.core.histogram` computes count, percent, or density for bins
   with the edges the app supplies.
 

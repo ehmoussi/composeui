@@ -26,12 +26,14 @@ from typing_extensions import override
 
 from composeui.core._views.tables import SOURCE_TABLE_WINDOW
 from composeui.core.application import _add_reference_to_signals
+from composeui.core.colorscale import ColorScale
 from composeui.core.registry import RendererType
 from composeui.core.renderer import RendererContainer
 from composeui.core.view import (
     SOURCE_TABLE_JOB_ROWS,
     CellStyle,
     CellWidget,
+    ColorLegendView,
     EditRefusedError,
     HeaderGroup,
     ListSource,
@@ -1170,6 +1172,68 @@ def test_a_large_source_s_rows_are_ordered_in_a_job_the_old_order_shown_meanwhil
     other.gate.set()
     qtbot.waitUntil(lambda: not view.table.is_ordering)
     assert model.rowCount() == other.size
+
+
+def test_a_large_source_s_color_range_is_read_in_a_job_without_ordering_its_rows_again(
+    qtbot: QtBot,
+) -> None:
+    view = GatedMainView()
+    view.render(RendererType.QT)
+    _add_reference_to_signals(view, None)  # as the app does: the table finds the jobs
+    qtbot.addWidget(_widget(view))
+    box = _widget(view.table)
+    assert isinstance(box, QDataFilterTable)
+    model = box.table.model()
+    source = view.table.source
+    assert isinstance(source, GatedSource)
+    legend = ColorLegendView()
+
+    def first_background() -> Optional[str]:
+        color = model.index(0, 0).data(Qt.ItemDataRole.BackgroundRole)
+        return None if color is None else QColor(color).name()
+
+    orders = len(source.orders)
+    source.gate.clear()
+    view.table.column_colors = {"value": ColorScale.sequential()}
+    view.table.fill_legend("value", legend)
+    assert view.table.is_ordering
+    assert (legend.low, legend.high) == (None, None)  # no range before the job's
+    assert first_background() is None  # read: Qt keeps the row read last
+    source.gate.set()
+    qtbot.waitUntil(lambda: not view.table.is_ordering)
+    assert (legend.low, legend.high) == (0, source.size - 1)
+    assert first_background() == "#440154"  # 0, the lowest
+    assert len(source.orders) == orders  # the rows kept their order: not asked again
+
+    # the source changes while a job orders: its range read in the next job, the running
+    # job's dropped
+    source.gate.clear()
+    view.table.sort_descending = True
+    source.size += 10
+    source.changed.emit()
+    assert (legend.low, legend.high) == (0, source.size - 11)  # the old range meanwhile
+    source.gate.set()
+    qtbot.waitUntil(lambda: not view.table.is_ordering)
+    assert (legend.low, legend.high) == (0, source.size - 1)
+    # never on the main thread, which draws the window
+    assert source.ranged_on_main != []
+    assert not any(source.ranged_on_main)
+
+    # a scale of its own range while a job reads the old scale's: the job's range dropped
+    source.gate.clear()
+    source.changed.emit()
+    view.table.column_colors = {"value": ColorScale(["#000000", "#ffffff"], low=-10, high=10)}
+    source.gate.set()
+    qtbot.waitUntil(lambda: not view.table.is_ordering)
+    assert (legend.low, legend.high) == (-10, 10)
+    assert first_background() == "#808080"  # 0, the middle
+
+    # a scale of its own range, no job running: nothing to read, no job
+    orders = len(source.orders)
+    view.table.column_colors = {"value": ColorScale(["#000000", "#ffffff"], low=0, high=10)}
+    assert not view.table.is_ordering
+    assert len(source.orders) == orders
+    assert first_background() == "#000000"  # 0, the lowest
 
 
 def test_a_job_s_order_keeps_the_selected_rows_it_shows_those_selected_meanwhile_too(

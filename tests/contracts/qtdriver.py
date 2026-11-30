@@ -6,12 +6,14 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Literal, Optional, TypeVar
 
 from qtpy.QtCore import QCoreApplication, QLocale, QPoint, Qt
+from qtpy.QtGui import QBrush
 from qtpy.QtWidgets import (
     QAbstractButton,
     QComboBox,
     QLineEdit,
     QPlainTextEdit,
     QRadioButton,
+    QTableView,
     QTreeWidget,
     QTreeWidgetItem,
     QWidget,
@@ -174,6 +176,20 @@ class QtDriver:
 
     def expanded_nodes(self, view: View) -> list[tuple[str, ...]]:
         return [_labels(item) for item in _tree_items(_tree(view)) if item.isExpanded()]
+
+    def cell_look(
+        self, view: View, position: int, column: int
+    ) -> tuple[Optional[str], Optional[str]]:
+        table = _widget(view).findChild(QTableView)
+        assert isinstance(table, QTableView)
+        model = table.model()
+        index = model.index(position, column)
+        looks = (Qt.ItemDataRole.BackgroundRole, Qt.ItemDataRole.ForegroundRole)
+        colors = [model.data(index, role) for role in looks]
+        background, text = (
+            None if color is None else QBrush(color).color().name() for color in colors
+        )
+        return background, text
 
     def _focus(self, widget: TWidget) -> TWidget:
         widget.setFocus()

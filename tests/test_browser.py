@@ -62,7 +62,7 @@ from tests.bookings import BookingMainView
 from tests.buildings import SiteMainView, SitePlanMainView
 from tests.charts import ChartPagesMainView
 from tests.choices import OneBaseMainView
-from tests.colorscales import ColorsMainView
+from tests.colorscales import ColoredTablesMainView, ColorsMainView
 from tests.console import MAX_LINES, ColoredRunMainView, RunMainView
 from tests.datafiles import DataFileMainView
 from tests.deck import COMM, EXPORT, CommMainView, DeckMainView
@@ -4818,3 +4818,20 @@ def test_a_color_legend_shows_its_gradient_with_each_value_under_its_place(
         outer = _box(legend)
         assert low["x"] >= outer["x"] - 0.5
         assert high["x"] + high["width"] <= outer["x"] + outer["width"] + 0.5
+
+
+def test_the_cells_of_colored_columns_take_their_colors(browser: Browser) -> None:
+    app = WebApplication(build_main_view=ColoredTablesMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        tables = page.get_by_role("table")
+        expect(tables).to_have_count(2)  # the small table's, then the large one's
+        for table in (tables.first, tables.last):
+            cell = table.get_by_role("cell", name="10.0", exact=True)
+            expect(cell).to_be_visible()
+            looks = cell.evaluate(
+                "cell => [getComputedStyle(cell).backgroundColor, getComputedStyle(cell).color]"
+            )
+            # viridis's yellow, black text on it
+            assert looks == ["rgb(253, 231, 37)", "rgb(0, 0, 0)"]
