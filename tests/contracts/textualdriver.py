@@ -15,9 +15,11 @@ from textual.widgets.selection_list import Selection
 from composeui.core.registry import RendererType
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.widgets.composechecklist import ComposeCheckList, ComposeMultiComboBox
+from composeui.textualcore.widgets.composefiltertable import ComposeFilterTable
 from composeui.textualcore.widgets.composeradioset import ComposeRadioSet
 from composeui.textualcore.widgets.composerange import ComposeRangeSlider
 from composeui.textualcore.widgets.composeslider import ComposeSlider
+from composeui.textualcore.widgets.composesourcetable import ComposeDataFilterTable
 from composeui.textualcore.widgets.composetexteditor import ComposeTextEditorBox
 from composeui.textualcore.widgets.composetree import ComposeTree
 from tests.textualcore.support import _widget
@@ -186,6 +188,28 @@ class TextualDriver:
 
     def expanded_nodes(self, view: View) -> list[tuple[str, ...]]:
         return [_labels(node) for node in _tree_nodes(_tree(view).root) if node.is_expanded]
+
+    def cell_look(
+        self, view: View, position: int, column: int
+    ) -> tuple[Optional[str], Optional[str]]:
+        widget = _widget(view)
+        if isinstance(widget, ComposeDataFilterTable):
+            # a line of segments: the row's position, then each cell's, when one is colored
+            segments = list(widget.table.render_line(position + 1))
+            if len(segments) == 1 or segments[1 + column].style == segments[0].style:
+                return None, None
+            style = segments[1 + column].style
+        else:
+            assert isinstance(widget, ComposeFilterTable)
+            cell = widget.table.get_row_at(position)[column]
+            assert isinstance(cell, Text)
+            if len(cell.spans) == 0:
+                return None, None
+            style = Style.parse(str(cell.spans[0].style))
+        assert style is not None
+        assert style.bgcolor is not None
+        assert style.color is not None
+        return style.bgcolor.get_truecolor().hex, style.color.get_truecolor().hex
 
     async def _to_node(self, view: View, labels: tuple[str, ...]) -> None:
         """Move the tree's cursor onto the node down `labels`, by key."""

@@ -156,6 +156,19 @@ class WebDriver:
             if attributes.get("aria-expanded") == "true"
         ]
 
+    def cell_look(
+        self, view: View, position: int, column: int
+    ) -> tuple[Optional[str], Optional[str]]:
+        assert self._client is not None
+        widget_id = _widget_id(view.renderer)
+        finder = _CellFinder()
+        finder.feed(self._client.get(f"/_composeui/widget/{widget_id}").text)
+        style = finder.rows[position][column]
+        if style is None:
+            return None, None
+        looks = dict(part.split(": ") for part in style.split("; "))
+        return looks["background-color"], looks["color"]
+
     def _controls(self, view: View) -> list[_Control]:
         assert self._client is not None
         finder = _ControlFinder(_widget_id(view.renderer))
@@ -300,3 +313,27 @@ class _ControlFinder(HTMLParser):
             control = self.controls[self._labeled]
             self.controls[self._labeled] = control._replace(text="".join(self._text).strip())
         self._labeled, self._text = None, []
+
+
+class _CellFinder(HTMLParser):
+    """Find the style of each cell of a table's body, row by row, the fillers left out."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.rows: list[list[Optional[str]]] = []
+        self._in_body = False
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+        attributes = dict(attrs)
+        if tag == "tbody":
+            self._in_body = True
+        elif self._in_body and tag == "tr" and attributes.get("aria-hidden") != "true":
+            self.rows.append([])
+        elif self._in_body and tag == "td" and len(self.rows) > 0:
+            self.rows[-1].append(attributes.get("style"))
+
+    @override
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "tbody":
+            self._in_body = False

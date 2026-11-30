@@ -6,6 +6,7 @@ import array
 import contextlib
 import datetime
 import enum
+import math
 import re
 import sqlite3
 import threading
@@ -15,7 +16,7 @@ from unittest import mock
 
 import attrs
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from typing_extensions import override
 
@@ -595,3 +596,17 @@ def test_a_filter_by_a_decimal_keeps_the_rows_a_list_source_keeps(
     found, expected = _both(sql, listed, filters={"depth": parse_filter(">3", Decimal)})
 
     assert found == expected
+
+
+@given(
+    st.lists(st.sampled_from([None, math.nan, math.inf, -math.inf, -1.5, 0.0, 12.5]), max_size=6)
+)
+@example([math.nan, math.inf])  # NaN stored as NULL, an infinity left out: no range
+@example([-math.inf, 0.0, 12.5])
+def test_a_column_s_range_is_the_range_a_list_source_finds(depths: list[float | None]) -> None:
+    places = [
+        Place(row, "Lake", depth, None, Kind.LAKE) for row, depth in enumerate(depths, start=1)
+    ]
+    with _sources(places) as (sql, listed):
+        for name in HEADERS:  # the text, the date and the enum have none
+            assert sql.column_range(name) == listed.column_range(name), name

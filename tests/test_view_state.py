@@ -74,7 +74,7 @@ from examples.pipechart import PipeChartMainView
 from tests.bookings import BookingMainView
 from tests.buildings import SiteMainView, styled_site
 from tests.charts import ChartPagesMainView
-from tests.colorscales import ColorsMainView
+from tests.colorscales import ColoredTablesMainView, ColorsMainView
 from tests.console import RunMainView
 from tests.datafiles import DataFileMainView
 from tests.filters import FiltersMainView
@@ -262,6 +262,19 @@ def test_a_study_neither_saves_nor_loads_a_legend_s_scale_or_range(tmp_path: Pat
     view.load_state(filepath)
     assert (view.legends.stress.low, view.legends.stress.high) == (0, 7)
     assert view.legends.stress.scale is scale
+
+
+def test_a_study_neither_saves_nor_loads_a_large_table_s_colors(tmp_path: Path) -> None:
+    view = ColoredTablesMainView()
+    colors = view.tables.source.column_colors
+    filepath = tmp_path / "state.json"
+    view.save_state(filepath)
+    assert "column_colors" not in filepath.read_text()
+
+    view.tables.source.column_colors = {}  # the app's, since
+    view.load_state(filepath)
+    assert view.tables.source.column_colors == {}
+    assert colors != {}
 
 
 def test_radio_group_rejects_a_value_not_in_values() -> None:

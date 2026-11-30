@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import datetime
 import decimal
+import math
 import sys
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
@@ -1327,3 +1328,30 @@ def test_validators_turned_off_refuse_no_row_of_a_frame() -> None:
             assert [whole for (whole,) in db.execute("SELECT whole FROM samples")] == [-1]
     finally:
         model.close()
+
+
+#: values of a float column: NaN and the infinities, which no range holds, among numbers
+_RANGED_VALUES = [None, math.nan, math.inf, -math.inf, -1.5, 0.0, 20.5]
+
+
+@given(
+    st.lists(
+        st.builds(
+            Reading,
+            name=st.sampled_from([None, "", "a"]),
+            value=st.sampled_from(_RANGED_VALUES),
+            count=st.sampled_from([None, -3, 0, 7]),
+            at=st.none(),
+            ok=st.sampled_from([None, True, False]),
+        ),
+        max_size=6,
+    )
+)
+@example([Reading("a", math.nan, None, None, ok=True)])  # no number: no range
+@example([Reading("a", math.inf, 1, None, ok=True)])  # an infinity alone: no range
+def test_a_column_s_range_is_the_range_a_list_source_finds(readings: list[Reading]) -> None:
+    reference = ListSource(Reading, HEADERS, readings)
+    expected = {name: reference.column_range(name) for name in HEADERS}
+    for library, source in FRAMES.items():
+        found = source(readings)
+        assert {name: found.column_range(name) for name in HEADERS} == expected, library

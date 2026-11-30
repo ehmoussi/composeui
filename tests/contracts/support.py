@@ -117,3 +117,13 @@ class Driver(Protocol):
     def expanded_nodes(self, view: View) -> list[tuple[str, ...]]:
         """Read the labels down to each node that `view`'s tree shows expanded, in order."""
         ...
+
+    def cell_look(
+        self, view: View, position: int, column: int
+    ) -> tuple[Optional[str], Optional[str]]:
+        """Read the background and the text's color of a cell of `view`'s table, as #rrggbb.
+
+        The cell at `position` among the rows shown, in `column`; None for a color of the
+        theme's.
+        """
+        ...

@@ -1,17 +1,36 @@
-"""Tests of `ColorScale`: the color of a value, and the ticks of a legend."""
+"""Tests of `ColorScale`: the color of a value, the ticks of a legend, the colored tables."""
 
 from __future__ import annotations
 
 import math
+import operator
+import sys
 from decimal import Decimal
+from typing import TYPE_CHECKING, Any
 
+import attrs
 import numpy as np
 import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
+from composeui.core._views.tables import ColumnKind, column_kind
 from composeui.core.colorscale import ColorScale
-from composeui.core.view import ColorLegendView
+from composeui.core.view import (
+    CellStyle,
+    ColorLegendView,
+    Column,
+    ListSource,
+    NodeMark,
+    SourceTableView,
+)
+from tests.colorscales import SAMPLES, ColoredTablesMainView, Sample
+
+if TYPE_CHECKING:
+    from collections.abc import Hashable, Mapping, Sequence
+
+    from composeui.core.signal import SignalNoArgs
+    from composeui.core.view import Filter, Sort, SourceColumn
 
 
 def test_a_value_takes_the_color_of_its_place_between_low_and_high_clamped_past_them() -> None:
@@ -172,3 +191,132 @@ def test_colors_of_takes_a_list_with_none_or_an_array_of_integers() -> None:
     assert scale.colors_of(np.array([0, 5, 10])) == ["#000000", "#808080", "#ffffff"]
     with pytest.raises(ValueError, match="without a range"):
         ColorScale.sequential().colors_of(np.array([1.0]))
+
+
+def test_a_list_source_s_range_is_its_finite_numbers_ends_and_none_for_other_columns() -> None:
+    samples = [*SAMPLES, Sample("e", math.inf), Sample("f", -2)]
+    source = ListSource(Sample, {"name": "Name", "temperature": "T"}, samples)
+    assert source.column_range("temperature") == (-2, 10)
+    assert source.column_range("name") is None  # text
+    assert ListSource(Sample, {"temperature": "T"}, SAMPLES[3:]).column_range("temperature") is None
+    with pytest.raises(ValueError, match="none of this name"):
+        source.column_range("depth")
+
+
+@pytest.mark.skipif(sys.version_info < (3, 10), reason="`X | None` needs Python 3.10")
+def test_a_column_of_optional_numbers_written_with_a_bar_has_a_range() -> None:
+    # `float | None`, built at run time: the module's annotations run on Python 3.9 too
+    optional_float = operator.or_(float, type(None))
+    record_type = attrs.make_class("Reading", {"value": attrs.field(type=optional_float)})
+    source = ListSource(record_type, {"value": "Value"}, [record_type(2.0), record_type(None)])
+    assert source.column_range("value") == (2.0, 2.0)
+    assert column_kind(optional_float) is ColumnKind.NUMBER
+
+
+def test_a_colored_record_column_keeps_a_cell_s_own_background_and_colors_the_others() -> None:
+    table = ColoredTablesMainView().tables.records
+    table.cell_styles = {
+        (0, 1): CellStyle(background="#ff0000"),
+        (1, 1): CellStyle(mark=NodeMark.WARNING),
+    }
+    assert table.cell_style(0, 1).background == "#ff0000"
+    assert table.cell_style(1, 1) == CellStyle(background="#21918c", mark=NodeMark.WARNING)
+    assert table.shown_cell_styles()[0, 1].background == "#ff0000"
+    assert table.shown_cell_styles()[1, 1].mark is NodeMark.WARNING
+    assert (3, 1) not in table.shown_cell_styles()  # NaN: plain
+
+
+def test_a_legend_follows_the_range_its_table_colors_by() -> None:
+    tables = ColoredTablesMainView().tables
+    records, source = ColorLegendView(), ColorLegendView()
+    tables.records.fill_legend("temperature", records)
+    tables.source.fill_legend("temperature", source)
+    assert (records.low, records.high) == (source.low, source.high) == (0, 10)
+
+    tables.records.records = [*SAMPLES, Sample("e", 20)]
+    assert (records.low, records.high) == (0, 20)
+    list_source = tables.source.source
+    assert isinstance(list_source, ListSource)
+    list_source.records = [*SAMPLES, Sample("e", -5)]  # its `changed`
+    assert (source.low, source.high) == (-5, 10)
+
+    with pytest.raises(ValueError, match="no color_scale"):
+        tables.records.fill_legend("name", records)
+    with pytest.raises(ValueError, match="no scale"):
+        tables.source.fill_legend("name", source)
+
+
+def test_a_column_without_numbers_has_no_colors_and_its_legend_no_values() -> None:
+    table = ColoredTablesMainView().tables.records
+    legend = ColorLegendView(low=1, high=2)
+    table.fill_legend("temperature", legend)
+    table.records = [Sample("a", math.nan), Sample("b", math.inf)]
+    assert table.shown_cell_styles() == {}
+    assert (legend.low, legend.high) == (None, None)
+
+
+def test_a_scale_s_own_end_wins_over_the_column_s_numbers() -> None:
+    table = ColoredTablesMainView().tables.records
+    legend = ColorLegendView()
+    table.fill_legend("temperature", legend)
+    table.columns = [
+        Column("temperature", "T", color_scale=ColorScale(["#000000", "#ffffff"], low=20))
+    ]
+    # every number below its low: they all take its color
+    assert (legend.low, legend.high) == (20, 20)
+    assert table.cell_style(2, 0).background == "#808080"  # 20 == 20: halfway
+    table.columns = [Column("temperature", "T")]  # no longer colored: the legend stays
+    assert (legend.low, legend.high) == (20, 20)
+
+
+class _NoRangeSource:
+    """A source of the samples without `column_range`, as a third party's may be."""
+
+    def __init__(self) -> None:
+        self._source = ListSource(Sample, {"name": "Name", "temperature": "T"}, SAMPLES)
+
+    @property
+    def columns(self) -> Sequence[SourceColumn]:
+        return self._source.columns
+
+    @property
+    def changed(self) -> SignalNoArgs:
+        return self._source.changed
+
+    def count(self) -> int:
+        return self._source.count()
+
+    def ordered_ids(
+        self, sort: Sort | None, search: str, filters: Mapping[str, Filter]
+    ) -> list[Hashable]:
+        return self._source.ordered_ids(sort, search, filters)
+
+    def cells(self, ids: Sequence[Hashable], columns: Sequence[str]) -> dict[Hashable, list[Any]]:
+        return self._source.cells(ids, columns)
+
+
+def test_a_source_without_column_range_takes_only_scales_with_their_own_range() -> None:
+    with pytest.raises(TypeError, match="has no column_range"):
+        SourceTableView(
+            source=_NoRangeSource(), column_colors={"temperature": ColorScale.sequential()}
+        )
+    table = SourceTableView(
+        source=_NoRangeSource(),
+        column_colors={"temperature": ColorScale.sequential(low=0, high=20)},
+    )
+    table.rows(0, 4)
+    assert table.cell_colors(2) == [None, "#21918c"]  # 10: halfway
+
+
+def test_a_large_table_colors_only_columns_its_source_has() -> None:
+    table = ColoredTablesMainView().tables.source
+    with pytest.raises(ValueError, match="its source has none"):
+        table.column_colors = {"depth": ColorScale.sequential()}
+    legend = ColorLegendView()
+    table.fill_legend("temperature", legend)
+    # a new source without the column: its scale goes, as its filters do; the legend stays
+    table.source = ListSource(Sample, {"name": "Name"}, SAMPLES)
+    assert table.column_colors == {}
+    assert (legend.low, legend.high) == (0, 10)
+    table.rows(0, 1)
+    assert table.cell_colors(0) == []
