@@ -1,4 +1,4 @@
-"""The Qt chart renderer and its image-export helpers."""
+"""The Qt chart renderer and its image-export helpers; the color legend's renderer."""
 
 from __future__ import annotations
 
@@ -10,11 +10,13 @@ from typing_extensions import Protocol, override
 
 from composeui.core import chartimage
 from composeui.core.renderer import ViewLike
-from composeui.core.view import ChartView
+from composeui.core.view import ChartView, ColorLegendView
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
 from composeui.qtcore.widgets.qchart import QChart
+from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 
 if TYPE_CHECKING:
+    from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal
     from composeui.core.view import Axis, BarMode, ReferenceLine, Series
 
@@ -138,3 +140,59 @@ class QtChartRenderer(QtWidgetRenderer[ChartViewLike, QChart]):
             x_range=x_range, y_range=y_range, y2_range=chart.shown_y2_range()
         )
         chartimage.save_chart_image(view, filepath, options)
+
+
+class ColorLegendViewLike(ViewLike, Protocol):
+    scale: ColorScale
+    title: str
+    low: float | None
+    high: float | None
+
+
+class QtColorLegendRenderer(QtWidgetRenderer[ColorLegendViewLike, QColorLegend]):
+    def __init__(self, view: ColorLegendViewLike) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(
+            {
+                "scale": self._refresh_scale,
+                "title": self._refresh_title,
+                "low": self._refresh_low,
+                "high": self._refresh_high,
+            }
+        )
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = QColorLegend()
+            self.refresh()
+
+    @staticmethod
+    def _refresh_scale(
+        view: ColorLegendViewLike, rendered_object: QColorLegend, value: ColorScale
+    ) -> None:
+        QtColorLegendRenderer._show(rendered_object, value, view.low, view.high)
+
+    @staticmethod
+    def _refresh_title(
+        _view: ColorLegendViewLike, rendered_object: QColorLegend, value: str
+    ) -> None:
+        rendered_object.set_title(value)
+
+    @staticmethod
+    def _refresh_low(
+        view: ColorLegendViewLike, rendered_object: QColorLegend, value: float | None
+    ) -> None:
+        QtColorLegendRenderer._show(rendered_object, view.scale, value, view.high)
+
+    @staticmethod
+    def _refresh_high(
+        view: ColorLegendViewLike, rendered_object: QColorLegend, value: float | None
+    ) -> None:
+        QtColorLegendRenderer._show(rendered_object, view.scale, view.low, value)
+
+    @staticmethod
+    def _show(
+        rendered_object: QColorLegend, scale: ColorScale, low: float | None, high: float | None
+    ) -> None:
+        rendered_object.bar.set_scale(list(scale.colors), ColorLegendView.marks(scale, low, high))

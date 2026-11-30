@@ -62,6 +62,7 @@ from tests.bookings import BookingMainView
 from tests.buildings import SiteMainView, SitePlanMainView
 from tests.charts import ChartPagesMainView
 from tests.choices import OneBaseMainView
+from tests.colorscales import ColorsMainView
 from tests.console import MAX_LINES, ColoredRunMainView, RunMainView
 from tests.datafiles import DataFileMainView
 from tests.deck import COMM, EXPORT, CommMainView, DeckMainView
@@ -4793,3 +4794,27 @@ def test_a_range_slider_s_handles_stop_on_each_other_and_part_from_the_end(
         expect(ends).not_to_have_text("18 \u2013 18")
         expect(ends).to_have_text(re.compile(r"^\d+ \u2013 18$"))
         context.close()
+
+
+def test_a_color_legend_shows_its_gradient_with_each_value_under_its_place(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=ColorsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        bar = page.get_by_role("img", name="Temperature (K), 0 to 10")
+        expect(bar).to_be_visible()
+        gradient = bar.evaluate("bar => getComputedStyle(bar).backgroundImage")
+        assert gradient.startswith("linear-gradient(to right, rgb(68, 1, 84)")
+        box = _box(bar)
+        legend = page.get_by_text("Temperature (K)").locator("..")
+        low, high = _box(legend.get_by_text("0", exact=True)), _box(legend.get_by_text("10"))
+        # each value centered under its end of the bar
+        assert low["x"] + low["width"] / 2 == pytest.approx(box["x"], abs=1)
+        assert high["x"] + high["width"] / 2 == pytest.approx(box["x"] + box["width"], abs=1)
+        assert low["y"] >= box["y"] + box["height"]
+        # the end ticks inside the legend, within a pixel's rounding
+        outer = _box(legend)
+        assert low["x"] >= outer["x"] - 0.5
+        assert high["x"] + high["width"] <= outer["x"] + outer["width"] + 0.5

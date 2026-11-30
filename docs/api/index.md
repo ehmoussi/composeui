@@ -29,6 +29,7 @@ renderer
 registry
 chartimage
 histogram
+colorscale
 ```
 
 ```{toctree}

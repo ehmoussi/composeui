@@ -74,6 +74,7 @@ from examples.pipechart import PipeChartMainView
 from tests.bookings import BookingMainView
 from tests.buildings import SiteMainView, styled_site
 from tests.charts import ChartPagesMainView
+from tests.colorscales import ColorsMainView
 from tests.console import RunMainView
 from tests.datafiles import DataFileMainView
 from tests.filters import FiltersMainView
@@ -245,6 +246,22 @@ def test_a_study_neither_saves_loads_nor_resets_a_console_s_text(tmp_path: Path)
     view.reset_state()  # a new study: the app's output stays
     view.load_state(filepath)
     assert view.output.text == text
+
+
+def test_a_study_neither_saves_nor_loads_a_legend_s_scale_or_range(tmp_path: Path) -> None:
+    view = ColorsMainView()
+    view.legends.stress.low, view.legends.stress.high = -2, 2
+    scale = view.legends.stress.scale
+    filepath = tmp_path / "state.json"
+    view.save_state(filepath)
+    saved = json.loads(filepath.read_text())
+    assert "scale" not in json.dumps(saved)
+    assert '"low"' not in json.dumps(saved)
+
+    view.legends.stress.low, view.legends.stress.high = 0, 7  # the app's, since
+    view.load_state(filepath)
+    assert (view.legends.stress.low, view.legends.stress.high) == (0, 7)
+    assert view.legends.stress.scale is scale
 
 
 def test_radio_group_rejects_a_value_not_in_values() -> None:

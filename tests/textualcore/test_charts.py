@@ -12,6 +12,8 @@ import math
 import re
 from typing import TYPE_CHECKING, Protocol, cast
 
+from rich.style import Style
+
 from composeui.core import chartimage
 from composeui.core.registry import RendererType
 from composeui.core.view import (
@@ -23,10 +25,12 @@ from composeui.core.view import (
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composechart import ComposeChart
+from composeui.textualcore.widgets.composecolorlegend import ComposeColorLegend
 from examples.batman import BatmanMainView
 from examples.pipechart import MEASUREMENTS, PipeChartMainView
 from tests.charts import ChartPagesMainView
-from tests.textualcore.support import _app_of, _names, _widget
+from tests.colorscales import ColorsMainView
+from tests.textualcore.support import _app_of, _names, _wait_until, _widget
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -699,3 +703,47 @@ async def test_the_chart_leaves_out_what_it_has_no_data_for() -> None:
         energy = _widget(bars.router.chart.energy)
         assert isinstance(energy, ComposeChart)
         assert "Kitchen" not in str(energy.render())  # no bar, nor its category
+
+
+@pytest.mark.asyncio
+async def test_a_color_legend_colors_a_row_of_cells_with_round_ticks_under_it() -> None:
+    view = ColorsMainView()
+    view.render(RendererType.TEXTUAL)
+    app = _app_of(view)
+    temperature, stress = _widget(view.legends.temperature), _widget(view.legends.stress)
+    assert isinstance(temperature, ComposeColorLegend)
+    assert isinstance(stress, ComposeColorLegend)
+
+    async with app.run_test(size=(60, 30)) as pilot:
+        await pilot.pause()
+        assert str(temperature.title.render()) == "Temperature (K)"
+        assert not stress.title.display  # no title
+        bar, ticks = temperature.bar.render().split()
+        assert len(bar) == temperature.bar.size.width
+        assert (_background(bar.spans[0].style), _background(bar.spans[-1].style)) == (
+            "#440154",
+            "#fde725",
+        )
+        assert ticks.plain.split() == ["0", "2", "4", "6", "8", "10"]
+        assert ticks.plain.startswith("0")  # under the bar's first cell
+        assert ticks.plain.rstrip().endswith("10")  # and its last
+        assert stress.bar.size.height == 1  # no range yet: no ticks
+
+        view.legends.stress.low = -2
+        view.legends.stress.high = 2
+        view.legends.stress.title = "Stress (MPa)"
+        await _wait_until(pilot, lambda: stress.bar.size.height == 2)  # the ticks' line
+        assert stress.title.display
+        assert stress.bar.render().split()[1].plain.split() == ["-2", "-1", "0", "1", "2"]
+
+        await pilot.resize_terminal(12, 30)
+        await _wait_until(pilot, lambda: stress.bar.size.width == 12)
+        # too narrow for every value: one that would touch the one before is left out
+        assert stress.bar.render().split()[1].plain == "-2    0 1  2"  # "-1" would touch "-2"
+
+
+def _background(style: str | Style) -> str:
+    """Get the background color of a cell's `style`, as #rrggbb."""
+    assert isinstance(style, Style)
+    assert style.bgcolor is not None
+    return style.bgcolor.get_truecolor().hex

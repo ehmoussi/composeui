@@ -37,8 +37,11 @@ from composeui.core.view import (
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchart import QChart
+from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from examples.pipechart import PipeChartMainView
 from tests.charts import ChartPagesMainView
+from tests.colorscales import ColorsMainView
+from tests.qtcore.support import _widget
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -793,3 +796,44 @@ def test_the_hover_leaves_out_what_isn_t_drawn_there(qtbot: QtBot) -> None:
 
     assert past == ""
     assert chart.hover_text().splitlines()[1:] == ["Heating: 20 kWh"]
+
+
+def test_a_color_legend_paints_its_scale_under_its_title_with_round_ticks(qtbot: QtBot) -> None:
+    view = ColorsMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    temperature, stress = _widget(view.legends.temperature), _widget(view.legends.stress)
+    assert isinstance(temperature, QColorLegend)
+    assert isinstance(stress, QColorLegend)
+    assert temperature.title.text() == "Temperature (K)"
+    assert not stress.title.isVisibleTo(window)  # no title
+    assert [text for _, text in temperature.bar.marks] == ["0", "2", "4", "6", "8", "10"]
+    assert stress.bar.marks == []  # no range yet
+    image = temperature.bar.grab().toImage()
+    bar = temperature.bar.bar_rect()
+    left, right, middle = bar.left() + 1, bar.right() - 2, round(bar.center().y())
+    # the gradient's ends, a pixel inside: a step of the colors from them
+    assert _near(image.pixelColor(round(left), middle), "#440154")
+    assert _near(image.pixelColor(round(right), middle), "#fde725")
+    no_ticks = stress.bar.height()
+
+    view.legends.stress.low = -2
+    view.legends.stress.high = 2
+    view.legends.stress.title = "Stress (MPa)"
+    assert [text for _, text in stress.bar.marks] == ["-2", "-1", "0", "1", "2"]
+    assert stress.bar.marks[2][0] == 0.5  # the middle's gray, in the middle
+    assert stress.title.isVisibleTo(window)
+    qtbot.waitUntil(lambda: stress.bar.height() > no_ticks)  # room for the ticks' texts
+
+
+def _near(color: QColor, expected: str) -> bool:
+    """Tell whether `color` is `expected`, each channel within a few steps."""
+    other = QColor(expected)
+    pairs = [
+        (color.red(), other.red()),
+        (color.green(), other.green()),
+        (color.blue(), other.blue()),
+    ]
+    return all(abs(a - b) <= 4 for a, b in pairs)

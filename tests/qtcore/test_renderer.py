@@ -42,6 +42,7 @@ from examples.pipeform import PipeMainView
 from tests.bookings import BookingMainView
 from tests.charts import ChartPagesMainView
 from tests.choices import ChoicesMainView
+from tests.colorscales import ColorsMainView
 from tests.console import RunMainView
 from tests.datafiles import DataFileMainView
 from tests.deck import DeckMainView
@@ -298,6 +299,7 @@ def _widgets_of(view: View) -> list[object]:
         HelpMainView,
         RunMainView,
         JobsMainView,
+        ColorsMainView,
         BookingMainView,
         DataFileMainView,
         EditedPipeMainView,
