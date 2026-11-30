@@ -11,7 +11,7 @@ from composeui.qtcore._renderers.actions import (
     QtSeparatorRenderer,
     QtToolBarRenderer,
 )
-from composeui.qtcore._renderers.charts import QtChartRenderer
+from composeui.qtcore._renderers.charts import QtChartRenderer, QtColorLegendRenderer
 from composeui.qtcore._renderers.choices import (
     QtCheckListRenderer,
     QtComboBoxRenderer,
@@ -97,6 +97,7 @@ RENDERERS: dict[str, Callable[[Any], Renderer[Any, Any]]] = {
     "download": QtDownloadRenderer,
     "dialog_button": QtDialogButtonRenderer,
     "chart": QtChartRenderer,
+    "color_legend": QtColorLegendRenderer,
     "drawing": QtDrawingRenderer,
     "map": _map_renderer,
     "mesh": _mesh_renderer,

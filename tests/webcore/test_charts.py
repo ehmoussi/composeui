@@ -37,6 +37,7 @@ from composeui.webcore.webrenderer import (
 from examples.batman import BatmanMainView
 from examples.pipechart import MEASUREMENTS, PipeChartMainView
 from tests.charts import ChartPagesMainView
+from tests.colorscales import ColorsMainView
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -592,3 +593,48 @@ def test_a_long_series_s_bucket_of_gaps_only_stays_a_gap() -> None:
     gap = [y for x, y in zip(xs, ys) if 40_000 <= x < 41_000]
     assert gap != []
     assert all(y is None for y in gap)
+
+
+def test_a_color_legend_is_a_gradient_of_its_scale_with_round_ticks_under_it() -> None:
+    views: list[ColorsMainView] = []
+
+    class ColorsApp(WebApplication[ColorsMainView]):
+        @override
+        def setup_session(self, main_view: ColorsMainView) -> None:
+            views.append(main_view)
+
+    app = ColorsApp(build_main_view=ColorsMainView)
+    with _Browser(app.create_starlette_app()) as client:
+        page = client.get("/").text
+        (view,) = views
+        temperature_id = _widget_id(view.legends.temperature.renderer)
+        stress_id = _widget_id(view.legends.stress.renderer)
+        legend = _element(page, temperature_id)
+        assert "Temperature (K)" in legend.text
+        (bar,) = [attrs for _, attrs in legend.descendants if "data-color-bar" in attrs]
+        assert bar.get("role") == "img"
+        assert bar.get("aria-label") == "Temperature (K), 0 to 10"
+        gradient = bar.get("style") or ""
+        assert gradient.startswith("background: linear-gradient(to right, #440154, ")
+        assert gradient.endswith(", #fde725)")
+        assert _ticks(page) == [
+            ("0.000", "0"),
+            ("20.000", "2"),
+            ("40.000", "4"),
+            ("60.000", "6"),
+            ("80.000", "8"),
+            ("100.000", "10"),
+        ]
+        assert _element(page, stress_id).text == ""  # no title, no range yet
+
+        view.legends.stress.low = -2
+        view.legends.stress.high = 2
+        view.legends.stress.title = "<Stress>"
+        fragment = client.get(f"/_composeui/widget/{stress_id}").text
+        assert _element(fragment, stress_id).text.startswith("<Stress>")  # escaped, as text
+        assert [text for _, text in _ticks(fragment)] == ["-2", "-1", "0", "1", "2"]
+
+
+def _ticks(markup: str) -> list[tuple[str, str]]:
+    """Get the place, in percent, and the text of each tick of the legends in `markup`."""
+    return re.findall(r'style="left: ([0-9.]+)%">([^<]*)</span>', markup)

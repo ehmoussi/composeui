@@ -124,6 +124,8 @@ not in the package: run them from a clone of the repository (see
     - [Rows in SQLite](user-guide/tables.md#rows-in-sqlite)
     - [Editing a record of a large table](user-guide/tables.md#editing-a-record-of-a-large-table)
     - [Rows in a dataframe](user-guide/tables.md#rows-in-a-dataframe)
+  - [Color scales](user-guide/tables.md#color-scales)
+    - [A color legend](user-guide/tables.md#a-color-legend)
 - [Charts](user-guide/charts.md)
   - [Kinds of chart](user-guide/charts.md#kinds-of-chart)
     - [Stacked bars](user-guide/charts.md#stacked-bars)

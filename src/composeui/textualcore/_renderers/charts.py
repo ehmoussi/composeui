@@ -1,4 +1,4 @@
-"""Textual charts."""
+"""Textual charts, and a color scale's legend."""
 
 from __future__ import annotations
 
@@ -8,13 +8,15 @@ from typing_extensions import Protocol, override
 
 from composeui.core import chartimage
 from composeui.core.renderer import ViewLike
-from composeui.core.view import ChartView
+from composeui.core.view import ChartView, ColorLegendView
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composechart import ComposeChart
+from composeui.textualcore.widgets.composecolorlegend import ComposeColorLegend
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from composeui.core.colorscale import ColorScale
     from composeui.core.view import Axis, BarMode, ReferenceLine, Series
 
 
@@ -140,3 +142,61 @@ class TextualChartRenderer(TextualWidgetRenderer[ChartViewLike, ComposeChart]):
         """Save the whole chart's image: a terminal has no zoom."""
         assert isinstance(self._view, ChartView)
         chartimage.save_chart_image(self._view, path)
+
+
+class ColorLegendViewLike(ViewLike, Protocol):
+    scale: ColorScale
+    title: str
+    low: float | None
+    high: float | None
+
+
+class TextualColorLegendRenderer(TextualWidgetRenderer[ColorLegendViewLike, ComposeColorLegend]):
+    def __init__(self, view: ColorLegendViewLike) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(
+            {
+                "scale": self._refresh_scale,
+                "title": self._refresh_title,
+                "low": self._refresh_low,
+                "high": self._refresh_high,
+            }
+        )
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = ComposeColorLegend()
+
+    @staticmethod
+    def _refresh_scale(
+        view: ColorLegendViewLike, rendered_object: ComposeColorLegend, value: ColorScale
+    ) -> None:
+        TextualColorLegendRenderer._show(rendered_object, value, view.low, view.high)
+
+    @staticmethod
+    def _refresh_title(
+        _view: ColorLegendViewLike, rendered_object: ComposeColorLegend, value: str
+    ) -> None:
+        rendered_object.set_title(value)
+
+    @staticmethod
+    def _refresh_low(
+        view: ColorLegendViewLike, rendered_object: ComposeColorLegend, value: float | None
+    ) -> None:
+        TextualColorLegendRenderer._show(rendered_object, view.scale, value, view.high)
+
+    @staticmethod
+    def _refresh_high(
+        view: ColorLegendViewLike, rendered_object: ComposeColorLegend, value: float | None
+    ) -> None:
+        TextualColorLegendRenderer._show(rendered_object, view.scale, view.low, value)
+
+    @staticmethod
+    def _show(
+        rendered_object: ComposeColorLegend,
+        scale: ColorScale,
+        low: float | None,
+        high: float | None,
+    ) -> None:
+        rendered_object.bar.set_scale(scale, ColorLegendView.marks(scale, low, high))

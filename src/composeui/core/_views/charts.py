@@ -1,4 +1,4 @@
-"""The chart view and its values: series, axes and reference lines."""
+"""The chart view and its values: series, axes and reference lines; a color scale's legend."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from composeui.core._views.base import (
     _check_height,
     define_view,
 )
+from composeui.core.colorscale import ColorScale
 from composeui.core.signal import Signal
 from composeui.core.translation import (
     T,
@@ -713,3 +714,56 @@ class ChartView(View):
                 bases[index].append(totals.get(key, 0.0))
                 totals[key] = totals.get(key, 0.0) + height
         return bases
+
+
+@define_view
+class ColorLegendView(View):
+    """The legend of a `ColorScale`: its colors in a bar, with round values under it.
+
+    The bar goes from `low`'s color to `high`'s, as the scale's own `low` and `high` say,
+    or these fields for a scale without them. Without a range, it shows no values. A
+    table colored by a scale fills them with the range it uses (`RecordTableView.fill_legend`,
+    `SourceTableView.fill_legend`). The scale and its range are the app's: a study doesn't
+    save them.
+    """
+
+    _renderer_key = "color_legend"
+
+    #: the colors shown, from the first to the last
+    scale: ColorScale = attrs.field(factory=ColorScale.sequential, metadata={OMIT: True})
+    #: what the colors tell, e.g. "Temperature (K)", over the bar
+    title: str = attrs.field(default="", metadata={UI_TEXT: True})
+    #: the value of the first color, for a scale without its own `low`
+    low: Optional[float] = attrs.field(default=None, metadata={OMIT: True})
+    #: the value of the last color, for a scale without its own `high`
+    high: Optional[float] = attrs.field(default=None, metadata={OMIT: True})
+
+    @staticmethod
+    def marks(
+        scale: ColorScale, low: Optional[float], high: Optional[float]
+    ) -> list[tuple[float, str]]:
+        """Get the ticks under the bar: where each falls, from 0 to 1, and its text.
+
+        Take the values separately, as a renderer refreshes one before the view holds it.
+        """
+        try:
+            low, high = scale.range(low, high)
+        except ValueError:  # no range yet, e.g. a table's column without values
+            return []
+        ticks = ColorScale.ticks(low, high)
+        step = ticks[1] - ticks[0] if len(ticks) > 1 else 0.0
+        return [
+            (scale.position(tick, low=low, high=high), _tick_text(tick, step)) for tick in ticks
+        ]
+
+
+def _tick_text(tick: float, step: float) -> str:
+    """Get a tick's text: as many digits as tell it from the next one, `step` away.
+
+    A whole number of up to 6 digits shows whole, as ``.6g`` shows it.
+    """
+    if tick == 0 or step == 0:
+        return f"{tick:.15g}"
+    exponent = math.floor(math.log10(abs(tick)))
+    digits = exponent - math.floor(math.log10(step)) + 1
+    return f"{tick:.{max(digits, min(exponent + 1, 6), 1)}g}"

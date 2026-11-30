@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `ColorScale` in `composeui.core.colorscale` gives a value its color between a low and a
+  high value: viridis (`ColorScale.sequential`), ParaView's "Cool to Warm"
+  (`ColorScale.diverging`), or colors of the app's own. `ColorLegendView` shows a scale's
+  colors with round values under them, on Qt, Textual, and the web.
+
 - `histogram` in `composeui.core.histogram` computes count, percent, or density for bins
   with the edges the app supplies.
 

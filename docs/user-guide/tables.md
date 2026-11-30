@@ -1,7 +1,7 @@
 # Tables
 
 These views show records in a table: a table that the user edits, and a large table that reads
-its rows from a source.
+its rows from a source. A color scale colors their cells, with a legend.
 
 ## A table of records
 
@@ -717,3 +717,79 @@ points ([`points_of`](maps.md#coordinates-points-and-viewport)) from a frame's c
 
 [`uberpickupsframe.py`](../../src/examples/uberpickupsframe.py) shows a million pickups of a
 Polars frame this way.
+
+## Color scales
+
+A `ColorScale` gives a value its color between a low and a high value, such as a
+temperature from blue to red. A table colors the cells of a column by it, and a
+`ColorLegendView` shows which value each color stands for.
+
+```python
+from composeui.core.colorscale import ColorScale
+
+scale = ColorScale.sequential(low=0, high=100)
+scale.color(25)  # "#3b528b"
+scale.color(150)  # "#fde725": past `high`, the color of `high`
+scale.color(None)  # None: no color
+```
+
+- **`ColorScale.sequential()`** is viridis: dark blue for low values, to yellow for high
+  values. It stays readable in grayscale and with color blindness.
+- **`ColorScale.diverging(middle=0)`** is ParaView's "Cool to Warm": blue below `middle`,
+  gray on it, and red above it. The blue half covers `low` to `middle`, and the red half
+  `middle` to `high`, so `middle` stays gray in any range.
+- **`ColorScale(colors, low=..., high=..., middle=...)`** is a scale of your own: two
+  `#rrggbb` colors at least, evenly spaced from `low` to `high`. A value between two colors
+  takes a color between theirs.
+
+A value below `low` takes the color of `low`, and a value above `high` the color of `high`.
+`None`, NaN, and text take no color. The colors are data: they are the same in every theme.
+
+A scale without `low` or `high` needs a range from elsewhere: give it to
+`color(value, low=..., high=...)`. `colors_of(values, low=..., high=...)` colors a
+list or a NumPy array at once. `table(count)` gives `count` colors evenly spaced from the first
+to the last, for example for a lookup table.
+
+A `TableView` colors its cells through `cell_styles` (see
+[How cells and headers look](#how-cells-and-headers-look)). The text on each cell is black or
+white, whichever reads better:
+
+```python
+from composeui.core.view import CellStyle
+
+temperatures = [12.5, 48.0, 96.1]
+table.rows = [[f"{value:.1f}"] for value in temperatures]
+table.cell_styles = {
+    (row, 0): CellStyle(background=scale.color(value))
+    for row, value in enumerate(temperatures)
+}
+```
+
+### A color legend
+
+A `ColorLegendView` shows the colors of its `scale` in a bar, with round values under the
+bar. Its `title` goes over the bar:
+
+```python
+from composeui.core.colorscale import ColorScale
+from composeui.core.view import ColorLegendView, VerticalView, child, define_view
+
+
+@define_view
+class ResultsView(VerticalView):
+    legend: ColorLegendView = child(
+        ColorLegendView, scale=ColorScale.diverging(), title="Stress (MPa)"
+    )
+```
+
+The bar runs from the color of `low` to the color of `high`: the scale's own, else the
+legend's `low` and `high` fields. Without a range, the legend shows no values. Set `low`
+and `high` when the values are known, for example `legend.low, legend.high = -2.0, 5.0`.
+The study does not save `scale`, `low`, or `high`: the app sets them.
+
+What each backend shows:
+
+- **Qt** paints the bar with a gradient, and the values under ticks.
+- **Textual** colors a row of cells, and writes the values under them. A value that would
+  touch or overlap the one before it is left out.
+- **The web** shows the bar as a CSS gradient, and the values under it.

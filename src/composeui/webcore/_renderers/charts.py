@@ -1,4 +1,7 @@
-"""The web renderer of charts, which the page's script draws with uPlot (`charts.js`)."""
+"""The web renderer of charts, which the page's script draws with uPlot (`charts.js`).
+
+Also a color scale's legend, a gradient in HTML.
+"""
 
 from __future__ import annotations
 
@@ -11,12 +14,13 @@ from typing_extensions import Protocol, override
 
 from composeui.core import chartimage
 from composeui.core.renderer import ViewLike
-from composeui.core.view import BarMode, ChartKind, ChartView
+from composeui.core.view import BarMode, ChartKind, ChartView, ColorLegendView
 from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal
     from composeui.core.view import Axis, ReferenceLine, Series
 
@@ -370,3 +374,65 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
             '<a class="btn btn-ghost btn-xs join-item" data-chart-image download'
             ' href="/_composeui/widget/{widget_id}/image?format=pdf">{text}</a></div>'
         ).format(options=options, widget_id=self.widget_id, text=text)
+
+
+class ColorLegendViewLike(ViewLike, Protocol):
+    scale: ColorScale
+    title: str
+    low: float | None
+    high: float | None
+
+
+class WebColorLegendRenderer(WebRenderer[ColorLegendViewLike]):
+    """A bar of the scale's colors, a CSS gradient, its ticks' texts under it.
+
+    The colors are the scale's, checked as #rrggbb, in the bar's inline style, which the
+    page's policy allows (`style-src-attr`). Screen readers read the bar as an image named
+    by the title and the range of the ticks.
+    """
+
+    _role = "color_legend"
+
+    def __init__(self, view: ColorLegendViewLike) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(
+            dict.fromkeys(("scale", "title", "low", "high"), self._mark_dirty)
+        )
+
+    @override
+    def to_html(self, *, oob: bool = False) -> Markup:
+        view = self._view
+        marks = ColorLegendView.marks(view.scale, view.low, view.high)
+        title = (
+            Markup('<div class="text-sm font-semibold">{}</div>').format(view.title)
+            if view.title != ""
+            else Markup()
+        )
+        ticks = Markup("").join(
+            Markup(
+                '<span class="absolute -translate-x-1/2 whitespace-nowrap" style="left: {}%">'
+                "{}</span>"
+            ).format(f"{position * 100:.3f}", text)
+            for position, text in marks
+        )
+        # inset by half the widest tick's text: the end ticks, centered on the ends, stay inside
+        inset = max((len(text) for _, text in marks), default=0) / 2
+        return Markup(
+            '<div {root_attributes} class="flex flex-col gap-1">{title}'
+            '<div class="flex flex-col gap-1 text-xs" style="padding-inline: {inset}ch">'
+            '<div class="h-4 w-full rounded-sm" role="img" aria-label="{label}" data-color-bar'
+            ' style="background: linear-gradient(to right, {colors})"></div>'
+            '<div class="relative h-5">{ticks}</div></div></div>'
+        ).format(
+            root_attributes=self._root_attributes(oob=oob),
+            title=title,
+            inset=f"{inset:.1f}",
+            label=", ".join(part for part in (view.title, _range_text(marks)) if part != ""),
+            colors=", ".join(view.scale.colors),
+            ticks=ticks,
+        )
+
+
+def _range_text(marks: list[tuple[float, str]]) -> str:
+    """Get the range the ticks span, e.g. "0 to 10"; empty without ticks."""
+    return "" if len(marks) == 0 else f"{marks[0][1]} to {marks[-1][1]}"

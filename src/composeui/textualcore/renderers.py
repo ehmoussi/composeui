@@ -11,7 +11,10 @@ from composeui.textualcore._renderers.actions import (
     TextualSeparatorRenderer,
     TextualToolBarRenderer,
 )
-from composeui.textualcore._renderers.charts import TextualChartRenderer
+from composeui.textualcore._renderers.charts import (
+    TextualChartRenderer,
+    TextualColorLegendRenderer,
+)
 from composeui.textualcore._renderers.choices import (
     TextualCheckListRenderer,
     TextualComboBoxRenderer,
@@ -96,6 +99,7 @@ RENDERERS: dict[str, Callable[[Any], Renderer[Any, Any]]] = {
     "download": TextualDownloadRenderer,
     "dialog_button": TextualDialogButtonRenderer,
     "chart": TextualChartRenderer,
+    "color_legend": TextualColorLegendRenderer,
     "drawing": TextualDrawingRenderer,
     "checkbox": TextualCheckBoxRenderer,
     "check_list": TextualCheckListRenderer,
