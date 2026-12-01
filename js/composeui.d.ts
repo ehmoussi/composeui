@@ -155,10 +155,19 @@ declare global {
     /* a group's, or the whole mesh's; not the other cells' */
     group: boolean;
   }
+  /* the field shown: its positions' version, which its route gives, where they are, the
+     scale's colors from 0 to 1, and the grey of no value in the light theme, then the dark one */
+  interface MeshFieldSpec {
+    version: string;
+    on: "points" | "cells";
+    table: string[];
+    nan_colors: [string, string];
+  }
   interface MeshSpec {
     /* the geometry's, which the route gives; null without a mesh */
     version: string | null;
     parts: MeshPartSpec[];
+    field: MeshFieldSpec | null;
     edge_color: string;
     line_width: number;
     camera: MeshCameraSpec;
@@ -198,6 +207,14 @@ declare global {
     /* the user's moves so far, and whether the last one is not posted yet */
     moves: number;
     isMoving: boolean;
+    /* each part's counts of the geometry shown, from its header */
+    counts: [number, number, number][] | null;
+    /* the field's positions shown, at their version, and the version being fetched */
+    field: {version: string; positions: Float32Array} | null;
+    fieldLoading: string | null;
+    fieldFailures: number;
+    /* what the parts' field values and table were last set from; null: not set */
+    colored: string | null;
     observer: ResizeObserver;
     isDeleted: boolean;
   }

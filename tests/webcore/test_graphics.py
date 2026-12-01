@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import struct
 import sys
+import threading
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -15,14 +16,23 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 from composeui.core._views.meshes import mesh_surface
 from composeui.core.chartcolors import SERIES_COLORS
-from composeui.core.view import CellType, Mesh, MeshCamera, MeshView, OtherCells
+from composeui.core.colorscale import ColorScale
+from composeui.core.view import (
+    CellType,
+    FieldLocation,
+    Mesh,
+    MeshCamera,
+    MeshField,
+    MeshView,
+    OtherCells,
+)
 from composeui.webcore._renderers import graphics
 from composeui.webcore.webapplication import WebApplication
 from tests.maps import MapMainView
 from tests.webcore.support import _Browser, _element, _find, _widget_id
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from starlette.testclient import TestClient
 
@@ -122,6 +132,29 @@ def beam_client(beam: BeamMainView) -> Iterator[TestClient]:
     with _Browser(WebApplication(build_main_view=lambda: beam).create_starlette_app()) as client:
         client.get("/")
         yield client
+
+
+def _fielded_pair() -> Mesh:
+    """Get `_pair` and a line along its edge, with a field on its points and one on its cells.
+
+    The points' field is the point's x, then 0, as a displacement along x; the cells' is the
+    cell's number.
+    """
+    pair = _pair()
+    import numpy as np  # noqa: PLC0415 (the mesh extra's)
+
+    x = pair.points[:, 0]
+    return Mesh(
+        pair.points,
+        {**pair.cells, CellType.LINE: [[0, 4]]},
+        {name: list(numbers) for name, numbers in pair.groups.items()},
+        {
+            "Displacement": MeshField(
+                np.column_stack([x, np.zeros_like(x)]), on=FieldLocation.POINTS
+            ),
+            "Cell": MeshField([0, 1, 2], on=FieldLocation.CELLS),
+        },
+    )
 
 
 def _mesh_spec(client: TestClient, view: MeshView) -> dict[str, Any]:
@@ -374,3 +407,181 @@ def test_a_camera_set_by_code_is_sent_to_the_page_and_reported_as_no_move(
     )
     fitted = MeshView.fitted_camera(beam.beam.mesh)
     assert json.loads(str(attributes["data-mesh"]))["camera"]["position"] == list(fitted.position)
+
+
+def _legend_label(client: TestClient, view: MeshView) -> str | None:
+    """Get the label of the color bar of a mesh view's legend; None without a legend."""
+    figure = _element(client.get("/").text, _widget_id(view.renderer))
+    bars = [attrs for _tag, attrs in figure.descendants if "data-color-bar" in attrs]
+    return None if len(bars) == 0 else str(bars[0]["aria-label"])
+
+
+def test_a_mesh_view_s_field_gives_its_page_its_colors_and_a_legend_named_by_its_component(
+    beam: BeamMainView, beam_client: TestClient
+) -> None:
+    view = beam.beam
+    view.mesh = _fielded_pair()
+    assert _mesh_spec(beam_client, view)["field"] is None
+    assert _legend_label(beam_client, view) is None
+    view.shown_field = "Displacement"
+    view.color_scale = ColorScale(["#000000", "#ffffff"])
+    field = _mesh_spec(beam_client, view)["field"]
+    assert field["on"] == "points"
+    assert len(field["table"]) == 256
+    assert (field["table"][0], field["table"][-1]) == ("#000000", "#ffffff")
+    assert field["nan_colors"] == ["#a0a0a0", "#707070"]
+    assert _legend_label(beam_client, view) == "Displacement (Magnitude), 0 to 2"
+    view.shown_component = 1
+    assert _legend_label(beam_client, view) == "Displacement (Y), 0 to 0"
+    view.field_range = (-1, 4)
+    assert _legend_label(beam_client, view) == "Displacement (Y), -1 to 4"
+    # a component the field lacks: the cells in grey, without a legend
+    view.shown_component = 2
+    assert _mesh_spec(beam_client, view)["field"]["on"] == "cells"
+    assert _legend_label(beam_client, view) is None
+
+
+def test_a_mesh_view_s_legend_escapes_the_field_s_name(
+    beam: BeamMainView, beam_client: TestClient
+) -> None:
+    hostile = '"><script>alert(1)</script>'
+    pair = _pair()
+    beam.beam.mesh = Mesh(
+        pair.points, pair.cells, fields={hostile: MeshField([1, 2], on=FieldLocation.CELLS)}
+    )
+    beam.beam.shown_field = hostile
+    assert "<script>alert" not in beam_client.get("/").text
+    assert _legend_label(beam_client, beam.beam) == hostile + ", 1 to 2"
+
+
+def _field_body(client: TestClient, view: MeshView) -> tuple[Any, Any]:
+    """Get the geometry and the field's positions that the page fetches at their versions."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's)
+
+    widget = _widget_id(view.renderer)
+    spec = _mesh_spec(client, view)
+    geometry = client.get(f"/_composeui/widget/{widget}/mesh", params={"version": spec["version"]})
+    response = client.get(
+        f"/_composeui/widget/{widget}/mesh-field", params={"version": spec["field"]["version"]}
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/octet-stream"
+    assert response.headers["cache-control"] == "private, max-age=31536000, immutable"
+    return _decode(geometry.content), np.frombuffer(response.content, dtype="<f4")
+
+
+def test_the_field_route_gives_a_position_per_point_in_the_geometry_s_order(
+    beam: BeamMainView, beam_client: TestClient
+) -> None:
+    beam.beam.mesh = _fielded_pair()
+    beam.beam.shown_field = "Displacement"
+    beam.beam.shown_component = 0
+    (points, _parts), positions = _field_body(beam_client, beam.beam)
+    # x from 0 to 2
+    assert positions.tolist() == (points[:, 0] / 2).tolist()
+
+
+def test_the_field_route_gives_a_position_per_triangle_then_segment_of_each_part(
+    beam: BeamMainView, beam_client: TestClient
+) -> None:
+    beam.beam.mesh = _fielded_pair()
+    beam.beam.shown_field = "Cell"
+    beam.beam.shown_groups = ["right"]
+    (_points, parts), positions = _field_body(beam_client, beam.beam)
+    expected: list[float] = []
+    for _triangles, cells, _edges, segments in parts:
+        # the line, cell 2, lies in the other cells
+        expected += [cell / 2 for cell in cells.tolist()] + [1.0] * len(segments)
+    assert [len(segments) for *_, segments in parts] == [0, 1]
+    assert positions.tolist() == expected
+
+
+def test_a_change_of_field_changes_the_field_s_version_but_not_the_geometry_s(
+    beam: BeamMainView, beam_client: TestClient
+) -> None:
+    view = beam.beam
+    view.mesh = mesh = _fielded_pair()
+    view.shown_field = "Displacement"
+    widget = _widget_id(view.renderer)
+    first = _mesh_spec(beam_client, view)
+    versions = [first["field"]["version"]]
+    # the same surfaces, another field's values
+    reversed_cells = Mesh(
+        mesh.points,
+        mesh.cells,
+        {name: list(numbers) for name, numbers in mesh.groups.items()},
+        {"Cell": MeshField([2, 1, 0], on=FieldLocation.CELLS)},
+    )
+    changes: list[Callable[[], None]] = [
+        lambda: setattr(view, "shown_component", 0),
+        lambda: setattr(view, "field_range", (0, 1)),
+        lambda: setattr(view, "shown_field", "Cell"),
+        lambda: setattr(view, "mesh", reversed_cells),
+    ]
+    for change in changes:
+        change()
+        spec = _mesh_spec(beam_client, view)
+        assert spec["version"] == first["version"]
+        versions.append(spec["field"]["version"])
+    assert len(set(versions)) == len(versions)
+    address = f"/_composeui/widget/{widget}/mesh-field"
+    assert beam_client.get(address, params={"version": versions[0]}).status_code == 404
+    assert beam_client.get(address, params={"version": versions[-1]}).status_code == 200
+    stranger = _Browser(beam_client.app)
+    assert stranger.get(address, params={"version": versions[-1]}).status_code == 404
+    view.shown_field = None
+    assert _mesh_spec(beam_client, view)["field"] is None
+    assert beam_client.get(address, params={"version": versions[-1]}).status_code == 404
+    label = _widget_id(beam.controls.camera.renderer)
+    address = f"/_composeui/widget/{label}/mesh-field"
+    assert beam_client.get(address, params={"version": versions[-1]}).status_code == 404
+
+
+def test_a_field_asked_while_its_surfaces_are_made_waits_for_them_rather_than_make_them_again(
+    beam: BeamMainView, beam_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The page asks for the surfaces and the field at once: a large mesh's take a while."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's)
+
+    view = beam.beam
+    view.mesh = _fielded_pair()
+    view.shown_field = "Displacement"
+    spec = _mesh_spec(beam_client, view)
+    renderer = view.renderer
+    assert isinstance(renderer, graphics.WebMeshRenderer)
+    make_geometry = renderer.geometry(spec["version"])
+    make_field = renderer.field(spec["field"]["version"])
+    assert make_geometry is not None
+    assert make_field is not None
+    made: list[str] = []
+    entered, release = threading.Event(), threading.Event()
+    make_surfaces = graphics._geometry  # noqa: SLF001 (what the routes make, held below)
+
+    def held(*arguments: Any) -> Any:
+        made.append(threading.current_thread().name)
+        if threading.current_thread().name == "geometry":  # held until the field is asked
+            entered.set()
+            release.wait(timeout=30)
+        return make_surfaces(*arguments)
+
+    monkeypatch.setattr(graphics, "_geometry", held)
+    bodies: dict[str, bytes] = {}
+    geometry = threading.Thread(
+        target=lambda: bodies.update(geometry=make_geometry()), name="geometry"
+    )
+    field = threading.Thread(target=lambda: bodies.update(field=make_field()), name="field")
+    geometry.start()
+    try:
+        assert entered.wait(timeout=30)
+        field.start()
+        # time for the field's request to make the surfaces if it didn't wait for them
+        field.join(timeout=0.5)
+        assert field.is_alive()
+    finally:
+        release.set()
+        geometry.join(timeout=30)
+        if field.ident is not None:
+            field.join(timeout=30)
+    assert made == ["geometry"]
+    _decoded, positions = _field_body(beam_client, view)
+    assert np.frombuffer(bodies["field"], dtype="<f4").tolist() == positions.tolist()

@@ -1048,6 +1048,16 @@ class WebSession(RenderTarget):
         # outside the lock: a large mesh's surfaces take a while, and the session's requests go on
         return None if make is None else make()
 
+    def mesh_field(self, widget_id: str, version: str) -> bytes | None:
+        """Get the field of one of this session's mesh views at `version`; None if not one."""
+        with self.lock:
+            renderer = self.renderers.get(widget_id)
+            if not isinstance(renderer, WebMeshRenderer):
+                return None
+            make = renderer.field(version)
+        # outside the lock, as the geometry: it may make the surfaces first
+        return None if make is None else make()
+
     def console_text(self, widget_id: str) -> tuple[str, str] | None:
         """Get the file name and the text of one of this session's consoles; None if not one."""
         with self.lock:

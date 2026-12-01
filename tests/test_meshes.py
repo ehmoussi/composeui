@@ -1,4 +1,4 @@
-"""A mesh's checks, its groups, its surface, the camera that fits it, and a mesh view's state."""
+"""A mesh's checks, its groups, its fields, its surface, the camera that fits it, a view's state."""
 
 from __future__ import annotations
 
@@ -12,12 +12,15 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from composeui.core._views.meshes import mesh_surface
+from composeui.core._views.meshes import field_coloring, mesh_surface
+from composeui.core.colorscale import ColorScale
 from composeui.core.view import (
     CellType,
+    FieldLocation,
     MainView,
     Mesh,
     MeshCamera,
+    MeshField,
     MeshView,
     OtherCells,
     child,
@@ -91,6 +94,71 @@ def test_a_mesh_numbers_its_cells_across_kinds_and_keeps_its_arrays_from_changes
         mesh.groups["new"] = np.array([0])  # type: ignore[index]  # ty: ignore[invalid-assignment]
 
 
+@pytest.mark.parametrize(
+    ("values", "names", "message"),
+    [
+        (["a", "b"], None, "give numbers"),
+        (np.zeros((2, 2, 2)), None, r"shape \(2, 2, 2\)"),
+        (np.zeros((2, 0)), None, r"shape \(2, 0\)"),
+        ([0.0, math.inf], None, "infinite"),
+        (np.zeros((2, 3)), ["DX", "DY"], "3 components of a field with 2 names"),
+    ],
+)
+def test_a_field_refuses_values_it_cannot_color_by(
+    values: Any, names: Optional[list[str]], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        MeshField(values, on=FieldLocation.POINTS, component_names=names)
+
+
+@pytest.mark.parametrize(
+    ("fields", "error", "message"),
+    [
+        (
+            {"t": MeshField([1.0, 2.0], on=FieldLocation.POINTS)},
+            ValueError,
+            "on the mesh's 4 points",
+        ),
+        ({"t": MeshField([1.0, 2.0], on=FieldLocation.CELLS)}, ValueError, "on the mesh's 1 cells"),
+        ({"": MeshField([1.0], on=FieldLocation.CELLS)}, ValueError, "an empty name"),
+        ({"t": [1.0]}, TypeError, "give a MeshField"),
+    ],
+)
+def test_a_mesh_refuses_a_field_of_another_count_of_points_or_cells(
+    fields: dict[str, Any], error: type[Exception], message: str
+) -> None:
+    with pytest.raises(error, match=message):
+        Mesh(_POINTS, {CellType.TETRA: [[0, 1, 2, 3]]}, fields=fields)
+
+
+@pytest.mark.parametrize(
+    ("shape", "names"),
+    [
+        ((4,), ("0",)),
+        ((4, 2), ("X", "Y")),
+        ((4, 3), ("X", "Y", "Z")),
+        ((4, 4), ("0", "1", "2", "3")),
+    ],
+)
+def test_a_field_names_its_components_by_axis_for_2_or_3_and_by_number_otherwise(
+    shape: tuple[int, ...], names: tuple[str, ...]
+) -> None:
+    field = MeshField(np.zeros(shape, dtype=np.int32), on=FieldLocation.POINTS)
+    assert field.component_names == names
+    assert field.values.dtype == np.float64
+
+
+def test_a_field_copies_its_values_and_keeps_them_from_changes() -> None:
+    values = np.array([1.0, 2.0, np.nan, 4.0])
+    field = MeshField(values, on=FieldLocation.POINTS)
+    values[0] = 9
+    assert field.values[0] == 1
+    assert copy.copy(field) is field
+    assert copy.deepcopy(field) is field
+    with pytest.raises(ValueError, match="read-only"):
+        field.values[0] = 5
+
+
 def test_a_mesh_is_shared_by_copies_and_pickled_with_its_arrays() -> None:
     mesh = _TETRA
     assert copy.copy(mesh) is mesh
@@ -100,6 +168,15 @@ def test_a_mesh_is_shared_by_copies_and_pickled_with_its_arrays() -> None:
     assert restored.cells[CellType.TETRA].tolist() == [[0, 1, 2, 3]]
     assert restored.groups["volume"].tolist() == [0]
     assert not restored.points.flags.writeable
+    fielded = Mesh(
+        _POINTS,
+        {CellType.TETRA: [[0, 1, 2, 3]]},
+        fields={"u": MeshField(np.eye(4)[:, :2], on=FieldLocation.POINTS, component_names="ab")},
+    )
+    field = pickle.loads(pickle.dumps(fielded)).fields["u"]  # noqa: S301 (the test's own bytes)
+    assert (field.on, field.component_names) == (FieldLocation.POINTS, ("a", "b"))
+    assert field.values.tolist() == np.eye(4)[:, :2].tolist()
+    assert not field.values.flags.writeable
 
 
 def test_a_flat_mesh_lies_in_the_plane_and_an_empty_one_has_no_bounds() -> None:
@@ -157,7 +234,7 @@ def test_the_fitted_camera_sees_the_whole_mesh_from_its_side() -> None:
 
 
 @pytest.mark.parametrize("automatic", [False, True])
-def test_a_mesh_view_state_keeps_its_camera_and_groups_but_not_its_mesh(
+def test_a_mesh_view_state_keeps_its_camera_groups_and_field_but_not_its_mesh_or_range(
     tmp_path: Path, automatic: bool
 ) -> None:
     original = MeshMainView()
@@ -168,15 +245,22 @@ def test_a_mesh_view_state_keeps_its_camera_and_groups_but_not_its_mesh(
     original.mesh.other_cells = OtherCells.HIDDEN
     original.mesh.edges = False
     original.mesh.height = 600
+    original.mesh.shown_field = "Displacement"
+    original.mesh.shown_component = 1
+    original.mesh.field_range = (0, 1)
     path = tmp_path / "mesh.json"
     original.save_state(path)
     saved = json.loads(path.read_text())["views"]["mesh"]
     assert "mesh" not in saved
+    assert "field_range" not in saved
+    assert "color_scale" not in saved
     restored = MeshMainView()
     restored.load_state(path)
     assert restored.mesh.camera == (None if automatic else camera)
     assert restored.mesh.shown_groups == ["volume"]
     assert restored.mesh.other_cells is OtherCells.HIDDEN
+    assert (restored.mesh.shown_field, restored.mesh.shown_component) == ("Displacement", 1)
+    assert restored.mesh.field_range is None
     assert restored.mesh.mesh is None
     assert restored.mesh.edges
     assert restored.mesh.height == 400
@@ -294,6 +378,7 @@ def test_flat_cells_and_lines_pass_through_and_cells_are_numbered_across_kinds()
     )
     surface = mesh_surface(mesh, [2, 1, 0])
     assert surface.segments.tolist() == [[0, 7]]
+    assert surface.segment_cells.tolist() == [0]
     # the quad lies on the cube's face, and is drawn as well
     assert sorted(surface.triangle_cells.tolist()) == [1] * 2 + [2] * 12
     assert mesh_surface(mesh, [2]).segments.tolist() == []
@@ -453,6 +538,145 @@ def test_a_mesh_s_digest_names_its_content_and_survives_a_pickle() -> None:
         Mesh(np.array(_POINTS) * 2, {CellType.TETRA: [[0, 1, 2, 3]]}, {"volume": [0]}),
     ]
     assert len({_TETRA.digest, *(mesh.digest for mesh in others)}) == 5
+
+
+def _with_field(name: str, values: Any, on: FieldLocation = FieldLocation.POINTS) -> Mesh:
+    return Mesh(
+        _POINTS, {CellType.TETRA: [[0, 1, 2, 3]]}, {"volume": [0]}, {name: MeshField(values, on=on)}
+    )
+
+
+def test_a_field_s_digest_names_its_values_and_the_mesh_s_digest_leaves_them_out() -> None:
+    field = MeshField([0.0, 1.0, 2.0, 3.0], on=FieldLocation.POINTS)
+    others = [
+        MeshField([0.0, 1.0, 2.0, 4.0], on=FieldLocation.POINTS),
+        MeshField([0.0, 1.0, 2.0, 3.0], on=FieldLocation.CELLS),
+        # the same bytes in two components
+        MeshField([[0.0, 1.0], [2.0, 3.0]], on=FieldLocation.POINTS),
+        MeshField([[0.0, 1.0], [2.0, 3.0]], on=FieldLocation.POINTS, component_names="ab"),
+    ]
+    assert len({field.digest, *(other.digest for other in others)}) == 5
+    assert MeshField([0, 1, 2, 3], on=FieldLocation.POINTS).digest == field.digest
+    restored = pickle.loads(pickle.dumps(field))  # noqa: S301 (the test's own bytes)
+    assert restored.digest == field.digest
+    meshes = [_with_field("t", [0.0, 1.0, 2.0, 3.0]), _with_field("s", [1.0], FieldLocation.CELLS)]
+    assert {mesh.digest for mesh in meshes} == {_TETRA.digest}
+
+
+def test_arrays_in_fortran_order_give_the_digests_of_the_same_values_in_c_order() -> None:
+    # a transposed array, such as a displacement stacked by component, has no C buffer to hash
+    by_component = np.array([[0.0, 1.0, 2.0, 3.0], [4.0, 5.0, 6.0, 7.0]])
+    in_c_order = Mesh(
+        _POINTS,
+        {CellType.TETRA: [[0, 1, 2, 3]]},
+        fields={"u": MeshField(by_component.T.copy(), on=FieldLocation.POINTS)},
+    )
+    in_fortran_order = Mesh(
+        np.asfortranarray(np.array(_POINTS, dtype=np.float64)),
+        {CellType.TETRA: [[0, 1, 2, 3]]},
+        fields={"u": MeshField(by_component.T, on=FieldLocation.POINTS)},
+    )
+    assert (in_fortran_order.digest, in_fortran_order.fields["u"].digest) == (
+        in_c_order.digest,
+        in_c_order.fields["u"].digest,
+    )
+
+
+#: a displacement on the tetrahedron's points: its magnitudes are 0, 5, NaN and 13
+_DISPLACEMENT = MeshField(
+    [[0.0, 0.0], [3.0, 4.0], [np.nan, 1.0], [5.0, -12.0]],
+    on=FieldLocation.POINTS,
+    component_names=["DX", "DY"],
+)
+_DISPLACED = Mesh(_POINTS, {CellType.TETRA: [[0, 1, 2, 3]]}, fields={"Displacement": _DISPLACEMENT})
+
+
+@pytest.mark.parametrize(
+    ("component", "field_range", "title", "ends", "positions"),
+    [
+        (None, None, "Displacement (Magnitude)", (0, 13), [0, 5 / 13, None, 1]),
+        (1, None, "Displacement (DY)", (-12, 4), [0.75, 1, 13 / 16, 0]),
+        (0, None, "Displacement (DX)", (0, 5), [0, 0.6, None, 1]),
+        # past the range's ends: at the ends
+        (0, (1.0, 4.0), "Displacement (DX)", (1, 4), [0, 2 / 3, None, 1]),
+    ],
+)
+def test_a_field_colors_its_magnitude_or_a_component_over_its_values_or_a_range(
+    component: Optional[int],
+    field_range: Optional[tuple[float, float]],
+    title: str,
+    ends: tuple[float, float],
+    positions: list[Optional[float]],
+) -> None:
+    coloring = field_coloring(
+        _DISPLACED, "Displacement", component, field_range, ColorScale.sequential()
+    )
+    assert coloring is not None
+    assert (coloring.on, coloring.title, (coloring.low, coloring.high)) == (
+        FieldLocation.POINTS,
+        title,
+        ends,
+    )
+    expected = np.array([math.nan if value is None else value for value in positions])
+    np.testing.assert_allclose(coloring.positions, expected)
+
+
+def test_a_scale_s_own_ends_win_over_the_field_s_values() -> None:
+    coloring = field_coloring(
+        _DISPLACED, "Displacement", 0, None, ColorScale.sequential(low=-5, high=5)
+    )
+    assert coloring is not None
+    assert (coloring.low, coloring.high) == (-5, 5)
+    np.testing.assert_allclose(coloring.positions, [0.5, 0.8, math.nan, 1])
+
+
+@pytest.mark.parametrize(
+    ("name", "component"), [("Missing", None), ("Displacement", 2), ("Displacement", -1)]
+)
+def test_a_field_or_component_the_mesh_lacks_leaves_every_cell_without_a_value(
+    name: str, component: Optional[int]
+) -> None:
+    coloring = field_coloring(_DISPLACED, name, component, None, ColorScale.sequential())
+    assert coloring is not None
+    assert (coloring.on, coloring.title, coloring.low, coloring.high) == (
+        FieldLocation.CELLS,
+        "",
+        None,
+        None,
+    )
+    assert np.isnan(coloring.positions).tolist() == [True]
+
+
+def test_a_field_of_one_component_is_named_alone_and_one_without_values_has_no_range() -> None:
+    mesh = _with_field("Temperature", [np.nan] * 4)
+    coloring = field_coloring(mesh, "Temperature", None, None, ColorScale.sequential())
+    assert coloring is not None
+    assert (coloring.title, coloring.low, coloring.high) == ("Temperature", None, None)
+    assert np.isnan(coloring.positions).all()
+    assert field_coloring(mesh, None, None, None, ColorScale.sequential()) is None
+    assert field_coloring(None, "Temperature", None, None, ColorScale.sequential()) is None
+
+
+def test_a_field_of_an_empty_mesh_has_no_positions_and_no_range() -> None:
+    empty = Mesh(
+        np.zeros((0, 3)),
+        {},
+        fields={"Displacement": MeshField(np.zeros((0, 2)), on=FieldLocation.POINTS)},
+    )
+    coloring = field_coloring(empty, "Displacement", None, None, ColorScale.sequential())
+    assert coloring is not None
+    assert (coloring.title, coloring.positions.tolist(), coloring.low, coloring.high) == (
+        "Displacement (Magnitude)",
+        [],
+        None,
+        None,
+    )
+
+
+@pytest.mark.parametrize("field_range", [(2.0, 1.0), (0.0, math.inf), (math.nan, 1.0)])
+def test_a_mesh_view_refuses_a_range_it_cannot_color_by(field_range: tuple[float, float]) -> None:
+    with pytest.raises(ValueError, match="give finite low <= high"):
+        MeshView(field_range=field_range)
 
 
 def _mixed_block() -> tuple[Any, dict[CellType, Any]]:

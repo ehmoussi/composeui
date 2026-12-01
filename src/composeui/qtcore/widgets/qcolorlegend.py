@@ -9,10 +9,13 @@ from qtpy.QtGui import QColor, QLinearGradient, QPainter
 from qtpy.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 from typing_extensions import override
 
+from composeui.core.view import ColorLegendView
 from composeui.qtcore.widgets.qplaintext import plain_label
 
 if TYPE_CHECKING:
     from qtpy.QtGui import QPaintEvent
+
+    from composeui.core.colorscale import ColorScale
 
 #: the bar's height, in text lines; a tick's line under it, a third of a line
 _BAR_LINES = 1.2
@@ -96,3 +99,7 @@ class QColorLegend(QWidget):
         """Show `title` over the bar; an empty one hides it."""
         self.title.setText(title)
         self.title.setVisible(title != "")
+
+    def show_scale(self, scale: ColorScale, low: float | None, high: float | None) -> None:
+        """Show the colors of `scale`, and its ticks from `low` to `high` (see `range`)."""
+        self.bar.set_scale(list(scale.colors), ColorLegendView.marks(scale, low, high))

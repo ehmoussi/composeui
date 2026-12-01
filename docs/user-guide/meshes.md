@@ -4,7 +4,8 @@ A `MeshView` shows a 3D mesh that the user rotates, pans and zooms, for example 
 part before a simulation, with the groups where it is fixed and where a load applies. For a
 diagram in the plane, use a [`DrawingView`](widgets.md#drawing).
 
-These sections cover the mesh and its groups, the view's camera, and what each backend draws.
+These sections cover the mesh and its groups, the view's camera, the fields that color the mesh,
+and what each backend draws.
 The view needs NumPy, which the `mesh` extra installs. On Qt, install the `vtk` extra instead,
 which installs NumPy and VTK. Add it to the extra of your backend:
 
@@ -151,30 +152,106 @@ def read_part(path: str) -> Mesh:
   `camera` holds the user's camera and `camera_changed` emits, with no arguments. When code
   sets `camera`, the signal doesn't emit. A disabled view doesn't take the user's moves.
 - **Height.** `height` is in pixels, 400 by default.
-- **State.** The study saves `camera`, `shown_groups` and `other_cells`, and a saved `None`
-  fits the mesh again. The study doesn't save `mesh`, `edges`, `height`, the title or the
-  description. After a study opens, build the mesh again from the model.
+- **State.** The study saves `camera`, `shown_groups`, `other_cells`, `shown_field` and
+  `shown_component`, and a saved `None` fits the mesh again. The study doesn't save `mesh`,
+  `edges`, `height`, `field_range`, `color_scale`, the title or the description. After a study
+  opens, build the mesh again from the model. An app that picks a scale for each field sets
+  `color_scale` again too.
+
+## Fields
+
+A field holds values on the points or on the cells of a mesh, such as a temperature or a
+displacement. The view colors the mesh by one field, through a
+[color scale](tables.md#color-scales), and shows the scale's legend under the mesh.
+
+```python
+import numpy as np
+
+from composeui.core.view import CellType, FieldLocation, Mesh, MeshField, MeshView
+
+
+def loaded_beam(length: int) -> Mesh:
+    """Get a beam of `length` unit cubes along x, with a temperature and a displacement."""
+    x, y, z = np.meshgrid(np.arange(length + 1), [0, 1], [0, 1], indexing="ij")
+    points = np.column_stack([x.ravel(), y.ravel(), z.ravel()])
+    first = 4 * np.arange(length)[:, None]  # the point (x, 0, 0) of each cube
+    corners = np.array([0, 4, 6, 2, 1, 5, 7, 3])  # a hexahedron's corners, in VTK's order
+    along = points[:, 0]
+    sag = -0.01 * along**2
+    return Mesh(
+        points,
+        {CellType.HEXAHEDRON: first + corners},
+        fields={
+            "Temperature": MeshField(20 + 5 * along, on=FieldLocation.POINTS),
+            "Displacement": MeshField(
+                np.column_stack([np.zeros_like(sag), np.zeros_like(sag), sag]),
+                on=FieldLocation.POINTS,
+                component_names=["DX", "DY", "DZ"],
+            ),
+        },
+    )
+
+
+view = MeshView(
+    title="Beam",
+    mesh=loaded_beam(10),
+    shown_field="Displacement",
+    shown_component=2,  # DZ
+)
+```
+
+- **A field.** `MeshField(values, on=...)` takes an array of shape (n,), a value per point or
+  cell, or (n, k), k components per point or cell. `on` is `FieldLocation.POINTS` or
+  `FieldLocation.CELLS`. NaN means "no value". A value that isn't a number, or that is
+  infinite, raises an error. The field copies the values and makes them read-only.
+- **Its components.** `component_names` names each component in the legend. By default, a field
+  of 2 or 3 components names them X, Y and Z, and another field 0, 1, 2 and so on.
+- **The mesh's fields.** `Mesh(..., fields=...)` maps a name to each `MeshField`. A field of
+  another count of values than the mesh's points or cells raises an error. To change a field,
+  assign a new `Mesh`.
+- **The field shown.** `shown_field` is `None` by default: the view shows the groups' colors.
+  With a name, the view colors the mesh by that field. A name that the mesh doesn't have shows
+  the mesh in grey, without a legend.
+- **The component shown.** `shown_component` is the number of the component, from 0. `None`, the
+  default, shows the magnitude of the components, as in ParaView. A component that the field
+  doesn't have shows the mesh in grey, without a legend. When the app shows another field, set
+  `shown_component` again: the new field can lack the component of the previous one.
+- **The range.** `field_range` is `None` by default: the colors go from the lowest to the highest
+  value of the component shown, and change with the component. Set it to `(low, high)` to keep a
+  range. A scale with its own `low` or `high` keeps that end, whatever the values or
+  `field_range`. A value past an end takes the color of that end.
+- **The colors.** `color_scale` is `ColorScale.sequential()` by default. The view interpolates
+  the values across a face, then colors them, so a field on the points shows smooth colors.
+  A field on the cells colors each cell in one color. A point or a cell without a value is grey.
+- **With groups.** With `shown_groups`, the field colors the cells of the shown groups only.
+  `other_cells` draws the other cells, as without a field.
+- **The legend.** The legend names the field, and its component for a field of several
+  components, for example "Displacement (DZ)" or "Displacement (Magnitude)". `magnitude_text`
+  holds the text of the magnitude, "Magnitude" in English, as ComposeUI's other texts.
 
 ## What each backend draws
 
 - **Qt** shows the outer surface of the mesh, which VTK draws in Qt's own OpenGL widget, with
   the `vtk` extra. It draws on Linux, with X or Wayland, on Windows and on macOS. On a Qt
   platform without OpenGL windows, such as `offscreen` for tests, or without VTK, the view
-  shows its title and its `description`, and logs a warning.
+  shows its title and its `description`, and logs a warning. The legend of a field is a Qt
+  widget under the mesh, also under the description.
 - **The web** shows the same surface, which vtk.js draws in the browser with WebGL. The
   browser loads vtk.js once the page shows its first mesh. In a browser without WebGL, the
-  view shows its title and its `description`.
+  view shows its title and its `description`. The legend of a field is HTML under the mesh.
 - **Large meshes on the web.** The server sends the outer surface, not the cells: a block of
   1,000,000 hexahedra sends 3.6 MB, 1.1 MB compressed, which the server makes in about
   0.6 s. A surface of 1,000,000 triangles, such as a skin mesh, sends about 30 MB. The
   browser keeps the surface: the server sends it again only when `mesh`, `shown_groups` or
-  `other_cells` changes. Without a GPU, as in a virtual machine, the browser turns such a
-  mesh slowly.
+  `other_cells` changes. A field sends a number of 4 bytes per point or per face of the
+  surface, apart from the surface: a change of the field shown, its component or its range
+  sends the field again, not the surface. Without a GPU, as in a virtual machine, the browser
+  turns such a mesh slowly.
 - **Textual** doesn't show a `MeshView`. The other views of the app still show.
 
 To show a table of the groups instead on a backend without meshes, see
 [Adapt the views to the backend](running-the-app.md#adapt-the-views-to-the-backend).
 
 The [Cantilever beam](../examples-guide.md#cantilever-beam) example,
-[`beam.py`](../../src/examples/beam.py), shows a beam's groups, its other cells and its camera,
-picked from a sidebar.
+[`beam.py`](../../src/examples/beam.py), shows a beam's groups, its other cells, its fields and
+its camera, picked from a sidebar.

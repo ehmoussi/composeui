@@ -402,35 +402,46 @@ class WebColorLegendRenderer(WebRenderer[ColorLegendViewLike]):
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
         view = self._view
-        marks = ColorLegendView.marks(view.scale, view.low, view.high)
-        title = (
-            Markup('<div class="text-sm font-semibold">{}</div>').format(view.title)
-            if view.title != ""
-            else Markup()
-        )
-        ticks = Markup("").join(
-            Markup(
-                '<span class="absolute -translate-x-1/2 whitespace-nowrap" style="left: {}%">'
-                "{}</span>"
-            ).format(f"{position * 100:.3f}", text)
-            for position, text in marks
-        )
-        # inset by half the widest tick's text: the end ticks, centered on the ends, stay inside
-        inset = max((len(text) for _, text in marks), default=0) / 2
-        return Markup(
-            '<div {root_attributes} class="flex flex-col gap-1">{title}'
-            '<div class="flex flex-col gap-1 text-xs" style="padding-inline: {inset}ch">'
-            '<div class="h-4 w-full rounded-sm" role="img" aria-label="{label}" data-color-bar'
-            ' style="background: linear-gradient(to right, {colors})"></div>'
-            '<div class="relative h-5">{ticks}</div></div></div>'
-        ).format(
+        return Markup('<div {root_attributes} class="flex flex-col gap-1">{legend}</div>').format(
             root_attributes=self._root_attributes(oob=oob),
-            title=title,
-            inset=f"{inset:.1f}",
-            label=", ".join(part for part in (view.title, _range_text(marks)) if part != ""),
-            colors=", ".join(view.scale.colors),
-            ticks=ticks,
+            legend=color_legend_html(view.scale, view.title, view.low, view.high),
         )
+
+
+def color_legend_html(
+    scale: ColorScale, title: str, low: float | None, high: float | None
+) -> Markup:
+    """Get a scale's legend: its title, a bar of its colors, its ticks from `low` to `high`.
+
+    The caller puts them in an element of class ``flex flex-col gap-1``.
+    """
+    marks = ColorLegendView.marks(scale, low, high)
+    title_html = (
+        Markup('<div class="text-sm font-semibold">{}</div>').format(title)
+        if title != ""
+        else Markup()
+    )
+    ticks = Markup("").join(
+        Markup(
+            '<span class="absolute -translate-x-1/2 whitespace-nowrap" style="left: {}%">{}</span>'
+        ).format(f"{position * 100:.3f}", text)
+        for position, text in marks
+    )
+    # inset by half the widest tick's text: the end ticks, centered on the ends, stay inside
+    inset = max((len(text) for _, text in marks), default=0) / 2
+    return Markup(
+        "{title}"
+        '<div class="flex flex-col gap-1 text-xs" style="padding-inline: {inset}ch">'
+        '<div class="h-4 w-full rounded-sm" role="img" aria-label="{label}" data-color-bar'
+        ' style="background: linear-gradient(to right, {colors})"></div>'
+        '<div class="relative h-5">{ticks}</div></div>'
+    ).format(
+        title=title_html,
+        inset=f"{inset:.1f}",
+        label=", ".join(part for part in (title, _range_text(marks)) if part != ""),
+        colors=", ".join(scale.colors),
+        ticks=ticks,
+    )
 
 
 def _range_text(marks: list[tuple[float, str]]) -> str:

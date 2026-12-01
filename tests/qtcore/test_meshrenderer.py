@@ -1,4 +1,4 @@
-"""Tests of the Qt mesh view: VTK's canvas with a display, the description without."""
+"""Tests of the Qt mesh view: VTK's canvas with a display, the description without, a legend."""
 
 from __future__ import annotations
 
@@ -12,13 +12,17 @@ from qtpy.QtCore import QPoint, QPointF, Qt
 from qtpy.QtGui import QColor, QGuiApplication, QPalette, QWheelEvent
 from qtpy.QtWidgets import QApplication, QVBoxLayout, QWidget
 
+from composeui.core._views.meshes import MESH_OTHER_GREY
 from composeui.core.chartcolors import series_color
+from composeui.core.colorscale import ColorScale
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     CellType,
+    FieldLocation,
     MainView,
     Mesh,
     MeshCamera,
+    MeshField,
     MeshView,
     OtherCells,
     child,
@@ -62,6 +66,21 @@ def _two_cubes() -> Mesh:
     return Mesh(points, {CellType.HEXAHEDRON: [cube(0), cube(1)]}, {"left": [0], "right": [1]})
 
 
+def _fielded_cubes() -> Mesh:
+    """Get `_two_cubes`, a displacement along x on its points and its cells' numbers."""
+    cubes = _two_cubes()
+    x = [point[0] for point in cubes.points.tolist()]
+    return Mesh(
+        cubes.points,
+        cubes.cells,
+        {name: list(numbers) for name, numbers in cubes.groups.items()},
+        {
+            "Displacement": MeshField([[value, 0] for value in x], on=FieldLocation.POINTS),
+            "Cell": MeshField([0, 1], on=FieldLocation.CELLS),
+        },
+    )
+
+
 def _shows_vtk() -> bool:
     """Tell whether VTK draws here: in a window of these Qt platforms only (`_mesh_renderer`)."""
     platform = QGuiApplication.platformName()  # once Qt has its application: pytest-qt's
@@ -101,6 +120,41 @@ def test_a_mesh_view_shows_its_description_where_vtk_cannot_draw(
     assert widget.description.text() == "The left cube"
     view.mesh.renderer.render()  # again, as a page shown again does: the same widget
     assert view.mesh.renderer.qt_object is widget
+
+
+def test_a_mesh_view_names_its_field_and_its_range_in_a_legend_where_vtk_cannot_draw(
+    qtbot: QtBot,
+) -> None:
+    if _shows_vtk():
+        pytest.skip("VTK draws the mesh on this platform")  # ty: ignore[too-many-positional-arguments]
+    view = _MeshMainView()
+    view.mesh.mesh = _fielded_cubes()
+    view.mesh.render(RendererType.QT)
+    assert isinstance(view.mesh.renderer, QtWidgetRenderer)
+    widget = view.mesh.renderer.qt_object
+    assert isinstance(widget, QMeshDescription)
+    qtbot.addWidget(widget)
+    assert widget.legend.isHidden()
+    view.mesh.shown_field = "Displacement"
+    assert not widget.legend.isHidden()
+    assert widget.legend.title.text() == "Displacement (Magnitude)"
+    marks = widget.legend.bar.marks
+    assert (marks[0][1], marks[-1][1]) == ("0", "2")
+    assert widget.legend.bar.colors == list(view.mesh.color_scale.colors)
+    view.mesh.magnitude_text = "Norm"
+    assert widget.legend.title.text() == "Displacement (Norm)"
+    view.mesh.shown_component = 0
+    view.mesh.field_range = (-10, 10)
+    view.mesh.color_scale = ColorScale.diverging()
+    assert widget.legend.title.text() == "Displacement (X)"
+    marks = widget.legend.bar.marks
+    assert (marks[0][1], marks[-1][1]) == ("-10", "10")
+    assert widget.legend.bar.colors == list(ColorScale.diverging().colors)
+    view.mesh.shown_component = 2  # past the last: the cells in grey, no legend
+    assert widget.legend.isHidden()
+    view.mesh.shown_component = None
+    view.mesh.shown_field = None
+    assert widget.legend.isHidden()
 
 
 def _shown_mesh(qtbot: QtBot) -> tuple[_MeshMainView, Any]:
@@ -337,3 +391,69 @@ def test_a_mesh_view_draws_in_its_window_and_again_in_another_one(qtbot: QtBot) 
     qtbot.waitUntil(lambda: widget.canvas.width() > 700)
     assert shows_mesh()
     widget.setParent(None)  # the test's own widget again, which pytest-qt closes
+
+
+def _field_scalars(actor: Any) -> list[float] | None:
+    """Get the field's positions that an actor maps through its lookup table; None if it doesn't."""
+    mapper = actor.GetMapper()
+    if not mapper.GetScalarVisibility():
+        return None
+    mapper.Update()
+    data = mapper.GetInput()
+    on_points = mapper.GetScalarModeAsString() == "UsePointFieldData"
+    array = (data.GetPointData() if on_points else data.GetCellData()).GetArray(
+        mapper.GetArrayName()
+    )
+    return [array.GetValue(index) for index in range(array.GetNumberOfTuples())]
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_a_mesh_view_colors_its_groups_by_a_field_through_the_scale_s_table(qtbot: QtBot) -> None:
+    view, widget = _shown_mesh(qtbot)
+    is_dark = widget.palette().base().color().lightness() < 128
+    view.mesh.mesh = _fielded_cubes()
+    view.mesh.color_scale = ColorScale(["#ff0000", "#0000ff"])
+    view.mesh.shown_field = "Cell"
+    # the left cube at the low end, the right one at the high end
+    # the outer faces: 5 a cube
+    assert _field_scalars(widget.actors[0]) == [0.0] * 5 + [1.0] * 5
+    table = widget.actors[0].GetMapper().GetLookupTable()
+    assert table.GetNumberOfTableValues() == 256
+    assert tuple(round(part, 3) for part in table.GetTableValue(0)[:3]) == _rgb("#ff0000")
+    assert tuple(round(part, 3) for part in table.GetTableValue(255)[:3]) == _rgb("#0000ff")
+    assert tuple(round(part, 3) for part in table.GetNanColor()[:3]) == _rgb(
+        MESH_OTHER_GREY[is_dark]
+    )
+    assert widget.actors[0].GetMapper().GetInterpolateScalarsBeforeMapping()
+    assert widget.legend.title.text() == "Cell"
+
+    # red and blue faces, lit: no group's color would show red
+    def shows(hue: str) -> bool:
+        colors = [QColor(name) for name in _colors_drawn(widget)]
+        if hue == "red":
+            return any(color.red() > color.blue() + 60 for color in colors)
+        return any(color.blue() > color.red() + 60 for color in colors)
+
+    qtbot.waitUntil(lambda: shows("red") and shows("blue"))
+    # other colors, or another text, at the same positions: the same actors, a large mesh's
+    # surfaces take a while to make again
+    actors = list(widget.actors)
+    view.mesh.color_scale = ColorScale(["#00ff00", "#0000ff"])
+    view.mesh.magnitude_text = "Norm"
+    assert widget.actors == actors
+    assert tuple(round(part, 3) for part in table.GetTableValue(0)[:3]) == _rgb("#00ff00")
+    qtbot.waitUntil(lambda: not shows("red"))
+    # the shown group's cells only: the other cells keep their grey
+    view.mesh.shown_groups = ["right"]
+    assert _field_scalars(widget.actors[0]) == [1.0] * 6
+    assert _field_scalars(widget.actors[1]) is None
+    assert _is_grey(widget.actors[1].GetProperty().GetColor())
+    view.mesh.shown_groups = []
+    view.mesh.shown_field = "Displacement"
+    view.mesh.shown_component = 0
+    scalars = _field_scalars(widget.actors[0])
+    assert scalars is not None
+    assert sorted(set(scalars)) == [0.0, 0.5, 1.0]
+    view.mesh.shown_field = None
+    assert _field_scalars(widget.actors[0]) is None
+    assert widget.legend.isHidden()

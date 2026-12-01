@@ -1,9 +1,10 @@
-"""The 3D mesh view, the mesh it shows and its camera."""
+"""The 3D mesh view, the mesh it shows, its fields and its camera."""
 
 from __future__ import annotations
 
 import enum
 import hashlib
+import json
 import math
 import re
 from types import MappingProxyType
@@ -13,7 +14,9 @@ import attrs
 from typing_extensions import TypeIs, override
 
 from composeui.core._views.base import OMIT, UI_TEXT, View, define_view
+from composeui.core.colorscale import ColorScale
 from composeui.core.signal import SignalNoArgs
+from composeui.core.translation import T
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -55,9 +58,137 @@ _PLANE, _SPACE = 2, 3
 _TABLE = 2
 
 
+def _sha256(parts: Iterable[memoryview]) -> str:
+    """Get the SHA-256 of `parts`, each after its length: two lists can't give the same bytes."""
+    digest = hashlib.sha256()
+    for part in parts:
+        digest.update(part.nbytes.to_bytes(8, "little"))
+        digest.update(part)
+    return digest.hexdigest()
+
+
 def _read_only(array: NDArray[Any]) -> NDArray[Any]:
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    # in C order: the digests hash its buffer, which an array in Fortran order, such as a
+    # transposed one, can't give
+    array = np.ascontiguousarray(array)
     array.setflags(write=False)
     return array
+
+
+class FieldLocation(enum.Enum):
+    """Where a mesh's field has its values: a value per point, or per cell."""
+
+    POINTS = "points"
+    CELLS = "cells"
+
+
+#: the default names of the components of a field of 2 or 3 components
+_AXES: Final = ("X", "Y", "Z")
+
+
+class MeshField:
+    """Values on a mesh's points or cells, such as a temperature or a displacement.
+
+    `values` is an array of shape (n,), a value per point or cell, or (n, k), k components
+    per point or cell, such as a displacement's x, y and z. NaN means "no value": the view
+    draws it in grey. `on` says whether there is a value per point or per cell. `component_names`
+    names each component in the legend: X, Y and Z by default for 2 or 3 components, else 0, 1,
+    2 and so on. The field copies the values and makes them read-only.
+    """
+
+    __slots__ = ("_component_names", "_digest", "_on", "_values")
+
+    def __init__(
+        self,
+        values: ArrayLike,
+        on: FieldLocation,
+        component_names: Optional[Sequence[str]] = None,
+    ) -> None:
+        import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+        array = np.array(values)
+        if array.dtype.kind not in "iuf":
+            msg = f"Cannot make a field of {array.dtype} values: give numbers."
+            raise ValueError(msg)
+        if array.ndim not in (1, _TABLE) or (array.ndim == _TABLE and array.shape[1] == 0):
+            msg = f"Cannot make a field of values of shape {array.shape}: give (n,) or (n, k)."
+            raise ValueError(msg)
+        array = array.astype(np.float64)
+        if np.isinf(array).any():
+            msg = "Cannot make a field of infinite values: give NaN where there is no value."
+            raise ValueError(msg)
+        self._values = _read_only(array)
+        self._on = FieldLocation(on)
+        count = 1 if array.ndim == 1 else array.shape[1]
+        if component_names is None:
+            names = _AXES[:count] if count in (_PLANE, _SPACE) else tuple(map(str, range(count)))
+        else:
+            names = tuple(component_names)
+            if len(names) != count:
+                msg = f"Cannot name the {count} components of a field with {len(names)} names."
+                raise ValueError(msg)
+        self._component_names: tuple[str, ...] = names
+        self._digest: Optional[str] = None
+
+    def __copy__(self) -> MeshField:
+        return self  # read-only: a copy would be the same
+
+    def __deepcopy__(self, _memo: dict[int, object]) -> MeshField:
+        return self
+
+    @override
+    def __reduce__(self) -> tuple[type[MeshField], tuple[object, ...]]:
+        return (MeshField, (self._values, self._on, self._component_names))
+
+    @property
+    def values(self) -> NDArray[Any]:
+        """Get the values, an array of shape (n,) or (n, k), of float64."""
+        return self._values
+
+    @property
+    def on(self) -> FieldLocation:
+        """Get where the field has its values: on the points or on the cells."""
+        return self._on
+
+    @property
+    def component_names(self) -> tuple[str, ...]:
+        """Get the name of each component, one for a field of shape (n,)."""
+        return self._component_names
+
+    @property
+    def component_count(self) -> int:
+        """Get the count of components: 1 for a field of shape (n,)."""
+        return len(self._component_names)
+
+    @property
+    def digest(self) -> str:
+        """Get the SHA-256 of the field, in hexadecimal: its place, components and values.
+
+        Made on its first read, then kept: a view reads the digest of the field it shows only.
+        """
+        if self._digest is None:
+            header = json.dumps([self._on.value, list(self._component_names)]).encode()
+            self._digest = _sha256([memoryview(header), self._values.data])
+        return self._digest
+
+    def component_values(self, component: Optional[int]) -> Optional[NDArray[Any]]:
+        """Get the values of `component`, or the magnitude for None; None past the last one.
+
+        A field of one component has no magnitude: None gives its values, as 0 does.
+        """
+        import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+        values = self._values.reshape(len(self._values), self.component_count)
+        if component is None:
+            if self.component_count == 1:
+                return values[:, 0]
+            magnitude: NDArray[Any] = np.sqrt(np.square(values).sum(axis=1))
+            return magnitude
+        if not 0 <= component < self.component_count:
+            return None
+        return values[:, component]
 
 
 class Mesh:
@@ -67,20 +198,22 @@ class Mesh:
     each `CellType` to an array of shape (m, k): a row per cell, the indices of its k points,
     in the order of VTK and meshio. The cells are numbered across the kinds, in the order of
     `cells`. A group maps its name to the numbers of its cells, e.g. the faces where a load
-    applies. The mesh copies the arrays and makes them read-only: assign a new mesh to change it.
-    `from_meshlane`, `from_medcoupling`, `from_mefikit` and `from_pyvista` make a mesh of the mesh
-    of another library.
+    applies. `fields` maps a name to a `MeshField`, values on the points or the cells, which a
+    `MeshView` colors the mesh by. The mesh copies the arrays and makes them read-only: assign a
+    new mesh to change it. `from_meshlane`, `from_medcoupling`, `from_mefikit` and
+    `from_pyvista` make a mesh of the mesh of another library.
 
     It needs NumPy, which the `mesh` extra installs.
     """
 
-    __slots__ = ("_cells", "_digest", "_groups", "_points")
+    __slots__ = ("_cells", "_digest", "_fields", "_groups", "_points")
 
     def __init__(
         self,
         points: ArrayLike,
         cells: Mapping[CellType, ArrayLike],
         groups: Optional[Mapping[str, ArrayLike]] = None,
+        fields: Optional[Mapping[str, MeshField]] = None,
     ) -> None:
         import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 
@@ -107,7 +240,31 @@ class Mesh:
                 for name, numbers in (groups or {}).items()
             }
         )
+        self._fields = MappingProxyType(
+            {
+                name: self._checked_field(name, field, cell_count)
+                for name, field in (fields or {}).items()
+            }
+        )
         self._digest: Optional[str] = None
+
+    def _checked_field(self, name: str, field: object, cell_count: int) -> MeshField:
+        if not name:
+            msg = "Cannot name a mesh's field with an empty name."
+            raise ValueError(msg)
+        if not isinstance(field, MeshField):
+            msg = f"Cannot make the field {name!r} of a {type(field).__name__}: give a MeshField."
+            raise TypeError(msg)
+        on_points = field.on is FieldLocation.POINTS
+        count = len(self._points) if on_points else cell_count
+        if len(field.values) != count:
+            where = "points" if on_points else "cells"
+            msg = (
+                f"Cannot make the field {name!r} of {len(field.values)} values on the mesh's"
+                f" {count} {where}."
+            )
+            raise ValueError(msg)
+        return field
 
     def _cell_array(self, kind: CellType, indices: ArrayLike) -> NDArray[Any]:
         import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
@@ -156,7 +313,7 @@ class Mesh:
     @override
     def __reduce__(self) -> tuple[type[Mesh], tuple[object, ...]]:
         # its arrays, as a session saved by `session_idle` pickles its views
-        return (Mesh, (self._points, dict(self._cells), dict(self._groups)))
+        return (Mesh, (self._points, dict(self._cells), dict(self._groups), dict(self._fields)))
 
     @property
     def points(self) -> NDArray[Any]:
@@ -174,22 +331,24 @@ class Mesh:
         return self._groups
 
     @property
-    def digest(self) -> str:
-        """Get the SHA-256 of the points, cells and groups, in hexadecimal: a digest per mesh."""
-        if self._digest is None:
-            import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+    def fields(self) -> Mapping[str, MeshField]:
+        """Get the fields, by name."""
+        return self._fields
 
-            digest = hashlib.sha256()
-            # each part after its length: two meshes can't give the same bytes
+    @property
+    def digest(self) -> str:
+        """Get the SHA-256 of the points, cells and groups, in hexadecimal: a digest per mesh.
+
+        Each field has its own (`MeshField.digest`): two meshes that differ only by their fields
+        have the same surfaces.
+        """
+        if self._digest is None:
             parts = [self._points.data]
             for kind, indices in self._cells.items():
                 parts += [memoryview(kind.value.encode()), indices.data]
             for name, numbers in self._groups.items():
                 parts += [memoryview(name.encode()), numbers.data]
-            for part in parts:
-                digest.update(np.int64(part.nbytes).tobytes())
-                digest.update(part)
-            self._digest = digest.hexdigest()  # once: a mesh doesn't change
+            self._digest = _sha256(parts)  # once: a mesh doesn't change
         return self._digest
 
     @property
@@ -745,6 +904,8 @@ class MeshSurface(NamedTuple):
     edges: NDArray[Any]
     #: the line cells, an array of shape (s, 2)
     segments: NDArray[Any]
+    #: the number of the cell of each segment, an array of shape (s,)
+    segment_cells: NDArray[Any]
 
 
 def mesh_surface(mesh: Mesh, numbers: ArrayLike) -> MeshSurface:
@@ -759,6 +920,7 @@ def mesh_surface(mesh: Mesh, numbers: ArrayLike) -> MeshSurface:
     faces: list[tuple[NDArray[Any], NDArray[Any]]] = []
     solid_faces: dict[int, list[tuple[NDArray[Any], NDArray[Any]]]] = {}
     segments: list[NDArray[Any]] = [np.zeros((0, 2), dtype=np.uint32)]
+    segment_cells: list[NDArray[Any]] = [np.zeros(0, dtype=np.int64)]
     first = 0
     for kind, indices in mesh.cells.items():
         cell_numbers = chosen[(chosen >= first) & (chosen < first + len(indices))]
@@ -767,6 +929,7 @@ def mesh_surface(mesh: Mesh, numbers: ArrayLike) -> MeshSurface:
         first += len(indices)
         if kind is CellType.LINE:
             segments.append(cells)
+            segment_cells.append(cell_numbers)
         elif kind in (CellType.TRIANGLE, CellType.QUAD):
             faces.append((cells, cell_numbers))
         else:
@@ -791,6 +954,7 @@ def mesh_surface(mesh: Mesh, numbers: ArrayLike) -> MeshSurface:
         triangle_cells=np.concatenate(triangle_cells),
         edges=np.column_stack([keys >> _INDEX_BITS, keys & (2**_INDEX_BITS - 1)]).astype(np.int64),
         segments=np.concatenate(segments).astype(np.int64),
+        segment_cells=np.concatenate(segment_cells),
     )
 
 
@@ -893,6 +1057,8 @@ class OtherCells(enum.Enum):
     SHOWN = "shown"
 
 
+#: the colors of a field's lookup table on each backend
+MESH_TABLE_COLORS: Final = 256
 #: the angle that a 3D view's camera sees, top to bottom, in degrees: VTK's own
 MESH_VIEW_ANGLE = 30.0
 #: how each backend draws a mesh view: the width of a line cell on screen, in pixels; the color of
@@ -904,16 +1070,140 @@ MESH_OTHER_GREY: Final = {False: "#a0a0a0", True: "#707070"}
 MESH_OTHER_OPACITY: Final = 0.2
 
 
+class FieldColoring(NamedTuple):
+    """How a mesh view colors its cells by a field, as each backend draws it."""
+
+    #: where the field has its values, a position each
+    on: FieldLocation
+    #: each point's or cell's place on the color scale, from 0 to 1; NaN: no value, in grey
+    positions: NDArray[Any]
+    #: the legend's title, e.g. "Displacement (X)"; empty for a field the mesh doesn't have
+    title: str
+    #: the values of the scale's ends; None for a field without values
+    low: Optional[float]
+    high: Optional[float]
+
+
+def field_coloring(  # noqa: PLR0913 (the view's fields that the coloring is made of)
+    mesh: Optional[Mesh],
+    name: Optional[str],
+    component: Optional[int],
+    field_range: Optional[tuple[float, float]],
+    scale: ColorScale,
+    magnitude_text: str = "Magnitude",
+) -> Optional[FieldColoring]:
+    """Get how a mesh view colors `mesh` by its field `name`; None for its groups' colors.
+
+    The colors range over `field_range`, or over the values of the component shown, a scale's
+    own `low` and `high` first. A field or component that the mesh doesn't have gives every
+    cell no value. Take the values separately, as a renderer refreshes one before the view
+    holds it.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    if mesh is None or name is None:
+        return None
+    field = mesh.fields.get(name)
+    values = None if field is None else field.component_values(component)
+    if field is None or values is None:
+        return FieldColoring(FieldLocation.CELLS, np.full(mesh.cell_count, np.nan), "", None, None)
+    title = _field_title(field, name, component, magnitude_text)
+    low, high = field_range if field_range is not None else _value_range(values)
+    try:
+        low, high = scale.range(low, high)
+    except ValueError:  # no values, or a scale's own end past the other one
+        return FieldColoring(field.on, np.full(len(values), np.nan), title, None, None)
+    return FieldColoring(field.on, scale.positions_of(values, low=low, high=high), title, low, high)
+
+
+def _field_title(field: MeshField, name: str, component: Optional[int], magnitude_text: str) -> str:
+    """Get the legend's title of a field's `component`, one that the field has."""
+    if field.component_count == 1:
+        return name
+    shown = magnitude_text if component is None else field.component_names[component]
+    return f"{name} ({shown})"
+
+
+class FieldColorings:
+    """The last field coloring that `field_coloring` made, kept at its inputs.
+
+    A large mesh's takes a while to make again, and a renderer asks at each refresh. A change of
+    the scale's colors, or of the magnitude's text, keeps the same array of positions: a
+    backend then changes only its colors or its legend.
+    """
+
+    def __init__(self) -> None:
+        self._kept: Optional[
+            tuple[Optional[Mesh], tuple[Any, ...], str, Optional[FieldColoring]]
+        ] = None
+
+    def coloring(  # noqa: PLR0913 (those of `field_coloring`)
+        self,
+        mesh: Optional[Mesh],
+        name: Optional[str],
+        component: Optional[int],
+        field_range: Optional[tuple[float, float]],
+        scale: ColorScale,
+        magnitude_text: str,
+    ) -> Optional[FieldColoring]:
+        """Get `field_coloring` of these values, the one kept if they didn't change."""
+        # what the positions are made of: the scale's ends and middle, not its colors
+        inputs = (name, component, field_range, scale.low, scale.high, scale.middle)
+        kept = self._kept
+        # the mesh by identity: a mesh has no equality
+        if kept is None or kept[0] is not mesh or kept[1] != inputs:
+            coloring = field_coloring(mesh, name, component, field_range, scale, magnitude_text)
+        else:
+            coloring = kept[3]
+            if kept[2] != magnitude_text and coloring is not None and coloring.title != "":
+                assert mesh is not None  # a coloring has a mesh
+                assert name is not None  # and a field's name
+                title = _field_title(mesh.fields[name], name, component, magnitude_text)
+                coloring = coloring._replace(title=title)
+        self._kept = (mesh, inputs, magnitude_text, coloring)
+        return coloring
+
+
+def _value_range(values: NDArray[Any]) -> tuple[Optional[float], Optional[float]]:
+    """Get the lowest and the highest of `values` but NaN; None, None if all are NaN."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    numbers = values[~np.isnan(values)]
+    if len(numbers) == 0:
+        return None, None
+    return float(numbers.min()), float(numbers.max())
+
+
+def _field_range(value: Optional[Iterable[float]]) -> Optional[tuple[float, float]]:
+    if value is None:
+        return None
+    low, high = (float(end) for end in value)
+    return low, high
+
+
+def _check_field_range(
+    _instance: Any, _attribute: attrs.Attribute[Any], value: Optional[tuple[float, float]]
+) -> None:
+    if value is not None and not (
+        math.isfinite(value[0]) and math.isfinite(value[1]) and value[0] <= value[1]
+    ):
+        msg = f"Cannot color a field from {value[0]} to {value[1]}: give finite low <= high."
+        raise ValueError(msg)
+
+
 @define_view
 class MeshView(View):
-    """An interactive 3D view of a mesh, its groups shown in their own colors.
+    """An interactive 3D view of a mesh, its groups shown in their own colors, or a field.
 
     Qt draws it with VTK, which the `vtk` extra installs, and the web with vtk.js: the user
     rotates the mesh with the left button, pans with the middle one, and zooms with the wheel.
     Textual doesn't render this view. Qt shows the `description` instead, without VTK or on a
     platform without OpenGL windows, such as Qt's ``offscreen`` one for tests, and the web in a
     browser without WebGL. With ``camera=None``, the view fits the mesh. A user's move sets
-    `camera`. A study saves `camera`, `shown_groups` and `other_cells`, but not the mesh.
+    `camera`. With `shown_field`, the view colors the cells, of the shown groups only if any, by
+    one of the mesh's fields, through `color_scale`, and shows the scale's legend. A study saves
+    `camera`, `shown_groups`, `other_cells`, `shown_field` and `shown_component`, but not the
+    mesh, nor the scale and its range.
     """
 
     _renderer_key = "mesh"
@@ -927,6 +1217,23 @@ class MeshView(View):
     shown_groups: list[str] = attrs.field(factory=list[str])
     #: how the cells in none of the shown groups are drawn, while groups are shown
     other_cells: OtherCells = attrs.field(default=OtherCells.TRANSPARENT)
+    #: the name of the field that colors the cells; None: the groups' colors. A name that the
+    #: mesh doesn't have shows the cells in grey
+    shown_field: Optional[str] = attrs.field(default=None)
+    #: the component of the field shown, from 0; None: the magnitude of its components. A
+    #: component that the field doesn't have shows the cells in grey
+    shown_component: Optional[int] = attrs.field(default=None)
+    #: the values of the scale's ends; None: the lowest and the highest of the component shown
+    field_range: Optional[tuple[float, float]] = attrs.field(
+        default=None,
+        converter=_field_range,
+        validator=_check_field_range,
+        metadata={OMIT: True},
+    )
+    #: the colors of the field's values
+    color_scale: ColorScale = attrs.field(factory=ColorScale.sequential, metadata={OMIT: True})
+    #: the legend's name of the magnitude, e.g. "Displacement (Magnitude)"
+    magnitude_text: str = attrs.field(default=T("Magnitude"), metadata={UI_TEXT: True})
     #: True draws the cells' edges
     edges: bool = attrs.field(default=True, metadata={OMIT: True})
     #: None fits the mesh; otherwise the camera to keep

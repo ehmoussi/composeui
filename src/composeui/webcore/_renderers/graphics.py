@@ -6,7 +6,8 @@ import functools
 import hashlib
 import json
 import math
-from typing import TYPE_CHECKING, Any, Callable, Final
+import threading
+from typing import TYPE_CHECKING, Any, Callable, Final, NamedTuple
 
 from markupsafe import Markup
 from typing_extensions import Protocol, override
@@ -16,7 +17,10 @@ from composeui.core._views.meshes import (
     MESH_LINE_WIDTH,
     MESH_OTHER_GREY,
     MESH_OTHER_OPACITY,
+    MESH_TABLE_COLORS,
     MESH_VIEW_ANGLE,
+    FieldColoring,
+    FieldColorings,
     mesh_surface,
 )
 from composeui.core.chartcolors import series_color
@@ -26,6 +30,7 @@ from composeui.core.view import (
     CircleShape,
     DimensionShape,
     DrawingView,
+    FieldLocation,
     LineShape,
     LineStyle,
     LineWeight,
@@ -39,6 +44,7 @@ from composeui.core.view import (
     TextAnchor,
     TextShape,
 )
+from composeui.webcore._renderers.charts import color_legend_html
 from composeui.webcore._renderers.content import _ROLE_MARKUP
 from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer
 
@@ -47,6 +53,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
+    from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal, SignalNoArgs
     from composeui.core.view import Shape
 
@@ -148,6 +155,11 @@ class MeshViewLike(ViewLike, Protocol):
     edges: bool
     camera: MeshCamera | None
     height: int
+    shown_field: str | None
+    shown_component: int | None
+    field_range: tuple[float, float] | None
+    color_scale: ColorScale
+    magnitude_text: str
     camera_changed: SignalNoArgs
 
 
@@ -157,7 +169,18 @@ def _geometry_version(mesh: Mesh, groups: list[str], other_cells: OtherCells) ->
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
 
 
-def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> bytes:
+class _Geometry(NamedTuple):
+    """The surfaces of a mesh view's parts, as the page reads them, and what a field needs."""
+
+    #: what the geometry's route answers (see `_geometry`)
+    body: bytes
+    #: the mesh's points used, in the order of the body's points
+    used: NDArray[Any]
+    #: each part's cell of each triangle, then of each segment, in the body's order
+    cells: list[NDArray[Any]]
+
+
+def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _Geometry:
     """Get the surfaces of a mesh view's parts, as the page's script reads them.
 
     A little-endian uint32, the length of a JSON header; the header, padded with spaces to 4
@@ -210,7 +233,52 @@ def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> b
             numbered(part_edges),
             numbered(surface.segments),
         ]
-    return b"".join(blocks)
+    return _Geometry(
+        b"".join(blocks),
+        used,
+        [np.concatenate([s.triangle_cells, s.segment_cells]) for s in surfaces],
+    )
+
+
+def _field_version(
+    geometry_version: str, mesh: Mesh, view: MeshViewLike, coloring: FieldColoring
+) -> str:
+    """Get the version of a mesh view's field: what its positions on the scale are made from."""
+    # the digest of the field shown only: a mesh may hold many large fields
+    field = None if view.shown_field is None else mesh.fields.get(view.shown_field)
+    parts = [
+        geometry_version,
+        None if field is None else field.digest,
+        view.shown_field,
+        view.shown_component,
+        coloring.low,
+        coloring.high,
+        view.color_scale.middle,
+    ]
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
+
+
+def _field(geometry: _Geometry, coloring: FieldColoring) -> bytes:
+    """Get a field's positions on the scale, as the page's script reads them.
+
+    Little-endian float32, NaN where there is no value: one per point of the geometry, or one
+    per triangle, then per segment, of each part in turn.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: a mesh view comes with it)
+
+    positions = coloring.positions
+    values: NDArray[Any]
+    if coloring.on is FieldLocation.POINTS:
+        values = positions[geometry.used]
+    else:
+        values = np.concatenate([np.zeros(0)] + [positions[cells] for cells in geometry.cells])
+    body: bytes = values.astype("<f4").tobytes()
+    return body
+
+
+def _make_field(geometry: Callable[[], _Geometry], coloring: FieldColoring) -> bytes:
+    """Get a field's positions in the order of `geometry`, made first if not kept."""
+    return _field(geometry(), coloring)
 
 
 def _vector_field(form: Mapping[str, str], name: str) -> list[float]:
@@ -223,7 +291,9 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
     The fragment holds what the script needs but the geometry, as JSON: the geometry's
     version, the parts' colors in both themes, the camera. The script fetches the geometry
     only when its version changes, so a change of edges, camera, title or height sends no
-    surface again.
+    surface again. A field's positions on the scale come from a route of their own, at a
+    version of their own, so a change of field sends no surface either. The legend is HTML,
+    under the canvas.
     """
 
     _role = "mesh"
@@ -242,13 +312,69 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
                     "edges",
                     "camera",
                     "height",
+                    "shown_field",
+                    "shown_component",
+                    "field_range",
+                    "color_scale",
+                    "magnitude_text",
                 ),
                 self._mark_dirty,
             )
         )
         #: the last geometry made, at its version: a large mesh takes a while to make again.
-        #: Set by one thread at a time, whole
-        self._geometry: tuple[str, bytes] | None = None
+        #: Set under `_making`, whole. A field's positions are only picked from the coloring
+        #: kept below: they are made again at each request
+        self._geometry: tuple[str, _Geometry] | None = None
+        #: held while a geometry is made, outside the session's lock
+        self._making = threading.Lock()
+        #: read under the session's lock only, with the view
+        self._colorings = FieldColorings()
+
+    def _coloring(self) -> FieldColoring | None:
+        view = self._view
+        return self._colorings.coloring(
+            view.mesh,
+            view.shown_field,
+            view.shown_component,
+            view.field_range,
+            view.color_scale,
+            view.magnitude_text,
+        )
+
+    def _shown_field(self) -> tuple[str, Mesh, FieldColoring] | None:
+        """Get the version of the field shown, its mesh and its coloring; None without one."""
+        view = self._view
+        mesh = view.mesh
+        coloring = self._coloring()
+        if mesh is None or coloring is None:
+            return None
+        geometry_version = _geometry_version(mesh, view.shown_groups, view.other_cells)
+        return _field_version(geometry_version, mesh, view, coloring), mesh, coloring
+
+    def _field_spec(self) -> dict[str, Any] | None:
+        """Get how the field shown is drawn: its version, its colors, the grey of no value."""
+        shown = self._shown_field()
+        if shown is None:
+            return None
+        version, _mesh, coloring = shown
+        return {
+            "version": version,
+            "on": coloring.on.value,
+            "table": self._view.color_scale.table(MESH_TABLE_COLORS),
+            "nan_colors": [MESH_OTHER_GREY[False], MESH_OTHER_GREY[True]],
+        }
+
+    def _legend(self) -> Markup:
+        coloring = self._coloring()
+        if coloring is None or coloring.title == "":
+            return Markup()
+        # the full width, up to a bar's: a card centers a figure's children, at their own width
+        return Markup(
+            '<div class="flex w-full flex-col gap-1" style="max-width:32rem" data-mesh-legend>'
+            "{}</div>"
+        ).format(
+            color_legend_html(self._view.color_scale, coloring.title, coloring.low, coloring.high)
+        )
 
     def _parts(self) -> list[dict[str, Any]]:
         """Get how each part is drawn: the groups shown, then the other cells, or the mesh."""
@@ -287,6 +413,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
                 if mesh is None
                 else _geometry_version(mesh, view.shown_groups, view.other_cells),
                 "parts": self._parts(),
+                "field": self._field_spec(),
                 "edge_color": MESH_EDGE_COLOR,
                 "line_width": MESH_LINE_WIDTH,
                 "camera": {
@@ -306,9 +433,10 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
             "{caption}"
             '<div data-mesh="{spec}" data-widget="{widget}" role="region"{label}'
             ' aria-describedby="{widget}-description" tabindex="0" class="bg-base-100"'
-            ' style="height:{height}px;position:relative;width:100%"></div>'
+            ' style="height:{height}px;position:relative;width:100%"></div>{legend}'
             '<p id="{widget}-description" class="sr-only">{description}</p></figure>'
         ).format(
+            legend=self._legend(),
             root=self._root_attributes(oob=oob),
             caption=Markup("<figcaption>{}</figcaption>").format(view.title)
             if view.title
@@ -337,13 +465,42 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
     def _make_geometry(
         self, version: str, mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells
     ) -> bytes:
+        return self._geometry_at(version, mesh, groups, other_cells).body
+
+    def _geometry_at(
+        self, version: str, mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells
+    ) -> _Geometry:
         kept = self._geometry
         if kept is not None and kept[0] == version:
             return kept[1]
-        # two requests at once may both make it: the same bytes, the last one kept
-        geometry = _geometry(mesh, groups, other_cells)
-        self._geometry = (version, geometry)
-        return geometry
+        # one at a time: the page asks for the geometry and the field at once, and the field's
+        # request waits for the surfaces that the other makes rather than make them again
+        with self._making:
+            kept = self._geometry
+            if kept is not None and kept[0] == version:
+                return kept[1]
+            geometry = _geometry(mesh, groups, other_cells)
+            self._geometry = (version, geometry)
+            return geometry
+
+    def field(self, version: str) -> Callable[[], bytes] | None:
+        """Get what makes the field's positions at `version`; None if the view shows another.
+
+        Called under the session's lock, as `geometry` is: the call it gives makes the
+        positions outside the lock, from the values it took.
+        """
+        view = self._view
+        shown = self._shown_field()
+        if shown is None or shown[0] != version:
+            return None
+        _version, mesh, coloring = shown
+        groups = tuple(view.shown_groups)
+        geometry_version = _geometry_version(mesh, view.shown_groups, view.other_cells)
+        return functools.partial(
+            _make_field,
+            functools.partial(self._geometry_at, geometry_version, mesh, groups, view.other_cells),
+            coloring,
+        )
 
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:

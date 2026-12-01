@@ -14,7 +14,7 @@ from qtpy.QtOpenGLWidgets import QOpenGLWidget
 from qtpy.QtWidgets import QLabel, QVBoxLayout, QWidget
 from typing_extensions import override
 from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
-from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, vtkCommand, vtkPoints
+from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, vtkCommand, vtkLookupTable, vtkPoints
 from vtkmodules.vtkCommonDataModel import (
     VTK_HEXAHEDRON,
     VTK_LINE,
@@ -38,15 +38,20 @@ from composeui.core._views.meshes import (
     MESH_LINE_WIDTH,
     MESH_OTHER_GREY,
     MESH_OTHER_OPACITY,
+    MESH_TABLE_COLORS,
 )
 from composeui.core.chartcolors import series_color
-from composeui.core.view import CellType, Mesh, MeshCamera, OtherCells
+from composeui.core.view import CellType, FieldLocation, Mesh, MeshCamera, OtherCells
+from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from composeui.qtcore.widgets.qplaintext import plain_label
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
     from qtpy.QtGui import QOffscreenSurface, QSurface
     from vtkmodules.vtkCommonDataModel import vtkDataSet
+
+    from composeui.core._views.meshes import FieldColoring
+    from composeui.core.colorscale import ColorScale
 
 _VTK_CELL_TYPES = {
     CellType.LINE: VTK_LINE,
@@ -62,6 +67,9 @@ _LIGHT = 128
 #: how far a group's faces come forward, in the units of VTK's polygon offset: a group of faces
 #: lies on the surface of the cells around it, and would flicker through them
 _GROUP_OFFSET = -2.0
+
+#: the name of the array of a field's positions on the scale, on the grid's points or cells
+_FIELD_ARRAY = "composeui field"
 
 # VTK's mappers resolve faces at the same depth only in this mode, which is process-wide
 vtkMapper.SetResolveCoincidentTopologyToPolygonOffset()
@@ -93,6 +101,36 @@ def _grid(mesh: Mesh) -> vtkUnstructuredGrid:
     grid.SetPoints(points)
     grid.SetCells(numpy_to_vtk(types, deep=True, array_type=VTK_UNSIGNED_CHAR), cells)
     return grid
+
+
+def _set_field(grid: vtkUnstructuredGrid, coloring: FieldColoring | None) -> None:
+    """Put a field's positions on the scale on the grid's points or cells, or take them off."""
+    for data in (grid.GetPointData(), grid.GetCellData()):
+        data.RemoveArray(_FIELD_ARRAY)
+    if coloring is not None:
+        array = numpy_to_vtk(coloring.positions.astype(np.float64), deep=True)
+        array.SetName(_FIELD_ARRAY)
+        on_points = coloring.on is FieldLocation.POINTS
+        data = grid.GetPointData() if on_points else grid.GetCellData()
+        data.SetScalars(array)
+    grid.Modified()
+
+
+def _fill_table(table: vtkLookupTable, scale: ColorScale) -> None:
+    """Put the colors of `scale` from 0 to 1 in `table`, as VTK maps a field's positions."""
+    colors = scale.table(MESH_TABLE_COLORS)
+    table.SetNumberOfTableValues(len(colors))
+    for index, color in enumerate(colors):
+        table.SetTableValue(index, *_rgb(color), 1.0)
+    table.SetTableRange(0.0, 1.0)
+
+
+def _same_positions(coloring: FieldColoring | None, other: FieldColoring | None) -> bool:
+    """Tell whether two colorings put the same values on the mesh: no field, or one array."""
+    if coloring is None or other is None:
+        return coloring is other
+    # by identity: a renderer keeps the positions while only the colors change
+    return coloring.positions is other.positions and coloring.on is other.on
 
 
 def _extract(grid: vtkUnstructuredGrid, numbers: NDArray[Any]) -> vtkDataSet:
@@ -333,36 +371,76 @@ class QMesh(QWidget):
         self.actors: list[vtkActor] = []
         self._colors: list[int | None] = []
         self._grid: tuple[Mesh, vtkUnstructuredGrid] | None = None
-        self._shown: tuple[Mesh | None, tuple[str, ...], OtherCells] = (
+        self._shown: tuple[Mesh | None, tuple[str, ...], OtherCells, FieldColoring | None] = (
             None,
             (),
             OtherCells.HIDDEN,
+            None,
         )
+        #: the field's colors, which the groups' actors map its positions through
+        self.lookup_table: vtkLookupTable | None = None
         self._edges = True
+        #: the legend of the field shown, under the canvas
+        self.legend = QColorLegend()
+        self.legend.setVisible(False)
+        layout.insertWidget(layout.indexOf(self.canvas) + 1, self.legend)
         self._show_background()
 
-    def show_mesh(self, mesh: Mesh | None, groups: list[str], other_cells: OtherCells) -> None:
-        """Show `mesh`, or its `groups` each in its color and the other cells as `other_cells`."""
-        shown = (mesh, tuple(groups), other_cells)
-        if shown == self._shown:
-            return  # the surfaces of a large mesh take long to make again
+    def show_mesh(
+        self,
+        mesh: Mesh | None,
+        groups: list[str],
+        other_cells: OtherCells,
+        coloring: FieldColoring | None = None,
+        scale: ColorScale | None = None,
+    ) -> None:
+        """Show `mesh`, or its `groups` each in its color and the other cells as `other_cells`.
+
+        With `coloring`, the mesh or its groups take the colors of `scale` at the field's
+        positions instead.
+        """
+        shown = (mesh, tuple(groups), other_cells, coloring)
+        kept = self._shown
+        # the mesh by identity: a mesh has no equality
+        if shown[0] is kept[0] and _same_positions(coloring, kept[3]) and shown[1:3] == kept[1:3]:
+            # the surfaces of a large mesh take long to make again: only the colors change
+            self._shown = shown
+            if self.lookup_table is not None and scale is not None:
+                _fill_table(self.lookup_table, scale)
+                self.canvas.update()
+            return
         self._shown = shown
         for actor in self.actors:
             self.renderer.RemoveActor(actor)
         self.actors, self._colors = [], []
+        self.lookup_table = None
+        if coloring is not None and scale is not None:
+            self.lookup_table = vtkLookupTable()
+            _fill_table(self.lookup_table, scale)
         if mesh is not None:
-            if self._grid is None or self._grid[0] is not mesh:
-                self._grid = (mesh, _grid(mesh))
-            grid = self._grid[1]
-            if len(groups) == 0:
-                self._add_actor(grid, 0)
-            for index, name in enumerate(groups):
-                self._add_actor(_extract(grid, mesh.group_cells([name])), index)
-            if len(groups) > 0 and other_cells is not OtherCells.HIDDEN:
-                numbers = np.setdiff1d(np.arange(mesh.cell_count), mesh.group_cells(groups))
-                if len(numbers) > 0:
-                    self._add_actor(_extract(grid, numbers), None, other_cells)
+            self._add_actors(mesh, groups, other_cells, coloring)
         self.canvas.update()
+
+    def _add_actors(
+        self,
+        mesh: Mesh,
+        groups: list[str],
+        other_cells: OtherCells,
+        coloring: FieldColoring | None,
+    ) -> None:
+        """Add the actors of `mesh`, or of its `groups` and of the other cells."""
+        if self._grid is None or self._grid[0] is not mesh:
+            self._grid = (mesh, _grid(mesh))
+        grid = self._grid[1]
+        _set_field(grid, coloring if self.lookup_table is not None else None)
+        if len(groups) == 0:
+            self._add_actor(grid, 0)
+        for index, name in enumerate(groups):
+            self._add_actor(_extract(grid, mesh.group_cells([name])), index)
+        if len(groups) > 0 and other_cells is not OtherCells.HIDDEN:
+            numbers = np.setdiff1d(np.arange(mesh.cell_count), mesh.group_cells(groups))
+            if len(numbers) > 0:
+                self._add_actor(_extract(grid, numbers), None, other_cells)
 
     def set_edges(self, *, edges: bool) -> None:
         """Draw the cells' edges, or not: the other cells' never."""
@@ -387,6 +465,20 @@ class QMesh(QWidget):
         prop.SetEdgeColor(*_rgb(MESH_EDGE_COLOR))
         prop.SetLineWidth(MESH_LINE_WIDTH)
         prop.SetEdgeVisibility(self._edges and color is not None)
+        mapper.SetScalarVisibility(color is not None and self.lookup_table is not None)
+        if color is not None and self.lookup_table is not None:
+            # the positions interpolated across a face, then colored: not the corners' colors
+            # blended, which would muddy them
+            mapper.SetLookupTable(self.lookup_table)
+            mapper.UseLookupTableScalarRangeOn()
+            mapper.InterpolateScalarsBeforeMappingOn()
+            mapper.SetColorModeToMapScalars()
+            mapper.SelectColorArray(_FIELD_ARRAY)
+            on_points = self._shown[3] is not None and self._shown[3].on is FieldLocation.POINTS
+            if on_points:
+                mapper.SetScalarModeToUsePointFieldData()
+            else:
+                mapper.SetScalarModeToUseCellFieldData()
         if color is None:
             if other_cells is OtherCells.TRANSPARENT:
                 prop.SetOpacity(MESH_OTHER_OPACITY)
@@ -401,6 +493,8 @@ class QMesh(QWidget):
 
     def _color_actor(self, actor: vtkActor, color: int | None) -> None:
         is_dark = self._is_dark()
+        if self.lookup_table is not None:  # a point or cell without a value: in grey
+            self.lookup_table.SetNanColor(*_rgb(MESH_OTHER_GREY[is_dark]), 1.0)
         hex_color = (
             MESH_OTHER_GREY[is_dark] if color is None else series_color(color, is_dark=is_dark)
         )

@@ -217,8 +217,10 @@ from composeui.core._views.main import (
 )
 from composeui.core._views.meshes import (
     CellType,
+    FieldLocation,
     Mesh,
     MeshCamera,
+    MeshField,
     MeshView,
     OtherCells,
 )
@@ -303,6 +305,7 @@ __all__ = [
     "DrawingView",
     "EditRefusedError",
     "ExpanderView",
+    "FieldLocation",
     "FileMenu",
     "FilePathInputMixin",
     "FilePathInputView",
@@ -377,6 +380,7 @@ __all__ = [
     "MenuButtonView",
     "Mesh",
     "MeshCamera",
+    "MeshField",
     "MeshView",
     "MetricView",
     "MultiComboBoxMixin",

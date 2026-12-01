@@ -753,7 +753,9 @@ A scale without `low` or `high` needs a range from elsewhere. A table gives it t
 the column's numbers (see [Colored columns](#colored-columns)). Elsewhere, give it to
 `color(value, low=..., high=...)`. `colors_of(values, low=..., high=...)` colors a
 list or a NumPy array at once. `table(count)` gives `count` colors evenly spaced from the first
-to the last, for example for a lookup table.
+to the last, for example for a lookup table. `positions_of(values, low=..., high=...)` gives
+where each number of a NumPy array falls on the scale, from 0 to 1, NaN for no value: the place of
+its color in such a table. A [mesh's field](meshes.md#fields) uses them.
 
 A `TableView` colors its cells through `cell_styles` (see
 [How cells and headers look](#how-cells-and-headers-look)). The text on each cell is black or

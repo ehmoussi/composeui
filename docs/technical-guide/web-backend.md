@@ -253,7 +253,9 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   little-endian float32, then each part's triangles, the cell of each triangle, the edges and
   the segments as uint32, each on 4 bytes, so that the script reads typed arrays in place.
   The gzip of the responses applies. The renderer keeps the last geometry, by its version: a
-  page load, or a second tab, doesn't make it again.
+  page load, or a second tab, doesn't make it again. It makes one geometry at a time, so a
+  request that arrives while the geometry is made waits for it, such as the field's request
+  that the page sends at the same time.
 - **One render window per widget, across swaps.** A swap of the fragment brings a new
   element: `meshes.js` moves the old element's canvas into it, applies the new JSON, and
   fetches the geometry only when its version changed. An answer for a version that the page
@@ -261,6 +263,26 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   the element's `aria-busy`; later changes of the page ask again, until five fetches failed.
   When the widget leaves the page, the script deletes its render window and frees its WebGL
   context at once: a browser keeps about 16.
+- **A field apart from the geometry.** The core makes a field's positions on its scale, from 0
+  to 1 (`field_coloring`): the magnitude or the component, the range, and NaN for no value. The
+  JSON holds the scale's `table(256)` and the field's version: a hash of the geometry's version,
+  the digest of the field shown (`MeshField.digest`), the field's name, the component shown,
+  and the range. A field's digest is made the first time it shows, so a mesh's other fields
+  are never read. The mesh's `digest` leaves the fields out, so a change of field sends no
+  surface.
+- **The field's route.** `GET /_composeui/widget/{id}/mesh-field?version=...` gives the
+  positions as float32, one per point of the geometry, or one per triangle, then per segment,
+  of each part, in the geometry's order. The session's lock and the cache headers are those of
+  the geometry's route. The renderer keeps the coloring, and picks the positions from it again
+  at each request. A change of the scale's colors keeps the positions and their version.
+- **The field on the page.** `meshes.js` fetches the positions when the field's version
+  changes. It draws them once both the field and the geometry are at the JSON's versions,
+  whichever arrives first. The parts of the groups, or the whole mesh, map them through a
+  lookup table, interpolated before the mapping, as on Qt. The part of the other cells keeps
+  its grey. The script sets the positions on the actors again only when the geometry, the
+  field, the scale's table or the theme changes: vtk.js sends them to the GPU again, and a
+  swap such as a camera's answer changes none of them. The legend is HTML under the canvas,
+  made by the same function as a `ColorLegendView`'s.
 - **The user's camera.** `meshes.js` posts the camera once a move ends, after a pause
   (`camera` event). The server sets it inside `stop_refresh()` and emits `camera_changed`, so
   the page gets no fragment back. A camera in the JSON that differs from the one the script

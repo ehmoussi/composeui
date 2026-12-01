@@ -22,6 +22,13 @@ backends' modules included, can change in any release without an entry here.
   `SqliteSource` compute with `column_range`. `fill_legend` shows a column's scale and range
   in a `ColorLegendView`.
 
+- A `MeshView` colors its mesh by a field, with the legend of its color scale. A `Mesh` holds
+  `fields`, each a `MeshField` of values on the points or the cells (`FieldLocation`), of one or
+  several components. `shown_field`, `shown_component` (the magnitude by default), `field_range`
+  and `color_scale` choose what the view shows, on Qt and the web. The study saves
+  `shown_field` and `shown_component`. `ColorScale.positions_of` gives where the numbers of an
+  array fall on a scale.
+
 - `histogram` in `composeui.core.histogram` computes count, percent, or density for bins
   with the edges the app supplies.
 
