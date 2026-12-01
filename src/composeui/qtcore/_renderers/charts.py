@@ -10,7 +10,7 @@ from typing_extensions import Protocol, override
 
 from composeui.core import chartimage
 from composeui.core.renderer import ViewLike
-from composeui.core.view import ChartView, ColorLegendView
+from composeui.core.view import ChartView
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
 from composeui.qtcore.widgets.qchart import QChart
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
@@ -195,4 +195,4 @@ class QtColorLegendRenderer(QtWidgetRenderer[ColorLegendViewLike, QColorLegend])
     def _show(
         rendered_object: QColorLegend, scale: ColorScale, low: float | None, high: float | None
     ) -> None:
-        rendered_object.bar.set_scale(list(scale.colors), ColorLegendView.marks(scale, low, high))
+        rendered_object.show_scale(scale, low, high)

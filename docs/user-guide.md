@@ -149,6 +149,7 @@ not in the package: run them from a clone of the repository (see
   - [The mesh and its groups](user-guide/meshes.md#the-mesh-and-its-groups)
   - [Meshes from other libraries](user-guide/meshes.md#meshes-from-other-libraries)
   - [Camera, groups, and edges](user-guide/meshes.md#camera-groups-and-edges)
+  - [Fields](user-guide/meshes.md#fields)
   - [What each backend draws](user-guide/meshes.md#what-each-backend-draws)
 - [Running work in threads](user-guide/threads.md)
   - [Job or task: which should you use?](user-guide/threads.md#job-or-task-which-should-you-use)

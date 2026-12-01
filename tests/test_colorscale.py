@@ -176,13 +176,18 @@ _ENDS = st.sampled_from([-1.0, 0.0, 0.5, 1.0, 3.0])
 @example(values=[0.0], ends=[-1.0, 1.0], middle=0.0)  # a value on the middle
 @example(values=[0.0, 3.0], ends=[0.5, 1.0], middle=0.0)  # every value above the middle
 @example(values=[0.0, 3.0], ends=[-1.0, 1.0], middle=4.0)  # every value below the middle
-def test_an_array_of_numbers_takes_the_colors_its_values_take_one_by_one(
+def test_an_array_of_numbers_takes_the_colors_and_places_its_values_take_one_by_one(
     values: list[float], ends: list[float], middle: float | None
 ) -> None:
     low, high = ends
     scale = ColorScale.diverging(middle=middle)
     one_by_one = [scale.color(value, low=low, high=high) for value in values]
     assert scale.colors_of(np.array(values), low=low, high=high) == one_by_one
+    places = [
+        math.nan if math.isnan(value) else scale.position(value, low=low, high=high)
+        for value in values
+    ]
+    np.testing.assert_allclose(scale.positions_of(np.array(values), low=low, high=high), places)
 
 
 def test_colors_of_takes_a_list_with_none_or_an_array_of_integers() -> None:

@@ -1,5 +1,6 @@
 /* mesh views (see `WebMeshRenderer`): vtk.js draws each `[data-mesh]` element from its JSON
-   and from the surfaces that the session's route gives at the JSON's version. The page loads
+   and from the surfaces that the session's route gives at the JSON's version. A field's
+   positions on its color scale come from a route of their own, at a version of their own. The page loads
    this script and vtk.js only once it shows its first mesh, from a swap too (see `page.js`),
    which then calls `sync` at each change of the page.
 
@@ -98,6 +99,7 @@
   }
   /** @param {MeshEntry} entry */
   function removeParts(entry) {
+    entry.colored = null; // new actors: without the field's values
     entry.parts.forEach(function (part) {
       [part.faces, part.edges, part.lines].forEach(function (actor) {
         if (actor !== null) {
@@ -123,6 +125,7 @@
       offset += length * 4;
       return array;
     }
+    entry.counts = header.parts;
     var points = vtk.Common.Core.vtkPoints.newInstance();
     points.setData(new Float32Array(buffer, offset, header.points * 3), 3);
     offset += header.points * 12;
@@ -167,9 +170,18 @@
     var isDark = (Math.max.apply(null, background) + Math.min.apply(null, background)) / 2 <
       LIGHT;
     entry.renderer.setBackground(background.map(function (value) { return value / 255; }));
+    // the field's values and table set again only when what they are made of changes: a swap
+    // of the fragment, such as a camera's post answered, would send them to the GPU again
+    var colored = JSON.stringify([
+      entry.version, spec.version, spec.field, entry.field === null ? null : entry.field.version,
+      isDark, spec.parts.map(function (look) { return look.group; })
+    ]);
+    var table = colored === entry.colored ? undefined : fieldTable(entry, isDark);
+    entry.colored = colored;
     entry.parts.forEach(function (part, index) {
       var look = spec.parts[index];
       if (look === undefined) return; // another version on its way, with its own parts
+      if (table !== undefined) colorByField(entry, part, index, look.group ? table : null);
       var color = rgb(look.colors[isDark ? 1 : 0]);
       part.faces.getProperty().setColor(color);
       part.faces.getProperty().setOpacity(look.opacity);
@@ -185,6 +197,98 @@
       }
     });
     entry.window.getRenderWindow().render();
+  }
+  /* the field's colors from 0 to 1, and the grey of no value; null while the field shown is
+     not drawn: none, or its positions or the surfaces at their versions not here yet */
+  /** @param {MeshEntry} entry @param {boolean} isDark */
+  function fieldTable(entry, isDark) {
+    var field = entry.spec.field;
+    if (field === null || entry.field === null || entry.field.version !== field.version ||
+        entry.version !== entry.spec.version) return null;
+    var table = vtk.Common.Core.vtkLookupTable.newInstance();
+    // before the table, which sets the special colors from it
+    table.setNanColor.apply(table, rgb(field.nan_colors[isDark ? 1 : 0]).concat([1]));
+    table.setTable(field.table.map(function (color) {
+      return rgb(color).map(function (value) { return Math.round(value * 255); }).concat([255]);
+    }));
+    table.setMappingRange(0, 1);
+    return table;
+  }
+  /** @param {any} mapper @param {any} table @param {Float32Array} values @param {boolean} onPoints */
+  function setScalars(mapper, table, values, onPoints) {
+    var data = mapper.getInputData();
+    var array = vtk.Common.Core.vtkDataArray.newInstance({
+      name: "field", values: values, numberOfComponents: 1
+    });
+    (onPoints ? data.getPointData() : data.getCellData()).setScalars(array);
+    (onPoints ? data.getCellData() : data.getPointData()).setScalars(null);
+    mapper.setLookupTable(table);
+    mapper.setUseLookupTableScalarRange(true);
+    mapper.setColorModeToMapScalars();
+    // the positions interpolated across a face, then colored, as on Qt: not the corners'
+    // colors blended, which would muddy them
+    mapper.setInterpolateScalarsBeforeMapping(true);
+    if (onPoints) mapper.setScalarModeToUsePointData();
+    else mapper.setScalarModeToUseCellData();
+    mapper.setScalarVisibility(true);
+  }
+  /* a part's faces and lines in the field's colors with `table`, or in the part's own color */
+  /** @param {MeshEntry} entry @param {MeshPart} part @param {number} index @param {any} table */
+  function colorByField(entry, part, index, table) {
+    var actors = [part.faces, part.lines];
+    if (table === null || entry.field === null) {
+      actors.forEach(function (actor) {
+        if (actor !== null) actor.getMapper().setScalarVisibility(false);
+      });
+      return;
+    }
+    var positions = entry.field.positions;
+    var onPoints = /** @type {MeshFieldSpec} */ (entry.spec.field).on === "points";
+    var counts = /** @type {[number, number, number][]} */ (entry.counts);
+    // one per cell: each part's triangles, then its segments, part after part
+    var start = 0;
+    for (var before = 0; before < index; before++) {
+      start += /** @type {[number, number, number]} */ (counts[before])[0] +
+        /** @type {[number, number, number]} */ (counts[before])[2];
+    }
+    var own = /** @type {[number, number, number]} */ (counts[index]);
+    setScalars(part.faces.getMapper(), table,
+      onPoints ? positions : positions.subarray(start, start + own[0]), onPoints);
+    if (part.lines !== null) {
+      setScalars(part.lines.getMapper(), table,
+        onPoints ? positions : positions.subarray(start + own[0], start + own[0] + own[2]),
+        onPoints);
+    }
+  }
+  /* the field's positions at the spec's version, fetched when it changes */
+  /** @param {MeshEntry} entry */
+  function loadField(entry) {
+    var field = entry.spec.field;
+    if (field === null) {
+      entry.fieldLoading = null;
+      entry.field = null;
+      return;
+    }
+    var version = field.version;
+    if (entry.field !== null && entry.field.version === version) return;
+    if (version === entry.fieldLoading || entry.fieldFailures >= MAX_FAILURES) return;
+    entry.fieldLoading = version;
+    fetch("/_composeui/widget/" + entry.id + "/mesh-field?version=" +
+      encodeURIComponent(version), {credentials: "same-origin"}).then(function (response) {
+      if (!response.ok) throw new Error("Field unavailable");
+      return response.arrayBuffer();
+    }).then(function (buffer) {
+      // a later version asked since, or the widget left the page: dropped
+      if (entry.fieldLoading !== version) return;
+      entry.fieldLoading = null;
+      entry.fieldFailures = 0;
+      entry.field = {version: version, positions: new Float32Array(buffer)};
+      paint(entry);
+    }).catch(function () {
+      if (entry.fieldLoading !== version) return;
+      entry.fieldLoading = null;
+      entry.fieldFailures += 1;
+    });
   }
   /** @param {MeshCameraSpec} camera @returns {number[]} */
   function cameraValues(camera) {
@@ -300,6 +404,8 @@
     /** @type {MeshSpec} */
     var spec = JSON.parse(text);
     if (spec.version !== entry.spec.version) entry.failures = 0;
+    if ((spec.field === null ? null : spec.field.version) !==
+        (entry.spec.field === null ? null : entry.spec.field.version)) entry.fieldFailures = 0;
     entry.text = text;
     entry.spec = spec;
     // the user's moves off while disabled; the keys check the spec
@@ -314,6 +420,7 @@
     })) setCamera(entry, spec.camera);
     paint(entry);
     load(entry);
+    loadField(entry);
   }
   /** @param {HTMLElement} element @param {string} id */
   function create(element, id) {
@@ -335,7 +442,8 @@
       id: id, element: element, container: container, window: view,
       renderer: view.getRenderer(), spec: JSON.parse(text), text: "", parts: [],
       version: null, loading: null, failures: 0, camera: null, timer: undefined, moves: 0,
-      isMoving: false,
+      isMoving: false, counts: null, field: null, fieldLoading: null, fieldFailures: 0,
+      colored: null,
       observer: new ResizeObserver(function () {
         if (container.clientWidth > 0 && container.clientHeight > 0) view.resize();
       }),
@@ -356,6 +464,7 @@
   function remove(entry) {
     entry.isDeleted = true;
     entry.loading = null;
+    entry.fieldLoading = null;
     clearTimeout(entry.timer);
     entry.observer.disconnect();
     var canvas = entry.container.querySelector("canvas");
@@ -390,6 +499,7 @@
         applySpec(entry, /** @type {string} */ (element.dataset.mesh));
       } else {
         load(entry); // again after a failure
+        loadField(entry);
       }
     });
     meshes.forEach(function (entry, id) {

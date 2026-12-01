@@ -1,7 +1,8 @@
-"""Tests of the example beam: its mesh and groups, and what its sidebar does to the 3D view."""
+"""Tests of the example beam: its mesh, groups and fields, and what its sidebar does to the view."""
 
 from __future__ import annotations
 
+from composeui.core.colorscale import ColorScale
 from composeui.core.view import MeshCamera, OtherCells
 from examples.beam import HEIGHT, WIDTH, BeamMainView, beam
 
@@ -55,3 +56,41 @@ def test_a_new_length_makes_a_new_beam_and_the_camera_shows_in_the_sidebar() -> 
     view.controls.fit.clicked.emit()
     assert view.beam.camera is None
     assert view.controls.camera.text == "Fitted to the beam"
+
+
+def test_the_beam_bends_down_from_its_clamped_end_in_tension_above_its_middle() -> None:
+    mesh = beam(6)
+    displacement = mesh.fields["Displacement"].values
+    x, z = mesh.points[:, 0], mesh.points[:, 2]
+    assert (displacement[x == 0] == 0).all()
+    assert displacement[x == 6, 2].min() == displacement[:, 2].min() < 0
+    # the sections turn: the top stretches along x, the bottom shortens
+    assert (displacement[(x == 6) & (z == HEIGHT), 0] > 0).all()
+    assert (displacement[(x == 6) & (z == 0), 0] < 0).all()
+    stress = mesh.fields["Stress"].values
+    assert (stress[mesh.groups["top"]] > 0).all()
+    clamped = mesh.groups["fixed"]
+    assert stress[clamped].min() < 0
+    # the highest at the clamped end
+    assert abs(stress).argmax() in set(clamped.tolist())
+
+
+def test_the_sidebar_colors_the_whole_beam_by_a_field_and_its_component() -> None:
+    view = BeamMainView()
+    assert view.beam.shown_field is None
+    assert not view.controls.component.is_enabled
+    view.controls.field.value_changed.emit("Displacement")
+    assert (view.beam.shown_field, view.beam.shown_groups) == ("Displacement", [])
+    assert view.controls.groups.selected == []
+    assert view.controls.component.is_enabled
+    view.controls.component.value_changed.emit(2)
+    assert view.beam.shown_component == 2
+    # the stress has one component: back to the magnitude, its own, around zero
+    view.controls.field.value_changed.emit("Stress")
+    assert view.beam.shown_component is None
+    assert view.controls.component.value == -1
+    assert not view.controls.component.is_enabled
+    assert view.beam.color_scale == ColorScale.diverging()
+    view.controls.field.value_changed.emit("")
+    assert view.beam.shown_field is None
+    assert view.beam.color_scale == ColorScale.sequential()

@@ -2,22 +2,26 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 from importlib import import_module
 from importlib.util import find_spec
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from qtpy.QtGui import QGuiApplication
 from qtpy.QtWidgets import QLabel, QVBoxLayout, QWidget
 from typing_extensions import Protocol, override
 
+from composeui.core._views.meshes import FieldColoring, FieldColorings
 from composeui.core.renderer import Renderer, ViewLike
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
+from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from composeui.qtcore.widgets.qdrawing import QDrawing
 from composeui.qtcore.widgets.qplaintext import plain_label
 
 if TYPE_CHECKING:
-    from composeui.core.view import Shape
+    from composeui.core.colorscale import ColorScale
+    from composeui.core.view import Mesh, Shape
 
 
 def _map_renderer(view: Any) -> Renderer[Any, Any]:
@@ -49,13 +53,70 @@ def _mesh_renderer(view: Any) -> Renderer[Any, Any]:
     return QtMeshDescriptionRenderer(view)
 
 
-class MeshDescriptionLike(ViewLike, Protocol):
+#: a mesh view's fields that its colors and its legend are made of
+MESH_COLORING_FIELDS = (
+    "mesh",
+    "shown_field",
+    "shown_component",
+    "field_range",
+    "color_scale",
+    "magnitude_text",
+)
+
+
+class MeshColoringLike(ViewLike, Protocol):
+    mesh: Mesh | None
+    shown_field: str | None
+    shown_component: int | None
+    field_range: tuple[float, float] | None
+    color_scale: ColorScale
+    magnitude_text: str
+
+
+class ShownColoring(NamedTuple):
+    """The mesh that a mesh view shows, how its field colors it, and the scale of the colors."""
+
+    mesh: Mesh | None
+    coloring: FieldColoring | None
+    scale: ColorScale
+
+
+class MeshColorings:
+    """The field coloring of a mesh view, kept at its inputs: a large mesh's takes a while."""
+
+    def __init__(self) -> None:
+        self._colorings = FieldColorings()
+
+    def coloring(self, view: MeshColoringLike, name: str, value: object) -> ShownColoring:
+        """Get the view's coloring, with `value` for its field `name`, or the view's own.
+
+        A renderer refreshes a field before the view holds its value.
+        """
+        inputs: tuple[Any, ...] = tuple(
+            value if field == name else getattr(view, field) for field in MESH_COLORING_FIELDS
+        )
+        return ShownColoring(inputs[0], self._colorings.coloring(*inputs), inputs[4])
+
+
+def show_field_legend(legend: QColorLegend, shown: ShownColoring) -> None:
+    """Show the legend of a mesh view's field, or hide it without one."""
+    coloring = shown.coloring
+    legend.setVisible(coloring is not None and coloring.title != "")
+    if coloring is not None:
+        legend.set_title(coloring.title)
+        legend.show_scale(shown.scale, coloring.low, coloring.high)
+
+
+class MeshDescriptionLike(MeshColoringLike, Protocol):
     title: str
     description: str
 
 
 class QMeshDescription(QWidget):
-    """A mesh view's title above its description, where VTK can't draw the mesh."""
+    """A mesh view's title above its description, where VTK can't draw the mesh.
+
+    The legend of its field shows under the description.
+    """
 
     def __init__(self) -> None:
         super().__init__()
@@ -66,21 +127,33 @@ class QMeshDescription(QWidget):
         self.description: QLabel = plain_label()
         self.description.setWordWrap(True)
         layout.addWidget(self.description)
+        self.legend = QColorLegend()
+        self.legend.setVisible(False)
+        layout.addWidget(self.legend)
 
 
 class QtMeshDescriptionRenderer(QtWidgetRenderer[MeshDescriptionLike, QMeshDescription]):
     def __init__(self, view: MeshDescriptionLike) -> None:
         super().__init__(view)
+        self._colorings = MeshColorings()
         self._refresh_dispatcher.update(
             {
                 "title": self._refresh_title,
                 "description": self._refresh_description,
                 **dict.fromkeys(
-                    ("mesh", "shown_groups", "other_cells", "edges", "camera", "height"),
-                    self._ignore,
+                    ("shown_groups", "other_cells", "edges", "camera", "height"), self._ignore
                 ),
+                **{
+                    name: functools.partial(self._refresh_legend, name)
+                    for name in MESH_COLORING_FIELDS
+                },
             }
         )
+
+    def _refresh_legend(
+        self, name: str, view: MeshDescriptionLike, widget: QMeshDescription, value: object
+    ) -> None:
+        show_field_legend(widget.legend, self._colorings.coloring(view, name, value))
 
     @override
     def render(self) -> None:

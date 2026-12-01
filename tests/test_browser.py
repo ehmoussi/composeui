@@ -36,13 +36,17 @@ from starlette.routing import Route as StarletteRoute
 from composeui.core import chartimage
 from composeui.core._views.files import DOWNLOAD_CHUNK_SIZE
 from composeui.core.application import WebSettings
+from composeui.core.colorscale import ColorScale
 from composeui.core.view import (
     ButtonView,
     ChartView,
     DateInputView,
+    FieldLocation,
     LabelView,
     MainView,
     MapView,
+    Mesh,
+    MeshField,
     MeshView,
     Series,
     SidebarView,
@@ -919,6 +923,142 @@ def test_a_mesh_whose_surfaces_fail_to_load_is_no_longer_busy(browser: Browser) 
         region = page.get_by_role("region", name="Held beam")
         expect(region).to_have_attribute("aria-busy", "false")
         assert len(failed) == 1
+
+
+@define_view
+class _FieldMeshMainView(MainView):
+    mesh: MeshView = child(
+        MeshView,
+        title="Heated beam",
+        description="A beam",
+        color_scale=ColorScale(["#ff0000", "#00ff00"]),
+    )
+    show: ButtonView = child(ButtonView, text="Show the temperature")
+    hide: ButtonView = child(ButtonView, text="Hide the temperature")
+    rename: ButtonView = child(ButtonView, text="Rename the beam")
+    recolor: ButtonView = child(ButtonView, text="Blue to red")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.show.clicked.connect(self._show)
+        self.hide.clicked.connect(self._hide)
+        self.rename.clicked.connect(self._rename)
+        self.recolor.clicked.connect(self._recolor)
+
+    def _rename(self) -> None:
+        self.mesh.description = "A beam renamed"
+
+    def _recolor(self) -> None:
+        self.mesh.color_scale = ColorScale(["#0000ff", "#ff0000"])
+
+    def _show(self) -> None:
+        self.mesh.shown_field = "Temperature"
+
+    def _hide(self) -> None:
+        self.mesh.shown_field = None
+
+
+def _field_mesh_app() -> Starlette:
+    pytest.importorskip("numpy")  # the mesh extra's
+    from examples.beam import beam  # noqa: PLC0415 (NumPy's)
+
+    def build() -> _FieldMeshMainView:
+        main_view = _FieldMeshMainView()
+        plain = beam(4)
+        # from red at x = 0 to green at x = 4
+        temperature = MeshField(plain.points[:, 0], on=FieldLocation.POINTS)
+        main_view.mesh.mesh = Mesh(plain.points, plain.cells, fields={"Temperature": temperature})
+        return main_view
+
+    return WebApplication(build_main_view=build).create_starlette_app()
+
+
+def _hues(region: Locator) -> set[str]:
+    """Get the hues that the canvas draws: the scale's red and green, the group's blue."""
+    image = pytest.importorskip("PIL.Image")
+    pixels = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
+    hues = set()
+    for red, green, blue in pixels.getdata():
+        if blue > red + 60:  # the group's blue has much green: not above it
+            hues.add("blue")
+        elif red > max(green, blue) + 60:
+            hues.add("red")
+        elif green > max(red, blue) + 60:
+            hues.add("green")
+    return hues
+
+
+def test_a_field_colors_the_mesh_by_its_scale_with_a_legend_and_without_new_surfaces(
+    browser: Browser,
+) -> None:
+    with _serve(_field_mesh_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        fetched: list[str] = []
+
+        def record(request: PageRequest) -> None:
+            if request.method == "GET" and "/widget/" in request.url:
+                fetched.append(request.url)
+
+        page.on("request", record)
+        page.goto("/")
+        region = page.get_by_role("region", name="Heated beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+
+        def in_its_group_color() -> None:
+            assert _hues(region) == {"blue"}
+
+        _eventually(in_its_group_color)
+        legend = page.get_by_role("img", name="Temperature, 0 to 4")
+        expect(legend).to_have_count(0)
+        with _posted(page):
+            page.get_by_role("button", name="Show the temperature").click()
+        expect(legend).to_be_visible()
+        # as wide as its ticks need, in a card that centers what a figure holds
+        box = legend.bounding_box()
+        assert box is not None
+        assert box["width"] > 200
+
+        def by_its_field() -> None:
+            assert _hues(region) == {"red", "green"}
+
+        _eventually(by_its_field)
+        assert [address.split("?")[0].rsplit("/", 1)[1] for address in fetched] == [
+            "mesh",
+            "mesh-field",
+        ]
+        # a swap of the view that changes none of its colors: the field's values aren't sent
+        # to the GPU again, which takes a while for a large mesh
+        page.evaluate(_COUNT_FIELD_ARRAYS)
+        with _posted(page):
+            page.get_by_role("button", name="Rename the beam").click()
+        expect(page.get_by_text("A beam renamed")).to_be_attached()
+        assert page.evaluate("() => window.fieldArrays") == 0
+        # other colors at the same positions: drawn again, without a fetch
+        with _posted(page):
+            page.get_by_role("button", name="Blue to red").click()
+
+        def by_the_new_scale() -> None:
+            assert _hues(region) == {"blue", "red"}
+
+        _eventually(by_the_new_scale)
+        # the counter counts: the new table's values were set
+        assert page.evaluate("() => window.fieldArrays") > 0
+        assert len(fetched) == 2
+        with _posted(page):
+            page.get_by_role("button", name="Hide the temperature").click()
+        expect(legend).to_have_count(0)
+        _eventually(in_its_group_color)
+        assert len(fetched) == 2
+
+
+#: counts the arrays of values that `meshes.js` gives vtk.js, once vtk.js is loaded
+_COUNT_FIELD_ARRAYS = """() => {
+  const arrays = vtk.Common.Core.vtkDataArray;
+  const make = arrays.newInstance;
+  window.fieldArrays = 0;
+  arrays.newInstance = (...values) => { window.fieldArrays += 1; return make(...values); };
+}"""
 
 
 def test_a_swap_during_the_user_s_move_keeps_the_move_that_the_page_then_posts(

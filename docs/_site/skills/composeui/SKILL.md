@@ -376,8 +376,11 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   or meshio mesh, such as a MED file that it reads, `Mesh.from_medcoupling` one of a
   MEDCoupling mesh, `Mesh.from_mefikit` one of a mefikit mesh, and `Mesh.from_pyvista` one of
   a PyVista dataset. `camera=None` fits the mesh. `other_cells` draws the cells outside
-  `shown_groups`. The study saves the camera, `shown_groups` and `other_cells`, not the mesh:
-  build it again from the model after a load. Qt and the web draw it, Textual doesn't.
+  `shown_groups`. `Mesh(..., fields={name: MeshField(values, on=FieldLocation.POINTS)})` holds
+  fields; `shown_field`, `shown_component` (`None`: the magnitude), `field_range` and
+  `color_scale` color the mesh by one, with a legend. The study saves the camera,
+  `shown_groups`, `other_cells`, `shown_field` and `shown_component`, not the mesh: build it
+  again from the model after a load. Qt and the web draw it, Textual doesn't.
   See https://ehmoussi.github.io/composeui/user-guide/meshes.html
 - **Mark user-visible text for translation** with `T("...")` or `self.tr("...")`
   (`T` is in `composeui.core.view`). Join translated text with `join_text(separator, parts)`,

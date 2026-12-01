@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import functools
 from typing import TYPE_CHECKING
 
 from typing_extensions import Protocol, override
 
-from composeui.core.renderer import ViewLike
-from composeui.core.view import Mesh, MeshCamera, MeshView, OtherCells
+from composeui.core.view import MeshCamera, MeshView, OtherCells
+from composeui.qtcore._renderers.graphics import (
+    MESH_COLORING_FIELDS,
+    MeshColoringLike,
+    MeshColorings,
+    show_field_legend,
+)
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qmesh import QMesh
 
@@ -15,9 +21,8 @@ if TYPE_CHECKING:
     from composeui.core.signal import SignalNoArgs
 
 
-class MeshViewLike(ViewLike, Protocol):
+class MeshViewLike(MeshColoringLike, Protocol):
     title: str
-    mesh: Mesh | None
     description: str
     shown_groups: list[str]
     other_cells: OtherCells
@@ -30,16 +35,20 @@ class MeshViewLike(ViewLike, Protocol):
 class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
     def __init__(self, view: MeshViewLike) -> None:
         super().__init__(view)
+        self._colorings = MeshColorings()
         self._refresh_dispatcher.update(
             {
                 "title": self._refresh_title,
-                "mesh": self._refresh_mesh,
                 "description": self._refresh_description,
-                "shown_groups": self._refresh_shown_groups,
-                "other_cells": self._refresh_other_cells,
                 "edges": self._refresh_edges,
                 "camera": self._refresh_camera,
                 "height": self._refresh_height,
+                "shown_groups": self._refresh_shown_groups,
+                "other_cells": self._refresh_other_cells,
+                **{
+                    name: functools.partial(self._refresh_coloring, name)
+                    for name in MESH_COLORING_FIELDS
+                },
             }
         )
 
@@ -56,23 +65,29 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
         widget.title.setVisible(bool(value))
         widget.canvas.setAccessibleName(value)
 
-    @staticmethod
-    def _refresh_mesh(view: MeshViewLike, widget: QMesh, value: Mesh | None) -> None:
-        widget.show_mesh(value, view.shown_groups, view.other_cells)
-        if view.camera is None:
-            widget.set_camera(MeshView.fitted_camera(value))
+    def _refresh_coloring(
+        self, name: str, view: MeshViewLike, widget: QMesh, value: object
+    ) -> None:
+        """Show the mesh and its field, with `value` for the view's field `name`."""
+        shown = self._colorings.coloring(view, name, value)
+        widget.show_mesh(
+            shown.mesh, view.shown_groups, view.other_cells, shown.coloring, shown.scale
+        )
+        show_field_legend(widget.legend, shown)
+        if name == "mesh" and view.camera is None:
+            widget.set_camera(MeshView.fitted_camera(shown.mesh))
+
+    def _refresh_shown_groups(self, view: MeshViewLike, widget: QMesh, value: list[str]) -> None:
+        shown = self._colorings.coloring(view, "shown_groups", value)
+        widget.show_mesh(shown.mesh, value, view.other_cells, shown.coloring, shown.scale)
+
+    def _refresh_other_cells(self, view: MeshViewLike, widget: QMesh, value: OtherCells) -> None:
+        shown = self._colorings.coloring(view, "other_cells", value)
+        widget.show_mesh(shown.mesh, view.shown_groups, value, shown.coloring, shown.scale)
 
     @staticmethod
     def _refresh_description(_view: MeshViewLike, widget: QMesh, value: str) -> None:
         widget.canvas.setAccessibleDescription(value)
-
-    @staticmethod
-    def _refresh_shown_groups(view: MeshViewLike, widget: QMesh, value: list[str]) -> None:
-        widget.show_mesh(view.mesh, value, view.other_cells)
-
-    @staticmethod
-    def _refresh_other_cells(view: MeshViewLike, widget: QMesh, value: OtherCells) -> None:
-        widget.show_mesh(view.mesh, view.shown_groups, value)
 
     @staticmethod
     def _refresh_edges(_view: MeshViewLike, widget: QMesh, value: bool) -> None:

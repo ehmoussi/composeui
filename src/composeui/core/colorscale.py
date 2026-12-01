@@ -13,6 +13,8 @@ import attrs
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
+    from numpy.typing import NDArray
+
 __all__ = ["ColorScale"]
 
 _COLOR = re.compile(r"#[0-9a-fA-F]{6}")
@@ -167,6 +169,21 @@ class ColorScale:
             return [self.color(value, low=low, high=high) for value in values]
         return _array_colors(self.colors, array, low, high, self.middle)
 
+    def positions_of(
+        self, values: NDArray[Any], *, low: Optional[float] = None, high: Optional[float] = None
+    ) -> NDArray[Any]:
+        """Get where each number of a NumPy array falls, as `position` does; NaN stays NaN.
+
+        A backend maps these positions through `table`, e.g. a mesh's field. It needs NumPy.
+        """
+        import numpy as np  # noqa: PLC0415 (optional: the scale needs no NumPy)
+
+        low, high = self.range(low, high)
+        positions: NDArray[Any] = _array_positions(
+            np.asarray(values, dtype=float), low, high, self.middle
+        )
+        return positions
+
     def table(self, count: int) -> list[str]:
         """Get `count` colors evenly spaced from the first to the last, e.g. for a lookup table."""
         if count < 2:  # noqa: PLR2004 (a color at each end)
@@ -245,10 +262,8 @@ def _number_array(values: Iterable[Any]) -> Any:
     return values.astype(float)
 
 
-def _array_colors(
-    colors: Sequence[str], values: Any, low: float, high: float, middle: Optional[float]
-) -> list[Optional[str]]:
-    """Get the colors of an array of numbers as `_color` and `_position` do, value by value."""
+def _array_positions(values: Any, low: float, high: float, middle: Optional[float]) -> Any:
+    """Get the positions of an array of numbers as `_position` does, value by value."""
     import numpy as np  # noqa: PLC0415 (optional: the scale needs no NumPy)
 
     values = np.clip(values, low, high)
@@ -263,13 +278,24 @@ def _array_colors(
             below = 0.5 * (values / 2 - low / 2) / (middle / 2 - low / 2)
             above = 0.5 + 0.5 * (values / 2 - middle / 2) / (high / 2 - middle / 2)
             positions = np.where(values < middle, below, np.where(values > middle, above, 0.5))
+    # NaN stays NaN, also where the branch taken gives a number
+    return np.where(np.isnan(values), np.nan, positions)
+
+
+def _array_colors(
+    colors: Sequence[str], values: Any, low: float, high: float, middle: Optional[float]
+) -> list[Optional[str]]:
+    """Get the colors of an array of numbers as `_color` and `_position` do, value by value."""
+    import numpy as np  # noqa: PLC0415 (optional: the scale needs no NumPy)
+
+    positions = _array_positions(values, low, high, middle)
     scaled = positions * (len(colors) - 1)
     index = np.minimum(np.floor(np.nan_to_num(scaled)).astype(int), len(colors) - 2)
     fraction = scaled - index
     stops = np.array([_rgb(color) for color in colors], dtype=float)
     start, stop = stops[index], stops[index + 1]
     rgb = np.rint(start + (stop - start) * fraction[..., None])
-    is_number = ~np.isnan(values)
+    is_number = ~np.isnan(positions)
     return [
         f"#{int(red):02x}{int(green):02x}{int(blue):02x}" if keep else None
         for (red, green, blue), keep in zip(rgb.tolist(), is_number.tolist())
