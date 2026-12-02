@@ -4251,6 +4251,98 @@ def test_reference_lines_are_drawn_in_their_styles_in_range(chart_pages_page: Pa
     assert not all(green)  # dotted
 
 
+def test_a_histogram_draws_each_bin_across_its_interval_and_shows_the_bin_hovered(
+    chart_pages_page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(chartimage, "is_available", lambda: False)  # the page draws the image
+    chart_pages_page.goto("/chart")
+    durations = chart_pages_page.locator("figure").filter(has_text="Durations")
+    expect(durations.locator("canvas")).to_have_count(1)
+    plot = durations.locator("[data-chart]")
+    pixel = (
+        "(element, [x, y]) => { const chart = ComposeUI.charts.drawn.get(element);"
+        " return chart.ctx.getImageData(Math.round(chart.valToPos(x, 'x', true)),"
+        "   Math.round(chart.valToPos(y, 'y', true)), 1, 1).data.join(); }"
+    )
+
+    # the last bin, from 40 to 80 min, under both tops: as painted far from its start as
+    # near it, and not as the plot over them (off the grid's lines)
+    near, far = plot.evaluate(pixel, [45, 1]), plot.evaluate(pixel, [75, 1])
+    assert far == near
+    assert near != plot.evaluate(pixel, [45, 6.3])
+    # the range reaches the last bin's end
+    x_max = plot.evaluate("element => ComposeUI.charts.drawn.get(element).scales.x.max")
+    assert x_max >= 80
+
+    durations.scroll_into_view_if_needed()  # the mouse reaches only what the window shows
+    x = plot.evaluate("element => ComposeUI.charts.drawn.get(element).valToPos(35, 'x')")
+    durations.locator(".u-over").hover(position={"x": x, "y": 10})
+    legend = durations.locator(".u-legend")
+    # the bin under the cursor, rather than the x of the nearest bin's start, at 40
+    expect(legend.locator(".u-series").first).to_contain_text("20.00 \u2013 40.00 min")
+    before = legend.locator(".u-series").filter(has_text="Before")
+    expect(before.locator(".u-value")).to_have_text("5.000")
+    expect(legend.locator(".u-series").filter(has_text="After").locator(".u-value")).to_have_text(
+        "7"
+    )
+    # no dot at a bin's start
+    assert not any(dot.is_visible() for dot in durations.locator(".u-cursor-pt").all())
+
+    box = durations.locator(".u-over").bounding_box()
+    assert box is not None
+    middle = box["y"] + box["height"] / 2
+
+    def zoom(low: float, high: float) -> float:
+        """Drag across the plot from `low` to `high` min; get the top of the y axis then."""
+        left, right = (
+            plot.evaluate(f"element => ComposeUI.charts.drawn.get(element).valToPos({x}, 'x')")
+            for x in (low, high)
+        )
+        chart_pages_page.mouse.move(box["x"] + left, middle)
+        chart_pages_page.mouse.down()
+        chart_pages_page.mouse.move(box["x"] + right, middle, steps=5)
+        chart_pages_page.mouse.up()
+        chart_pages_page.wait_for_function(
+            "([element, low]) => Math.abs(ComposeUI.charts.drawn.get(element).scales.x.min"
+            " - low) < 1",
+            arg=[plot.element_handle(), low],
+        )
+        return float(plot.evaluate("element => ComposeUI.charts.drawn.get(element).scales.y.max"))
+
+    # from 15 to 50 min: the bin from 10 to 20, 9 high, shows whole, though it starts left
+    # of the view, which the 7 of the bins starting in it would cut
+    assert zoom(15, 50) >= 9
+    durations.locator(".u-over").dblclick()  # all the bins again
+    chart_pages_page.wait_for_function(
+        "element => ComposeUI.charts.drawn.get(element).scales.x.max >= 80",
+        arg=plot.element_handle(),
+    )
+    # from 45 to 75 min, inside the last bin: up to its top, 3, not the 9 of a bin outside
+    assert 3 <= zoom(45, 75) < 9
+
+    # the image of the zoom too: the bin's top in the upper part of its 1000 pixels' height,
+    # the first colored pixel down its middle (the grid and the text are gray)
+    with chart_pages_page.expect_download() as download_info:
+        durations.get_by_role("button", name="Save Image (PNG)").click()
+    top = chart_pages_page.evaluate(
+        """async (bytes) => {
+            const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+            const canvas = new OffscreenCanvas(image.width, image.height);
+            const context = canvas.getContext("2d");
+            context.drawImage(image, 0, 0);
+            const column = context.getImageData(image.width / 2, 0, 1, image.height).data;
+            for (let row = 0; row < image.height; row++) {
+                const [r, g, b] = column.slice(row * 4, row * 4 + 3);
+                if (Math.max(r, g, b) - Math.min(r, g, b) > 40) return row;
+            }
+            return null;
+        }""",
+        list(Path(download_info.value.path()).read_bytes()),
+    )
+    assert top is not None
+    assert top < 400
+
+
 def test_a_step_series_holds_each_value_until_the_next_point(chart_pages_page: Page) -> None:
     chart_pages_page.goto("/chart")
     jobs = chart_pages_page.locator("figure").filter(has_text="Jobs")

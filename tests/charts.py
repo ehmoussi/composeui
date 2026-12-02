@@ -203,6 +203,16 @@ class ChartPage(PageView):
         # past the data: the x range takes it in
         reference_lines=[ReferenceLine(10, "Deadline", vertical=True)],
     )
+    durations: ChartView = child(
+        ChartView,
+        title="Durations",
+        x=Axis("Duration", unit="min"),
+        # bins of their own widths, the second histogram over the first: each shows through
+        series=[
+            Series.histogram("Before", [0, 10, 20, 40, 80], [6, 9, 5, 1.5]),
+            Series.histogram("After", [0, 10, 20, 40, 80], [3, 7, 7, 3]),
+        ],
+    )
 
 
 @define_view

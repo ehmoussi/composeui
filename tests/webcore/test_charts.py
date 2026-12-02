@@ -19,6 +19,7 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 import attrs
 
 from composeui.core import chartimage
+from composeui.core.chartcolors import OVERLAID_OPACITY
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     BarMode,
@@ -184,6 +185,42 @@ def test_a_long_series_is_thinned_keeping_its_peaks_and_gaps() -> None:
     assert max(ys, key=lambda v: -math.inf if v is None else v) == 5.0
     assert min(ys, key=lambda v: math.inf if v is None else v) == -5.0
     assert ys[xs.index(30_000)] is None  # the gap stays a gap
+
+
+def test_a_histogram_is_sent_with_where_its_bins_end_and_how_opaque_over_another() -> None:
+    main_view = ChartPagesMainView()
+    main_view.render(RendererType.WEB)
+    main_view.router.navigate(main_view.router.chart.route)  # built once it shows
+    durations = main_view.router.chart.durations
+    assert isinstance(durations.renderer, WebChartRenderer)
+
+    spec = _chart_spec(durations.renderer.to_html(), durations)
+
+    before, after = spec["series"]
+    assert (before["kind"], after["kind"]) == ("histogram", "histogram")
+    # each bin from its x to its end; no group of bars, so no slot nor step
+    assert spec["data"] == [[0, 10, 20, 40], [6, 9, 5, 1.5], [3, 7, 7, 3]]
+    assert before["ends"] == after["ends"] == [10, 20, 40, 80]
+    assert (before["opacity"], after["opacity"]) == (OVERLAID_OPACITY, OVERLAID_OPACITY)
+    assert "offset" not in before
+    assert "bar_step" not in spec
+
+    durations.bar_mode = BarMode.STACKED
+    stacked = json.loads(durations.renderer.chart_json())
+    assert stacked["series"][1]["bases"] == [6, 9, 5, 1.5]
+    assert "opacity" not in stacked["series"][1]  # none shows through
+
+
+def test_a_histogram_s_bins_are_never_thinned() -> None:
+    count = CHART_MAX_POINTS * 2
+    chart = ChartView(series=[Series.histogram("Fine", range(count + 1), [1, 9] * (count // 2))])
+    chart.render(RendererType.WEB)
+    assert isinstance(chart.renderer, WebChartRenderer)
+
+    spec = json.loads(chart.renderer.chart_json())
+
+    # a bin left out would be a hole
+    assert len(spec["data"][0]) == len(spec["series"][0]["ends"]) == count
 
 
 def test_a_new_series_list_swaps_the_figure(

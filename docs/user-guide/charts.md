@@ -1,9 +1,10 @@
 # Charts
 
 A `ChartView` plots results, for example a quantity against time or a swept dimension. Its
-`series` is a list of `Series`. Each series is a layer of the chart: a line, dots, or bars,
-with its own `x` and `y` (as many of each) and a `name` for the legend. The chart draws its
-series over the same axes. A NaN is a point that the chart does not draw.
+`series` is a list of `Series`. Each series is a layer of the chart: a line, dots, bars, or
+the bins of a histogram, with its own `x` and `y` (as many of each) and a `name` for the
+legend. The chart draws its series over the same axes. A NaN is a point that the chart does
+not draw.
 
 These sections cover the kinds of chart, axes and reference lines, colors, what each backend
 draws, clicks, and report images.
@@ -23,15 +24,17 @@ adds points does the same. The study saves the series.
 
 ## Kinds of chart
 
-Three functions make a series, each of one kind (its `kind`, a `ChartKind`):
+Four functions make a series, each of one kind (its `kind`, a `ChartKind`):
 
 - `Series.line(name, x, y)` joins the points with a line. A NaN leaves a gap in the line.
 - `Series.scatter(name, x, y)` draws the points as dots, for example measurements over the
   curve of a model.
 - `Series.bars(name, values)` draws a bar for each value.
+- `Series.histogram(name, edges, heights)` draws a bar across each bin, from one edge to the
+  next (see [Histograms](#histograms)).
 
-A chart can mix the kinds. The chart draws the bars first, then the lines and the dots over
-them.
+A chart can mix the kinds. The chart draws the bars and the bins first, then the lines and the
+dots over them.
 
 A chart with `categories` shows values per case. Its x axis shows the categories, and the x
 of a series names a category by its index. `Series.bars` puts its values in the categories
@@ -148,7 +151,39 @@ Qt, Textual, the web, and report images draw horizontal bars. A terminal has few
 Textual, give a horizontal chart with many bars a `height`, or neighbouring bars cover each
 other.
 
-### Histogram bins
+### Histograms
+
+A histogram shows how values spread, for example the durations of trips.
+`Series.histogram(name, edges, heights)` draws a bar across each bin, from one edge to the
+next, on an x axis of numbers or of dates. Give at least two finite edges in increasing order,
+and one height for each bin: one fewer than the edges. The bins can have different widths.
+
+```python
+from composeui.core.histogram import histogram
+from composeui.core.view import Axis, ChartView, Series, child
+
+minutes = [4, 12, 15, 18, 26, 33, 47, 52, 75]  # the samples, such as a table's column
+edges = [0, 10, 20, 40, 80]
+durations: ChartView = child(
+    ChartView,
+    title="Trip Durations",
+    x=Axis("Duration", unit="min"),
+    series=[Series.histogram("Trips", edges, histogram(minutes, edges))],
+)
+```
+
+- **Several histograms.** By default, they overlay each other, and each one shows through the
+  others, for example the durations before and after a change. With
+  `bar_mode=BarMode.STACKED`, the histograms of a y axis stack bin by bin. They must have the
+  same edges, else the chart raises `ValueError`. They stack apart from the bars of the chart.
+- **On numbers only.** A chart with `categories` raises `ValueError` for a histogram. To
+  compare the heights of several series side by side in each bin, use bars on categories
+  named after the bins, such as "0–10 min".
+- **Hover.** Qt and the web show the bin under the pointer, such as "20.00 – 40.00 min", and
+  the height of each histogram in it.
+- **On each backend.** Qt, Textual, the web, and report images draw histograms, also
+  horizontal ones. A terminal can't show one histogram through another: Textual fills the
+  first one and draws only the outline of the others.
 
 `histogram` computes the heights of bins with the edges you give it. Give at least two finite
 edges in increasing order.
@@ -170,9 +205,6 @@ densities = histogram(samples, edges, mode=HistogramMode.DENSITY)  # (0.25, 0.37
 the sum of the bin areas is 1 apart from floating-point rounding. A positive density outside
 the range of finite floats raises `ValueError`. With no samples inside the edges, all bin
 heights are zero.
-
-Use the heights in a chart of categories to compare bins. Its bars have equal widths, so
-represent the bin intervals in the category labels.
 
 ## Axes
 

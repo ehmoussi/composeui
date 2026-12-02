@@ -35,10 +35,11 @@
   }
   /**
    * @param {HTMLElement} element @param {ChartSpec} spec @param {number} width
+   * @param {ChartZoom} [zoom] an x range shown whatever the data, as an image of a zoom
    * @returns {uPlot.Options & {series: uPlot.Series[], axes: uPlot.Axis[],
    *   scales: ChartScales, hooks: {draw: ((chart: uPlot) => void)[]}}}
    */
-  function chartOptions(element, spec, width) {
+  function chartOptions(element, spec, width, zoom) {
     var ink = resolveColor(element, "var(--color-base-content)");
     var background = resolveColor(element, "var(--color-base-100)");
     var faint = resolveColor(
@@ -68,49 +69,19 @@
         scale: yScale(series),
         value: chartValue(side.unit, series.whole),
       };
-      if (series.kind === "bar") {
-        // its bar in the group at each x, by its left edge: offsets from the server
-        /** @param {uPlot} chart */
-        function lefts(chart) {
-          return xs(chart).map(function (x) { return x + series.offset - series.width / 2; });
-        }
-        /** @param {uPlot} chart */
-        function widths(chart) {
-          return xs(chart).map(function () { return series.width; });
-        }
-        /** @type {uPlot.Series.BarsPathBuilderDisplay} */
-        var disp = { x0: { unit: 1, values: lefts }, size: { unit: 1, values: widths } };
+      if (series.kind === "bar" || series.kind === "histogram") {
         var bases = series.bases;
-        if (bases !== undefined) {
-          // stacked: from its base, past the values before it (see `ChartView.stack_bases`)
-          var own = /** @type {number[]} */ (ownXs(spec, index));
-          /** @type {Map<number, number>} */
-          var baseAt = new Map(own.map(function (x, at) {
-            return [x, /** @type {number} */ (/** @type {number[]} */ (bases)[at])];
-          }));
-          /** @param {uPlot} chart */
-          var starts = function (chart) {
-            return xs(chart).map(function (x) {
-              var base = baseAt.get(x);
-              return base === undefined ? null : base;
-            });
-          };
-          disp.y0 = { unit: 1, values: starts };
-          disp.y1 = {
-            unit: 1,
-            values: function (chart, seriesIndex) {
-              var values = /** @type {uPlot.AlignedData[number]} */ (chart.data[seriesIndex]);
-              return starts(chart).map(function (base, at) {
-                var value = values[at];
-                return base === null || value === null || value === undefined ? null : base + value;
-              });
-            },
-          };
-        }
-        options.paths = /** @type {uPlot.Series.BarsPathBuilderFactory} */ (uPlot.paths.bars)({
-          disp: disp,
-        });
-        options.fill = color;
+        // stacked: from its base, past the values before it (see `ChartView.stack_bases`)
+        var baseAt = bases === undefined ? null : byOwnX(spec, index, bases);
+        var ends = series.ends;
+        options.paths = ends === undefined
+          ? barPaths(series, baseAt)
+          : binPaths(byOwnX(spec, index, ends), baseAt);
+        var opacity = series.opacity;
+        // a histogram over others: each shows through
+        options.fill = opacity === undefined ? color : resolveColor(
+          element, "color-mix(in srgb, " + color + " " + opacity * 100 + "%, transparent)"
+        );
         // a line of the background between neighbouring bars
         options.stroke = background;
         options.width = 1;
@@ -143,6 +114,26 @@
       var format = uPlot.fmtDate(TIME_FORMATS[time]);
       x.value = function (chart, value) {
         return value === null || value === undefined ? "-" : format(utcDate(value));
+      };
+    }
+    var histograms = spec.series
+      .map(function (series, index) { return series.kind === "histogram" ? index : -1; })
+      .filter(function (index) { return index >= 0; });
+    if (histograms.length > 0) {
+      // under the cursor, the interval of the first histogram's bin there, else the x
+      var shown = /** @type {(chart: uPlot, value: number | null) => string} */ (x.value);
+      var startShown = time !== undefined ? shown : /** @type {typeof shown} */ (chartValue(""));
+      x.value = function (chart, value) {
+        var cursor = spec.horizontal ? chart.cursor.top : chart.cursor.left;
+        var at = cursor === undefined || cursor < 0 ? null : chart.posToVal(cursor, "x");
+        /** @type {[number, number] | null} */
+        var bin = null;
+        histograms.forEach(function (index) {
+          if (bin === null && at !== null) bin = binAt(spec, index, at);
+        });
+        if (bin === null) return shown(chart, value);
+        var found = /** @type {[number, number]} */ (bin);
+        return startShown(chart, found[0]) + " – " + shown(chart, found[1]);
       };
     }
     if (spec.x.label === "") {
@@ -194,21 +185,21 @@
       };
       axes[0].grid = { show: false };
     }
+    // the bars and the bins stand on 0, on a linear axis that has some
+    [["y", spec.y], ["y2", y2]].forEach(function (pair) {
+      var key = /** @type {"y" | "y2"} */ (pair[0]);
+      var side = /** @type {ChartAxisSpec | undefined} */ (pair[1]);
+      var scale = scales[key];
+      var hasBars = spec.series.some(function (series) {
+        return (series.kind === "bar" || series.kind === "histogram") && yScale(series) === key;
+      });
+      if (scale === undefined || side === undefined || side.log || !hasBars) return;
+      scale.range = function (chart, min, max) {
+        return uPlot.rangeNum(Math.min(0, min), Math.max(0, max), 0.1, true);
+      };
+    });
     var barStep = spec.bar_step;
     if (barStep !== undefined) {
-      // the bars stand on 0, on a linear axis that has some
-      [["y", spec.y], ["y2", y2]].forEach(function (pair) {
-        var key = /** @type {"y" | "y2"} */ (pair[0]);
-        var side = /** @type {ChartAxisSpec | undefined} */ (pair[1]);
-        var scale = scales[key];
-        var hasBars = spec.series.some(function (series) {
-          return series.kind === "bar" && yScale(series) === key;
-        });
-        if (scale === undefined || side === undefined || side.log || !hasBars) return;
-        scale.range = function (chart, min, max) {
-          return uPlot.rangeNum(Math.min(0, min), Math.max(0, max), 0.1, true);
-        };
-      });
       if (categories === undefined) {
         var half = barStep / 2;
         // the whole data: half a bar's room past the first and the last x, so that their
@@ -231,6 +222,13 @@
     spec.lines.forEach(function (line) {
       (line.vertical ? lineXs : line.on_y2 ? lineY2s : lineYs).push(line.value);
     });
+    // and the end of each histogram's last bin
+    spec.series.forEach(function (series) {
+      var ends = series.ends;
+      if (ends !== undefined && ends.length > 0) {
+        lineXs.push(/** @type {number} */ (ends[ends.length - 1]));
+      }
+    });
     // and the stacks of bars, as far as they reach
     if (spec.y.stack !== undefined) lineYs = lineYs.concat(spec.y.stack);
     if (y2 !== undefined && y2.stack !== undefined) lineY2s = lineY2s.concat(y2.stack);
@@ -249,6 +247,11 @@
     if (scales.y2 !== undefined && y2 !== undefined) {
       scales.y2.range = rangeBounded(rangeFunction(scales.y2), y2, true, false);
     }
+    if (zoom !== undefined) {
+      var fixed = zoom;
+      scales.x.range = function () { return [fixed.min, fixed.max]; };
+    }
+    if (categories === undefined) reachBins(spec, scales);
     return {
       width: width,
       height: element.clientHeight,
@@ -294,6 +297,98 @@
     }, 0);
     return Math.ceil(size + widest / uPlot.pxRatio);
   }
+  /* a series' values sent by its own points, such as its bars' bases, by the x of each */
+  /** @param {ChartSpec} spec @param {number} index @param {number[]} values */
+  function byOwnX(spec, index, values) {
+    var own = /** @type {number[]} */ (ownXs(spec, index));
+    /** @type {Map<number, number>} */
+    var byX = new Map(own.map(function (x, at) {
+      return [x, /** @type {number} */ (values[at])];
+    }));
+    return byX;
+  }
+  /* uPlot's bars of a bar series: its bar in the group at each x, by its left edge, from
+     the offsets of the server; stacked, from its base at each x */
+  /**
+   * @param {ChartSeriesSpec} series @param {Map<number, number> | null} baseAt
+   * @returns {uPlot.Series.PathBuilder}
+   */
+  function barPaths(series, baseAt) {
+    /** @type {uPlot.Series.BarsPathBuilderDisplay} */
+    var disp = {
+      x0: {
+        unit: 1,
+        values: function (chart) {
+          return xs(chart).map(function (x) { return x + series.offset - series.width / 2; });
+        },
+      },
+      size: {
+        unit: 1,
+        values: function (chart) {
+          return xs(chart).map(function () { return series.width; });
+        },
+      },
+    };
+    if (baseAt !== null) {
+      var bases = baseAt;
+      /** @param {uPlot} chart */
+      var starts = function (chart) {
+        return xs(chart).map(function (x) {
+          var base = bases.get(x);
+          return base === undefined ? null : base;
+        });
+      };
+      disp.y0 = { unit: 1, values: starts };
+      disp.y1 = {
+        unit: 1,
+        values: function (chart, seriesIndex) {
+          var values = /** @type {uPlot.AlignedData[number]} */ (chart.data[seriesIndex]);
+          return starts(chart).map(function (base, at) {
+            var value = values[at];
+            return base === null || value === null || value === undefined ? null : base + value;
+          });
+        },
+      };
+    }
+    return /** @type {uPlot.Series.BarsPathBuilderFactory} */ (uPlot.paths.bars)({ disp: disp });
+  }
+  /* a histogram's bins: a rectangle across each, from its x to its end, from its base (0,
+     the bottom of a log axis, or stacked, its own) to its top. uPlot's bars take a width
+     for all, at most the room between two x */
+  /**
+   * @param {Map<number, number>} endAt @param {Map<number, number> | null} baseAt
+   * @returns {uPlot.Series.PathBuilder}
+   */
+  function binPaths(endAt, baseAt) {
+    return function (chart, seriesIndex) {
+      var series = /** @type {uPlot.Series} */ (chart.series[seriesIndex]);
+      var key = /** @type {string} */ (series.scale);
+      var scale = /** @type {uPlot.Scale} */ (chart.scales[key]);
+      var bottom = scale.distr === 3 ? /** @type {number} */ (scale.min) : 0;
+      var isUpright = /** @type {uPlot.Scale} */ (chart.scales.x).ori !== 1;
+      var values = /** @type {uPlot.AlignedData[number]} */ (chart.data[seriesIndex]);
+      var path = new Path2D();
+      xs(chart).forEach(function (x, at) {
+        var value = values[at];
+        var end = endAt.get(x);
+        if (value === null || value === undefined || end === undefined) return;
+        var base = baseAt === null ? bottom : /** @type {number} */ (baseAt.get(x));
+        // in the canvas' pixels: across the x, along the y
+        var start = chart.valToPos(x, "x", true);
+        var stop = chart.valToPos(end, "x", true);
+        var low = chart.valToPos(base, key, true);
+        var high = chart.valToPos(base + value, key, true);
+        var across = [Math.min(start, stop), Math.abs(stop - start)];
+        var along = [Math.min(low, high), Math.abs(high - low)];
+        var box = isUpright ? across.concat(along) : along.concat(across);
+        path.rect(
+          /** @type {number} */ (box[0]), /** @type {number} */ (box[2]),
+          /** @type {number} */ (box[1]), /** @type {number} */ (box[3])
+        );
+      });
+      return { stroke: path, fill: path, clip: undefined, flags: 0 };
+    };
+  }
   /* the scale of a series' y: its axis' */
   /** @param {{on_y2?: boolean}} item @returns {"y" | "y2"} */
   function yScale(item) {
@@ -310,14 +405,16 @@
   function utcDate(seconds) {
     return uPlot.tzDate(new Date(seconds * 1e3), "Etc/UTC");
   }
-  /* the dot at the cursor of each series, as uPlot's own: hidden on a stacked bar */
+  /* the dot at the cursor of each series, as uPlot's own: hidden on a stacked bar, whose bar
+     ends past the values before it, and on a bin, which has no point */
   /** @param {ChartSpec} spec @returns {(chart: uPlot, seriesIndex: number) => HTMLElement} */
   function cursorPoint(spec) {
     return function (chart, seriesIndex) {
       var point = document.createElement("div");
       point.className = "u-cursor-pt";
       var series = spec.series[seriesIndex - 1];
-      point.hidden = series !== undefined && series.bases !== undefined;
+      point.hidden =
+        series !== undefined && (series.bases !== undefined || series.kind === "histogram");
       return point;
     };
   }
@@ -332,6 +429,64 @@
   /** @param {uPlot} chart @returns {number[]} */
   function xs(chart) {
     return /** @type {number[]} */ (chart.data[0]);
+  }
+  /* the y ranges taking in each histogram's bins that the x range reaches: uPlot fits them
+     to the points in it alone, and a zoom past a bin's start leaves its top out. The x
+     range, which uPlot sets before the y ones, is kept for them */
+  /** @param {ChartSpec} spec @param {Record<string, uPlot.Scale>} scales */
+  function reachBins(spec, scales) {
+    var histograms = spec.series.reduce(function (found, series, index) {
+      return series.ends === undefined ? found : found.concat([index]);
+    }, /** @type {number[]} */ ([]));
+    if (histograms.length === 0) return;
+    /** @type {[number, number]} */
+    var shown = [-Infinity, Infinity];
+    var x = /** @type {uPlot.Scale} */ (scales.x);
+    var fitX = /** @type {uPlot.Range.Function} */ (rangeFunction(x));
+    /** @type {uPlot.Range.Function} */
+    var keepX = function (chart, min, max, key) {
+      var range = fitX(chart, min, max, key);
+      shown = [/** @type {number} */ (range[0]), /** @type {number} */ (range[1])];
+      return range;
+    };
+    x.range = keepX;
+    ["y", "y2"].forEach(function (key) {
+      var scale = scales[key];
+      if (scale === undefined) return;
+      var log = scale.distr === 3;
+      var fit = rangeFunction(scale);
+      var given = fit !== undefined ? fit : fittedRange(log, true);
+      /** @type {uPlot.Range.Function} */
+      var reaching = function (chart, min, max, scaleKey) {
+        var low = min;
+        var high = max;
+        histograms.forEach(function (index) {
+          var series = /** @type {ChartSeriesSpec} */ (spec.series[index]);
+          if (yScale(series) !== key) return;
+          var starts = /** @type {number[]} */ (ownXs(spec, index));
+          var heights = ownYs(spec, index);
+          var ends = /** @type {number[]} */ (series.ends);
+          starts.forEach(function (start, at) {
+            var height = heights[at];
+            if (height === null || height === undefined) return;  // a gap
+            var top = height + (series.bases === undefined ? 0 : series.bases[at] || 0);
+            if (log && top <= 0) return;  // not drawn
+            if (start >= shown[1] || /** @type {number} */ (ends[at]) <= shown[0]) return;
+            low = low === null ? top : Math.min(low, top);
+            high = high === null ? top : Math.max(high, top);
+          });
+        });
+        return given(chart, low, high, scaleKey);
+      };
+      scale.range = reaching;
+    });
+  }
+  /* the y that a series' own points were sent at, null at a gap */
+  /** @param {ChartSpec} spec @param {number} index @returns {(number | null | undefined)[]} */
+  function ownYs(spec, index) {
+    if (spec.data !== undefined) return /** @type {(number | null)[]} */ (spec.data[index + 1]);
+    var pair = /** @type {uPlot.AlignedData} */ (/** @type {uPlot.AlignedData[]} */ (spec.pairs)[index]);
+    return /** @type {(number | null)[]} */ (pair[1]);
   }
   /* a scale's range, which this script gives as a function, if any */
   /** @param {uPlot.Scale} scale */
@@ -450,12 +605,36 @@
       context.restore();
     };
   }
+  /* the bin of a histogram that holds `x`, from its start to its end: it holds its start,
+     not its end, but the last bin (see `ChartView.bin_at`); null outside its bins */
+  /**
+   * @param {ChartSpec} spec @param {number} index @param {number} x
+   * @returns {[number, number] | null}
+   */
+  function binAt(spec, index, x) {
+    var ends = /** @type {ChartSeriesSpec} */ (spec.series[index]).ends;
+    if (ends === undefined) return null;
+    var starts = /** @type {number[]} */ (ownXs(spec, index));
+    for (var at = 0; at < ends.length; at++) {
+      var start = /** @type {number} */ (starts[at]);
+      var end = /** @type {number} */ (ends[at]);
+      if (start <= x && (x < end || (x === end && at === ends.length - 1))) return [start, end];
+    }
+    return null;
+  }
   /* the point whose value the legend shows at the cursor: uPlot's nearest, but a step
-     line's the last at or before the cursor, whose value it holds there */
+     line's the last at or before the cursor, whose value it holds there, and a
+     histogram's the bin under the cursor */
   /** @param {ChartSpec} spec @returns {uPlot.Cursor.DataIdxRefiner} */
   function heldIndex(spec) {
     return function (chart, seriesIndex, nearest, x) {
       var series = spec.series[seriesIndex - 1];  // none for the x, at 0
+      if (series !== undefined && series.kind === "histogram") {
+        var bin = binAt(spec, seriesIndex - 1, x);
+        // the chart's x: `xs` is this function's own below
+        var found = bin === null ? -1 : chart.data[0].indexOf(bin[0]);
+        return found < 0 ? null : found;
+      }
       if (series === undefined || !series.step || series.kind !== "line" || nearest === null) {
         return nearest;
       }
@@ -605,7 +784,7 @@
     plot.style.height = PNG_HEIGHT - titleHeight - PNG_LEGEND_HEIGHT + "px";
     stage.appendChild(plot);
     document.body.appendChild(stage);
-    var options = chartOptions(plot, spec, PNG_WIDTH);
+    var options = chartOptions(plot, spec, PNG_WIDTH, zoom);
     options.legend = { show: false };
     // the screen's fonts would be tiny on an image this large
     options.axes.forEach(function (axis, index) {
@@ -621,15 +800,12 @@
       if (points.show) points.size = 14;
       else if (series.paths === undefined) series.width = 3;
     });
-    if (zoom !== undefined) {
-      var range = zoom;
-      options.scales.x.range = function () { return [range.min, range.max]; };
-    }
     // read before uPlot takes the options over
     var entries = options.series.slice(1).map(function (series, index) {
       // a bar's stroke is the background, and an area's fill may be paler than its line
       var own = /** @type {ChartSeriesSpec} */ (spec.series[index]);
-      var color = /** @type {string} */ (own.kind === "bar" ? series.fill : series.stroke);
+      var isBars = own.kind === "bar" || own.kind === "histogram";
+      var color = /** @type {string} */ (isBars ? series.fill : series.stroke);
       return { name: own.name, color: color };
     });
     var ink = resolveColor(plot, "var(--color-base-content)");

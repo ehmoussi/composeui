@@ -13,7 +13,7 @@ from qtpy.QtGui import QAction, QColor, QFont, QPalette
 from qtpy.QtWidgets import QGraphicsItem
 
 from composeui.core import chartimage
-from composeui.core.chartcolors import is_dashed, series_color
+from composeui.core.chartcolors import OVERLAID_OPACITY, is_dashed, series_color
 from composeui.core.view import Axis, BarMode, ChartKind, ChartView, LineStyle
 
 if TYPE_CHECKING:
@@ -360,7 +360,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         plot = self.getPlotItem()
         plot.showAxis("right", ChartView.has_y2(self._series, self._reference_lines))
         for index, curve in enumerate(self._series):
-            is_bars = curve.kind is ChartKind.BAR
+            is_bars = curve.is_bars
             if index < len(self._items):
                 is_same_kind = isinstance(self._items[index], pg.BarGraphItem) == is_bars
                 if is_same_kind and self._on_y2[index] == curve.on_y2:
@@ -507,13 +507,33 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         self._crosshair.setPen(pg.mkPen(crosshair))
         self._apply_styles()
 
+    @staticmethod
+    def _across(
+        curve: Series,
+        xs: npt.NDArray[np.float64],
+        slots: dict[int, tuple[float, float]],
+        index: int,
+        *,
+        is_log: bool,
+    ) -> tuple[npt.NDArray[np.float64], float | npt.NDArray[np.float64]]:
+        """Get where the bars of `curve` start across the x axis, at its `xs`, and their width.
+
+        A histogram's across each bin, from where it starts to where it ends; a bar series'
+        across its slot in the group at each x (`ChartView.bar_slots`), by its `index`.
+        """
+        if curve.kind is ChartKind.HISTOGRAM:
+            ends = np.asarray(ChartView.bin_ends(curve, y_log=is_log), dtype=float)
+            return xs, ends - xs
+        offset, width = slots[index]
+        return xs + offset - width / 2, width
+
     def _apply_styles(self) -> None:
         is_dark = self._is_dark()
         background = self.palette().color(QPalette.ColorRole.Window)
         all_bars = {
             index: ChartView.bars_of(curve, self._categories, y_log=self._is_log(on_y2=curve.on_y2))
             for index, curve in enumerate(self._series)
-            if curve.kind is ChartKind.BAR
+            if curve.is_bars
         }
         slots = ChartView.bar_slots(self._series, self._categories, self._bar_mode)
         stacks = (
@@ -521,6 +541,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
             if self._bar_mode is BarMode.STACKED
             else {}
         )
+        overlaid = ChartView.overlaid(self._series, self._bar_mode)
         for index, (item, curve) in enumerate(zip(self._items, self._series)):
             color = curve.color or series_color(index, is_dark=is_dark)
             if isinstance(item, pg.BarGraphItem):
@@ -540,17 +561,20 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
                 if index in stacks:  # on the values before it: never on a log axis
                     starts = np.asarray(stacks[index], dtype=float)
                     tops = starts + heights
-                offset, width = slots[index]
-                # a bar across its slot, from its start to its top
-                across = {"x0": xs + offset - width / 2, "width": width}
+                lefts, width = self._across(curve, xs, slots, index, is_log=is_log)
+                # from its start to its top
+                across = {"x0": lefts, "width": width}
                 along = {"y0": starts, "height": tops - starts}
                 if self._horizontal:
-                    across = {"y0": across["x0"], "height": width}
+                    across = {"y0": lefts, "height": width}
                     along = {"x0": along["y0"], "width": along["height"]}
+                brush = QColor(color)
+                if index in overlaid:
+                    brush.setAlphaF(OVERLAID_OPACITY)
                 item.setOpts(
                     **across,
                     **along,
-                    brush=color,
+                    brush=brush,
                     # a line of the background between neighbouring bars
                     pen=pg.mkPen(background, width=1),
                     name=curve.name,
@@ -635,18 +659,34 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
             if not 0 <= category < len(self._categories):
                 return []
             lines = [self._categories[category]]
-        elif ChartView.is_x_time(self._x, self._categories):
-            # as precise as the series' own times
-            time_format = ChartView.time_format(x for curve in self._series for x in curve.x)
-            lines = [ChartView.time_text(x, time_format)]
         else:
-            lines = [_format(x, self._x.unit)]
+            bins = [
+                found
+                for curve in self._series
+                if curve.kind is ChartKind.HISTOGRAM
+                and (found := ChartView.bin_at(curve, x)) is not None
+            ]
+            # the interval of the first histogram's bin there, else the x
+            values = [bins[0][0], bins[0][1]] if len(bins) > 0 else [x]
+            if ChartView.is_x_time(self._x, self._categories):
+                # as precise as the series' own times
+                time_format = ChartView.time_format(x for curve in self._series for x in curve.x)
+                texts = [ChartView.time_text(value, time_format) for value in values]
+            else:
+                # the unit after the last value alone
+                texts = [_format(value, "") for value in values[:-1]]
+                texts.append(_format(values[-1], self._x.unit))
+            # an en dash between the ends of a bin
+            lines = [" \u2013 ".join(texts)]
         # a bar is hovered across its group's room
         reach = ChartView.bar_step(self._series, self._categories) / 2
         for curve in self._series:
             y: float | None
             y_log = self._is_log(on_y2=curve.on_y2)
-            if curve.kind is ChartKind.BAR:
+            if curve.kind is ChartKind.HISTOGRAM:
+                found = ChartView.bin_at(curve, x)
+                y = None if found is None or (y_log and not found[2] > 0) else found[2]
+            elif curve.kind is ChartKind.BAR:
                 point = _nearest(*ChartView.bars_of(curve, self._categories, y_log=y_log), x)
                 y = None if point is None or abs(point[0] - x) > reach else point[1]
             else:
