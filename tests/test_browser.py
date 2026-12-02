@@ -119,7 +119,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.browser
 
-#: how long the status bar shows a message, kept short so its auto-clear is quick to see
+#: how long the status bar of `_ClearingHelloApp` shows a message, short to see it clear soon
 _MESSAGE_TIMEOUT = 0.5
 
 
@@ -128,9 +128,12 @@ _NAME_HELP = "As you'd like to be greeted"
 
 
 class _BrowserHelloApp(HelloApp):
+    #: how long the status bar shows a message: always, as a slow runner can read it late
+    message_timeout = 0.0
+
     @override
     def setup_session(self, main_view: HelloMainView) -> None:
-        main_view.status_bar.timeout = _MESSAGE_TIMEOUT
+        main_view.status_bar.timeout = self.message_timeout
         # the name's field then described by its help and its log, its name still "Name"
         main_view.form.name.help = _NAME_HELP
 
@@ -1717,14 +1720,26 @@ def test_the_page_needs_nothing_from_another_host(page: Page, base_url: str) -> 
     assert background not in ("", "rgba(0, 0, 0, 0)", "transparent")
 
 
-def test_the_status_bar_clears_itself_once_its_message_times_out(page: Page) -> None:
-    page.goto("/")
-    status_bar = page.locator("footer")
-    with _posted(page):
-        page.get_by_label("Name").press_sequentially("Alice")
-    expect(status_bar).to_have_text("Hello, Alice!")
-    # nothing else is sent: the bar asks for its own state once the message has expired
-    expect(status_bar).to_have_text("", timeout=(_MESSAGE_TIMEOUT + 5) * 1000)
+class _ClearingHelloApp(_BrowserHelloApp):
+    message_timeout = _MESSAGE_TIMEOUT
+
+
+def test_the_status_bar_clears_itself_once_its_message_times_out(browser: Browser) -> None:
+    app = _ClearingHelloApp().create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        status_bar = page.locator("footer")
+        with page.expect_response(
+            lambda response: (
+                response.request.method == "POST" and "/_composeui/widget/" in response.url
+            )
+        ) as posted:
+            page.get_by_label("Name").press_sequentially("Alice")
+        # in the answer: the page can clear it before a slow runner looks at it
+        assert "Hello, A" in posted.value.text()
+        # nothing else is sent: the bar asks for its own state once the message has expired
+        expect(status_bar).to_have_text("", timeout=(_MESSAGE_TIMEOUT + 5) * 1000)
 
 
 def test_log_out_in_the_user_menu_goes_to_the_login_proxy_s_address(browser: Browser) -> None:

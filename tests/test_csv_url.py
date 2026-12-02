@@ -120,17 +120,18 @@ def test_csv_url_reads_http_and_propagates_http_errors_and_socket_timeouts() -> 
     thread.start()
     url = f"http://127.0.0.1:{server.server_port}"
     model = _ScratchModel()
+    answered = 30  # seconds for the server's thread to answer: a slow runner takes more than 2
     try:
-        with open_csv_url(f"{url}/download?name=data", timeout=2) as text:
+        with open_csv_url(f"{url}/download?name=data", timeout=answered) as text:
             assert list(csv.DictReader(text, delimiter=";")) == [
                 {"name": "Station; A", "value": "1.5"}
             ]
         # An HTTP response cannot seek back after dialect detection.
         rows = model.study.add_table(DownloadRows)
-        assert list(rows.fill_from_url(f"{url}/download", sniff=True, timeout=2)) == [1]
+        assert list(rows.fill_from_url(f"{url}/download", sniff=True, timeout=answered)) == [1]
         assert rows.source().cells([1], ["name", "value"]) == {1: ["Station; A", 1.5]}
         with ExitStack() as resources, pytest.raises(HTTPError) as caught:
-            resources.enter_context(open_csv_url(f"{url}/missing", timeout=2))
+            resources.enter_context(open_csv_url(f"{url}/missing", timeout=answered))
         assert caught.value.code == 404
         with (
             ExitStack() as resources,

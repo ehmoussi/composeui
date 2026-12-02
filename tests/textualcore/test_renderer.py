@@ -78,6 +78,7 @@ from tests.textualcore.support import _app_of, _field_widget, _widget
 @pytest.mark.asyncio
 async def test_textual_app_renders_and_round_trips_input_and_radio_selection() -> None:
     view = TextualDemoMainView()
+    view.status_bar.timeout = 0  # its message stays: a slow runner reads it after a timeout
     view.render(RendererType.TEXTUAL)
     assert isinstance(view.renderer, TextualMainRenderer)
     app = view.renderer.app

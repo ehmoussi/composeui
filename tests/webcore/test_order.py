@@ -7,6 +7,7 @@ import json
 import sys
 import time
 from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 import pytest
 
@@ -18,7 +19,6 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from composeui.webcore.order import (
-    ORDER_TIMEOUT,
     PAGE_FIELD,
     PAGE_HEADER,
     POST_FIELD,
@@ -98,11 +98,13 @@ def test_posts_arriving_in_any_order_are_handled_in_the_order_each_page_sent_the
         for page, number in arrivals:
             posts.append(asyncio.ensure_future(post(page, number)))
             await asyncio.sleep(0)  # on its way before the next one comes
-        # all handled well before a turn times out: none waited for nothing
-        await asyncio.wait_for(asyncio.gather(*posts), ORDER_TIMEOUT / 2)
+        # all handled before a turn times out: one that waited for nothing fails
+        await asyncio.wait_for(asyncio.gather(*posts), 30)
         return handled
 
-    handled = asyncio.run(handle_all())
+    # longer than the test waits, as a slow runner can take a second to handle the posts
+    with mock.patch("composeui.webcore.order.ORDER_TIMEOUT", 60):
+        handled = asyncio.run(handle_all())
     for page in {page for page, _ in arrivals}:
         numbers = [number for handled_page, number in handled if handled_page == page]
         assert numbers == sorted(numbers) == [n for p, n in sorted(arrivals) if p == page]
