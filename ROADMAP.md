@@ -195,6 +195,10 @@ Not on Textual.
   the `Mesh` that `Mesh.from_meshlane`, `from_medcoupling` or `from_mefikit` makes of it.
 - **Picking cells and groups** (Now). A click on the 3D view emits the cell or the group under
   it.
+- **Values at the corners of each cell** (Next). A field with a value per corner of each cell,
+  such as a MED file's ELNO stress, kept as one array with an offset per cell, as VTK's
+  quadrature data is. The drawn surface gives each face its own corners, so the jumps between
+  cells show and no mean hides a peak. The mesh's points stay shared.
 
 ## Geometry
 
