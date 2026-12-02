@@ -25,6 +25,7 @@ make lint          # ruff format + ruff check --fix
 make mypy          # mypy on composeui, examples and tests, Qt binding resolved to PySide6
 make typecheck     # mypy on source + tests; Pyright, Pyrefly and ty on tests
 make pyright pyrefly ty  # individual test checkers
+make type-coverage # each `Any` and ignore that Pyrefly finds in src/, before a release
 make test          # pytest in parallel, with coverage (browser tests excluded)
 make slow-test     # the tests three times, one side of their races late each time
 make mesh-test     # the mesh view's tests with VTK, on a display (not offscreen)
@@ -386,10 +387,18 @@ settings, add the two environments.
 
 To release a version, for example 0.3.0:
 
-1. On `main`, give the version's entry in `CHANGELOG.md` its date
+1. Run `make type-coverage`, and read its list of each `Any` and ignore in `src/`.
+   - Fix an `Any` that reaches the callers, such as a function's return.
+   - Keep an `Any` for `*args` and `**kwargs` passed on to a toolkit, for JSON data, and in
+     an override of a method that its base class declares with `Any`.
+
+   The command has no minimum, and does not fail on its percentages. They count the
+   annotations, not how far an `Any` reaches. The command does not list the attributes
+   without an annotation, such as `self.low = 0`: the type checkers infer their types.
+2. On `main`, give the version's entry in `CHANGELOG.md` its date
    (`## [0.3.0] - 2026-11-20`), and set the `composeui-version` of the agent skill and its
    text to the minor version (`0.3`).
-2. Tag `main`'s commit, and push the tag. Name the commit: a pull request's merge makes a new
+3. Tag `main`'s commit, and push the tag. Name the commit: a pull request's merge makes a new
    commit, so its branch's commit is not in `main`'s history, and a tag on it would leave the
    next development versions counting from the previous tag.
 
@@ -398,7 +407,7 @@ To release a version, for example 0.3.0:
    git tag -a v0.3.0 -m v0.3.0 origin/main
    git push origin v0.3.0
    ```
-3. In the run of the Release workflow, approve the deployment to `testpypi`, then the one to
+4. In the run of the Release workflow, approve the deployment to `testpypi`, then the one to
    `pypi` (Review deployments). Each environment asks for a reviewer.
 
 The tag's commit must be on `main`: the workflow stops otherwise. It runs the tests again,
