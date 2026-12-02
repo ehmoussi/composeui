@@ -492,7 +492,7 @@ def test_closing_a_model_waits_for_no_write_running_whose_end_closes_it() -> Non
         with model.study.parts.connection() as db:
             connections.append(db)
             writing.set()
-            done.wait(10)
+            done.wait(30)
             # closed under this statement, the connection can crash the whole process
             written.append(db.execute("INSERT INTO part(name) VALUES ('bolt')").rowcount)
 
@@ -501,7 +501,7 @@ def test_closing_a_model_waits_for_no_write_running_whose_end_closes_it() -> Non
     assert writing.wait(5)
     closing = threading.Thread(target=model.close)  # as closing the app does
     closing.start()
-    closing.join(2)
+    closing.join(10)  # a close that waited for the write would wait for `done`
     is_closed = not closing.is_alive()
     done.set()
     writer.join(5)
@@ -573,6 +573,8 @@ def test_python_exits_during_a_job_s_statement_once_it_s_interrupted(
     result = _run_exit_program(
         tmp_path,
         """\
+# the exit's wait ends once the job's statement stops: a slow runner stops it after 0.1 s
+sqlitemodel.INTERRUPTED_WAIT_SECONDS = 30
 running = threading.Event()
 
 def started():
