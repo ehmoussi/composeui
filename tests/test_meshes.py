@@ -6,6 +6,7 @@ import copy
 import json
 import math
 import pickle
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 import pytest
@@ -28,7 +29,7 @@ from composeui.core.view import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
 np = pytest.importorskip("numpy")
@@ -725,6 +726,106 @@ class _MeshioMesh(NamedTuple):
     points: Any
     cells: list[_MeshioBlock]
     cell_sets: dict[str, list[Optional[list[int]]]]
+    point_data: Mapping[str, Any] = MappingProxyType({})
+    cell_data: Mapping[str, list[Any]] = MappingProxyType({})
+    field_data: Mapping[str, Any] = MappingProxyType({})
+
+
+def _meshio_with_data(**data: Any) -> _MeshioMesh:
+    """Get a meshio mesh with blocks in another order than a mesh's, and `data`.
+
+    Its cells: a vertex, a triangle, a tetrahedron and two triangles, numbered 0 to 4, then an
+    empty block of quads. A mesh's cells are the triangles 1, 3 and 4, then the tetrahedron 2.
+    """
+    blocks = [
+        _MeshioBlock("vertex", [[4]]),
+        _MeshioBlock("triangle", [[0, 2, 1]]),
+        _MeshioBlock("tetra", [[0, 1, 2, 3]]),
+        _MeshioBlock("triangle", [[0, 1, 3], [1, 2, 3]]),
+        _MeshioBlock("quad", []),
+    ]
+    return _MeshioMesh([*_POINTS, [1, 1, 1]], blocks, {}, **data)
+
+
+def _values(mesh: Mesh, name: str) -> list[Any]:
+    """Get the values of the field `name` as lists, None for NaN."""
+    return [
+        None if np.isnan(row).any() else row.tolist()
+        for row in mesh.fields[name].values.reshape(len(mesh.fields[name].values), -1)
+    ]
+
+
+def test_a_meshio_mesh_s_data_become_fields_whose_cell_values_follow_the_mesh_s_cells() -> None:
+    mesh = Mesh.from_meshlane(
+        _meshio_with_data(
+            point_data={
+                "T": np.arange(5.0),
+                "Q": np.arange(5.0),
+                "point_tags": np.zeros(5, dtype=int),
+                "vtkOriginalPointIds": np.arange(5),  # in a VTU file that ParaView wrote
+                "label": np.array(list("abcde")),
+            },
+            cell_data={
+                "T": [[9.0], [10.0], [11.0], [13.0, 14.0], []],  # hidden by the point data
+                "P": [[9.0], [10.0], None, [13.0, 14.0], []],
+                "V[1] - 0.5": [None, [[1, 2]], [[3, 4]], [[5, 6], [7, 8]], np.zeros((0, 2))],
+                "cell_tags": [[0], [0], [0], [0, 0], []],
+                "gmsh:physical": [[1], [1], [1], [1, 1], []],
+                "S_ELNO": [None, np.ones((1, 3, 2)), None, None, None],
+            },
+            # a MED file's: the components of each field, in the order of the fields
+            field_data={
+                "med:field_units": {"V": (b"", b""), "P": (b"", b""), "Q": (b"", b"")},
+                # a name with a space: meshlane splits it in two
+                "med:nom": [["VX", "VY"], ["P"], ["Q", "1"]],
+            },
+        )
+    )
+    assert list(mesh.fields) == ["T", "Q", "P", "V[1] - 0.5"]
+    assert mesh.fields["T"].on is FieldLocation.POINTS
+    assert mesh.fields["T"].values.tolist() == [0, 1, 2, 3, 4]
+    assert mesh.fields["P"].on is FieldLocation.CELLS
+    assert _values(mesh, "P") == [[10], [13], [14], None]  # the tetrahedron has none
+    assert _values(mesh, "V[1] - 0.5") == [[1, 2], [5, 6], [7, 8], [3, 4]]
+    assert mesh.fields["V[1] - 0.5"].component_names == ("VX", "VY")
+    assert mesh.fields["P"].component_names == ("P",)
+    assert mesh.fields["T"].component_names == ("0",)  # a field the file doesn't name
+    assert mesh.fields["Q"].component_names == ("0",)  # names that don't fit its components
+    picked = Mesh.from_meshlane(
+        _meshio_with_data(
+            point_data={"T": np.arange(5.0)}, cell_data={"cell_tags": [[0], [0], [0], [0, 0], []]}
+        ),
+        fields=["cell_tags"],
+    )
+    assert list(picked.fields) == ["cell_tags"]
+
+
+@pytest.mark.parametrize(
+    ("fields", "error", "message"),
+    [
+        ("P", TypeError, r"fields='P', a name: give a list of names, \['P'\]"),
+        (["Q"], ValueError, "Cannot find the field 'Q': the mesh's fields are 'T', 'P'"),
+        (["S_ELNO"], ValueError, r"several values per cell of block 1 \(triangle\), such as"),
+        (["short"], ValueError, r"of 1 values on the 2 cells of block 3 \(triangle\)"),
+        (["mixed"], ValueError, "'mixed' of blocks of different counts of components"),
+        (["label"], ValueError, "'label' of <U1 values: give numbers"),
+    ],
+)
+def test_a_meshio_mesh_s_data_that_a_field_cannot_hold_raises(
+    fields: Any, error: type[Exception], message: str
+) -> None:
+    data = _meshio_with_data(
+        point_data={"T": np.arange(5.0)},
+        cell_data={
+            "P": [None] * 5,
+            "S_ELNO": [None, np.ones((1, 3, 2)), None, None, None],
+            "short": [None, None, None, [1.0], None],
+            "mixed": [None, [1.0], [[1.0, 2.0]], None, None],
+            "label": [None, ["a"], None, None, None],
+        },
+    )
+    with pytest.raises(error, match=message):
+        Mesh.from_meshlane(data, fields=fields)
 
 
 def test_a_meshio_mesh_joins_its_blocks_of_a_kind_keeps_the_corners_and_skips_vertices() -> None:
@@ -820,6 +921,10 @@ class _MedFileUMesh(NamedTuple):
 
     coords: Any
     levels: dict[int, tuple[list[tuple[int, ...]], dict[str, list[int]]]]
+    dimension: int = 3
+
+    def getMeshDimension(self) -> int:  # noqa: N802 (MEDCoupling's name)
+        return self.dimension
 
     def getCoords(self) -> _MedArray:  # noqa: N802 (MEDCoupling's name)
         return _MedArray(self.coords)
@@ -840,6 +945,48 @@ class _MedFileUMesh(NamedTuple):
         return _MedArray(self.levels[level][1][name])
 
 
+class _MedFieldArray(NamedTuple):
+    values: Any
+    infos: list[str]
+
+    def toNumPyArray(self) -> Any:  # noqa: N802 (MEDCoupling's name)
+        return np.array(self.values, dtype=float)
+
+    def getInfoOnComponents(self) -> list[str]:  # noqa: N802 (MEDCoupling's name)
+        return self.infos
+
+
+class _MedDimension(NamedTuple):
+    dimension: int
+
+    def getMeshDimension(self) -> int:  # noqa: N802 (MEDCoupling's name)
+        return self.dimension
+
+
+class _MedField(NamedTuple):
+    """What a `MEDCouplingFieldDouble` has: its name, place, values, and its mesh's dimension."""
+
+    name: str
+    place: int
+    values: Any
+    infos: list[str]
+    dimension: int = 3
+
+    def getName(self) -> str:  # noqa: N802 (MEDCoupling's name)
+        return self.name
+
+    def getTypeOfField(self) -> int:  # noqa: N802 (MEDCoupling's name)
+        return self.place
+
+    def getArray(self) -> _MedFieldArray:  # noqa: N802 (MEDCoupling's name)
+        return _MedFieldArray(self.values, self.infos)
+
+    def getMesh(self) -> _MedDimension:  # noqa: N802 (MEDCoupling's name)
+        return _MedDimension(self.dimension)
+
+
+#: MEDCoupling's places of a field's values (`ON_*`)
+_ON_CELLS, _ON_NODES, _ON_GAUSS_NE = 0, 1, 3
 #: MEDCoupling's types of cells (`NORM_*`)
 _POINT1, _SEG2, _TRI3, _QUAD4, _POLYGON, _TETRA4, _PYRA5, _TETRA10 = 0, 1, 3, 4, 5, 14, 15, 20
 
@@ -888,6 +1035,86 @@ def test_a_medcoupling_mesh_of_cells_that_a_mesh_cannot_hold_raises(code: int, n
         Mesh.from_medcoupling(_MedCouplingUMesh(_POINTS, cells))
 
 
+def _med_levels() -> _MedFileUMesh:
+    """Get a MED file's mesh of a tetrahedron, a pyramid and a vertex, then a quad under them."""
+    volume: list[tuple[int, ...]] = [(_TETRA4, 0, 1, 6, 2), (_PYRA5, 0, 3, 2, 1, 8), (_POINT1, 5)]
+    faces: list[tuple[int, ...]] = [(_QUAD4, 0, 1, 2, 3)]
+    return _MedFileUMesh([*_CUBE, (0.5, 0.5, 0.5)], {0: (volume, {}), -1: (faces, {})})
+
+
+def test_a_medcoupling_field_has_values_on_the_nodes_or_on_its_level_s_cells_only() -> None:
+    depl = _MedField("DEPL", _ON_NODES, np.ones((9, 3)), ["DX [m]", "DY [m]", "DZ [m]"])
+    temp = _MedField("TEMP", _ON_CELLS, [1.0, 2.0, 3.0], [""])
+    pres = _MedField("PRES", _ON_CELLS, [7.0], ["P [Pa]"], dimension=2)
+    mesh = Mesh.from_medcoupling(_med_levels(), fields=[depl, temp, pres])
+    assert mesh.fields["DEPL"].on is FieldLocation.POINTS
+    assert mesh.fields["DEPL"].component_names == ("DX", "DY", "DZ")
+    assert mesh.fields["TEMP"].on is FieldLocation.CELLS
+    assert _values(mesh, "TEMP") == [[1], [2], None]  # the vertex 3 left out, the quad without
+    assert _values(mesh, "PRES") == [None, None, [7]]
+    assert mesh.fields["PRES"].component_names == ("P",)
+    assert mesh.fields["TEMP"].component_names == ("0",)  # no info: the default name
+    alone = Mesh.from_medcoupling(
+        _MedCouplingUMesh(_POINTS, [(_TRI3, 0, 1, 2), (_POINT1, 3), (_TRI3, 0, 1, 3)]),
+        fields=[_MedField("P", _ON_CELLS, [4.0, 5.0, 6.0], ["P"])],
+    )
+    assert _values(alone, "P") == [[4], [6]]
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        (
+            [_MedField("SIEF", _ON_GAUSS_NE, np.ones((9, 2)), ["SIXX", "SIYY"])],
+            "'SIEF' of MEDCoupling's ON_GAUSS_NE values: give a field on the nodes or the cells",
+        ),
+        ([_MedField("F", 9, [1.0], [""])], "'F' of MEDCoupling's type 9 values"),
+        (
+            [_MedField("T", _ON_NODES, np.ones(9), [""])] * 2,
+            "two fields named 'T': give each field its own name",
+        ),
+        (
+            [_MedField("E", _ON_CELLS, [1.0], [""], dimension=1)],
+            "'E' on the cells of level -2: the mesh has none",
+        ),
+        (
+            [_MedField("T", _ON_CELLS, [1.0, 2.0], [""])],
+            "'T' of 2 values on the 3 cells of level 0",
+        ),
+    ],
+)
+def test_a_medcoupling_field_that_a_mesh_cannot_hold_raises(
+    fields: list[_MedField], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        Mesh.from_medcoupling(_med_levels(), fields=fields)
+
+
+class _MedFileFieldMultiTS(NamedTuple):
+    """What a `MEDFileFields` holds: a field of a file at each time step, not their values."""
+
+    name: str
+
+    def getName(self) -> str:  # noqa: N802 (MEDCoupling's name)
+        return self.name
+
+
+def test_the_fields_of_a_med_file_given_to_medcoupling_raise_with_how_to_read_them() -> None:
+    file_fields: Any = [_MedFileFieldMultiTS("DEPL")]  # what iterating a MEDFileFields gives
+    with pytest.raises(
+        TypeError,
+        match=r"of a _MedFileFieldMultiTS: give a MEDCouplingFieldDouble, such as ReadField\(",
+    ):
+        Mesh.from_medcoupling(_med_levels(), fields=file_fields)
+
+
+def test_one_medcoupling_field_given_without_a_list_raises() -> None:
+    # a real field is iterable, and gives a field of each of its cells
+    field: Any = _MedField("TEMP", _ON_CELLS, [1.0, 2.0, 3.0], [""])
+    with pytest.raises(TypeError, match=r"fields=, a field: give a list of fields, \[field\]"):
+        Mesh.from_medcoupling(_med_levels(), fields=field)
+
+
 def test_a_medcoupling_group_of_cells_outside_its_level_raises() -> None:
     # the cell 1 of the volumes would be the triangle, the cell 1 of the mesh
     levels: dict[int, tuple[list[tuple[int, ...]], dict[str, list[int]]]] = {
@@ -898,11 +1125,17 @@ def test_a_medcoupling_group_of_cells_outside_its_level_raises() -> None:
         Mesh.from_medcoupling(_MedFileUMesh(_POINTS, levels))
 
 
-def test_a_med_file_read_with_medcoupling_keeps_its_cells_their_order_and_its_face_group(
-    tmp_path: Path,
-) -> None:
-    mc = pytest.importorskip("medcoupling")
+def _write_med_block(
+    mc: Any, path: str, *, pyramids: bool = True
+) -> tuple[Any, list[tuple[int, ...]]]:
+    """Write the row of cubes of `_mixed_block` and the quads under it in a MED file at `path`.
+
+    Get the mesh of the cubes, and its cells in the file's order, each with its points in VTK's
+    order. Without `pyramids`, the last cube is left empty.
+    """
     points, cells = _mixed_block()
+    if not pyramids:
+        del cells[CellType.PYRAMID]
     types = {
         CellType.TETRA: mc.NORM_TETRA4,
         CellType.PYRAMID: mc.NORM_PYRA5,
@@ -920,12 +1153,12 @@ def test_a_med_file_read_with_medcoupling_keeps_its_cells_their_order_and_its_fa
     volume = mc.MEDCouplingUMesh("block", 3)
     volume.setCoords(coords)
     volume.allocateCells()
+    order: list[tuple[int, ...]] = []
     for kind in sorted(cells, key=types.__getitem__):  # a MED file's order: by type
-        for cell in cells[kind][:, med_corners[kind]].tolist():
-            volume.insertNextCell(types[kind], cell)
+        for cell, med_cell in zip(cells[kind].tolist(), cells[kind][:, med_corners[kind]].tolist()):
+            volume.insertNextCell(types[kind], med_cell)
+            order.append(tuple(cell))
     volume.finishInsertingCells()
-    absolute = False  # signed volumes: positive for a cell in MED's order
-    assert (volume.getMeasureField(absolute).getArray().toNumPyArray() > 0).all()
     faces = mc.MEDCouplingUMesh("block", 2)
     faces.setCoords(coords)
     faces.allocateCells()
@@ -938,14 +1171,89 @@ def test_a_med_file_read_with_medcoupling_keeps_its_cells_their_order_and_its_fa
     bottom = mc.DataArrayInt([0, 1, 2, 3])  # a NumPy array must have its width: 32 bits on Windows
     bottom.setName("bottom")
     file_mesh.setGroupsAtLevel(-1, [bottom])
-    path = str(tmp_path / "block.med")
     file_mesh.write(path, 2)
+    return volume, order
+
+
+def test_a_med_file_read_with_medcoupling_keeps_its_cells_their_order_and_its_face_group(
+    tmp_path: Path,
+) -> None:
+    mc = pytest.importorskip("medcoupling")
+    _points, cells = _mixed_block()
+    path = str(tmp_path / "block.med")
+    volume, _order = _write_med_block(mc, path)
+    absolute = False  # signed volumes: positive for a cell in MED's order
+    assert (volume.getMeasureField(absolute).getArray().toNumPyArray() > 0).all()
 
     mesh = Mesh.from_medcoupling(mc.MEDFileUMesh.New(path))
     assert _same_cells(mesh, {**cells, CellType.QUAD: _bottom()})
     assert _rows(mesh, mesh.groups["bottom"]) == {tuple(face) for face in _bottom().tolist()}
     assert _normals_point_out(_solids(mesh))
     assert _same_cells(Mesh.from_medcoupling(volume), cells)
+
+
+def _read_with_medcoupling(path: str) -> tuple[Mesh, str, Optional[str]]:
+    mc = pytest.importorskip("medcoupling")
+    file_mesh = mc.MEDFileUMesh.New(path)
+    # the two ways that the user guide shows: a field of a MEDFileFields on the mesh read once,
+    # and ReadField
+    fields = [
+        mc.MEDFileFields.New(path)["TEMP"][1].field(file_mesh),
+        mc.ReadField(path, "DEPL", 0, -1),
+    ]
+    return Mesh.from_medcoupling(file_mesh, fields=fields), "TEMP", "DEPL"
+
+
+def _read_with_meshlane(path: str) -> tuple[Mesh, str, Optional[str]]:
+    meshlane = pytest.importorskip("meshlane")
+    pytest.importorskip("h5py")
+    # a field of one step keeps its name, the others take their step's index and time
+    return Mesh.from_meshlane(meshlane.read(path)), "TEMP[1] - 1.5", "DEPL"
+
+
+def _read_with_mefikit(path: str) -> tuple[Mesh, str, Optional[str]]:
+    mf = pytest.importorskip("mefikit")
+    # mefikit's reader leaves out the fields on the nodes
+    return Mesh.from_mefikit(mf.MedFile.read(path)["block"]), "TEMP_step_1_time_1.5", None
+
+
+@pytest.mark.parametrize("read", [_read_with_medcoupling, _read_with_meshlane, _read_with_mefikit])
+def test_a_med_result_file_gives_its_fields_on_the_cells_that_have_them(
+    tmp_path: Path, read: Callable[[str], tuple[Mesh, str, Optional[str]]]
+) -> None:
+    mc = pytest.importorskip("medcoupling")  # writes the file
+    path = str(tmp_path / "result.med")
+    volume, order = _write_med_block(mc, path, pyramids=False)  # mefikit has none
+    for iteration, time in ((0, 0.0), (1, 1.5)):
+        temp = mc.MEDCouplingFieldDouble(mc.ON_CELLS, mc.ONE_TIME)
+        temp.setName("TEMP")
+        temp.setMesh(volume)
+        temp.setTime(time, iteration, -1)
+        values = mc.DataArrayDouble(100.0 * iteration + np.arange(float(len(order))))
+        values.setInfoOnComponents(["T [K]"])
+        temp.setArray(values)
+        mc.WriteFieldUsingAlreadyWrittenMesh(path, temp)
+    depl = mc.MEDCouplingFieldDouble(mc.ON_NODES, mc.ONE_TIME)
+    depl.setName("DEPL")
+    depl.setMesh(volume)
+    depl.setTime(0.0, 0, -1)
+    displacements = mc.DataArrayDouble(2 * volume.getCoords().toNumPyArray())
+    displacements.setInfoOnComponents(["DX [m]", "DY [m]", "DZ [m]"])
+    depl.setArray(displacements)
+    mc.WriteFieldUsingAlreadyWrittenMesh(path, depl)
+
+    mesh, temp_name, depl_name = read(path)
+    cells = [tuple(cell) for indices in mesh.cells.values() for cell in indices.tolist()]
+    by_cell = dict(zip(cells, _values(mesh, temp_name)))
+    # the second step's values on the cubes, in the file's order, and none on the quads
+    expected = {cell: [100.0 + position] for position, cell in enumerate(order)}
+    assert by_cell == {**expected, **{tuple(face): None for face in _bottom().tolist()}}
+    assert mesh.fields[temp_name].on is FieldLocation.CELLS
+    if depl_name is not None:
+        assert mesh.fields[depl_name].on is FieldLocation.POINTS
+        assert mesh.fields[depl_name].values.tolist() == (2 * mesh.points).tolist()
+        assert mesh.fields[depl_name].component_names == ("DX", "DY", "DZ")
+        assert mesh.fields[temp_name].component_names == ("T",)
 
 
 def test_a_structured_medcoupling_mesh_and_a_line_s_points_give_their_cells_and_groups(
@@ -986,12 +1294,20 @@ class _MefikitGroup(NamedTuple):
         return self.numbers
 
 
+class _MefikitField(NamedTuple):
+    per_block: dict[str, Any]
+
+    def values(self) -> dict[str, Any]:
+        return self.per_block
+
+
 class _MefikitUMesh(NamedTuple):
     """What a mefikit `UMesh` has: on every Python, as mefikit needs 3.10."""
 
     points: Any
     cell_blocks: dict[str, Any]
     groups: dict[str, _MefikitGroup]
+    fields: Mapping[str, _MefikitField] = MappingProxyType({})
 
     def coords(self) -> Any:
         return self.points
@@ -1023,6 +1339,18 @@ def test_a_mefikit_mesh_gives_its_blocks_corners_and_groups_and_skips_vertices()
     assert mesh.cells[CellType.TETRA].tolist() == [list(_TETRAHEDRA[0])]
     assert mesh.groups["base"].tolist() == [3]
     assert mesh.groups["solids"].tolist() == [0, 2]
+
+
+def test_a_mefikit_mesh_s_fields_follow_its_cells_without_values_on_a_block_that_has_none() -> None:
+    blocks = {"VERTEX": [[3]], "TRI3": [[0, 1, 2]], "TET4": [[0, 1, 2, 3]], "QUAD4": [[0, 1, 2, 3]]}
+    fields = {
+        "F": _MefikitField({"VERTEX": [[9.0, 9.0]], "TET4": [[3.0, 4.0]], "TRI3": [[1.0, 2.0]]}),
+        "label": _MefikitField({"TRI3": ["a"]}),
+    }
+    mesh = Mesh.from_mefikit(_MefikitUMesh(_POINTS, blocks, {}, fields))
+    assert list(mesh.fields) == ["F"]
+    assert mesh.fields["F"].on is FieldLocation.CELLS
+    assert _values(mesh, "F") == [[1, 2], [3, 4], None]
 
 
 @pytest.mark.parametrize("kind", ["PGON", "PHED"])
@@ -1063,6 +1391,7 @@ class _PyvistaGrid(NamedTuple):
     cell_connectivity: Any
     offset: Any
     cell_data: dict[str, Any]
+    point_data: Mapping[str, Any] = MappingProxyType({})
 
 
 def _pyvista_grid(
@@ -1106,6 +1435,7 @@ def test_a_pyvista_grid_keeps_its_cells_corners_and_order_and_its_boolean_groups
     ]
     chosen = [True, True, False, False, False, True, False, True]
     grid = _pyvista_grid(points, rows, {"chosen": np.array(chosen), "level": np.arange(8)})
+    grid = grid._replace(point_data={"T": np.arange(9.0), "vtkValidPointMask": np.ones(9)})
     mesh = Mesh.from_pyvista(_PyvistaImage(grid), groups=["chosen"])
     assert list(mesh.cells) == [
         CellType.TRIANGLE,
@@ -1120,6 +1450,10 @@ def test_a_pyvista_grid_keeps_its_cells_corners_and_order_and_its_boolean_groups
     assert mesh.cells[CellType.LINE].tolist() == [[0, 1], [1, 2]]
     # the second triangle, the voxel and the second curve
     assert mesh.groups["chosen"].tolist() == [1, 3, 6]
+    # the numbers, not the booleans of the group nor VTK's own arrays
+    assert list(mesh.fields) == ["T", "level"]
+    assert mesh.fields["T"].values.tolist() == list(range(9))
+    assert mesh.fields["level"].values.tolist() == [2, 5, 4, 0, 3, 6, 7]  # the vertex 1 left out
     with pytest.raises(ValueError, match="'level' of int64 cell data: give booleans"):
         Mesh.from_pyvista(grid, groups=["level"])
     with pytest.raises(TypeError, match=r"give a list of names, \['chosen'\]"):

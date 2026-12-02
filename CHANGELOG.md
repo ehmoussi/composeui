@@ -29,6 +29,14 @@ backends' modules included, can change in any release without an entry here.
   `shown_field` and `shown_component`. `ColorScale.positions_of` gives where the numbers of an
   array fall on a scale.
 
+- `Mesh.from_meshlane`, `from_medcoupling`, `from_mefikit` and `from_pyvista` make the fields of
+  the other library's mesh, such as a MED file's displacement or temperature, the fields of the
+  `Mesh`: the point data and the cell data of meshlane and PyVista, the cell fields of mefikit,
+  and the `MEDCouplingFieldDouble` given to `from_medcoupling(mesh, fields=...)`. `fields=`
+  names the fields to keep. A cell's value goes to its cell, and a cell without one has NaN.
+  A field with several values per cell, such as a MED file's ELNO field, is left out, or
+  raises a `ValueError` when the app names it or gives it to `from_medcoupling`.
+
 - `histogram` in `composeui.core.histogram` computes count, percent, or density for bins
   with the edges the app supplies.
 

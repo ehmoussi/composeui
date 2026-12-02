@@ -191,8 +191,6 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
 
 Not on Textual.
 
-- **Fields of mesh files** (Now). The fields of a mesh of meshlane, MEDCoupling or mefikit, on
-  the `Mesh` that `Mesh.from_meshlane`, `from_medcoupling` or `from_mefikit` makes of it.
 - **Picking cells and groups** (Now). A click on the 3D view emits the cell or the group under
   it.
 - **Values at the corners of each cell** (Next). A field with a value per corner of each cell,
