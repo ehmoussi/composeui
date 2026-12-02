@@ -25,6 +25,7 @@ from composeui.webcore.webrenderer import WebRenderer
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from composeui.core._views.controls import StepRules
     from composeui.core.signal import Signal, SignalNoArgs
 
 
@@ -238,7 +239,7 @@ class WebSliderRenderer(WebRenderer[SliderViewLike]):
     _role = "slider"
     is_labelable = False
     #: the arithmetic of its steps
-    _steps: ClassVar[Any] = SliderMixin
+    _steps: ClassVar[StepRules] = SliderMixin
 
     def __init__(self, view: SliderViewLike) -> None:
         super().__init__(view)

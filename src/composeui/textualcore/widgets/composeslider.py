@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar, Optional
+from typing import TYPE_CHECKING, ClassVar, Optional
 
 from rich.text import Text
 from textual.binding import Binding, BindingType
@@ -14,6 +14,8 @@ if TYPE_CHECKING:
     from textual import events
     from textual.app import RenderResult
     from textual.timer import Timer
+
+    from composeui.core._views.controls import StepRules
 
 
 class DragReportMixin(Widget):
@@ -114,7 +116,7 @@ class ComposeSlider(DragReportMixin, can_focus=True):
         self.step: float = 1
         self.is_filled = True
         #: the arithmetic of the steps: `SliderMixin`, or `FloatSliderMixin` for decimals
-        self.steps: Any = SliderMixin
+        self.steps: StepRules = SliderMixin
         self.last = 0
         self.position = 0
         self._is_dragging = False
@@ -122,17 +124,17 @@ class ComposeSlider(DragReportMixin, can_focus=True):
 
     @property
     def shown_value(self) -> float:
-        return self._value_at(self.position)  # type: ignore[no-any-return]
+        return self._value_at(self.position)
 
     def shown_text(self) -> str:
         """Get the value's text, drawn beside the track."""
         return self._text_at(self.position)
 
-    def _value_at(self, position: int) -> Any:
+    def _value_at(self, position: int) -> float:
         return self.steps.value_at(position, self.first, self.step)
 
     def _text_at(self, position: int) -> str:
-        return self.steps.shown_text(self._value_at(position), self.first, self.step)  # type: ignore[no-any-return]
+        return self.steps.shown_text(self._value_at(position), self.first, self.step)
 
     def set_steps(self, first: float, step: float, last: int, position: int) -> None:
         """Show `position` out of `last` steps of `step` from `first`, without `moved`."""

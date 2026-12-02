@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
     from textual.widgets.button import ButtonVariant as ButtonVariantName
 
+    from composeui.core._views.controls import StepRules
     from composeui.core.signal import Signal, SignalNoArgs
 
 
@@ -44,7 +45,7 @@ class SliderViewLike(ViewLike, Protocol):
 class TextualSliderRenderer(TextualWidgetRenderer[SliderViewLike, ComposeSlider]):
     _marks_invalid = True
     #: the arithmetic of its steps
-    _steps: ClassVar[Any] = SliderMixin
+    _steps: ClassVar[StepRules] = SliderMixin
 
     def __init__(self, view: SliderViewLike) -> None:
         super().__init__(view)

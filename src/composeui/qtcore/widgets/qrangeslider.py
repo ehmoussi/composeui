@@ -17,6 +17,8 @@ from composeui.qtcore.widgets.qvalueslider import report_timer
 if TYPE_CHECKING:
     from qtpy.QtGui import QKeyEvent, QMouseEvent, QPaintEvent
 
+    from composeui.core._views.controls import StepRules
+
 #: pixels between the track and the ends
 _GAP = 8
 
@@ -49,7 +51,7 @@ class QRangeSlider(QSlider):
         self.first: float = 0
         self.step: float = 1
         #: the arithmetic of the steps: `SliderMixin`, or `FloatSliderMixin` for decimals
-        self.steps: Any = SliderMixin
+        self.steps: StepRules = SliderMixin
         self.low = 0
         self.high = 0
         #: the handle the keys move: 0 the low one, 1 the high one
@@ -73,7 +75,7 @@ class QRangeSlider(QSlider):
 
     def _text_at(self, position: int) -> str:
         value = self.steps.value_at(position, self.first, self.step)
-        return self.steps.shown_text(value, self.first, self.step)  # type: ignore[no-any-return]
+        return self.steps.shown_text(value, self.first, self.step)
 
     def value_rect(self) -> QRect:
         """Get the ends' slot, on the right of the track, as tall as the slider."""

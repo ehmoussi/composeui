@@ -24,6 +24,7 @@ from composeui.qtcore.widgets.qvalueslider import QValueSlider
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from composeui.core._views.controls import StepRules
     from composeui.core.signal import Signal, SignalNoArgs
 
 
@@ -41,7 +42,7 @@ class QtSliderRenderer(QtWidgetRenderer[SliderViewLike, QValueSlider]):
 
     _invalid_style = "QSlider { border: 1px solid red; }"
     #: the arithmetic of its steps
-    _steps: ClassVar[Any] = SliderMixin
+    _steps: ClassVar[StepRules] = SliderMixin
 
     def __init__(self, view: SliderViewLike) -> None:
         super().__init__(view)
