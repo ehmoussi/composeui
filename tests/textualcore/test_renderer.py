@@ -8,6 +8,7 @@ pytest.importorskip("textual")
 pytest.importorskip("textual_fspicker")
 
 import asyncio
+import os
 import subprocess
 import sys
 import threading
@@ -226,6 +227,42 @@ def test_a_job_reporting_inside_a_transaction_and_a_callback_reading_the_model_b
         timeout=60,
     )
     assert result.returncode == 0, result.stderr  # the stacks of a deadlock
+    assert "finished" in result.stdout
+
+
+_STARTED_AFTER_ASYNCIO_RUN = """
+import asyncio, faulthandler
+faulthandler.dump_traceback_later(30, exit=True)
+from composeui.core.view import LabelView, MainView, child, define_view
+from composeui.textualcore.textualapplication import TextualApplication
+
+@define_view
+class Hello(MainView):
+    label: LabelView = child(LabelView, text="hi")
+
+class App(TextualApplication):
+    def render(self, renderer_type):
+        super().render(renderer_type)
+        app = self.main_view.renderer.app
+        app.mounted_callbacks.append(app.exit)
+
+asyncio.run(asyncio.sleep(0))  # some async setup: it leaves the main thread without a loop
+App(build_main_view=Hello).run()
+print("finished")
+"""
+
+
+def test_an_app_started_after_asyncio_run_runs() -> None:
+    # Python 3.9 failed: a widget's lock asked the main thread for its loop when built
+    result = subprocess.run(  # noqa: S603 (the script above)
+        [sys.executable, "-c", _STARTED_AFTER_ASYNCIO_RUN],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+        env={**os.environ, "TEXTUAL_DRIVER": "textual.drivers.headless_driver:HeadlessDriver"},
+    )
+    assert result.returncode == 0, result.stderr
     assert "finished" in result.stdout
 
 

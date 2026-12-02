@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import functools
+import sys
+import threading
 from collections import deque
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 
@@ -59,6 +62,26 @@ def _call_on_app_thread(app: App[Any] | None, callback: Callable[[], None]) -> N
         callback()
 
 
+#: whether `asyncio.Lock` binds the current event loop when built (Python 3.9), not when used
+_LOCKS_BIND_WHEN_BUILT = sys.version_info < (3, 10)
+
+
+def _ensure_event_loop() -> None:
+    """Give the main thread an event loop when it has none, before Textual widgets are built.
+
+    On Python 3.9, a widget's lock binds the current loop when it is built, and
+    `asyncio.run` leaves the main thread without one. Textual's `App.run` then runs on the
+    loop set here and leaves it open, as Python's own first loop of the main thread: no
+    second loop is made. Another thread gets no loop: it would never run nor close.
+    """
+    is_main_thread = threading.current_thread() is threading.main_thread()
+    if _LOCKS_BIND_WHEN_BUILT and is_main_thread:  # pragma: no cover (Python 3.9 only)
+        try:
+            asyncio.get_event_loop()
+        except RuntimeError:
+            asyncio.set_event_loop(asyncio.new_event_loop())
+
+
 #: the class a row's field widget has while the row is invalid (`FormRowView.is_invalid`),
 #: styled by the composeui widgets. Not Textual's own `-invalid`: `Input` resets that one
 #: from its validators on every keystroke
@@ -70,6 +93,7 @@ class TextualWidgetRenderer(Renderer[TView, TWidget]):
     _marks_invalid: ClassVar[bool] = False
 
     def __init__(self, view: TView) -> None:
+        _ensure_event_loop()
         super().__init__(view)
         self._refresh_dispatcher.update(
             {
