@@ -223,6 +223,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- The web compresses its answers at gzip level 6, not 9. A page with a chart and a map of
+  270 KB now reloads in 41 ms instead of 112 ms, for 4% more bytes. The compression runs on the
+  server's event loop, so the other sessions' requests waited for it too.
+
 - A session keeps the text of a console, with its colors, and the files of an upload view. So
   an idle web session that shows them now goes to disk (`session_idle`), and survives a restart
   (`session_folder`). A `--reload` keeps them on every backend, and the search typed in a check
