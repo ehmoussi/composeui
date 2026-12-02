@@ -45,7 +45,7 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import BinaryIO
 
-    from narwhals.stable.v2.typing import IntoFrame
+    from narwhals.stable.v2.typing import IntoFrame, IntoFrameT
     from narwhals.typing import EagerAllowed, IntoBackend
 
 __all__ = [
@@ -215,7 +215,7 @@ def fill_filters(view: View, frame: IntoFrame) -> None:
                 _fill_dates(view_filter, values, column, schema[column])
 
 
-def filtered(frame: IntoFrame, view: View) -> Any:
+def filtered(frame: IntoFrameT, view: View) -> IntoFrameT:
     """Get the rows of `frame` that every filter of `view` and its child views accepts.
 
     A choice keeps the rows of its values, none while nothing is chosen. A range keeps the
@@ -223,14 +223,15 @@ def filtered(frame: IntoFrame, view: View) -> Any:
     limit (a range's first or last step, an empty date), keep every row, those without a
     value too. The frame comes back in its own library, lazy if it was.
     """
-    native = nw.from_native(frame)
+    # narwhals' overloads take no type variable: the frame's own type comes back
+    native = nw.from_native(cast("IntoFrame", frame))
     schema = native.collect_schema()
     conditions = [
         condition
         for column, view_filter in _checked_filters(view, schema)
         for condition in _conditions(view_filter, column, schema[column])
     ]
-    return (native.filter(*conditions) if conditions else native).to_native()
+    return cast("IntoFrameT", (native.filter(*conditions) if conditions else native).to_native())
 
 
 def _choice_texts(dtype: Any) -> Optional[Callable[[str], Any]]:

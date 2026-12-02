@@ -12,6 +12,7 @@ from typing import (
     Any,
     ClassVar,
     Optional,
+    Protocol,
     Union,
     cast,
 )
@@ -73,6 +74,34 @@ def _check_steps(instance: Any, attribute: attrs.Attribute[Any], value: float) -
             f"take {last} steps, more than {MAX_SLIDER_STEPS}. Set a larger step first."
         )
         raise ValueError(msg)
+
+
+class StepRules(Protocol):
+    """The arithmetic of a slider's steps: `SliderMixin`, or `FloatSliderMixin` for decimals.
+
+    A widget holds either class. The numbers are ints for `SliderMixin`, floats for
+    `FloatSliderMixin`.
+    """
+
+    @staticmethod
+    def last_position(minimum: Any, maximum: Any, step: Any) -> int:
+        """Get the steps from `minimum` to the last one at most `maximum`; 0 if none."""
+
+    @staticmethod
+    def position(value: Any, minimum: Any, maximum: Any, step: Any) -> int:
+        """Get the handle's position, in steps from `minimum`: `value`'s nearest, in range."""
+
+    @staticmethod
+    def value_at(position: int, minimum: Any, step: Any) -> float:
+        """Get the value at `position` steps from `minimum`."""
+
+    @staticmethod
+    def decimals(minimum: Any, step: Any) -> int:
+        """Get the decimals that a value shows."""
+
+    @staticmethod
+    def shown_text(value: Any, minimum: Any, step: Any) -> str:
+        """Get the text that shows `value`."""
 
 
 @define_view

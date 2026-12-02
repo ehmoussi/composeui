@@ -229,6 +229,10 @@ backends' modules included, can change in any release without an entry here.
   list or a multi-combobox too. A console or an upload view in a `ListView` still keeps its
   session in memory.
 
+- For a type check, such as mypy or Pyright, `filtered` of `composeui.core.dashboard` returns
+  the type of the frame that it filters, such as a pandas `DataFrame` or a Polars `LazyFrame`.
+  It returned `Any`.
+
 - A type check, such as mypy or Pyright, refuses `run(..., setup_model=...)` without
   `build_model`, which fails when the app runs, and a `setup_model` whose model is not the one
   that `build_model` builds.

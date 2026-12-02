@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from textual.binding import Binding, BindingType
 from textual.containers import Container
@@ -97,7 +97,7 @@ class SplitterHandle(Widget, can_focus=True):
             return parameters[1] == self.splitter.is_vertical
         return True  # pragma: no cover - Textual asks a widget about its own bindings only
 
-    def action_move(self, cells: int, _is_vertical: Any) -> None:
+    def action_move(self, cells: int, _is_vertical: object) -> None:
         splitter = self.splitter
         splitter.resized.emit(splitter.move_border(self, None, cells))
 

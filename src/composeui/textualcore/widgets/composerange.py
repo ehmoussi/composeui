@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar, Optional
+from typing import TYPE_CHECKING, ClassVar, Optional
 
 from rich.text import Text
 from textual.binding import Binding, BindingType
@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 
     from textual import events
     from textual.app import ComposeResult, RenderResult
+
+    from composeui.core._views.controls import StepRules
 
 
 class ComposeRangeSlider(DragReportMixin, can_focus=True):
@@ -82,7 +84,7 @@ class ComposeRangeSlider(DragReportMixin, can_focus=True):
         self.first: float = 0
         self.step: float = 1
         #: the arithmetic of the steps: `SliderMixin`, or `FloatSliderMixin` for decimals
-        self.steps: Any = SliderMixin
+        self.steps: StepRules = SliderMixin
         self.last = 0
         self.low = 0
         self.high = 0
@@ -93,7 +95,7 @@ class ComposeRangeSlider(DragReportMixin, can_focus=True):
 
     def _text_at(self, position: int) -> str:
         value = self.steps.value_at(position, self.first, self.step)
-        return self.steps.shown_text(value, self.first, self.step)  # type: ignore[no-any-return]
+        return self.steps.shown_text(value, self.first, self.step)
 
     def shown_text(self) -> str:
         """Get the ends' text, drawn beside the track."""

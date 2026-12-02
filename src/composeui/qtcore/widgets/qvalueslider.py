@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from qtpy.QtCore import QRect, QSize, Qt, QTimer
 from qtpy.QtCore import Signal as QtSignal
@@ -10,11 +10,16 @@ from typing_extensions import override
 
 from composeui.core.view import DRAG_REPORT_DELAY_MS, SliderMixin
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from composeui.core._views.controls import StepRules
+
 #: pixels between the track and the value
 _GAP = 8
 
 
-def report_timer(parent: QSlider, report: Any) -> QTimer:
+def report_timer(parent: QSlider, report: Callable[[], object]) -> QTimer:
     """Get the timer that calls `report` once a dragged handle rests."""
     timer = QTimer(parent)
     timer.setSingleShot(True)
@@ -45,23 +50,23 @@ class QValueSlider(QSlider):
         self.step: float = 1
         self.is_filled = True
         #: the arithmetic of the steps: `SliderMixin`, or `FloatSliderMixin` for decimals
-        self.steps: Any = SliderMixin
+        self.steps: StepRules = SliderMixin
         self.valueChanged.connect(self._emit_shown_value)
         self._report_timer = report_timer(self, self._report)
         self.sliderReleased.connect(self._report_rested)
 
     def shown_value(self) -> float:
-        return self._value_at(self.value())  # type: ignore[no-any-return]
+        return self._value_at(self.value())
 
     def shown_text(self) -> str:
         """Get the value's text, painted beside the track."""
         return self._text_at(self.value())
 
-    def _value_at(self, position: int) -> Any:
+    def _value_at(self, position: int) -> float:
         return self.steps.value_at(position, self.first, self.step)
 
     def _text_at(self, position: int) -> str:
-        return self.steps.shown_text(self._value_at(position), self.first, self.step)  # type: ignore[no-any-return]
+        return self.steps.shown_text(self._value_at(position), self.first, self.step)
 
     def value_rect(self) -> QRect:
         """Get the value's slot, on the right of the track, as tall as the slider."""
