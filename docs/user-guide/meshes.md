@@ -125,6 +125,59 @@ def read_part(path: str) -> Mesh:
   triangles and tetrahedra first, with `grid.triangulate()`.
 - **Groups of points.** A mesh has groups of cells only, so the groups of points are left out.
 
+Each method also makes the other library's fields, such as a temperature or a displacement,
+the [fields](#fields) of the mesh. For example, show a result file colored by its temperature:
+
+```python
+import meshlane
+
+from composeui.core.view import Mesh, MeshView
+
+
+def show_result(view: MeshView, path: str) -> None:
+    """Show the mesh of a result file, colored by its temperature."""
+    view.mesh = Mesh.from_meshlane(meshlane.read(path), fields=["temperature"])
+    view.shown_field = "temperature"
+```
+
+- **The fields kept.** For meshlane, mefikit and PyVista, `fields` names the fields to keep. A
+  name that the mesh doesn't have raises a `ValueError`. With `None`, the default, the method
+  keeps every field of numbers. When the point data and the cell data have the same name, the
+  field is the point data. For MEDCoupling, `fields` holds the fields themselves.
+- **Memory.** The mesh copies each field. meshlane and mefikit make a field per time step, so
+  for a large result, keep only the fields that the app shows.
+- **Values on the cells.** A value per cell goes to its cell, also when the method changes the
+  order of the cells. A cell without a value, such as a face under a field of the volume, has
+  NaN, which the view draws in grey.
+- **meshlane.** The point data and the cell data become fields, except two kinds:
+  - meshlane's own data: `point_tags`, `cell_tags`, and the names with a colon, such as
+    `gmsh:physical`.
+  - VTK's own arrays, whose names start with `vtk`, such as `vtkOriginalCellIds`.
+
+  A field of a MED file names its components, and meshlane makes a field per time step, such
+  as `DEPL[1] - 1.5`.
+- **MEDCoupling.** A MEDCoupling mesh holds no fields: give them to
+  `Mesh.from_medcoupling(mesh, fields=[...])`, a `MEDCouplingFieldDouble` each, on the nodes
+  or the cells. A `MEDFileFields` itself raises a `TypeError`. Two functions give a
+  `MEDCouplingFieldDouble` of one time step:
+  - `ReadField(path, name, iteration, order)` reads a field and the file's mesh again.
+  - `MEDFileFields.New(path)[name][step].field(file_mesh)` reads a field on the mesh that
+    `MEDFileUMesh.New(path)` read once. `step` is the position of the step, such as -1 for
+    the last, not its iteration. Use it to read several fields of a large file.
+
+  A field keeps its name, and its components keep their names without their units. A field
+  on the cells of a level has values on that level's cells only.
+- **mefikit.** The fields become fields of the mesh. mefikit has fields on the cells only:
+  its MED reader leaves out the fields on the points. It makes a field per time step, such as
+  `TEMP_step_1_time_1.5`.
+- **PyVista.** The arrays of numbers of `point_data` and `cell_data` become fields, except
+  VTK's own arrays, whose names start with `vtk`, such as `vtkOriginalCellIds`.
+- **Several values per cell.** A mesh holds a value per point or per cell. A field with a
+  value per corner or per Gauss point of each cell, such as a MED file's ELNO or ELGA field,
+  is left out. Such a field named in `fields`, or given to `Mesh.from_medcoupling`, raises a
+  `ValueError`. To show one, compute a value per cell, such as the largest, with NumPy, and
+  add a `MeshField` of it.
+
 ## Camera, groups, and edges
 
 - **Shown groups.** `shown_groups` is empty by default: the view shows the whole mesh in one

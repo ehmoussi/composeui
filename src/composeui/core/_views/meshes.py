@@ -19,7 +19,7 @@ from composeui.core.signal import SignalNoArgs
 from composeui.core.translation import T
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from numpy.typing import ArrayLike, NDArray
 
@@ -378,8 +378,17 @@ class Mesh:
         return np.unique(np.concatenate(arrays)) if arrays else np.zeros(0, dtype=np.int64)
 
     @classmethod
-    def from_meshlane(cls, mesh: MeshioMeshLike) -> Mesh:
+    def from_meshlane(cls, mesh: MeshioMeshLike, fields: Optional[Iterable[str]] = None) -> Mesh:
         """Make a mesh of a meshlane `Mesh`, or of a meshio one, its cell sets as groups.
+
+        `fields` names the point data and cell data to keep as fields. None keeps each one that
+        holds numbers, except meshlane's own data: ``point_tags``, ``cell_tags``, and the names
+        with a colon, such as ``gmsh:physical``. It also leaves out VTK's own arrays, whose names
+        start with ``vtk``. When the point data and the cell data have the same name, the field
+        is the point data. A cell without a value in its block has NaN. A field of a MED file
+        names its components, and meshlane makes a field per time step, such as
+        ``DEPL[1] - 1.5``. Cell data with several values per cell, such as a MED file's ELNO or
+        ELGA field, is left out, and raises a `ValueError` if `fields` names it.
 
         A cell of higher order keeps its corners, and a vertex cell is left out. A polygon, a
         polyhedron or another kind of cell raises a `ValueError`. The point sets are left out.
@@ -405,13 +414,44 @@ class Mesh:
             ]
             for name, numbers_per_block in mesh.cell_sets.items()
         }
-        return _gathered(mesh.points, parts, first, groups)
+        point_data, cell_data = mesh.point_data, mesh.cell_data
+        available = [*point_data, *(name for name in cell_data if name not in point_data)]
+
+        def by_default(name: str) -> bool:
+            if name in _MESHIO_OWN_DATA or ":" in name or name.startswith("vtk"):
+                return False
+            return _colorable([point_data[name]] if name in point_data else cell_data[name])
+
+        components = _med_component_names(mesh.field_data)
+        source_fields: dict[str, _SourceField] = {}
+        for name in _picked(fields, available, by_default):
+            if name in point_data:
+                on, values = FieldLocation.POINTS, np.asarray(point_data[name])
+            else:
+                on, values = (
+                    FieldLocation.CELLS,
+                    _block_values(name, blocks, cell_data[name], first),
+                )
+            step = _MED_STEP.fullmatch(name)
+            names = components.get(name if step is None else step[1])
+            source_fields[name] = _SourceField(on, values, _named(values, names))
+        return _gathered(mesh.points, parts, first, groups, source_fields)
 
     @classmethod
     def from_medcoupling(
-        cls, mesh: Union[MedCouplingUMeshLike, MedCouplingStructuredLike, MedFileMeshLike]
+        cls,
+        mesh: Union[MedCouplingUMeshLike, MedCouplingStructuredLike, MedFileMeshLike],
+        fields: Iterable[MedCouplingFieldLike] = (),
     ) -> Mesh:
         """Make a mesh of a MEDCoupling mesh, such as a `MEDCouplingUMesh` or a `MEDFileUMesh`.
+
+        `fields` are fields on the mesh's nodes or cells, a `MEDCouplingFieldDouble` each, such
+        as ``ReadField(path, name, iteration, order)`` reads, or
+        ``MEDFileFields.New(path)[name][step].field(mesh)`` gives, ``step`` the position of the
+        step, such as -1 for the last. A `MEDFileFields` itself raises a `TypeError`. A field
+        keeps its name, and its components their names without the unit. A field on the cells
+        of a level of a `MEDFileUMesh` has values on that level's cells, and NaN on the other
+        levels' cells. A field on Gauss points or on each cell's nodes raises a `ValueError`.
 
         A `MEDFileUMesh`, such as ``MEDFileUMesh.New(path)`` reads, gives the cells of each of its
         levels, the faces of a volume mesh too, and its groups of cells. A structured mesh, such
@@ -424,6 +464,7 @@ class Mesh:
         levels = (
             [
                 (
+                    level,
                     f"level {level}",
                     _unstructured(mesh.getMeshAtLevel(level)),
                     {
@@ -434,23 +475,68 @@ class Mesh:
                 for level in mesh.getNonEmptyLevels()
             ]
             if _is_med_file_mesh(mesh)
-            else [("the mesh", _unstructured(mesh), {})]
+            else [(0, "the mesh", _unstructured(mesh), {})]
         )
         parts: list[_Part] = []
         groups: dict[str, list[NDArray[Any]]] = {}
+        #: the number of the first cell, the count of cells and the name of each level
+        spans: dict[int, tuple[int, int, str]] = {}
         first = 0
-        for where, level_mesh, level_groups in levels:
+        for level, where, level_mesh, level_groups in levels:
             count = _medcoupling_parts(level_mesh, first, parts)
             for name, numbers in level_groups.items():
                 groups.setdefault(name, []).append(_in_block(name, numbers, first, count, where))
+            spans[level] = (first, count, where)
             first += count
+        if hasattr(fields, "getTypeOfField"):
+            # a field is iterable: it would give a field of each of its cells
+            msg = "Cannot take fields=, a field: give a list of fields, [field]."
+            raise TypeError(msg)
+        source_fields: dict[str, _SourceField] = {}
+        for field in fields:
+            if not hasattr(field, "getTypeOfField"):
+                msg = (
+                    f"Cannot make a field of a {type(field).__name__}: give a"
+                    " MEDCouplingFieldDouble, such as ReadField(path, name, iteration, order)"
+                    " reads, or MEDFileFields.New(path)[name][step].field(mesh) gives."
+                )
+                raise TypeError(msg)
+            name = field.getName()
+            if name in source_fields:
+                msg = f"Cannot make two fields named {name!r}: give each field its own name."
+                raise ValueError(msg)
+            kind = field.getTypeOfField()
+            if kind == _ON_NODES:
+                on, values = FieldLocation.POINTS, field.getArray().toNumPyArray()
+            elif kind == _ON_CELLS:
+                level = (
+                    field.getMesh().getMeshDimension() - mesh.getMeshDimension()
+                    if _is_med_file_mesh(mesh)
+                    else 0
+                )
+                on, values = FieldLocation.CELLS, _level_values(name, field, spans, level, first)
+            else:
+                values_of = _MEDCOUPLING_FIELD_NAMES.get(kind, f"type {kind}")
+                msg = (
+                    f"Cannot make the field {name!r} of MEDCoupling's {values_of} values: give a"
+                    " field on the nodes or the cells."
+                )
+                raise ValueError(msg)
+            infos = field.getArray().getInfoOnComponents()
+            names = [_without_unit(info) for info in infos] if any(infos) else None
+            source_fields[name] = _SourceField(on, values, names)
         # the levels share their points; a file of points only has nothing to draw
-        points = _med_points(levels[0][1].getCoords()) if levels else np.zeros((0, _SPACE))
-        return _gathered(points, parts, first, groups)
+        points = _med_points(levels[0][2].getCoords()) if levels else np.zeros((0, _SPACE))
+        return _gathered(points, parts, first, groups, source_fields)
 
     @classmethod
-    def from_mefikit(cls, umesh: MefikitUMeshLike) -> Mesh:
-        """Make a mesh of a mefikit `UMesh`, with its groups.
+    def from_mefikit(cls, umesh: MefikitUMeshLike, fields: Optional[Iterable[str]] = None) -> Mesh:
+        """Make a mesh of a mefikit `UMesh`, with its groups and its fields.
+
+        `fields` names the fields to keep. None keeps each one that holds numbers. A field has
+        values on the cells: mefikit has no field on the points, and its MED reader leaves them
+        out. A cell without a value in its block has NaN. mefikit makes a field per time step,
+        such as ``TEMP_step_1_time_1.5``.
 
         A cell of higher order keeps its corners, and a vertex cell is left out. A polygon, a
         polyhedron or another kind of cell raises a `ValueError`.
@@ -475,21 +561,40 @@ class Mesh:
             ]
             for name, group in umesh.groups.items()
         }
-        return _gathered(umesh.coords(), parts, first, groups)
+        # values() makes new arrays on each call: once per field
+        umesh_fields = {name: field.values() for name, field in umesh.fields.items()}
+        source_fields: dict[str, _SourceField] = {}
+        for name in _picked(
+            fields, list(umesh_fields), lambda name: _colorable(umesh_fields[name].values())
+        ):
+            per_block = umesh_fields[name]
+            values = _block_values(
+                name, list(blocks.values()), [per_block.get(block) for block in blocks], first
+            )
+            source_fields[name] = _SourceField(FieldLocation.CELLS, values, None)
+        return _gathered(umesh.coords(), parts, first, groups, source_fields)
 
     @classmethod
     def from_pyvista(
-        cls, grid: Union[PyvistaGridLike, PyvistaDataSetLike], groups: Iterable[str] = ()
+        cls,
+        grid: Union[PyvistaGridLike, PyvistaDataSetLike],
+        groups: Iterable[str] = (),
+        fields: Optional[Iterable[str]] = None,
     ) -> Mesh:
         """Make a mesh of a PyVista dataset, such as an `UnstructuredGrid`.
 
         Another dataset, such as a `PolyData` or an `ImageData`, becomes an `UnstructuredGrid`
         first. Each name of `groups` names a boolean array of the grid's `cell_data`: the group
-        of the cells where it is true. A cell of higher order keeps its corners, and a vertex
-        cell is left out. A polygon, a polyhedron or another kind of cell raises a
-        `ValueError`: split them into triangles and tetrahedra first, with ``grid.triangulate()``.
-        A wedge whose first triangle turns away from its other triangle, as VTK 9.6 turns them,
-        is turned over.
+        of the cells where it is true. `fields` names the arrays of the grid's `point_data` and
+        `cell_data` to keep as fields. None keeps each one that holds numbers, so not the
+        groups' booleans. It also leaves out VTK's own arrays, whose names start with ``vtk``,
+        such as ``vtkOriginalCellIds``. When the point data and the cell data have the same
+        name, the field is the point data.
+
+        A cell of higher order keeps its corners, and a vertex cell is left out. A polygon, a
+        polyhedron or another kind of cell raises a `ValueError`: split them into triangles and
+        tetrahedra first, with ``grid.triangulate()``. A wedge whose first triangle turns away
+        from its other triangle, as VTK 9.6 turns them, is turned over.
         """
         import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 
@@ -523,7 +628,24 @@ class Mesh:
                 msg = f"Cannot make the group {name!r} of {chosen.dtype} cell data: give booleans."
                 raise ValueError(msg)
             mesh_groups[name] = [np.flatnonzero(chosen)]
-        return _gathered(points, parts, len(types), mesh_groups)
+        point_data, cell_data = unstructured.point_data, unstructured.cell_data
+        available = [*point_data, *(name for name in cell_data if name not in point_data)]
+
+        def by_default(name: str) -> bool:
+            # a group's booleans aren't numbers
+            if name.startswith("vtk"):
+                return False
+            return _colorable([point_data[name] if name in point_data else cell_data[name]])
+
+        source_fields = {
+            name: (
+                _SourceField(FieldLocation.POINTS, np.asarray(point_data[name]), None)
+                if name in point_data
+                else _SourceField(FieldLocation.CELLS, np.asarray(cell_data[name]), None)
+            )
+            for name in _picked(fields, available, by_default)
+        }
+        return _gathered(points, parts, len(types), mesh_groups, source_fields)
 
 
 class MeshioCellBlockLike(Protocol):
@@ -544,6 +666,12 @@ class MeshioMeshLike(Protocol):
     def cells(self) -> Sequence[MeshioCellBlockLike]: ...
     @property
     def cell_sets(self) -> Mapping[str, Sequence[Optional[ArrayLike]]]: ...
+    @property
+    def point_data(self) -> Mapping[str, ArrayLike]: ...
+    @property
+    def cell_data(self) -> Mapping[str, Sequence[Optional[ArrayLike]]]: ...
+    @property
+    def field_data(self) -> Mapping[str, Any]: ...
 
 
 class MedCouplingArrayLike(Protocol):
@@ -560,6 +688,27 @@ class MedCouplingUMeshLike(Protocol):
     def getNodalConnectivityIndex(self, /) -> MedCouplingArrayLike: ...  # noqa: N802 (MEDCoupling's name)
 
 
+class MedCouplingFieldArrayLike(MedCouplingArrayLike, Protocol):
+    """The values of a MEDCoupling field: a `DataArrayDouble`, with its components' infos."""
+
+    def getInfoOnComponents(self, /) -> Sequence[str]: ...  # noqa: N802 (MEDCoupling's name)
+
+
+class MedCouplingDimensionLike(Protocol):
+    """A MEDCoupling mesh, of which a field needs only the dimension."""
+
+    def getMeshDimension(self, /) -> int: ...  # noqa: N802 (MEDCoupling's name)
+
+
+class MedCouplingFieldLike(Protocol):
+    """A MEDCoupling `MEDCouplingFieldDouble`: values on a mesh's nodes or cells."""
+
+    def getName(self, /) -> str: ...  # noqa: N802 (MEDCoupling's name)
+    def getTypeOfField(self, /) -> int: ...  # noqa: N802 (MEDCoupling's name)
+    def getArray(self, /) -> MedCouplingFieldArrayLike: ...  # noqa: N802 (MEDCoupling's name)
+    def getMesh(self, /) -> MedCouplingDimensionLike: ...  # noqa: N802 (MEDCoupling's name)
+
+
 class MedCouplingStructuredLike(Protocol):
     """A structured MEDCoupling mesh, such as a `MEDCouplingCMesh`: its cells unstructured."""
 
@@ -569,6 +718,7 @@ class MedCouplingStructuredLike(Protocol):
 class MedFileMeshLike(Protocol):
     """A MEDCoupling `MEDFileUMesh` or `MEDFileCMesh`: the cells of each level, and their groups."""
 
+    def getMeshDimension(self, /) -> int: ...  # noqa: N802 (MEDCoupling's name)
     def getNonEmptyLevels(self, /) -> Sequence[int]: ...  # noqa: N802 (MEDCoupling's name)
     def getMeshAtLevel(  # noqa: N802 (MEDCoupling's name)
         self, level: int, /
@@ -585,13 +735,27 @@ class MefikitGroupLike(Protocol):
     def ids(self, /) -> Mapping[str, ArrayLike]: ...
 
 
+class MefikitFieldLike(Protocol):
+    """A field of a mefikit mesh: its values in each block."""
+
+    def values(self, /) -> Mapping[str, ArrayLike]: ...
+
+
+class MefikitFieldsLike(Protocol):
+    """The fields of a mefikit mesh, by name."""
+
+    def items(self, /) -> Iterable[tuple[str, MefikitFieldLike]]: ...
+
+
 class MefikitUMeshLike(Protocol):
-    """A mefikit `UMesh`: points, a block of cells per kind, and named groups of cells."""
+    """A mefikit `UMesh`: points, a block of cells per kind, named groups and fields of cells."""
 
     def coords(self, /) -> ArrayLike: ...
     def blocks(self, /) -> Mapping[str, Any]: ...
     @property
     def groups(self) -> Mapping[str, MefikitGroupLike]: ...
+    @property
+    def fields(self) -> MefikitFieldsLike: ...
 
 
 class PyvistaGridLike(Protocol):
@@ -605,6 +769,8 @@ class PyvistaGridLike(Protocol):
     def cell_connectivity(self) -> ArrayLike: ...
     @property
     def offset(self) -> ArrayLike: ...
+    @property
+    def point_data(self) -> Mapping[str, ArrayLike]: ...
     @property
     def cell_data(self) -> Mapping[str, ArrayLike]: ...
 
@@ -658,6 +824,17 @@ _MEDCOUPLING_KINDS: Final = {
 _MEDCOUPLING_NAMES: Final = {5: "NORM_POLYGON", 32: "NORM_QPOLYG", 31: "NORM_POLYHED"}
 #: `renum` of `MEDFileUMesh.getGroupArr`: the numbers of a group's cells in their level
 _IN_LEVEL: Final = False
+#: where a MEDCoupling field has its values (its `TypeOfField`): on the cells, or the nodes
+_ON_CELLS, _ON_NODES = 0, 1
+#: the names of the other places, for the error
+_MEDCOUPLING_FIELD_NAMES: Final = {
+    2: "ON_GAUSS_PT",
+    3: "ON_GAUSS_NE",
+    4: "ON_NODES_KR",
+    5: "ON_NODES_FE",
+}
+#: a component's info in MEDCoupling: its name, then its unit in brackets, such as "DX [m]"
+_UNIT: Final = re.compile(r"\s*\[[^\]]*\]\s*$")
 #: the corners of a 3D cell of MED in VTK's order: MED turns them the other way; self-inverse
 _MED_CORNERS: Final = {
     CellType.TETRA: (0, 1, 3, 2),
@@ -819,6 +996,41 @@ def _medcoupling_parts(mesh: MedCouplingUMeshLike, first: int, parts: list[_Part
     return len(starts)
 
 
+def _without_unit(info: str) -> str:
+    return _UNIT.sub("", info).strip()
+
+
+def _level_values(
+    name: str,
+    field: MedCouplingFieldLike,
+    spans: Mapping[int, tuple[int, int, str]],
+    level: int,
+    count: int,
+) -> NDArray[Any]:
+    """Get the values of a field on the cells of `level`, on the mesh's `count` cells."""
+    if level not in spans:
+        msg = f"Cannot make the field {name!r} on the cells of level {level}: the mesh has none."
+        raise ValueError(msg)
+    return _block_values(name, [spans[level]], [field.getArray().toNumPyArray()], count)
+
+
+#: meshio's and meshlane's own point and cell data: the families of a MED file's points and cells
+_MESHIO_OWN_DATA: Final = frozenset({"point_tags", "cell_tags"})
+#: meshlane's name of a field of a MED file at a time step: its name, the step's index and time
+_MED_STEP: Final = re.compile(r"(.+)\[[0-9]+\] - \S+")
+
+
+def _med_component_names(field_data: Mapping[str, Any]) -> dict[str, Sequence[str]]:
+    """Get the names of each MED field's components that meshlane read, by field name.
+
+    meshlane keeps them in the order of the fields, without their names: as their units.
+    """
+    units, names = field_data.get("med:field_units"), field_data.get("med:nom")
+    if not isinstance(units, dict) or not isinstance(names, list) or len(units) != len(names):
+        return {}
+    return {field: list(components) for field, components in zip(units, names)}
+
+
 def _unknown_cells(name: str, advice: str = "") -> ValueError:
     return ValueError(
         f"Cannot make a mesh of {name} cells: give lines, triangles, quads, tetrahedra,"
@@ -840,17 +1052,105 @@ def _in_block(group: str, numbers: ArrayLike, first: int, count: int, block: str
     return array + first
 
 
+class _SourceField(NamedTuple):
+    """A field of another library, its values in that library's order of points or cells."""
+
+    #: where the field has its values
+    on: FieldLocation
+    #: a value or a row of values per point or cell, NaN for a cell without a value
+    values: NDArray[Any]
+    #: the name of each component, None for the default names
+    component_names: Optional[Sequence[str]]
+
+
+def _picked(
+    fields: Optional[Iterable[str]], available: Sequence[str], by_default: Callable[[str], bool]
+) -> list[str]:
+    """Get the names of the fields to make: `fields`, or those `by_default` takes for None."""
+    if fields is None:
+        return [name for name in available if by_default(name)]
+    if isinstance(fields, str):
+        msg = f"Cannot take fields={fields!r}, a name: give a list of names, [{fields!r}]."
+        raise TypeError(msg)
+    names = list(fields)
+    for name in names:
+        if name not in available:
+            found = ", ".join(map(repr, available)) or "none"
+            msg = f"Cannot find the field {name!r}: the mesh's fields are {found}."
+            raise ValueError(msg)
+    return names
+
+
+def _colorable(arrays: Iterable[Optional[ArrayLike]]) -> bool:
+    """Tell whether `arrays` hold numbers, a value or a row of values per point or cell."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    shown = [np.asarray(array) for array in arrays if array is not None]
+    return all(array.dtype.kind in "iuf" and array.ndim <= _TABLE for array in shown)
+
+
+def _block_values(
+    name: str,
+    blocks: Sequence[tuple[int, int, str]],
+    arrays: Sequence[Optional[ArrayLike]],
+    count: int,
+) -> NDArray[Any]:
+    """Get the values of the field `name`, given per block, on the `count` cells of the blocks.
+
+    Each block is the number of its first cell, its count of cells and its name. A block
+    without an array, None, has cells without a value.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    given = [
+        (block, np.asarray(array)) for block, array in zip(blocks, arrays) if array is not None
+    ]
+    for (_first, size, block_name), array in given:
+        if array.dtype.kind not in "iuf":
+            msg = f"Cannot make the field {name!r} of {array.dtype} values: give numbers."
+            raise ValueError(msg)
+        if array.ndim > _TABLE:
+            msg = (
+                f"Cannot make the field {name!r} of several values per cell of {block_name},"
+                " such as a MED file's ELNO or ELGA field: give a value per point or cell."
+            )
+            raise ValueError(msg)
+        if len(array) != size:
+            msg = (
+                f"Cannot make the field {name!r} of {len(array)} values on the {size} cells of"
+                f" {block_name}."
+            )
+            raise ValueError(msg)
+    # an empty block's array may have no columns: (0,)
+    shapes = {array.shape[1:] for (_first, size, _name), array in given if size > 0}
+    if len(shapes) > 1:
+        msg = f"Cannot make the field {name!r} of blocks of different counts of components."
+        raise ValueError(msg)
+    values = np.full((count, *(shapes.pop() if shapes else ())), np.nan)
+    for (first, size, _name), array in given:
+        if size > 0:
+            values[first : first + size] = array
+    return values
+
+
+def _named(values: NDArray[Any], names: Optional[Sequence[str]]) -> Optional[Sequence[str]]:
+    """Get `names` if they name each component of `values`, else None: the default names."""
+    count = 1 if values.ndim == 1 else values.shape[1]
+    return names if names is not None and len(names) == count else None
+
+
 def _gathered(
     points: ArrayLike,
     parts: Iterable[_Part],
     source_count: int,
     groups: Mapping[str, Iterable[NDArray[Any]]],
+    fields: Mapping[str, _SourceField],
 ) -> Mesh:
-    """Make a mesh of the cells of another library, and of its groups of cells.
+    """Make a mesh of the cells of another library, and of its groups and fields.
 
-    The parts of one kind join, in their order, and a group's numbers, those of the other
-    library and inside it, follow its cells. A cell that no part has, such as a vertex, leaves
-    its groups.
+    The parts of one kind join, in their order, and a group's numbers and a cell field's
+    values, those of the other library, follow its cells. A cell that no part has, such as a
+    vertex, leaves its groups and its values.
     """
     import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 
@@ -859,17 +1159,29 @@ def _gathered(
         kinds.setdefault(kind, []).append((corners, numbers))
     renumbered = np.full(source_count, -1, dtype=np.int64)
     cells: dict[CellType, NDArray[Any]] = {}
+    #: the number in the other library of each of the mesh's cells, in the mesh's order
+    sources: list[NDArray[Any]] = [np.zeros(0, dtype=np.int64)]
     first = 0
     for kind, kind_parts in kinds.items():
         cells[kind] = np.concatenate([corners for corners, _numbers in kind_parts])
         numbers = np.concatenate([numbers for _corners, numbers in kind_parts])
         renumbered[numbers] = np.arange(first, first + len(numbers))
+        sources.append(numbers)
         first += len(numbers)
     mesh_groups: dict[str, NDArray[Any]] = {}
     for name, arrays in groups.items():
         numbers = renumbered[np.concatenate([np.zeros(0, dtype=np.int64), *arrays])]
         mesh_groups[name] = numbers[numbers >= 0]
-    return Mesh(points, cells, mesh_groups)
+    source_numbers = np.concatenate(sources)
+    mesh_fields = {
+        name: MeshField(
+            field.values if field.on is FieldLocation.POINTS else field.values[source_numbers],
+            on=field.on,
+            component_names=field.component_names,
+        )
+        for name, field in fields.items()
+    }
+    return Mesh(points, cells, mesh_groups, mesh_fields)
 
 
 #: the faces of each kind of 3D cell, in VTK 9.7's point order: each one's normal points out
