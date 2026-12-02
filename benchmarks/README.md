@@ -2,8 +2,8 @@
 
 These benchmarks measure the example apps against the [budgets](../ROADMAP.md#budgets) of the
 roadmap, what a web session costs as an app grows, the web backend against other Python
-frameworks, and what saving idle web sessions to disk gives. They are not part of the test
-suite.
+frameworks, what saving idle web sessions to disk gives, and what the sessions in memory cost
+each request. They are not part of the test suite.
 
 Run a benchmark before and after work on speed, or when someone reports a slow case. No schedule
 refreshes the results: each result names its commit.
@@ -877,3 +877,83 @@ The server keeps the memory that this many live sessions took at their peak, and
 - **An app without data.** A model's data adds to what a session saves, frees and wakes.
 - **One rate.** The memory with `session_idle` depends on the users active at once. Their number
   is the arrival rate times the sum of `session_idle` and the sweep's interval.
+
+## The resident sessions benchmark
+
+[`resident_sessions.py`](resident_sessions.py) measures what the sessions in memory cost each
+request, when only a few of them are active. A Uvicorn server serves a main view of one text
+input, in a process of its own. The client:
+
+1. opens the sessions one after another, with no browser;
+2. sends input events from 32 or 128 of them at once, for 10 s, each one as soon as its
+   previous answer comes.
+
+The client sends from 4 processes, each with a share of the active sessions, which start
+together. One process alone takes a whole CPU at about 700 events per second, and then sets
+the pace itself. Each process records the share of a CPU that it took: near 100%, the client
+and not the server sets the pace. The other sessions stay idle. `session_ttl` is 1 hour, so no
+session ends during a run.
+
+### Run the resident sessions benchmark
+
+It needs `uv`:
+
+```bash
+uv run --extra web python benchmarks/resident_sessions.py \
+    --output benchmarks/results/resident-sessions-<commit>.json
+```
+
+The defaults run the sessions of the clients alone, then 1,000 and 3,000 sessions, each with 32
+and 128 clients, 3 times on a new server each, in about 6 minutes. `--sessions`, `--clients`,
+`--seconds`, `--repeat` and `--client-processes` change this.
+
+### Resident sessions results
+
+The results come from Python 3.9.25 on the same machine as above, for two versions:
+
+- `46e74f6`, where each request checks the expiry of every session, in
+  [`results/resident-sessions-46e74f6.json`](results/resident-sessions-46e74f6.json);
+- `46e74f6` with this change, where a request checks its own session, and every session at
+  most once a second, in
+  [`results/resident-sessions-expiry-checks.json`](results/resident-sessions-expiry-checks.json).
+
+Each value is the median of 3 runs. The busiest client process took at most 42% of a CPU.
+
+| Sessions in memory | Clients | Events/s, each session | Events/s, once a second | Median, each session | Median, once a second |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 | 32 | 996 | 1,085 | 31 ms | 29 ms |
+| 1,000 | 32 | 525 | 1,047 | 59 ms | 29 ms |
+| 3,000 | 32 | 267 | 1,059 | 119 ms | 29 ms |
+| 128 | 128 | 918 | 1,031 | 137 ms | 122 ms |
+| 1,000 | 128 | 516 | 969 | 244 ms | 123 ms |
+| 3,000 | 128 | 270 | 929 | 461 ms | 124 ms |
+
+### Resident sessions findings
+
+- **The idle sessions cost each request little now.** When each request checked every session,
+  3,000 sessions took nearly 3/4 of the events per second. Now, with 32 clients, 3,000 sessions
+  give 1,059 events per second, against 1,085 with 32 sessions.
+- **The check of every session was the cost.** It ran under the store's lock, so the requests
+  waited for each other's checks.
+- **Some cost remains with many clients, in Python 3.9's garbage collector.** With 128 clients,
+  3,000 sessions give 929 events per second, against 1,031 with 128 sessions, and their 95th
+  percentile goes from 151 ms to 254 ms. A separate run timed each collection. Python 3.9 walks
+  every object in memory once enough objects have lived through its quick collections, even
+  objects still in use, such as those of the requests in flight. With 3,000 sessions, a walk
+  goes through about 740,000 objects and takes up to 0.2 s. With 128 clients, 8 walks in 11 s
+  took 13–15% of the server's time, and found almost no garbage.
+- **Python 3.14 removes most of that cost.** Its collector works in small steps. In the same
+  run on Python 3.14.2, the collections took about 2% of the server's time, with pauses of at
+  most about 70 ms.
+- **More clients at once get a few fewer events per second:** 1,031 with 128 clients, against
+  1,085 with 32.
+
+### Resident sessions limits
+
+- **One machine, one Python.** The results come from Python 3.9 in WSL2, with 3 runs. The
+  client and the server share the machine.
+- **The collector's times are apart.** They come from 2 runs of each case, with a server that
+  timed each collection, and are not in the result files.
+- **An app of one input.** A larger page takes longer to render each answer, so the cost of the
+  checks is a smaller share of each request.
+- **Without a browser.** The times leave out the browser's work.

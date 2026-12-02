@@ -13,6 +13,7 @@ import contextlib
 import enum
 import functools
 import logging
+import math
 import re
 import secrets
 import shutil
@@ -1134,6 +1135,9 @@ class WebSession(RenderTarget):
 
 #: a session id, as `SessionStore.get_or_create` makes them: also its saved directory's name
 _SESSION_ID = re.compile(r"[A-Za-z0-9_-]{43}")
+#: shortest time in seconds between two checks of every session's expiry, or `ttl` if shorter:
+#: the next check comes with the first request after it
+_MAX_EXPIRY_INTERVAL = 1.0
 
 
 def _release_after_workers(lock: FolderLock, sessions: list[WebSession]) -> None:
@@ -1233,9 +1237,11 @@ class _Entry:
 class SessionStore:
     """The sessions by id, each dropped once idle for longer than `ttl` seconds.
 
-    Expiry is checked whenever the store is used, so an idle server keeps its sessions
-    until the next request. A dropped session's `StatusBar` timer may still fire; it
-    then clears a message on a tree nothing displays any more, which is harmless.
+    Expiry is checked as the store is used: each request checks its own session, and every
+    session at most once a second, or when the store is full and one may have expired. So an
+    idle server keeps its sessions until the next request.
+    A dropped session's `StatusBar` timer may still fire; it then clears a message on a tree
+    nothing displays any more, which is harmless.
 
     With `hibernation`, `hibernate_idle` saves each session idle for its `idle` seconds to
     a directory of its own, if it `can_hibernate`, and frees it. Its next request builds
@@ -1267,6 +1273,14 @@ class SessionStore:
         #: where each session's page logs the user out (`WebSettings.logout_url`)
         self._logout_url = logout_url
         self._ttl = ttl
+        #: when the next request checks every session's expiry (`time.monotonic`). The
+        #: requests before it check only their own: a check of all holds the lock, which
+        #: every request waits for
+        self._next_expiry_check = -math.inf
+        #: the oldest `last_seen` in memory at the last check of every session's expiry, or
+        #: that check's time: none in memory expires before `ttl` after it, as each counts
+        #: from its `last_seen` or later, and one that comes into memory later starts then
+        self._oldest_use = -math.inf
         self._max_sessions = max_sessions
         self.hibernation = hibernation
         self._entries: dict[str, _Entry] = {}
@@ -1405,10 +1419,13 @@ class SessionStore:
         """Find, wake or build `user`'s session, each step decided with the lock held."""
         while True:
             with self._lock:
-                self._drop_expired()
+                # one time for every check of the decision: a session found in time can't
+                # expire in a later check, which would drop the entry that this one then wakes
+                now = time.monotonic()
+                self._drop_expired_soon(session_id, now)
                 entry = self._entry(session_id, user)
                 if entry is None:
-                    if not may_create or self._in_memory() >= self._max_sessions:
+                    if not may_create or not self._has_room(now):
                         return None
                     self._building += 1
                     break
@@ -1417,7 +1434,7 @@ class SessionStore:
                     entry.last_seen = time.monotonic()
                     return session_id, entry.session
                 if entry.place is _Place.ON_DISK:
-                    if self._in_memory() >= self._max_sessions:
+                    if not self._has_room(now):
                         return None
                     entry.place = _Place.WAKING
                     entry.settled = threading.Event()
@@ -1443,6 +1460,33 @@ class SessionStore:
         with self._lock:
             entry = self._entry(session_id, user)
             return entry is None or entry.place is _Place.LIVE
+
+    def _drop_expired_soon(self, session_id: Any, now: float) -> None:
+        """Drop the session with this id if it expired at `now`, and the others once in a while.
+
+        Never serves an expired session. The others go with the first request that comes
+        `_MAX_EXPIRY_INTERVAL` or more after the last check of all. Called with the lock held.
+        """
+        if now >= self._next_expiry_check:
+            self._drop_expired(now)
+            return
+        entry = self._entries.get(session_id) if isinstance(session_id, str) else None
+        if entry is not None and entry.is_expired(now, self._ttl):
+            self._end(session_id, self._entries.pop(session_id))
+
+    def _has_room(self, now: float) -> bool:
+        """Tell whether a session can come into memory, once those expired at `now` leave theirs.
+
+        Called with the lock held.
+        """
+        if self._in_memory() < self._max_sessions:
+            return True
+        # none in memory expired since the last check: else each request without a cookie,
+        # which anyone can send, would check every session of a full store again
+        if now - self._oldest_use < self._ttl:
+            return False
+        self._drop_expired(now)
+        return self._in_memory() < self._max_sessions
 
     def _in_memory(self) -> int:
         """Count the sessions in memory, or about to be. Called with the lock held."""
@@ -1530,8 +1574,8 @@ class SessionStore:
         hibernation = self.hibernation
         assert hibernation is not None  # only a store with one is swept
         with self._lock:
-            self._drop_expired()
             now = time.monotonic()
+            self._drop_expired(now)
             idle = [
                 session_id
                 for session_id, entry in self._entries.items()
@@ -1759,18 +1803,22 @@ class SessionStore:
         if self._owns_directory and self._directory is not None:
             shutil.rmtree(self._directory, ignore_errors=True)
 
-    def _drop_expired(self) -> None:
-        """Drop the sessions idle for `ttl`, in memory or on disk. Called with the lock held.
+    def _drop_expired(self, now: float) -> None:
+        """Drop the sessions idle for `ttl` at `now`, in memory or on disk. With the lock held.
 
         A session in memory is idle from its last request's end (`idle_since`): a long one,
         such as a large download, keeps it.
         """
-        now = time.monotonic()
-        expired = [
-            session_id
-            for session_id, entry in self._entries.items()
-            if entry.is_expired(now, self._ttl)
-        ]
+        self._next_expiry_check = now + min(self._ttl, _MAX_EXPIRY_INTERVAL)
+        expired: list[str] = []
+        oldest_use = now
+        for session_id, entry in self._entries.items():
+            if entry.is_expired(now, self._ttl):
+                expired.append(session_id)
+            # one on disk frees no place as it expires
+            elif entry.place is not _Place.ON_DISK and entry.last_seen < oldest_use:
+                oldest_use = entry.last_seen
+        self._oldest_use = oldest_use
         for session_id in expired:
             self._end(session_id, self._entries.pop(session_id))
 
