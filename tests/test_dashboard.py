@@ -543,6 +543,105 @@ def test_a_frame_s_file_holds_its_rows(library: str, *, is_parquet: bool) -> Non
     assert read.select("base", "riders").rows() == [("B1", 2), ("B2", None)]
 
 
+def _formula_columns() -> dict[str, list[Any]]:
+    return {
+        # a full-width sign, which a Japanese spreadsheet runs too
+        "=base": ["=1+1", "B1", None, "@SUM(A1)", "\uff1d1+1", "B2;=1+1"],
+        # a cell that a spreadsheet whose lists take ";" cuts there, as in France
+        "kind": ["+a", "-b", "c", None, "\n=x", "c; -d;+e"],
+        "riders": [-5, 1, 3, 2, 4, 5],
+    }
+
+
+def _polars_formulas() -> pl.DataFrame:
+    return pl.DataFrame(_formula_columns()).with_columns(pl.col("kind").cast(pl.Categorical))
+
+
+#: a frame whose texts, categories and a column's name start as formulas, by library
+FORMULA_FRAMES: dict[str, Callable[[], Any]] = {
+    "polars": _polars_formulas,
+    # its texts as `read_csv` reads them: Python objects, None among them
+    "pandas": lambda: pd.DataFrame(_formula_columns()).astype({"kind": "category"}),
+    # its categories as a dictionary
+    "pyarrow": lambda: _polars_formulas().to_arrow(),
+}
+
+
+def _csv_of(frame: Any, export: str, *, escapes: bool = True) -> str:
+    """Get the CSV text of `frame` as `frame_content` writes it, or a table's Export CSV."""
+    if export == "frame_content":
+        sink = io.BytesIO()
+        frame_content(frame, escapes_formulas=escapes).write(sink)
+        return sink.getvalue().decode()
+    table = SourceTableView(csv_escapes_formulas=escapes)
+    show_frame(table, frame)
+    return "".join(table.csv_chunks())
+
+
+@pytest.mark.parametrize("escapes", [True, False], ids=["escaped", "exact"])
+@pytest.mark.parametrize("export", ["frame_content", "table"])
+@pytest.mark.parametrize("library", list(FORMULA_FRAMES))
+def test_a_csv_export_writes_a_text_that_starts_as_a_formula_after_a_quote(
+    library: str, export: str, *, escapes: bool
+) -> None:
+    text = _csv_of(FORMULA_FRAMES[library](), export, escapes=escapes)
+
+    # a spreadsheet shows a cell after a "'" and runs none; a number stays a number
+    quote = "'" if escapes else ""
+    assert list(csv.reader(io.StringIO(text))) == [
+        [f"{quote}=base", "kind", "riders"],
+        [f"{quote}=1+1", f"{quote}+a", "-5"],
+        ["B1", f"{quote}-b", "1"],
+        ["", "c", "3"],
+        [f"{quote}@SUM(A1)", "", "2"],
+        [f"{quote}\uff1d1+1", f"{quote}\n=x", "4"],
+        [f"B2;{quote}=1+1", f"c; -d;{quote}+e", "5"],
+    ]
+
+
+@pytest.mark.parametrize("export", ["frame_content", "table"])
+@pytest.mark.parametrize("library", ["polars", "pandas"])
+def test_a_csv_export_escapes_a_formula_after_a_carriage_return_and_keeps_a_line_break(
+    library: str, export: str
+) -> None:
+    notes = {"note": ["a\r=1+1", "b\r\nc", "d\r\r-e"]}
+    frame = pl.DataFrame(notes) if library == "polars" else pd.DataFrame(notes)
+
+    text = _csv_of(frame, export)
+
+    # pandas writes a lone "\r" unquoted before Python 3.12, where a spreadsheet starts a
+    # line: the raw text, as each Python writes it
+    assert "a\r'=1+1" in text
+    assert "b\r\nc" in text
+    assert "d\r\r'-e" in text
+
+
+def test_a_pandas_frame_s_csv_escapes_its_texts_alone_whatever_their_column() -> None:
+    # pandas names a column of an array by its position, and keeps any value in an object
+    # or a category
+    mixed = ["=1+1", -5, "x;@y", 2.5, None]
+    frame = pd.DataFrame(
+        {
+            0: pd.Series(mixed, dtype=object),
+            "hour": pd.Series([-5, 1, 2, 3, 4]).astype("category"),
+            "label": pd.Series(mixed, dtype=object).astype("category"),
+        }
+    )
+    sink = io.BytesIO()
+
+    frame_content(frame).write(sink)
+
+    rows = list(csv.reader(io.StringIO(sink.getvalue().decode())))
+    assert rows == [
+        ["0", "hour", "label"],
+        ["'=1+1", "-5", "'=1+1"],
+        ["-5", "1", "-5"],
+        ["x;'@y", "2", "x;'@y"],
+        ["2.5", "3", "2.5"],
+        ["", "4", ""],
+    ]
+
+
 @pytest.mark.parametrize("separator", [",", ";", "\t", "|"])
 def test_a_csv_file_reads_whatever_its_separator(tmp_path: Path, separator: str) -> None:
     path = tmp_path / "trips.csv"

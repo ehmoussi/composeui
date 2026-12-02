@@ -234,6 +234,14 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- A table's Export CSV and `frame_content` write a header or a text that a spreadsheet would
+  run as a formula, such as `=1+1`, after a `'`, which the spreadsheet reads as text: such a
+  value can come from another user. They write a `'` after a `;` before such a formula too, as
+  in `a;'=1+1`: a spreadsheet whose lists take `;` cuts the cell there. They do the same after a
+  carriage return, which pandas writes outside quotes before Python 3.12.
+  `SourceTableView.csv_escapes_formulas` and `frame_content(..., escapes_formulas=False)` keep
+  the exact values.
+
 - The web compresses its answers at gzip level 6, not 9. A page with a chart and a map of
   270 KB now reloads in 41 ms instead of 112 ms, for 4% more bytes. The compression runs on the
   server's event loop, so the other sessions' requests waited for it too.

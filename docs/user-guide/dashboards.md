@@ -278,3 +278,8 @@ self.download_rows.content = lambda: frame_content(rows)  # in a reactive method
 
 The file holds the rows as they are when the method runs. Name the file with the button's
 `filename`, such as `pickups.csv`.
+
+In a CSV file, a column name or a text that a spreadsheet would run as a formula gets a `'`, at
+its start or after a `;` or a carriage return, as in a table's
+[Export CSV](tables.md#cells-selection-copy-and-export). Set
+`escapes_formulas=False` to write the exact values.
