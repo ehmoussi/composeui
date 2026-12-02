@@ -227,6 +227,13 @@ backends' modules included, can change in any release without an entry here.
   270 KB now reloads in 41 ms instead of 112 ms, for 4% more bytes. The compression runs on the
   server's event loop, so the other sessions' requests waited for it too.
 
+- A web server with many sessions in memory answers nearly as fast as one with few. A request no
+  longer checks the expiry of every session: it checks its own session, and all of them at
+  most once a second, or when a full server needs a place. So while requests come, an expired
+  session can stay in memory or on disk up to a second longer. But a request never gets it,
+  and it never keeps another session out of a full server. With 3,000 sessions and 32
+  clients at once, the events per second go from 267 to 1,059, against 1,085 with 32 sessions.
+
 - A session keeps the text of a console, with its colors, and the files of an upload view. So
   an idle web session that shows them now goes to disk (`session_idle`), and survives a restart
   (`session_folder`). A `--reload` keeps them on every backend, and the search typed in a check

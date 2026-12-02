@@ -1,0 +1,175 @@
+{
+  "environment": {
+    "commit": "46e74f68 session store, with the benchmark of throttle-session-expiry",
+    "python": "3.9.25",
+    "machine": "x86_64",
+    "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.35"
+  },
+  "method": {
+    "app": "a main view of one text input",
+    "seconds": 10.0,
+    "repeat": 3,
+    "client_processes": 4,
+    "command": "uv run --extra web python benchmarks/resident_sessions.py"
+  },
+  "summary": {
+    "32_sessions_32_clients": {
+      "events_per_s": 996.1,
+      "median_ms": 31.063510999956634,
+      "p95_ms": 43.400624000241805,
+      "busiest_client_cpu_percent": 41.719184
+    },
+    "128_sessions_128_clients": {
+      "events_per_s": 917.7,
+      "median_ms": 137.35923799958982,
+      "p95_ms": 164.2133430004833,
+      "busiest_client_cpu_percent": 38.14221800000001
+    },
+    "1000_sessions_32_clients": {
+      "events_per_s": 525.1,
+      "median_ms": 58.66264899941598,
+      "p95_ms": 75.29589599926112,
+      "busiest_client_cpu_percent": 22.057471999999997
+    },
+    "1000_sessions_128_clients": {
+      "events_per_s": 516.1,
+      "median_ms": 244.27094100065005,
+      "p95_ms": 308.8696400000117,
+      "busiest_client_cpu_percent": 21.427991000000006
+    },
+    "3000_sessions_32_clients": {
+      "events_per_s": 266.7,
+      "median_ms": 119.11212999984855,
+      "p95_ms": 132.11826199949428,
+      "busiest_client_cpu_percent": 11.093419999999998
+    },
+    "3000_sessions_128_clients": {
+      "events_per_s": 269.5,
+      "median_ms": 460.68063599977904,
+      "p95_ms": 617.7056839997022,
+      "busiest_client_cpu_percent": 11.145039
+    }
+  },
+  "runs": {
+    "32_sessions_32_clients": [
+      {
+        "events_per_s": 983.8,
+        "median_ms": 31.312152999817044,
+        "p95_ms": 45.37073200026498,
+        "busiest_client_cpu_percent": 42.482727000000004
+      },
+      {
+        "events_per_s": 1013.0,
+        "median_ms": 30.72806699992725,
+        "p95_ms": 42.3609409999699,
+        "busiest_client_cpu_percent": 41.719184
+      },
+      {
+        "events_per_s": 996.1,
+        "median_ms": 31.063510999956634,
+        "p95_ms": 43.400624000241805,
+        "busiest_client_cpu_percent": 40.278493999999995
+      }
+    ],
+    "128_sessions_128_clients": [
+      {
+        "events_per_s": 910.6,
+        "median_ms": 137.4848074997317,
+        "p95_ms": 169.07862100015336,
+        "busiest_client_cpu_percent": 38.07771699999999
+      },
+      {
+        "events_per_s": 917.7,
+        "median_ms": 137.35923799958982,
+        "p95_ms": 164.2133430004833,
+        "busiest_client_cpu_percent": 38.14221800000001
+      },
+      {
+        "events_per_s": 933.2,
+        "median_ms": 134.820478500842,
+        "p95_ms": 163.79675900043367,
+        "busiest_client_cpu_percent": 38.293392000000004
+      }
+    ],
+    "1000_sessions_32_clients": [
+      {
+        "events_per_s": 525.1,
+        "median_ms": 58.66264899941598,
+        "p95_ms": 75.57350600018253,
+        "busiest_client_cpu_percent": 22.057471999999997
+      },
+      {
+        "events_per_s": 524.5,
+        "median_ms": 58.79388799985463,
+        "p95_ms": 75.29589599926112,
+        "busiest_client_cpu_percent": 22.053256
+      },
+      {
+        "events_per_s": 527.6,
+        "median_ms": 58.60287250015972,
+        "p95_ms": 75.04919199982396,
+        "busiest_client_cpu_percent": 22.17746
+      }
+    ],
+    "1000_sessions_128_clients": [
+      {
+        "events_per_s": 516.1,
+        "median_ms": 244.27094100065005,
+        "p95_ms": 308.8696400000117,
+        "busiest_client_cpu_percent": 21.604313
+      },
+      {
+        "events_per_s": 524.5,
+        "median_ms": 239.76311899969005,
+        "p95_ms": 303.2987579999826,
+        "busiest_client_cpu_percent": 21.427991000000006
+      },
+      {
+        "events_per_s": 506.2,
+        "median_ms": 247.0122094996441,
+        "p95_ms": 317.17174599998543,
+        "busiest_client_cpu_percent": 21.165960000000002
+      }
+    ],
+    "3000_sessions_32_clients": [
+      {
+        "events_per_s": 247.4,
+        "median_ms": 121.87620849954328,
+        "p95_ms": 183.1755390003309,
+        "busiest_client_cpu_percent": 10.864303
+      },
+      {
+        "events_per_s": 271.7,
+        "median_ms": 117.63829099982104,
+        "p95_ms": 126.97082900012902,
+        "busiest_client_cpu_percent": 11.158680000000002
+      },
+      {
+        "events_per_s": 266.7,
+        "median_ms": 119.11212999984855,
+        "p95_ms": 132.11826199949428,
+        "busiest_client_cpu_percent": 11.093419999999998
+      }
+    ],
+    "3000_sessions_128_clients": [
+      {
+        "events_per_s": 269.5,
+        "median_ms": 456.45782699921256,
+        "p95_ms": 625.8259169999292,
+        "busiest_client_cpu_percent": 11.145039
+      },
+      {
+        "events_per_s": 268.7,
+        "median_ms": 462.47091999975964,
+        "p95_ms": 611.6903930005719,
+        "busiest_client_cpu_percent": 11.172198
+      },
+      {
+        "events_per_s": 270.5,
+        "median_ms": 460.68063599977904,
+        "p95_ms": 617.7056839997022,
+        "busiest_client_cpu_percent": 11.062981999999998
+      }
+    ]
+  }
+}

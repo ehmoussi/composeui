@@ -203,15 +203,22 @@ class _SharedBook(SqliteDatabase):
 
 
 class _SharedGuestbook(DatabaseModel):
-    book = shared(_SharedBook)
+    book: _SharedBook
 
 
 def test_a_browser_s_write_to_a_shared_database_shows_in_another_s_next_request() -> None:
     models: list[_SharedGuestbook] = []
     views: list[HelloMainView] = []
 
+    # a database of its own: the process keeps one per class, with its rows, past the test
+    class OwnBook(_SharedBook):
+        pass
+
+    class Guestbook(_SharedGuestbook):
+        book = shared(OwnBook)
+
     def build_model() -> _SharedGuestbook:
-        models.append(_SharedGuestbook())
+        models.append(Guestbook())
         return models[-1]
 
     class GuestbookApp(WebModelApplication[HelloMainView, _SharedGuestbook]):
@@ -1451,6 +1458,99 @@ def test_a_session_used_expires_its_timeout_after_its_last_use() -> None:
         assert store.get(session_id) is session
         clock.now = 28
         assert store.get(session_id) is None
+
+
+def test_a_session_expired_since_the_last_check_of_all_is_never_served() -> None:
+    clock = _Clock()
+    with mock.patch.object(session_module, "time", clock):
+        store = SessionStore(lambda: (HelloMainView(), None), ttl=10, max_sessions=2)
+        created = store.get_or_create(None)
+        assert created is not None
+        session_id, _session = created
+
+        clock.now = 9.8
+        store.get("forged")  # another request: it checks every session, all still in time
+        clock.now = 10.2  # expired, before the next check of all
+        assert store.get(session_id) is None
+
+
+def test_a_full_store_gives_an_expired_session_s_place_before_the_next_check_of_all() -> None:
+    clock = _Clock()
+    with mock.patch.object(session_module, "time", clock):
+        store = SessionStore(lambda: (HelloMainView(), None), ttl=10, max_sessions=1)
+        assert store.get_or_create(None) is not None
+
+        clock.now = 9.8
+        store.get("forged")  # another request: it checks every session, all still in time
+        clock.now = 10.2  # the one session expired, before the next check of all
+        assert store.get_or_create(None) is not None
+
+
+def test_a_saved_session_wakes_in_an_expired_one_s_place_before_the_next_check_of_all() -> None:
+    clock = _Clock()
+    with mock.patch.object(session_module, "time", clock):
+        store = SessionStore(
+            lambda: (HelloMainView(), None),
+            ttl=10,
+            max_sessions=2,
+            hibernation=Hibernation(5.0, 1),
+        )
+        saved = store.get_or_create(None)
+        assert saved is not None
+        assert store.get_or_create(None) is not None  # expires at 10 s
+        clock.now = 1.0
+        assert store.get(saved[0]) is saved[1]  # expires at 11 s
+        clock.now = 6.0
+        store.hibernate_idle()  # the first one only: the disk has room for one
+        assert not store.is_at_hand(saved[0])
+        assert store.get_or_create(None) is not None  # the memory is full
+
+        clock.now = 9.5
+        store.get("forged")  # another request: it checks every session, all still in time
+        clock.now = 10.2  # the other one of time 0 expired, before the next check of all
+        assert store.get(saved[0]) is not None  # woken in its place
+        assert store.is_at_hand(saved[0])
+
+
+class _MovingClock(_Clock):
+    """A clock that moves on by `step` at each reading: the time that a request takes."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.step = 0.0
+
+    @override
+    def monotonic(self) -> float:
+        self.now += self.step
+        return self.now
+
+
+def test_a_request_decides_whether_a_saved_session_wakes_at_the_time_it_came() -> None:
+    """A full store that frees a place as the request goes on never wakes a dropped session."""
+    clock = _MovingClock()
+    with mock.patch.object(session_module, "time", clock):
+        store = SessionStore(
+            lambda: (HelloMainView(), None),
+            ttl=10,
+            max_sessions=2,
+            hibernation=Hibernation(5.0, 1),
+        )
+        saved = store.get_or_create(None)
+        assert saved is not None
+        assert store.get_or_create(None) is not None
+        clock.now = 6.0
+        store.hibernate_idle()  # the first one only: the disk has room for one
+        assert not store.is_at_hand(saved[0])
+        assert store.get_or_create(None) is not None  # the memory is full
+        clock.now = 9.5
+        store.get("forged")  # another request: it checks every session, all still in time
+
+        # in time as the request comes, both sessions of time 0 expired as it goes on
+        clock.now, clock.step = 9.98, 0.01
+        assert store.get(saved[0]) is None  # no room to wake it, as it came
+        clock.step = 0.0
+
+        assert not store.is_at_hand(saved[0])  # still on disk, until it expires
 
 
 def test_a_saved_session_opens_only_under_an_id_the_server_makes(
