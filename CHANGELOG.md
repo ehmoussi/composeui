@@ -348,6 +348,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On Textual with Python 3.9, an app starts after a program has called `asyncio.run`. Before,
+  it stopped at the start with "There is no current event loop in thread 'MainThread'".
+
 - On Qt, a `CheckListView` is only as tall as its rows. Before, in a sidebar, a page or a window
   with height to spare, it took that height and showed it as gaps above and below its rows.
 

@@ -30,7 +30,11 @@ from composeui.textualcore._renderers.containers import TextualPageRenderer
 from composeui.textualcore._renderers.dialogs import TextualDialogRenderer
 from composeui.textualcore._renderers.files import _has_any_extension
 from composeui.textualcore._renderers.forms import _widget_of
-from composeui.textualcore.textualrenderer import TextualWidgetRenderer, _call_on_app_thread
+from composeui.textualcore.textualrenderer import (
+    TextualWidgetRenderer,
+    _call_on_app_thread,
+    _ensure_event_loop,
+)
 from composeui.textualcore.widgets.composesidebar import ComposeSidebar
 from composeui.textualcore.widgets.composetoolbar import (
     ComposeToolbar,
@@ -157,6 +161,7 @@ def _slot_id(route: str) -> str:
 
 class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
     def __init__(self, view: MainView) -> None:
+        _ensure_event_loop()
         super().__init__(view)
         #: the downloads not asked yet: each waits for the save dialog of the one before
         self._downloads: deque[DownloadedFile] = deque()
