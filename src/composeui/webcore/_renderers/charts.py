@@ -13,6 +13,7 @@ from markupsafe import Markup
 from typing_extensions import Protocol, override
 
 from composeui.core import chartimage
+from composeui.core.chartcolors import OVERLAID_OPACITY
 from composeui.core.renderer import ViewLike
 from composeui.core.view import BarMode, ChartKind, ChartView, ColorLegendView
 from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer
@@ -77,9 +78,10 @@ def _chart_points(
     """Get a series' points as uPlot draws them: by ascending x, thinned when long.
 
     A log axis' values it can't show are left out (`ChartView.drawn_points`), and a bar
-    series gives the bars it draws (`ChartView.bars_of`).
+    series or a histogram gives the bars it draws (`ChartView.bars_of`). A histogram's
+    bins are never thinned: a bin left out would be a hole.
     """
-    if series.kind is ChartKind.BAR:
+    if series.is_bars:
         xs, ys = ChartView.bars_of(series, categories, y_log=y_log)
     else:
         xs, ys = ChartView.drawn_points(series, x_log=x_log, y_log=y_log)
@@ -87,6 +89,8 @@ def _chart_points(
     if any(a[0] > b[0] for a, b in zip(points, points[1:])):
         points.sort(key=lambda point: point[0])
     x, y = [point[0] for point in points], [point[1] for point in points]
+    if series.kind is ChartKind.HISTOGRAM:
+        return x, y
     return _thin(x, y, CHART_MAX_POINTS)
 
 
@@ -106,6 +110,19 @@ def _add_y2(spec: dict[str, Any], view: ChartViewLike, lines: list[ReferenceLine
     for line, sent in zip(lines, spec["lines"]):
         if line.is_on_y2:
             sent["on_y2"] = True
+
+
+def _add_histograms(spec: dict[str, Any], view: ChartViewLike) -> None:
+    """Give each histogram where its bins end, and those that overlay others their opacity.
+
+    The ends are in the order of the bins sent, each starting at its x.
+    """
+    for series, sent in zip(view.series, spec["series"]):
+        if series.kind is ChartKind.HISTOGRAM:
+            y_log = (view.y2 if series.on_y2 else view.y).is_log
+            sent["ends"] = ChartView.bin_ends(series, y_log=y_log)
+    for index in ChartView.overlaid(view.series, view.bar_mode):
+        spec["series"][index]["opacity"] = OVERLAID_OPACITY
 
 
 def _add_stacks(spec: dict[str, Any], view: ChartViewLike, xs: list[list[float]]) -> None:
@@ -263,6 +280,7 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
         ]
         if view.bar_mode is BarMode.STACKED:
             _add_stacks(spec, view, [x for x, _y in points])
+        _add_histograms(spec, view)
         if len(points) > 0 and all(x == points[0][0] for x, _y in points):
             # uPlot's own columns: the x shared, then each series' y
             spec["data"] = [points[0][0], *([_json_number(v) for v in y] for _x, y in points)]

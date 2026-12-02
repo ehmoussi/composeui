@@ -17,6 +17,7 @@ from rich.style import Style
 from composeui.core import chartimage
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    BarMode,
     ChartKind,
     ReferenceLine,
     Scale,
@@ -316,6 +317,58 @@ async def test_stacked_bars_are_plotted_to_where_each_ends() -> None:
         ]
         ends = [max(rectangle, key=abs) for rectangle in plotted.y[:12]]
         assert ends[3:12] == [-40, -20, -60, 150, 0, 140, 120, 80, 95]
+
+
+@pytest.mark.asyncio
+async def test_histograms_are_plotted_as_the_outlines_of_their_bins() -> None:
+    view = ChartPagesMainView()
+    app = _app_of(view)
+    durations = view.router.chart.durations
+    chart = _widget(durations)
+    assert isinstance(chart, ComposeChart)
+
+    async with app.run_test(size=(120, 200)) as pilot:
+        view.router.current_route = "chart"
+        await pilot.pause()
+        chart.render()
+        plotted = _plot_monitor(chart)
+
+        # up from 0 at the first bin's start, along each bin's top, down at the last's end
+        assert plotted.x[0] == [0, 0, 10, 10, 20, 20, 40, 40, 80, 80]
+        assert plotted.y[0] == [0, 6, 6, 9, 9, 5, 5, 1.5, 1.5, 0]
+        assert plotted.label == ["Before", "After"]
+        # a terminal can't show one through another: the one over the first, its outline.
+        # plotext fills down to 0, and keeps False for no fill
+        assert [fill is not False for fill in plotted.fillx] == [True, False]
+
+        durations.bar_mode = BarMode.STACKED
+        chart.render()
+        plotted = _plot_monitor(chart)  # a new figure at each render
+        # plotext has no base: each to its top, the stack's last first, the others over it
+        assert plotted.label == ["After", "Before"]
+        assert plotted.y[0] == [0, 9, 9, 16, 16, 12, 12, 4.5, 4.5, 0]
+        assert [fill is not False for fill in plotted.fillx] == [True, True]
+
+        # down to 0 around a bin without a height
+        durations.bar_mode = BarMode.GROUPED
+        durations.series = [Series.histogram("Gaps", [0, 10, 20, 40], [6, math.nan, 5])]
+        chart.render()
+        plotted = _plot_monitor(chart)
+        assert plotted.x[0] == [0, 0, 10, 10, 20, 20, 40, 40]
+        assert plotted.y[0] == [0, 6, 6, 0, 0, 5, 5, 0]
+
+        durations.series = [Series.histogram("None", [0, 10], [math.nan])]  # no bin to draw
+        chart.render()
+        assert _plot_monitor(chart).x == []
+
+        durations.series = [Series.histogram("Gaps", [0, 10, 20, 40], [6, math.nan, 5])]
+        # horizontal: the bins down the left side, the first at the top, labeled at their edges
+        durations.horizontal = True
+        chart.render()
+        plotted = _plot_monitor(chart)
+        assert plotted.x[0] == [0, 6, 6, 0, 0, 5, 5, 0]
+        assert plotted.y[0] == [0, 0, -10, -10, -20, -20, -40, -40]
+        assert _y_tick_labels(plotted) == {0: "0", -10: "10", -20: "20", -40: "40"}
 
 
 @pytest.mark.asyncio

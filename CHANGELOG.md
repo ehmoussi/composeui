@@ -11,6 +11,12 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `Series.histogram(name, edges, heights)` draws a bar across each bin of a histogram, from
+  one edge to the next, so that bins of different widths show as they are. Several histograms
+  overlay each other, each one showing through, or stack bin by bin with
+  `bar_mode=BarMode.STACKED`. The hover shows the bin under the pointer. On Qt, Textual, the
+  web, and report images.
+
 - `SwitchView` is a check box drawn as a switch, for a setting that applies at once, on Qt,
   Textual, and the web. It has the fields and the `toggled` signal of a `CheckBoxView`.
 

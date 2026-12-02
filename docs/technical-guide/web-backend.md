@@ -178,6 +178,17 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   stacked bar, which would stand at the series' own value. Textual's plotext has no base:
   each bar goes from 0 to where it ends, the stack's last series first, which the others then
   cover.
+- **A chart's histograms.** uPlot's bars' builder takes one width for all the bars of a series,
+  at most the room between two x: it can't draw bins of different widths. The server sends each
+  histogram where its bins end (`ChartView.bin_ends`), by the points it sends, and never thins
+  them: a bin left out would be a hole. `binPaths` in `charts.js` draws a rectangle across each
+  bin, and the x range takes the last bin's end in. uPlot fits a y range to the points in the x
+  range only: on a zoom, a bin that starts left of the view would lose its top. `reachBins` keeps
+  the x range that uPlot sets first, and widens each y range to the bins that reach into it.
+  A bin holds the cursor from its start to its end (`binAt`, as `ChartView.bin_at`): the legend
+  shows that bin, not the point nearest the cursor, which can be the next bin's start. A
+  histogram that overlays another (`ChartView.overlaid`) gets its opacity, which the script mixes
+  into its fill.
 - **A chart's horizontal bars.** `charts.js` turns the x scale upright (uPlot's `ori: 1`,
   with `dir: -1` for the first category at the top) and the y scale along the bottom, and puts
   their axes at the left and the bottom. uPlot's bars' builder then draws the bars along the y,

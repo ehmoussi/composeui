@@ -348,9 +348,12 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `datetime.datetime` (held as seconds since 1970, in UTC).
   `y2` is a second y axis, at the right: put a series or a horizontal `ReferenceLine` on it
   with `on_y2=True`.
-- **Make a chart's series with `Series.line(name, x, y)`, `Series.scatter(name, x, y)` or
-  `Series.bars(name, values)`,** not `Series(...)`. A chart mixes them, such as a line over
-  bars. A `ChartView` has no `kind`: each series has its own. With `categories`, a series' x
+- **Make a chart's series with `Series.line(name, x, y)`, `Series.scatter(name, x, y)`,
+  `Series.bars(name, values)` or `Series.histogram(name, edges, heights)`,** not
+  `Series(...)`. A chart mixes them, such as a line over bars. A histogram needs an x axis of
+  numbers, not `categories`, and one height fewer than its edges; `histogram(samples, edges)`
+  of `composeui.core.histogram` computes the heights.
+  A `ChartView` has no `kind`: each series has its own. With `categories`, a series' x
   is the index of a category. `series_of` and `points_of` from
   `composeui.core.dataframesource` read a chart's line or a map's points from a frame.
   See https://ehmoussi.github.io/composeui/user-guide/charts.html

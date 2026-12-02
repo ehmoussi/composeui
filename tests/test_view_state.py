@@ -419,6 +419,77 @@ def test_stacked_bars_refuse_a_log_axis_and_aren_t_a_study_s() -> None:
     assert "bar_mode" not in CONVERTER.unstructure(chart)  # the app's layout
 
 
+def test_a_histogram_puts_each_height_across_its_bin_and_is_a_study_s() -> None:
+    durations = Series.histogram("Durations", (edge for edge in [0, 10, 20, 40]), [1, 2, 3])
+    # each bin from its x to its end, which the next one starts at
+    assert (durations.x, durations.ends, durations.y) == ([0, 10, 20], [10, 20, 40], [1, 2, 3])
+    assert CONVERTER.structure(CONVERTER.unstructure(durations), Series) == durations
+    days = [datetime.date(2026, 11, day) for day in (1, 8, 15)]
+    weekly = Series.histogram("Visits", days, [5, 8])  # on a time axis
+    assert weekly.ends[-1] - weekly.x[0] == 14 * 86400  # seconds
+
+    with pytest.raises(ValueError, match="'Durations': 3 edges for 3 heights"):
+        Series.histogram("Durations", [0, 10, 20], [1, 2, 3])
+    for edges in ([0], [0, 10, 10], [0, 20, 10], [0, math.inf], [math.nan, 10]):
+        with pytest.raises(ValueError, match="at least two finite, increasing edges"):
+            Series.histogram("Durations", edges, [1] * (len(edges) - 1))
+    # its points' ends: a histogram's alone
+    with pytest.raises(ValueError, match="only a histogram's"):
+        attrs.evolve(Series.bars("Count", [1]), ends=[1])
+
+
+def test_a_histogram_s_bin_holds_its_start_and_the_last_one_its_end_too() -> None:
+    durations = Series.histogram("Durations", [0, 10, 20, 40], [1, math.nan, 3])
+
+    assert ChartView.bin_at(durations, 0) == (0, 10, 1)
+    assert ChartView.bin_at(durations, 20) == (20, 40, 3)  # not the bin before
+    assert ChartView.bin_at(durations, 40) == (20, 40, 3)
+    # outside its bins, or in one without a height
+    assert [ChartView.bin_at(durations, x) for x in (-1, 40.5, 15)] == [None, None, None]
+
+
+def test_a_chart_shows_histograms_on_numbers_and_stacks_those_of_the_same_bins() -> None:
+    durations = Series.histogram("Durations", [0, 10, 20], [1, 2])
+    with pytest.raises(ValueError, match="'Durations' in a ChartView of categories"):
+        ChartView(categories=["Short", "Long"], series=[durations])
+    chart = ChartView(series=[durations])
+    with pytest.raises(ValueError, match="'Durations' in a ChartView of categories"):
+        chart.categories = ["Short", "Long"]
+
+    wider = Series.histogram("Wider", [0, 10, 30], [1, 2])
+    chart.series = [durations, wider]  # over each other: any bins
+    assert ChartView.overlaid(chart.series, chart.bar_mode) == [0, 1]
+    with pytest.raises(ValueError, match="stack the histogram 'Wider' on 'Durations'"):
+        chart.bar_mode = BarMode.STACKED
+    chart.series = [durations, attrs.evolve(wider, on_y2=True)]  # each axis its own stack
+    chart.bar_mode = BarMode.STACKED
+    assert ChartView.overlaid(chart.series, chart.bar_mode) == []
+
+
+def test_stacked_histograms_stand_on_the_bins_before_them_apart_from_bars() -> None:
+    series = [
+        Series.bars("Count", [5, 5], x=[0, 10]),
+        Series.histogram("Before", [0, 10, 20], [1, 2]),
+        Series.histogram("After", [0, 10, 20], [math.nan, 4]),
+        Series.histogram("Again", [0, 10, 20], [8, 16]),
+    ]
+
+    bases = ChartView.stack_bases(series, [])
+
+    # the bars at the bins' starts are no part of their stack; a gap adds nothing
+    assert bases == {0: [0, 0], 1: [0, 0], 2: [2], 3: [1, 6]}
+
+
+def test_bars_keep_their_room_and_the_x_axis_stays_linear_beside_a_histogram() -> None:
+    bars = Series.bars("Count", [1, 1], x=[0, 10])
+    durations = Series.histogram("Durations", [0, 1, 2, 3], [1, 2, 3])
+    chart = [bars, durations]
+
+    # the bins' starts, a step of 1 apart, don't narrow the bars
+    assert ChartView.bar_slots(chart, []) == {0: (0, 8)}
+    assert not ChartView.is_x_log(Axis(scale=Scale.LOG), [], [durations])
+
+
 def test_a_horizontal_chart_holds_bars_alone_on_y_and_isn_t_a_study_s() -> None:
     chart = ChartView(horizontal=True, series=[Series.bars("Count", [1, 2])])
     with pytest.raises(ValueError, match="'Trend' in a horizontal ChartView: only bars"):

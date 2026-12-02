@@ -159,6 +159,7 @@ class ComposeChart(PlotextPlot):
                 # plotext bounds a side, which its stub types as a number
                 plt.ylim(*y_limits, yside=_SIDES[on_y2])  # type: ignore[arg-type]
         self._plot_bars(colors)
+        self._plot_histograms(colors)
         self._plot_curves(colors)
         self._plot_reference_lines()
 
@@ -182,6 +183,7 @@ class ComposeChart(PlotextPlot):
         if limits is not None:
             plt.xlim(*limits)
         self._plot_bars(colors)
+        self._plot_histograms(colors)
         ink = Color.parse(self.app.theme_variables["foreground"]).rgb if self.is_mounted else None
         # the range shown, at the axis' bounds: a label past them isn't drawn
         values = self._shown(self.y, values)
@@ -269,7 +271,7 @@ class ComposeChart(PlotextPlot):
     def _plot_curves(self, colors: list[tuple[int, int, int]]) -> None:
         plt = self.plt
         for index, curve in enumerate(self.series):
-            if curve.kind is ChartKind.BAR:
+            if curve.is_bars:
                 continue
             draw = plt.scatter if curve.kind is ChartKind.SCATTER else plt.plot
             x, y = self._points(curve)
@@ -311,13 +313,55 @@ class ComposeChart(PlotextPlot):
             heights = [base + height for base, height in zip(bases, heights)]
         return xs, heights
 
+    def _base(self, *, on_y2: bool) -> float:
+        """Get where the bars of a y axis rise from: 0, or on a log axis, from below them.
+
+        A log axis has no 0: from the power of 10 under the lowest bar.
+        """
+        if not self._y_axis(on_y2=on_y2).is_log:
+            return 0.0
+        drawn = [
+            height
+            for curve in self.series
+            if curve.is_bars and curve.on_y2 == on_y2
+            for height in self._bars(curve)[1]
+        ]
+        return 10.0 ** math.floor(math.log10(min(drawn))) if len(drawn) > 0 else 1.0
+
+    def _bins(self, curve: Series) -> tuple[list[float], list[float]]:
+        """Get the outline of a histogram's bins, in plotext's values: steps along their tops.
+
+        It rises from the base at the first bin's start, and falls back to it at the last
+        one's end and around a bin left out (a NaN).
+        """
+        starts, tops = self._bars(curve)
+        ends = ChartView.bin_ends(curve, y_log=self._y_axis(on_y2=curve.on_y2).is_log)
+        base = self._base(on_y2=curve.on_y2)
+        xs: list[float] = []
+        ys: list[float] = []
+        for index, (start, end, top) in enumerate(zip(starts, ends, tops)):
+            if index == 0 or start != ends[index - 1]:
+                if index > 0:
+                    xs.append(ends[index - 1])
+                    ys.append(base)
+                xs.append(start)
+                ys.append(base)
+            xs.extend((start, end))
+            ys.extend((top, top))
+        if len(xs) > 0:
+            xs.append(ends[-1])
+            ys.append(base)
+        return [self._place(x) for x in xs], ys
+
     def _extent(self, *, on_y2: bool) -> tuple[list[float], list[float]]:
         """Get the x the series reach, and the y of those of a y axis, in plotext's values."""
         count = len(self.categories)
         xs: list[float] = [0.5, count + 0.5] if count > 0 else []
         ys: list[float] = []
         for curve in self.series:
-            if curve.kind is ChartKind.BAR:
+            if curve.kind is ChartKind.HISTOGRAM:
+                x, y = self._bins(curve)
+            elif curve.kind is ChartKind.BAR:
                 x, y = self._bars(curve)
                 x = [self._place(value) for value in x]
             else:
@@ -411,16 +455,7 @@ class ComposeChart(PlotextPlot):
         for index in order:
             bar_xs, bar_heights = bars[index]
             curve = self.series[index]
-            base = 0.0
-            if self._y_axis(on_y2=curve.on_y2).is_log:
-                # from the power of 10 under the lowest bar of its y axis: a log axis has no 0
-                drawn = [
-                    height
-                    for other, (_xs, heights) in bars.items()
-                    if self.series[other].on_y2 == curve.on_y2
-                    for height in heights
-                ]
-                base = 10.0 ** math.floor(math.log10(min(drawn))) if len(drawn) > 0 else 1.0
+            base = self._base(on_y2=curve.on_y2)
             offset, width = slots[index]
             heights = dict(zip(bar_xs, bar_heights))
             self.plt.bar(
@@ -435,3 +470,55 @@ class ComposeChart(PlotextPlot):
                 yside=_SIDES[curve.on_y2],
                 reset_ticks=False,  # the categories', or plotext's own of a numeric axis
             )
+
+    def _plot_histograms(self, colors: list[tuple[int, int, int]]) -> None:
+        """Draw the histograms, each the outline of its bins, filled down to the base.
+
+        Stacked, the stack's last first, which the others then cover down to their own
+        tops, as `_plot_bars` does. A histogram that overlays another is its outline alone:
+        a terminal can't show one through another.
+        """
+        histograms = [
+            index for index, curve in enumerate(self.series) if curve.kind is ChartKind.HISTOGRAM
+        ]
+        if len(histograms) == 0:
+            return
+        if self.horizontal:
+            # upside down: plotext's own ticks would show the x negated
+            edges = sorted(
+                {
+                    x
+                    for curve in self.series
+                    if curve.is_bars
+                    for x in [*self._bars(curve)[0], *ChartView.bin_ends(curve)]
+                }
+            )
+            self.plt.yticks([self._place(x) for x in edges], [f"{x:g}" for x in edges])
+        overlaid = ChartView.overlaid(self.series, self.bar_mode)[1:]
+        if self.bar_mode is BarMode.STACKED:
+            histograms.reverse()
+        for index in histograms:
+            curve = self.series[index]
+            places, tops = self._bins(curve)
+            if len(places) == 0:
+                continue  # not drawn, nor named (see `_points`)
+            is_filled = index not in overlaid
+            if self.horizontal:
+                self.plt.plot(
+                    tops,
+                    places,
+                    label=curve.name,
+                    color=colors[index],
+                    marker="braille",
+                    filly=is_filled,
+                )
+            else:
+                self.plt.plot(
+                    places,
+                    tops,
+                    label=curve.name,
+                    color=colors[index],
+                    marker="braille",
+                    fillx=is_filled,
+                    yside=_SIDES[curve.on_y2],
+                )

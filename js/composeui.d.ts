@@ -72,7 +72,7 @@ declare global {
   }
   interface ChartSeriesSpec {
     name: string;
-    kind: "line" | "scatter" | "bar";
+    kind: "line" | "scatter" | "bar" | "histogram";
     color: string | null;
     fill: boolean;
     fill_color: string | null;
@@ -85,6 +85,10 @@ declare global {
     /* a bar's, in the group at its x */
     offset: number;
     width: number;
+    /* a histogram's: where each of its bins ends, by its points sent, each starting at its x */
+    ends?: number[];
+    /* a histogram's that overlays others: how opaque its bins are, sent only then */
+    opacity?: number;
   }
   interface ChartLineSpec {
     value: number;

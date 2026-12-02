@@ -24,7 +24,7 @@ from qtpy.QtWidgets import (
 )
 
 from composeui.core import chartimage
-from composeui.core.chartcolors import SERIES_COLORS
+from composeui.core.chartcolors import OVERLAID_OPACITY, SERIES_COLORS
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     BarMode,
@@ -528,6 +528,44 @@ def test_hovering_a_bar_chart_shows_its_category_s_values(qtbot: QtBot) -> None:
     qtbot.waitUntil(lambda: chart.hover_text() != "")
     # whole numbers, as they are: not 80.00, nor 4.528e+04 for a count of 45280
     assert chart.hover_text().splitlines() == ["Bedroom", "Heating: 80 kWh"]
+
+
+def test_histograms_draw_a_bar_across_each_bin_each_showing_through(qtbot: QtBot) -> None:
+    view, chart = _chart_page_chart(qtbot, "durations")
+    plot = _plot_item(chart)
+    before, after = (item for item in plot.items if isinstance(item, pg.BarGraphItem))
+
+    # from where each bin starts to where it ends, whatever its width
+    assert list(np.asarray(before.opts["x0"])) == [0, 10, 20, 40]
+    assert list(np.asarray(before.opts["width"])) == [10, 10, 20, 40]
+    assert list(np.asarray(after.opts["height"])) == [3, 7, 7, 3]
+    brush = pg.mkBrush(after.opts["brush"]).color()
+    assert brush.name() == SERIES_COLORS[False][1]
+    assert brush.alphaF() == pytest.approx(OVERLAID_OPACITY, abs=0.01)
+    assert chart.legend_names() == ["Before", "After"]
+
+    view.router.chart.durations.bar_mode = BarMode.STACKED
+    # the after's bins on the before's, and solid: none shows through
+    assert list(np.asarray(after.opts["y0"])) == [6, 9, 5, 1.5]
+    assert pg.mkBrush(after.opts["brush"]).color().alphaF() == 1
+
+
+def test_hovering_a_histogram_shows_its_bin_and_each_value_there(qtbot: QtBot) -> None:
+    _view, chart = _chart_page_chart(qtbot, "durations")
+    view_box = _view_box(chart)
+    # a range of its own, as a user's zoom: pyqtgraph fits a view to its data on a paint or
+    # a resize, and this page squeezes its charts, which macOS then leaves unfitted
+    view_box.setRange(xRange=(0, 80), yRange=(0, 10), padding=0)
+
+    # in the wide bin, far from its start
+    _chart_scene(chart).sigMouseMoved.emit(view_box.mapViewToScene(QPointF(35, 1)))
+
+    qtbot.waitUntil(lambda: chart.hover_text() != "")
+    assert chart.hover_text().splitlines() == [
+        "20.00 \u2013 40.00 min",
+        "Before: 5.000",
+        "After: 7",
+    ]
 
 
 def test_a_log_axis_leaves_out_what_it_cannot_show(qtbot: QtBot) -> None:

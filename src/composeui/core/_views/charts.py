@@ -75,6 +75,9 @@ class ChartKind(enum.Enum):
     SCATTER = enum.auto()
     #: as bars, one at each x: beside the other series' bars there, in a group
     BAR = enum.auto()
+    #: as bins, e.g. a distribution: each a bar across its interval of the x axis, from
+    #: its x to its end (`Series.ends`)
+    HISTOGRAM = enum.auto()
 
 
 class BarMode(enum.Enum):
@@ -95,9 +98,9 @@ BAR_GROUP_WIDTH = 0.8
 class Series:
     """A layer of a `ChartView`: its points, x against y, under `name` in the legend.
 
-    Make one with `line`, `scatter` or `bars`. A chart draws its series over the same
-    axes, e.g. a line over bars. A point whose x or y is NaN is not drawn: a line has a
-    gap there.
+    Make one with `line`, `scatter`, `bars` or `histogram`. A chart draws its series over
+    the same axes, e.g. a line over bars. A point whose x or y is NaN is not drawn: a line
+    has a gap there.
     """
 
     def _check_y(self, _attribute: attrs.Attribute[Any], y: list[float]) -> None:
@@ -108,6 +111,27 @@ class Series:
     def _check_color(self, _attribute: attrs.Attribute[Any], color: Optional[str]) -> None:
         if color is not None and _COLOR_PATTERN.fullmatch(color) is None:
             msg = f"Cannot color the series {self.name!r} {color!r}: give it as #rrggbb."
+            raise ValueError(msg)
+
+    def _check_ends(self, _attribute: attrs.Attribute[Any], ends: list[float]) -> None:
+        if self.kind is not ChartKind.HISTOGRAM:
+            if len(ends) > 0:
+                msg = f"Cannot end the points of the series {self.name!r}: only a histogram's."
+                raise ValueError(msg)
+            return
+        edges = [*self.x, *ends[-1:]]
+        if (
+            len(ends) != len(self.x)
+            or len(ends) == 0
+            # each bin ends where the next one starts
+            or ends[:-1] != self.x[1:]
+            or not all(math.isfinite(edge) for edge in edges)
+            or any(not low < high for low, high in zip(edges, edges[1:]))
+        ):
+            msg = (
+                f"Cannot make the histogram {self.name!r}: give at least two finite, increasing"
+                " edges."
+            )
             raise ValueError(msg)
 
     #: the legend's entry
@@ -130,6 +154,15 @@ class Series:
     fill_color: Optional[str] = attrs.field(default=None, kw_only=True, validator=[_check_color])
     #: whether its y are on the chart's second y axis, `ChartView.y2`, at the right
     on_y2: bool = attrs.field(default=False, kw_only=True)
+    #: a histogram's: where each bin ends, the next one's x; empty for the other kinds
+    ends: list[float] = attrs.field(
+        factory=list, kw_only=True, converter=_to_chart_values, validator=[_check_ends]
+    )
+
+    @property
+    def is_bars(self) -> bool:
+        """Tell whether it is drawn as bars, standing on 0: a bar series' or a histogram's."""
+        return self.kind in (ChartKind.BAR, ChartKind.HISTOGRAM)
 
     @classmethod
     def line(  # noqa: PLR0913 (a line's options, each by its name)
@@ -191,6 +224,40 @@ class Series:
             range(len(heights)) if x is None else x,
             heights,
             kind=ChartKind.BAR,
+            color=color,
+            on_y2=on_y2,
+        )
+
+    @classmethod
+    def histogram(
+        cls,
+        name: str,
+        edges: Iterable[ChartValue],
+        heights: Iterable[float],
+        *,
+        color: Optional[str] = None,
+        on_y2: bool = False,
+    ) -> Series:
+        """Make a series drawn as bins: a bar across each interval between two `edges`.
+
+        Give at least two finite, increasing edges, and a height per bin, one fewer than
+        the edges, e.g. those that `composeui.core.histogram.histogram` computes. On a time
+        axis (`Scale.TIME`), the edges can be dates or times.
+        """
+        bounds = _to_chart_values(edges)
+        values = list(heights)
+        if len(values) != len(bounds) - 1:
+            msg = (
+                f"Cannot make the histogram {name!r}: {len(bounds)} edges for {len(values)}"
+                " heights, one fewer than the edges."
+            )
+            raise ValueError(msg)
+        return cls(
+            name,
+            bounds[:-1],
+            values,
+            kind=ChartKind.HISTOGRAM,
+            ends=bounds[1:],
             color=color,
             on_y2=on_y2,
         )
@@ -362,7 +429,7 @@ def _check_horizontal(view: View, attribute: attrs.Attribute[Any], value: object
         return
     name = type(view).__name__
     for curve in chart["series"]:
-        if curve.kind is not ChartKind.BAR:
+        if not curve.is_bars:
             msg = f"Cannot show the series {curve.name!r} in a horizontal {name}: only bars."
             raise ValueError(msg)
         if curve.on_y2:
@@ -375,6 +442,32 @@ def _check_horizontal(view: View, attribute: attrs.Attribute[Any], value: object
     if chart["x"].is_time:
         msg = f"Cannot show {name}.x as times in a horizontal chart: only numbers."
         raise ValueError(msg)
+
+
+def _check_histograms(view: View, attribute: attrs.Attribute[Any], value: object) -> None:
+    """Check that a chart's histograms stand on numbers, and stacked, share their bins."""
+    chart = {name: getattr(view, name) for name in ("series", "categories", "bar_mode")}
+    chart[attribute.name] = value
+    name = type(view).__name__
+    histograms = [curve for curve in chart["series"] if curve.kind is ChartKind.HISTOGRAM]
+    if len(histograms) > 0 and len(chart["categories"]) > 0:
+        msg = (
+            f"Cannot show the histogram {histograms[0].name!r} in a {name} of categories: its"
+            " bins stand on numbers."
+        )
+        raise ValueError(msg)
+    if chart["bar_mode"] is not BarMode.STACKED:
+        return
+    # a stack by y axis, on the bins of its first histogram
+    firsts: dict[bool, Series] = {}
+    for curve in histograms:
+        first = firsts.setdefault(curve.on_y2, curve)
+        if (curve.x, curve.ends) != (first.x, first.ends):
+            msg = (
+                f"Cannot stack the histogram {curve.name!r} on {first.name!r} in {name}: give"
+                " them the same edges."
+            )
+            raise ValueError(msg)
 
 
 #: a time axis' round steps between two ticks, in seconds, each with its labels' format
@@ -399,10 +492,12 @@ class ChartView(View):
     list to redraw it, e.g. when a job adds points. The user's zoom stays, where the
     backend has one.
 
-    Its series are layers over the same axes, each drawn as its own kind: a line, dots
-    or bars. With `categories`, the x axis shows them, and a series' x is the index of a
-    category. The bars at an x stand beside each other, in a group, or stacked
-    (`bar_mode`). A chart of bars alone can lie them along its y axis (`horizontal`).
+    Its series are layers over the same axes, each drawn as its own kind: a line, dots,
+    bars or a histogram's bins. With `categories`, the x axis shows them, and a series' x
+    is the index of a category: a histogram then has no place. The bars at an x stand
+    beside each other, in a group, or stacked (`bar_mode`). Histograms overlay each other,
+    each showing through, or stack bin by bin. A chart of bars alone can lie them along its
+    y axis (`horizontal`).
 
     Its axes, `x` and `y`, hold their titles, units and scales (see `Axis`). They are the
     app's, as a title is: a study doesn't save them. A series or a reference line with
@@ -425,17 +520,21 @@ class ChartView(View):
     y: Axis = attrs.field(factory=Axis, validator=[_check_value_axis], metadata={UI_TEXT: True})
     #: the second y axis, at the right, of the series and reference lines with `on_y2`
     y2: Axis = attrs.field(factory=Axis, validator=[_check_value_axis], metadata={UI_TEXT: True})
-    series: list[Series] = attrs.field(factory=list[Series], validator=[_check_horizontal])
+    series: list[Series] = attrs.field(
+        factory=list[Series], validator=[_check_horizontal, _check_histograms]
+    )
     #: lines at values, e.g. a limit, drawn over the series
     reference_lines: list[ReferenceLine] = attrs.field(
         factory=list[ReferenceLine], validator=[_check_horizontal]
     )
     #: what the x axis shows instead of numbers, by the index each series' x names
-    categories: list[str] = attrs.field(factory=list[str])
+    categories: list[str] = attrs.field(factory=list[str], validator=[_check_histograms])
     #: how the bars at an x stand: beside each other, or stacked, on linear y axes. The
     #: app's layout, not a study's
     bar_mode: BarMode = attrs.field(
-        default=BarMode.GROUPED, validator=[_check_bar_mode], metadata={OMIT: True}
+        default=BarMode.GROUPED,
+        validator=[_check_bar_mode, _check_histograms],
+        metadata={OMIT: True},
     )
     #: whether the bars lie along the value axis, `y`, drawn at the bottom, with `x` down
     #: the left side, its first category at the top, e.g. for long names. Bars alone, on
@@ -461,11 +560,7 @@ class ChartView(View):
 
         Takes the chart's values, as a renderer refreshes each before the view holds it.
         """
-        return (
-            x.is_log
-            and len(categories) == 0
-            and all(curve.kind is not ChartKind.BAR for curve in series)
-        )
+        return x.is_log and len(categories) == 0 and not any(curve.is_bars for curve in series)
 
     @staticmethod
     def is_x_time(x: Axis, categories: list[str]) -> bool:
@@ -701,19 +796,57 @@ class ChartView(View):
         """Get where each bar of a stack starts, by bar series, in the order `bars_of` gives.
 
         On the sum of the values before it at its x, on its y axis and on its side of 0: a
-        value over 0 stacks up, one under 0 down. A gap adds nothing.
+        value over 0 stacks up, one under 0 down. A gap adds nothing. The histograms of a y
+        axis make a stack of their own, bin by bin, apart from its bars.
         """
-        totals: dict[tuple[bool, float, bool], float] = {}
+        totals: dict[tuple[bool, bool, float, bool], float] = {}
         bases: dict[int, list[float]] = {}
         for index, curve in enumerate(series):
-            if curve.kind is not ChartKind.BAR:
+            if not curve.is_bars:
                 continue
             bases[index] = []
+            is_histogram = curve.kind is ChartKind.HISTOGRAM
             for x, height in zip(*ChartView.bars_of(curve, categories)):
-                key = (curve.on_y2, x, height >= 0)
+                key = (curve.on_y2, is_histogram, x, height >= 0)
                 bases[index].append(totals.get(key, 0.0))
                 totals[key] = totals.get(key, 0.0) + height
         return bases
+
+    @staticmethod
+    def bin_ends(series: Series, *, y_log: bool = False) -> list[float]:
+        """Get where the drawn bins of a histogram end, in the order `bars_of` gives them.
+
+        `bars_of` gives where each starts, and its height.
+        """
+        return [
+            end
+            for end, y in zip(series.ends, series.y)
+            if math.isfinite(y) and not (y_log and not y > 0)
+        ]
+
+    @staticmethod
+    def overlaid(series: list[Series], mode: BarMode) -> list[int]:
+        """Get the histograms that overlay each other, by their index in `series`.
+
+        Each histogram of a chart that has several, unless they are stacked: a backend
+        draws them so that each shows through the others.
+        """
+        histograms = [
+            index for index, curve in enumerate(series) if curve.kind is ChartKind.HISTOGRAM
+        ]
+        return histograms if len(histograms) > 1 and mode is BarMode.GROUPED else []
+
+    @staticmethod
+    def bin_at(series: Series, x: float) -> Optional[tuple[float, float, float]]:
+        """Get the bin of a histogram that holds `x`: where it starts, ends, and its height.
+
+        A bin holds its start, not its end, but the last bin. None outside the bins, or for
+        a bin without a height (NaN).
+        """
+        for start, end, height in zip(series.x, series.ends, series.y):
+            if start <= x < end or (x == end and end == series.ends[-1]):
+                return None if math.isnan(height) else (start, end, height)
+        return None
 
 
 @define_view

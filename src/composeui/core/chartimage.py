@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 import attrs
 
 from composeui.core._views.charts import SECONDS_PER_DAY
+from composeui.core.chartcolors import OVERLAID_OPACITY
 from composeui.core.view import BarMode, ChartKind, ChartView, LineStyle
 
 if TYPE_CHECKING:
@@ -262,40 +263,41 @@ def _draw_series(sides: dict[bool, Axes], chart: ChartView) -> list[Artist | Con
     slots = ChartView.bar_slots(chart.series, chart.categories, chart.bar_mode)
     is_stacked = chart.bar_mode is BarMode.STACKED
     bases = ChartView.stack_bases(chart.series, chart.categories) if is_stacked else {}
+    overlaid = ChartView.overlaid(chart.series, chart.bar_mode)
     scale = _x_scale(chart)
     for index, series in enumerate(chart.series):
         axes = sides[series.on_y2]
         y_log = chart.y2.is_log if series.on_y2 else chart.y.is_log
         color = series.color or SERIES_COLORS[index % len(SERIES_COLORS)]
-        if series.kind is ChartKind.BAR:
+        if series.is_bars:
             xs, heights = ChartView.bars_of(series, chart.categories, y_log=y_log)
-            offset, width = slots[index]
-            places = [(x + offset) * scale for x in xs]
-            hatch = HATCHES[index % len(HATCHES)]
-            if chart.horizontal:
-                bars = axes.barh(
-                    places,
-                    heights,
-                    left=bases.get(index, 0),
-                    height=width * scale,
-                    color=color,
-                    hatch=hatch,
-                    edgecolor="white",
-                    linewidth=0.5,
-                    label=series.name,
-                )
+            widths: float | list[float]
+            if series.kind is ChartKind.HISTOGRAM:
+                # a bar across each bin, from where it starts to where it ends
+                ends = ChartView.bin_ends(series, y_log=y_log)
+                places = [x * scale for x in xs]
+                widths = [(end - x) * scale for x, end in zip(xs, ends)]
+                align = "edge"
             else:
-                bars = axes.bar(
-                    places,
-                    heights,
-                    bottom=bases.get(index, 0),
-                    width=width * scale,
-                    color=color,
-                    hatch=hatch,
-                    edgecolor="white",
-                    linewidth=0.5,
-                    label=series.name,
-                )
+                # a bar across its slot, around its middle
+                offset, width = slots[index]
+                places = [(x + offset) * scale for x in xs]
+                widths = width * scale
+                align = "center"
+            style: dict[str, Any] = {
+                "color": color,
+                "hatch": HATCHES[index % len(HATCHES)],
+                # a histogram over others: each shows through
+                "alpha": OVERLAID_OPACITY if index in overlaid else None,
+                "edgecolor": "white",
+                "linewidth": 0.5,
+                "label": series.name,
+                "align": align,
+            }
+            if chart.horizontal:
+                bars = axes.barh(places, heights, left=bases.get(index, 0), height=widths, **style)
+            else:
+                bars = axes.bar(places, heights, bottom=bases.get(index, 0), width=widths, **style)
             handles.append(bars)
             continue
         x, y = ChartView.drawn_points(series, x_log=x_log, y_log=y_log)

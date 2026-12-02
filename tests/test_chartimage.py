@@ -18,6 +18,7 @@ import numpy as np
 from matplotlib.colors import to_rgba
 from matplotlib.lines import Line2D
 
+from composeui.core.chartcolors import OVERLAID_OPACITY
 from composeui.core.chartimage import (
     REFERENCE_LINE_COLOR,
     ImageOptions,
@@ -212,6 +213,38 @@ def test_stacked_bars_stand_on_the_values_before_them() -> None:
     assert heating[0].get_x() + heating[0].get_width() == pytest.approx(visits[0].get_x())
     bottom, top = left.get_ylim()
     assert (bottom <= -60, top >= 150) == (True, True)  # the stacks' totals
+
+
+def test_histograms_draw_a_bar_across_each_bin_each_showing_through() -> None:
+    durations = ChartPagesMainView().router.chart.durations
+
+    (axes,) = chart_figure(durations).axes
+
+    before, after = axes.containers
+    # from where each bin starts to where it ends, whatever its width
+    assert [(bar.get_x(), bar.get_width()) for bar in before] == [
+        (0, 10),
+        (10, 10),
+        (20, 20),
+        (40, 40),
+    ]
+    assert [bar.get_height() for bar in after] == [3, 7, 7, 3]
+    assert {bar.get_alpha() for bar in [*before, *after]} == {OVERLAID_OPACITY}
+    assert axes.get_xlim()[1] >= 80
+
+    durations.horizontal = True
+    durations.bar_mode = BarMode.STACKED
+    (axes,) = chart_figure(durations).axes
+    before, after = axes.containers
+    # across the bins down the left side, the after's on the before's, solid
+    assert [(bar.get_y(), bar.get_height()) for bar in after] == [
+        (0, 10),
+        (10, 10),
+        (20, 20),
+        (40, 40),
+    ]
+    assert [bar.get_x() for bar in after] == [6, 9, 5, 1.5]
+    assert {bar.get_alpha() for bar in after} == {None}
 
 
 def test_horizontal_bars_lie_along_the_x_axis_the_first_category_at_the_top() -> None:
