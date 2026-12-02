@@ -1457,6 +1457,8 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
                 # shown with the order they give, which the view sends as `row_count`
                 "sort_column": lambda _view, _table, _value: None,
                 "sort_descending": lambda _view, _table, _value: None,
+                # read by each export
+                "csv_escapes_formulas": lambda _view, _table, _value: None,
                 # never: the web orders in the request's thread (`draws_on_main_thread`)
                 "is_ordering": lambda _view, _table, _value: None,
             }

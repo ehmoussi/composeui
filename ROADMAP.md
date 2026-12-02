@@ -226,9 +226,6 @@ Not on Textual.
 - **Sessions that survive a crash** (Later). `session_folder` keeps them across a restart, and
   the idle ones across a crash: a copy of each session in memory at intervals, with its uploads
   kept while a copy names them and one writer for its last use.
-- **Formulas in CSV exports** (Now: a `shared` database holds what other users wrote). A table's
-  Export CSV and `frame_content` escape a text cell that a spreadsheet would run as a formula,
-  with a way to keep the exact values.
 - **Users' recipes** (Later). A SAML2 recipe, one for Cloudflare Tunnel with Cloudflare
   Access, and the recipes of the login proxies run in containers.
 - **Signed identity headers** (When needed). Check the token that Cloudflare Access, Google's

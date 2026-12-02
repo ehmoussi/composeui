@@ -53,7 +53,13 @@ from composeui.core._views.base import (
 )
 from composeui.core._views.charts import ColorLegendView
 from composeui.core._views.choices import NodeMark
-from composeui.core._views.files import _write_csv, path_of_text, text_of_path
+from composeui.core._views.files import (
+    FORMULA_STARTS,
+    _write_csv,
+    escaped_formula,
+    path_of_text,
+    text_of_path,
+)
 from composeui.core.colorscale import ColorScale
 from composeui.core.reactivity import (
     set_value,
@@ -1482,6 +1488,21 @@ def _cell_text(value: Any) -> str:
     return "" if value is None else str(CONVERTER.unstructure(value))
 
 
+def _csv_text(value: Any, *, escapes_formulas: bool) -> str:
+    """Write a source's value in a CSV cell, as `_cell_text`, a formula escaped if asked.
+
+    A number stays as it is: a spreadsheet reads ``-5`` as a number, never as a formula.
+    """
+    text = _cell_text(value)
+    if (
+        escapes_formulas
+        and (text.startswith(FORMULA_STARTS) or ";" in text or "\r" in text)
+        and not isinstance(value, numbers.Number)
+    ):
+        return escaped_formula(text)
+    return text
+
+
 def _parse_cell(text: str, field_type: Any) -> Any:
     """Parse a cell's text into a record's field of `field_type`, as its cell shows it.
 
@@ -2123,6 +2144,10 @@ class SourceTableView(View):
     (`export_csv`): Qt's button and context menu, Textual's key `e`, the web's link above the
     rows.
     `export_filename` None takes Export CSV away, e.g. from a list with nothing to keep.
+    Export CSV writes a text that a spreadsheet would run as a formula, such as ``=1+1``,
+    after a ``'``, which the spreadsheet reads as text, and such a formula after a ``;`` or a
+    carriage return too.
+    `csv_escapes_formulas` False keeps the exact values, for a program that reads the file.
 
     `column_colors` colors each cell of a column by its value, with a `ColorScale`, its text
     black or white on it (`cell_colors`). A scale without a range takes the lowest and the
@@ -2290,6 +2315,9 @@ class SourceTableView(View):
     filterable_columns: list[str] = attrs.field(factory=list[str])
     #: the name Export CSV offers for the file; the app's, not a study's. None: no Export CSV
     export_filename: Optional[str] = attrs.field(default="table.csv", metadata={OMIT: True})
+    #: whether Export CSV writes a text that starts as a formula, such as ``=1+1``, after a
+    #: ``'``, which a spreadsheet reads as text; the app's, not a study's
+    csv_escapes_formulas: bool = attrs.field(default=True, metadata={OMIT: True})
     selection_mode: SelectionMode = attrs.field(
         default=SelectionMode.SINGLE, on_setattr=_reconcile_mode
     )
@@ -2485,7 +2513,9 @@ class SourceTableView(View):
         """Get the rows shown as CSV, in pieces: the headers, then a window of rows each.
 
         The rows in their order, each value in full, not as `column_formats` shows it:
-        None as an empty cell, an enum by its value, a date as ISO. The order is the one
+        None as an empty cell, an enum by its value, a date as ISO. A header or a value that
+        isn't a number gets a ``'`` before a formula's start, at its start or after a ``;`` or
+        a carriage return, unless `csv_escapes_formulas` is False. The order is the one
         shown at the call: a new order, while the pieces are read, changes none of them.
         The rows are read from the source a window at a time, outside the table's cache.
         """
@@ -2493,7 +2523,12 @@ class SourceTableView(View):
         if source is None:
             return iter(())
         names = [column.name for column in source.columns]
-        headers = self.headers
+        escapes_formulas = self.csv_escapes_formulas
+        headers = (
+            [escaped_formula(header) for header in self.headers]
+            if escapes_formulas
+            else self.headers
+        )
 
         def chunks() -> Iterator[str]:
             buffer = io.StringIO()
@@ -2506,7 +2541,10 @@ class SourceTableView(View):
                 window = order[start : start + SOURCE_TABLE_WINDOW]
                 values = source.cells(window, names)
                 writer.writerows(
-                    [_cell_text(value) for value in values.get(row_id, [None] * len(names))]
+                    [
+                        _csv_text(value, escapes_formulas=escapes_formulas)
+                        for value in values.get(row_id, [None] * len(names))
+                    ]
                     for row_id in window
                 )
                 yield buffer.getvalue()

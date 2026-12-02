@@ -477,6 +477,24 @@ filters.
   table with nothing worth keeping, such as a list of files to open. Then no backend offers
   it, and the web refuses the table's CSV address.
 
+  A spreadsheet runs a cell that starts with `=`, `+`, `-`, `@`, a tab, a line break, or a
+  full-width `＝`, `＋`, `－` or `＠` as a formula. Such a formula can come from another user,
+  for example through a shared database. So Export CSV writes such a header or text after a
+  `'`, which the spreadsheet reads as text. A number stays as it is, such as `-5`.
+
+  A spreadsheet whose lists take `;`, as in France, cuts a line of the file at each `;`, even
+  inside a cell. So Export CSV also writes a `'` after a `;` that comes just before such a
+  character: `a;=1+1` becomes `a;'=1+1`. It does the same after a carriage return, where a
+  spreadsheet can start a new line. Two cases stay open:
+
+  - A spreadsheet that cuts the lines at another character that the user chose, such as a tab,
+    can still run a formula.
+  - Excel can drop the `'` when it saves the file again: it then runs the formula when it opens
+    that file.
+
+  Set `csv_escapes_formulas` to `False` to write the exact values, for a file that a program
+  reads.
+
 The study saves the settings and `selected_ids`. It never saves the rows or the source:
 the app gives the view its source again, for example from its command line or its model.
 

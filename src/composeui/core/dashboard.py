@@ -17,6 +17,7 @@ import narwhals.stable.v2 as nw
 from typing_extensions import ParamSpec
 
 from composeui.core._views.base import view_fields
+from composeui.core._views.files import CUT_FORMULA, FORMULA_STARTS, escaped_formula
 from composeui.core.dataframesource import (
     DataFrameSource,
     _collected,
@@ -523,11 +524,18 @@ def _check_parquet(path: Path) -> None:
         raise ValueError(msg)
 
 
-def frame_content(frame: IntoFrame, *, is_parquet: bool = False) -> StreamContent:
+def frame_content(
+    frame: IntoFrame, *, is_parquet: bool = False, escapes_formulas: bool = True
+) -> StreamContent:
     """Get the rows of `frame` as a file that a `DownloadView` gives: CSV, else Parquet.
 
     E.g. ``self.download.content = lambda: frame_content(rows)``. The frame's library writes
     the file as the user receives it, a lazy frame collected then.
+
+    In a CSV file, a column name or a text that a spreadsheet would run as a formula, such as
+    ``=1+1``, gets a ``'`` before it, at its start or after a ``;`` or a carriage return, which
+    the spreadsheet reads as text. `escapes_formulas` False keeps the exact values, for a
+    program that reads the file.
     """
     native = nw.from_native(frame)
 
@@ -536,6 +544,67 @@ def frame_content(frame: IntoFrame, *, is_parquet: bool = False) -> StreamConten
         if is_parquet:
             rows.write_parquet(cast("Any", sink))
         else:
+            if escapes_formulas:
+                rows = _formulas_escaped(rows)
             rows.write_csv(cast("Any", sink))
 
     return StreamContent(write)
+
+
+def _texts(rows: nw.DataFrame[Any]) -> dict[str, nw.Expr]:
+    """Get the text of each column that holds text: a number stays as it is.
+
+    pandas reads the texts of an object column alone, its other values as missing: a cast
+    would make a number text, whose "-5" a formula's start, and None the text "None".
+    """
+    texts: dict[str, nw.Expr] = {}
+    for name, dtype in rows.schema.items():
+        # pandas' categories can be numbers, or any object
+        kind = (
+            rows.get_column(name).cat.get_categories().dtype
+            if dtype in (nw.Categorical, nw.Enum)
+            else dtype
+        )
+        if kind == nw.Object or dtype == nw.String:
+            texts[name] = nw.col(name)
+        elif kind == nw.String:
+            texts[name] = nw.col(name).cast(nw.String)  # a category's text
+    return texts
+
+
+def _formulas_escaped(rows: nw.DataFrame[Any]) -> nw.DataFrame[Any]:
+    """Get `rows` with a ``'`` before each formula's start of a column name or a text.
+
+    A formula starts the text, or follows a ``;`` or a carriage return (see `escaped_formula`).
+    """
+    # each library's regex names a group its own way
+    is_polars = rows.implementation is nw.Implementation.POLARS
+    cut_escaped = "${1}'${2}" if is_polars else r"\1'\2"
+
+    texts = _texts(rows)
+    has_cut = {
+        name: (
+            text.str.contains(";", literal=True) | text.str.contains("\r", literal=True)
+        ).fill_null(value=False)
+        for name, text in texts.items()
+    }
+    # the regex only in a column with a cut: pandas runs it on every row, 4 s more for the
+    # million rows of the Uber example. A cell without one stays: pandas reads a number of an
+    # object column as missing
+    after = {
+        name: nw.when(has_cut[name])
+        .then(text.str.replace_all(CUT_FORMULA, cut_escaped))
+        .otherwise(nw.col(name))
+        if rows.select(has_cut[name].any()).item()
+        else nw.col(name)
+        for name, text in texts.items()
+    }
+    rows = rows.with_columns(
+        nw.when(text.str.slice(0, 1).is_in(FORMULA_STARTS))
+        .then(nw.concat_str([nw.lit("'"), after[name]]))
+        .otherwise(after[name])
+        .alias(name)
+        for name, text in texts.items()
+    )
+    # pandas allows a name that isn't text, such as 0: the file has its text
+    return rows.rename({name: escaped_formula(str(name)) for name in rows.columns})

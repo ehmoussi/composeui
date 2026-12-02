@@ -140,6 +140,8 @@ class QtSourceTableRenderer(QtWidgetRenderer[SourceTableViewLike, QDataFilterTab
                 "texts": self._refresh_texts,
                 "export_filename": self._refresh_export_filename,
                 "is_ordering": self._refresh_is_ordering,
+                # read by each export
+                "csv_escapes_formulas": lambda _view, _table, _value: None,
             }
         )
 

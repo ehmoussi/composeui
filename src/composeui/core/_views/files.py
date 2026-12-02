@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import mimetypes
+import re
 import shutil
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -597,6 +598,29 @@ def _write_stream(job: Job[bool], content: StreamContent, path: Path) -> bool:
                 raise
         _publish(partial, path)
     return True
+
+
+#: the first characters that make a spreadsheet run a CSV cell as a formula (OWASP's
+#: "CSV Injection"), full-width ones included, which a Japanese spreadsheet runs too
+FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r", "\n", "\uff1d", "\uff0b", "\uff0d", "\uff20")
+#: a cut before a formula's start, each in a group. A cut is where a spreadsheet can start a
+#: cell inside one: a ";", where a spreadsheet whose lists take ";", as in France, cuts a CSV
+#: line, the quotes of a cell ignored; a carriage return alone, which pandas writes unquoted
+#: before Python 3.12, and a spreadsheet reads as a new line. A line break is never the start:
+#: a carriage return is a cut, found then even after another (no regex of Polars looks ahead),
+#: and a text's "\r\n" stays as it is
+CUT_FORMULA = "([;\r])([=+\\-@\t\uff1d\uff0b\uff0d\uff20])"
+_CUT_FORMULA = re.compile(CUT_FORMULA)
+
+
+def escaped_formula(text: str) -> str:
+    """Get `text` as a spreadsheet reads it, as text: a ``'`` before each formula's start.
+
+    A formula starts the text, or follows a ``;`` or a carriage return (`CUT_FORMULA`).
+    """
+    if ";" in text or "\r" in text:
+        text = _CUT_FORMULA.sub(r"\1'\2", text)
+    return "'" + text if text.startswith(FORMULA_STARTS) else text
 
 
 def _write_csv(job: Optional[Job[bool]], chunks: Iterator[str], path: Path) -> bool:

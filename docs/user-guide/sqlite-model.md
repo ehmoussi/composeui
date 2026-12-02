@@ -250,9 +250,12 @@ bob.close()
   that wrote, as for a `per_session` database. Each other session then gets it on its own main
   thread, with the changes made meanwhile together. On the web, the user sees them at their next
   request, such as a click.
-- **Text that other users wrote.** A table's Export CSV writes a text cell as it is. A
-  spreadsheet runs a cell that starts with `=`, `+`, `-` or `@` as a formula. Check such text
-  when a session writes it.
+- **Text that other users wrote.** A spreadsheet runs a cell that starts with `=`, `+`, `-` or
+  `@` as a formula. A table's Export CSV writes a `'` before such a character, at the start of
+  a text or after a `;` or a carriage return, so that the spreadsheet reads it as text (see
+  [Export CSV](tables.md#cells-selection-copy-and-export)). Ctrl+C copies the
+  text as it is: check such text when a session writes it, if the users paste the rows in a
+  spreadsheet.
 - **One field per database.** A model that declares the same shared database twice is refused,
   and so is a file that two classes, or two `read_only` values, share. A shared database's
   tables are declared in its class or added in its `__init__`: `add_table` on a session's
