@@ -19,6 +19,7 @@ from composeui.core.view import (
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qrangeslider import QRangeSlider
+from composeui.qtcore.widgets.qswitch import QSwitch
 from composeui.qtcore.widgets.qvalueslider import QValueSlider
 
 if TYPE_CHECKING:
@@ -215,6 +216,8 @@ class CheckBoxViewLike(ViewLike, Protocol):
 
 class QtCheckBoxRenderer(QtWidgetRenderer[CheckBoxViewLike, QCheckBox]):
     _invalid_style = "QCheckBox { color: red; }"
+    #: the widget it shows
+    _widget_type: ClassVar[type[QCheckBox]] = QCheckBox
 
     def __init__(self, view: CheckBoxViewLike) -> None:
         super().__init__(view)
@@ -228,7 +231,7 @@ class QtCheckBoxRenderer(QtWidgetRenderer[CheckBoxViewLike, QCheckBox]):
     @override
     def render(self) -> None:
         if self._rendered_object is None:
-            self._rendered_object = QCheckBox()
+            self._rendered_object = self._widget_type()
             # first, so the view's callbacks see the new check state
             self._connect(
                 self._rendered_object.toggled,
@@ -250,6 +253,10 @@ class QtCheckBoxRenderer(QtWidgetRenderer[CheckBoxViewLike, QCheckBox]):
     def _update_checked(self, is_checked: bool) -> None:
         with self.stop_refresh():
             self._view.is_checked = is_checked
+
+
+class QtSwitchRenderer(QtCheckBoxRenderer):
+    _widget_type = QSwitch
 
 
 def show_variant(button: QPushButton, variant: ButtonVariant) -> None:

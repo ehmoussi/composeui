@@ -108,6 +108,7 @@ from composeui.core._views.controls import (
     RangeSliderView,
     SliderMixin,
     SliderView,
+    SwitchView,
 )
 from composeui.core._views.dialogs import (
     ContentDialogView,
@@ -441,6 +442,7 @@ __all__ = [
     "SplitterView",
     "StatusBar",
     "StreamContent",
+    "SwitchView",
     "T",
     "TabPage",
     "TabView",

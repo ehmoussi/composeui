@@ -56,6 +56,45 @@ In a [`HorizontalView`](building-views.md#lay-out-views), a button keeps the wid
 Qt shows a `QPushButton`: a primary button is the default button, and a danger button has
 red text. Textual and the web color the button by its variant.
 
+## Switch
+
+A `SwitchView` is a check box drawn as a switch: a track with a knob. Use it for a setting
+that applies as soon as the user turns it on or off, such as live updates. Use a check box
+for an option that the app reads later, for example when the user submits a form.
+
+```python
+from attrs import field
+
+from composeui.core.application import Application
+from composeui.core.reactivity import reactive
+from composeui.core.view import OMIT, LabelView, MainView, SwitchView, child, define_view
+
+
+@define_view
+class MonitorView(MainView):
+    live: SwitchView = child(SwitchView, text="Live updates")
+    status: LabelView = field(factory=LabelView, metadata={OMIT: True})
+
+    @reactive
+    def show_status(self) -> None:
+        self.status.text = "Live" if self.live.is_checked else "Paused"
+
+
+app = Application(build_main_view=MonitorView)
+main_view = app.main_view
+assert main_view.status.text == "Paused"
+main_view.live.is_checked = True
+assert main_view.status.text == "Live"
+```
+
+A switch has the fields and the signal of a `CheckBoxView`: `text` beside it, `is_checked`,
+and `toggled` when the user turns it on or off. The state saves `is_checked`. A switch has no
+form row of its own.
+
+Qt shows a `QCheckBox` that it paints as a switch, in the palette's colors. Textual shows a
+`Checkbox` whose button is a switch, and the web daisyUI's toggle, which a screen reader reads
+out as a switch.
+
 ## Help on a form row
 
 The `help` of a labeled row says what to enter. A "?" button beside the label shows it.

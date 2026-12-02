@@ -23,6 +23,7 @@ from composeui.textualcore.widgets.composebutton import ComposeButton
 from composeui.textualcore.widgets.composecheckbox import ComposeCheckBox
 from composeui.textualcore.widgets.composerange import ComposeRangeSlider
 from composeui.textualcore.widgets.composeslider import ComposeSlider
+from composeui.textualcore.widgets.composeswitch import ComposeSwitch
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -206,6 +207,8 @@ class CheckBoxViewLike(ViewLike, Protocol):
 
 class TextualCheckBoxRenderer(TextualWidgetRenderer[CheckBoxViewLike, ComposeCheckBox]):
     _marks_invalid = True
+    #: the widget it shows
+    _widget_type: ClassVar[type[ComposeCheckBox]] = ComposeCheckBox
 
     def __init__(self, view: CheckBoxViewLike) -> None:
         super().__init__(view)
@@ -219,7 +222,7 @@ class TextualCheckBoxRenderer(TextualWidgetRenderer[CheckBoxViewLike, ComposeChe
     @override
     def render(self) -> None:
         if self._rendered_object is None:
-            self._rendered_object = ComposeCheckBox()
+            self._rendered_object = self._widget_type()
             self._rendered_object.toggled.connect(self._update_checked)
 
     @staticmethod
@@ -238,6 +241,10 @@ class TextualCheckBoxRenderer(TextualWidgetRenderer[CheckBoxViewLike, ComposeChe
         with self.stop_refresh():
             self._view.is_checked = is_checked
         self._view.toggled.emit(is_checked)
+
+
+class TextualSwitchRenderer(TextualCheckBoxRenderer):
+    _widget_type = ComposeSwitch
 
 
 class ButtonViewLike(ViewLike, Protocol):

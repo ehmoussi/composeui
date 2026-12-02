@@ -11,6 +11,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `SwitchView` is a check box drawn as a switch, for a setting that applies at once, on Qt,
+  Textual, and the web. It has the fields and the `toggled` signal of a `CheckBoxView`.
+
 - `ColorScale` in `composeui.core.colorscale` gives a value its color between a low and a
   high value: viridis (`ColorScale.sequential`), ParaView's "Cool to Warm"
   (`ColorScale.diverging`), or colors of the app's own. `ColorLegendView` shows a scale's

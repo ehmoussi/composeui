@@ -14,13 +14,23 @@ from typing import TYPE_CHECKING
 
 from composeui.core.registry import RendererType
 from composeui.webcore._renderers.forms import WebFormLabelRenderer
+from composeui.webcore._renderers.navigation import WebMainRenderer
 from composeui.webcore.changes import collect_dirty
 from composeui.webcore.webrenderer import (
     handle_event,
     render_dirty,
 )
 from tests.ranges import RangesMainView
-from tests.webcore.support import _element, _field_id, _find, _part, _selected, _swapped, _widget_id
+from tests.switches import SwitchMainView
+from tests.webcore.support import (
+    _element,
+    _field_id,
+    _find,
+    _part,
+    _selected,
+    _swapped,
+    _widget_id,
+)
 from tests.workers import OpacityMainView, WorkersMainView
 
 if TYPE_CHECKING:
@@ -164,6 +174,19 @@ def test_the_checkbox_is_named_by_its_text_and_its_group_by_the_row_label(
     assert box["type"] == "checkbox"
     assert "checked" not in box
     assert field.text == "Insulated pipe"  # inside the box's own `<label>`
+
+
+def test_a_switch_is_a_check_box_read_out_as_a_switch_and_named_by_its_text() -> None:
+    view = SwitchMainView()
+    view.render(RendererType.WEB)
+    assert isinstance(view.renderer, WebMainRenderer)
+
+    switch = _element(view.renderer.page_html(), _widget_id(view.live.renderer))
+
+    (box,) = [attributes for tag, attributes in switch.descendants if tag == "input"]
+    assert (box["type"], box["role"]) == ("checkbox", "switch")
+    assert "checked" not in box
+    assert switch.text == "Live updates"  # inside the box's own `<label>`
 
 
 def test_toggling_the_checkbox_enables_its_row_without_swapping_the_box(

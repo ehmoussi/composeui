@@ -50,6 +50,7 @@ from composeui.webcore._renderers.controls import (
     WebProgressBarRenderer,
     WebRangeSliderRenderer,
     WebSliderRenderer,
+    WebSwitchRenderer,
 )
 from composeui.webcore._renderers.dialogs import WebDialogRenderer, WebFormDialogRenderer
 from composeui.webcore._renderers.files import (
@@ -99,6 +100,7 @@ RENDERERS: Final[dict[str, Callable[[Any], Renderer[Any, Any]]]] = {
     "map": WebMapRenderer,
     "mesh": WebMeshRenderer,
     "checkbox": WebCheckBoxRenderer,
+    "switch": WebSwitchRenderer,
     "check_list": WebCheckListRenderer,
     "combobox": WebComboBoxRenderer,
     "source_table": WebSourceTableRenderer,

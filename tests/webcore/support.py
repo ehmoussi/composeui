@@ -86,6 +86,7 @@ from tests.ranges import RangesMainView
 from tests.sidebar import SidebarMainView
 from tests.splitter import SplitterMainView, VerticalSplitterMainView
 from tests.studyfiles import StudyFileMainView, StudyFilesTableMainView
+from tests.switches import SwitchMainView
 from tests.tables import (
     CellWidgetsMainView,
     DataFilesTableMainView,
@@ -392,6 +393,7 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     RunMainView,
     _NotesMainView,
     _PicturesMainView,
+    SwitchMainView,
 ]
 with contextlib.suppress(ImportError):  # the beam needs NumPy, of the mesh extra
     from examples.beam import BeamMainView

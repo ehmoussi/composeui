@@ -14,6 +14,7 @@ from composeui.core.view import (
     MainView,
     RangeSliderView,
     SliderView,
+    SwitchView,
     define_view,
 )
 
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
 @define_view
 class _ControlsMainView(MainView):
     insulated: CheckBoxView = Factory(lambda: CheckBoxView(text="Insulated"))
+    live: SwitchView = Factory(lambda: SwitchView(text="Live updates"))
     workers: SliderView = Factory(lambda: SliderView(minimum=2, maximum=16, step=3, value=5))
     opacity: FloatSliderView = Factory(lambda: FloatSliderView(maximum=0.3, step=0.1, value=0.2))
     hours: RangeSliderView = Factory(lambda: RangeSliderView(maximum=23, value=(8, 18)))
@@ -35,9 +37,13 @@ class _ControlsMainView(MainView):
 
 
 @pytest.mark.asyncio
-async def test_a_check_box_reports_the_user_s_toggles_not_the_code_s(driver: Driver) -> None:
+@pytest.mark.parametrize("kind", ["check box", "switch"])
+async def test_a_check_box_reports_the_user_s_toggles_not_the_code_s(
+    driver: Driver, kind: Literal["check box", "switch"]
+) -> None:
     view = _ControlsMainView()
-    insulated = view.insulated
+    # a switch is a check box drawn otherwise, by a renderer of its own
+    insulated = view.insulated if kind == "check box" else view.live
     toggled: list[bool] = []
     insulated.toggled.connect(toggled.append)
 

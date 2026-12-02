@@ -29,6 +29,7 @@ from tests.pages import (
     PagesMainView,
 )
 from tests.ranges import RangesMainView
+from tests.switches import SwitchMainView
 from tests.workers import OpacityMainView, WorkersMainView
 
 if TYPE_CHECKING:
@@ -321,6 +322,28 @@ def test_clicking_the_checkbox_checks_the_view_and_enables_its_row(qtbot: QtBot)
     assert insulated.is_checked is True
     assert thickness_widget.isEnabled()  # toggled -> the thickness row
     assert toggled == [True]
+
+
+def test_a_click_on_the_switch_s_text_turns_it_on(qtbot: QtBot) -> None:
+    view = SwitchMainView()
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtWidgetRenderer)
+    window = view.renderer.qt_object
+    assert isinstance(window, QMainWindow)
+    qtbot.addWidget(window)
+    window.show()
+    live = view.live
+    assert isinstance(live.renderer, QtWidgetRenderer)
+    switch = live.renderer.qt_object
+    assert isinstance(switch, QCheckBox)
+    toggled: list[bool] = []
+    live.toggled.connect(toggled.append)
+
+    # its painted track and text are not where the style puts a check box's
+    text_end = QPoint(switch.sizeHint().width() - 4, switch.height() // 2)
+    qtbot.mouseClick(switch, Qt.MouseButton.LeftButton, pos=text_end)
+
+    assert (live.is_checked, toggled) == (True, [True])
 
 
 def test_the_progress_bar_follows_its_view(qtbot: QtBot) -> None:
