@@ -50,6 +50,7 @@ from composeui.qtcore._renderers.controls import (
     QtProgressBarRenderer,
     QtRangeSliderRenderer,
     QtSliderRenderer,
+    QtSwitchRenderer,
 )
 from composeui.qtcore._renderers.dialogs import QtDialogRenderer, QtFormDialogRenderer
 from composeui.qtcore._renderers.files import (
@@ -102,6 +103,7 @@ RENDERERS: dict[str, Callable[[Any], Renderer[Any, Any]]] = {
     "map": _map_renderer,
     "mesh": _mesh_renderer,
     "checkbox": QtCheckBoxRenderer,
+    "switch": QtSwitchRenderer,
     "check_list": QtCheckListRenderer,
     "combobox": QtComboBoxRenderer,
     "source_table": QtSourceTableRenderer,

@@ -28,6 +28,7 @@ from composeui.textualcore.widgets.composeslider import ComposeSlider
 from examples.pipeform import PipeMainView
 from tests.pages import PagesMainView
 from tests.ranges import RangesMainView
+from tests.switches import SwitchMainView
 from tests.workers import OpacityMainView, WorkersMainView
 
 if TYPE_CHECKING:
@@ -223,6 +224,31 @@ async def test_pressing_the_checkbox_checks_the_view_and_enables_its_row() -> No
         assert insulated.is_checked is True
         assert not thickness_widget.disabled  # toggled -> the thickness row
         assert toggled == [True]
+
+
+@pytest.mark.asyncio
+async def test_the_switch_s_knob_moves_to_the_right_when_it_turns_on() -> None:
+    view = SwitchMainView()
+    app = _app_of(view)
+    live = view.live
+    assert isinstance(live.renderer, TextualWidgetRenderer)
+    switch = live.renderer.widget
+    assert isinstance(switch, Checkbox)
+
+    def knob() -> int:
+        """Find the knob in the switch's line, before its text."""
+        line = str(switch.render())
+        return line.index("●", 0, line.index("Live updates"))
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        off = knob()
+        live.is_checked = True
+        await pilot.pause()
+        assert knob() > off
+        live.is_checked = False
+        await pilot.pause()
+        assert knob() == off
 
 
 @pytest.mark.asyncio

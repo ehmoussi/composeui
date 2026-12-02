@@ -45,6 +45,10 @@ class WebCheckBoxRenderer(WebRenderer[CheckBoxViewLike]):
 
     _role = "checkbox"
     is_labelable = False
+    #: the input's type, role and look
+    _input: ClassVar[Markup] = Markup(
+        'type="checkbox" class="checkbox checkbox-sm checkbox-primary"'
+    )
 
     def __init__(self, view: CheckBoxViewLike) -> None:
         super().__init__(view)
@@ -64,7 +68,7 @@ class WebCheckBoxRenderer(WebRenderer[CheckBoxViewLike]):
             '<div {root_attributes}{row_attributes} role="group"'
             ' class="flex">'
             '<label class="label cursor-pointer gap-2 text-base-content">'
-            '<input type="checkbox" class="checkbox checkbox-sm checkbox-primary"'
+            "<input {input}"
             ' name="checked" value="on"{checked} hx-post="/_composeui/widget/{widget_id}"'
             ' hx-trigger="change" hx-vals=\'{{"event": "change"}}\' hx-swap="none"'
             ' autocomplete="off"{disabled}>'
@@ -72,6 +76,7 @@ class WebCheckBoxRenderer(WebRenderer[CheckBoxViewLike]):
         ).format(
             root_attributes=self._root_attributes(oob=oob),
             row_attributes=self._row_attributes(),
+            input=self._input,
             checked=checked,
             widget_id=self.widget_id,
             disabled=disabled,
@@ -88,6 +93,13 @@ class WebCheckBoxRenderer(WebRenderer[CheckBoxViewLike]):
         with self.stop_refresh():
             self._view.is_checked = is_checked
         self._view.toggled.emit(is_checked)
+
+
+class WebSwitchRenderer(WebCheckBoxRenderer):
+    """A check box drawn as daisyUI's toggle, that a screen reader reads out as a switch."""
+
+    _role = "switch"
+    _input = Markup('type="checkbox" role="switch" class="toggle toggle-sm toggle-primary"')
 
 
 class ButtonViewLike(ViewLike, Protocol):

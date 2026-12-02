@@ -448,6 +448,17 @@ class CheckBoxView(CheckBoxMixin, View):
     _renderer_key = "checkbox"
 
 
+@define_view
+class SwitchView(CheckBoxView):
+    """A switch with a text, for a setting that applies as soon as the user turns it on or off.
+
+    It has the fields and the signal of a `CheckBoxView`, and shows them as a track with a
+    knob.
+    """
+
+    _renderer_key = "switch"
+
+
 class ButtonVariant(enum.Enum):
     """How much a button stands out, for the user to tell actions apart."""
 

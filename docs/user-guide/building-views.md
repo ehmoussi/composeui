@@ -187,6 +187,7 @@ The fields:
 | `FolderPathInputView` | `text`, and `path` (see [Folder path input](widgets.md#folder-path-input)) | Types or picks a folder |
 | `SavePathInputView` | `text`, and `path` (see [Save path input](widgets.md#save-path-input)) | Types or picks a file to save |
 | `CheckBoxView` | `is_checked`, with its `text` beside the box | Checks or unchecks the box (`toggled`) |
+| `SwitchView` | `is_checked`, with its `text` beside the switch (see [Switch](widgets.md#switch)) | Turns the switch on or off (`toggled`) |
 | `RadioGroupView` | `value`, one of `values` | Picks one of a few choices |
 | `ComboBoxView` | `value`, one of `values` | Picks one choice in a drop-down list |
 | `CheckListView` | `selected`, some of `values` (see [Choices of several values](widgets.md#choices-of-several-values)) | Checks several choices in a list |

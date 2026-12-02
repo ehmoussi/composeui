@@ -53,6 +53,7 @@ from composeui.textualcore._renderers.controls import (
     TextualProgressBarRenderer,
     TextualRangeSliderRenderer,
     TextualSliderRenderer,
+    TextualSwitchRenderer,
 )
 from composeui.textualcore._renderers.dialogs import (
     TextualDialogRenderer,
@@ -102,6 +103,7 @@ RENDERERS: dict[str, Callable[[Any], Renderer[Any, Any]]] = {
     "color_legend": TextualColorLegendRenderer,
     "drawing": TextualDrawingRenderer,
     "checkbox": TextualCheckBoxRenderer,
+    "switch": TextualSwitchRenderer,
     "check_list": TextualCheckListRenderer,
     "combobox": TextualComboBoxRenderer,
     "source_table": TextualSourceTableRenderer,

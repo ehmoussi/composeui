@@ -64,6 +64,7 @@ not in the package: run them from a clone of the repository (see
 - [Widgets](user-guide/widgets.md)
   - [Label](user-guide/widgets.md#label)
   - [Buttons](user-guide/widgets.md#buttons)
+  - [Switch](user-guide/widgets.md#switch)
   - [Help on a form row](user-guide/widgets.md#help-on-a-form-row)
   - [Text area](user-guide/widgets.md#text-area)
   - [Text editor](user-guide/widgets.md#text-editor)
