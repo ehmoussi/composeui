@@ -244,8 +244,10 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
                 max_age=math.ceil(min(cookie_ttl, MAX_COOKIE_AGE)),
                 same_site="lax",
             ),
-            # the stylesheet, the scripts and a chart's points shrink several times
-            Middleware(_GZipMiddleware, minimum_size=1024),
+            # the stylesheet, the scripts and a chart's points shrink several times. Level 6,
+            # not Starlette's 9: on the event loop, 9 took 84 ms of a 270 KB page with a
+            # chart and a map, 6 took 15 ms, for 4% more bytes
+            Middleware(_GZipMiddleware, minimum_size=1024, compresslevel=6),
         ],
         exception_handlers={DuplicatePostError: duplicate_post},
         lifespan=_lifespan(sessions, reloading=reloading),
