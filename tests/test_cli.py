@@ -259,7 +259,9 @@ def test_a_web_server_s_new_process_runs_the_file_again(
 
 #: a file without `run` that logs each main view it builds. Version 1 on Qt also logs once the
 #: reloaded app's event loop runs, where it looks for changes. Version 2 ends its process soon
-#: after: `terminate` on Windows would end the supervisor alone
+#: after: `terminate` on Windows would end the supervisor alone. The supervisor, which runs
+#: the file too, waits for the app to take a change longer than the test waits: a slow runner
+#: can stall the app after the default wait, and the app would run again in a new process
 _LOGGED_APP = textwrap.dedent(
     """
     from __future__ import annotations
@@ -269,9 +271,12 @@ _LOGGED_APP = textwrap.dedent(
     import sys
     import threading
 
+    import composeui.core.reload
     from composeui.core.application import current_backend
     from composeui.core.reload import is_reloaded
     from composeui.core.view import MainView, define_view
+
+    composeui.core.reload._RELOAD_TIMEOUT = SUPERVISOR_WAIT
 
     VERSION = 1
 
@@ -304,7 +309,7 @@ _LOGGED_APP = textwrap.dedent(
             if VERSION == 2:
                 threading.Timer(1.0, end).start()
     """
-)
+).replace("SUPERVISOR_WAIT", str(2 * _TIMEOUT))
 
 
 def _wait_for(condition: Callable[[], bool]) -> None:

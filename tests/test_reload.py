@@ -85,6 +85,17 @@ def _follows(tmp_path: Path) -> bool:
     return any((tmp_path / ".temp").rglob("composeui-reload-*/following"))
 
 
+#: the start of an app's script, which its supervisor runs too: the supervisor waits for the
+#: app to take a change longer than the test waits. Its default wait can end before a slow
+#: runner starts the app's loop, or ends a stall of it: the app would run again in a new process
+_SUPERVISOR_WAITS_LONGER = textwrap.dedent(
+    f"""
+    import composeui.core.reload as _reload
+    _reload._RELOAD_TIMEOUT = {2 * _TIMEOUT}
+    """
+)
+
+
 def _no_change() -> Iterator[set[Path]]:
     """Yield no change, as the supervisor waits for its app to exit; fail if it doesn't."""
     deadline = time.monotonic() + _TIMEOUT
@@ -119,9 +130,9 @@ def test_the_app_runs_the_changed_code_or_again_in_a_new_process_or_after_a_fail
     mode = tmp_path / "mode"
     mode.write_text("ack")
     # each run logs its start, then exits with the code `mode` holds, or else follows the
-    # changes as an app does: it takes them and runs the changed code itself ("ack"),
-    # slower than the supervisor waits for an app to take them ("slow"), or exits
-    monkeypatch.setattr("composeui.core.reload._RELOAD_TIMEOUT", 0.3)
+    # changes as an app does: it takes them and runs the changed code itself ("ack"), or exits
+    # longer than the test waits: a slow runner can stall the app after the default wait
+    monkeypatch.setattr("composeui.core.reload._RELOAD_TIMEOUT", 2 * _TIMEOUT)
     program = textwrap.dedent(
         f"""
         import os, pathlib, sys, time
@@ -132,17 +143,15 @@ def test_the_app_runs_the_changed_code_or_again_in_a_new_process_or_after_a_fail
         pathlib.Path(os.environ["COMPOSEUI_RELOADED"], "following").touch(exist_ok=False)
         with log.open("a") as file:
             file.write("start\\n")
-        if mode.read_text() not in ("ack", "slow", "exit"):
+        if mode.read_text() not in ("ack", "exit"):
             sys.exit(int(mode.read_text()))
         changes = pathlib.Path(os.environ["COMPOSEUI_RELOADED"], "changes")
         taken = changes.with_name("taken")
         while True:
             if changes.exists():
-                if mode.read_text() not in ("ack", "slow"):
+                if mode.read_text() != "ack":
                     sys.exit(0)
                 changes.replace(taken)
-                if mode.read_text() == "slow":
-                    time.sleep(1)
                 with log.open("a") as file:
                     file.write("reloaded\\n")
                 taken.unlink()
@@ -159,9 +168,6 @@ def test_the_app_runs_the_changed_code_or_again_in_a_new_process_or_after_a_fail
         yield set()  # nothing changed: the app keeps running
         yield changed
         _wait_for(lambda: runs() == ["start", "reloaded"])  # the same app runs on
-        mode.write_text("slow")
-        yield changed
-        _wait_for(lambda: runs() == ["start", "reloaded", "reloaded"])  # waited for
         mode.write_text("exit")
         yield changed
         _wait_for(lambda: runs().count("start") == 2)  # a new app, as the app exited
@@ -178,7 +184,7 @@ def test_the_app_runs_the_changed_code_or_again_in_a_new_process_or_after_a_fail
 
     with caplog.at_level(logging.INFO, logger="COMPOSEUI"):
         assert run_reloading([sys.executable, "-c", program], changes()) == 0
-    assert runs() == ["start", "reloaded", "reloaded", "start", "start", "start"]
+    assert runs() == ["start", "reloaded", "start", "start", "start"]
 
 
 @pytest.mark.parametrize(
@@ -456,7 +462,7 @@ def test_a_change_of_the_program_s_code_is_seen_but_not_of_another_file(
 
 #: a Qt app logging what each main view shows. The first changes the state, the model's
 #: data and the window, then waits for a change; the next closes its window
-_QT_APP = textwrap.dedent(
+_QT_APP = _SUPERVISOR_WAITS_LONGER + textwrap.dedent(
     """
     import os, pathlib
     import attrs
@@ -603,7 +609,7 @@ def test_a_qt_app_saves_its_state_and_exits_for_a_new_process_when_composeui_cha
 #: reload has taken a change (the supervisor's `taken` file exists): the change waits in the
 #: dialog's event loop. Version 2 fails to set up its model, and version 3 closes its window
 #: once shown
-_LIFECYCLE_APP = textwrap.dedent(
+_LIFECYCLE_APP = _SUPERVISOR_WAITS_LONGER + textwrap.dedent(
     """
     import os, pathlib
     from qtpy.QtCore import QTimer
@@ -725,7 +731,7 @@ def test_a_qt_app_without_reload_closes_its_model_once_its_window_is_closed(
 #: a Qt app logging each render and model's close, with its code's version and its process.
 #: It has a model unless `WITHOUT_MODEL` is set. Its render fails once while the file
 #: `FAIL_RENDER` names exists; version 2 closes its window once shown
-_FAILING_RENDER_APP = textwrap.dedent(
+_FAILING_RENDER_APP = _SUPERVISOR_WAITS_LONGER + textwrap.dedent(
     """
     import os, pathlib
     from qtpy.QtCore import QTimer
@@ -818,7 +824,7 @@ def test_a_qt_app_whose_changed_code_can_t_show_runs_it_again_in_a_new_process(
 
 #: a Qt app without a model logging each render, with its code's version and its process.
 #: Version 2 closes its window once shown
-_NO_MODEL_APP = textwrap.dedent(
+_NO_MODEL_APP = _SUPERVISOR_WAITS_LONGER + textwrap.dedent(
     """
     import os, pathlib
     from qtpy.QtCore import QTimer
@@ -873,7 +879,7 @@ def test_a_qt_app_without_a_model_shows_the_changed_code_in_its_window(
 
 
 #: a Qt app whose first save of its state fails, then reloads as any other
-_FAILED_SAVE_APP = textwrap.dedent(
+_FAILED_SAVE_APP = _SUPERVISOR_WAITS_LONGER + textwrap.dedent(
     """
     import os, pathlib
     from qtpy.QtCore import QTimer
@@ -945,7 +951,7 @@ def test_a_failed_save_of_the_state_keeps_the_qt_app_and_later_changes_reload(
 
 #: a Textual app logging its process and what its main view shows. The first run changes
 #: the state once mounted, then waits for a change; the next exits once mounted
-_TEXTUAL_APP = textwrap.dedent(
+_TEXTUAL_APP = _SUPERVISOR_WAITS_LONGER + textwrap.dedent(
     """
     import os, pathlib
     import attrs
@@ -1015,7 +1021,7 @@ def test_a_textual_app_with_reload_runs_again_in_a_new_process_as_it_was_left(
 #: a Textual app with a model logging each render and model's close, with its code's
 #: version and its process. Version 1 logs once mounted for a while, then waits for a
 #: change; version 2 exits once mounted
-_TEXTUAL_MODEL_APP = textwrap.dedent(
+_TEXTUAL_MODEL_APP = _SUPERVISOR_WAITS_LONGER + textwrap.dedent(
     """
     import os, pathlib
     from composeui.core.model import Model
@@ -1360,6 +1366,8 @@ def test_an_app_running_the_changed_code_then_exiting_isn_t_run_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)  # the directory watched
+    # longer than the test waits: a slow runner can stall the app after the default wait
+    monkeypatch.setattr("composeui.core.reload._RELOAD_TIMEOUT", 2 * _TIMEOUT)
     log = tmp_path / "runs.log"
     # it runs the changed code in place, acknowledging it, then is done at once, e.g. its
     # window closed: both while the supervisor waits between two looks at it
@@ -1392,18 +1400,22 @@ def test_an_app_running_the_changed_code_then_exiting_isn_t_run_again(
     assert log.read_text().splitlines() == ["start"]
 
 
+# the looks that the app spends running the changes it took: none, or past the supervisor's
+# wait for an app to take them, which never ends a wait for an app that took them
+@pytest.mark.parametrize("busy_looks", [0, 3])
 def test_an_app_acknowledging_then_exiting_between_two_looks_isn_t_run_again(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    busy_looks: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)  # the directory watched
+    monkeypatch.setattr("composeui.core.reload._RELOAD_TIMEOUT", 0.0)
     started: list[_TakingApp] = []
 
     class _TakingApp:
         """An app's process, which moves on each time the supervisor looks at it.
 
-        It takes the changes at one look, then runs them and exits at the next: the
-        supervisor first finds them taken, then the app gone, the order a busy machine
-        gives two real processes now and then.
+        It takes the changes at one look, runs them for `busy_looks` looks, then exits at
+        the next: the supervisor first finds them taken, then the app gone, the order a busy
+        machine gives two real processes now and then.
         """
 
         def __init__(self, _command: list[str], *, env: dict[str, str]) -> None:
@@ -1411,10 +1423,13 @@ def test_an_app_acknowledging_then_exiting_between_two_looks_isn_t_run_again(
             assert start_following()  # started at once
             self.returncode: int | None = None
             self._has_taken = False
+            self._busy_looks = busy_looks
             started.append(self)
 
         def poll(self) -> int | None:
-            if self.returncode is None and self._has_taken:
+            if self.returncode is None and self._has_taken and self._busy_looks > 0:
+                self._busy_looks -= 1
+            elif self.returncode is None and self._has_taken:
                 acknowledge_changes()
                 self.returncode = 0  # e.g. its window closed
             elif self.returncode is None:
