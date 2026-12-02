@@ -26,12 +26,13 @@ mypy:
 		--always-false=PYQT6 \
 		--always-true=PYSIDE6 \
 		--show-traceback
-	uv run --locked --group browser --all-extras mypy --config-file pyproject.toml specs/*.py
+	uv run --locked --group browser --all-extras mypy --config-file pyproject.toml specs/*.py \
+		scripts/*.py
 
 # Tests import every backend and Playwright; static checks need their packages, not Chromium.
 TYPECHECK_RUN = uv run --locked --group typecheck --group browser --all-extras
 
-.PHONY: typecheck pyright pyrefly ty
+.PHONY: typecheck pyright pyrefly ty type-coverage
 typecheck: mypy pyright pyrefly ty
 
 pyright:
@@ -42,6 +43,10 @@ pyrefly:
 
 ty:
 	$(TYPECHECK_RUN) ty check
+
+# each Any and ignore of src/, and Pyrefly's totals; no threshold (see the script)
+type-coverage:
+	$(TYPECHECK_RUN) python scripts/type_coverage.py
 
 # the main views of the apps with catalogs, as module:Class
 TRANSLATED_MAIN_VIEWS := examples.pipeform:PipeMainView \

@@ -304,6 +304,8 @@ keep-runtime-typing = true
 "docs/**" = ["INP001"]
 # `make specs` runs its scripts, not from a package
 "specs/**" = ["INP001"]
+# `make type-coverage` runs its script, not from a package
+"scripts/**" = ["INP001"]
 # `qtbot` is requested but unused in tests that only need it for QApplication
 # lifecycle/cleanup (see pytest-qt), not for driving an interaction.
 "tests/qtcore/**" = ["ARG001"]

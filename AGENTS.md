@@ -29,6 +29,7 @@ make lint    # ruff format + ruff check --fix
 make mypy    # mypy on composeui, examples and tests, Qt binding resolved to PySide6
 make typecheck  # mypy on source + tests; Pyright, Pyrefly and ty on tests
 make pyright pyrefly ty  # individual test checkers
+make type-coverage  # each `Any` and ignore that Pyrefly finds in src/, before a release
 make test    # pytest tests in parallel, Qt offscreen, with coverage (browser tests excluded)
 make slow-test  # the tests three times, one side of their races late each time (SLOW_TESTS)
 make mesh-test  # the mesh view's tests with VTK, on a display (not offscreen)
@@ -86,6 +87,7 @@ src/composeui/
 css/             # source of webcore/static/app.css (`make css`; tools land in css/vendor/)
 js/              # the scripts' type check (`make js-check`; TypeScript lands in js/vendor/)
 specs/           # TLA+ specs, checked by everystate (`make specs`; it lands in specs/vendor/)
+scripts/         # the typing scan of src/ (`make type-coverage`)
 src/examples/    # example apps (pipeform.py, pipecatalogue.py, ...), also used by tests; not in the wheel
 tests/           # pytest suite (pytest-qt, pytest-asyncio, Textual run_test pilot)
   qtcore/        # the Qt backend's tests, a module per family, as in _renderers/

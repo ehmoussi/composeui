@@ -15,9 +15,9 @@
 param(
     [Parameter(Position = 0, ValueFromRemainingArguments = $true)]
     [ValidateSet('format', 'check', 'check_fix', 'lint', 'mypy', 'typecheck',
-        'pyright', 'pyrefly', 'ty', 'translations', 'test', 'slow-test', 'mesh-test',
-        'browser-test', 'docs', 'screenshots', 'css', 'js-check', 'specs', 'web-deps', 'hooks',
-        'clean',
+        'pyright', 'pyrefly', 'ty', 'type-coverage', 'translations', 'test', 'slow-test',
+        'mesh-test', 'browser-test', 'docs', 'screenshots', 'css', 'js-check', 'specs',
+        'web-deps', 'hooks', 'clean',
         'all')]
     [string[]] $Targets = @('all'),
     # the examples to take screenshots of (all of them when empty)
@@ -268,7 +268,8 @@ function Invoke-Mypy {
     )
     # the scripts of `make specs`, files outside any package
     Invoke-Native uv @('run', '--locked', '--group', 'browser', '--all-extras', 'mypy',
-        '--config-file', 'pyproject.toml', 'specs/check_specs.py', 'specs/log_out_traces.py')
+        '--config-file', 'pyproject.toml', 'specs/check_specs.py', 'specs/log_out_traces.py',
+        'scripts/type_coverage.py')
 }
 
 # Tests import every backend and Playwright; static checks do not need Chromium.
@@ -506,6 +507,7 @@ $actions = @{
     'pyright'      = { Invoke-TypeChecker -Arguments @('pyright') }
     'pyrefly'      = { Invoke-TypeChecker -Arguments @('pyrefly', 'check') }
     'ty'           = { Invoke-TypeChecker -Arguments @('ty', 'check') }
+    'type-coverage' = { Invoke-TypeChecker -Arguments @('python', 'scripts/type_coverage.py') }
     'translations' = { Invoke-Translations }
     'test'         = { Invoke-Test }
     'slow-test'    = { Invoke-SlowTest }
