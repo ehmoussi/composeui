@@ -167,6 +167,9 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
   on Textual.
 - **Pie charts** (Now). A view of its own, with a slice for the rest and an optional hole.
 - **Heatmaps** (Now). A grid of values colored by a color scale, with its legend.
+- **Vega-Lite figures on the web** (Now). A view that shows an app's Vega-Lite figure, such as
+  an Altair chart, for what `ChartView` doesn't draw yet. Qt and Textual don't render it: the
+  app picks what shows instead with `renders()`.
 - **Error bars and bands** (Next). Bounds for each point, as bars or as a band.
 - **Marker shapes and point labels** (Next). Shapes so that charts read without color, and
   labels taken from the data.
