@@ -21,9 +21,21 @@ from composeui.core import chartimage
 from composeui.core.client import building_for_browser
 from composeui.core.view import StreamContent
 from composeui.webcore.icons import icon_path
-from composeui.webcore.order import form_order
-from composeui.webcore.page import SESSION_TAG_FIELD, SESSION_TAG_HEADER
+from composeui.webcore.order import form_order, post_of
+from composeui.webcore.page import (
+    SAVED_COOKIE,
+    SESSION_TAG_FIELD,
+    SESSION_TAG_HEADER,
+    STALE_HEADER,
+)
 from composeui.webcore.session import MAX_STATE_SIZE
+from composeui.webcore.stale import (
+    ENDED_HEADING,
+    ENDED_MESSAGE,
+    NOT_SAVED_MESSAGE,
+    OUTDATED_HEADING,
+    notice_response,
+)
 from composeui.webcore.streaming import StreamPlaces, StreamResponse
 from composeui.webcore.uploads import UploadRefusal, receive_upload
 from composeui.webcore.webrenderer import UnsupportedEventError
@@ -45,7 +57,13 @@ if TYPE_CHECKING:
 _NO_STORE = {"Cache-Control": "no-store"}
 #: Answer to a widget request whose session is gone (expired, or the server restarted):
 #: htmx reloads the page, which starts a fresh session, instead of the request failing.
-_RELOAD = {**_NO_STORE, "HX-Refresh": "true"}
+#: Each request of the page gets it again (`STALE_HEADER`).
+_RELOAD = {**_NO_STORE, "HX-Refresh": "true", STALE_HEADER: "true"}
+#: Answer to a request whose change the page shows only once reloaded, such as a study
+#: loaded: only this request gets it, so the page reloads at once.
+_RELOAD_ONCE = {**_NO_STORE, "HX-Refresh": "true"}
+#: seconds the cookie of Save's answer lasts, should the page never read it (`SAVED_COOKIE`)
+_SAVED_COOKIE_AGE = 3600
 #: An icon's address names its content (see `icons.py`), so it never changes; an SVG
 #: opened on its own runs no script and loads nothing.
 _ICON_HEADERS = {
@@ -578,19 +596,33 @@ async def state_save(request: Request) -> Response:
 
     A form's post rather than a link: the action changes the session, which a GET must
     not (a link from another site would fire it). Without the session that served its page,
-    the browser is sent to the page, as for `state_download`.
+    the browser gets a page that says the study wasn't saved: sent back to the app's page,
+    the user could believe it was. Whether the work is lost depends on the cookie's session:
+    none, or one that didn't serve the page, such as the same session woken from the disk.
     """
     form = await request.form()
     session = await _session_off_loop(request, form.get(SESSION_TAG_FIELD))
     if session is None:
-        return RedirectResponse("/", status_code=303)
+        if await _session_off_loop(request) is None:
+            return notice_response(request, ENDED_HEADING, ENDED_MESSAGE)
+        return notice_response(request, OUTDATED_HEADING, NOT_SAVED_MESSAGE)
     trigger = form.get("trigger")
+    order = form_order(form)
     # after the page's posts sent before it, e.g. a field's value as Save took the focus
     with session.held():
-        async with session.post_order.turn(form_order(form)):
+        async with session.post_order.turn(order):
             if isinstance(trigger, str):
                 await run_in_threadpool(session.trigger_action, trigger)
-            return _state_file(session, is_save=True)
+            response = _state_file(session, is_save=True)
+    post = post_of(order)
+    if post is not None:
+        # the page puts off a reload while Save's answer may still come, which a reload
+        # would cancel: this tells it that the answer came (`page.js`)
+        page, number = post
+        response.set_cookie(
+            SAVED_COOKIE + page, str(number), max_age=_SAVED_COOKIE_AGE, samesite="strict"
+        )
+    return response
 
 
 def _state_file(session: WebSession, *, is_save: bool = False) -> Response:
@@ -623,7 +655,7 @@ async def state_upload(request: Request) -> Response:
                 await run_in_threadpool(session.trigger_action, trigger)
             fragments = await run_in_threadpool(session.load_state, upload.filename or "", content)
     if fragments is None:
-        return Response(headers=_RELOAD)
+        return Response(headers=_RELOAD_ONCE)
     return HTMLResponse(fragments, headers=_NO_STORE)
 
 

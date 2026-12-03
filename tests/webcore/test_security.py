@@ -18,6 +18,7 @@ from composeui.core.view import (
 )
 from composeui.webcore.headers import POLICY
 from composeui.webcore.icons import icon_url
+from composeui.webcore.page import SESSION_TAG_FIELD
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -160,6 +161,10 @@ def test_every_response_carries_the_security_headers(app: _HelloApp, tmp_path: P
             browser.get("/_composeui/style/theme.css"),  # no theme
             browser.get("/_composeui/style/files/studio.css"),  # no style folder
             browser.post("/_composeui/state", headers={"Sec-Fetch-Site": "cross-site"}),  # refused
+            # a page of an ended session: a page that says its study wasn't saved
+            browser.post("/_composeui/state/download", data={SESSION_TAG_FIELD: "ended"}),
+            # a page of an older version, at an address gone: it reloads
+            browser.post("/widget/any", headers={"HX-Request": "true"}),
         ]
 
         def fails(_sink: BinaryIO) -> None:

@@ -315,22 +315,28 @@ def test_a_request_without_a_live_session_reloads_the_page(
         # a plain download link isn't htmx: it is sent to the page, which starts a session
         downloads = [
             stale.get("/_composeui/state", follow_redirects=False),
-            stale.post("/_composeui/state/download", follow_redirects=False),
             stale.get(f"/_composeui/widget/{field_id}/image", follow_redirects=False),
             stale.get(f"/_composeui/widget/{field_id}/csv", follow_redirects=False),
             stale.get(f"/_composeui/widget/{field_id}/text", follow_redirects=False),
         ]
         ticket = stale.get("/_composeui/download/any", follow_redirects=False)
+        # Save: the app's page would look as if the study was saved
+        saved = stale.post("/_composeui/state/download", follow_redirects=False)
 
     for response in (posted, fetched, uploaded, picked, polled):
         assert response.status_code == 200
         assert response.headers["hx-refresh"] == "true"
+        assert response.headers["x-composeui-stale"] == "true"  # each request gets it again
         assert response.text == ""
     for downloaded in downloads:
         assert downloaded.status_code == 303
         assert downloaded.headers["location"] == "/"
     # followed by the page's script, never by the user: a redirect would save the page
     assert ticket.status_code == 404
+    assert saved.status_code == 409
+    assert "content-disposition" not in saved.headers
+    assert "Your session ended" in saved.text
+    assert "Your study wasn&#39;t saved" in saved.text
 
 
 def test_a_session_is_built_once_and_kept_across_reloads(app: _HelloApp) -> None:
@@ -1179,6 +1185,8 @@ def test_an_idle_session_goes_to_disk_and_its_page_reloads_into_it_as_it_was(
         clock.now += 1.0
         _wait_until_saved(app)
         assert app.models[0].is_released
+        # Save of that page: the session that wakes is its own, with a new page, not lost
+        saved = browser.post("/_composeui/state/download", data={SESSION_TAG_FIELD: tag[1]})
         # the page that the saved session served, as it posts its next event
         response = browser.post(
             f"/_composeui/widget/{_field_id(app.session_views[0].form.name)}",
@@ -1187,6 +1195,8 @@ def test_an_idle_session_goes_to_disk_and_its_page_reloads_into_it_as_it_was(
         )
         reloaded = browser.get("/").text
 
+    assert saved.status_code == 409
+    assert "This page is out of date" in saved.text
     assert response.headers["hx-refresh"] == "true"
     assert 'value="Bob"' in reloaded
     assert len(app.session_views) == 2  # built again, and opened
@@ -1672,7 +1682,9 @@ def test_a_page_of_an_ended_session_reloads_rather_than_act_on_the_new_one(
     )
 
     assert stale.headers["hx-refresh"] == "true"
-    assert stale_save.headers["location"] == "/"  # the tab goes to the cookie's session
+    # never the cookie's session's page, which would look saved
+    assert stale_save.status_code == 409
+    assert "This page is out of date" in stale_save.text
     assert "hx-refresh" not in current.headers
     assert "attachment" in current_save.headers["content-disposition"]
     assert new_view.form.name.text == "y"

@@ -1,0 +1,162 @@
+"""Answer the requests of a page that an older version of ComposeUI served.
+
+After an upgrade that changes the backend's addresses, a tab left open sends its requests to
+addresses that the server no longer serves. htmx shows no 404: a click would do nothing
+until the user reloads. So an address not found, asked by a page of another version, reloads
+that page, once: the page that comes back names this version, and a 404 of this version stays
+a 404. A page before this check names no version: it reloads too.
+
+Save posts a form, which the browser follows: it gets a page that says the study wasn't saved,
+never a page that looks as if it was.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Callable, Optional
+from urllib.parse import urlsplit
+
+import attrs
+from starlette.datastructures import URL, Headers
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, Response
+
+from composeui.core.translation import T, Translate, no_translation
+from composeui.webcore.page import PAGE_VERSION, STALE_HEADER, VERSION_HEADER, get_notice_page
+
+if TYPE_CHECKING:
+    from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+    from composeui.webcore.style import StyleFiles
+
+#: the statuses of an address that the server doesn't serve, or not for that method
+_NOT_SERVED = frozenset({404, 405})
+_NO_STORE = {"Cache-Control": "no-store"}
+
+#: the server keeps the work of a session that it still has, or not, if its page is outdated
+NOT_SAVED_MESSAGE = T(
+    "Your study wasn't saved. Go back to the app and check your work before you save it again."
+)
+UPDATED_HEADING = T("The app was updated")
+#: e.g. a session woken from the disk, which shows a new page, or another tab's
+OUTDATED_HEADING = T("This page is out of date")
+#: no session: the work went with it
+ENDED_HEADING = T("Your session ended")
+ENDED_MESSAGE = T("Your study wasn't saved, and its unsaved changes are lost.")
+BACK_TEXT = T("Back to the app")
+
+
+@attrs.frozen
+class NoticeLook:
+    """What a notice page takes from the app: its title, language, icon and translation.
+
+    The server's, not a session's: a notice has no session, or not the page's.
+    """
+
+    title: str = "ComposeUI"
+    language: str = "en"
+    #: the address of the app's icon, or None without one
+    icon: Optional[str] = None
+    translate: Translate = no_translation
+
+
+def back_link(request: Request) -> str:
+    """Get the address of the page that sent `request`, if of this origin; else the home page.
+
+    Its path alone: a page's address never takes the user to another site.
+    """
+    referer = request.headers.get("referer")
+    if referer is not None:
+        parts = urlsplit(referer)
+        own = URL(scope=request.scope)
+        if (parts.scheme, parts.netloc) == (own.scheme, own.netloc) and _is_own_path(parts.path):
+            return parts.path
+    return "/"
+
+
+def _is_own_path(path: str) -> bool:
+    # "//host" and "/\host" are another host's address for a browser, which also drops tabs
+    # and line breaks in an address: "/<tab>/host" too. A browser sends a `Referer`
+    # percent-encoded, so its path has no space or control character of its own.
+    return (
+        path.startswith("/")
+        and not path.startswith(("//", "/\\"))
+        and path.isascii()
+        and path.isprintable()
+        and " " not in path
+    )
+
+
+def notice_response(request: Request, heading: str, message: str) -> Response:
+    """Get the page telling that a form's post did nothing, with a link back to the app.
+
+    409: the request conflicts with the server's state, an ended session or a new version.
+    """
+    look: NoticeLook = request.app.state.notice_look
+    style_files: StyleFiles = request.app.state.style_files
+    translate = look.translate
+    html = get_notice_page(
+        look.title,
+        look.language,
+        heading=translate(heading),
+        message=translate(message),
+        link=back_link(request),
+        link_text=translate(BACK_TEXT),
+        icon=look.icon,
+        style_links=style_files.links,
+    )
+    return HTMLResponse(html, status_code=409, headers=_NO_STORE)
+
+
+def _stale_answer(scope: Scope) -> Callable[[], Response] | None:
+    """Get what answers `scope`'s request if its address isn't served; None to keep the 404.
+
+    A request of the page's own scripts names the page's version: htmx's always
+    (`HX-Request`), the scripts' fetches with `VERSION_HEADER`. A form's post is the
+    browser's navigation.
+    """
+    headers = Headers(scope=scope)
+    version = headers.get(VERSION_HEADER)
+    if headers.get("hx-request") == "true" or version is not None:
+        if version == PAGE_VERSION:
+            return None  # a page of this version: reloading it would ask the same again
+        return lambda: Response(headers={**_NO_STORE, "HX-Refresh": "true", STALE_HEADER: "true"})
+    if scope["method"] == "POST" and headers.get("sec-fetch-mode") == "navigate":
+        request = Request(scope)
+        return lambda: notice_response(request, UPDATED_HEADING, NOT_SAVED_MESSAGE)
+    return None
+
+
+class StalePageMiddleware:
+    """Answer a page of another version whose address isn't served, as `_stale_answer` says.
+
+    Inside `SameOriginMiddleware`: only the app's own pages get here with a post.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        answer = _stale_answer(scope)
+        if answer is None:
+            await self.app(scope, receive, send)
+            return
+        is_replaced = False
+
+        async def send_or_replace(message: Message) -> None:
+            nonlocal is_replaced
+            if message["type"] == "http.response.start" and message["status"] in _NOT_SERVED:
+                is_replaced = True
+                response = answer()
+                # e.g. a session that the route built: the reloaded page uses it, rather than
+                # leave it for `session_ttl` and build another
+                response.raw_headers.extend(
+                    (name, value) for name, value in message["headers"] if name == b"set-cookie"
+                )
+                await response(scope, receive, send)
+            elif not is_replaced:  # the not-found answer's body is dropped
+                await send(message)
+
+        await self.app(scope, receive, send_or_replace)

@@ -138,8 +138,10 @@ def test_a_saved_state_opens_in_another_browser(app: _HelloApp) -> None:
 
         response = bob.post("/_composeui/state", files={"file": ("study.hello", saved)})
 
-        # a load can change anything: the page reloads instead of swapping fragments
+        # a load can change anything: the page reloads instead of swapping fragments, at once,
+        # even while Save is pressed: no later request would ask it again
         assert response.headers["hx-refresh"] == "true"
+        assert "x-composeui-stale" not in response.headers
         assert bob_view.form.name.text == "Alice"
         assert bob_view.form.style.value is GreetingStyle.FORMAL
         assert 'value="Alice"' in bob.get("/").text

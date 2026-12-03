@@ -119,5 +119,11 @@
   "Can't open {name} here: the app runs on another computer.": "Impossible d'ouvrir {name} ici : l'application s'exécute sur un autre ordinateur.",
   "Can't open {name}: it isn't there.": "Impossible d'ouvrir {name} : il n'existe pas.",
   "Open {url} in your browser.": "Ouvrez {url} dans votre navigateur.",
-  "Magnitude": "Norme"
+  "Magnitude": "Norme",
+  "The app was updated": "L'application a été mise à jour",
+  "Your study wasn't saved. Go back to the app and check your work before you save it again.": "Votre étude n'a pas été enregistrée. Revenez à l'application et vérifiez votre travail avant de l'enregistrer à nouveau.",
+  "Your session ended": "Votre session a pris fin",
+  "Your study wasn't saved, and its unsaved changes are lost.": "Votre étude n'a pas été enregistrée, et ses changements non enregistrés sont perdus.",
+  "Back to the app": "Revenir à l'application",
+  "This page is out of date": "Cette page n'est plus à jour"
 }

@@ -237,7 +237,8 @@ Not on Textual.
   cookie.
 - **Access control** (Later). An authorization hook that the server enforces for pages, actions
   and downloads.
-- **Several processes** (Later). Sticky sessions in nginx.
+- **Several processes** (Later). Sticky sessions in nginx. They also keep a tab on one version
+  during a rolling upgrade: a page that reaches a server of another version can reload.
 - **Framing and per-user limits** (Later). The sites allowed to frame the app, and a share of
   the disk per user.
 - **Hosts without a lasting process** (To research). Sessions kept outside the process, so
@@ -300,11 +301,6 @@ reproducible.
   web, a move takes 0.40 s with one session and 0.53 s with 4 at once, at the median. Loads no
   longer slow down: the sessions share one database, and 4 load in 9.6 s, as one does
   ([a shared database](benchmarks/README.md#a-shared-database)).
-- **A tab of an older version stops answering.** After an upgrade that changes the backend's
-  addresses, a tab left open sends its posts to addresses that the server no longer serves.
-  They get a 404, which htmx doesn't show: a click does nothing until the user reloads the
-  page. A fix reloads the tab once, only when its page names another version, so that a page
-  of this version can never reload in a loop.
 
 ## Stable release (Later)
 

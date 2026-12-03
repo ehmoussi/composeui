@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import datetime
 import io
+import json
 import re
 import secrets
 import socket
@@ -56,6 +57,7 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.core.webstyle import Palette, Theme, WebStyle
+from composeui.webcore.page import PAGE_VERSION
 from composeui.webcore.webapplication import WebApplication
 from examples.batman import BatmanMainView
 from examples.pipechart import PipeChartMainView
@@ -1618,6 +1620,100 @@ def test_a_page_of_a_restarted_server_reloads_once_another_tab_has_a_new_session
         # the first tab shows the new session, rather than act on views it doesn't show
         expect(page.get_by_label("Name")).to_have_value("")
     context.close()
+
+
+def test_save_pressed_as_its_page_must_reload_says_that_the_study_wasn_t_saved(
+    browser: Browser,
+) -> None:
+    with _serve(_BrowserHelloApp().create_starlette_app()) as base_url:
+        context = browser.new_context(base_url=base_url)
+        page = context.new_page()
+        page.goto("/")
+        with _posted(page):
+            page.get_by_label("Name").press_sequentially("Bob")  # changed, still focused
+    # restarted, e.g. for an upgrade: its sessions are gone
+    with _serve(_BrowserHelloApp().create_starlette_app(), urlsplit(base_url).port):
+        box = page.get_by_role("button", name="Save").bounding_box()
+        assert box is not None
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        # resolved once the page's script had the answer of the field's next post
+        page.evaluate(
+            "() => { window.cuiAnswered = new Promise(answered =>"
+            " document.addEventListener('htmx:beforeOnLoad', answered, {once: true})); }"
+        )
+        # pressing Save takes the focus from the field, whose post answers with a reload
+        with page.expect_response(lambda response: "/_composeui/widget/" in response.url) as blur:
+            page.mouse.down()
+        page.evaluate("window.cuiAnswered.then(() => null)")  # the page wasn't reloaded
+        with page.expect_navigation():
+            page.mouse.up()  # the click, which posts Save
+
+        assert blur.value.headers["hx-refresh"] == "true"
+        # never the app's page, which would look as if the study was saved
+        expect(page.get_by_role("heading")).to_have_text("Your session ended")
+    context.close()
+
+
+def test_a_page_whose_save_downloaded_its_study_reloads_when_its_server_restarts(
+    browser: Browser, tmp_path: Path
+) -> None:
+    with _serve(_BrowserHelloApp().create_starlette_app(saved_sessions=tmp_path)) as base_url:
+        context = browser.new_context(base_url=base_url)
+        page = context.new_page()
+        page.goto("/")
+        with page.expect_download():
+            page.get_by_role("button", name="Save").click()
+    # restarted, e.g. a `--reload` server after a change of the code
+    with (
+        _serve(
+            _BrowserHelloApp().create_starlette_app(saved_sessions=tmp_path),
+            urlsplit(base_url).port,
+        ),
+        page.expect_event("load"),
+    ):
+        # the reload poller's answer, with no key or click after Save: the page left in
+        # place by its download no longer waits for Save's answer
+        pass
+    context.close()
+
+
+def test_a_study_opened_while_save_is_pressed_reloads_the_page_at_once(page: Page) -> None:
+    page.goto("/")  # no unsaved changes: Open doesn't ask to discard them
+    study = json.dumps({"form": {"name": {"text": "Zoe"}}}).encode()
+    box = page.get_by_role("button", name="Save").bounding_box()
+    assert box is not None
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.mouse.down()
+
+    # e.g. a large file, whose upload ends as the user presses Save: the page then shows the
+    # study loaded, as no later request of the page would ask for a reload again
+    with page.expect_event("load"):
+        page.get_by_label("Open").set_input_files(
+            {"name": "zoe.hello", "mimeType": "application/json", "buffer": study}
+        )
+    page.mouse.up()
+
+    expect(page.get_by_label("Name")).to_have_value("Zoe")
+
+
+def test_only_a_page_of_another_version_reloads_where_its_address_is_gone(page: Page) -> None:
+    gone = "/_composeui/gone"
+    page.goto("/")
+    page.evaluate("window.cuiKept = true")  # gone with the page, if it reloads
+
+    # this version's requests name it: a 404 of its own stays one, never a reload in a loop
+    with page.expect_response(lambda response: response.url.endswith(gone)) as htmx_answer:
+        page.evaluate("gone => htmx.ajax('POST', gone, {swap: 'none'})", gone)
+    fetched = page.evaluate("gone => window.ComposeUI.fetch(gone).then(r => r.status)", gone)
+
+    assert htmx_answer.value.status == 404
+    assert fetched == 404
+    assert page.evaluate("window.cuiKept") is True
+    # a page of an older version, as after an upgrade: its scripts' fetches reload it too
+    page.evaluate("document.body.dataset.version = 'older'")
+    with page.expect_event("load"):
+        page.evaluate("gone => window.ComposeUI.fetch(gone).catch(() => null)", gone)
+    expect(page.locator("body")).to_have_attribute("data-version", PAGE_VERSION)
 
 
 def test_a_form_posted_from_another_port_is_refused(page: Page, base_url: str) -> None:
