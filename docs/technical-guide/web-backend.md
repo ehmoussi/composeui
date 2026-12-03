@@ -30,8 +30,10 @@ This is the click of [A button click](architecture.md#a-button-click) on the web
 2. **The middleware checks the request.** `create_starlette_app` in `webapplication.py` adds
    the middleware. `SecurityHeadersMiddleware` (`headers.py`) adds the security headers to
    every response. `BodySizeLimitMiddleware` (`limits.py`) refuses a body that is too large.
-   `SameOriginMiddleware` (`origin.py`) refuses a request from another origin. Starlette's
-   `SessionMiddleware` reads the signed session cookie.
+   `SameOriginMiddleware` (`origin.py`) refuses a request from another origin.
+   `StalePageMiddleware` (`stale.py`) reloads a page of an older version whose address is gone
+   (see [Order and sessions](#order-and-sessions)). Starlette's `SessionMiddleware` reads the
+   signed session cookie.
 3. **The route finds the session.** `widget_event` (`routes.py`) gets the session from the
    cookie's id. When the session is gone, or did not serve the page, the response has
    `HX-Refresh`. The page reloads, with the cookie's session or a new one. Otherwise, the
@@ -360,7 +362,31 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   page shows. So each page names its session's `page_tag`. `page.js` sends it with each htmx request
   (`X-ComposeUI-Session`), and Save's form in its `session` field. `_session` in `routes.py` answers
   a request with another tag as if its session were gone. A plain link, such as a download, sends no
-  tag and is not checked: it only reads.
+  tag and is not checked: it only reads. Save's form of a page of another tag gets a page that says
+  the study wasn't saved (`notice_response`), not the app's page, which would look saved. It says
+  that the changes are lost only when the cookie names no session. A session woken from the disk
+  makes a new tag, so its old page's Save gets "This page is out of date", and its work is kept.
+  Pressing Save takes the focus from a changed field, whose post can answer `HX-Refresh` before
+  the form leaves. So while Save is pressed, or its form is sent, `page.js` ignores a reload
+  that says the page is out of date (`STALE_HEADER`, in `htmx:beforeOnLoad`): Save then gets the
+  server's answer. Such a reload comes back with the page's next request. A reload sent once,
+  such as Open's after it loads a study, has no such header and runs at once. A Save that
+  downloads its file leaves the page in place, and no event of the browser says that its answer
+  came. So the answer sets a cookie, `cui-saved-` and the page's id, that holds Save's post
+  number (`SAVED_COOKIE`). `page.js` looks for it at each answer, then reloads at the next
+  reload marked out of date, such as a `--reload` server's after a restart. Another press or a
+  key ends the wait too.
+- **Pages of an older version.** After an upgrade that changes the backend's addresses, a tab
+  left open asks for addresses that the server no longer serves, before any session check. So
+  each page names ComposeUI's version, as a digest (`PAGE_VERSION`, `data-version` on `<body>`).
+  `page.js` sends it with each htmx request and with the scripts' own fetches (`VERSION_HEADER`,
+  through `ComposeUI.fetch`). `StalePageMiddleware` (`stale.py`) changes a 404 or a 405 into a
+  reload (`HX-Refresh`) when the request names another version, or is htmx's and names none: a
+  page from before this check. A page of this version keeps its 404, so it can't reload in a
+  loop. A form's post that the browser follows, such as Save's, gets the notice page instead. The
+  middleware is inside `SameOriginMiddleware`: only the app's own pages reach it with a post. The
+  notice page has no session: it takes the title, the icon and the language of the server's
+  template main view (`NoticeLook`), and the app's stylesheets.
 - **The browser's id** (`MainView.browser_id`). The session cookie holds it beside the session
   id, under `BROWSER_KEY`. It lasts `browser_ttl`, or `session_ttl` if longer: a session ends
   with its cookie. It lasts at most `MAX_COOKIE_AGE` (400 days), the most that a browser keeps

@@ -70,6 +70,30 @@ def test_save_s_form_waits_for_the_post_its_page_sent_before_it(
     assert json.loads(response.text)["views"]["form"]["name"]["text"] == "Bob"
 
 
+@pytest.mark.parametrize(
+    ("fields", "cookies"),
+    [
+        # its page then knows that Save's answer came, which a download doesn't say
+        ({PAGE_FIELD: _PAGE, POST_FIELD: "3"}, [f"cui-saved-{_PAGE}=3"]),
+        # a name that isn't a page's id never names a cookie
+        ({PAGE_FIELD: "x; Path=/other", POST_FIELD: "3"}, []),
+        ({}, []),  # a form without the page's script
+    ],
+)
+def test_save_s_answer_tells_its_page_that_it_came(
+    main_view: HelloMainView, client: TestClient, fields: dict[str, str], cookies: list[str]
+) -> None:
+    save = {"trigger": _action_id(main_view.file_menu.save), **fields}
+
+    response = client.post("/_composeui/state/download", data=save)
+
+    assert response.status_code == 200
+    set_cookies = response.headers.get_list("set-cookie")
+    assert [c.split(";")[0] for c in set_cookies if c.startswith("cui-saved-")] == cookies
+    # never sent to the app's addresses from another site's page
+    assert all("samesite=strict" in c.lower() for c in set_cookies if c.startswith("cui-saved-"))
+
+
 @st.composite
 def _arrivals(draw: st.DrawFn) -> list[tuple[str, int]]:
     """Draw the posts of one to three pages, each numbered from 1, in any order of arrival."""

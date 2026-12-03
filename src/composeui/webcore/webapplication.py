@@ -54,9 +54,11 @@ from composeui.core.registry import RendererType
 from composeui.core.reload import has_change_events
 from composeui.core.sqlitemodel import wait_for_closed_writes
 from composeui.core.study import open_study
+from composeui.core.translation import CATALOGS_DIR, translator
 from composeui.core.view import View
 from composeui.webcore._renderers.navigation import INTERNAL_ROUTE, check_routes
 from composeui.webcore.headers import SecurityHeadersMiddleware
+from composeui.webcore.icons import icon_url
 from composeui.webcore.limits import BodySizeLimitMiddleware
 from composeui.webcore.order import DuplicatePostError
 from composeui.webcore.origin import SameOriginMiddleware
@@ -84,6 +86,7 @@ from composeui.webcore.routes import (
     widget_fragment,
 )
 from composeui.webcore.session import Hibernation, SessionFolder, SessionStore
+from composeui.webcore.stale import NoticeLook, StalePageMiddleware
 from composeui.webcore.streaming import StreamPlaces
 from composeui.webcore.style import StyleFiles, style_file, theme
 from composeui.webcore.users import UserHeaderMiddleware, UserHeaders
@@ -168,6 +171,7 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
     style: WebStyle | None = None,
     user_headers: UserHeaders | None = None,
     logout_url: str | None = None,
+    notice_look: NoticeLook | None = None,
 ) -> Starlette:
     """Create the Starlette app serving one main view per browser session.
 
@@ -230,6 +234,8 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
             Middleware(BodySizeLimitMiddleware, max_upload_size=max_upload_size),
             # a request another origin sent is refused before it reaches a session
             Middleware(SameOriginMiddleware),
+            # a page of an older version, whose addresses changed, reloads
+            Middleware(StalePageMiddleware),
             *users,
             # A per-process signing key is enough: sessions live in this process only,
             # so a cookie from before a restart has no session left to point at anyway;
@@ -259,6 +265,8 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
     app.state.logout_url = logout_url
     #: the app's theme and stylesheets, which its pages load
     app.state.style_files = style_files
+    #: what a page that tells the user a post did nothing takes from the app (`stale.py`)
+    app.state.notice_look = NoticeLook() if notice_look is None else notice_look
     #: the places of the downloads written at once (`StreamResponse`)
     app.state.stream_places = StreamPlaces() if stream_places is None else stream_places
     #: this process of a `--reload` server, which its pages name: None for another server
@@ -649,12 +657,27 @@ class WebApplication(Application[MainViewT]):
                     settings.user_header, settings.user_name_header, settings.user_email_header
                 ),
                 logout_url=settings.logout_url,
+                notice_look=self._notice_look(),
             )
         except BaseException:
             # e.g. a stylesheet missing: the app fixed, the server made again takes it
             if sessions.keeps_sessions:
                 sessions.close_folder()
             raise
+
+    def _notice_look(self) -> NoticeLook:
+        """Get what a notice page takes from the app: the template main view's look.
+
+        In the server's language (``--language``), not a session's: a notice has none.
+        """
+        main_view = self.main_view
+        directories = [d for d in (main_view.translations_dir, CATALOGS_DIR) if d is not None]
+        return NoticeLook(
+            title=main_view.title,
+            language=main_view.language,
+            icon=None if main_view.app_icon is None else icon_url(str(main_view.app_icon)),
+            translate=translator(main_view.language, directories),
+        )
 
     @override
     def run(self) -> None:

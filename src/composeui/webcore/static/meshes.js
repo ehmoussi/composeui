@@ -273,8 +273,8 @@
     if (entry.field !== null && entry.field.version === version) return;
     if (version === entry.fieldLoading || entry.fieldFailures >= MAX_FAILURES) return;
     entry.fieldLoading = version;
-    fetch("/_composeui/widget/" + entry.id + "/mesh-field?version=" +
-      encodeURIComponent(version), {credentials: "same-origin"}).then(function (response) {
+    window.ComposeUI.fetch("/_composeui/widget/" + entry.id + "/mesh-field?version=" +
+      encodeURIComponent(version)).then(function (response) {
       if (!response.ok) throw new Error("Field unavailable");
       return response.arrayBuffer();
     }).then(function (buffer) {
@@ -355,9 +355,9 @@
     if (entry.failures >= MAX_FAILURES) return;
     entry.loading = version;
     entry.element.setAttribute("aria-busy", "true");
-    fetch("/_composeui/widget/" + entry.id + "/mesh?version=" + encodeURIComponent(version), {
-      credentials: "same-origin"
-    }).then(function (response) {
+    window.ComposeUI.fetch(
+      "/_composeui/widget/" + entry.id + "/mesh?version=" + encodeURIComponent(version)
+    ).then(function (response) {
       if (!response.ok) throw new Error("Mesh unavailable");
       return response.arrayBuffer();
     }).then(function (buffer) {

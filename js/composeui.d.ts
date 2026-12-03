@@ -11,6 +11,8 @@ declare global {
 
   interface ComposeUI {
     dispatch(target: EventTarget, type: string): void;
+    /* one of the app's own addresses, naming the page's version; reloads as htmx would */
+    fetch(url: string): Promise<Response>;
     /* added by `charts.js`; `drawn`: each element drawn, or waiting for a width (null) */
     charts?: { sync(): void; redraw(): void; drawn: Map<HTMLElement, uPlot | null> };
     /* added by `maps.js` */
@@ -51,6 +53,7 @@ declare global {
     "htmx:beforeRequest": CustomEvent<HtmxRequestDetail>;
     "htmx:beforeSend": CustomEvent<HtmxRequestDetail>;
     "htmx:afterRequest": CustomEvent<HtmxRequestDetail>;
+    "htmx:beforeOnLoad": CustomEvent<HtmxRequestDetail>;
     "htmx:beforeSwap": CustomEvent<HtmxRequestDetail & { serverResponse: string }>;
     "htmx:oobBeforeSwap": CustomEvent<{ fragment: Element }>;
     "htmx:afterSettle": CustomEvent<{ elt: HTMLElement }>;

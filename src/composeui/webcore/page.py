@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Final
 
 from markupsafe import Markup, escape
 
+from composeui import __version__
 from composeui.webcore.uploads import MAX_UPLOAD_FILES
 
 if TYPE_CHECKING:
@@ -25,15 +26,20 @@ def _static_url(name: str) -> str:
     return f"/_composeui/static/{name}?v={digest}"
 
 
-# no `data-theme`: daisyUI then follows the browser's light/dark preference
-_PAGE = Template("""<!DOCTYPE html>
+#: the start of each page: its language, title and icon. No `data-theme`: daisyUI then
+#: follows the browser's light/dark preference
+_PAGE_START = """<!DOCTYPE html>
 <html lang="$language">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>$title</title>
 $icon_link
-<!-- no copies of past pages: going back or forward reloads the page from the server,
+"""
+
+_PAGE = Template(
+    _PAGE_START
+    + """<!-- no copies of past pages: going back or forward reloads the page from the server,
      whose state they would contradict, at the address of a page of the app. Nothing
      htmx would run or style inline, which the page's policy refuses (`headers.py`). -->
 <meta name="htmx-config" content='{"historyCacheSize": 0, "refreshOnHistoryMiss": true,
@@ -48,7 +54,8 @@ $style_links<script src="$page_url" data-uplot="$uplot_url" data-cally="$cally_u
 </head>
 
 <body class="bg-base-200 min-h-screen" data-max-upload="$max_upload_size"
-  data-max-upload-files="$max_upload_files" data-session="$session_tag">
+  data-max-upload-files="$max_upload_files" data-session="$session_tag"
+  data-version="$version">
 <div id="app">
 $content
 </div>
@@ -62,7 +69,8 @@ $downloads
 </body>
 
 </html>
-""")
+"""
+)
 
 
 #: read once: the files only change with a new version of the package
@@ -113,6 +121,82 @@ SAVE_FORM_ID = "cui-save"
 SESSION_TAG_HEADER = "X-ComposeUI-Session"
 #: the same, as a field of the form that Save and Save As post: no headers
 SESSION_TAG_FIELD = "session"
+
+
+#: the header in which the page's requests name the version of ComposeUI that served it
+VERSION_HEADER = "X-ComposeUI-Version"
+#: the header of a reload (``HX-Refresh``) that says the page is out of date: its next
+#: request gets one again, so the page can put it off while Save is pressed
+STALE_HEADER = "X-ComposeUI-Stale"
+#: the start of the name of the cookie that Save's file sets, followed by its page's id
+#: (`order.PAGE_FIELD`), and holding its post's number: the page then knows that Save's
+#: answer came, which no event of the browser says of a download
+SAVED_COOKIE = "cui-saved-"
+#: that version, as the page names it: a digest, of which only equality matters
+PAGE_VERSION: Final = hashlib.sha256(__version__.encode()).hexdigest()[:16]
+
+
+_NOTICE_PAGE = Template(
+    _PAGE_START
+    + """<link href="$css_url" rel="stylesheet" type="text/css" />
+$style_links</head>
+
+<body class="bg-base-200 min-h-screen">
+$content
+</body>
+
+</html>
+"""
+)
+
+# a circle with "!" in it (Lucide's "circle-alert")
+_NOTICE_ICON = Markup(
+    '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"'
+    ' stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/>'
+    '<line x1="12" x2="12.01" y1="16" y2="16"/></svg>'
+)
+
+
+def get_notice_page(  # noqa: PLR0913 (each is a part of the page)
+    title: str,
+    language: str,
+    *,
+    heading: str,
+    message: str,
+    link: str,
+    link_text: str,
+    icon: str | None = None,
+    style_links: Markup = NO_LINKS,
+) -> str:
+    """Get a page that tells the user what happened, with a link back to the app at `link`.
+
+    It looks like the app's page: its title, its icon at the address `icon`, ComposeUI's
+    stylesheet and the app's of `style_links`. It has no script.
+    """
+    content = Markup(
+        '<main data-cui="notice" class="mx-auto flex min-h-screen max-w-md items-center px-4">'
+        '<div role="alert" class="card w-full border border-base-300 bg-base-100 shadow-md">'
+        '<div class="card-body gap-4">'
+        '<div class="flex items-center gap-3">'
+        '<span class="flex size-9 shrink-0 items-center justify-center rounded-full'
+        ' bg-warning/15 text-warning">{icon}</span>'
+        '<h1 class="card-title text-lg">{heading}</h1></div>'
+        '<p class="text-base-content/70">{message}</p>'
+        '<div class="card-actions justify-end">'
+        '<a class="btn btn-primary" href="{link}">{link_text}</a></div>'
+        "</div></div></main>"
+    ).format(icon=_NOTICE_ICON, heading=heading, message=message, link=link, link_text=link_text)
+    return _NOTICE_PAGE.substitute(
+        {
+            "title": escape(title),
+            "icon_link": Markup('<link rel="icon" href="{}" />').format(icon) if icon else "",
+            "language": escape(language),
+            "css_url": _STATIC_URLS["css_url"],
+            "style_links": style_links,
+            "content": content,
+        }
+    )
 
 
 #: milliseconds the page waits, while jobs run, before asking for what they changed
@@ -207,6 +291,7 @@ def get_page(  # noqa: PLR0913 (each is a part of the page)
             "session_tag": escape(session_tag),
             "session_field": SESSION_TAG_FIELD,
             "save_form": SAVE_FORM_ID,
+            "version": PAGE_VERSION,
             **_STATIC_URLS,
         }
     )

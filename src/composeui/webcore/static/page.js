@@ -6,7 +6,7 @@
   var PAGE_SCRIPT = /** @type {HTMLScriptElement} */ (document.currentScript);
   /* what the page's other scripts share: `dispatch` from here, then `charts`, `maps` and
      `meshes`, which their scripts add once loaded */
-  window.ComposeUI = {dispatch: dispatch};
+  window.ComposeUI = {dispatch: dispatch, fetch: fetchOwn};
   /* a library the page loads only once it needs it. A request that fails is forgotten, so a
      later change of the page asks again, a few times: not at each change of a page offline. */
   var MAX_LIBRARY_FAILURES = 5;
@@ -294,6 +294,80 @@
     var tag = document.body.dataset.session;
     if (tag) event.detail.headers["X-ComposeUI-Session"] = tag;
   });
+  /* each request also names the version of ComposeUI that served the page
+     (`VERSION_HEADER`): after an upgrade, an address that the server no longer serves
+     answers a page of an older version with a reload (`webcore/stale.py`), never a page of
+     this one, which can't reload in a loop. htmx reloads at `HX-Refresh` itself; the
+     scripts' own requests go through `fetchOwn`. */
+  document.addEventListener("htmx:configRequest", function (event) {
+    var version = document.body.dataset.version;
+    if (version) event.detail.headers["X-ComposeUI-Version"] = version;
+  });
+  /* A Save that the user starts wins over a reload of an out-of-date page. Pressing Save
+     takes the focus from a field, whose post can answer `HX-Refresh` (an ended session, an
+     older version) before Save's form leaves: the reload would drop Save without a word.
+     The server answers Save with its file, or with a page that says the study wasn't saved.
+     Only a reload that says the page is out of date (`STALE_HEADER`) is ignored: the page's
+     next request gets one again. Another one, such as a study loaded, is given once. The
+     press ends with the form's submit, or without it when released off the button. A
+     submitted one ends once Save's answer came, which no event says of a download: its
+     answer sets a cookie (`SAVED_COOKIE`) that each answer after it looks for. Another
+     press or key ends it too. */
+  /** @type {"pressed" | "submitted" | null} */
+  var saving = null;
+  /* the number of the post of the Save submitted last */
+  var savePost = 0;
+  /* end a submitted Save once its answer came, and drop the cookie that says so */
+  function checkSaveAnswered() {
+    if (saving !== "submitted") return;
+    var name = "cui-saved-" + PAGE_ID;
+    if (document.cookie.split("; ").indexOf(name + "=" + savePost) < 0) return;
+    document.cookie = name + "=; Max-Age=0; Path=/; SameSite=Strict";
+    saving = null;
+  }
+  document.addEventListener("pointerdown", function (event) {
+    var target = /** @type {Element} */ (event.target);
+    saving = target.closest('[form="cui-save"]') !== null ? "pressed" : null;
+  }, true);
+  document.addEventListener("pointerup", function (event) {
+    var target = /** @type {Element} */ (event.target);
+    if (saving === "pressed" && target.closest('[form="cui-save"]') === null) saving = null;
+  }, true);
+  document.addEventListener("pointercancel", function () {
+    if (saving === "pressed") saving = null;
+  }, true);
+  document.addEventListener("keydown", function () {
+    if (saving === "submitted") saving = null;  // Alt+Shift+S submits again, after it
+  }, true);
+  document.addEventListener("htmx:beforeOnLoad", function (event) {
+    var xhr = event.detail.xhr;
+    checkSaveAnswered();
+    if (saving !== null && xhr.getResponseHeader("HX-Refresh") === "true" &&
+        xhr.getResponseHeader("X-ComposeUI-Stale") === "true") {
+      event.preventDefault();
+    }
+  });
+  /**
+   * Fetch one of the app's own addresses, naming the page's version; reload the page as
+   * htmx does when the answer asks for it.
+   * @param {string} url @returns {Promise<Response>}
+   */
+  function fetchOwn(url) {
+    /** @type {Record<string, string>} */
+    var headers = {};
+    var version = document.body.dataset.version;
+    if (version) headers["X-ComposeUI-Version"] = version;
+    return fetch(url, {credentials: "same-origin", headers: headers}).then(function (response) {
+      checkSaveAnswered();
+      if (response.headers.get("HX-Refresh") === "true") {
+        if (saving === null || response.headers.get("X-ComposeUI-Stale") !== "true") {
+          location.reload();
+        }
+        throw new Error("Reloading");
+      }
+      return response;
+    });
+  }
   /* Answers can arrive in another order than the requests left: a fragment already shown
      from a later request isn't replaced by an older answer. The rest of it still applies,
      each answer sending what it changed alone. Polls count, as their fragments age too. */
@@ -326,7 +400,9 @@
   document.addEventListener("submit", function (event) {
     var form = /** @type {HTMLFormElement} */ (event.target);
     if (form.id !== "cui-save") return;
+    saving = "submitted";
     postNumber += 1;
+    savePost = postNumber;
     var fields = /** @type {HTMLFormControlsCollection & {page: HTMLInputElement,
       post: HTMLInputElement}} */ (form.elements);
     fields.page.value = PAGE_ID;

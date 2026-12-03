@@ -56,7 +56,7 @@ class PostOrder:
         headers, or with invalid ones, has no turn to wait for. Raises `DuplicatePostError`
         for a number seen before: it neither waits, nor moves the later posts' turns.
         """
-        post = _post(headers)
+        post = post_of(headers)
         if post is None:
             yield
             return
@@ -101,7 +101,7 @@ def form_order(form: Mapping[str, object]) -> dict[str, str]:
     return {name: value for name, value in fields.items() if isinstance(value, str)}
 
 
-def _post(headers: Mapping[str, str]) -> tuple[str, int] | None:
+def post_of(headers: Mapping[str, str]) -> tuple[str, int] | None:
     """Get a post's page and number from its `headers`; None without both, or invalid."""
     page = headers.get(PAGE_HEADER, "")
     number = headers.get(POST_HEADER, "")

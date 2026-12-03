@@ -373,6 +373,19 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, a tab left open on a page of an older version of ComposeUI reloads once, at its
+  next request to an address that changed, such as a click or a poll. Before, the server
+  answered 404, which htmx doesn't show: the click did nothing until the user reloaded the
+  page. This also applies to tabs opened before this version.
+
+- On the web, Save from a page that is no longer current opens a page in the app's look. It says
+  that the study wasn't saved, with a link back to the app. This applies to a page of an
+  older version, a page of an ended session, and a page of a session woken from the disk. The
+  page says whether the unsaved changes are lost. Before, the tab went back to the app's page
+  with no download, which could look as if the study was saved. A click on Save that takes the
+  focus from a changed field gets this page too: the field's post no longer reloads the page
+  before Save leaves.
+
 - On Textual with Python 3.9, an app starts after a program has called `asyncio.run`. Before,
   it stopped at the start with "There is no current event loop in thread 'MainThread'".
 

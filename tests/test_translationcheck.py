@@ -28,7 +28,12 @@ from tests.translated import TranslatedMainView
 
 
 def test_composeui_s_catalogs_translate_all_its_text() -> None:
-    texts = find_texts((CATALOGS_DIR.parent / "core").rglob("*.py"))
+    # the web backend's pages without a session too (`webcore/stale.py`)
+    texts = find_texts(
+        path
+        for package in ("core", "webcore")
+        for path in (CATALOGS_DIR.parent / package).rglob("*.py")
+    )
     assert {"File", "OK", "Can't open {name}: {error}."} <= texts
 
     for path in CATALOGS_DIR.glob("*.json"):
