@@ -68,6 +68,11 @@ _SCROLLING_WIDGETS = (
     QSplitter,
     QDataFilterTable,
 )
+_VERTICAL_ALIGNMENTS = {
+    Align.START: Qt.AlignmentFlag.AlignTop,
+    Align.CENTER: Qt.AlignmentFlag.AlignVCenter,
+    Align.END: Qt.AlignmentFlag.AlignBottom,
+}
 
 
 def _adopt_dialogs(view: View, parent: QWidget) -> None:
@@ -177,27 +182,25 @@ class QtHorizontalRenderer(_QtLayoutRenderer[HorizontalView]):
             if any(stretch > 0 for _, stretch in widgets):
                 layout = QHBoxLayout(self._rendered_object)
                 self._set_layout_margins(layout)
-                # a spacer with no share: it takes the free width only while the views
-                # with a share are hidden, ahead of views (e.g. buttons) that would grow
-                if self._view.align is Align.END:
+                # spacers with no share: they take the free width only while the views
+                # with a share are hidden, around views (e.g. buttons) that would grow
+                if self._view.align is not Align.START:
                     layout.addStretch(0)
+                # Qt centres a view shorter than the row (e.g. a table as tall as its rows,
+                # beside a taller one) unless told; one scrolling within itself, as tall as
+                # the row
+                alignment = _VERTICAL_ALIGNMENTS[self._view.vertical_align]
                 for widget, stretch in widgets:
-                    # at the top: Qt centres a view shorter than the row (e.g. a table
-                    # as tall as its rows, beside a taller one) as the window grows; one
-                    # scrolling within itself, as tall as the row
-                    alignment = (
-                        Qt.AlignmentFlag(0)
-                        if isinstance(widget, _SCROLLING_WIDGETS)
-                        else Qt.AlignmentFlag.AlignTop
-                    )
-                    layout.addWidget(widget, stretch, alignment)
-                if self._view.align is Align.START:
+                    scrolls = isinstance(widget, _SCROLLING_WIDGETS)
+                    layout.addWidget(widget, stretch, Qt.AlignmentFlag(0) if scrolls else alignment)
+                if self._view.align is not Align.END:
                     layout.addStretch(0)
             else:
                 # as wide as all its views on one line: the window opens wide enough for them
                 flow = QFlowLayout(
                     self._rendered_object,
-                    align_end=self._view.align is Align.END,
+                    align=self._view.align,
+                    vertical_align=self._view.vertical_align,
                     one_line_hint=True,
                 )
                 self._set_layout_margins(flow)

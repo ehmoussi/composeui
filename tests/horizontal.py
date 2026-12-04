@@ -168,3 +168,67 @@ class ManyButtonsMainView(MainView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.below.text = "Below the buttons"
+
+
+@define_view
+class CenteredNote(HorizontalView):
+    """A line of text beside a taller button, both in the middle of the row."""
+
+    align = Align.CENTER
+    vertical_align = Align.CENTER
+
+    note: LabelView = attrs.field(factory=LabelView, metadata={STRETCH: 0})
+    save: ButtonView = Factory(ButtonView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.note.text = "Unsaved changes"
+        self.save.text = "Save"
+
+
+@define_view
+class EndNote(CenteredNote):
+    """The text at the bottom of the row, the views at its start."""
+
+    align = Align.START
+    vertical_align = Align.END
+
+
+@define_view
+class SharedCenteredNote(HorizontalView):
+    """The text taking the row's free width, in the middle of the row's height."""
+
+    vertical_align = Align.CENTER
+
+    note: LabelView = attrs.field(factory=LabelView)  # the default share, 1
+    save: ButtonView = Factory(ButtonView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.note.text = "Unsaved changes"
+        self.save.text = "Save"
+
+
+@define_view
+class CenteredNoteBesideHiddenTable(CenteredNote):
+    """Views in the middle of the row while the view taking its free width is hidden."""
+
+    table: TableView = Factory(TableView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.table.is_visible = False
+
+
+@define_view
+class AlignedMainView(MainView):
+    app_title = "Aligned"
+    extension = ".aligned"
+
+    centered: CenteredNote = Factory(CenteredNote)
+    end: EndNote = Factory(EndNote)
+    shared: SharedCenteredNote = Factory(SharedCenteredNote)
+    beside_hidden: CenteredNoteBesideHiddenTable = Factory(CenteredNoteBesideHiddenTable)

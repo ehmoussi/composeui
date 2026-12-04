@@ -9,6 +9,9 @@ from textual.layouts.horizontal import HorizontalLayout
 from textual.widget import Widget
 from typing_extensions import override
 
+from composeui.core.view import Align
+from composeui.textualcore.widgets.composerow import align_line, aligned_offset
+
 if TYPE_CHECKING:
     from textual.geometry import Size
     from textual.layout import ArrangeResult, Layout, WidgetPlacement
@@ -18,15 +21,17 @@ class FlowLayout(HorizontalLayout):
     """A layout of widgets side by side, each as wide as its content, wrapping at the edge.
 
     Textual has none built in. The horizontal layout sizes each widget; this one then
-    breaks its row into lines no wider than the container. With `align_end`, each line ends
-    at the container's right edge.
+    breaks its row into lines no wider than the container. `align` packs each line at the
+    container's left, middle or right, and `vertical_align` puts a widget shorter than its
+    line at the line's top, middle or bottom.
     """
 
     name = "flow"
 
-    def __init__(self, *, align_end: bool = False) -> None:
+    def __init__(self, *, align: Align = Align.START, vertical_align: Align = Align.START) -> None:
         super().__init__()
-        self._align_end = align_end
+        self._align = align
+        self._vertical_align = vertical_align
 
     @override
     def arrange(
@@ -44,14 +49,16 @@ class FlowLayout(HorizontalLayout):
         placements: ArrangeResult = []
         y = 0
         for line in lines:
-            x = size.width - sum(map(_outer_width, line)) if self._align_end else 0
+            x = aligned_offset(size.width - sum(map(_outer_width, line)), self._align)
             height = 0
+            moved_line: list[WidgetPlacement] = []
             for placement in line:
                 margin, region = placement.margin, placement.region
                 moved = Region(x + margin.left, y + margin.top, region.width, region.height)
-                placements.append(placement._replace(region=moved))
+                moved_line.append(placement._replace(region=moved))
                 x += _outer_width(placement)
                 height = max(height, region.height + margin.top + margin.bottom)
+            placements.extend(align_line(moved_line, self._vertical_align))
             y += height
         return placements
 
@@ -81,9 +88,11 @@ class ComposeFlow(Widget):
     }
     """
 
-    def __init__(self, *children: Widget, align_end: bool = False) -> None:
+    def __init__(
+        self, *children: Widget, align: Align = Align.START, vertical_align: Align = Align.START
+    ) -> None:
         super().__init__(*children)
-        self._flow = FlowLayout(align_end=align_end)
+        self._flow = FlowLayout(align=align, vertical_align=vertical_align)
 
     @property
     @override

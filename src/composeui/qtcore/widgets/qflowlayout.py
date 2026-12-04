@@ -8,6 +8,8 @@ from qtpy.QtCore import QMargins, QPoint, QRect, QSize, Qt
 from qtpy.QtWidgets import QLayout, QSizePolicy, QWidgetItem
 from typing_extensions import override
 
+from composeui.core.view import Align
+
 if TYPE_CHECKING:
     from qtpy.QtWidgets import QLayoutItem, QWidget
 
@@ -17,9 +19,10 @@ class QFlowLayout(QLayout):
 
     Qt has none built in: the Qt documentation's Flow Layout example. Each widget is as
     wide as its size hint, at most the layout's width, `spacing` apart (by default, the
-    style's, as a row's). With `align_end`, each line ends at the layout's right edge.
-    With `one_line_hint`, the layout asks for the width of all its widgets on one line, as
-    a row does; else only for its widest widget's.
+    style's, as a row's). `align` packs each line at the layout's left, middle or right,
+    and `vertical_align` puts a widget shorter than its line at the line's top, middle or
+    bottom. With `one_line_hint`, the layout asks for the width of all its widgets on one
+    line, as a row does; else only for its widest widget's.
     """
 
     def __init__(
@@ -27,14 +30,16 @@ class QFlowLayout(QLayout):
         parent: QWidget | None = None,
         spacing: int | None = None,
         *,
-        align_end: bool = False,
+        align: Align = Align.START,
+        vertical_align: Align = Align.START,
         one_line_hint: bool = False,
     ) -> None:
         super().__init__(parent)
         self._items: list[QLayoutItem] = []
         if spacing is not None:
             self.setSpacing(spacing)
-        self._align_end = align_end
+        self._align = align
+        self._vertical_align = vertical_align
         self._one_line_hint = one_line_hint
         self.setContentsMargins(QMargins(0, 0, 0, 0))
 
@@ -129,16 +134,23 @@ class QFlowLayout(QLayout):
             width += hint.width() + spacing
         y = rect.y()
         for line in lines:
+            height = max(hint.height() for _, hint in line)
             if move:
-                x = rect.x()
-                if self._align_end:
-                    used = sum(hint.width() for _, hint in line) + spacing * (len(line) - 1)
-                    x = rect.right() + 1 - used
+                used = sum(hint.width() for _, hint in line) + spacing * (len(line) - 1)
+                x = rect.x() + _offset(rect.width() - used, self._align)
                 for item, hint in line:
-                    item.setGeometry(QRect(QPoint(x, y), hint))
+                    top = y + _offset(height - hint.height(), self._vertical_align)
+                    item.setGeometry(QRect(QPoint(x, top), hint))
                     x += hint.width() + spacing
-            y += max(hint.height() for _, hint in line) + spacing
+            y += height + spacing
         return max(y - spacing - rect.y(), 0)
+
+
+def _offset(free: int, align: Align) -> int:
+    """Get how far from the start of `free` room `align` puts a widget."""
+    if align is Align.START:
+        return 0
+    return free // 2 if align is Align.CENTER else free
 
 
 def _size_within(item: QLayoutItem, width: int) -> QSize:

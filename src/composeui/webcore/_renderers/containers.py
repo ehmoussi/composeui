@@ -148,6 +148,18 @@ class _WebLayoutRenderer(WebRenderer[TLayout]):
         ).format(attributes, legend, classes, content)
 
 
+# the classes in full, for Tailwind to find them in the source. At the start: a flex row's
+# default, its cells as tall as the row, each view at its cell's top
+_JUSTIFY = {Align.START: "", Align.CENTER: " justify-center", Align.END: " justify-end"}
+_ITEMS = {Align.START: "", Align.CENTER: " items-center", Align.END: " items-end"}
+_WIDE_JUSTIFY = {
+    Align.START: "",
+    Align.CENTER: " @2xl:justify-center",
+    Align.END: " @2xl:justify-end",
+}
+_WIDE_ITEMS = {Align.START: "", Align.CENTER: " @2xl:items-center", Align.END: " @2xl:items-end"}
+
+
 class WebHorizontalRenderer(_WebLayoutRenderer[HorizontalView]):
     """Views side by side, each as wide as its share of the row.
 
@@ -175,7 +187,7 @@ class WebHorizontalRenderer(_WebLayoutRenderer[HorizontalView]):
                 for view, _ in stretched_views
                 if _is_shown(view)
             )
-            align = " justify-end" if self._view.align is Align.END else ""
+            align = _JUSTIFY[self._view.align] + _ITEMS[self._view.vertical_align]
             return self._layout_html(cells, f"flex flex-wrap gap-6{align}", oob=oob)
         cells = Markup("").join(
             Markup(
@@ -194,7 +206,11 @@ class WebHorizontalRenderer(_WebLayoutRenderer[HorizontalView]):
             for view, stretch in stretched_views
             if _is_shown(view)
         )
-        content = Markup('<div class="flex flex-col gap-6 @2xl:flex-row">{}</div>').format(cells)
+        # stacked on a narrow screen, at the column's left as a page's views
+        align = _WIDE_JUSTIFY[self._view.align] + _WIDE_ITEMS[self._view.vertical_align]
+        content = Markup('<div class="flex flex-col gap-6 @2xl:flex-row{}">{}</div>').format(
+            align, cells
+        )
         return self._layout_html(content, "@container", oob=oob)
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, TypeVar
 
-from textual.containers import Container, Grid, Horizontal, Vertical
+from textual.containers import Container, Grid, Vertical
 from textual.content import Content
 from textual.widget import Widget
 from textual.widgets import TabPane
@@ -31,15 +31,22 @@ from composeui.textualcore.textualrenderer import TextualWidgetRenderer, _refres
 from composeui.textualcore.widgets.composecollapsible import ComposeCollapsible
 from composeui.textualcore.widgets.composeflow import ComposeFlow
 from composeui.textualcore.widgets.composelist import ComposeList
+from composeui.textualcore.widgets.composerow import ComposeRow
 from composeui.textualcore.widgets.composesplitter import ComposeSplitter
 from composeui.textualcore.widgets.composetabbedcontent import ComposeTabbedContent
 
 if TYPE_CHECKING:
+    from textual.css.types import AlignHorizontal
     from textual.widget import AwaitMount
 
     from composeui.core.view import Frame
 
 TLayout = TypeVar("TLayout", bound="HorizontalView | VerticalView | GridView")
+_HORIZONTAL_ALIGNMENTS: dict[Align, AlignHorizontal] = {
+    Align.START: "left",
+    Align.CENTER: "center",
+    Align.END: "right",
+}
 TWidget = TypeVar("TWidget", bound=Widget)
 
 
@@ -89,15 +96,15 @@ class TextualHorizontalRenderer(_TextualLayoutRenderer[HorizontalView, Widget]):
                     # no share: as wide as its content
                     widget.styles.width = f"{stretch}fr" if stretch > 0 else "auto"
                     widgets.append(widget)
-            align_end = self._view.align is Align.END
+            align, vertical_align = self._view.align, self._view.vertical_align
             if any(stretch > 0 for _, stretch in stretched_views):
-                self._rendered_object = Horizontal(*widgets)
-                self._rendered_object.styles.height = "auto"
+                self._rendered_object = ComposeRow(*widgets, vertical_align=vertical_align)
                 # for the views without a share while those with one are hidden
-                if align_end:
-                    self._rendered_object.styles.align_horizontal = "right"
+                self._rendered_object.styles.align_horizontal = _HORIZONTAL_ALIGNMENTS[align]
             else:
-                self._rendered_object = ComposeFlow(*widgets, align_end=align_end)
+                self._rendered_object = ComposeFlow(
+                    *widgets, align=align, vertical_align=vertical_align
+                )
 
 
 class TextualVerticalRenderer(_TextualLayoutRenderer[VerticalView, Vertical]):

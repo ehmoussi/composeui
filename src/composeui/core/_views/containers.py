@@ -64,9 +64,13 @@ class PageWidth(enum.Enum):
 
 
 class Align(enum.Enum):
-    """Where a row packs its views when they leave some of its width free."""
+    """Where a row packs its views in the room they leave free, along it or across it."""
 
+    #: at the row's left, or its top
     START = enum.auto()
+    #: in its middle
+    CENTER = enum.auto()
+    #: at its right, or its bottom
     END = enum.auto()
 
 
@@ -98,15 +102,22 @@ class HorizontalView(_FramedView):
     ``rooms: TableView = attrs.field(factory=TableView, metadata={STRETCH: 3})``. When the
     metadata is unset, the share is the view's `default_stretch` (1). A view with a share
     of 0 keeps its content's width, as a button does by default. When all views do,
-    `align` packs them at the row's start or end: a subclass sets ``align = Align.END``,
-    and the views that don't fit the row's width go on the next line. When a view takes a
-    share, a row narrower than 42rem stacks its views on the web.
+    `align` packs them at the row's start, middle or end: a subclass sets
+    ``align = Align.END``, and the views that don't fit the row's width go on the next
+    line. When a view takes a share, a row narrower than 42rem stacks its views on the web.
+
+    A view shorter than the row, e.g. a line of text beside a button, sits at the row's
+    top. A subclass sets ``vertical_align = Align.CENTER`` to center it on the row's
+    height, or ``Align.END`` to put it at the bottom. On the web, the views stacked on a
+    narrow screen stay at the column's left.
     """
 
     _renderer_key = "horizontal"
 
     #: where the views go when none of them takes a share of the row's free width
     align: ClassVar[Align] = Align.START
+    #: where a view shorter than the row goes, across it: at the top by default
+    vertical_align: ClassVar[Align] = Align.START
 
     @property
     def stretched_views(self) -> list[tuple[View, int]]:
