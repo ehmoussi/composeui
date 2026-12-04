@@ -92,6 +92,7 @@ from tests.listview import PIPES, PipesMainView
 from tests.maps import AutoMapMainView, MapMainView
 from tests.markdown import HelpMainView
 from tests.menubutton import MenuButtonMainView
+from tests.notifications import runs_main_view
 from tests.opening import OpeningMainView
 from tests.pages import PagesMainView, WidePageMainView
 from tests.piecharts import PiesMainView
@@ -189,6 +190,13 @@ class _QuickTasksApp(WebApplication[TaskMainView]):
     @override
     def setup_session(self, main_view: TaskMainView) -> None:
         main_view.config.min_duration.value = main_view.config.max_duration.value = 1
+
+
+@pytest.fixture(scope="module")
+def runs_base_url() -> Iterator[str]:
+    """Serve an app that tells the system when a run ends, for the whole module."""
+    with _serve(WebApplication(build_main_view=runs_main_view).create_starlette_app()) as url:
+        yield url
 
 
 @pytest.fixture(scope="module")
@@ -1337,10 +1345,26 @@ def heatmaps_page(browser: Browser, heatmaps_base_url: str) -> Iterator[Page]:
 
 
 def _posted(page: Page) -> contextlib.AbstractContextManager[object]:
-    """Wait for the page's next widget POST to be answered."""
+    """Wait for the page's next widget POST to be answered.
+
+    Not the permission of notifications that the page reports by itself, as it loads.
+    """
     return page.expect_response(
-        lambda response: response.request.method == "POST" and "/_composeui/widget/" in response.url
+        lambda response: (
+            response.request.method == "POST"
+            and "/_composeui/widget/" in response.url
+            and not _reports_permission(response.request)
+        )
     )
+
+
+def _reported(page: Page) -> contextlib.AbstractContextManager[object]:
+    """Wait for the page's next report of the permission of notifications to be answered."""
+    return page.expect_response(lambda response: _reports_permission(response.request))
+
+
+def _reports_permission(request: PageRequest) -> bool:
+    return request.method == "POST" and "event=permission" in (request.post_data or "")
 
 
 def _intercept_file_choosers(page: Page) -> None:
@@ -1708,7 +1732,11 @@ def test_save_pressed_as_its_page_must_reload_says_that_the_study_wasn_t_saved(
             " document.addEventListener('htmx:beforeOnLoad', answered, {once: true})); }"
         )
         # pressing Save takes the focus from the field, whose post answers with a reload
-        with page.expect_response(lambda response: "/_composeui/widget/" in response.url) as blur:
+        with page.expect_response(
+            lambda response: (
+                "/_composeui/widget/" in response.url and not _reports_permission(response.request)
+            )
+        ) as blur:
             page.mouse.down()
         page.evaluate("window.cuiAnswered.then(() => null)")  # the page wasn't reloaded
         with page.expect_navigation():
@@ -1886,6 +1914,59 @@ class _ClearingHelloApp(_BrowserHelloApp):
     message_timeout = _MESSAGE_TIMEOUT
 
 
+#: what the test sees of the browser's notifications, whether the tab is in front, and the
+#: user's answer when the browser asks: headless Chromium has every tab in front, shows no
+#: notification, and asks no one
+_SEEN_NOTIFICATIONS = """
+window.cuiTest = {inFront: true, permission: "default", notifications: []};
+document.hasFocus = function () { return window.cuiTest.inFront; };
+window.Notification = class extends window.Notification {
+  static get permission() { return window.cuiTest.permission; }
+  static requestPermission() {
+    window.cuiTest.permission = "granted";
+    return Promise.resolve(window.cuiTest.permission);
+  }
+  constructor(title, options) {
+    super(title, options);
+    window.cuiTest.notifications.push([title, options.body]);
+  }
+};
+"""
+
+
+@pytest.fixture
+def runs_page(browser: Browser, runs_base_url: str) -> Iterator[Page]:
+    """Open the runs app like `page`, its notifications seen (`_SEEN_NOTIFICATIONS`)."""
+    context = browser.new_context(base_url=runs_base_url, permissions=["notifications"])
+    context.add_init_script(_SEEN_NOTIFICATIONS)
+    page = context.new_page()
+    yield page
+    context.close()
+
+
+def test_the_browser_shows_a_system_notification_once_allowed_while_the_tab_is_behind(
+    runs_page: Page,
+) -> None:
+    page = runs_page
+    with _reported(page):
+        page.goto("/")
+    expect(page.get_by_text("ask", exact=True)).to_be_visible()
+    with _posted(page), _reported(page):  # the click's, then the answer's
+        page.get_by_role("button", name="Allow notifications").click()
+    expect(page.get_by_text("granted", exact=True)).to_be_visible()
+
+    with _posted(page):
+        page.get_by_role("button", name="Run").click()  # in front: the bar shows it
+    expect(page.get_by_role("status").filter(has_text="Run 1 ended")).to_be_visible()
+    assert page.evaluate("window.cuiTest.notifications") == []
+    page.evaluate("window.cuiTest.inFront = false")
+    with _posted(page):
+        page.get_by_role("button", name="Run").click()  # e.g. a job's answer, as it ends
+    page.wait_for_function("window.cuiTest.notifications.length > 0")
+
+    assert page.evaluate("window.cuiTest.notifications") == [["Runs", "Run 1 ended"]]
+
+
 def test_the_status_bar_clears_itself_once_its_message_times_out(browser: Browser) -> None:
     app = _ClearingHelloApp().create_starlette_app()
     with _serve(app) as url, browser.new_context(base_url=url) as context:
@@ -1894,7 +1975,9 @@ def test_the_status_bar_clears_itself_once_its_message_times_out(browser: Browse
         status_bar = page.locator("footer")
         with page.expect_response(
             lambda response: (
-                response.request.method == "POST" and "/_composeui/widget/" in response.url
+                response.request.method == "POST"
+                and "/_composeui/widget/" in response.url
+                and not _reports_permission(response.request)
             )
         ) as posted:
             page.get_by_label("Name").press_sequentially("Alice")
@@ -4362,7 +4445,11 @@ def test_horizontal_bars_lie_along_the_bottom_axis_the_first_category_at_the_top
     expect(weekdays.locator(".u-value")).to_have_text("65 k")
     # a click posts the axes' x, then their y
     with chart_pages_page.expect_request(
-        lambda request: request.method == "POST" and "/_composeui/widget/" in request.url
+        lambda request: (
+            request.method == "POST"
+            and "/_composeui/widget/" in request.url
+            and not _reports_permission(request)
+        )
     ) as posted:
         pickups.locator(".u-over").click(position={"x": clicked[0], "y": clicked[1]})
     form = parse_qs(posted.value.post_data or "")

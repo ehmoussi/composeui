@@ -15,8 +15,10 @@ from qtpy.QtWidgets import (
     QLabel,
     QStatusBar,
     QStyle,
+    QSystemTrayIcon,
     QTextBrowser,
     QToolButton,
+    QWidget,
 )
 from typing_extensions import Protocol, override
 
@@ -27,6 +29,7 @@ from composeui.core.view import (
     LogType,
     MetricView,
     NotificationBar,
+    NotificationPermission,
     StatusBar,
     TextRole,
 )
@@ -356,14 +359,30 @@ _NOTIFICATION_CLOSE_STYLE = (
 )
 
 
+_TRAY_ICONS = {
+    LogType.ERROR: QSystemTrayIcon.MessageIcon.Critical,
+    LogType.WARNING: QSystemTrayIcon.MessageIcon.Warning,
+    LogType.INFO: QSystemTrayIcon.MessageIcon.Information,
+}
+
+
 class QtNotificationBarRenderer(QtWidgetRenderer[NotificationBar, QFrame]):
-    """A tinted line above the pages: an icon of its kind, the message, a button to close it."""
+    """A tinted line above the pages: an icon of its kind, the message, a button to close it.
+
+    A message for the system (`MainView.notify_system`) also goes to the notification area,
+    while the app isn't the one in front: with an icon there until the app is in front
+    again, as a message of an icon that leaves at once can go with it. The taskbar shows
+    that the window wants the user, also without a notification area (e.g. GNOME's).
+    """
 
     def __init__(self, view: NotificationBar) -> None:
         super().__init__(view)
         self._label: QLabel | None = None
         self._icon: QLabel | None = None
         self._close: QToolButton | None = None
+        self._tray: QSystemTrayIcon | None = None
+        #: the last message sent to the system: the render's refresh sends none
+        self._sent_number = view.system_number
         self._refresh_dispatcher.update(
             {
                 "is_visible": self._refresh_shown,
@@ -371,6 +390,11 @@ class QtNotificationBarRenderer(QtWidgetRenderer[NotificationBar, QFrame]):
                 "kind": self._refresh_kind,
                 "timeout": self._noop,
                 "close_text": self._refresh_close_text,
+                "title": self._noop,  # read as the message goes to the system
+                "system_message": self._noop,
+                "system_number": self._refresh_system_number,
+                "permission": self._noop,
+                "permission_asks": self._noop,  # the desktop asks no permission
             }
         )
 
@@ -395,10 +419,56 @@ class QtNotificationBarRenderer(QtWidgetRenderer[NotificationBar, QFrame]):
             self._label, self._icon, self._close = label, icon, close
             self._rendered_object = frame
             self._connect(close.clicked, self._dismiss)
+            self._view.permission = (
+                NotificationPermission.GRANTED
+                if QSystemTrayIcon.isSystemTrayAvailable()
+                else NotificationPermission.UNAVAILABLE
+            )
             self.refresh()
 
     def _dismiss(self) -> None:
         self._view.dismiss(self._view.number)
+
+    def _refresh_system_number(self, view: NotificationBar, frame: QFrame, value: int) -> None:
+        if value <= self._sent_number:
+            return
+        self._sent_number = value
+        if QApplication.applicationState() == Qt.ApplicationState.ApplicationActive:
+            return  # the bar shows it
+        window = frame.window()
+        QApplication.alert(window)
+        if view.permission == NotificationPermission.GRANTED:
+            tray = self._tray_icon(window)
+            tray.show()
+            tray.showMessage(view.title, view.system_message, _TRAY_ICONS[view.kind])
+
+    def _tray_icon(self, window: QWidget) -> QSystemTrayIcon:
+        """Get the icon of the notification area, made at the first message."""
+        if self._tray is None:
+            icon = window.windowIcon()  # the app's (`MainView.app_icon`)
+            if icon.isNull():  # none: a tray icon needs one to show
+                icon = window.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
+            tray = QSystemTrayIcon(icon, self._rendered_object)
+            tray.setToolTip(window.windowTitle())
+            self._connect(tray.messageClicked, self._show_window)
+            self._connect(tray.activated, self._show_window)
+            application = QApplication.instance()
+            assert isinstance(application, QApplication)  # a widget is shown
+            self._connect(application.applicationStateChanged, self._hide_tray)
+            self._tray = tray
+        return self._tray
+
+    def _show_window(self) -> None:
+        assert self._rendered_object is not None  # it holds the tray icon
+        window = self._rendered_object.window()
+        window.setWindowState(window.windowState() & ~Qt.WindowState.WindowMinimized)
+        window.raise_()
+        window.activateWindow()
+
+    def _hide_tray(self, state: Qt.ApplicationState) -> None:
+        if state == Qt.ApplicationState.ApplicationActive:
+            assert self._tray is not None  # connected as it's made
+            self._tray.hide()
 
     @staticmethod
     def _refresh_shown(view: NotificationBar, rendered_object: QFrame, _value: bool) -> None:

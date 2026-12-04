@@ -82,3 +82,17 @@ def test_new_keeps_the_notification_shown() -> None:
     view.reset_state()
 
     assert view.notification.message == "Can't open a.study"
+
+
+def test_the_same_message_for_the_system_again_is_another_message() -> None:
+    view = MainView()
+    view.notification.timeout = 0  # no timer left running past the test
+    view.notify_system("Run 1 ended", title="Runs")
+    first = view.notification.system_number
+    view.notify("Run 1 ended")  # the same for the page: still the message shown
+    assert view.notification.number == first
+
+    view.notify_system("Run 1 ended", title="Runs")  # e.g. it ran again
+
+    assert view.notification.system_number > first
+    assert (view.notification.message, view.notification.title) == ("Run 1 ended", "Runs")

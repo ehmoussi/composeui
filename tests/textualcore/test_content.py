@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from attrs import Factory
 from PIL import Image as PILImage
+from textual import events
 from textual.containers import VerticalScroll
 from textual.geometry import Region
 from textual.widgets import (
@@ -35,6 +36,7 @@ from composeui.core.view import (
     LabelView,
     LogType,
     MainView,
+    NotificationPermission,
     TextRole,
     define_view,
 )
@@ -49,6 +51,7 @@ from examples.pipeform import PipeMainView
 from tests.console import MAX_LINES, ColoredRunMainView, RunMainView
 from tests.markdown import HelpMainView
 from tests.metrics import JobsMainView
+from tests.notifications import runs_main_view
 
 if TYPE_CHECKING:
     from textual.message import Message
@@ -56,7 +59,14 @@ if TYPE_CHECKING:
     from textual.widget import Widget
 
 
-from tests.textualcore.support import _app_of, _field_widget, _names, _wait_until, _widget
+from tests.textualcore.support import (
+    _app_of,
+    _click_laid_out,
+    _field_widget,
+    _names,
+    _wait_until,
+    _widget,
+)
 
 
 @pytest.mark.asyncio
@@ -127,6 +137,43 @@ async def test_a_notification_stays_above_the_scrolling_content_until_the_user_c
         assert not bar.display
         assert view.notification.message == ""
         assert closes == [""]
+
+
+@pytest.mark.asyncio
+async def test_a_system_notification_rings_the_bell_only_while_the_terminal_is_behind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    view = runs_main_view()
+    app = _app_of(view)
+    bells: list[None] = []
+    monkeypatch.setattr(app, "bell", lambda: bells.append(None))  # the terminal's
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        run = _widget(view.buttons.run)
+        await _click_laid_out(pilot, run)  # in front: the bar shows it
+        await _wait_until(pilot, lambda: view.notification.message != "")
+        assert bells == []
+        app.post_message(events.AppBlur())  # as the terminal reports the user left it
+        await _wait_until(pilot, lambda: not app.app_focus)
+
+        await _click_laid_out(pilot, run)  # e.g. a job's callback, as it ends
+        await _wait_until(pilot, lambda: bells != [])
+
+        assert bells == [None]
+        assert view.system_notifications == NotificationPermission.UNAVAILABLE
+
+
+@pytest.mark.asyncio
+async def test_a_system_notification_sent_before_the_app_runs_shows_once_it_runs() -> None:
+    view = runs_main_view()
+    app = _app_of(view)
+    view.notify_system("Run 1 ended")  # e.g. as the app starts: no app to ring yet
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        bar = _widget(view.notification)
+        await _wait_until(pilot, lambda: bar.display)
+
+        assert "Run 1 ended" in str(bar.query_one(Static).render())
 
 
 @pytest.mark.asyncio

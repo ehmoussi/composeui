@@ -23,6 +23,7 @@ from composeui.core.view import (
     LabelView,
     LogType,
     MainView,
+    NotificationPermission,
     TextRole,
     child,
     define_view,
@@ -199,6 +200,41 @@ def test_an_information_makes_the_notification_fetch_itself_after_its_timeout(
     assert attributes()["role"] == "status"
     assert attributes()["hx-get"] == f"/_composeui/widget/{renderer.widget_id}"
     assert attributes()["hx-trigger"] == "load delay:3250ms"
+    main_view.clear_notification()
+
+
+def test_a_system_notification_is_named_to_the_page_which_reports_the_permission(
+    client: TestClient, main_view: HelloMainView
+) -> None:
+    renderer = main_view.notification.renderer
+    assert isinstance(renderer, WebNotificationBarRenderer)
+    url = f"/_composeui/widget/{renderer.widget_id}"
+    permissions: list[NotificationPermission] = []
+    main_view.notification.permission_changed.connect(permissions.append)
+
+    def bar() -> dict[str, str | None]:
+        return _element(client.get("/").text, renderer.widget_id).attributes
+
+    main_view.notify_system("Run 1 ended")
+    main_view.clear_notification()  # as its timeout does, before a tab behind polls again
+    shown = bar()
+    assert (shown["data-system"], shown["data-title"], shown["data-body"]) == (
+        "1",
+        main_view.title,
+        "Run 1 ended",
+    )
+    main_view.notify("Saved")  # for the page only
+    assert (bar()["data-system"], bar()["data-body"]) == ("1", "Run 1 ended")
+    main_view.ask_system_notifications()  # as a click's callback does
+    assert bar()["data-asks"] == "1"
+
+    for value in ("ask", "granted", "granted"):
+        assert client.post(url, data={"event": "permission", "value": value}).status_code == 200
+    assert client.post(url, data={"event": "permission", "value": "yes"}).status_code == 400
+
+    assert permissions == [NotificationPermission.ASK, NotificationPermission.GRANTED]
+    assert main_view.system_notifications == NotificationPermission.GRANTED
+    assert bar()["data-permission"] == "granted"  # what the page compares its own with
     main_view.clear_notification()
 
 
