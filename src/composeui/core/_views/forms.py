@@ -24,6 +24,7 @@ from composeui.core._views.base import (
     view_fields,
 )
 from composeui.core._views.choices import (
+    ComboBoxMixin,
     MultiComboBoxMixin,
     MultiValuesMixin,
     TValue,
@@ -396,14 +397,14 @@ class LabelRowRadioGroupView(FormLabelRowView, ValuesGroupMixin[TValue]):
 
 
 @define_view
-class RowComboBoxView(FormRowView, ValuesGroupMixin[TValue]):
+class RowComboBoxView(FormRowView, ComboBoxMixin[TValue]):
     """A row of a form with a drop-down list, without a label."""
 
     _field_renderer_key = "combobox"
 
 
 @define_view
-class LabelRowComboBoxView(FormLabelRowView, ValuesGroupMixin[TValue]):
+class LabelRowComboBoxView(FormLabelRowView, ComboBoxMixin[TValue]):
     """A row of a form with a label and a drop-down list."""
 
     _field_renderer_key = "combobox"

@@ -515,6 +515,35 @@
       /** @type {HTMLElement} */ (document.activeElement).blur();
     }
   });
+  /* a combobox with a search (`WebComboBoxRenderer`): the arrow keys move from its search
+     field through its choices, Enter in the field picks the choice selected, if shown, else
+     the first, and Escape closes the list, which is open while the focus is in it */
+  document.addEventListener("keydown", function (event) {
+    var target = /** @type {HTMLElement} */ (event.target);
+    var picker = target.closest("[data-picker]");
+    if (picker === null) return;
+    var search = /** @type {HTMLInputElement} */ (picker.querySelector('input[type="search"]'));
+    var options = /** @type {HTMLButtonElement[]} */ (
+      Array.from(picker.querySelectorAll('[role="option"]:not([disabled])'))
+    );
+    var at = options.indexOf(/** @type {HTMLButtonElement} */ (target));
+    if (event.key === "Escape") {
+      target.blur();
+    } else if (event.key === "ArrowDown" && (target === search || at >= 0)) {
+      var next = options[at + 1];
+      if (next !== undefined) next.focus();
+    } else if (event.key === "ArrowUp" && at >= 0) {
+      /** @type {HTMLElement} */ (at === 0 ? search : options[at - 1]).focus();
+    } else if (event.key === "Enter" && target === search) {
+      var picked = options.find(function (option) {
+        return option.getAttribute("aria-selected") === "true";
+      }) || options[0];
+      if (picked !== undefined) picked.click();
+    } else {
+      return;
+    }
+    event.preventDefault();
+  });
   /* a menu button's list opens under the button, from its left edge (daisyUI's dropdowns
      never flip): where the window is too narrow for it, e.g. a button at a row's end on a
      phone, it opens from the button's right edge instead. Measured at each opening, from

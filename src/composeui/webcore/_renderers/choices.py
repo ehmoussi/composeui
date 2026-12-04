@@ -28,8 +28,9 @@ from composeui.webcore.webrenderer import _MARK_ICONS, WebRenderer, _file_icon, 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from composeui.core._views.choices import ChoicesShown
+    from composeui.core._views.choices import ChoicesShown, OptionsShown
     from composeui.core.signal import Signal
+    from composeui.webcore._renderers.forms import WebFormLabelRenderer
 
 
 TValue = TypeVar("TValue")
@@ -119,11 +120,62 @@ class WebRadioGroupRenderer(_WebValuesRenderer[TValue]):
         )
 
 
+class ComboBoxViewLike(ValuesViewLike[TValue], Protocol):
+    has_search: bool
+    search: str
+    search_text: str
+
+    @property
+    def shown(self) -> OptionsShown: ...
+
+
 class WebComboBoxRenderer(_WebValuesRenderer[TValue]):
+    """A `<select>`; with a search, daisyUI's dropdown, open while the focus is in it.
+
+    The dropdown holds a search field and a list of buttons, a choice each, which post
+    their key as the `<select>` does. What the user's search or pick changes swaps apart
+    (`_mark_parts`), never the search field, which keeps the focus and the text being typed.
+    """
+
     _role = "combobox"
+    _view: ComboBoxViewLike[TValue]
+
+    def __init__(self, view: ComboBoxViewLike[TValue]) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(
+            dict.fromkeys(
+                ("has_search", "search", "max_shown", "search_text", "more_text"),
+                self._mark_dirty,
+            )
+        )
+        #: the parts to swap, "summary" or "list", unless the whole is
+        self._dirty_parts: set[str] = set()
+        self._is_whole_dirty = False
+
+    @override
+    def _mark_dirty(self, view: ValuesViewLike[TValue], rendered_object: str, value: Any) -> None:
+        self._is_whole_dirty = True
+        super()._mark_dirty(view, rendered_object, value)
+
+    def _mark_parts(self, *parts: str) -> None:
+        # only an event marks parts, inside its request
+        self._dirty_parts.update(parts)
+        cast("dict[str, WebRenderer[Any]]", _DIRTY.get())[self.widget_id] = self
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
+        parts, self._dirty_parts = self._dirty_parts, set()
+        is_whole, self._is_whole_dirty = self._is_whole_dirty or not oob or not parts, False
+        if not self._view.has_search:
+            return self._select_html(oob=oob)
+        if is_whole:
+            return self._dropdown_html(oob=oob)
+        renders = {"summary": self._summary_html, "list": self._list_html}
+        return Markup("").join(
+            render(oob=True) for part, render in renders.items() if part in parts
+        )
+
+    def _select_html(self, *, oob: bool) -> Markup:
         selected = self._view.serialize_value()
         disabled = "" if self.is_enabled else " disabled"
         # an empty choice only while nothing is selected, as Qt's combobox shows nothing
@@ -145,6 +197,119 @@ class WebComboBoxRenderer(_WebValuesRenderer[TValue]):
             empty=empty,
             options=options,
         )
+
+    def _dropdown_html(self, *, oob: bool) -> Markup:
+        return Markup(
+            '<div {root_attributes} class="dropdown w-full" data-picker>{summary}'
+            '<div tabindex="-1" class="dropdown-content card z-30 mt-2 w-full bg-base-100 p-2'
+            ' shadow-lg"><label class="input input-sm mb-2 w-full">{search_icon}'
+            '<input id="{widget_id}-search" type="search" name="search" value="{search}"'
+            ' placeholder="{search_text}" aria-label="{search_text}"'
+            ' aria-controls="{widget_id}-list" hx-trigger="input changed delay:{delay}ms, search"'
+            ' hx-post="/_composeui/widget/{widget_id}" hx-vals=\'{{"event": "search"}}\''
+            ' hx-swap="none" hx-sync="this:queue last" autocomplete="off"{disabled}></label>'
+            "{list}</div></div>"
+        ).format(
+            root_attributes=self._root_attributes(oob=oob),
+            summary=self._summary_html(oob=False),
+            search_icon=_icon("search"),
+            widget_id=self.widget_id,
+            search=self._view.search,
+            search_text=self._view.search_text,
+            delay=SEARCH_DELAY_MS,
+            disabled=Markup("") if self.is_enabled else Markup(" disabled"),
+            list=self._list_html(oob=False),
+        )
+
+    def _summary_html(self, *, oob: bool) -> Markup:
+        # a div, not a button: daisyUI's dropdown opens as it takes the focus, which a
+        # button doesn't take on every browser's click
+        selected = self._view.serialize_value()
+        label = next((label for key, label in self._view.options if key == selected), "")
+        return Markup(
+            '<div id="{widget_id}-summary" tabindex="{tabindex}" role="button"'
+            ' aria-haspopup="listbox"{row_attributes}{labelled_by}'
+            ' class="select w-full{disabled_class}"{oob}>{label}</div>'
+        ).format(
+            widget_id=self.widget_id,
+            tabindex=0 if self.is_enabled else -1,
+            row_attributes=self._row_attributes(),
+            labelled_by=self._labelled_by(),
+            disabled_class=Markup("")
+            if self.is_enabled
+            else Markup(" pointer-events-none opacity-50"),
+            oob=Markup(' hx-swap-oob="true"') if oob else Markup(),
+            label=label,
+        )
+
+    def _labelled_by(self) -> Markup:
+        """Name the dropdown by the row's label, which can't name a `<div>` with its `for`."""
+        # a row's label is a form label's: a cast, so the base names no renderer at run time
+        label = cast("WebFormLabelRenderer | None", self._row_renderer("label"))
+        if label is None:
+            return Markup()
+        return Markup(' aria-labelledby="{}"').format(label.text_id)
+
+    def _option_id(self, key: str) -> str:
+        """Get the id of a choice's button: the same as long as its key, for htmx to focus it.
+
+        After a swap, htmx gives the focus to the element with the id of the one that had it,
+        which keeps the dropdown open. A digest, as a key is any text, and an id holds no space.
+        """
+        return f"{self.widget_id}-option-{hashlib.blake2s(key.encode(), digest_size=8).hexdigest()}"
+
+    def _list_html(self, *, oob: bool) -> Markup:
+        shown = self._view.shown
+        selected = self._view.serialize_value()
+        # the choices are out of Tab's order, which leaves the list in one press: the arrow
+        # keys move through them (`page.js`)
+        options = Markup("").join(
+            Markup(
+                '<li role="presentation"><button id="{option_id}" type="button" role="option"'
+                ' tabindex="-1" aria-selected="{is_selected}" class="{active}" name="{widget_id}"'
+                ' value="{key}" hx-post="/_composeui/widget/{widget_id}"'
+                ' hx-vals=\'{{"event": "change"}}\' hx-swap="none" data-close-dropdown'
+                "{disabled}>{label}</button></li>"
+            ).format(
+                option_id=self._option_id(key),
+                is_selected="true" if key == selected else "false",
+                active=Markup("menu-active") if key == selected else Markup(""),
+                widget_id=self.widget_id,
+                key=key,
+                disabled=Markup("") if self.is_enabled else Markup(" disabled"),
+                label=label,
+            )
+            for key, label in shown.options
+        )
+        more = (
+            Markup(
+                '<li role="presentation" class="px-3 py-1 text-sm italic text-base-content/60">'
+                "{}</li>"
+            ).format(shown.more)
+            if shown.more != ""
+            else Markup()
+        )
+        return Markup(
+            '<ul id="{widget_id}-list" role="listbox" class="menu menu-sm w-full max-h-72'
+            ' flex-nowrap overflow-y-auto p-0"{oob}>{options}{more}</ul>'
+        ).format(
+            widget_id=self.widget_id,
+            oob=Markup(' hx-swap-oob="true"') if oob else Markup(),
+            options=options,
+            more=more,
+        )
+
+    @override
+    def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        if event == "search":
+            with self.stop_refresh():
+                self._view.search = form.get("search", "")
+            self._mark_parts("list")
+            return
+        super().dispatch(event, form)
+        if self._view.has_search:
+            # unchanged too: a stale page, shown again as the view is
+            self._mark_parts("summary", "list")
 
 
 class MultiValuesViewLike(ViewLike, Protocol):

@@ -49,10 +49,30 @@ def _size() -> ComboBoxView[str]:
     return size
 
 
+def _found_size() -> ComboBoxView[str]:
+    size = _size()
+    size.has_search = True
+    return size
+
+
 @define_view
 class _OneChoiceMainView(MainView):
     edge: RadioGroupView[_Edge] = Factory(_edge)
     size: ComboBoxView[str] = Factory(_size)
+    found_size: ComboBoxView[str] = Factory(_found_size)
+
+
+def _group() -> ComboBoxView[str]:
+    return ComboBoxView[str](
+        values={label: label.lower() for label in ("Wall 1", "Wall 2", "Wall 10", "Roof")},
+        has_search=True,
+        max_shown=2,
+    )
+
+
+@define_view
+class _GroupMainView(MainView):
+    group: ComboBoxView[str] = Factory(_group)
 
 
 @define_view
@@ -79,7 +99,7 @@ class _SiteMainView(MainView):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name", ["edge", "size"])
+@pytest.mark.parametrize("name", ["edge", "size", "found_size"])
 async def test_a_choice_of_one_reports_the_user_s_pick_not_the_code_s(
     driver: Driver, name: str
 ) -> None:
@@ -113,6 +133,47 @@ async def test_a_choice_of_one_reports_the_user_s_pick_not_the_code_s(
         async with driver.by_code():
             field.values = dict((first,))  # without the code's choice: cleared
         assert (field.value, driver.chosen(field), picks) == (None, None, [picked[1]])
+
+
+@pytest.mark.asyncio
+async def test_a_drop_down_list_with_a_search_picks_among_the_choices_that_it_finds(
+    driver: Driver,
+) -> None:
+    view = _GroupMainView()
+    group = view.group
+    picks: list[object] = []
+    group.value_changed.connect(picks.append)
+
+    async with driver.open(view):
+        await driver.search(group, "WALL")
+        assert (group.search, driver.listed(group)) == (
+            "WALL",
+            ["Wall 1", "Wall 2", "1 more: refine the search"],
+        )
+        await driver.search(group, "wall 1")
+        assert driver.listed(group) == ["Wall 1", "Wall 10"]
+        await driver.pick(group, "Wall 10")
+        assert (group.value, driver.chosen(group), picks) == ("wall 10", "Wall 10", ["wall 10"])
+
+        async with driver.by_code():
+            group.values = {"Wall 1": "wall 1", "Wall 11": "wall 11", "Roof": "roof"}
+        assert (group.value, driver.chosen(group), driver.listed(group)) == (
+            None,
+            None,
+            ["Wall 1", "Wall 11"],
+        )
+        async with driver.by_code():
+            group.search = ""
+            group.max_shown = 1
+        assert (driver.listed(group), picks) == (
+            ["Wall 1", "2 more: refine the search"],
+            ["wall 10"],
+        )
+
+        async with driver.by_code():
+            group.has_search = False  # the list of every choice
+        await driver.pick(group, "Wall 1")
+        assert (group.value, driver.chosen(group), picks[1:]) == ("wall 1", "Wall 1", ["wall 1"])
 
 
 def _checks(field: Any, chosen: list[object]) -> list[tuple[str, bool]]:

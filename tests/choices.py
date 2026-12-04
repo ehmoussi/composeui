@@ -1,4 +1,4 @@
-"""Choices of several values, shared by the backend tests of the check list and multi-combobox."""
+"""Choices shared by the backend tests: a check list, a multi-combobox, a list with a search."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ from typing_extensions import override
 
 from composeui.core.view import (
     CheckListView,
+    FormView,
+    LabelRowComboBoxView,
     LabelRowMultiComboBoxView,
     MainView,
     child,
@@ -58,3 +60,23 @@ class OneBaseMainView(ChoicesMainView):
     def _keep_one(self, selected: list[Base]) -> None:
         if selected == []:
             self.bases.selected = [Base.UNTER]
+
+
+@define_view
+class GroupForm(FormView):
+    group: LabelRowComboBoxView[str] = child(
+        LabelRowComboBoxView,
+        label="Group",
+        values={f"Wall {number}": f"wall {number}" for number in range(1, 13)},
+        value="wall 5",
+        has_search=True,
+    )
+
+
+@define_view
+class GroupMainView(MainView):
+    """A drop-down list with a search, among more choices than a list shows."""
+
+    app_title = "Groups"
+
+    form: GroupForm = child(GroupForm)

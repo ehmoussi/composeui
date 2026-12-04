@@ -50,6 +50,7 @@ from composeui.core._views.charts import (
 )
 from composeui.core._views.choices import (
     CheckListView,
+    ComboBoxMixin,
     ComboBoxView,
     MultiComboBoxMixin,
     MultiComboBoxView,
@@ -295,6 +296,7 @@ __all__ = [
     "CircleShape",
     "ColorLegendView",
     "Column",
+    "ComboBoxMixin",
     "ComboBoxView",
     "ConsoleView",
     "ContentDialogView",

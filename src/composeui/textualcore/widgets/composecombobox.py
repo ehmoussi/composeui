@@ -1,11 +1,21 @@
 from __future__ import annotations
 
-from typing import Generic, TypeVar, cast
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Generic, Optional, TypeVar, cast
 
+from textual import on
 from textual.content import Content
-from textual.widgets import Select
+from textual.message import Message
+from textual.widgets import OptionList, Select, Static
+from textual.widgets._select import NoSelection, SelectCurrent, SelectOverlay
+from textual.widgets.option_list import Option
+from typing_extensions import override
 
 from composeui.core.signal import Signal
+
+if TYPE_CHECKING:
+    from textual import events
+    from textual.app import ComposeResult
 
 TValue = TypeVar("TValue")
 
@@ -15,8 +25,62 @@ def _options(values: dict[str, TValue]) -> list[tuple[Content, TValue]]:
     return [(Content(label), value) for label, value in values.items()]
 
 
+class _ComposeSelectOverlay(SelectOverlay):
+    """A combobox's list, which, with a search, shows some of its choices and takes the keys.
+
+    `rows` gives the index in the select's options of each row's choice, None for a line
+    that isn't one; None for a list of every option, in order.
+    """
+
+    @dataclass
+    class Typed(Message):
+        """The user typed a character of the search, or erased its last (None)."""
+
+        character: Optional[str]
+
+    def __init__(self) -> None:
+        super().__init__(type_to_search=True)
+        self.rows: Optional[list[Optional[int]]] = None
+
+    # Textual runs a message's handler of each class of the MRO, until one prevents the
+    # default: without a search, `SelectOverlay`'s runs next, as it would alone
+    @override
+    async def _on_key(self, event: events.Key) -> None:
+        if self.rows is None:
+            return
+        if event.character is not None and event.is_printable:
+            event.stop()
+            event.prevent_default()
+            self.post_message(self.Typed(event.character))
+        elif event.key == "backspace":
+            event.stop()
+            event.prevent_default()
+            self.post_message(self.Typed(None))
+
+    @override
+    def check_consume_key(self, key: str, character: str | None = None) -> bool:
+        if self.rows is None:
+            return super().check_consume_key(key, character)
+        return key == "backspace" or (character is not None and character.isprintable())
+
+    @override
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        if self.rows is None:
+            return
+        event.stop()
+        event.prevent_default()
+        # never the line of how many more, a disabled option, which no key or click selects
+        index = cast("int", self.rows[event.option_index])
+        self.post_message(self.UpdateSelection(index))
+
+
 class ComposeComboBox(Select[TValue], Generic[TValue]):
-    """A combobox built from a `{label: value}` mapping."""
+    """A combobox built from a `{label: value}` mapping.
+
+    With a search (`set_has_search`), its list shows the choices of `show_choices`, and the
+    keys typed in it edit the search, which the closed list's line shows while it's open
+    and `searched` gives.
+    """
 
     # a form row's field while the row is invalid (see `ROW_INVALID_CLASS`): the border
     # is the current option's
@@ -31,8 +95,18 @@ class ComposeComboBox(Select[TValue], Generic[TValue]):
 
     def __init__(self, values: dict[str, TValue]) -> None:
         self._values: dict[str, TValue] = dict(values)
+        self._has_search = False
+        self._search = ""
+        self._search_text = ""
+        self._shown: tuple[list[str], str] = ([], "")
         super().__init__(_options(values))
         self.value_changed: Signal[TValue | None] = Signal()
+        self.searched: Signal[str] = Signal()
+
+    @override
+    def compose(self) -> ComposeResult:
+        yield SelectCurrent(self.prompt)
+        yield _ComposeSelectOverlay().data_bind(compact=Select.compact)
 
     def set_values(self, values: dict[str, TValue]) -> None:
         """Rebuild the select for a new set of options."""
@@ -49,8 +123,98 @@ class ComposeComboBox(Select[TValue], Generic[TValue]):
             else:
                 self.value = cast("TValue", value)  # None only as one of the options
 
+    def set_has_search(self, *, has_search: bool) -> None:
+        """Show some of the choices in the list, which the keys typed in it search, or all."""
+        self._has_search = has_search
+        self._show_list()
+
+    def set_search(self, text: str) -> None:
+        """Hold `text` as the search, as the code set it."""
+        self._search = text
+        self._show_search()
+
+    def set_search_text(self, text: str) -> None:
+        """Show `text` while the search is empty."""
+        self._search_text = text
+        self._show_search()
+
+    def show_choices(self, labels: list[str], more: str) -> None:
+        """Show these choices in the list with a search, then the line `more`."""
+        self._shown = (labels, more)
+        self._show_list()
+
     def current_value(self) -> TValue | None:
         return self.selection
 
     def on_select_changed(self, event: Select.Changed) -> None:
         self.value_changed.emit(self.current_value())
+
+    @on(_ComposeSelectOverlay.Typed)
+    def _type(self, event: _ComposeSelectOverlay.Typed) -> None:
+        event.stop()
+        text = self._search[:-1] if event.character is None else self._search + event.character
+        self.set_search(text)
+        self.searched.emit(text)
+
+    def _show_list(self) -> None:
+        if self.is_mounted:
+            self._setup_options_renderables()
+            self._highlight_current()
+
+    @override
+    def _setup_options_renderables(self) -> None:
+        overlay = self.query_one(_ComposeSelectOverlay)
+        if not self._has_search:
+            overlay.rows = None
+            super()._setup_options_renderables()
+            return
+        # the select's options start with its blank one
+        indexes = {label: index for index, label in enumerate(self._values, start=1)}
+        # new values come before the choices shown among them: none of the old ones is left
+        labels = [label for label in self._shown[0] if label in indexes]
+        more = self._shown[1]
+        options = [Option(Content(label)) for label in labels]
+        rows: list[Optional[int]] = [indexes[label] for label in labels]
+        if more != "":
+            options.append(Option(Content.styled(more, "italic"), disabled=True))
+            rows.append(None)
+        overlay.clear_options()
+        overlay.add_options(options)
+        overlay.rows = rows
+
+    def _highlight_current(self) -> None:
+        """Highlight the current choice in the list with a search, else its first."""
+        overlay = self.query_one(_ComposeSelectOverlay)
+        if overlay.rows is None:
+            return
+        current = next(
+            (index for index, (_prompt, value) in enumerate(self._options) if value == self.value),
+            None,
+        )
+        overlay.highlighted = overlay.rows.index(current) if current in overlay.rows else 0
+
+    def _show_search(self) -> None:
+        """Show the search in place of the choice while the list is open, else the choice."""
+        if not self.is_mounted:
+            return
+        label = self.query_one(SelectCurrent).query_one("#label", Static)
+        if self._has_search and self.expanded:
+            label.update(
+                Content.styled(f"⌕ {self._search_text}", "dim")
+                if self._search == ""
+                else Content(f"⌕ {self._search}")
+            )
+        else:
+            current = self.query_one(SelectCurrent)
+            current.update(current.label)
+
+    @override
+    def _watch_expanded(self, expanded: bool) -> None:
+        super()._watch_expanded(expanded)
+        self._highlight_current()
+        self._show_search()
+
+    @override
+    def _watch_value(self, value: TValue | NoSelection) -> None:
+        super()._watch_value(value)
+        self._show_search()

@@ -198,9 +198,81 @@ class RadioGroupView(ValuesGroupMixin[TValue], View):
     _renderer_key = "radio_group"
 
 
+@attrs.frozen
+class OptionsShown:
+    """What a drop-down list with a search shows (`ComboBoxMixin.shown`)."""
+
+    #: the key and the label of each choice shown, in the order of `values`
+    options: list[tuple[str, str]]
+    #: the line under them that says how many more the search finds; "" for none
+    more: str
+
+
 @define_view
-class ComboBoxView(ValuesGroupMixin[TValue], View):
-    """A drop-down list, for one choice among `values`."""
+class ComboBoxMixin(ValuesGroupMixin[TValue]):
+    """The fields of a drop-down list for one choice: a search field in the list, if asked.
+
+    With `has_search`, the list opens with a search field above the choices, and shows only
+    those whose label holds its text, in any case: the first `max_shown` of them, then a
+    line that says how many more there are.
+    """
+
+    #: whether the list opens with a search field, which filters the choices shown
+    has_search: bool = attrs.field(default=False, metadata={OMIT: True})
+    #: the text of the search field; not study data, but kept with the session (`SESSION`)
+    search: str = attrs.field(default="", metadata={OMIT: True, SESSION: True})
+    #: the most choices that a list with a search shows at once
+    max_shown: int = attrs.field(
+        default=100, validator=attrs.validators.ge(1), metadata={OMIT: True}
+    )
+    #: the search field's placeholder, as a screen reader names it too
+    search_text: str = attrs.field(default=T("Search"), metadata={UI_TEXT: True})
+    #: the line under the choices shown, of the `{count}` more that the search finds
+    more_text: str = attrs.field(
+        default=T("{count} more: refine the search"), metadata={UI_TEXT: True}
+    )
+
+    @property
+    def shown(self) -> OptionsShown:
+        """Get what the open list shows: every choice, or those that the search finds."""
+        return self.shown_once("search", self.search)
+
+    def shown_once(self, name: str, value: Any) -> OptionsShown:
+        """Get `shown` once the attribute `name` is set to `value`.
+
+        For renderers: they are notified of a change before it lands in the view (see
+        `notify_renderer`), so `shown` itself still answers for the old value.
+        """
+        state = {
+            "values": self.values,
+            "has_search": self.has_search,
+            "search": self.search,
+            "max_shown": self.max_shown,
+            "more_text": self.more_text,
+            name: value,
+        }
+        options = [
+            (self._value_key(index, value), label)
+            for index, (label, value) in enumerate(
+                cast("dict[str, TValue]", state["values"]).items()
+            )
+        ]
+        if not state["has_search"]:
+            return OptionsShown(options, "")
+        search = cast("str", state["search"]).strip().casefold()
+        found = [(key, label) for key, label in options if search in label.casefold()]
+        max_shown = cast("int", state["max_shown"])
+        more = len(found) - max_shown
+        more_line = cast("str", state["more_text"]).format(count=more) if more > 0 else ""
+        return OptionsShown(found[:max_shown], more_line)
+
+
+@define_view
+class ComboBoxView(ComboBoxMixin[TValue], View):
+    """A drop-down list, for one choice among `values`.
+
+    With `has_search`, its list opens with a search field, for a long list of `values`.
+    """
 
     _renderer_key = "combobox"
 

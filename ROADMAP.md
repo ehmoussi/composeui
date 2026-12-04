@@ -116,8 +116,6 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
   title that names the file and shows in the image, as a chart's does.
 - **A table's category column filtered as a choice of its values** (Now). A check list of the
   column's values in the filter bar, on `MultiValuesMixin`.
-- **A searchable picker** (Now). A combobox that filters its values as the user types, searched
-  on the server for long lists.
 - **Highlighted code in Markdown** (Now). Code blocks of a `MarkdownView` highlighted by
   Pygments, on the web and Qt.
 - **Context menus** (Next). On tree nodes and table rows, built from `Menu`, with keyboard

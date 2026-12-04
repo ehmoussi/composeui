@@ -33,6 +33,8 @@ from composeui.core.view import (
     CellKind,
     CellWidget,
     ChartView,
+    CheckListView,
+    ComboBoxView,
     ConsoleView,
     DownloadedFile,
     DownloadView,
@@ -313,6 +315,38 @@ def test_a_console_ends_a_line_at_a_newline_and_starts_it_again_at_a_return() ->
     assert (list(console.lines), console.last_line) == (["New"], "run")
     console.clear()
     assert console.text == ""
+
+
+@given(
+    labels=st.lists(
+        st.sampled_from(["Wall", "wall 2", "WALL 10", "Roof", "Straße", "STRASSE"]), unique=True
+    ),
+    search=st.sampled_from(["", "wall", " WALL ", "a", "ss", "ß", "x"]),
+    max_shown=st.integers(1, 4),
+)
+def test_a_drop_down_list_s_search_finds_a_check_list_s_choices_and_shows_the_first_ones(
+    labels: list[str], search: str, max_shown: int
+) -> None:
+    def list_of(*, has_search: bool, max_shown: int) -> list[str]:
+        view = ComboBoxView[str](
+            values={label: label for label in labels},
+            has_search=has_search,
+            search=search,
+            max_shown=max_shown,
+            more_text="{count} more",
+        )
+        more = view.shown.more
+        return [label for _key, label in view.shown.options] + ([more] if more != "" else [])
+
+    # the choices that a check list's search finds, the rule of every search of choices
+    check_list = CheckListView[str](
+        values={label: label for label in labels}, has_search=True, search=search
+    )
+    found = [label for _key, label in check_list.shown_options]
+    # in the order of `values`, the first `max_shown`, then how many more
+    more = [f"{len(found) - max_shown} more"] if len(found) > max_shown else []
+    assert list_of(has_search=True, max_shown=max_shown) == found[:max_shown] + more
+    assert list_of(has_search=False, max_shown=max_shown) == labels  # no search: all of them
 
 
 def test_a_console_s_search_finds_plain_text_in_any_case_and_follows_its_match() -> None:
