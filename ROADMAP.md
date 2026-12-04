@@ -224,6 +224,10 @@ Not on Textual.
 - **Idle sessions that wake without a reload** (Next). A session that `session_idle` saved comes
   back as it was: the page's next click works, and the text being typed is kept. A session that
   can't be kept this way, or that a restart woke, reloads its page as today.
+- **A warning before the session ends** (Next). A notice a few minutes before `session_ttl` ends
+  the session, with a button that keeps it, and Save when the study has unsaved changes. The tabs
+  of a browser share the session: the notice counts the time left from the last request of any
+  of them.
 - **Sessions that survive a crash** (Later). `session_folder` keeps them across a restart, and
   the idle ones across a crash: a copy of each session in memory at intervals, with its uploads
   kept while a copy names them and one writer for its last use.
