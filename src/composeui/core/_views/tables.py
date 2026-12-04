@@ -253,6 +253,9 @@ class Filter:
     #: a text's filter typed in ASCII characters alone, which SQLite folds as Python does
     #: (see `SqliteSource`)
     typed_ascii: bool = True
+    #: a text's filter as typed, before casefolding, which a frame's library lowers as it
+    #: lowers the cells (see `DataFrameSource`); `None` lowers `value`
+    typed: Optional[str] = None
 
     def matches(self, value: Any, text: str) -> bool:
         """Tell whether a cell passes: its value (its text in a text column) and its text."""
@@ -408,7 +411,7 @@ def _parse_text(text: str) -> Filter:
 
 def _text_filter(operator: FilterOperator, text: str) -> Filter:
     """Get the filter comparing the cells with `text`, ignoring any case (casefolded)."""
-    return Filter(operator, text.casefold(), typed_ascii=text.isascii())
+    return Filter(operator, text.casefold(), typed_ascii=text.isascii(), typed=text)
 
 
 def parse_filter(text: str, field_type: Any = str) -> Filter:
