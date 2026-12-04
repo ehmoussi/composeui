@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from qtpy.QtCore import QPoint, Qt
+from qtpy.QtCore import QPoint, QRect, Qt
 from qtpy.QtWidgets import (
     QGridLayout,
     QGroupBox,
@@ -34,6 +34,7 @@ from tests.expander import RecordMainView
 from tests.frames import FramedMainView
 from tests.grid import GridMainView
 from tests.horizontal import (
+    AlignedMainView,
     ButtonsMainView,
     HorizontalMainView,
     ManyButtonsMainView,
@@ -458,6 +459,42 @@ def test_a_framed_button_row_wraps_inside_its_padding(qtbot: QtBot) -> None:
     buttons = [_widget(button).geometry() for button in view.start.buttons]
     assert buttons[-1].top() > buttons[0].bottom()
     assert all(area.adjusted(1, 1, -1, -1).contains(button) for button in buttons)
+
+
+def test_a_row_puts_a_view_shorter_than_it_at_its_middle_or_bottom(qtbot: QtBot) -> None:
+    view = AlignedMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 600)
+    window.show()
+    qtbot.waitExposed(window)
+
+    for row, centered in (
+        (view.centered, True),
+        (view.end, False),
+        (view.shared, True),
+        # the table with a share hidden: the views are in the middle of its free width
+        (view.beside_hidden, True),
+    ):
+        row_widget = _widget(row)
+        note, save = (
+            QRect(_widget(of).mapTo(row_widget, QPoint(0, 0)), _widget(of).size())
+            for of in (row.note, row.save)
+        )
+        assert note.height() < save.height()
+        if centered:
+            assert note.center().y() == pytest.approx(save.center().y(), abs=1)
+        else:
+            assert note.bottom() == save.bottom()
+        if row is view.shared:
+            # the note takes the row's free width
+            assert note.left() == 0
+            assert save.right() == row_widget.width() - 1
+        elif centered:
+            assert note.left() == pytest.approx(row_widget.width() - 1 - save.right(), abs=1)
+        else:
+            assert note.left() == 0
 
 
 def test_a_list_view_shows_a_view_per_record_as_the_records_change(qtbot: QtBot) -> None:

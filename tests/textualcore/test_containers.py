@@ -39,7 +39,12 @@ from examples.pipeform import PipeMainView
 from tests.expander import RecordMainView
 from tests.frames import FramedMainView
 from tests.grid import GridMainView
-from tests.horizontal import ButtonsMainView, HorizontalMainView, ManyButtonsMainView
+from tests.horizontal import (
+    AlignedMainView,
+    ButtonsMainView,
+    HorizontalMainView,
+    ManyButtonsMainView,
+)
 from tests.listview import PIPES, Pipe, PipeExpander, PipesMainView
 from tests.pages import PagesMainView
 from tests.partial import PartialMainView, UnregisteredView
@@ -259,6 +264,44 @@ async def test_buttons_with_no_share_wrap_onto_lines_as_wide_as_their_row() -> N
         assert note.height > 1
         assert row_region.contains_region(retry)
         assert widget(view.below).region.y >= max(note.bottom, retry.bottom)
+
+
+@pytest.mark.asyncio
+async def test_a_row_puts_a_view_shorter_than_it_at_its_middle_or_bottom() -> None:
+    view = AlignedMainView()
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+
+    def widget(of: View) -> Widget:
+        assert isinstance(of.renderer, TextualWidgetRenderer)
+        assert isinstance(of.renderer.widget, Widget)
+        return of.renderer.widget
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        for row, centered in (
+            (view.centered, True),
+            (view.end, False),
+            (view.shared, True),
+            # the table with a share hidden: the views are in the middle of its free width
+            (view.beside_hidden, True),
+        ):
+            row_region = widget(row).region
+            note, save = widget(row.note).region, widget(row.save).region
+            assert note.height < save.height
+            if centered:
+                assert note.y - save.y == (save.height - note.height) // 2
+            else:
+                assert note.bottom == save.bottom
+            if row is view.shared:
+                # the note takes the row's free width
+                assert (note.x, save.right) == (row_region.x, row_region.right)
+            elif centered:
+                assert note.x - row_region.x == pytest.approx(row_region.right - save.right, abs=1)
+            else:
+                assert note.x == row_region.x
 
 
 @pytest.mark.asyncio

@@ -82,7 +82,12 @@ from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.frames import FramedMainView
 from tests.grid import GridMainView
 from tests.heatmaps import PICKUPS, SWEEP, HeatmapsMainView
-from tests.horizontal import ButtonsMainView, HorizontalMainView, ManyButtonsMainView
+from tests.horizontal import (
+    AlignedMainView,
+    ButtonsMainView,
+    HorizontalMainView,
+    ManyButtonsMainView,
+)
 from tests.listview import PIPES, PipesMainView
 from tests.maps import AutoMapMainView, MapMainView
 from tests.markdown import HelpMainView
@@ -1213,6 +1218,22 @@ def variables_page(browser: Browser, variables_base_url: str) -> Iterator[Page]:
 def buttons_page(browser: Browser, buttons_base_url: str) -> Iterator[Page]:
     """Open the app with rows of buttons like `page`, in a session of its own."""
     context = browser.new_context(base_url=buttons_base_url)
+    page = context.new_page()
+    yield page
+    context.close()
+
+
+@pytest.fixture(scope="module")
+def aligned_base_url() -> Iterator[str]:
+    """Serve an app with rows of a text beside a taller button, for the whole module."""
+    with _serve(WebApplication(build_main_view=AlignedMainView).create_starlette_app()) as url:
+        yield url
+
+
+@pytest.fixture
+def aligned_page(browser: Browser, aligned_base_url: str) -> Iterator[Page]:
+    """Open the app with aligned rows like `page`, in a session of its own."""
+    context = browser.new_context(base_url=aligned_base_url)
     page = context.new_page()
     yield page
     context.close()
@@ -2444,6 +2465,40 @@ def test_buttons_with_no_share_wrap_onto_lines_as_wide_as_their_row(
     assert note["height"] > below["height"]
     assert retry["x"] + retry["width"] <= 800 - boxes[0]["x"] + 1
     assert below["y"] >= max(box["y"] + box["height"] for box in (note, retry))
+
+
+def test_a_row_puts_a_view_shorter_than_it_at_its_middle_or_bottom(aligned_page: Page) -> None:
+    page = aligned_page
+    page.set_viewport_size({"width": 1000, "height": 800})
+    page.goto("/")
+    main = page.locator("main")
+    # the rows' own: the header has a Save button too. A note's cell, as tall as its line:
+    # the text's own box is shorter, above the line's room for letters below the baseline
+    notes = main.get_by_text("Unsaved changes", exact=True).locator("xpath=..")
+    saves = main.get_by_role("button", name="Save", exact=True)
+    expect(notes).to_have_count(4)
+    centered, end, shared, beside_hidden = (
+        (_box(notes.nth(index)), _box(saves.nth(index))) for index in range(4)
+    )
+    # the shared row's note takes its free width: the row spans from its left to the right
+    left, right = shared[0]["x"], shared[1]["x"] + shared[1]["width"]
+
+    for note, save in (centered, shared, beside_hidden):
+        assert note["height"] < save["height"]
+        assert note["y"] + note["height"] / 2 == pytest.approx(
+            save["y"] + save["height"] / 2, abs=1
+        )
+    note, save = end
+    assert note["y"] + note["height"] == pytest.approx(save["y"] + save["height"], abs=1)
+    assert note["x"] == left
+    for note, save in (centered, beside_hidden):
+        assert note["x"] - left == pytest.approx(right - (save["x"] + save["width"]), abs=1)
+
+    # narrower than 42rem, a row with a share stacks its views at the column's left
+    page.set_viewport_size({"width": 500, "height": 800})
+    note, save = (_box(locator.nth(2)) for locator in (notes, saves))
+    assert save["y"] >= note["y"] + note["height"]
+    assert save["x"] == note["x"]
 
 
 def test_a_vertical_view_stacks_its_views_at_its_top(vertical_page: Page) -> None:

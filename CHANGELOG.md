@@ -11,6 +11,12 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `HorizontalView.vertical_align` puts a view shorter than its row, such as a line of text
+  beside a button, in the middle of the row's height (`Align.CENTER`) or at its bottom
+  (`Align.END`), not at its top. `align` takes `Align.CENTER` too, to pack the views in the
+  middle of the row. On Qt, Textual, and the web. On the web, `align` now also packs the views
+  of a row whose views with a share are all hidden, as on Qt and Textual.
+
 - `PieChartView` shows the parts of a total as the slices of a pie, clockwise from the top,
   with a legend of their values and shares. Past `max_slices`, the smallest slices go together
   in one slice, the rest. `hole` makes it a donut chart. On Qt, Textual, the web, and report
