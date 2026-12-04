@@ -21,7 +21,13 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, Response
 
 from composeui.core.translation import T, Translate, no_translation
-from composeui.webcore.page import PAGE_VERSION, STALE_HEADER, VERSION_HEADER, get_notice_page
+from composeui.webcore.page import (
+    PAGE_VERSION,
+    STALE_HEADER,
+    VERSION_HEADER,
+    follow_stopped_notice,
+    get_notice_page,
+)
 
 if TYPE_CHECKING:
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -43,6 +49,9 @@ OUTDATED_HEADING = T("This page is out of date")
 ENDED_HEADING = T("Your session ended")
 ENDED_MESSAGE = T("Your study wasn't saved, and its unsaved changes are lost.")
 BACK_TEXT = T("Back to the app")
+#: a page that followed other sessions' changes, whose session went to disk or ended
+FOLLOW_STOPPED_MESSAGE = T("This page no longer shows the other users' changes.")
+RELOAD_TEXT = T("Reload")
 
 
 @attrs.frozen
@@ -84,6 +93,18 @@ def _is_own_path(path: str) -> bool:
         and path.isprintable()
         and " " not in path
     )
+
+
+def follow_stopped_response(request: Request) -> Response:
+    """Get the notice that replaces the jobs' poller once it can no longer follow the others.
+
+    Its link reloads the page that asked, which opens its session, or a new one if it ended.
+    """
+    look: NoticeLook = request.app.state.notice_look
+    notice = follow_stopped_notice(
+        look.translate(FOLLOW_STOPPED_MESSAGE), back_link(request), look.translate(RELOAD_TEXT)
+    )
+    return HTMLResponse(notice, headers=_NO_STORE)
 
 
 def notice_response(request: Request, heading: str, message: str) -> Response:
