@@ -43,6 +43,8 @@ from composeui.core.view import (
     ChartView,
     DateInputView,
     FieldLocation,
+    HeatmapGrid,
+    HeatmapView,
     LabelView,
     MainView,
     MapView,
@@ -79,6 +81,7 @@ from tests.expander import RecordMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.frames import FramedMainView
 from tests.grid import GridMainView
+from tests.heatmaps import PICKUPS, SWEEP, HeatmapsMainView
 from tests.horizontal import ButtonsMainView, HorizontalMainView, ManyButtonsMainView
 from tests.listview import PIPES, PipesMainView
 from tests.maps import AutoMapMainView, MapMainView
@@ -114,6 +117,7 @@ if TYPE_CHECKING:
         FloatRect,
         Locator,
         Page,
+        Position,
         Route,
     )
     from playwright.sync_api import Request as PageRequest
@@ -373,6 +377,37 @@ def chart_pages_base_url() -> Iterator[str]:
     """Serve an app with a chart on its second page, for the whole module."""
     app = WebApplication(build_main_view=ChartPagesMainView).create_starlette_app()
     with _serve(app) as url:
+        yield url
+
+
+class _ClickedHeatmapsApp(WebApplication[HeatmapsMainView]):
+    """The heatmaps: the pickups' cell clicked named in its title, the sweep given a column more."""
+
+    def __init__(self) -> None:
+        super().__init__(build_main_view=HeatmapsMainView)
+
+    @override
+    def setup_session(self, main_view: HeatmapsMainView) -> None:
+        heatmap = main_view.heatmaps.pickups
+
+        def name_cell(column: int, row: int) -> None:
+            heatmap.title = f"Pickups, cell {column}, {row}"
+
+        def widen_sweep(_column: int, _row: int) -> None:
+            main_view.heatmaps.sweep.grid = HeatmapGrid(
+                [[*values, 3.0] for values in SWEEP.values],
+                columns=[*SWEEP.columns, 8],
+                rows=SWEEP.rows,
+            )
+
+        heatmap.clicked.connect(name_cell)
+        main_view.heatmaps.sweep.clicked.connect(widen_sweep)
+
+
+@pytest.fixture(scope="module")
+def heatmaps_base_url() -> Iterator[str]:
+    """Serve the heatmaps, for the whole module."""
+    with _serve(_ClickedHeatmapsApp().create_starlette_app()) as url:
         yield url
 
 
@@ -1266,6 +1301,15 @@ def chart_page(browser: Browser, chart_base_url: str) -> Iterator[Page]:
 def chart_pages_page(browser: Browser, chart_pages_base_url: str) -> Iterator[Page]:
     """Open the app with a chart on its second page like `page`, in a session of its own."""
     context = browser.new_context(base_url=chart_pages_base_url)
+    page = context.new_page()
+    yield page
+    context.close()
+
+
+@pytest.fixture
+def heatmaps_page(browser: Browser, heatmaps_base_url: str) -> Iterator[Page]:
+    """Open the heatmaps like `page`, in a session of its own."""
+    context = browser.new_context(base_url=heatmaps_base_url)
     page = context.new_page()
     yield page
     context.close()
@@ -5199,3 +5243,96 @@ def test_the_cells_of_colored_columns_take_their_colors(browser: Browser) -> Non
             )
             # viridis's yellow, black text on it
             assert looks == ["rgb(253, 231, 37)", "rgb(0, 0, 0)"]
+
+
+def test_a_heatmap_paints_its_cells_shows_the_cell_hovered_and_posts_the_cell_clicked(
+    heatmaps_page: Page,
+) -> None:
+    heatmaps_page.set_viewport_size({"width": 1280, "height": 1200})  # both heatmaps shown
+    heatmaps_page.goto("/")
+    pickups = heatmaps_page.locator("figure").filter(has_text="Pickups")
+    expect(pickups.locator("canvas")).to_have_count(1)
+    plot = pickups.locator("[data-chart]")
+    # the pixels of a row across a cell's middle, at the axes' values
+    pixels = (
+        "(element, [x, y]) => { const chart = ComposeUI.charts.drawn.get(element);"
+        " const left = Math.round(chart.valToPos(x - 0.4, 'x', true));"
+        " const right = Math.round(chart.valToPos(x + 0.4, 'x', true));"
+        " const data = chart.ctx.getImageData(left, Math.round(chart.valToPos(y, 'y', true)),"
+        "   right - left, 1).data;"
+        " const found = [];"
+        " for (let at = 0; at < data.length; at += 4) found.push("
+        "   '#' + [0, 1, 2].map(i => data[at + i].toString(16).padStart(2, '0')).join(''));"
+        " return found; }"
+    )
+    colors = HeatmapView.cell_colors(PICKUPS, HeatmapsMainView().heatmaps.pickups.color_scale)
+
+    # Mon's first cell, at the top, in its color alone under its value; Wed's last, its
+    # "100" in black
+    assert set(plot.evaluate(pixels, [0, 0.35])) == {colors[0][0]}
+    assert "#000000" in plot.evaluate(pixels, [3, 2])
+    assert colors[2][3] in plot.evaluate(pixels, [3, 2])
+    assert plot.evaluate(
+        "element => { const chart = ComposeUI.charts.drawn.get(element);"
+        " return chart.valToPos(0, 'y') < chart.valToPos(2, 'y'); }"
+    )
+    pickups.locator(".u-over").hover(position=_heatmap_position(pickups, 2, 1))
+    expect(pickups.locator(".u-legend .u-value")).to_have_text(["12h", "Tue", "70"])
+
+    # a drag zooms across both axes; a click on a cell swaps the heatmap, at the same zoom
+    _drag_on_heatmap(heatmaps_page, pickups, (1.6, -0.4), (3.4, 0.4))
+    zoomed = _heatmap_ranges(pickups)
+    assert zoomed[0] == pytest.approx(1.6, abs=0.05)
+    assert zoomed[3] == pytest.approx(0.4, abs=0.05)
+    with _posted(heatmaps_page):
+        pickups.locator(".u-over").click(position=_heatmap_position(pickups, 3, 0))
+
+    expect(heatmaps_page.get_by_text("Pickups, cell 3, 0")).to_be_visible()
+    figure = heatmaps_page.locator("figure").filter(has_text="cell 3, 0")
+    expect(figure.locator("canvas")).to_have_count(1)
+    assert _heatmap_ranges(figure) == zoomed
+
+    # a new grid of other cells shows them all
+    sweep = heatmaps_page.locator("figure").filter(has_text="Stress")
+    _drag_on_heatmap(heatmaps_page, sweep, (1, 6), (2.5, 14))
+    assert _heatmap_ranges(sweep)[1] == pytest.approx(2.5, abs=0.05)
+    with _posted(heatmaps_page):
+        sweep.locator(".u-over").click(position=_heatmap_position(sweep, 2, 10))
+
+    # drawn again once swapped: the new column's cell ends at 10
+    heatmaps_page.wait_for_function(
+        "() => [...ComposeUI.charts.drawn.values()].some(chart => chart && chart.data[0][1] === 10)"
+    )
+    assert _heatmap_ranges(sweep) == [0.5, 10, 5, 25]
+
+
+def _heatmap_position(figure: Locator, x: float, y: float) -> Position:
+    """Get the point at the axes' `x` and `y`, from the plot's corner, in CSS pixels."""
+    position: Position = figure.locator("[data-chart]").evaluate(
+        "(element, [x, y]) => { const chart = ComposeUI.charts.drawn.get(element);"
+        " return {x: chart.valToPos(x, 'x'), y: chart.valToPos(y, 'y')}; }",
+        [x, y],
+    )
+    return position
+
+
+def _drag_on_heatmap(
+    page: Page, figure: Locator, start: tuple[float, float], end: tuple[float, float]
+) -> None:
+    """Drag the mouse over the heatmap of `figure` from the axes' `start` to their `end`."""
+    box = figure.locator(".u-over").bounding_box()
+    assert box is not None
+    first, last = _heatmap_position(figure, *start), _heatmap_position(figure, *end)
+    page.mouse.move(box["x"] + first["x"], box["y"] + first["y"])
+    page.mouse.down()
+    page.mouse.move(box["x"] + last["x"], box["y"] + last["y"], steps=5)
+    page.mouse.up()
+
+
+def _heatmap_ranges(figure: Locator) -> list[float]:
+    """Get the x and the y ranges that the heatmap of `figure` shows."""
+    ranges: list[float] = figure.locator("[data-chart]").evaluate(
+        "element => { const scales = ComposeUI.charts.drawn.get(element).scales;"
+        " return [scales.x.min, scales.x.max, scales.y.min, scales.y.max]; }"
+    )
+    return ranges

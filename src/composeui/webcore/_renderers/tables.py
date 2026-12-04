@@ -19,8 +19,8 @@ from composeui.core._views.tables import (
     PLAIN_CELL,
     SourceTableByPosition,
     split_pattern,
-    text_color,
 )
+from composeui.core.colorscale import text_color
 from composeui.core.model import RefusedError
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (

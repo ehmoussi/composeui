@@ -25,6 +25,7 @@ from composeui.core.view import (
     BarMode,
     ChartKind,
     ChartView,
+    HeatmapView,
     Scale,
     Series,
     Slice,
@@ -32,6 +33,7 @@ from composeui.core.view import (
 from composeui.webcore._renderers.charts import (
     CHART_MAX_POINTS,
     WebChartRenderer,
+    WebHeatmapRenderer,
     WebPieChartRenderer,
 )
 from composeui.webcore.changes import collect_dirty
@@ -44,6 +46,7 @@ from examples.batman import BatmanMainView
 from examples.pipechart import MEASUREMENTS, PipeChartMainView
 from tests.charts import ChartPagesMainView
 from tests.colorscales import ColorsMainView
+from tests.heatmaps import PICKUPS, HeatmapsMainView
 from tests.piecharts import PiesMainView
 
 if TYPE_CHECKING:
@@ -802,3 +805,141 @@ def test_without_matplotlib_the_pie_chart_has_no_image(monkeypatch: pytest.Monke
     tags = [tag for tag, _ in _element(html, pie_id).descendants]
     assert "form" not in tags
     assert "select" not in tags
+
+
+@pytest.fixture
+def heatmap_views() -> list[HeatmapsMainView]:
+    """Each session's main view, kept by `heatmap_client`'s app."""
+    return []
+
+
+@pytest.fixture
+def heatmap_client(heatmap_views: list[HeatmapsMainView]) -> Iterator[TestClient]:
+    class HeatmapApp(WebApplication[HeatmapsMainView]):
+        def __init__(self) -> None:
+            super().__init__(build_main_view=HeatmapsMainView)
+
+        @override
+        def setup_session(self, main_view: HeatmapsMainView) -> None:
+            heatmap_views.append(main_view)
+
+    with _Browser(HeatmapApp().create_starlette_app()) as client:
+        yield client
+
+
+def _heatmap_spec(markup: str, heatmap: HeatmapView) -> dict[str, Any]:
+    plot = _element(markup, f"{_widget_id(heatmap.renderer)}-plot")
+    spec: dict[str, Any] = json.loads(plot.attributes["data-chart"] or "")
+    return spec
+
+
+def test_a_heatmap_sends_its_cells_colored_for_the_page_to_draw_and_its_legend(
+    heatmap_views: list[HeatmapsMainView], heatmap_client: TestClient
+) -> None:
+    page = heatmap_client.get("/").text
+    (main_view,) = heatmap_views
+    pickups, sweep = main_view.heatmaps.pickups, main_view.heatmaps.sweep
+
+    spec = _heatmap_spec(page, pickups)
+
+    assert spec["heatmap"] is True
+    assert spec["columns"] == {
+        "edges": [-0.5, 0.5, 1.5, 2.5, 3.5],
+        "texts": ["0h", "6h", "12h", "18h"],
+        "named": True,
+    }
+    assert spec["rows"]["texts"] == ["Mon", "Tue", "Wed"]
+    assert spec["titles"] == ["Hour", "Day", "Pickups"]
+    assert spec["colors"] == HeatmapView.cell_colors(PICKUPS, pickups.color_scale)
+    assert spec["colors"][1][1] is None  # the empty cell
+    assert spec["texts"][1] == ["50", "", "70", "80"]
+    assert spec["inks"][2] == ["#ffffff", "#ffffff", "#ffffff", "#000000"]  # 100 on yellow
+    figure = _element(page, _widget_id(pickups.renderer))
+    (plot,) = [attrs for _, attrs in figure.descendants if "data-chart" in attrs]
+    assert plot["aria-label"] == "Pickups: Pickups by Day by Hour"
+    assert plot["style"] == "height: 300px"
+    (bar,) = [attrs for _, attrs in figure.descendants if "data-color-bar" in attrs]
+    assert bar["aria-label"] == "Pickups, 0 to 100"
+    numbers = _heatmap_spec(page, sweep)
+    assert numbers["columns"] == {"edges": [0.5, 1.5, 3.0, 5.0], "texts": ["1", "2", "4"]}
+    assert numbers["titles"] == ["Length (m)", "Load (kN)", "Stress (MPa)"]
+    assert "inks" not in numbers  # values not shown
+
+    pickups.value_color = "#ff0000"
+    pickups.grid = attrs.evolve(PICKUPS, rows=["Mon", "<Tue>", "Wed"])
+    fragment = heatmap_client.get(f"/_composeui/widget/{_widget_id(pickups.renderer)}").text
+
+    spec = _heatmap_spec(fragment, pickups)
+    assert spec["rows"]["texts"] == ["Mon", "<Tue>", "Wed"]
+    assert "<Tue>" not in fragment  # escaped in the attribute
+    assert {ink for row in spec["inks"] for ink in row} == {"#ff0000", None}
+
+
+def test_a_click_on_a_heatmap_s_cell_emits_the_cell() -> None:
+    main_view = HeatmapsMainView()
+    main_view.render(RendererType.WEB)
+    pickups = main_view.heatmaps.pickups
+    assert isinstance(pickups.renderer, WebHeatmapRenderer)
+    clicked: list[tuple[int, int]] = []
+    pickups.clicked.connect(lambda column, row: clicked.append((column, row)))
+
+    pickups.renderer.dispatch("click", {"x": "2.9", "y": "1.2"})
+    pickups.renderer.dispatch("click", {"x": "9", "y": "0"})  # past the cells
+
+    assert clicked == [(3, 1)]
+    for form in ({"x": "a", "y": "0"}, {"x": "nan", "y": "0"}, {"x": "0", "y": "inf"}, {}):
+        with pytest.raises(UnsupportedEventError):
+            pickups.renderer.dispatch("click", form)
+    pickups.is_enabled = False
+    with pytest.raises(UnsupportedEventError):
+        pickups.renderer.dispatch("click", {"x": "0", "y": "0"})
+
+
+def test_a_heatmap_s_corner_downloads_its_image_at_the_zoom_asked(
+    heatmap_views: list[HeatmapsMainView],
+    heatmap_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("matplotlib")
+    page = heatmap_client.get("/").text
+    (main_view,) = heatmap_views
+    heatmap_id = _widget_id(main_view.heatmaps.pickups.renderer)
+    figure = _element(page, heatmap_id)
+    (link,) = [attributes for tag, attributes in figure.descendants if tag == "a"]
+    assert link["href"] == f"/_composeui/widget/{heatmap_id}/image?format=pdf"
+    drawn: list[chartimage.ImageOptions] = []
+    draw = chartimage.chart_image_bytes
+
+    def chart_image_bytes(
+        chart: HeatmapView, image_format: str, options: chartimage.ImageOptions
+    ) -> bytes:
+        drawn.append(options)
+        return draw(chart, image_format, options)
+
+    monkeypatch.setattr(chartimage, "chart_image_bytes", chart_image_bytes)
+
+    response = heatmap_client.get(
+        f"/_composeui/widget/{heatmap_id}/image",
+        params={"format": "svg", "x_min": 0.5, "x_max": 2.5, "y_min": -0.5, "y_max": 1.5},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/svg+xml"
+    assert 'filename="Pickups.svg"' in response.headers["content-disposition"]
+    (options,) = drawn
+    assert (options.x_range, options.y_range) == ((0.5, 2.5), (-0.5, 1.5))
+
+
+def test_without_matplotlib_a_heatmap_has_no_image_to_download(
+    heatmap_views: list[HeatmapsMainView],
+    heatmap_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(chartimage, "is_available", lambda: False)
+    page = heatmap_client.get("/").text
+    (main_view,) = heatmap_views
+    heatmap_id = _widget_id(main_view.heatmaps.pickups.renderer)
+
+    tags = [tag for tag, _ in _element(page, heatmap_id).descendants]
+
+    assert ("a" not in tags, "button" not in tags) == (True, True)

@@ -1,4 +1,4 @@
-"""Textual charts, and a color scale's legend."""
+"""Textual charts and heatmaps, and a color scale's legend."""
 
 from __future__ import annotations
 
@@ -8,17 +8,19 @@ from typing_extensions import Protocol, override
 
 from composeui.core import chartimage
 from composeui.core.renderer import ViewLike
-from composeui.core.view import ChartView, ColorLegendView, PieChartView
+from composeui.core.view import ChartView, ColorLegendView, HeatmapView, PieChartView
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composechart import ComposeChart
 from composeui.textualcore.widgets.composecolorlegend import ComposeColorLegend
+from composeui.textualcore.widgets.composeheatmap import ComposeHeatmap
 from composeui.textualcore.widgets.composepiechart import DEFAULT_PIE_ROWS, ComposePieChart
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from composeui.core.colorscale import ColorScale
-    from composeui.core.view import Axis, BarMode, ReferenceLine, Series, Slice
+    from composeui.core.signal import Signal
+    from composeui.core.view import Axis, BarMode, HeatmapGrid, ReferenceLine, Series, Slice
 
 
 class ChartViewLike(ViewLike, Protocol):
@@ -246,6 +248,129 @@ class TextualPieChartRenderer(TextualWidgetRenderer[PieChartViewLike, ComposePie
 
     def _save_image(self, path: Path) -> None:
         assert isinstance(self._view, PieChartView)
+        chartimage.save_chart_image(self._view, path)
+
+
+class HeatmapViewLike(ViewLike, Protocol):
+    title: str
+    x: Axis
+    y: Axis
+    grid: HeatmapGrid
+    color_scale: ColorScale
+    legend_title: str
+    show_values: bool
+    value_format: str
+    value_color: str | None
+    save_image_text: str
+    clicked: Signal[int, int]
+    height: int | None
+
+
+#: the rows a heatmap's cells take at least, with their labels and titles
+MIN_HEATMAP_ROWS = 4
+
+
+class TextualHeatmapRenderer(TextualWidgetRenderer[HeatmapViewLike, ComposeHeatmap]):
+    """Cells of colored characters: no pointer, so `clicked` never emits."""
+
+    def __init__(self, view: HeatmapViewLike) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(
+            {
+                "title": self._refresh_title,
+                "x": self._refresh_x,
+                "y": self._refresh_y,
+                "grid": self._refresh_grid,
+                "color_scale": self._refresh_color_scale,
+                "legend_title": self._refresh_legend_title,
+                "show_values": self._refresh_show_values,
+                "value_format": self._refresh_value_format,
+                "value_color": self._refresh_value_color,
+                "save_image_text": self._refresh_save_image_text,
+                "height": self._refresh_height,
+            }
+        )
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = ComposeHeatmap()
+            self._rendered_object.cells.image_path_chosen.connect(self._save_image)
+
+    @staticmethod
+    def _refresh_title(_view: HeatmapViewLike, rendered_object: ComposeHeatmap, value: str) -> None:
+        rendered_object.set_title(value)
+        rendered_object.cells.image_name = chartimage.image_name(value, "pdf")
+
+    @staticmethod
+    def _refresh_x(_view: HeatmapViewLike, rendered_object: ComposeHeatmap, value: Axis) -> None:
+        rendered_object.cells.x = value
+        rendered_object.redraw()
+
+    @staticmethod
+    def _refresh_y(_view: HeatmapViewLike, rendered_object: ComposeHeatmap, value: Axis) -> None:
+        rendered_object.cells.y = value
+        rendered_object.redraw()
+
+    @staticmethod
+    def _refresh_grid(
+        _view: HeatmapViewLike, rendered_object: ComposeHeatmap, value: HeatmapGrid
+    ) -> None:
+        rendered_object.cells.grid = value
+        rendered_object.redraw()
+
+    @staticmethod
+    def _refresh_color_scale(
+        _view: HeatmapViewLike, rendered_object: ComposeHeatmap, value: ColorScale
+    ) -> None:
+        rendered_object.cells.scale = value
+        rendered_object.redraw()
+
+    @staticmethod
+    def _refresh_legend_title(
+        _view: HeatmapViewLike, rendered_object: ComposeHeatmap, value: str
+    ) -> None:
+        rendered_object.legend.set_title(value)
+
+    @staticmethod
+    def _refresh_show_values(
+        _view: HeatmapViewLike, rendered_object: ComposeHeatmap, value: bool
+    ) -> None:
+        rendered_object.cells.show_values = value
+        rendered_object.redraw()
+
+    @staticmethod
+    def _refresh_value_format(
+        _view: HeatmapViewLike, rendered_object: ComposeHeatmap, value: str
+    ) -> None:
+        rendered_object.cells.value_format = value
+        rendered_object.redraw()
+
+    @staticmethod
+    def _refresh_value_color(
+        _view: HeatmapViewLike, rendered_object: ComposeHeatmap, value: str | None
+    ) -> None:
+        rendered_object.cells.value_color = value
+        rendered_object.redraw()
+
+    @staticmethod
+    def _refresh_save_image_text(
+        _view: HeatmapViewLike, rendered_object: ComposeHeatmap, value: str
+    ) -> None:
+        rendered_object.cells.set_save_image_text(value)
+
+    @staticmethod
+    def _refresh_height(
+        _view: HeatmapViewLike, rendered_object: ComposeHeatmap, value: int | None
+    ) -> None:
+        # None: the cells' own CSS height; its minimum too, under a smaller height
+        rows = None if value is None else max(MIN_HEATMAP_ROWS, round(value / PIXELS_PER_ROW))
+        rendered_object.cells.styles.height = rows
+        rendered_object.cells.styles.min_height = rows
+
+    def _save_image(self, path: Path) -> None:
+        """Save the whole heatmap's image: a terminal has no zoom."""
+        assert isinstance(self._view, HeatmapView)
         chartimage.save_chart_image(self._view, path)
 
 

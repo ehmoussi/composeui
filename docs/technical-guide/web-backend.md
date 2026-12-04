@@ -214,6 +214,15 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   a whole turn needs two. Its colors are the theme's CSS variables, in the order of the
   series of `charts.js`. Its Save Image is a `GET` form that names the format: `charts.js`,
   which makes a chart's link follow its select, loads only for a uPlot chart.
+- **A heatmap.** uPlot draws no cells. `charts.js` gives it the ends of the columns and of
+  the rows as data, which the scales fit exactly, and paints the cells in a draw hook, in the
+  colors that the server sends (`HeatmapView.cell_colors`). With `show_values`, the server also
+  sends each value's color (`inks`), and the script writes a value only where it fits its
+  cell: only the page knows the cell's size in pixels. The server sends every value's text,
+  also when the cells write none: the legend shows the hovered cell's, which `cellAt` finds as
+  `HeatmapGrid.cell_at` does. A drag zooms across both axes. A swap keeps the zoom only while
+  the cells' edges stay the same (`ChartZoom.cells`): other cells show whole, as on Qt. A click
+  posts its point in the axes' values, and the server finds the cell.
 - **A text editor's Copy all and Save.** `page.js` copies the `<textarea>`'s value, and saves
   it as a file made in the page (a `Blob` URL with the `download` name of `export_filename`),
   not by a route of the server. The field posts an edit after a pause, or as it loses the

@@ -1,6 +1,7 @@
-/* charts (see `WebChartRenderer`): uPlot draws each `[data-chart]` element from its
-   JSON. The page loads this script and uPlot only once it shows its first chart, from a
-   swap too (see `page.js`), which then calls `sync` at each change of the page. A
+/* charts and heatmaps (see `WebChartRenderer`, `WebHeatmapRenderer`): uPlot draws each
+   `[data-chart]` element from its JSON. The page loads this script and uPlot only once it
+   shows its first chart, from a swap too (see `page.js`), which then calls `sync` at each
+   change of the page. A
    chart waits to be drawn until its element has a width (one on a hidden page has
    none), follows its element's width, and is rebuilt when the theme changes: uPlot
    can't recolor a chart. One swapped out is destroyed, leaving the x range the user
@@ -10,6 +11,9 @@
   var charts = new Map();
   /** @type {Map<string, ChartZoom>} the zoom of a chart swapped out, by its element's id */
   var chartZooms = new Map();
+  /** @type {WeakMap<uPlot, string>} the heatmaps, zoomed across both axes, to their cells'
+      edges: a zoom is kept only on the same cells */
+  var heatmaps = new WeakMap();
   /* a CSS color as the canvas takes it: daisyUI's variables, mixed, resolved */
   /** @param {HTMLElement} element @param {string} color */
   function resolveColor(element, color) {
@@ -275,6 +279,188 @@
         },
       },
       hooks: { draw: [drawReferenceLines(spec, ink)] },
+    };
+  }
+  /* a heatmap (see `WebHeatmapRenderer`): its cells painted over uPlot's axes, in the
+     colors of the server, the values that fit written in them. Its data are the ends of the
+     columns and of the rows, which the scales fit exactly: a double click goes back to them.
+     Its legend shows the hovered cell's labels and value, each after its title */
+  /**
+   * @param {HTMLElement} element @param {HeatmapSpec} spec @param {number} width
+   * @returns {uPlot.Options & {hooks: {draw: ((chart: uPlot) => void)[]}}}
+   */
+  function heatmapOptions(element, spec, width) {
+    var ink = resolveColor(element, "var(--color-base-content)");
+    var faint = resolveColor(
+      element, "color-mix(in oklch, var(--color-base-content) 12%, transparent)"
+    );
+    /** @param {ChartAxisSpec} side @param {HeatmapLabelsSpec} labels @returns {uPlot.Axis} */
+    function axis(side, labels) {
+      /** @type {uPlot.Axis} */
+      var options = {
+        label: side.label,
+        stroke: ink,
+        // the cells' own edges
+        grid: { show: false },
+        ticks: { stroke: faint, width: 1 },
+      };
+      if (labels.named) {
+        // a name at its index, those in the range shown
+        options.splits = function (chart, axisIndex, min, max) {
+          return labels.texts.map(function (_, index) { return index; }).filter(function (index) {
+            return index >= min && index <= max;
+          });
+        };
+        options.values = function (chart, splits) {
+          return splits.map(function (split) { return labels.texts[split] || ""; });
+        };
+      }
+      return options;
+    }
+    /** @type {[uPlot.Axis, uPlot.Axis]} */
+    var axes = [axis(spec.x, spec.columns), axis(spec.y, spec.rows)];
+    // wide enough for the rows' names
+    axes[1].size = fittedAxisSize;
+    /** @type {uPlot.Range.Function} */
+    var exact = function (chart, min, max) { return [min, max]; };
+    /** @param {number} at @returns {uPlot.Series.Value} */
+    function shown(at) {
+      return function (chart) {
+        var cell = cellAt(chart, spec);
+        if (cell === null) return "-";
+        if (at === 0) return spec.columns.texts[cell[0]] || "";
+        if (at === 1) return spec.rows.texts[cell[1]] || "";
+        var row = /** @type {string[]} */ (spec.texts[cell[1]]);
+        return row[cell[0]] || "-";
+      };
+    }
+    /** @param {number} at @returns {uPlot.Series} */
+    function entry(at) {
+      var label = /** @type {string} */ (spec.titles[at]);
+      /** @type {uPlot.Series} */
+      var series = { label: label, value: shown(at) };
+      if (at > 0) {
+        // nothing drawn: the cells are
+        series.scale = "y";
+        series.paths = function () { return null; };
+        series.points = { show: false };
+      }
+      if (label === "") {
+        // no title: the text alone
+        series.label = document.createElement("span");
+        series.class = "chart-unnamed";
+      }
+      return series;
+    }
+    return {
+      width: width,
+      height: element.clientHeight,
+      cursor: {
+        points: { show: false },
+        // a move within the slop is a click: no zoom. Across both axes
+        drag: { x: true, y: true, dist: CLICK_SLOP + 1 },
+      },
+      scales: {
+        x: { time: false, range: exact },
+        // the first row of names at the top
+        y: { range: exact, dir: spec.rows.named ? -1 : 1 },
+      },
+      axes: axes,
+      series: [entry(0), entry(1), entry(2)],
+      legend: {
+        markers: { show: false },
+        mount: function (chart, legend) {
+          element.chartLegend = legend;
+          element.after(legend);
+        },
+      },
+      hooks: { draw: [drawCells(spec)] },
+    };
+  }
+  /* a heatmap's data: the ends of its columns, against those of its rows, twice */
+  /** @param {HeatmapSpec} spec @returns {uPlot.AlignedData} */
+  function heatmapData(spec) {
+    var columns = spec.columns.edges;
+    var rows = spec.rows.edges;
+    if (columns.length === 0 || rows.length === 0) return [[], [], []];
+    var ends = [/** @type {number} */ (rows[0]), /** @type {number} */ (rows[rows.length - 1])];
+    return [
+      [/** @type {number} */ (columns[0]), /** @type {number} */ (columns[columns.length - 1])],
+      ends,
+      ends,
+    ];
+  }
+  /* the index of the cell of `edges` that holds `value`: its start, not its end, but the
+     last one's; -1 outside them (see `HeatmapGrid.cell_at`) */
+  /** @param {number[]} edges @param {number} value */
+  function edgeIndex(edges, value) {
+    var last = edges.length - 1;
+    if (last < 1 || !(value >= /** @type {number} */ (edges[0]) && value <= /** @type {number} */ (edges[last]))) {
+      return -1;
+    }
+    var index = 0;
+    while (index < last - 1 && value >= /** @type {number} */ (edges[index + 1])) index++;
+    return index;
+  }
+  /* the column and the row of the cell under the cursor; null off the cells */
+  /** @param {uPlot} chart @param {HeatmapSpec} spec @returns {[number, number] | null} */
+  function cellAt(chart, spec) {
+    var left = chart.cursor.left;
+    var top = chart.cursor.top;
+    if (left === undefined || top === undefined || left < 0 || top < 0) return null;
+    var column = edgeIndex(spec.columns.edges, chart.posToVal(left, "x"));
+    var row = edgeIndex(spec.rows.edges, chart.posToVal(top, "y"));
+    return column < 0 || row < 0 ? null : [column, row];
+  }
+  /* the room around a value written in its cell, in CSS pixels */
+  var CELL_TEXT_MARGIN = 2;
+  /* a heatmap's cells, in the plot, each in its color; with `inks`, the value of each that
+     fits written in it, in the ticks' font */
+  /** @param {HeatmapSpec} spec */
+  function drawCells(spec) {
+    /** @param {uPlot} chart */
+    return function (chart) {
+      var context = chart.ctx;
+      var box = chart.bbox;  // the plot, in the canvas' pixels
+      var xs = spec.columns.edges.map(function (edge) { return chart.valToPos(edge, "x", true); });
+      var ys = spec.rows.edges.map(function (edge) { return chart.valToPos(edge, "y", true); });
+      context.save();
+      context.beginPath();
+      context.rect(box.left, box.top, box.width, box.height);
+      context.clip();
+      var xAxis = /** @type {uPlot.Axis} */ (chart.axes[0]);
+      context.font = /** @type {[string, number]} */ (/** @type {unknown} */ (xAxis.font))[0];
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      var margin = CELL_TEXT_MARGIN * uPlot.pxRatio;
+      var inks = spec.inks;
+      spec.colors.forEach(function (row, rowIndex) {
+        var top = /** @type {number} */ (ys[rowIndex]);
+        var bottom = /** @type {number} */ (ys[rowIndex + 1]);
+        row.forEach(function (color, columnIndex) {
+          if (color === null) return;  // an empty cell
+          var left = /** @type {number} */ (xs[columnIndex]);
+          var right = /** @type {number} */ (xs[columnIndex + 1]);
+          var cell = {
+            x: Math.min(left, right), y: Math.min(top, bottom),
+            width: Math.abs(right - left), height: Math.abs(bottom - top),
+          };
+          if (cell.x > box.left + box.width || cell.x + cell.width < box.left) return;
+          if (cell.y > box.top + box.height || cell.y + cell.height < box.top) return;
+          context.fillStyle = color;
+          context.fillRect(cell.x, cell.y, cell.width, cell.height);
+          if (inks === undefined) return;
+          var text = /** @type {string[]} */ (spec.texts[rowIndex])[columnIndex] || "";
+          var metrics = context.measureText(text);
+          var height = metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
+          if (text === "" || metrics.width + 2 * margin > cell.width || height > cell.height) {
+            return;
+          }
+          context.fillStyle = /** @type {string} */ (/** @type {(string | null)[]} */ (inks[rowIndex])[columnIndex]);
+          context.fillText(text, cell.x + cell.width / 2, cell.y + cell.height / 2);
+        });
+      });
+      context.restore();
     };
   }
   /* the room a left axis takes: its longest value's, as uPlot gives a bottom one its height */
@@ -658,15 +844,24 @@
   }
   /** @param {HTMLElement} element @param {ChartZoom | undefined} zoom */
   function drawChart(element, zoom) {
-    /** @type {ChartSpec} */
+    /** @type {ChartSpec | HeatmapSpec} */
     var spec = JSON.parse(/** @type {string} */ (element.dataset.chart));
-    var options = chartOptions(element, spec, element.clientWidth);
+    var options = "heatmap" in spec
+      ? heatmapOptions(element, spec, element.clientWidth)
+      : chartOptions(element, spec, element.clientWidth);
     // the image's download follows the zoom
     var hooks = /** @type {uPlot.Hooks.Arrays} */ (options.hooks);
     hooks.setScale = [function (chart) { updateImageLink(element, chart); }];
     hooks.setLegend = [function () { keepLegendWidths(element.chartLegend); }];
-    var chart = new uPlot(options, chartData(spec), element);
-    if (zoom !== undefined) chart.setScale("x", zoom);
+    var chart = new uPlot(options, "heatmap" in spec ? heatmapData(spec) : chartData(spec), element);
+    if ("heatmap" in spec) {
+      heatmaps.set(chart, JSON.stringify([spec.columns.edges, spec.rows.edges]));
+    }
+    // a heatmap's zoom on other cells is dropped: the new ones show whole
+    if (zoom !== undefined && zoom.cells === heatmaps.get(chart)) {
+      chart.setScale("x", zoom);
+      if (zoom.y !== undefined) chart.setScale("y", zoom.y);
+    }
     charts.set(element, chart);
     updateImageLink(element, chart);
     postClicks(element, chart);
@@ -873,9 +1068,11 @@
     // once the browser has the file
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
-  /* the x range the user zoomed into; undefined while the chart shows all its data */
+  /* the x range the user zoomed into, and a heatmap's y range; undefined while the chart
+     shows all its data */
   /** @param {uPlot} chart @returns {ChartZoom | undefined} */
   function chartZoom(chart) {
+    if (heatmaps.has(chart)) return heatmapZoom(chart);
     var xs = chart.data[0];
     var min = /** @type {number} */ (chartScales(chart).x.min);
     var max = /** @type {number} */ (chartScales(chart).x.max);
@@ -891,6 +1088,23 @@
     // all the data at the axis' bounds, narrower than the data: no zoom either
     if (min === low && max === high) return undefined;
     return { min: min, max: max };
+  }
+  /* the ranges a heatmap shows, while not all its cells: its data are their ends */
+  /** @param {uPlot} chart @returns {ChartZoom | undefined} */
+  function heatmapZoom(chart) {
+    var scales = chartScales(chart);
+    var xs = chart.data[0];
+    var ys = /** @type {uPlot.AlignedData[number]} */ (chart.data[1]);
+    if (xs.length === 0) return undefined;
+    var zoom = {
+      min: /** @type {number} */ (scales.x.min), max: /** @type {number} */ (scales.x.max),
+      y: { min: /** @type {number} */ (scales.y.min), max: /** @type {number} */ (scales.y.max) },
+      cells: heatmaps.get(chart),
+    };
+    if (zoom.min === xs[0] && zoom.max === xs[1] && zoom.y.min === ys[0] && zoom.y.max === ys[1]) {
+      return undefined;
+    }
+    return zoom;
   }
   /* a chart's scales: the x and the y, which every chart has, and the second y */
   /** @param {uPlot} chart @returns {ChartScales} */

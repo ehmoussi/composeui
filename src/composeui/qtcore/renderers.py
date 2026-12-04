@@ -14,6 +14,7 @@ from composeui.qtcore._renderers.actions import (
 from composeui.qtcore._renderers.charts import (
     QtChartRenderer,
     QtColorLegendRenderer,
+    QtHeatmapRenderer,
     QtPieChartRenderer,
 )
 from composeui.qtcore._renderers.choices import (
@@ -104,6 +105,7 @@ RENDERERS: dict[str, Callable[[Any], Renderer[Any, Any]]] = {
     "chart": QtChartRenderer,
     "color_legend": QtColorLegendRenderer,
     "pie_chart": QtPieChartRenderer,
+    "heatmap": QtHeatmapRenderer,
     "drawing": QtDrawingRenderer,
     "map": _map_renderer,
     "mesh": _mesh_renderer,

@@ -33,6 +33,8 @@ from composeui.core.view import (
     BarMode,
     ChartKind,
     ChartView,
+    HeatmapGrid,
+    HeatmapView,
     LineStyle,
     ReferenceLine,
     Scale,
@@ -41,10 +43,12 @@ from composeui.core.view import (
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchart import QChart
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
+from composeui.qtcore.widgets.qheatmap import QHeatmap
 from composeui.qtcore.widgets.qpiechart import QPieArea, QPieChart
 from examples.pipechart import PipeChartMainView
 from tests.charts import ChartPagesMainView
 from tests.colorscales import ColorsMainView
+from tests.heatmaps import PICKUPS, SWEEP, HeatmapsMainView
 from tests.piecharts import PiesMainView
 from tests.qtcore.support import _widget
 
@@ -72,13 +76,13 @@ def _rendered_chart(qtbot: QtBot) -> tuple[PipeChartMainView, QChart]:
     return view, chart
 
 
-def _plot_item(chart: QChart) -> pg.PlotItem:
+def _plot_item(chart: pg.PlotWidget) -> pg.PlotItem:
     plot = chart.getPlotItem()
     assert isinstance(plot, pg.PlotItem)
     return plot
 
 
-def _chart_scene(chart: QChart) -> pg.GraphicsScene:
+def _chart_scene(chart: pg.PlotWidget) -> pg.GraphicsScene:
     scene = chart.scene()
     assert isinstance(scene, pg.GraphicsScene)
     return scene
@@ -1025,3 +1029,243 @@ def test_without_matplotlib_the_pie_chart_has_no_menu(
     pie = _pie(_rendered_pies(qtbot).pies.votes)
 
     assert pie.actions() == []
+
+
+def _rendered_heatmaps(qtbot: QtBot) -> tuple[HeatmapsMainView, QHeatmap, QHeatmap]:
+    view = HeatmapsMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(900, 900)
+    window.show()
+    pickups, sweep = _widget(view.heatmaps.pickups), _widget(view.heatmaps.sweep)
+    assert isinstance(pickups, QHeatmap)
+    assert isinstance(sweep, QHeatmap)
+    qtbot.waitExposed(pickups)
+    # pyqtgraph 0.14 fits the view to the cells on a later turn of the event loop
+    qtbot.waitUntil(lambda: _fits(pickups, PICKUPS) and _fits(sweep, SWEEP))
+    return view, pickups, sweep
+
+
+def _fits(heatmap: QHeatmap, grid: HeatmapGrid) -> bool:
+    """Tell whether `heatmap` shows `grid`'s cells whole, from edge to edge."""
+    columns, rows = grid.column_edges(), grid.row_edges()
+    (left, right), (bottom, top) = heatmap.shown_range()
+    return [left, right, bottom, top] == pytest.approx([columns[0], columns[-1], rows[0], rows[-1]])
+
+
+def _heatmap_box(heatmap: QHeatmap) -> pg.ViewBox:
+    view_box = _plot_item(heatmap.plot).getViewBox()
+    assert isinstance(view_box, pg.ViewBox)
+    return view_box
+
+
+def _cell_scene_point(heatmap: QHeatmap, x: float, y: float) -> QPointF:
+    """Get the scene's point at the axes' `x` and `y`, e.g. a cell's middle."""
+    point = _heatmap_box(heatmap).mapViewToScene(QPointF(x, y))
+    assert isinstance(point, QPointF)
+    return point
+
+
+def _cell_pixels(heatmap: QHeatmap, x: float, y: float) -> list[QColor]:
+    """Get the pixels of a square of 30 around the axes' `x` and `y`, as the plot paints them."""
+    image = heatmap.plot.grab().toImage()
+    center = heatmap.plot.mapFromScene(_cell_scene_point(heatmap, x, y))
+    return [
+        image.pixelColor(center.x() + dx, center.y() + dy)
+        for dx in range(-15, 15)
+        for dy in range(-15, 15)
+    ]
+
+
+def test_a_heatmap_paints_its_cells_writes_the_values_and_shows_its_legend(qtbot: QtBot) -> None:
+    view, pickups, sweep = _rendered_heatmaps(qtbot)
+    colors = HeatmapView.cell_colors(PICKUPS, view.heatmaps.pickups.color_scale)
+    # the cells of Mon, at the top, and of Wed: names, each at its index
+    for column, row in ((0, 0), (3, 2)):
+        pixels = _cell_pixels(pickups, column, row)
+        assert _near(pixels[0], str(colors[row][column]))
+    assert pickups.plot.mapFromScene(_cell_scene_point(pickups, 0, 0)).y() < (
+        pickups.plot.mapFromScene(_cell_scene_point(pickups, 0, 2)).y()
+    )
+    # the empty cell shows the background alone, no value
+    background = pickups.palette().color(QPalette.ColorRole.Window).name()
+    assert all(_near(pixel, background) for pixel in _cell_pixels(pickups, 1, 1))
+    # Mon's "10" in white on its dark cell, Wed's "100" in black on its yellow one
+    assert any(_near(pixel, "#ffffff") for pixel in _cell_pixels(pickups, 0, 0))
+    assert any(_near(pixel, "#000000") for pixel in _cell_pixels(pickups, 3, 2))
+    # values not shown: each cell in its color alone
+    sweep_colors = HeatmapView.cell_colors(SWEEP, view.heatmaps.sweep.color_scale)
+    assert all(_near(pixel, str(sweep_colors[0][1])) for pixel in _cell_pixels(sweep, 2, 10))
+    assert pickups.legend.title.text() == "Pickups"
+    assert [text for _, text in pickups.legend.bar.marks] == ["0", "20", "40", "60", "80", "100"]
+    # the first row of numbers at the bottom
+    assert sweep.plot.mapFromScene(_cell_scene_point(sweep, 1, 10)).y() > (
+        sweep.plot.mapFromScene(_cell_scene_point(sweep, 1, 20)).y()
+    )
+
+    view.heatmaps.pickups.value_color = "#ff0000"
+    view.heatmaps.pickups.legend_title = "Trips"
+
+    qtbot.waitUntil(lambda: any(_is_red(pixel) for pixel in _cell_pixels(pickups, 3, 2)))
+
+    view.heatmaps.pickups.value_format = "{:.0f} trips in all of the days of the week"
+
+    # wider than its cell: not written
+    qtbot.waitUntil(lambda: not any(_is_red(pixel) for pixel in _cell_pixels(pickups, 3, 2)))
+    assert pickups.legend.title.text() == "Trips"
+
+
+def _is_red(color: QColor) -> bool:
+    """Tell whether `color` is red, as a red text's smoothed edges are, more or less."""
+    return color.red() > 200 and color.green() < 60 and color.blue() < 60
+
+
+def test_hovering_a_heatmap_s_cell_shows_it_and_a_left_click_emits_it(qtbot: QtBot) -> None:
+    view, pickups, sweep = _rendered_heatmaps(qtbot)
+    clicked: list[tuple[int, int]] = []
+    view.heatmaps.pickups.clicked.connect(lambda column, row: clicked.append((column, row)))
+
+    def hover(heatmap: QHeatmap, point: QPointF, expected: list[str]) -> None:
+        _chart_scene(heatmap.plot).sigMouseMoved.emit(point)
+        qtbot.waitUntil(lambda: heatmap.hover_text().splitlines() == expected)
+
+    hover(pickups, _cell_scene_point(pickups, 2, 1), ["Hour: 12h", "Day: Tue", "Pickups: 70"])
+    hover(pickups, _cell_scene_point(pickups, 1, 1), ["Hour: 6h", "Day: Tue", "Pickups: -"])
+    hover(
+        sweep,
+        _cell_scene_point(sweep, 3.9, 19),
+        ["Length (m): 4", "Load (kN): 20", "Stress (MPa): 2"],
+    )
+    view.heatmaps.sweep.grid = attrs.evolve(SWEEP, values=[[0.0] * 3] * 2)
+    assert sweep.hover_text() == ""  # its value no longer the cell's
+    hover(pickups, QPointF(1, 1), [])  # over the title, off the cells
+
+    viewport = pickups.plot.viewport()
+    on_cell = pickups.plot.mapFromScene(_cell_scene_point(pickups, 3.2, 0.1))
+    other_cell = pickups.plot.mapFromScene(_cell_scene_point(pickups, 0, 2))
+    qtbot.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=QPoint(5, 5))  # off the cells
+    qtbot.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=on_cell)
+    qtbot.mouseClick(viewport, Qt.MouseButton.MiddleButton, pos=other_cell)
+    qtbot.mouseDClick(viewport, Qt.MouseButton.LeftButton, pos=other_cell)
+    # a mouse releases its button after a double click: pyqtgraph reports the click then
+    qtbot.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=other_cell)
+
+    assert clicked == [(3, 0)]
+
+
+def test_a_heatmap_without_values_shows_no_cells_until_its_grid_comes(qtbot: QtBot) -> None:
+    view = HeatmapsMainView()
+    view.heatmaps.pickups.grid = HeatmapGrid()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(900, 900)
+    window.show()
+    pickups = _widget(view.heatmaps.pickups)
+    assert isinstance(pickups, QHeatmap)
+    qtbot.waitExposed(pickups)
+    background = pickups.palette().color(QPalette.ColorRole.Window).name()
+    image = pickups.plot.grab().toImage()
+    middle = pickups.plot.viewport().geometry().center()
+    assert _near(image.pixelColor(middle), background)
+
+    view.heatmaps.pickups.grid = PICKUPS
+
+    qtbot.waitUntil(lambda: _fits(pickups, PICKUPS))
+    colors = HeatmapView.cell_colors(PICKUPS, view.heatmaps.pickups.color_scale)
+    qtbot.waitUntil(lambda: _near(_cell_pixels(pickups, 0, 0)[0], str(colors[0][0])))
+
+
+def test_a_new_grid_keeps_the_zoom_on_the_same_cells_and_fits_other_ones(qtbot: QtBot) -> None:
+    view, pickups, _sweep = _rendered_heatmaps(qtbot)
+    _heatmap_box(pickups).setRange(xRange=(0.5, 2.5), yRange=(-0.5, 0.5), padding=0)
+
+    grid = attrs.evolve(PICKUPS, values=[[1, 2, 3, 4]] * 3)
+    view.heatmaps.pickups.grid = grid
+
+    assert pickups.shown_range() == (pytest.approx((0.5, 2.5)), pytest.approx((-0.5, 0.5)))
+    # drawn again: Mon's 6h in the color of its new value
+    new_color = str(HeatmapView.cell_colors(grid, view.heatmaps.pickups.color_scale)[0][1])
+    assert new_color != HeatmapView.cell_colors(PICKUPS, view.heatmaps.pickups.color_scale)[0][1]
+    qtbot.waitUntil(lambda: _near(_cell_pixels(pickups, 1, 0)[0], new_color))
+
+    view.heatmaps.pickups.grid = HeatmapGrid([[1, 2]], columns=["a", "b"], rows=["r"])
+
+    qtbot.waitUntil(lambda: pickups.shown_range() == ((-0.5, 1.5), (-0.5, 0.5)))
+
+
+@pytest.mark.parametrize(("picked", "saved_as"), [("pickups", ["pickups.svg"]), ("", [])])
+def test_save_image_saves_the_heatmap_as_it_shows(
+    picked: str,
+    saved_as: list[str],
+    qtbot: QtBot,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("matplotlib")
+    view, pickups, _sweep = _rendered_heatmaps(qtbot)
+    _heatmap_box(pickups).setRange(xRange=(0.5, 2.5), yRange=(-0.5, 1.5), padding=0)
+    asked: list[str] = []
+
+    def get_save_file_name(
+        _parent: QWidget, _caption: str, name: str, _filters: str
+    ) -> tuple[str, str]:
+        asked.append(name)
+        return (str(tmp_path / picked) if picked else ""), "SVG (*.svg)"
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", get_save_file_name)
+    saved: list[ImageOptions] = []
+    save = chartimage.save_chart_image
+
+    def save_chart_image(chart_view: HeatmapView, path: Path, options: ImageOptions) -> None:
+        saved.append(options)
+        save(chart_view, path, options)
+
+    monkeypatch.setattr(chartimage, "save_chart_image", save_chart_image)
+    view.heatmaps.pickups.save_image_text = "Export"
+    menu = _heatmap_box(pickups).menu
+    assert isinstance(menu, QMenu)
+    (action,) = (action for action in menu.actions() if action.text() == "Export…")
+
+    action.trigger()
+
+    assert asked == ["Pickups.pdf"]
+    assert [path.name for path in tmp_path.iterdir()] == saved_as
+    assert [(options.x_range, options.y_range) for options in saved] == [
+        (pytest.approx((0.5, 2.5)), pytest.approx((-0.5, 1.5)))
+    ] * len(saved_as)
+
+
+def test_without_matplotlib_the_heatmap_offers_no_save_image(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(chartimage, "is_available", lambda: False)
+
+    _view, pickups, _sweep = _rendered_heatmaps(qtbot)
+
+    menu = _heatmap_box(pickups).menu
+    assert isinstance(menu, QMenu)
+    assert "Save Image…" not in [action.text() for action in menu.actions()]
+
+
+def test_a_heatmap_follows_the_palette(qtbot: QtBot) -> None:
+    _view, pickups, _sweep = _rendered_heatmaps(qtbot)
+    palette = pickups.palette()
+    palette.setColor(QPalette.ColorRole.Window, QColor("#202020"))
+    palette.setColor(QPalette.ColorRole.WindowText, QColor("#f0f0f0"))
+
+    pickups.setPalette(palette)
+
+    assert _near(_cell_pixels(pickups, 1, 1)[0], "#202020")  # the empty cell
+    axis = _plot_item(pickups.plot).getAxis("left")
+    assert axis.textPen().color().name() == "#f0f0f0"
+
+
+def test_a_heatmap_takes_the_height_it_is_given(qtbot: QtBot) -> None:
+    view, pickups, _sweep = _rendered_heatmaps(qtbot)
+    assert pickups.height() == 300
+
+    view.heatmaps.pickups.height = None
+
+    assert pickups.maximumHeight() > 300

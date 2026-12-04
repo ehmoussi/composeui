@@ -60,7 +60,7 @@ from composeui.core._views.files import (
     path_of_text,
     text_of_path,
 )
-from composeui.core.colorscale import ColorScale
+from composeui.core.colorscale import ColorScale, text_color
 from composeui.core.reactivity import (
     set_value,
 )
@@ -694,10 +694,6 @@ class CellWidget:
         )
 
 
-#: the brightness above which a background takes black text, else white
-_LIGHT_BACKGROUND = 0.5
-
-
 @attrs.frozen
 class CellStyle:
     """How a table's cell looks, by `TableMixin.cell_styles`: plain by default."""
@@ -727,13 +723,6 @@ class CellStyle:
     def text_color(self) -> Optional[str]:
         """Get the color of the text on `background`, black or white; None without one."""
         return None if self.background is None else text_color(self.background)
-
-
-def text_color(background: str) -> str:
-    """Get the color of a text on `background` (#rrggbb): black or white, which reads on it."""
-    red, green, blue = (int(background[i : i + 2], 16) / 255 for i in (1, 3, 5))
-    brightness = 0.299 * red + 0.587 * green + 0.114 * blue
-    return "#000000" if brightness > _LIGHT_BACKGROUND else "#ffffff"
 
 
 def _range_used(

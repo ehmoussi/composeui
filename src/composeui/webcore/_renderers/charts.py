@@ -1,6 +1,7 @@
-"""The web renderer of charts, which the page's script draws with uPlot (`charts.js`).
+"""The web renderers of charts, pie charts and heatmaps.
 
-Also a color scale's legend, a gradient in HTML.
+The page's script draws charts and heatmaps with uPlot (`charts.js`); the server draws a pie
+as an SVG. Also a color scale's legend, a gradient in HTML.
 """
 
 from __future__ import annotations
@@ -15,12 +16,21 @@ from typing_extensions import Protocol, override
 from composeui.core import chartimage
 from composeui.core.chartcolors import OVERLAID_OPACITY
 from composeui.core.renderer import ViewLike
-from composeui.core.view import BarMode, ChartKind, ChartView, ColorLegendView, PieChartView
+from composeui.core.view import (
+    BarMode,
+    ChartKind,
+    ChartView,
+    ColorLegendView,
+    HeatmapGrid,
+    HeatmapView,
+    PieChartView,
+)
 from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from composeui.core._views.charts import GridLabel
     from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal
     from composeui.core.view import Axis, DrawnSlice, ReferenceLine, Series, Slice
@@ -335,33 +345,16 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
-        # the corner's controls at the end of the row, the title in the middle of the rest
-        caption = _figure_caption(self._view.title)
-        return (
-            # a column: a card's figures are rows of images otherwise (daisyUI's `card`)
-            Markup(
-                '<figure {root_attributes} class="flex w-full flex-col gap-2">'
-                '<div class="flex w-full items-center gap-2">{caption}{save_image_html}</div>'
-                '<div id="{widget_id}-plot" data-chart="{chart_json}"'
-                ' role="img" aria-label="{description}"'
-                "{height_attributes}></div></figure>"
-            ).format(
-                root_attributes=self._root_attributes(oob=oob),
-                caption=caption,
-                save_image_html=self._save_image_html(),
-                widget_id=self.widget_id,
-                chart_json=self.chart_json(),
-                description=self._description(),
-                height_attributes=self._height_attributes(),
-            )
+        view = self._view
+        return _figure_html(
+            self._root_attributes(oob=oob),
+            view.title,
+            self._save_image_html(),
+            self.widget_id,
+            self.chart_json(),
+            self._description(),
+            view.height,
         )
-
-    def _height_attributes(self) -> Markup:
-        """Get the plot's height: the view's, or the page's own (the script fits it to it)."""
-        height = self._view.height
-        if height is None:
-            return Markup(' class="h-72 w-full"')
-        return Markup(' class="w-full" style="height: {}px"').format(int(height))
 
     def _save_image_html(self) -> Markup:
         """Get the figure's corner: its image's download, in a format picked beside it."""
@@ -373,18 +366,7 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
                 '<button type="button" class="btn btn-ghost btn-xs" data-chart-png="{}">'
                 "{} (PNG)</button>"
             ).format(name, text)
-        options = Markup("").join(
-            Markup('<option value="{}">{}</option>').format(image_format, image_format.upper())
-            for image_format in ("pdf", "svg", "png")
-        )
-        # a plain link: htmx can't start a download. The page's script adds the zoom
-        return Markup(
-            '<div class="join">'
-            '<select class="select select-xs join-item w-auto" aria-label="Image format"'
-            " data-chart-format>{options}</select>"
-            '<a class="btn btn-ghost btn-xs join-item" data-chart-image download'
-            ' href="/_composeui/widget/{widget_id}/image?format=pdf">{text}</a></div>'
-        ).format(options=options, widget_id=self.widget_id, text=text)
+        return _image_download_html(self.widget_id, text)
 
 
 def _figure_caption(title: str) -> Markup:
@@ -394,6 +376,61 @@ def _figure_caption(title: str) -> Markup:
     return Markup(
         '<figcaption class="min-w-0 flex-1 text-center font-semibold">{}</figcaption>'
     ).format(title)
+
+
+def _image_download_html(widget_id: str, text: str) -> Markup:
+    """Get the download of a figure's image that matplotlib draws, in a format picked beside it."""
+    options = Markup("").join(
+        Markup('<option value="{}">{}</option>').format(image_format, image_format.upper())
+        for image_format in ("pdf", "svg", "png")
+    )
+    # a plain link: htmx can't start a download. The page's script adds the zoom
+    return Markup(
+        '<div class="join">'
+        '<select class="select select-xs join-item w-auto" aria-label="Image format"'
+        " data-chart-format>{options}</select>"
+        '<a class="btn btn-ghost btn-xs join-item" data-chart-image download'
+        ' href="/_composeui/widget/{widget_id}/image?format=pdf">{text}</a></div>'
+    ).format(options=options, widget_id=widget_id, text=text)
+
+
+def _figure_html(  # noqa: PLR0913 (the parts of a figure, each by its name)
+    root_attributes: Markup,
+    title: str,
+    corner: Markup,
+    widget_id: str,
+    spec: str,
+    description: str,
+    height: int | None,
+    under: Markup = Markup(),  # noqa: B008 (an immutable, empty Markup)
+) -> Markup:
+    """Get a figure that the page's script draws from `spec`, its title and `corner` over it.
+
+    The plot is `height` pixels tall, or the page's own height; `under` goes under it.
+    """
+    # the corner's controls at the end of the row, the title in the middle of the rest
+    caption = _figure_caption(title)
+    if height is None:
+        height_attributes = Markup(' class="h-72 w-full"')
+    else:
+        height_attributes = Markup(' class="w-full" style="height: {}px"').format(int(height))
+    return Markup(
+        # a column: a card's figures are rows of images otherwise (daisyUI's `card`)
+        '<figure {root_attributes} class="flex w-full flex-col gap-2">'
+        '<div class="flex w-full items-center gap-2">{caption}{corner}</div>'
+        '<div id="{widget_id}-plot" data-chart="{spec}"'
+        ' role="img" aria-label="{description}"'
+        "{height_attributes}></div>{under}</figure>"
+    ).format(
+        root_attributes=root_attributes,
+        caption=caption,
+        corner=corner,
+        widget_id=widget_id,
+        spec=spec,
+        description=description,
+        height_attributes=height_attributes,
+        under=under,
+    )
 
 
 class PieChartViewLike(ViewLike, Protocol):
@@ -558,6 +595,162 @@ def _slice_path(part: DrawnSlice, hole: float) -> str:
         f"{outer} L {_pie_point(part.end, hole)} A {radius} 0 0 0 {_pie_point(middle, hole)}"
         f" A {radius} 0 0 0 {_pie_point(part.start, hole)} Z"
     )
+
+
+class HeatmapViewLike(ViewLike, Protocol):
+    title: str
+    x: Axis
+    y: Axis
+    grid: HeatmapGrid
+    color_scale: ColorScale
+    legend_title: str
+    show_values: bool
+    value_format: str
+    value_color: str | None
+    save_image_text: str
+    clicked: Signal[int, int]
+    height: int | None
+
+
+def _labels_spec(labels: tuple[GridLabel, ...], edges: list[float]) -> dict[str, Any]:
+    """Get what the page's script places a grid's columns or rows with.
+
+    Their cells' edges, their labels' texts, and for names, that the axis names them.
+    """
+    spec: dict[str, Any] = {
+        "edges": edges,
+        "texts": [HeatmapGrid.label_text(label) for label in labels],
+    }
+    if any(isinstance(label, str) for label in labels):
+        spec["named"] = True
+    return spec
+
+
+class WebHeatmapRenderer(WebRenderer[HeatmapViewLike]):
+    """A heatmap the page's script draws with uPlot, from the JSON in its `data-chart`.
+
+    The server gives each cell its color, its value's text and the color of that text
+    (`HeatmapView.cell_colors`): the script paints rectangles and writes the texts that fit.
+    The user zooms by dragging across it, back out with a double click, and reads the
+    hovered cell's labels and value in the legend under it. A click posts its point, and
+    `clicked` emits the cell under it. The scale's legend is HTML under the plot (see
+    `color_legend_html`). With matplotlib, its corner downloads its image, at the user's
+    zoom, as `WebChartRenderer`'s does.
+    """
+
+    _role = "heatmap"
+    is_labelable = False
+
+    def __init__(self, view: HeatmapViewLike) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(
+            dict.fromkeys(
+                (
+                    "title",
+                    "x",
+                    "y",
+                    "grid",
+                    "color_scale",
+                    "legend_title",
+                    "show_values",
+                    "value_format",
+                    "value_color",
+                    "save_image_text",
+                    "height",
+                ),
+                self._mark_dirty,
+            )
+        )
+
+    def heatmap_json(self) -> str:
+        """Get what the page's script draws, as JSON."""
+        view = self._view
+        grid = view.grid
+        colors = HeatmapView.cell_colors(grid, view.color_scale)
+        spec: dict[str, Any] = {
+            "heatmap": True,
+            "title": view.title,
+            "x": _axis_spec(view.x, is_log=False),
+            "y": _axis_spec(view.y, is_log=False),
+            "columns": _labels_spec(grid.columns, grid.column_edges()),
+            "rows": _labels_spec(grid.rows, grid.row_edges()),
+            # what the legend shows at the cursor, each after its title, if any
+            "titles": [view.x.label, view.y.label, view.legend_title],
+            "colors": colors,
+            "texts": [
+                [HeatmapView.value_text(value, view.value_format) for value in row]
+                for row in grid.values
+            ],
+        }
+        if view.show_values:
+            spec["inks"] = [
+                [
+                    None if color is None else HeatmapView.value_ink(color, view.value_color)
+                    for color in row
+                ]
+                for row in colors
+            ]
+        return json.dumps(spec, allow_nan=False, separators=(",", ":"))
+
+    def _description(self) -> str:
+        """Describe the heatmap to a screen reader, which can't read its canvas."""
+        view = self._view
+        parts = [view.legend_title, view.y.label, view.x.label]
+        described = " by ".join(part for part in parts if part != "")
+        return ": ".join(part for part in (view.title, described) if part != "")
+
+    @override
+    def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        # a click on the plot (see `charts.js`), at a point in the axes' values
+        if event != "click" or not self.is_enabled:
+            super().dispatch(event, form)
+        try:
+            x, y = float(form.get("x", "")), float(form.get("y", ""))
+        except ValueError:
+            raise UnsupportedEventError(self, event) from None
+        if not (math.isfinite(x) and math.isfinite(y)):
+            super().dispatch(event, form)
+        cell = self._view.grid.cell_at(x, y)
+        if cell is not None:  # else between the cells' edges and the plot's
+            self._view.clicked.emit(*cell)
+
+    def image(self, image_format: str, query: Mapping[str, str]) -> tuple[str, bytes]:
+        """Draw the heatmap's image, e.g. at the zoom in `query` (`x_min`, `x_max`...).
+
+        Returns the file's name and content; raises `ValueError` for a format or a
+        range it can't draw, and `ImportError` without matplotlib.
+        """
+        view = self._view
+        assert isinstance(view, HeatmapView)  # the heatmap renderer's only view
+        options = chartimage.ImageOptions(
+            x_range=_query_range(query, "x"), y_range=_query_range(query, "y")
+        )
+        content = chartimage.chart_image_bytes(view, image_format, options)
+        return chartimage.image_name(view.title, image_format.lower()), content
+
+    @override
+    def to_html(self, *, oob: bool = False) -> Markup:
+        view = self._view
+        span = HeatmapView.color_range(view.grid, view.color_scale)
+        legend = Markup('<div class="flex w-full flex-col gap-1">{}</div>').format(
+            color_legend_html(view.color_scale, view.legend_title, *(span or (None, None)))
+        )
+        # matplotlib draws the image: no download without it
+        corner = (
+            _image_download_html(self.widget_id, view.save_image_text)
+            if chartimage.is_available()
+            else Markup()
+        )
+        return _figure_html(
+            self._root_attributes(oob=oob),
+            view.title,
+            corner,
+            self.widget_id,
+            self.heatmap_json(),
+            self._description(),
+            view.height,
+            legend,
+        )
 
 
 class ColorLegendViewLike(ViewLike, Protocol):

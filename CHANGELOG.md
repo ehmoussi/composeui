@@ -16,6 +16,13 @@ backends' modules included, can change in any release without an entry here.
   in one slice, the rest. `hole` makes it a donut chart. On Qt, Textual, the web, and report
   images.
 
+- `HeatmapView` shows a grid of values, each cell in the color of its value by a `ColorScale`,
+  with the scale's legend under it, on Qt, Textual, the web, and report images. Its
+  `HeatmapGrid` labels the columns and the rows with names or numbers, and cells of numbers can
+  have different widths. With `show_values`, each cell writes its value, in black or white or in
+  `value_color`, when it fits. Qt and the web show the cell under the pointer, and `clicked`
+  emits the cell clicked. `chart_figure` and `save_chart_image` take a `HeatmapView` too.
+
 - `Series.histogram(name, edges, heights)` draws a bar across each bin of a histogram, from
   one edge to the next, so that bins of different widths show as they are. Several histograms
   overlay each other, each one showing through, or stack bin by bin with

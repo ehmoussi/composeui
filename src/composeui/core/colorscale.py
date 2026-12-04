@@ -33,6 +33,8 @@ _COOL_TO_WARM = (
     "#dddcdc", "#ecd3c5", "#f5c4ac", "#f7b093", "#f4987a", "#eb7d62", "#dd5f4b", "#ca3b37",
     "#b40426",
 )  # fmt: skip
+#: the brightness above which a background takes black text, else white
+_LIGHT_BACKGROUND = 0.5
 #: the steps of the ticks, times a power of ten: each tick's text then has few digits
 _TICK_STEPS = (1, 2, 5, 10)
 
@@ -219,6 +221,13 @@ class ColorScale:
         digits = max(0, -math.floor(math.log10(step)))
         first, last = span(step)
         return [round(index * step, digits) + 0.0 for index in range(first, last + 1)]
+
+
+def text_color(background: str) -> str:
+    """Get the color of a text on `background` (#rrggbb): black or white, which reads on it."""
+    red, green, blue = (int(background[i : i + 2], 16) / 255 for i in (1, 3, 5))
+    brightness = 0.299 * red + 0.587 * green + 0.114 * blue
+    return "#000000" if brightness > _LIGHT_BACKGROUND else "#ffffff"
 
 
 def _position(value: float, low: float, high: float, middle: Optional[float]) -> float:

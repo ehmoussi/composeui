@@ -166,8 +166,8 @@ module = ["pyqtgraph", "pyqtgraph.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-# the chart widget and its tests pass around pyqtgraph's untyped classes
-module = ["composeui.qtcore.widgets.qchart", "tests.qtcore.*"]
+# the chart and heatmap widgets and their tests pass around pyqtgraph's untyped classes
+module = ["composeui.qtcore.widgets.qchart", "composeui.qtcore.widgets.qheatmap", "tests.qtcore.*"]
 disallow_any_unimported = false
 
 [[tool.mypy.overrides]]

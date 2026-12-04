@@ -1,0 +1,293 @@
+"""A heatmap over pyqtgraph: its cells, zoomed and panned with the mouse, its legend under it."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import pyqtgraph as pg
+from qtpy.QtCore import QEvent, QPointF, QRectF, QSize, Qt
+from qtpy.QtCore import Signal as QtSignal
+from qtpy.QtGui import QAction, QColor, QPainter, QPalette
+from qtpy.QtWidgets import QVBoxLayout, QWidget
+from typing_extensions import override
+
+from composeui.core import chartimage
+from composeui.core.colorscale import ColorScale
+from composeui.core.view import Axis, HeatmapGrid, HeatmapView
+from composeui.qtcore.widgets.qchart import _tabular_font
+from composeui.qtcore.widgets.qcolorlegend import QColorLegend
+
+if TYPE_CHECKING:
+    from qtpy.QtWidgets import QStyleOptionGraphicsItem
+
+#: the hover's rate, per second: a mouse sends far more moves than that
+_HOVER_RATE = 30
+#: the size a heatmap asks of its layout, in pixels, its legend's included
+_SIZE_HINT = (600, 480)
+#: the room around a value written in its cell, in pixels
+_TEXT_MARGIN = 2
+
+
+class _Cells(pg.GraphicsObject):  # type: ignore[misc]
+    """The cells of a grid, each a rectangle of its color, its value written in it if it fits.
+
+    Drawn in the screen's pixels: a value's text keeps its size at any zoom.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.grid = HeatmapGrid()
+        self.colors: list[list[str | None]] = []
+        #: the texts written in the cells, by row; empty: none
+        self.texts: list[list[str]] = []
+        self.inks: list[list[str]] = []
+        self._columns: list[float] = []
+        self._rows: list[float] = []
+
+    def set_cells(
+        self,
+        grid: HeatmapGrid,
+        colors: list[list[str | None]],
+        texts: list[list[str]],
+        inks: list[list[str]],
+    ) -> None:
+        self.prepareGeometryChange()
+        self.grid, self.colors, self.texts, self.inks = grid, colors, texts, inks
+        self._columns, self._rows = grid.column_edges(), grid.row_edges()
+        self.informViewBoundsChanged()
+        self.update()
+
+    def boundingRect(self) -> QRectF:  # noqa: N802 (Qt's name)
+        if len(self._columns) == 0 or len(self._rows) == 0:
+            return QRectF()
+        left, right, bottom, top = (
+            self._columns[0],
+            self._columns[-1],
+            self._rows[0],
+            self._rows[-1],
+        )
+        return QRectF(left, bottom, right - left, top - bottom)
+
+    def paint(
+        self, painter: QPainter, _option: QStyleOptionGraphicsItem, _widget: QWidget | None = None
+    ) -> None:
+        transform = painter.transform()
+        # in pixels from here: the cells' edges and their texts at any zoom
+        painter.resetTransform()
+        painter.setPen(Qt.PenStyle.NoPen)
+        visible = painter.viewport()
+        metrics = painter.fontMetrics()
+        cells = self.cell_rects(transform)
+        for row, (row_colors, row_rects) in enumerate(zip(self.colors, cells)):
+            for column, (color, rect) in enumerate(zip(row_colors, row_rects)):
+                if color is not None and rect.intersects(QRectF(visible)):
+                    painter.fillRect(rect, QColor(color))
+                    text = self.texts[row][column] if len(self.texts) > 0 else ""
+                    if text != "" and self.fits(
+                        metrics.horizontalAdvance(text), metrics.height(), rect
+                    ):
+                        painter.setPen(QColor(self.inks[row][column]))
+                        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
+                        painter.setPen(Qt.PenStyle.NoPen)
+
+    def cell_rects(self, transform: Any) -> list[list[QRectF]]:
+        """Get each cell's rectangle in pixels, by row, through the view's `transform`."""
+        return [
+            [
+                transform.mapRect(QRectF(QPointF(left, bottom), QPointF(right, top))).normalized()
+                for left, right in zip(self._columns, self._columns[1:])
+            ]
+            for bottom, top in zip(self._rows, self._rows[1:])
+        ]
+
+    @staticmethod
+    def fits(width: float, height: float, rect: QRectF) -> bool:
+        """Tell whether a text of `width` and `height` fits in a cell of `rect`, with a margin."""
+        return width + 2 * _TEXT_MARGIN <= rect.width() and height <= rect.height()
+
+
+class QHeatmap(QWidget):
+    """A heatmap: a plot of colored cells, and the legend of their colors under it.
+
+    Hovering a cell shows its labels and value, and a click on one emits `cell_clicked`.
+    Its axes and text follow the application's palette, changing with it; the cells'
+    colors are data, the same in every theme.
+    """
+
+    #: the user asked for the heatmap's image, from its context menu's Save Image
+    save_image_requested = QtSignal()
+    #: the user clicked a cell: its column, then its row
+    cell_clicked = QtSignal(int, int)
+    #: whether `__init__` is done: pyqtgraph's own changes the palette before it is
+    _is_built = False
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._grid = HeatmapGrid()
+        self._scale = ColorScale.sequential()
+        self._x = Axis()
+        self._y = Axis()
+        self._legend_title = ""
+        self._show_values = False
+        self._value_format = ""
+        self._value_color: str | None = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.plot = pg.PlotWidget()
+        layout.addWidget(self.plot, 1)
+        self.legend = QColorLegend()
+        layout.addWidget(self.legend)
+        plot = self.plot.getPlotItem()
+        plot.hideButtons()
+        # the cells reach the axes
+        plot.getViewBox().setDefaultPadding(0)
+        self._cells = _Cells()
+        plot.addItem(self._cells)
+        self._hover = pg.TextItem(anchor=(0, 1))
+        self._hover.setFont(_tabular_font())
+        self._hover.setVisible(False)
+        self._hover.setZValue(2)
+        plot.addItem(self._hover, ignoreBounds=True)
+        self.plot.scene().sigMouseClicked.connect(self._on_mouse_clicked)
+        self._mouse_proxy = pg.SignalProxy(
+            self.plot.scene().sigMouseMoved, rateLimit=_HOVER_RATE, slot=self._on_mouse_moved
+        )
+        #: only with matplotlib, which draws the image
+        self.save_image_action = QAction(self)
+        self.save_image_action.triggered.connect(self.save_image_requested.emit)
+        if chartimage.is_available():
+            plot.getViewBox().menu.addAction(self.save_image_action)
+        self._is_built = True
+        self._apply_palette()
+
+    def set_title(self, title: str) -> None:
+        self.plot.getPlotItem().setTitle(title or None)
+        self._apply_palette()
+
+    def set_axis(self, side: str, axis: Axis) -> None:
+        """Label the x axis, at the "bottom", or the y axis, at the "left"."""
+        if side == "bottom":
+            self._x = axis
+        else:
+            self._y = axis
+        self.plot.getPlotItem().setLabel(side, axis.title or None, units=axis.unit or None)
+
+    def set_grid(self, grid: HeatmapGrid) -> None:
+        """Show `grid`'s cells: a grid of other cells fits the view to them again."""
+        old = self._grid
+        self._grid = grid
+        plot = self.plot.getPlotItem()
+        for side, labels in (("bottom", grid.columns), ("left", grid.rows)):
+            names = [label for label in labels if isinstance(label, str)]
+            # names at their indexes, every one; numbers, pyqtgraph's round ticks
+            plot.getAxis(side).setTicks([list(enumerate(names))] if len(names) > 0 else None)
+        # the first row of names at the top
+        plot.getViewBox().invertY(grid.has_named_rows)
+        if (old.column_edges(), old.row_edges()) != (grid.column_edges(), grid.row_edges()):
+            plot.getViewBox().enableAutoRange()
+        self._draw()
+        self._hover.setVisible(False)
+
+    def set_scale(self, scale: ColorScale) -> None:
+        self._scale = scale
+        self._draw()
+
+    def set_legend_title(self, title: str) -> None:
+        self._legend_title = title
+        self.legend.set_title(title)
+
+    def set_values_shown(self, *, shown: bool, value_format: str, color: str | None) -> None:
+        """Write each value in its cell, in `value_format`, in `color` or black or white."""
+        self._show_values, self._value_format, self._value_color = shown, value_format, color
+        self._draw()
+
+    def _draw(self) -> None:
+        grid = self._grid
+        colors = HeatmapView.cell_colors(grid, self._scale)
+        texts: list[list[str]] = []
+        inks: list[list[str]] = []
+        if self._show_values:
+            texts = [
+                [HeatmapView.value_text(value, self._value_format) for value in row]
+                for row in grid.values
+            ]
+            inks = [
+                [
+                    "" if color is None else HeatmapView.value_ink(color, self._value_color)
+                    for color in row
+                ]
+                for row in colors
+            ]
+        self._cells.set_cells(grid, colors, texts, inks)
+        span = HeatmapView.color_range(grid, self._scale)
+        self.legend.show_scale(self._scale, *(span or (None, None)))
+
+    def shown_range(self) -> tuple[tuple[float, float], tuple[float, float]]:
+        """Get the x and y ranges the plot shows, e.g. zoomed into."""
+        x_range, y_range = self.plot.getPlotItem().getViewBox().viewRange()
+        return (x_range[0], x_range[1]), (y_range[0], y_range[1])
+
+    @override
+    def sizeHint(self) -> QSize:
+        return QSize(*_SIZE_HINT)
+
+    def hover_text(self) -> str:
+        """Get what the hover shows, empty while the cursor is off the cells."""
+        return str(self._hover.toPlainText()) if self._hover.isVisible() else ""
+
+    def _cell_at(self, scene_position: QPointF) -> tuple[int, int] | None:
+        view_box = self.plot.getPlotItem().getViewBox()
+        if not view_box.sceneBoundingRect().contains(scene_position):
+            return None
+        position = view_box.mapSceneToView(scene_position)
+        return self._grid.cell_at(position.x(), position.y())
+
+    def _on_mouse_clicked(self, event: Any) -> None:
+        """Emit `cell_clicked` for a left click on a cell."""
+        if event.button() != Qt.MouseButton.LeftButton or event.double():
+            return  # the right button opens the context menu
+        cell = self._cell_at(event.scenePos())
+        if cell is not None:
+            self.cell_clicked.emit(*cell)
+
+    def _on_mouse_moved(self, event: tuple[Any, ...]) -> None:
+        """Show the labels and the value of the cell under the cursor, or hide them."""
+        scene_position = event[0]
+        cell = self._cell_at(scene_position)
+        if cell is None:
+            self._hover.setVisible(False)
+            return
+        lines = HeatmapView.cell_lines(
+            self._grid,
+            *cell,
+            x=self._x,
+            y=self._y,
+            legend_title=self._legend_title,
+            value_format=self._value_format,
+        )
+        self._hover.setText("\n".join(lines))
+        self._hover.setPos(self.plot.getPlotItem().getViewBox().mapSceneToView(scene_position))
+        self._hover.setVisible(True)
+
+    @override
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.PaletteChange and self._is_built:
+            self._apply_palette()
+
+    def _apply_palette(self) -> None:
+        palette = self.palette()
+        background = palette.color(QPalette.ColorRole.Window)
+        text = palette.color(QPalette.ColorRole.WindowText)
+        self.plot.setBackground(background)
+        plot = self.plot.getPlotItem()
+        for name in ("bottom", "left"):
+            axis = plot.getAxis(name)
+            axis.setPen(text)
+            axis.setTextPen(text)
+        plot.titleLabel.setText(plot.titleLabel.text, color=text)
+        # over the cells, on the background, so it reads on any of their colors
+        hover_background = QColor(background)
+        hover_background.setAlpha(220)
+        self._hover.fill = pg.mkBrush(hover_background)
+        self._hover.setColor(text)
