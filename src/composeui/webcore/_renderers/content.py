@@ -11,7 +11,7 @@ from markupsafe import Markup
 from typing_extensions import override
 
 from composeui.core.renderer import ViewLike
-from composeui.core.view import FormRowView, NotificationBar, StatusBar
+from composeui.core.view import FormRowView, NotificationBar, NotificationPermission, StatusBar
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -455,6 +455,12 @@ _NOTIFICATION_CLASSES: Final[dict[LogType, str]] = {
 }
 
 
+#: the permissions that the page reports, by their names in `data-permission`
+_PERMISSIONS: Final[dict[str, NotificationPermission]] = {
+    permission.value: permission for permission in NotificationPermission
+}
+
+
 class WebNotificationBarRenderer(WebRenderer[NotificationBar]):
     """A message above the page's card, kept in view below the header, with a close button."""
 
@@ -463,7 +469,20 @@ class WebNotificationBarRenderer(WebRenderer[NotificationBar]):
     def __init__(self, view: NotificationBar) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
-            dict.fromkeys(("message", "kind", "timeout", "close_text"), self._mark_dirty)
+            dict.fromkeys(
+                (
+                    "message",
+                    "kind",
+                    "timeout",
+                    "close_text",
+                    "title",
+                    "system_message",
+                    "system_number",
+                    "permission",
+                    "permission_asks",
+                ),
+                self._mark_dirty,
+            )
         )
 
     @override
@@ -473,6 +492,18 @@ class WebNotificationBarRenderer(WebRenderer[NotificationBar]):
             attributes += " hidden"  # as on Qt and Textual: an empty bar takes no room
         # an alert is read out as it comes, a status when the reader is idle
         role = "status" if self._view.kind == LogType.INFO else "alert"
+        # what `page.js` gives the browser's notifications: it sends a message whose system
+        # number is new to it, also once the bar no longer shows it, and asks the permission
+        # at a new count of asks
+        attributes += Markup(
+            ' data-system="{}" data-title="{}" data-body="{}" data-permission="{}" data-asks="{}"'
+        ).format(
+            self._view.system_number,
+            self._view.title,
+            self._view.system_message,
+            self._view.permission.value,
+            self._view.permission_asks,
+        )
         # `number`: a close of a message replaced since comes too late (`dismiss`)
         return Markup(
             '<div {attributes} role="{role}"{auto_clear}'
@@ -504,6 +535,9 @@ class WebNotificationBarRenderer(WebRenderer[NotificationBar]):
 
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        if event == "permission" and form.get("value") in _PERMISSIONS:
+            self._view.report_permission(_PERMISSIONS[form["value"]])
+            return
         number = form.get("number", "")
         if event != "close" or not (number.isascii() and number.isdigit()):
             super().dispatch(event, form)

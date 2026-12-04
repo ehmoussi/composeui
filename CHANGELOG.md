@@ -11,6 +11,12 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `MainView.notify_system(message, kind, title=)` shows a message as `notify` does, and by the
+  system while the app's window or tab isn't the one in front: in the notification area on Qt,
+  as the browser's notification on the web, and as the terminal's bell on Textual. On the web,
+  `ask_system_notifications`, from a click's callback, asks the user's permission;
+  `system_notifications` and `notification.permission_changed` say whether it was given.
+
 - `HorizontalView.vertical_align` puts a view shorter than its row, such as a line of text
   beside a button, in the middle of the row's height (`Align.CENTER`) or at its bottom
   (`Align.END`), not at its top. `align` takes `Align.CENTER` too, to pack the views in the

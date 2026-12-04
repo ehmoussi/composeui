@@ -400,7 +400,10 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
 - **Show a failure with `main_view.notify(message, LogType.ERROR)`**, not the status bar,
   whose message goes after a few seconds: the error stays above the page until the user
   closes it. Keep the status bar for a passing message, such as "Saved". ComposeUI shows its
-  own failures and a model's refusals (`refusing`) this way. See
+  own failures and a model's refusals (`refusing`) this way. For what the user waits for in
+  another window, such as the end of a long run, use `main_view.notify_system(message, kind)`:
+  the system shows it too while the app isn't in front (on the web, once a click's callback
+  called `ask_system_notifications`). See
   https://ehmoussi.github.io/composeui/user-guide/building-views.html#notifications
 - **Ask a confirmation with `dialog.ask(on_accept, on_reject=None)`**, not a field that
   keeps what the dialog is about: it opens the dialog and calls one function once the user

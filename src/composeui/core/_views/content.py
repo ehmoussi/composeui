@@ -120,6 +120,20 @@ class StatusBar(View):
 #     SaveFile = enum.auto()
 
 
+class NotificationPermission(enum.Enum):
+    """Whether the system shows the app's notifications (`MainView.notify_system`)."""
+
+    #: the system shows them
+    GRANTED = "granted"
+    #: the user refused them: only the browser's settings can allow them again
+    DENIED = "denied"
+    #: the browser asks the user first (`MainView.ask_system_notifications`)
+    ASK = "ask"
+    #: the backend or the browser has none: a page served without HTTPS, outside
+    #: ``localhost``, a desktop without a notification area, or a terminal
+    UNAVAILABLE = "unavailable"
+
+
 @define_view
 class NotificationBar(View):
     """A message above the page, with its severity, such as an error that stays until closed.
@@ -140,6 +154,23 @@ class NotificationBar(View):
     close_text: str = attrs.field(default=T("Close"), metadata={UI_TEXT: True})
     #: the user closed the message, never emitted when the app clears it
     closed: SignalNoArgs = attrs.Factory(SignalNoArgs)
+    #: the title of the last message that went to the system's notifications too
+    title: str = attrs.field(default="", init=False, metadata={OMIT: True})
+    #: that message, kept once the bar no longer shows it: a page behind may fetch it later
+    system_message: str = attrs.field(default="", init=False, metadata={OMIT: True})
+    #: that message's `number`; 0 if none
+    system_number: int = attrs.field(default=0, init=False, metadata={OMIT: True})
+    #: whether the system shows the notifications: Qt sets it as it makes the window, the
+    #: web's page as it loads and after an ask
+    permission: NotificationPermission = attrs.field(
+        default=NotificationPermission.UNAVAILABLE, init=False, metadata={OMIT: True}
+    )
+    #: counts the app's requests for the browser's permission (`ask_permission`)
+    permission_asks: int = attrs.field(default=0, init=False, metadata={OMIT: True})
+    #: the web's page reported another permission: as it loads, or the user's answer to an ask
+    permission_changed: Signal[NotificationPermission] = attrs.Factory(
+        Signal[NotificationPermission]
+    )
     #: counts the messages shown: a close of an earlier one comes too late (see `dismiss`)
     _number: int = attrs.field(default=0, init=False, repr=False, eq=False, metadata={OMIT: True})
     _timer: _MessageTimer = attrs.field(
@@ -151,17 +182,39 @@ class NotificationBar(View):
         """The number of the message shown, which a close button gives back to `dismiss`."""
         return self._number
 
-    def show(self, message: str, kind: LogType = LogType.INFO) -> None:
+    def show(
+        self, message: str, kind: LogType = LogType.INFO, *, system_title: Optional[str] = None
+    ) -> None:
         """Show `message` as `kind`, instead of the message shown.
 
-        The same message again is the same one: only its timeout starts again.
+        The same message again is the same one: only its timeout starts again. With a
+        `system_title`, the system also shows it under that title when the app's window or tab
+        isn't the one in front: the same message again is then another one.
         """
-        if (message, kind) != (self.message, self.kind):
+        if system_title is not None or (message, kind) != (self.message, self.kind):
             self._number += 1
         self.kind = kind
         self.message = message
+        if system_title is not None:
+            self.title = system_title
+            self.system_message = message
+            self.system_number = self._number  # last: the renderers send on its change
         timeout = self.timeout if kind == LogType.INFO else 0
         self._timer.start(self, timeout, self.clear)
+
+    def ask_permission(self) -> None:
+        """Ask the browser's user to allow the system's notifications, if it asks first.
+
+        Only from a click's callback: a browser can refuse to ask without a recent click.
+        Elsewhere than on the web, nothing happens.
+        """
+        self.permission_asks += 1
+
+    def report_permission(self, permission: NotificationPermission) -> None:
+        """Take `permission` as the browser's answer, and emit `permission_changed` if new."""
+        if permission != self.permission:
+            self.permission = permission
+            emit_if_made(self, "permission_changed", permission)
 
     def clear(self) -> None:
         """Remove the message, without `closed`: the user didn't close it."""

@@ -329,6 +329,8 @@ class TextualNotificationBarRenderer(TextualWidgetRenderer[NotificationBar, Hori
         super().__init__(view)
         self._label = Static(markup=False)
         self._close = ComposeButton()
+        #: the last message sent to the system: the render's refresh sends none
+        self._sent_number = view.system_number
         self._refresh_dispatcher.update(
             {
                 "is_visible": self._refresh_shown,
@@ -336,6 +338,11 @@ class TextualNotificationBarRenderer(TextualWidgetRenderer[NotificationBar, Hori
                 "kind": self._refresh_kind,
                 "timeout": self._noop,
                 "close_text": self._refresh_close_text,
+                "title": self._noop,  # a bell has none
+                "system_message": self._noop,
+                "system_number": self._refresh_system_number,
+                "permission": self._noop,
+                "permission_asks": self._noop,  # a terminal asks no permission
             }
         )
 
@@ -375,6 +382,15 @@ class TextualNotificationBarRenderer(TextualWidgetRenderer[NotificationBar, Hori
 
     def _refresh_close_text(self, _view: NotificationBar, _bar: Horizontal, value: str) -> None:
         self._close.tooltip = value
+
+    def _refresh_system_number(self, _view: NotificationBar, bar: Horizontal, value: int) -> None:
+        if value <= self._sent_number:
+            return
+        self._sent_number = value
+        # the terminal's own focus, which it reports when it can; else always in front. Not
+        # before the app runs (no `app` yet): the bar shows the message once it does
+        if bar.is_attached and not bar.app.app_focus:
+            bar.app.bell()
 
     @staticmethod
     def _noop(_view: NotificationBar, _bar: Horizontal, _value: Any) -> None:

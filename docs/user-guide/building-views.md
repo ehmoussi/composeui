@@ -371,6 +371,67 @@ error or a warning out at once to a screen reader, and an information when the r
 [`src/examples/markdownviewer.py`](../../src/examples/markdownviewer.py) says in a notification why
 a file can't be read.
 
+### System notifications
+
+`notify_system` shows a message as `notify` does. When the app's window or tab isn't the one in
+front, the system also shows it. Use it for what the user waits for in another window, such as
+the end of a long run:
+
+```python
+from composeui.core.view import LogType
+
+main_view.notify_system("Run 12 failed: no licence left.", LogType.ERROR, title="Runs")
+```
+
+- **The bar shows it too,** with the rules of `notify`. The user sees it on coming back.
+- **The title** is the app's title (`main_view.title`) when `title` is empty.
+- **The same message again goes to the system again,** for example when a second run ends with
+  the same text.
+- **`main_view.system_notifications`** says whether the system shows them, a
+  `NotificationPermission`: `GRANTED`, `DENIED`, `ASK` or `UNAVAILABLE`. Qt knows it once the
+  window is made, the web once the page has loaded. Until then, and on Textual, it is
+  `UNAVAILABLE`.
+
+Qt shows the message in the system's notification area, with an icon of its kind. The icon stays
+in the area until the app is in front again. A click on the message brings the window back, when
+the desktop reports the click. The taskbar also shows that the window wants the user. A desktop
+without a notification area, such as GNOME without an extension, shows only that:
+`system_notifications` is then `UNAVAILABLE`.
+Textual rings the terminal's bell when the terminal reports that it doesn't have the focus.
+
+The web shows the browser's notification once the user allows it. A browser can refuse to ask
+without a recent click, so ask from a button's callback with `ask_system_notifications`. The page
+reports the permission as it loads and after the user's answer, each time with
+`notification.permission_changed`. A change in the browser's settings shows at the page's next
+load:
+
+```python
+from composeui.core.view import ButtonView, MainView, NotificationPermission, child, define_view
+
+
+@define_view
+class RunsMainView(MainView):
+    app_title = "Runs"
+
+    allow: ButtonView = child(ButtonView, text="Allow notifications", is_visible=False)
+
+
+def build_main_view() -> RunsMainView:
+    main_view = RunsMainView()
+    main_view.allow.clicked.connect(main_view.ask_system_notifications)
+
+    def show_allow(permission: NotificationPermission) -> None:
+        main_view.allow.is_visible = permission == NotificationPermission.ASK
+
+    main_view.notification.permission_changed.connect(show_allow)
+    return main_view
+```
+
+A page served over plain HTTP, except on `localhost`, has no notifications: the browser gives them
+only to a secure page. `system_notifications` is then `UNAVAILABLE`. A background tab gets the
+message from the jobs' poller, which the browser can slow down to once a minute. When several
+system messages come between two polls, the tab shows only the last one.
+
 ### The app's icon
 
 A `MainView` shows its `app_icon`, an image file, as the app's icon. The default is

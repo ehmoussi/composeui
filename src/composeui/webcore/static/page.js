@@ -197,6 +197,70 @@
     // a file's link shows nothing: the toast shows only a refused tab's link
     marker.hidden = !marker.querySelector("a[data-open]:not([hidden])");
   }
+  /* the browser's notifications of `MainView.notify_system` (see `WebNotificationBarRenderer`):
+     a system message whose number is new to the page goes to the system while the tab isn't
+     the one in front, also once the bar no longer shows it (an information times out before
+     a tab behind polls again), and a new count of asks asks the permission. Both counts
+     start at the page's load: a reload shows and asks nothing again. The page reports the
+     permission at its load and after an ask: a change in the browser's settings, at the
+     next load. */
+  /** @type {number | null} */
+  var sentSystem = null;
+  var seenAsks = 0;
+  function notificationBar() {
+    return /** @type {HTMLElement | null} */ (
+      document.querySelector('[data-cui="notification_bar"]')
+    );
+  }
+  function notificationPermission() {
+    if (!("Notification" in window) || !window.isSecureContext) return "unavailable";
+    return Notification.permission === "default" ? "ask" : Notification.permission;
+  }
+  function reportPermission() {
+    var bar = notificationBar();
+    var permission = notificationPermission();
+    if (bar === null || bar.dataset.permission === permission) return;
+    bar.dataset.permission = permission; // not twice before the server's answer swaps it
+    htmx.ajax("post", "/_composeui/widget/" + bar.id, {
+      source: bar,
+      swap: "none",
+      values: {event: "permission", value: permission},
+    });
+  }
+  function syncNotifications() {
+    var bar = notificationBar();
+    if (bar === null) return;
+    var system = Number(bar.dataset.system);
+    var asks = Number(bar.dataset.asks);
+    if (sentSystem === null) {
+      sentSystem = system;
+      seenAsks = asks;
+      reportPermission();
+      return;
+    }
+    if (system > sentSystem) {
+      sentSystem = system;
+      var inFront = document.visibilityState === "visible" && document.hasFocus();
+      if (!inFront && notificationPermission() === "granted") {
+        try {
+          var shown = new Notification(bar.dataset.title || document.title, {
+            body: bar.dataset.body || "",
+          });
+          shown.addEventListener("click", function () {
+            window.focus();
+            shown.close();
+          });
+        } catch (error) {
+          /* Chrome on Android makes them only from a service worker: the bar shows it */
+        }
+      }
+    }
+    if (asks > seenAsks) {
+      seenAsks = asks;
+      // a browser asks only shortly after a click: this is the answer to the click's post
+      if (notificationPermission() === "ask") Notification.requestPermission().then(reportPermission);
+    }
+  }
   document.addEventListener("click", function (event) {
     var link = /** @type {HTMLElement} */ (event.target).closest("#cui-downloads a[data-open]");
     if (!link) return;
@@ -1345,6 +1409,7 @@
   document.addEventListener("DOMContentLoaded", function () {
     openDialogs();
     startDownloads();
+    syncNotifications();
     syncCharts();
     syncMaps();
     syncMeshes();
@@ -1357,6 +1422,7 @@
       syncSidebarToggles();
       openDialogs();
       startDownloads();
+      syncNotifications();
       syncPage();
       syncCharts();
       syncMaps();

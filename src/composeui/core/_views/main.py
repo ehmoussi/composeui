@@ -49,7 +49,7 @@ from composeui.core._views.base import (
 from composeui.core._views.charts import ChartView
 from composeui.core._views.choices import ChoicesMixin
 from composeui.core._views.containers import PageWidth
-from composeui.core._views.content import NotificationBar, StatusBar
+from composeui.core._views.content import NotificationBar, NotificationPermission, StatusBar
 from composeui.core._views.controls import CheckBoxMixin
 from composeui.core._views.dialogs import (
     DialogView,
@@ -799,6 +799,38 @@ class MainView(View):
         such as "Saved".
         """
         self.notification.show(message, kind)
+
+    def notify_system(self, message: str, kind: LogType = LogType.INFO, *, title: str = "") -> None:
+        """Show `message` as `notify` does, and by the system if the app isn't in front.
+
+        Use it for what the user waits for in another window, such as the end of a long run.
+        When the app's window or tab isn't the one in front, the system shows it under
+        `title`, or the app's `title` if empty. Qt shows it in the notification area, the web
+        as the browser's notification once the user allowed it (`ask_system_notifications`),
+        and Textual rings the terminal's bell. `system_notifications` says whether the system
+        shows it. The same message again goes to the system again.
+        """
+        self.notification.show(message, kind, system_title=title or self.title)
+
+    @property
+    def system_notifications(self) -> NotificationPermission:
+        """Get whether the system shows the messages of `notify_system`.
+
+        Qt knows it once the window is made. On the web, the page says it as it loads and
+        after an ask, each time with `notification.permission_changed`: e.g. show a button
+        that calls `ask_system_notifications` while it is `ASK`. Before that, and on
+        Textual, it is `UNAVAILABLE`.
+        """
+        return self.notification.permission
+
+    def ask_system_notifications(self) -> None:
+        """Ask the browser's user to allow the messages of `notify_system`, on the web.
+
+        Call it from a click's callback, such as a button's `clicked`: a browser can refuse to
+        ask without a recent click. It asks only while `system_notifications` is `ASK`.
+        Elsewhere than on the web, it does nothing.
+        """
+        self.notification.ask_permission()
 
     def clear_notification(self) -> None:
         """Remove the message that `notify` shows, if any."""

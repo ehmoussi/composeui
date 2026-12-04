@@ -246,6 +246,19 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
 - **A text editor's Tab.** `page.js` inserts the spaces with `document.execCommand`, so that
   the browser's undo takes them back and the field posts them as it posts typing. Escape, then
   Tab, lets the browser move the focus, so that the keyboard can leave the field.
+- **The system's notifications.** The notification bar carries what `page.js` needs as data
+  attributes: the number, title and text of the last message for the system (number 0 if none),
+  the permission the server knows, and a count of the app's asks. The bar keeps that message
+  after it clears its own: an information goes after 5 s, and a tab behind can poll once a
+  minute. `page.js` keeps the last number and count that it saw, from the page's load: a new
+  number shows the browser's notification if the tab isn't in front, and a new count asks the
+  permission. Between two answers, only the last message counts. A reload shows and asks nothing
+  again, and so does a woken session's page, which reloads (`page_tag`). The ask runs as the
+  answer to the click's post arrives: a browser can ask only within a short time of a click, so
+  a slow callback may ask nothing, and the permission stays `ASK`. The page posts the permission
+  to the bar's widget route at its load and after an ask, only when it differs from the
+  server's. It doesn't watch the permission's `change` event: headless Chromium fires none, so
+  no test could check it, and the next load reports the change.
 - **The order of the listeners.** Listeners of one event and phase run in the order they were
   added, and `tables.js` adds its after all of `page.js`'s. `page.js`'s captured Enter
   dispatches `activate`, which selects a row, before `tables.js` activates it. A cell's Escape is

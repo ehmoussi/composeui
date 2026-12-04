@@ -21,6 +21,7 @@ from qtpy.QtWidgets import (
     QLabel,
     QMainWindow,
     QStatusBar,
+    QSystemTrayIcon,
     QTextBrowser,
     QToolButton,
     QWidget,
@@ -32,6 +33,7 @@ from composeui.core.view import (
     ImageView,
     LabelView,
     LogType,
+    NotificationPermission,
     TextRole,
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
@@ -42,6 +44,7 @@ from examples.pipeform import PipeMainView
 from tests.console import MAX_LINES, ColoredRunMainView, RunMainView
 from tests.markdown import HelpMainView
 from tests.metrics import JobsMainView
+from tests.notifications import RunsMainView, runs_main_view
 
 if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
@@ -351,6 +354,71 @@ def test_a_notification_shows_above_the_pages_until_the_user_closes_it(qtbot: Qt
     assert not bar.isVisible()
     assert view.notification.message == ""
     assert closes == [""]
+
+
+# offscreen Qt has no native interface for a tray icon's window
+@pytest.mark.qt_log_ignore("systemTrayWindowChanged", extend=True)
+@pytest.mark.parametrize(
+    ("has_tray", "has_app_icon"),
+    [(True, True), (True, False), (False, True)],
+    ids=["notification area", "notification area, no app icon", "no notification area"],
+)
+def test_a_system_notification_goes_to_the_desktop_only_while_the_app_is_behind(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, *, has_tray: bool, has_app_icon: bool
+) -> None:
+    if not has_app_icon:
+        monkeypatch.setattr(RunsMainView, "app_icon", None)
+    # the desktop's: offscreen Qt has no notification area, and is never in front
+    state = [Qt.ApplicationState.ApplicationActive]
+    monkeypatch.setattr(QApplication, "applicationState", staticmethod(lambda: state[0]))
+    monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", staticmethod(lambda: has_tray))
+    messages: list[tuple[str, str, QSystemTrayIcon.MessageIcon]] = []
+    monkeypatch.setattr(
+        QSystemTrayIcon,
+        "showMessage",
+        lambda _tray, title, message, icon: messages.append((title, message, icon)),
+    )
+    alerts: list[QWidget] = []
+    monkeypatch.setattr(QApplication, "alert", staticmethod(alerts.append))
+    view = runs_main_view()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    run = _widget(view.buttons.run)
+    assert view.system_notifications == (
+        NotificationPermission.GRANTED if has_tray else NotificationPermission.UNAVAILABLE
+    )
+
+    qtbot.mouseClick(run, Qt.MouseButton.LeftButton)  # in front: the bar shows it
+    label = _widget(view.notification).findChild(QLabel)
+    assert label is not None
+    assert label.text() == "Run 1 ended"
+    assert (messages, alerts) == ([], [])
+    state[0] = Qt.ApplicationState.ApplicationInactive
+    qtbot.mouseClick(run, Qt.MouseButton.LeftButton)  # e.g. a job's callback, as it ends
+
+    assert alerts == [window]  # the taskbar shows it, with or without a notification area
+    if not has_tray:
+        assert messages == []
+        return
+    application = QApplication.instance()
+    assert isinstance(application, QApplication)
+    application.applicationStateChanged.emit(state[0])  # still behind: the icon stays
+    qtbot.mouseClick(run, Qt.MouseButton.LeftButton)  # another run ends
+    assert messages == [("Runs", "Run 1 ended", QSystemTrayIcon.MessageIcon.Information)] * 2
+    tray = _widget(view.notification).findChild(QSystemTrayIcon)
+    assert tray is not None
+    assert len(_widget(view.notification).findChildren(QSystemTrayIcon)) == 1
+    assert tray.isVisible()
+    assert not tray.icon().isNull()  # else the desktop shows no icon, nor its message
+    window.showMinimized()
+    tray.messageClicked.emit()
+    assert not window.isMinimized()
+    state[0] = Qt.ApplicationState.ApplicationActive
+    application.applicationStateChanged.emit(state[0])
+    assert not tray.isVisible()
 
 
 def test_a_metric_shows_its_value_large_and_its_change_as_a_badge_colored_by_sign(
