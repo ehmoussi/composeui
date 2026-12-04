@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Callable, TypeVar, cast
 from markupsafe import Markup
 from typing_extensions import override
 
+from composeui.core._views.base import emit_if_made
 from composeui.core._views.choices import walk_tree
 from composeui.core.renderer import ViewLike
 from composeui.core.view import TreeView
@@ -16,7 +17,7 @@ from composeui.webcore.changes import _DIRTY
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from composeui.core.view import TreeNode, TreePath
+    from composeui.core.view import TreeNode, TreePath, View
 import hashlib
 from typing import TYPE_CHECKING, Generic
 
@@ -143,10 +144,10 @@ class WebComboBoxRenderer(_WebValuesRenderer[TValue]):
     def __init__(self, view: ComboBoxViewLike[TValue]) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
-            dict.fromkeys(
-                ("has_search", "search", "max_shown", "search_text", "more_text"),
-                self._mark_dirty,
-            )
+            dict.fromkeys(("has_search", "search", "search_text"), self._mark_dirty)
+        )
+        self._refresh_dispatcher.update(
+            dict.fromkeys(("value", "values", "max_shown", "more_text"), self._mark_shown)
         )
         #: the parts to swap, "summary" or "list", unless the whole is
         self._dirty_parts: set[str] = set()
@@ -157,8 +158,19 @@ class WebComboBoxRenderer(_WebValuesRenderer[TValue]):
         self._is_whole_dirty = True
         super()._mark_dirty(view, rendered_object, value)
 
+    def _mark_shown(self, view: ValuesViewLike[TValue], rendered_object: str, value: Any) -> None:
+        """Swap the choices and the summary of a list with a search, else the whole.
+
+        Not the search field, which an app's change, such as of the choices as the list opens,
+        would swap under the user's typing: htmx takes the new field's keys only once it settles.
+        """
+        if self._view.has_search and _DIRTY.get() is not None:
+            self._mark_parts("summary", "list")
+        else:
+            self._mark_dirty(view, rendered_object, value)
+
     def _mark_parts(self, *parts: str) -> None:
-        # only an event marks parts, inside its request
+        # only inside a request
         self._dirty_parts.update(parts)
         cast("dict[str, WebRenderer[Any]]", _DIRTY.get())[self.widget_id] = self
 
@@ -200,7 +212,9 @@ class WebComboBoxRenderer(_WebValuesRenderer[TValue]):
 
     def _dropdown_html(self, *, oob: bool) -> Markup:
         return Markup(
-            '<div {root_attributes} class="dropdown w-full" data-picker>{summary}'
+            '<div {root_attributes} class="dropdown w-full" data-picker hx-trigger="list-opened"'
+            ' hx-post="/_composeui/widget/{widget_id}" hx-vals=\'{{"event": "opened"}}\''
+            ' hx-swap="none">{summary}'
             '<div tabindex="-1" class="dropdown-content card z-30 mt-2 w-full bg-base-100 p-2'
             ' shadow-lg"><label class="input input-sm mb-2 w-full">{search_icon}'
             '<input id="{widget_id}-search" type="search" name="search" value="{search}"'
@@ -301,6 +315,9 @@ class WebComboBoxRenderer(_WebValuesRenderer[TValue]):
 
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        if event == "opened":
+            emit_if_made(cast("View", self._view), "opened")
+            return
         if event == "search":
             with self.stop_refresh():
                 self._view.search = form.get("search", "")

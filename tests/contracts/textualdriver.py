@@ -168,6 +168,11 @@ class TextualDriver:
             rows.append((str(option.prompt), option.value in choices.selected))
         return rows
 
+    async def open_list(self, view: View) -> None:
+        field = _widget(view)
+        assert isinstance(field, ComposeComboBox)
+        await self._open_list(field)
+
     def listed(self, view: View) -> list[str]:
         field = _widget(view)
         assert isinstance(field, ComposeComboBox)

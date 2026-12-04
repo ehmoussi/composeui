@@ -70,7 +70,7 @@ from examples.webhello import HelloApp, HelloMainView, NameRowView
 from tests.bookings import BookingMainView
 from tests.buildings import SiteMainView, SitePlanMainView
 from tests.charts import ChartPagesMainView
-from tests.choices import GroupMainView, OneBaseMainView
+from tests.choices import CheckedGroupMainView, GroupMainView, OneBaseMainView
 from tests.colorscales import ColoredTablesMainView, ColorsMainView
 from tests.console import MAX_LINES, ColoredRunMainView, RunMainView
 from tests.datafiles import DataFileMainView
@@ -5419,6 +5419,37 @@ def test_a_combobox_s_search_takes_the_keys_and_its_list_closes_on_a_pick(
         search.click()
         page.keyboard.press("Tab")  # the choices are no stops of Tab: out of the combobox
         expect(search).to_be_hidden()
+        context.close()
+
+
+def test_a_combobox_s_list_reports_its_opening_once_while_the_app_swaps_it(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=CheckedGroupMainView).create_starlette_app()
+    with _serve(app) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+        group = page.get_by_role("button", name="Group")
+        search = page.get_by_role("searchbox", name="Search")
+        checks = page.get_by_text("Checks:")
+
+        with _posted(page):
+            group.click()
+        expect(checks).to_have_text("Checks: 1")
+        expect(page.get_by_role("option").first).to_have_text("Wall 1 (1)")  # swapped open
+        expect(group).to_be_focused()  # given back by htmx: not another opening
+        with _posted(page):
+            search.press_sequentially("wall 1")
+        page.keyboard.press("ArrowDown")  # from the search field to the choices: no opening
+        expect(page.get_by_role("option", name="Wall 1 (1)")).to_be_focused()
+        expect(checks).to_have_text("Checks: 1")
+
+        page.keyboard.press("Escape")
+        expect(search).to_be_hidden()
+        with _posted(page):
+            group.click()
+        expect(checks).to_have_text("Checks: 2")
         context.close()
 
 

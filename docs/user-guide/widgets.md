@@ -380,6 +380,10 @@ assert form.group.shown.options[0] == ("GROUP_00012", "GROUP_00012")
   not save it, but a session keeps it (see
   [Saving and loading state](building-views.md#saving-and-loading-state)). `search_text` is the
   field's placeholder ("Search").
+- **The opening.** `opened` reports each time the user opens the list. Use it for an app that
+  checks its choices only then, such as whether each machine answers. The callback can change
+  `values` while the list is open: the list shows the new ones. Only a list with a search
+  reports its opening: the web can't tell when a `<select>` opens.
 
 What each backend shows, with `has_search`:
 

@@ -11,7 +11,7 @@ from textual.widgets._select import NoSelection, SelectCurrent, SelectOverlay
 from textual.widgets.option_list import Option
 from typing_extensions import override
 
-from composeui.core.signal import Signal
+from composeui.core.signal import Signal, SignalNoArgs
 
 if TYPE_CHECKING:
     from textual import events
@@ -102,6 +102,8 @@ class ComposeComboBox(Select[TValue], Generic[TValue]):
         super().__init__(_options(values))
         self.value_changed: Signal[TValue | None] = Signal()
         self.searched: Signal[str] = Signal()
+        #: the user opened the list with a search
+        self.opened: SignalNoArgs = SignalNoArgs()
 
     @override
     def compose(self) -> ComposeResult:
@@ -213,6 +215,8 @@ class ComposeComboBox(Select[TValue], Generic[TValue]):
         super()._watch_expanded(expanded)
         self._highlight_current()
         self._show_search()
+        if expanded and self._has_search:  # only the user opens it
+            self.opened.emit()
 
     @override
     def _watch_value(self, value: TValue | NoSelection) -> None:

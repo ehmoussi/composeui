@@ -30,7 +30,7 @@ from composeui.webcore.webrenderer import (
 )
 from examples.webhello import Colour, GreetingStyle, HelloMainView
 from tests.buildings import SiteMainView, styled_site
-from tests.choices import Base, ChoicesMainView
+from tests.choices import Base, CheckedGroupMainView, ChoicesMainView
 from tests.filters import FiltersMainView
 from tests.webcore.support import (
     _HOSTILE,
@@ -110,6 +110,21 @@ def test_a_check_list_posts_each_box_s_state_and_swaps_only_what_it_changes() ->
     assert isinstance(renderer, WebRenderer)
     html = renderer.to_html()
     assert _element(html, f"{widget_id}-all").tag == "span"  # no box, kept as a target
+    session.close()
+
+
+def test_a_drop_down_list_s_choices_changed_as_it_opens_swap_without_its_search_field() -> None:
+    # htmx takes the keys of a field swapped in only once it settles: the user's typing
+    # right after the opening would be lost
+    view = CheckedGroupMainView()  # relabels the choices on each opening
+    session = WebSession(view)
+    widget_id = _field_id(view.form.group)
+
+    answer = session.handle_event(widget_id, "opened", {})
+    assert answer is not None
+    assert _find(answer[0], f"{widget_id}-search") is None
+    assert _swapped(answer[0], f"{widget_id}-summary").text == "Wall 5 (1)"
+    assert _swapped(answer[0], f"{widget_id}-list").text.startswith("Wall 1 (1)Wall 2 (1)")
     session.close()
 
 

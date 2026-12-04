@@ -91,6 +91,10 @@ class Driver(Protocol):
         """
         ...
 
+    async def open_list(self, view: View) -> None:
+        """Open the list of `view`, a drop-down list with a search, as the user does."""
+        ...
+
     def listed(self, view: View) -> list[str]:
         """Read the lines of the list of `view`, a drop-down list with a search, open or not."""
         ...

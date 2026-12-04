@@ -30,7 +30,7 @@ from composeui.core._views.base import (
 from composeui.core.reactivity import (
     set_value,
 )
-from composeui.core.signal import Signal
+from composeui.core.signal import Signal, SignalNoArgs
 from composeui.core.translation import (
     T,
 )
@@ -214,7 +214,8 @@ class ComboBoxMixin(ValuesGroupMixin[TValue]):
 
     With `has_search`, the list opens with a search field above the choices, and shows only
     those whose label holds its text, in any case: the first `max_shown` of them, then a
-    line that says how many more there are.
+    line that says how many more there are. `opened` reports each time the user opens such a
+    list, for an app that checks its choices only then.
     """
 
     #: whether the list opens with a search field, which filters the choices shown
@@ -231,6 +232,8 @@ class ComboBoxMixin(ValuesGroupMixin[TValue]):
     more_text: str = attrs.field(
         default=T("{count} more: refine the search"), metadata={UI_TEXT: True}
     )
+    #: the user opened the list; only a list with a search (`has_search`) reports it
+    opened: SignalNoArgs = attrs.Factory(SignalNoArgs)
 
     @property
     def shown(self) -> OptionsShown:

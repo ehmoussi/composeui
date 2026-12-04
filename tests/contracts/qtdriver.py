@@ -166,6 +166,11 @@ class QtDriver:
     def checks(self, view: View) -> list[tuple[str, bool]]:
         return [(box.text(), box.isChecked()) for box in _check_list(view).boxes]
 
+    async def open_list(self, view: View) -> None:
+        field = _widget(view)
+        assert isinstance(field, QValueComboBox)
+        self._open_search(field)
+
     def listed(self, view: View) -> list[str]:
         field = _widget(view)
         assert isinstance(field, QValueComboBox)

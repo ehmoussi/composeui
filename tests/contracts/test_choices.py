@@ -176,6 +176,30 @@ async def test_a_drop_down_list_with_a_search_picks_among_the_choices_that_it_fi
         assert (group.value, driver.chosen(group), picks[1:]) == ("wall 1", "Wall 1", ["wall 1"])
 
 
+@pytest.mark.asyncio
+async def test_a_drop_down_list_with_a_search_reports_each_opening_by_the_user(
+    driver: Driver,
+) -> None:
+    view = _GroupMainView()
+    group = view.group
+    openings: list[str] = []
+    group.opened.connect(lambda: openings.append(group.search))
+
+    async with driver.open(view):
+        async with driver.by_code():
+            group.search = "wall"
+            group.values = {**group.values, "Wall 3": "wall 3"}
+        assert openings == []
+
+        await driver.open_list(group)
+        assert openings == ["wall"]
+        await driver.search(group, "wall 1")  # in the list open: no other opening
+        await driver.pick(group, "Wall 10")  # closes it
+        assert openings == ["wall"]
+        await driver.open_list(group)
+        assert openings == ["wall", "wall 1"]
+
+
 def _checks(field: Any, chosen: list[object]) -> list[tuple[str, bool]]:
     return [(label, value in chosen) for label, value in field.values.items()]
 

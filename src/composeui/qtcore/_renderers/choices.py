@@ -10,6 +10,7 @@ from qtpy.QtGui import QIcon
 from qtpy.QtWidgets import QHeaderView, QTreeWidget, QTreeWidgetItem, QWidget
 from typing_extensions import Protocol, override
 
+from composeui.core._views.base import emit_if_made
 from composeui.core._views.choices import walk_tree
 from composeui.core.renderer import ViewLike
 from composeui.core.view import NodeMark, TreeView
@@ -25,7 +26,7 @@ if TYPE_CHECKING:
 
     from composeui.core._views.choices import ChoicesShown, OptionsShown
     from composeui.core.signal import Signal
-    from composeui.core.view import TreeNode, TreePath
+    from composeui.core.view import TreeNode, TreePath, View
 
 
 TValue = TypeVar("TValue")
@@ -153,6 +154,7 @@ class QtComboBoxRenderer(
         if value and not self._is_search_connected:
             # only a list with a search: each slot takes time to make, and most have none
             self._connect(widget.searched, self._search)
+            self._connect(widget.opened, self._opened)
             self._is_search_connected = True
         widget.set_has_search(has_search=value)
         widget.set_search(view.search)
@@ -173,6 +175,9 @@ class QtComboBoxRenderer(
         with self.stop_refresh():
             self._view.search = text
         self._show(cast("QValueComboBox[TValue]", self._rendered_object), self._view.shown)
+
+    def _opened(self) -> None:
+        emit_if_made(cast("View", self._view), "opened")
 
 
 class MultiValuesViewLike(ViewLike, Protocol):

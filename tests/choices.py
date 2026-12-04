@@ -11,6 +11,7 @@ from composeui.core.view import (
     FormView,
     LabelRowComboBoxView,
     LabelRowMultiComboBoxView,
+    LabelView,
     MainView,
     child,
     define_view,
@@ -80,3 +81,23 @@ class GroupMainView(MainView):
     app_title = "Groups"
 
     form: GroupForm = child(GroupForm)
+
+
+@define_view
+class CheckedGroupMainView(GroupMainView):
+    """Checks its groups each time the user opens their list, and shows the count in the labels."""
+
+    checks: LabelView = child(LabelView, text="Checks: 0")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self._count = 0
+        self.form.group.opened.connect(self._check)
+
+    def _check(self) -> None:
+        self._count += 1
+        self.checks.text = f"Checks: {self._count}"
+        self.form.group.values = {
+            f"Wall {number} ({self._count})": f"wall {number}" for number in range(1, 13)
+        }

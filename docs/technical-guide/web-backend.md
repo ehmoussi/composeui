@@ -151,6 +151,13 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   choices, and sends at most `max_shown` of them: the page never holds a list of thousands. A
   search swaps only the list, and a pick the list and the summary, never the search field, which
   keeps the focus and the text being typed. A pick closes the dropdown (`data-close-dropdown`).
+  The page posts `opened` as the focus comes into the dropdown from outside. An app's change
+  of the choices or of the choice, such as in the callback of `opened`, swaps the list and the
+  summary only. htmx takes the keys of a search field swapped in only once the swap settles,
+  20 ms later, so the user's first keys would be lost. When a swap takes the element that has
+  the focus, htmx gives the focus back to the element of the same id, which is not an opening:
+  `page.js` keeps the ids of the dropdowns open, and drops one once the focus is out of it,
+  after a `focusout` or a swap.
 - **A drop-down list swapped while open.** When the app updates a multi-combobox, the response
   replaces the entire control.
   Each box has an id made from its key, so htmx gives it the focus back. But the dropdown is
