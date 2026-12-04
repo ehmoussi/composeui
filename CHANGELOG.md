@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- On the web, a page shows the other sessions' writes to a `shared` database within 2 seconds,
+  not only at the user's next request. The page asks for them every 2 seconds. These asks don't
+  keep the session from going to disk or ending: `MainView.keeps_live` keeps it while its page
+  is open.
+
 - `MainView.notify_system(message, kind, title=)` shows a message as `notify` does, and by the
   system while the app's window or tab isn't the one in front: in the notification area on Qt,
   as the browser's notification on the web, and as the terminal's bell on Textual. On the web,

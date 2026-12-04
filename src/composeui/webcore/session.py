@@ -55,7 +55,7 @@ from composeui.webcore._renderers.tables import WebSourceTableRenderer, WebTable
 from composeui.webcore.changes import collect_dirty
 from composeui.webcore.downloads import downloads_marker
 from composeui.webcore.order import PostOrder
-from composeui.webcore.page import NO_LINKS, jobs_poll_delay, jobs_poller, page_marker
+from composeui.webcore.page import NO_LINKS, jobs_poller, page_marker
 from composeui.webcore.rendertarget import RenderTarget, rendering_into
 from composeui.webcore.sessionfolder import (
     SEEN_NAME,
@@ -915,7 +915,7 @@ class WebSession(RenderTarget):
             route = None if router is None else router.current_route
             main_view = self.main_view
             language, title = main_view.language, main_view.title
-            poll_delay = jobs_poll_delay(main_view.jobs)
+            poller = jobs_poller(main_view.jobs)
             with collect_dirty() as dirty:
                 # the reactive methods run once for all of the event's changes
                 with batch():
@@ -932,8 +932,8 @@ class WebSession(RenderTarget):
                 body += page_marker(main_view.language, main_view.title, oob=True)
             if main_view.language != language and isinstance(main_view.renderer, WebMainRenderer):
                 body += main_view.renderer.user_menu_html(oob=True)  # its Log out's text
-            if jobs_poll_delay(main_view.jobs) != poll_delay:
-                body += jobs_poller(delay_ms=jobs_poll_delay(main_view.jobs), oob=True)
+            if jobs_poller(main_view.jobs) != poller:
+                body += jobs_poller(main_view.jobs, oob=True)
             body += self._downloads_marker()
             if router is None or router.current_route == route:
                 return body, None
@@ -1111,8 +1111,19 @@ class WebSession(RenderTarget):
             pending = render_dirty(self.take_pending())
             self._remove_replaced_uploads()
             downloads = self._downloads_marker()
-            poller = jobs_poller(delay_ms=jobs_poll_delay(self.main_view.jobs))
+            poller = jobs_poller(self.main_view.jobs)
             return poller + pending + downloads
+
+    def follow(self) -> tuple[str, bool] | None:
+        """Render what `poll_jobs` does, for a poller that only follows other sessions.
+
+        Along with whether the fetch counts as the user's (`MainView.keeps_live`). None once
+        the session ended, e.g. saved to disk as the fetch came: the page stops asking.
+        """
+        with self.lock:
+            if self.has_ended:
+                return None
+            return self.poll_jobs(), self.main_view.keeps_live()
 
     @property
     def _downloads(self) -> Downloads:
@@ -1405,6 +1416,24 @@ class SessionStore:
         """
         found = self._find(session_id, user, may_create=False)
         return None if found is None else found[1]
+
+    def peek(self, session_id: Any, user: str | None = None) -> WebSession | None:
+        """Return `user`'s session with this id if in memory, as it is, else None.
+
+        Never wakes, waits for, nor counts as a use of the session, which can go idle: for a
+        fetch that isn't the user's (`follows_only`). `visit` then counts it, if it should.
+        """
+        with self._lock:
+            self._drop_expired_soon(session_id, time.monotonic())
+            entry = self._entry(session_id, user)
+            return None if entry is None or entry.place is not _Place.LIVE else entry.session
+
+    def visit(self, session_id: Any, user: str | None = None) -> None:
+        """Count a use of `user`'s session with this id now, if still in memory (`peek`)."""
+        with self._lock:
+            entry = self._entry(session_id, user)
+            if entry is not None and entry.place is _Place.LIVE:
+                entry.last_seen = time.monotonic()
 
     def get_or_create(
         self, session_id: Any, user: str | None = None

@@ -1938,6 +1938,11 @@ class DatabaseModel(Model):
         for handle in self._handles:
             handle.jobs = weakref.ref(main_view.jobs)
 
+    @override
+    def _follows_others(self) -> bool:
+        # a read-only database: no session writes to it
+        return any(not handle.closed and not handle.read_only for handle in self._handles)
+
     @property
     @override
     def data_version(self) -> int:
@@ -2277,6 +2282,11 @@ class _Handle:
         self.closed = False
         #: its session's jobs, which hand the other sessions' changes to its main thread
         self.jobs: weakref.ReferenceType[Jobs] | None = None
+
+    @property
+    def read_only(self) -> bool:
+        """Whether its sessions can't write to it (`shared(read_only=True)`)."""
+        return self._store.read_only
 
     def add_table(self, table: SqliteTable) -> None:
         msg = (

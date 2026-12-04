@@ -820,6 +820,24 @@ def test_jobs_wait_emits_another_session_s_write_with_no_job_running() -> None:
             app.model.close()
 
 
+@pytest.mark.parametrize("read_only", [False, True])
+def test_jobs_follow_other_sessions_while_their_model_holds_a_shared_database_they_write(
+    *, read_only: bool
+) -> None:
+    """The web asks for other sessions' writes while they can come (`Jobs.follows_others`)."""
+    model_type = _pickups_model(lambda _database, _job: None, read_only=read_only)
+    app = ModelApplication(build_main_view=MainView, build_model=model_type)
+    jobs = app.main_view.jobs
+    try:
+        follows = jobs.follows_others
+    finally:
+        app.model.close()
+
+    assert follows is not read_only  # no session writes to a read-only one
+    assert not jobs.follows_others  # closed: no other session tells it any more
+    assert not MainView().jobs.follows_others  # no model
+
+
 @pytest.mark.parametrize("closed", [False, True])
 def test_jobs_wait_waits_for_a_notice_on_its_way_as_the_jobs_end(
     monkeypatch: pytest.MonkeyPatch, *, closed: bool

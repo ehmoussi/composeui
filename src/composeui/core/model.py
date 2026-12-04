@@ -99,6 +99,10 @@ class Model:
     def _set_main_view(self, main_view: MainView) -> None:
         """Know the main view of the model's session, which the app gives it once wired."""
 
+    def _follows_others(self) -> bool:
+        """Tell whether other sessions' writes reach this one, e.g. a shared database's."""
+        return False
+
     def loaded(self) -> None:
         """React once New or Open has put both the views and the data in place.
 

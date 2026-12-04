@@ -248,8 +248,12 @@ bob.close()
   threads of one session do. `reading` reads without waiting, during a write too.
 - **Every session follows.** After a commit, the tables' `changed` is emitted in the session
   that wrote, as for a `per_session` database. Each other session then gets it on its own main
-  thread, with the changes made meanwhile together. On the web, the user sees them at their next
-  request, such as a click.
+  thread, with the changes made meanwhile together. On the web, the page asks for them every 2
+  seconds, and shows them. These asks don't keep the session: after `session_idle` or
+  `session_ttl` without the user's own request, the page stops asking, and shows the changes at
+  the user's next request, such as a click. To keep the session while its page is open, see
+  `MainView.keeps_live` in
+  [Serve the app to other users](running-the-app.md#serve-the-app-to-other-users).
 - **Text that other users wrote.** A spreadsheet runs a cell that starts with `=`, `+`, `-` or
   `@` as a formula. A table's Export CSV writes a `'` before such a character, at the start of
   a text or after a `;` or a carriage return, so that the spreadsheet reads it as text (see

@@ -473,6 +473,27 @@ Read this section before other people use the app, on a network or behind a reve
     views' state and its model's data don't, for example an object that a callback built. A
     study saves neither the attributes of a view that are not fields nor the variables of a
     callback: a session that wakes doesn't have them.
+- **A page that follows the other sessions doesn't keep its session.** A page whose model holds
+  a [shared database](sqlite-model.md#a-database-shared-by-every-session) asks for the other
+  sessions' writes every 2 seconds. These asks don't count as the user's requests: the session
+  goes to disk after `session_idle`, and ends after `session_ttl`, as without them. While a job
+  runs or a task repeats, the page asks as it does without a shared database, and these asks
+  count. Once the session is gone, the page stops asking. To keep the session while its page
+  is open, override `MainView.keeps_live`, for example for a board that the users watch
+  without a click:
+
+  ```python
+  from composeui.core.view import MainView, define_view
+
+
+  @define_view
+  class BoardMainView(MainView):
+      def keeps_live(self) -> bool:
+          return True  # the users watch the board without a click
+  ```
+
+  It can also return True only while one of the app's pages is shown.
+
 - **Sessions can outlive a restart.** Set `session_folder` to a folder that the restart keeps,
   for example `WebSettings(session_folder="/data/sessions")`, on a volume in a container. Give
   the sessions a folder of their own: the server refuses to start on a folder that holds other

@@ -202,33 +202,57 @@ def get_notice_page(  # noqa: PLR0913 (each is a part of the page)
 #: milliseconds the page waits, while jobs run, before asking for what they changed
 JOBS_POLL_MS = 300
 
+#: milliseconds the page waits, while its session follows other sessions' changes, such as
+#: a shared database's writes, before asking for them
+FOLLOW_POLL_MS = 2000
+
+#: the query of the poller's fetch while it only follows other sessions (`follows_only`)
+FOLLOW_QUERY = "follow"
+
 
 def jobs_poll_delay(jobs: Jobs) -> int | None:
     """Get the milliseconds the jobs' poller waits before its next fetch, or None for none.
 
     `JOBS_POLL_MS` while a job runs. While a repeating task only waits for its next run,
     its `every`: that run's start then shows at most one wait late, and an idle dashboard
-    asks once a wait rather than every `JOBS_POLL_MS`.
+    asks once a wait rather than every `JOBS_POLL_MS`. At most `FOLLOW_POLL_MS` while other
+    sessions' changes reach this one (`Jobs.follows_others`).
     """
     if jobs.is_running:
         return JOBS_POLL_MS
+    waits: list[int] = []
     every = jobs.repeat_every
-    return None if every is None else max(JOBS_POLL_MS, round(every * 1000))
+    if every is not None:
+        waits.append(max(JOBS_POLL_MS, round(every * 1000)))
+    if jobs.follows_others:
+        waits.append(FOLLOW_POLL_MS)
+    return min(waits, default=None)
 
 
-def jobs_poller(*, delay_ms: int | None, oob: bool = False) -> Markup:
+def follows_only(jobs: Jobs) -> bool:
+    """Tell whether the poller only asks for other sessions' changes: no job nor task waits.
+
+    Such a fetch isn't the user's: it neither wakes the session nor keeps it, unless
+    `MainView.keeps_live` says so (`jobs_poll`).
+    """
+    return not jobs.is_running and jobs.repeat_every is None and jobs.follows_others
+
+
+def jobs_poller(jobs: Jobs, *, oob: bool = False) -> Markup:
     """Get the element asking the server for what the jobs changed, while they run.
 
-    No response carries what a job's result changes (see `RenderTarget.pending`). While
-    the main view's jobs run, or a task repeats, this element fetches itself after
-    `delay_ms` (`jobs_poll_delay`), which brings the changes along, until it comes back
-    without a fetch once they are over.
+    No response carries what a job's result changes (see `RenderTarget.pending`), nor what
+    another session's change does. While the main view's jobs run, a task repeats, or other
+    sessions' changes reach it, this element fetches itself after `jobs_poll_delay`, which
+    brings the changes along, until it comes back without a fetch once they are over.
     """
     swap = Markup(' hx-swap-oob="true"') if oob else Markup()
+    delay_ms = jobs_poll_delay(jobs)
+    url = "/_composeui/jobs" + (f"?{FOLLOW_QUERY}" if follows_only(jobs) else "")
     poll = (
-        Markup(
-            ' hx-get="/_composeui/jobs" hx-trigger="load delay:{}ms" hx-swap="outerHTML"'
-        ).format(delay_ms)
+        Markup(' hx-get="{}" hx-trigger="load delay:{}ms" hx-swap="outerHTML"').format(
+            url, delay_ms
+        )
         if delay_ms is not None
         else Markup()
     )

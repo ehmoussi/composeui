@@ -109,8 +109,23 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   and keeps what it changed in the session's `pending`. They are sent with the next event's
   response or fetch (a full page drops them). While the main view's jobs run, the page's
   `cui-jobs` poller fetches `/_composeui/jobs` every `JOBS_POLL_MS`, which brings them. The
-  server pushes nothing, so an idle page sends nothing. A response whose event starts or ends the
-  jobs swaps the poller in, as it does the page's marker.
+  server pushes nothing, so an idle page sends nothing, unless it follows other sessions (below).
+  A response whose event starts or ends the jobs swaps the poller in, as it does the page's
+  marker.
+- **Other sessions' changes.** A session whose model holds a `shared` database that sessions
+  write to gets the other sessions' writes outside any request (`Jobs.follows_others`). While
+  no job runs and no task repeats, its poller fetches `/_composeui/jobs?follow` every
+  `FOLLOW_POLL_MS` (`follows_only`). This fetch isn't the user's. It takes the session with
+  `SessionStore.peek`, which neither wakes a session on disk nor counts as a use, and counts a
+  use (`visit`) only if `MainView.keeps_live` says so. Without its session in memory, or for a
+  page of an older session, the answer is a 204: htmx swaps nothing, and the poller stops, as
+  the session went to disk or ended without the user. The next click opens the session as
+  any other request does. These fetches stay out of uvicorn's access log (`_is_logged`), as a
+  `--reload` server's pages' asks do.
+- **A poll, not a push.** Server-Sent Events or a websocket would keep a connection open in
+  every tab. Over HTTP/1.1, which uvicorn serves, a browser opens at most 6 connections to a
+  server, for all its tabs together. An open connection would also keep its session from going
+  idle, and need heartbeats through proxies that buffer or close long answers.
 - **Repeating tasks.** Between two runs of a task with `every`, no job runs. One thread of the
   process (`_Timer` in `core/jobs.py`) keeps the next runs of every session in a heap, by the
   time they are due, and posts each one to its session. The post runs in a short thread of its

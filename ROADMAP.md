@@ -213,7 +213,8 @@ Not on Textual.
   has unsaved changes, but not on Save or the app's own reloads. After a session per tab, so that
   closing one of two tabs doesn't warn. First measure what the flag costs per request.
 - **Push from the server** (When needed). Server-Sent Events or websockets, if polling
-  `/_composeui/jobs` is not enough.
+  `/_composeui/jobs` is not enough: changes shown sooner than its 300 ms while jobs run, or 2 s
+  while a page follows other sessions, or too many polls for the server.
 
 ## Deployment and users
 

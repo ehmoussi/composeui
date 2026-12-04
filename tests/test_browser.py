@@ -38,6 +38,7 @@ from composeui.core import chartimage
 from composeui.core._views.files import DOWNLOAD_CHUNK_SIZE
 from composeui.core.application import WebSettings
 from composeui.core.colorscale import ColorScale
+from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, shared, table
 from composeui.core.view import (
     ButtonView,
     ChartView,
@@ -60,12 +61,12 @@ from composeui.core.view import (
 )
 from composeui.core.webstyle import Palette, Theme, WebStyle
 from composeui.webcore.page import PAGE_VERSION
-from composeui.webcore.webapplication import WebApplication
+from composeui.webcore.webapplication import WebApplication, WebModelApplication
 from examples.batman import BatmanMainView
 from examples.pipechart import PipeChartMainView
 from examples.pipeform import PipeMainView
 from examples.taskview import TASK_COUNT, TaskMainView
-from examples.webhello import HelloApp, HelloMainView
+from examples.webhello import HelloApp, HelloMainView, NameRowView
 from tests.bookings import BookingMainView
 from tests.buildings import SiteMainView, SitePlanMainView
 from tests.charts import ChartPagesMainView
@@ -3925,6 +3926,68 @@ def test_the_page_follows_tasks_running_in_threads_until_they_end(tasks_page: Pa
         "value", str(TASK_COUNT), timeout=10_000
     )
     expect(tasks_page.get_by_role("button", name="Run")).to_be_enabled()
+
+
+class _Signatures(SqliteTable):
+    create = "CREATE TABLE signature(name TEXT NOT NULL);"
+
+    def add(self, name: str) -> None:
+        with self.connection() as db:
+            db.execute("INSERT INTO signature VALUES (?)", (name,))
+
+    def names(self) -> list[str]:
+        return self.fetch_column("SELECT name FROM signature ORDER BY rowid")
+
+
+class _GuestBook(SqliteDatabase):
+    signatures = table(_Signatures)
+
+
+class _GuestbookModel(DatabaseModel):
+    """A guest book that every browser signs: a database shared by the sessions."""
+
+    book = shared(_GuestBook)
+
+
+def _guestbook_app() -> Starlette:
+    """Serve the hello app, whose name signs the shared guest book that its summary shows."""
+
+    def show_signatures(main_view: HelloMainView, model: _GuestbookModel) -> None:
+        def show() -> None:
+            main_view.summary.text = "Signed: " + ", ".join(model.book.signatures.names())
+
+        model.book.signatures.changed.connect(show)
+
+    app = WebModelApplication(
+        build_main_view=HelloMainView, build_model=_GuestbookModel, setup_model=show_signatures
+    )
+    name = app.main_view.form.name
+
+    @app.connect(view=name, signals=[name.editing_finished])
+    def sign(*, view: NameRowView, model: _GuestbookModel) -> None:
+        model.book.signatures.add(view.text)
+
+    return app.create_starlette_app()
+
+
+def test_another_browser_s_write_to_a_shared_database_shows_without_a_click(
+    browser: Browser,
+) -> None:
+    with (
+        _serve(_guestbook_app()) as url,
+        browser.new_context(base_url=url) as alice_context,
+        browser.new_context(base_url=url) as bob_context,
+    ):
+        alice, bob = alice_context.new_page(), bob_context.new_page()
+        alice.goto("/")
+        bob.goto("/")
+        field = alice.get_by_label("Name")
+        field.press_sequentially("Alice")
+        with _posted(alice):
+            field.press("Enter")
+
+        # bob does nothing: his page asks for the other sessions' writes
+        expect(bob.get_by_text("Signed: Alice")).to_be_visible()
 
 
 def _x_range(page: Page) -> list[float]:

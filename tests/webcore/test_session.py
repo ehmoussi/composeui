@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 import types
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 from unittest import mock
 
 import pytest
@@ -53,7 +53,7 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.webcore import session as session_module
-from composeui.webcore.page import SESSION_TAG_FIELD, SESSION_TAG_HEADER
+from composeui.webcore.page import FOLLOW_POLL_MS, SESSION_TAG_FIELD, SESSION_TAG_HEADER
 from composeui.webcore.session import Hibernation, SessionStore, WebSession
 from composeui.webcore.webapplication import (
     MAX_COOKIE_AGE,
@@ -83,6 +83,7 @@ from tests.webcore.support import (
     _part,
     _pick_file,
     _session_of,
+    _swapped,
     _type_name,
     _widget_id,
 )
@@ -206,7 +207,7 @@ class _SharedGuestbook(DatabaseModel):
     book: _SharedBook
 
 
-def test_a_browser_s_write_to_a_shared_database_shows_in_another_s_next_request() -> None:
+def test_a_browser_s_write_to_a_shared_database_shows_in_another_s_page_as_it_follows() -> None:
     models: list[_SharedGuestbook] = []
     views: list[HelloMainView] = []
 
@@ -244,7 +245,7 @@ def test_a_browser_s_write_to_a_shared_database_shows_in_another_s_next_request(
     web = app.create_starlette_app()
     with _Browser(web) as alice, _Browser(web) as bob:
         alice.get("/")
-        bob.get("/")
+        poller = _element(bob.get("/").text, "cui-jobs").attributes
         alice_view, bob_view = views
         bob_told = threading.Event()
         # after the session's own callback, under its lock: its views have changed
@@ -254,8 +255,160 @@ def test_a_browser_s_write_to_a_shared_database_shows_in_another_s_next_request(
         alice.post(f"/_composeui/widget/{field_id}", data={"value": "Alice", "event": "change"})
         assert bob_told.wait(30)
 
-        summary = _element(bob.get("/").text, _widget_id(bob_view.summary.renderer)).text
-        assert summary == "Alice"
+        # what bob's page asks for, every FOLLOW_POLL_MS, with no job running
+        assert poller["hx-trigger"] == f"load delay:{FOLLOW_POLL_MS}ms"
+        polled = bob.get(str(poller["hx-get"])).text
+        assert _swapped(polled, _widget_id(bob_view.summary.renderer)).text == "Alice"
+        assert _element(polled, "cui-jobs").attributes["hx-get"] == poller["hx-get"]  # on
+
+
+@define_view
+class _WatchedHelloMainView(HelloMainView):
+    """A main view whose page users watch, if `watched`: its session stays while it follows."""
+
+    watched: bool = attrs.field()
+
+    @override
+    def build_initial_view(self) -> _WatchedHelloMainView:
+        return _WatchedHelloMainView(watched=self.watched)
+
+    @override
+    def keeps_live(self) -> bool:
+        return self.watched
+
+
+class _FollowingBook(_SharedBook):
+    pass
+
+
+class _FollowingModel(_SharedGuestbook):
+    """A session's model that follows the others' writes, and records that it's released."""
+
+    book = shared(_FollowingBook)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.is_released = False
+
+    @override
+    def close(self) -> None:
+        super().close()
+        self.is_released = True
+
+
+class _FollowingApp(WebModelApplication[HelloMainView, _FollowingModel]):
+    """The hello app whose sessions follow a shared database, and keep it if `watched`."""
+
+    def __init__(self, settings: WebSettings, *, watched: bool = False) -> None:
+        super().__init__(
+            build_main_view=lambda: _WatchedHelloMainView(watched=watched),
+            build_model=_FollowingModel,
+            settings=settings,
+        )
+        self.models: list[_FollowingModel] = []
+
+    @override
+    def setup_model(self, main_view: HelloMainView, model: _FollowingModel) -> None:
+        self.models.append(model)
+
+
+def _follow_url(page: str) -> str:
+    """Get the address that the page's poller asks while it only follows other sessions."""
+    url = _element(page, "cui-jobs").attributes["hx-get"]
+    assert url is not None
+    assert url.endswith("?follow")
+    return url
+
+
+@pytest.mark.parametrize("watched", [False, True])
+def test_a_page_that_follows_other_sessions_keeps_its_session_only_if_the_app_says_so(
+    *, watched: bool
+) -> None:
+    """Its asks aren't the user's: an open page doesn't keep its session for ever."""
+    app = _FollowingApp(WebSettings(session_ttl=10.0), watched=watched)
+    clock = _Clock()
+    with (
+        mock.patch.object(session_module, "time", clock),
+        _Browser(app.create_starlette_app()) as browser,
+    ):
+        url = _follow_url(browser.get("/").text)
+        clock.now = 8.0
+        assert browser.get(url).status_code == 200
+        clock.now = 12.0  # 10 s after the page, 4 s after the last ask
+        followed = browser.get(url)
+        ended = app.models[0].is_released  # the server's stop ends it too
+
+    if watched:
+        assert followed.status_code == 200
+        assert not ended
+    else:
+        # ended, and the page stops asking rather than reload into a new session
+        assert followed.status_code == 204
+        assert "hx-refresh" not in followed.headers
+        assert ended
+
+
+def test_a_page_that_follows_other_sessions_never_wakes_its_session_on_disk() -> None:
+    app = _FollowingApp(_IDLE)
+    clock = _Clock()
+    with (
+        mock.patch.object(session_module, "time", clock),
+        _Browser(app.create_starlette_app()) as browser,
+    ):
+        url = _follow_url(browser.get("/").text)
+        clock.now += 1.0
+        _wait_until_released(app.models[0])
+        followed = browser.get(url)
+
+    assert followed.status_code == 204
+    assert "hx-refresh" not in followed.headers
+    assert len(app.models) == 1  # not built again
+
+
+def test_a_server_leaves_the_pages_asks_for_other_sessions_changes_out_of_its_access_log(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page asks every 2 seconds while it's open: the log would hold little else."""
+    access = logging.getLogger("uvicorn.access")
+    monkeypatch.setattr(access, "filters", [])  # none left for the other tests
+    _FollowingApp(WebSettings()).create_starlette_app()
+
+    with caplog.at_level(logging.INFO, logger="uvicorn.access"):
+        # as uvicorn logs each request: client, method, path, HTTP version, status
+        for path in ["/_composeui/jobs?follow", "/_composeui/jobs"]:
+            access.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:50000", "GET", path, "1.1", 200)
+
+    assert [record.getMessage() for record in caplog.records] == [
+        '127.0.0.1:50000 - "GET /_composeui/jobs HTTP/1.1" 200'  # while jobs run: logged
+    ]
+
+
+def test_a_session_that_ends_as_its_page_asks_is_neither_followed_nor_kept() -> None:
+    """E.g. Exit in another tab, or a save to disk, between the ask's look-up and its answer."""
+    store = SessionStore(lambda: (HelloMainView(), None), ttl=60.0, max_sessions=1)
+    created = store.get_or_create(None)
+    assert created is not None
+    session_id, _session = created
+    session = store.peek(session_id)
+    assert session is not None
+    store.drop(session_id)
+
+    followed = session.follow()
+    store.visit(session_id)  # the ask's count of a use, once the session is gone: nothing
+
+    assert followed is None
+    store.close_all()
+
+
+def test_a_page_of_an_ended_session_stops_following_the_session_after_it() -> None:
+    """A tab of a session before, on its cookie's newer session: not the views it shows."""
+    app = _FollowingApp(WebSettings())
+    with _Browser(app.create_starlette_app()) as browser:
+        url = _follow_url(browser.get("/").text)
+        followed = browser.get(url, headers={SESSION_TAG_HEADER: "an older page"})
+
+    assert followed.status_code == 204
+    assert "hx-refresh" not in followed.headers
 
 
 def test_each_browser_gets_its_own_model() -> None:
@@ -619,6 +772,24 @@ class _SessionStoreMachine(RuleBasedStateMachine):
         self.made.add(new_id)
         return new_id
 
+    # a page's ask for other sessions' changes (`follows_only`): no use, and nothing woken
+    @rule(session_id=st.one_of(ids, st.just("forged")))
+    def peek(self, session_id: str) -> None:
+        self._expire()
+        got = self.store.peek(session_id)
+        if session_id in self.live:  # as it is, its idle time unchanged
+            assert got is self.live[session_id][0]
+        else:  # ended, never made, or on disk, where it stays
+            assert got is None
+
+    # that ask counted, for a page that keeps its session (`MainView.keeps_live`)
+    @rule(session_id=st.one_of(ids, st.just("forged")))
+    def visit(self, session_id: str) -> None:
+        self._expire()
+        self.store.visit(session_id)
+        if session_id in self.live:  # its idle time from now; one on disk isn't woken
+            self.live[session_id] = (self.live[session_id][0], self.clock.now)
+
     @rule(session_id=ids)
     def drop(self, session_id: str) -> None:
         self.store.drop(session_id)
@@ -695,6 +866,24 @@ def test_a_store_saves_its_idle_sessions_while_it_has_room_and_wakes_them_as_the
         machine.hibernate()
         machine.wait(4.0)
         machine.freed_sessions_alone_are_released()  # expired on disk too
+    finally:
+        machine.teardown()
+
+
+def test_a_store_s_asks_that_aren_t_the_user_s_neither_keep_nor_wake_its_sessions() -> None:
+    """A run of `_SessionStoreMachine` pinned: a page following other sessions asks so."""
+    machine = _SessionStoreMachine()
+    try:
+        alice = machine.create("Alice")
+        bob = machine.create("Bob")
+        machine.wait(6.0)
+        machine.peek(alice)  # no use: idle still
+        machine.visit(bob)  # counted, e.g. a page that the users watch
+        machine.hibernate()  # alice alone
+        machine.peek(alice)  # on disk: not woken
+        machine.visit(alice)  # nor kept from expiring
+        machine.wait(4.0)
+        machine.freed_sessions_alone_are_released()  # alice expired on disk, bob live
     finally:
         machine.teardown()
 
@@ -1155,7 +1344,13 @@ class _IdleGuestbookApp(WebModelApplication[HelloMainView, _ReleasedModel]):
         self.models.append(model)
 
 
-def _wait_until_released(model: _ReleasedModel) -> None:
+class _Releasable(Protocol):
+    """A test's model that records that the store released it."""
+
+    is_released: bool
+
+
+def _wait_until_released(model: _Releasable) -> None:
     """Wait until the server's sweep saves the model's session to disk, which frees it."""
     for _ in range(200):
         if model.is_released:
