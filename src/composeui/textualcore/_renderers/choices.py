@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeVar, cast
 from textual.content import Content
 from typing_extensions import Protocol, override
 
+from composeui.core._views.base import emit_if_made
 from composeui.core.renderer import ViewLike
 from composeui.core.view import TreeView
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
@@ -22,7 +23,7 @@ if TYPE_CHECKING:
 
     from composeui.core._views.choices import ChoicesShown, OptionsShown
     from composeui.core.signal import Signal
-    from composeui.core.view import TreeNode, TreePath
+    from composeui.core.view import TreeNode, TreePath, View
 
 
 TValue = TypeVar("TValue")
@@ -116,6 +117,7 @@ class TextualComboBoxRenderer(
             self._rendered_object = ComposeComboBox(self._view.values)
             self._rendered_object.value_changed.connect(self._update_value)
             self._rendered_object.searched.connect(self._search)
+            self._rendered_object.opened.connect(self._opened)
 
     @staticmethod
     def _refresh_value(
@@ -163,6 +165,9 @@ class TextualComboBoxRenderer(
         with self.stop_refresh():
             self._view.search = text
         self._show(cast("ComposeComboBox[TValue]", self._rendered_object), self._view.shown)
+
+    def _opened(self) -> None:
+        emit_if_made(cast("View", self._view), "opened")
 
 
 class MultiValuesViewLike(ViewLike, Protocol):

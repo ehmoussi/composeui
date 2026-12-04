@@ -125,6 +125,10 @@ class WebDriver:
         # an unchecked box posts no value
         self._send(view, values if "checked" in box.attributes else {**values, "checked": "on"})
 
+    async def open_list(self, view: View) -> None:
+        # what the page posts as the focus comes into the list (`page.js`)
+        self._send(view, {"event": "opened"})
+
     def listed(self, view: View) -> list[str]:
         assert self._client is not None
         finder = _LineFinder(f"{_widget_id(view.renderer)}-list")

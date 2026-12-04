@@ -20,6 +20,9 @@ backends' modules included, can change in any release without an entry here.
   list shows the first `max_shown` (100) choices whose label holds the `search`, and a line that
   says how many more there are (`more_text`).
 
+- `ComboBoxView.opened` reports each time the user opens a list with a search, for an app that
+  checks its choices only then.
+
 - `MainView.notify_system(message, kind, title=)` shows a message as `notify` does, and by the
   system while the app's window or tab isn't the one in front: in the notification area on Qt,
   as the browser's notification on the web, and as the terminal's bell on Textual. On the web,

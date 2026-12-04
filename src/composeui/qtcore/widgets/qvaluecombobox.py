@@ -119,6 +119,8 @@ class QValueComboBox(QComboBox, Generic[TValue]):
     current_value_changed = Signal(object)
     #: the text of the search field, as the user edited it
     searched = Signal(str)
+    #: the user opened the list with a search
+    opened = Signal()
 
     def __init__(self, values: dict[str, TValue], *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -186,6 +188,7 @@ class QValueComboBox(QComboBox, Generic[TValue]):
         popup.move(position)
         popup.show()
         popup.search_field.setFocus()
+        self.opened.emit()
 
     @override
     def hidePopup(self) -> None:

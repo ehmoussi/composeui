@@ -544,6 +544,27 @@
     }
     event.preventDefault();
   });
+  /* such a combobox reports its list opened (`opened`) as the focus comes into it from
+     outside, not as htmx gives the focus back to an element swapped in it, as the list
+     stays open then. So the lists open are kept by id, and one is closed once the focus is
+     out of it: after it leaves, or after a swap that took its element away. */
+  /** @type {Set<string>} */
+  var openPickers = new Set();
+  document.addEventListener("focusin", function (event) {
+    var picker = /** @type {Element} */ (event.target).closest("[data-picker]");
+    if (picker === null || openPickers.has(picker.id)) return;
+    openPickers.add(picker.id);
+    htmx.trigger(picker, "list-opened");
+  });
+  function closePickersLeft() {
+    openPickers.forEach(function (id) {
+      var picker = document.getElementById(id);
+      if (picker === null || !picker.contains(document.activeElement)) openPickers.delete(id);
+    });
+  }
+  /* after the swap that may give the focus back, which runs within the same task */
+  document.addEventListener("focusout", function () { setTimeout(closePickersLeft, 0); });
+  document.addEventListener("htmx:afterSwap", closePickersLeft);
   /* a menu button's list opens under the button, from its left edge (daisyUI's dropdowns
      never flip): where the window is too narrow for it, e.g. a button at a row's end on a
      phone, it opens from the button's right edge instead. Measured at each opening, from
