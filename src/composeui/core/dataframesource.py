@@ -186,22 +186,25 @@ class DataFrameSource:
         filters = {name: value for name, value in filters.items() if name not in without_text}
         conditions = [
             self._condition(
-                self._column(name), row_filter, getattr(schema[name], "time_zone", None)
+                frame, self._column(name), row_filter, getattr(schema[name], "time_zone", None)
             )
             for name, row_filter in filters.items()
         ]
-        needle = search.strip().casefold()
+        needle = search.strip()
         if needle != "":
-            texts = [
-                _text(name)
+            names = [
+                name
                 for name, column in self._columns.items()
                 if column_kind(column.type) is ColumnKind.TEXT and name not in without_text
             ]
-            if len(texts) == 0:
+            if len(names) == 0:
                 return []  # no text column holds it, as a `ListSource` finds
             conditions.append(
                 nw.any_horizontal(
-                    *(text.str.contains(needle, literal=True) for text in texts),
+                    *(
+                        _text(name).str.contains(_lowered(frame, name, needle), literal=True)
+                        for name in names
+                    ),
                     ignore_nulls=True,
                 )
             )
@@ -275,7 +278,12 @@ class DataFrameSource:
         return column
 
     @staticmethod
-    def _condition(column: SourceColumn, row_filter: Filter, time_zone: Optional[str]) -> nw.Expr:
+    def _condition(
+        frame: Union[nw.DataFrame[Any], nw.LazyFrame[Any]],
+        column: SourceColumn,
+        row_filter: Filter,
+        time_zone: Optional[str],
+    ) -> nw.Expr:
         """Get the expression of `row_filter` on `column`, as `Filter.matches` reads a cell.
 
         An empty cell's text is "", and it fails a comparison. `time_zone` is the column's.
@@ -287,7 +295,10 @@ class DataFrameSource:
                 return cell.is_null() | (cell.cast(nw.String) == "")
             return cell.is_null()
         if operator in _TEXT_OPERATORS:
-            return _text_condition(_text(column.name), operator, value)
+            typed = value if row_filter.typed is None else row_filter.typed
+            return _text_condition(
+                _text(column.name), operator, _lowered(frame, column.name, typed)
+            )
         if operator is FilterOperator.MATCHES:
             text = _as_text(cell)
             return text.str.contains(f"(?i){value.pattern}")
@@ -328,6 +339,25 @@ def points_of(frame: IntoFrame, latitude: str, longitude: str) -> list[MapPoint]
         )
     )
     return [MapPoint(latitude=lat, longitude=lon) for lat, lon in rows.iter_rows()]
+
+
+def _lowered(frame: Union[nw.DataFrame[Any], nw.LazyFrame[Any]], name: str, text: str) -> str:
+    """Get `text` in lower case as the library of `frame` lowers a cell of its column `name`.
+
+    Python's `str.casefold` would make "Straße" "strasse", and PyArrow lowers "İ" to "i",
+    where Python's `str.lower` makes it "i̇": the text would not find its own cell. A
+    pandas column lowers by its type: with PyArrow in a "string[pyarrow]" one.
+    """
+    if isinstance(frame, nw.DataFrame):
+        # in place of the column's first text, so that it is lowered by the column's type
+        first = frame.head(1).select(_as_text(nw.col(name))).get_column(name)
+        if len(first) == 1:
+            return str(first.scatter(0, text).str.to_lowercase().item(0))
+    try:
+        texts = nw.new_series("", [text], nw.String(), backend=frame.implementation)
+    except ValueError:  # pragma: no cover (a lazy-only library, which tests don't install)
+        return text.lower()
+    return str(texts.str.to_lowercase().item())
 
 
 def _text(name: str) -> nw.Expr:

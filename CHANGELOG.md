@@ -378,6 +378,12 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- A `DataFrameSource` finds a text that a search or a text filter copies exactly, such as
+  "Straße", or "İstanbul" in a PyArrow table or a pandas column that PyArrow holds. Before, the
+  typed text was casefolded ("strasse") but the frame's library lowered the cells ("straße"),
+  so that text found nothing. The frame's library now lowers the typed text too, as it lowers
+  the column's cells. A text's `Filter` keeps the text as typed in `typed`.
+
 - On the web, a tab left open on a page of an older version of ComposeUI reloads once, at its
   next request to an address that changed, such as a click or a poll. Before, the server
   answered 404, which htmx doesn't show: the click did nothing until the user reloaded the

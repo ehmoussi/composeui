@@ -534,6 +534,30 @@ def test_an_empty_pandas_cell_has_no_text_to_find(
     assert source.ordered_ids(None, search, filters) == []
 
 
+@pytest.mark.parametrize(
+    "library", ["polars", "pyarrow", "pandas object", "pandas string[pyarrow]"]
+)
+@pytest.mark.parametrize("prefix", [None, "="], ids=["search", "filter"])
+@pytest.mark.parametrize(
+    ("text", "row_id"),
+    # "ß" casefolds to "ss", and PyArrow lowers "İ" and a final "Σ" as Python doesn't
+    [("Straße", 0), ("İstanbul", 2), ("ΟΔΟΣ", 3)],
+)
+def test_a_text_copied_from_a_cell_finds_it_whatever_its_case_rules(
+    library: str, prefix: Optional[str], text: str, row_id: int
+) -> None:
+    frame = pl.DataFrame({"street": ["Straße", "Strasse", "İstanbul", "ΟΔΟΣ"]})
+    native: Any = frame.to_arrow() if library == "pyarrow" else frame
+    if library.startswith("pandas"):
+        # a pandas column lowers by its type: Python in one, PyArrow in the other
+        native = frame.to_pandas().astype({"street": library.removeprefix("pandas ")})
+    source = DataFrameSource(native)
+    search = text if prefix is None else ""
+    filters = {} if prefix is None else {"street": parse_filter(prefix + text)}
+
+    assert source.ordered_ids(None, search, filters) == [row_id]
+
+
 @pytest.mark.parametrize("descending", [False, True])
 def test_empty_pandas_cells_sort_together_in_the_frame_s_order(*, descending: bool) -> None:
     frame = pd.DataFrame({"name": pd.Series(["", None, "", "b"], dtype=object)})
