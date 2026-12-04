@@ -86,6 +86,7 @@ from tests.markdown import HelpMainView
 from tests.menubutton import MenuButtonMainView
 from tests.opening import OpeningMainView
 from tests.pages import PagesMainView, WidePageMainView
+from tests.piecharts import PiesMainView
 from tests.ranges import RangesMainView
 from tests.sidebar import SidebarMainView
 from tests.splitter import SplitterMainView, VerticalSplitterMainView
@@ -4509,6 +4510,26 @@ def test_the_image_link_follows_the_zoom_and_the_format(chart_page: Page) -> Non
     download = download_info.value
     assert download.suggested_filename == "Pressure Drop.svg"
     assert "Flow Rate (L/s)" in Path(download.path()).read_text()
+
+
+def test_a_pie_chart_downloads_its_image_in_the_format_picked(browser: Browser) -> None:
+    pytest.importorskip("matplotlib")
+    with _serve(WebApplication(build_main_view=PiesMainView).create_starlette_app()) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+        expenses = page.locator("figure").filter(has_text="Expenses")
+        expenses.get_by_label("Image format").select_option("svg")
+
+        # the page stays: the answer is an attachment
+        with page.expect_download() as download_info:
+            expenses.get_by_role("button", name="Save Image").click()
+
+        download = download_info.value
+        assert download.suggested_filename == "Expenses.svg"
+        assert "Other: 150 (15%)" in Path(download.path()).read_text()
+        expect(expenses.locator("svg").first).to_be_visible()
+        context.close()
 
 
 def test_a_series_fill_color_paints_its_area_and_the_png_legend_keeps_its_line_color(

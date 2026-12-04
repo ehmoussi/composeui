@@ -8,16 +8,17 @@ from typing_extensions import Protocol, override
 
 from composeui.core import chartimage
 from composeui.core.renderer import ViewLike
-from composeui.core.view import ChartView, ColorLegendView
+from composeui.core.view import ChartView, ColorLegendView, PieChartView
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composechart import ComposeChart
 from composeui.textualcore.widgets.composecolorlegend import ComposeColorLegend
+from composeui.textualcore.widgets.composepiechart import DEFAULT_PIE_ROWS, ComposePieChart
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from composeui.core.colorscale import ColorScale
-    from composeui.core.view import Axis, BarMode, ReferenceLine, Series
+    from composeui.core.view import Axis, BarMode, ReferenceLine, Series, Slice
 
 
 class ChartViewLike(ViewLike, Protocol):
@@ -141,6 +142,110 @@ class TextualChartRenderer(TextualWidgetRenderer[ChartViewLike, ComposeChart]):
     def _save_image(self, path: Path) -> None:
         """Save the whole chart's image: a terminal has no zoom."""
         assert isinstance(self._view, ChartView)
+        chartimage.save_chart_image(self._view, path)
+
+
+class PieChartViewLike(ViewLike, Protocol):
+    title: str
+    slices: list[Slice]
+    max_slices: int | None
+    other_text: str
+    hole: float
+    save_image_text: str
+    height: int | None
+
+
+class TextualPieChartRenderer(TextualWidgetRenderer[PieChartViewLike, ComposePieChart]):
+    def __init__(self, view: PieChartViewLike) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(
+            {
+                "title": self._refresh_title,
+                "slices": self._refresh_slices,
+                "max_slices": self._refresh_max_slices,
+                "other_text": self._refresh_other_text,
+                "hole": self._refresh_hole,
+                "save_image_text": self._refresh_save_image_text,
+                "height": self._refresh_height,
+            }
+        )
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = ComposePieChart()
+            self._rendered_object.image_path_chosen.connect(self._save_image)
+
+    @staticmethod
+    def _refresh_title(
+        _view: PieChartViewLike, rendered_object: ComposePieChart, value: str
+    ) -> None:
+        rendered_object.set_title(value)
+        rendered_object.image_name = chartimage.image_name(value, "pdf")
+
+    @staticmethod
+    def _refresh_slices(
+        view: PieChartViewLike, rendered_object: ComposePieChart, value: list[Slice]
+    ) -> None:
+        TextualPieChartRenderer._show(
+            rendered_object, value, view.max_slices, view.other_text, view.hole
+        )
+
+    @staticmethod
+    def _refresh_max_slices(
+        view: PieChartViewLike, rendered_object: ComposePieChart, value: int | None
+    ) -> None:
+        TextualPieChartRenderer._show(
+            rendered_object, view.slices, value, view.other_text, view.hole
+        )
+
+    @staticmethod
+    def _refresh_other_text(
+        view: PieChartViewLike, rendered_object: ComposePieChart, value: str
+    ) -> None:
+        TextualPieChartRenderer._show(
+            rendered_object, view.slices, view.max_slices, value, view.hole
+        )
+
+    @staticmethod
+    def _refresh_hole(
+        view: PieChartViewLike, rendered_object: ComposePieChart, value: float
+    ) -> None:
+        TextualPieChartRenderer._show(
+            rendered_object, view.slices, view.max_slices, view.other_text, value
+        )
+
+    @staticmethod
+    def _show(
+        rendered_object: ComposePieChart,
+        slices: list[Slice],
+        max_slices: int | None,
+        other_text: str,
+        hole: float,
+    ) -> None:
+        drawn = PieChartView.drawn_slices(slices, max_slices, other_text)
+        rendered_object.set_slices(drawn, hole)
+
+    @staticmethod
+    def _refresh_save_image_text(
+        _view: PieChartViewLike, rendered_object: ComposePieChart, value: str
+    ) -> None:
+        rendered_object.set_save_image_text(value)
+
+    @staticmethod
+    def _refresh_height(
+        _view: PieChartViewLike, rendered_object: ComposePieChart, value: int | None
+    ) -> None:
+        # None: the pie's own rows; at least those that show its shape
+        rows = (
+            DEFAULT_PIE_ROWS
+            if value is None
+            else max(MIN_CHART_ROWS, round(value / PIXELS_PER_ROW))
+        )
+        rendered_object.set_rows(rows)
+
+    def _save_image(self, path: Path) -> None:
+        assert isinstance(self._view, PieChartView)
         chartimage.save_chart_image(self._view, path)
 
 

@@ -42,7 +42,7 @@ from composeui.core.view import (
     View,
 )
 from composeui.webcore._renderers.actions import WebActionRenderer
-from composeui.webcore._renderers.charts import WebChartRenderer
+from composeui.webcore._renderers.charts import WebChartRenderer, WebPieChartRenderer
 from composeui.webcore._renderers.content import WebConsoleRenderer, WebImageRenderer
 from composeui.webcore._renderers.files import WebFilePathInputRenderer, WebFileUploadRenderer
 from composeui.webcore._renderers.graphics import WebMeshRenderer
@@ -1026,7 +1026,7 @@ class WebSession(RenderTarget):
         """
         with self.lock:
             renderer = self.renderers.get(widget_id)
-            if not isinstance(renderer, WebChartRenderer):
+            if not isinstance(renderer, (WebChartRenderer, WebPieChartRenderer)):
                 return None
             return renderer.image(image_format, query)
 

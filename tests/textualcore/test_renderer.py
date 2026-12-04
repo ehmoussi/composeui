@@ -58,6 +58,7 @@ from tests.markdown import HelpMainView
 from tests.markup import MARKUP, MarkupMainView
 from tests.menubutton import MenuButtonMainView
 from tests.metrics import JobsMainView
+from tests.piecharts import PiesMainView
 from tests.ranges import RangesMainView
 from tests.sidebar import SidebarMainView
 from tests.splitter import SplitterMainView
@@ -340,6 +341,7 @@ def _textual_widgets_of(view: View) -> list[object]:
         RunMainView,
         JobsMainView,
         ColorsMainView,
+        PiesMainView,
         BookingMainView,
         DataFileMainView,
         EditedPipeMainView,

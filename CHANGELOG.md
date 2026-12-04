@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `PieChartView` shows the parts of a total as the slices of a pie, clockwise from the top,
+  with a legend of their values and shares. Past `max_slices`, the smallest slices go together
+  in one slice, the rest. `hole` makes it a donut chart. On Qt, Textual, the web, and report
+  images.
+
 - `Series.histogram(name, edges, heights)` draws a bar across each bin of a histogram, from
   one edge to the next, so that bins of different widths show as they are. Several histograms
   overlay each other, each one showing through, or stack bin by bin with

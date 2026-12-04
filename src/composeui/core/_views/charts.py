@@ -849,6 +849,175 @@ class ChartView(View):
         return None
 
 
+@attrs.frozen
+class Slice:
+    """A part of a `PieChartView`: its value, under `name` in the legend.
+
+    A value that is not a number over 0, e.g. NaN or a job's 0, is not drawn.
+    """
+
+    def _check_color(self, _attribute: attrs.Attribute[Any], color: Optional[str]) -> None:
+        if color is not None and _COLOR_PATTERN.fullmatch(color) is None:
+            msg = f"Cannot color the slice {self.name!r} {color!r}: give it as #rrggbb."
+            raise ValueError(msg)
+
+    #: the legend's entry
+    name: str
+    value: float = attrs.field(converter=float)
+    #: its color, as #rrggbb, the same in every theme, e.g. a party's; None: the backend's
+    #: theme picks it
+    color: Optional[str] = attrs.field(default=None, kw_only=True, validator=[_check_color])
+
+
+@attrs.frozen
+class DrawnSlice:
+    """A slice as a backend draws it (see `PieChartView.drawn_slices`).
+
+    Its place is a part of a turn, from 0 to 1, clockwise from the top: it starts at
+    `start` and ends at `end`.
+    """
+
+    name: str
+    value: float = attrs.field(converter=float)
+    #: its part of the drawn total, from 0 to 1
+    share: float = attrs.field(converter=float)
+    start: float = attrs.field(converter=float)
+    end: float = attrs.field(converter=float)
+    #: the app's color, as #rrggbb; None: the theme's color at `index`, or, for the
+    #: rest, the theme's neutral color
+    color: Optional[str]
+    #: its place among the drawn slices, which picks the theme's color
+    index: int
+    #: whether it is the slice of the rest (`PieChartView.max_slices`)
+    is_rest: bool = False
+
+    @property
+    def text(self) -> str:
+        """Get its value and share as the legend and the hover show them, e.g. "1200 (40%)"."""
+        return f"{_value_text(self.value)} ({_share_text(self.share)})"
+
+
+def _value_text(value: float) -> str:
+    # a count as it is, e.g. "45280"; else 4 significant digits, as a chart's hover
+    return f"{value:.0f}" if ChartView.is_whole([value]) else f"{value:.4g}"
+
+
+#: the percentage from which a share shows without a decimal: the decimal of a small share
+#: tells it from its neighbours, e.g. "2.5%" and "3.4%"
+_WHOLE_PERCENT = 10
+
+
+def _share_text(share: float) -> str:
+    """Get a share as a percentage, e.g. "40%", "2.5%"."""
+    percent = share * 100
+    if round(percent, 1) >= _WHOLE_PERCENT:
+        return f"{percent:.0f}%"
+    return f"{percent:.1f}%"
+
+
+#: the smallest `PieChartView.max_slices`: with 1, the rest would be the whole pie
+_MIN_SLICES = 2
+
+
+def _check_max_slices(view: View, _attribute: attrs.Attribute[Any], value: Optional[int]) -> None:
+    if value is not None and value < _MIN_SLICES:
+        msg = f"Cannot keep {value} slices in {type(view).__name__}: keep {_MIN_SLICES} at least."
+        raise ValueError(msg)
+
+
+def _check_hole(view: View, _attribute: attrs.Attribute[Any], value: float) -> None:
+    if not 0 <= value < 1:
+        msg = f"Cannot make a hole of {value} in {type(view).__name__}: give 0 to less than 1."
+        raise ValueError(msg)
+
+
+@define_view
+class PieChartView(View):
+    """A pie chart: the parts of a total, e.g. the expenses of a budget by category.
+
+    Each slice's angle is its value's part of the total of the slices drawn. A slice whose
+    value is not a number over 0 is not drawn, so a job's values never make the chart
+    fail. The slices go clockwise from the top, in their order; past `max_slices`, the
+    smallest go together in one slice, the rest, last. A `hole` makes the pie a ring, a
+    donut chart.
+
+    The legend names each slice, with its value and share. Each backend draws the slices
+    in its own theme's colors, unless a slice has a color of its own (`Slice.color`).
+    Assign a new `slices` list to redraw it, e.g. when a filter changes the total.
+    """
+
+    _renderer_key = "pie_chart"
+
+    title: str = attrs.field(default="", metadata={UI_TEXT: True})
+    slices: list[Slice] = attrs.field(factory=list[Slice])
+    #: the slices drawn, the most: past it, the smallest go together in one slice, the
+    #: rest, e.g. 6 for a legend that stays short; None: every slice. The app's layout,
+    #: not a study's
+    max_slices: Optional[int] = attrs.field(
+        default=None, validator=[_check_max_slices], metadata={OMIT: True}
+    )
+    #: the name of the slice of the rest
+    other_text: str = attrs.field(default=T("Other"), metadata={UI_TEXT: True})
+    #: the hole's radius, as a part of the pie's, from 0 (none) to less than 1, e.g. 0.5
+    #: for a donut chart. The app's layout, not a study's
+    hole: float = attrs.field(
+        default=0.0, converter=float, validator=[_check_hole], metadata={OMIT: True}
+    )
+    #: the action saving the chart as a report's image (see `composeui.core.chartimage`),
+    #: where the backend has one: with the `report` extra installed
+    save_image_text: str = attrs.field(default=T("Save Image"), metadata={UI_TEXT: True})
+    #: its height on screen, in pixels (a terminal's rows of about 16); None: the
+    #: backend's own. The app's layout, not a study's
+    height: Optional[int] = attrs.field(
+        default=None, validator=[_check_height], metadata={OMIT: True}
+    )
+
+    @staticmethod
+    def drawn_slices(
+        slices: list[Slice], max_slices: Optional[int], other_text: str
+    ) -> list[DrawnSlice]:
+        """Get the slices drawn: their shares and places, the rest's last.
+
+        Takes the chart's values, as a renderer refreshes each before the view holds it.
+        """
+        kept = [part for part in slices if math.isfinite(part.value) and part.value > 0]
+        rest: list[Slice] = []
+        if max_slices is not None and len(kept) > max_slices:
+            # the largest keep their slices, in their order; the first of equal ones
+            ranked = sorted(range(len(kept)), key=lambda index: -kept[index].value)
+            largest = set(ranked[: max_slices - 1])
+            rest = [part for index, part in enumerate(kept) if index not in largest]
+            kept = [part for index, part in enumerate(kept) if index in largest]
+        parts = [(part.name, part.value, part.color) for part in kept]
+        if len(rest) > 0:
+            parts.append((other_text, math.fsum(part.value for part in rest), None))
+        total = math.fsum(value for _name, value, _color in parts)
+        drawn: list[DrawnSlice] = []
+        start = 0.0
+        for index, (name, value, color) in enumerate(parts):
+            # the last ends at a whole turn, whatever the rounding
+            end = 1.0 if index == len(parts) - 1 else start + value / total
+            is_rest = len(rest) > 0 and index == len(parts) - 1
+            drawn.append(
+                DrawnSlice(name, value, value / total, start, end, color, index, is_rest=is_rest)
+            )
+            start = end
+        return drawn
+
+    @staticmethod
+    def slice_at(drawn: list[DrawnSlice], x: float, y: float, hole: float) -> Optional[DrawnSlice]:
+        """Get the slice at a point, e.g. under the pointer; None off the pie or in its hole.
+
+        The point is from the pie's center, in its radius, `y` up.
+        """
+        distance = math.hypot(x, y)
+        if not hole <= distance <= 1:
+            return None
+        # a part of a turn, clockwise from the top
+        turn = (math.atan2(x, y) / (2 * math.pi)) % 1.0
+        return next((part for part in drawn if part.start <= turn < part.end), None)
+
+
 @define_view
 class ColorLegendView(View):
     """The legend of a `ColorScale`: its colors in a bar, with round values under it.

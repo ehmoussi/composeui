@@ -208,6 +208,12 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   read them as `Etc/UTC`. So a naive `datetime`, which the core takes as UTC, shows as the app
   wrote it, as Qt (`DateAxisItem(utcOffset=0)`), Textual and matplotlib show it. The server
   sends how precise the times are (`time`: `day`, `minute` or `second`), which the legend shows.
+- **A pie chart.** uPlot draws x against y and has no pie, so the server draws a pie chart as
+  an SVG, from the slices' places that the core computes, and the page loads no script for it.
+  A slice's arcs go in two halves: one arc from a point to itself draws nothing, so a slice of
+  a whole turn needs two. Its colors are the theme's CSS variables, in the order of the
+  series of `charts.js`. Its Save Image is a `GET` form that names the format: `charts.js`,
+  which makes a chart's link follow its select, loads only for a uPlot chart.
 - **A text editor's Copy all and Save.** `page.js` copies the `<textarea>`'s value, and saves
   it as a file made in the page (a `Blob` URL with the `download` name of `export_filename`),
   not by a route of the server. The field posts an edit after a pause, or as it loses the

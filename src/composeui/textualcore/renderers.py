@@ -14,6 +14,7 @@ from composeui.textualcore._renderers.actions import (
 from composeui.textualcore._renderers.charts import (
     TextualChartRenderer,
     TextualColorLegendRenderer,
+    TextualPieChartRenderer,
 )
 from composeui.textualcore._renderers.choices import (
     TextualCheckListRenderer,
@@ -101,6 +102,7 @@ RENDERERS: dict[str, Callable[[Any], Renderer[Any, Any]]] = {
     "dialog_button": TextualDialogButtonRenderer,
     "chart": TextualChartRenderer,
     "color_legend": TextualColorLegendRenderer,
+    "pie_chart": TextualPieChartRenderer,
     "drawing": TextualDrawingRenderer,
     "checkbox": TextualCheckBoxRenderer,
     "switch": TextualSwitchRenderer,
