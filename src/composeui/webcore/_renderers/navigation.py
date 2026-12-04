@@ -27,7 +27,6 @@ from composeui.webcore.icons import icon_url
 from composeui.webcore.page import (
     NO_LINKS,
     get_page,
-    jobs_poll_delay,
     jobs_poller,
     reload_poller,
 )
@@ -449,8 +448,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
                 dialogs_html=self._dialogs_html(),
             ),
             self._view.language,
-            pollers=jobs_poller(delay_ms=jobs_poll_delay(self._view.jobs))
-            + reload_poller(reload_instance),
+            pollers=jobs_poller(self._view.jobs) + reload_poller(reload_instance),
             max_upload_size=self._view.max_upload_size,
             session_tag=session_tag,
             icon=self._app_icon_url(),

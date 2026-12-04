@@ -23,6 +23,7 @@ from composeui.core.view import StreamContent
 from composeui.webcore.icons import icon_path
 from composeui.webcore.order import form_order, post_of
 from composeui.webcore.page import (
+    FOLLOW_QUERY,
     SAVED_COOKIE,
     SESSION_TAG_FIELD,
     SESSION_TAG_HEADER,
@@ -568,10 +569,40 @@ def console_text(request: Request) -> Response:
 
 def jobs_poll(request: Request) -> Response:
     """Return the jobs' poller and what they changed, which it fetches while they run."""
+    if FOLLOW_QUERY in request.query_params:
+        return _follow_poll(request)
     session = _session(request)
     if session is None:
         return Response(headers=_RELOAD)
     body = session.poll_jobs()
+    return _polled(request, session, body)
+
+
+def _follow_poll(request: Request) -> Response:
+    """Return what other sessions changed to a poller that only follows them (`follows_only`).
+
+    Not the user's request: it neither wakes a session on disk, nor counts as a use of the
+    session unless `MainView.keeps_live`. So an open page doesn't keep its session for ever.
+    Without its session in memory, the page stops asking, and its user's next request opens
+    the session as any other's does.
+    """
+    store = _store(request)
+    session_id, user_id = request.session.get(SESSION_KEY), _user_id(_user(request))
+    session = store.peek(session_id, user_id)
+    tag = request.headers.get(SESSION_TAG_HEADER)
+    followed = None
+    if session is not None and (tag is None or tag == session.page_tag):
+        followed = session.follow()
+    if session is None or followed is None:
+        return Response(status_code=204, headers=_NO_STORE)
+    body, keeps_live = followed
+    if keeps_live:
+        store.visit(session_id, user_id)
+    return _polled(request, session, body)
+
+
+def _polled(request: Request, session: WebSession, body: str) -> Response:
+    """Answer a poll with `body`, or leave if the polled changes logged the user out."""
     # e.g. a job's callback logged the user out: the page doesn't wait for a click
     logout_url = session.take_log_out()
     if logout_url is not None:

@@ -998,6 +998,18 @@ class MainView(View):
         """
         return True
 
+    def keeps_live(self) -> bool:
+        """Tell whether the web keeps this session while its page only follows the others.
+
+        A page whose session follows other sessions' writes, such as a shared database's,
+        asks for them every 2 seconds. These asks aren't the user's: after `session_idle`
+        without one of the user's, the session goes to disk, after `session_ttl` it ends, and
+        the page stops following. While this returns True, they count as the user's: the
+        session stays while its page is open. E.g. True while a page that users watch is shown.
+        The web calls it at each ask, with the session locked: keep it quick.
+        """
+        return False
+
     def ask_open_filepath(self, extensions: dict[str, tuple[str, ...]]) -> Optional[Path]:
         self.file_view.extensions = extensions
         if isinstance(self.renderer, MainRenderer):

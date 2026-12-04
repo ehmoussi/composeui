@@ -1250,6 +1250,15 @@ class Jobs:
         ]
         return min(waits, default=None)
 
+    @property
+    def follows_others(self) -> bool:
+        """Tell whether other sessions' changes reach this one, e.g. a shared database's writes.
+
+        They reach the main thread as the jobs' results do, outside any request on the web.
+        """
+        model = None if self._model is None else self._model()
+        return model is not None and model._follows_others()  # noqa: SLF001 (its session's model)
+
     def start(
         self,
         work: Callable[Concatenate[Job[R, ProgressT], P], R],

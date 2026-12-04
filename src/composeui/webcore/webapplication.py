@@ -62,6 +62,7 @@ from composeui.webcore.icons import icon_url
 from composeui.webcore.limits import BodySizeLimitMiddleware
 from composeui.webcore.order import DuplicatePostError
 from composeui.webcore.origin import SameOriginMiddleware
+from composeui.webcore.page import FOLLOW_QUERY
 from composeui.webcore.routes import (
     chart_image,
     console_text,
@@ -271,8 +272,7 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
     app.state.stream_places = StreamPlaces() if stream_places is None else stream_places
     #: this process of a `--reload` server, which its pages name: None for another server
     app.state.reload_instance = secrets.token_urlsafe(8) if reloading else None
-    if reloading:
-        _hide_reload_polls()
+    _hide_steady_polls()
     return app
 
 
@@ -365,21 +365,25 @@ _ACCESS_FIELDS = ("client", "method", "path", "http_version", "status")
 
 
 def _is_logged(record: logging.LogRecord) -> bool:
-    """Tell whether uvicorn logs a request: not a page's ask answered "not restarted".
+    """Tell whether uvicorn logs a request: not a page's ask that it makes while it's open.
 
-    Every page asks every second (`reload_poll`), which would flood the access log. The
-    answer that reloads the page stays: once per restart, it shows the page followed.
+    Every page of a ``--reload`` server asks every second whether it restarted
+    (`reload_poll`), and a page that follows other sessions asks for their changes every 2
+    seconds (`follows_only`): they would flood the access log. The answer that reloads the
+    page stays: once per restart, it shows the page followed.
     """
     args = record.args
     if not isinstance(args, tuple) or len(args) != len(_ACCESS_FIELDS):
         return True
     path = str(args[_ACCESS_FIELDS.index("path")])
+    if path == f"/_composeui/jobs?{FOLLOW_QUERY}":
+        return False
     status = args[_ACCESS_FIELDS.index("status")]
     return path.split("?", maxsplit=1)[0] != "/_composeui/reload" or status != HTTPStatus.NO_CONTENT
 
 
-def _hide_reload_polls() -> None:
-    """Keep the pages' asks out of uvicorn's access log, once its logging is set up."""
+def _hide_steady_polls() -> None:
+    """Keep the pages' steady asks out of uvicorn's access log, once its logging is set up."""
     access = logging.getLogger("uvicorn.access")
     if _is_logged not in access.filters:
         access.addFilter(_is_logged)
