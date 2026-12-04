@@ -166,6 +166,15 @@ def _mesh_spec(client: TestClient, view: MeshView) -> dict[str, Any]:
     return result
 
 
+def _save_image_buttons(client: TestClient, widget: str) -> list[bool]:
+    """Tell whether each Save Image button of the mesh view `widget` is disabled."""
+    return [
+        "disabled" in attributes
+        for _tag, attributes in _element(client.get("/").text, widget).descendants
+        if "data-mesh-png" in attributes
+    ]
+
+
 def test_a_mesh_view_gives_its_page_how_to_draw_it_and_escapes_its_texts(
     beam: BeamMainView, beam_client: TestClient
 ) -> None:
@@ -176,7 +185,8 @@ def test_a_mesh_view_gives_its_page_how_to_draw_it_and_escapes_its_texts(
     page = beam_client.get("/").text
     assert "<script>alert" not in page
     figure = _element(page, widget)
-    assert figure.text == hostile + hostile  # the caption, then the description
+    # the caption, the button that saves the image, then the description
+    assert figure.text == hostile + "Save Image" + hostile
     region = next(attrs for _tag, attrs in figure.descendants if attrs.get("role") == "region")
     assert region["aria-label"] == hostile
     description = _element(page, str(region["aria-describedby"]))
@@ -202,10 +212,13 @@ def test_a_mesh_view_gives_its_page_how_to_draw_it_and_escapes_its_texts(
         "view_up": list(fitted.view_up),
     }
     assert spec["enabled"] is True
+    assert _save_image_buttons(beam_client, widget) == [False]
     beam.beam.other_cells = OtherCells.SHOWN
     beam.beam.edges = False
     beam.beam.is_enabled = False
     spec = _mesh_spec(beam_client, beam.beam)
+    # its Save Image too, as on Qt, where the view's widget disables its children
+    assert _save_image_buttons(beam_client, widget) == [True]
     assert [(part["opacity"], part["edges"]) for part in spec["parts"]] == [(1, False)] * 3
     assert spec["enabled"] is False
     beam.beam.other_cells = OtherCells.HIDDEN

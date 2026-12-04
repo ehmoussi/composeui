@@ -874,6 +874,8 @@ def test_a_mesh_shows_its_description_without_webgl(browser: Browser) -> None:
             "A beam of hexahedra, clamped at x = 0 and loaded at its free end"
         )
         expect(page.get_by_role("region", name="Cantilever beam")).to_be_hidden()
+        # nothing drawn: no image to save
+        expect(page.get_by_role("button", name="Save Image")).to_be_hidden()
         # shown, not only read out: a screen reader's text is a pixel wide
         expect(description).not_to_have_class(re.compile("sr-only"))
         box = description.bounding_box()
@@ -992,6 +994,7 @@ class _FieldMeshMainView(MainView):
     hide: ButtonView = child(ButtonView, text="Hide the temperature")
     rename: ButtonView = child(ButtonView, text="Rename the beam")
     recolor: ButtonView = child(ButtonView, text="Blue to red")
+    untitle: ButtonView = child(ButtonView, text="Remove the title")
 
     @override
     def __attrs_post_init__(self) -> None:
@@ -1000,9 +1003,13 @@ class _FieldMeshMainView(MainView):
         self.hide.clicked.connect(self._hide)
         self.rename.clicked.connect(self._rename)
         self.recolor.clicked.connect(self._recolor)
+        self.untitle.clicked.connect(self._untitle)
 
     def _rename(self) -> None:
         self.mesh.description = "A beam renamed"
+
+    def _untitle(self) -> None:
+        self.mesh.title = ""
 
     def _recolor(self) -> None:
         self.mesh.color_scale = ColorScale(["#0000ff", "#ff0000"])
@@ -1105,6 +1112,111 @@ def test_a_field_colors_the_mesh_by_its_scale_with_a_legend_and_without_new_surf
         expect(legend).to_have_count(0)
         _eventually(in_its_group_color)
         assert len(fetched) == 2
+
+
+def test_a_mesh_s_image_shows_it_light_and_twice_as_large_under_a_dark_page(
+    browser: Browser,
+) -> None:
+    image = pytest.importorskip("PIL.Image")
+    with (
+        _serve(_field_mesh_app()) as url,
+        browser.new_context(base_url=url, color_scheme="dark") as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Heated beam")
+        with _posted(page):
+            page.get_by_role("button", name="Show the temperature").click()
+        expect(region).to_have_attribute("aria-busy", "false")
+
+        def by_its_field() -> None:
+            assert _hues(region) == {"red", "green"}
+
+        _eventually(by_its_field)
+        with page.expect_download() as download_info:
+            page.get_by_role("button", name="Save Image").click()
+
+        download = download_info.value
+        assert download.suggested_filename == "Heated beam.png"
+        saved = image.open(download.path()).convert("RGB")
+        canvas = region.locator("canvas").bounding_box()
+        assert canvas is not None
+        assert saved.width == round(canvas["width"] * 2)
+        # the title above the mesh, the legend under it
+        assert saved.height > round(canvas["height"] * 2) + 100
+        # the light theme's background, under the page's dark one
+        assert saved.getpixel((saved.width - 2, saved.height // 2)) == (255, 255, 255)
+        # the title in dark text above the mesh
+        assert any(max(pixel) < 100 for pixel in saved.crop((0, 0, saved.width, 56)).getdata())
+        mesh = saved.crop((0, 60, saved.width, saved.height - 150))
+        assert {"red", "green"} <= {
+            "red" if red > max(green, blue) + 60 else "green"
+            for red, green, blue in mesh.getdata()
+            if abs(red - green) > 60
+        }
+        # the legend's bar, across a row of its own: red on the left, green on the right
+        bar = [
+            (red, green)
+            for red, green, blue in (
+                saved.getpixel((x, saved.height - 50)) for x in range(saved.width)
+            )
+            if max(red, green, blue) - min(red, green, blue) > 100
+        ]
+        assert len(bar) > saved.width // 2
+        assert bar[0][0] > bar[0][1] + 100
+        assert bar[-1][1] > bar[-1][0] + 100
+        # the page's own view, back in the dark theme
+        drawn = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
+        assert max(drawn.getpixel((2, 2))) < 80
+        # a repaint in the click's own task, as a swap or a theme change makes: the image
+        # was taken before it, in the light theme. The page itself can't time it so close
+        with page.expect_download() as download_info:
+            page.get_by_role("button", name="Save Image").evaluate(
+                "button => { button.click(); window.ComposeUI.meshes.repaint(); }"
+            )
+        saved = image.open(download_info.value.path()).convert("RGB")
+        assert saved.getpixel((saved.width - 2, saved.height // 2)) == (255, 255, 255)
+        # without a title: a name of its own, and the image starts at the mesh
+        with _posted(page):
+            page.get_by_role("button", name="Remove the title").click()
+        expect(page.get_by_role("region", name="Heated beam")).to_have_count(0)
+        with page.expect_download() as download_info:
+            page.get_by_role("button", name="Save Image").click()
+        assert download_info.value.suggested_filename == "mesh.png"
+        untitled = image.open(download_info.value.path()).convert("RGB")
+        assert untitled.width == saved.width
+        assert untitled.height < saved.height
+        assert all(max(pixel) > 200 for pixel in untitled.crop((0, 0, saved.width, 56)).getdata())
+
+
+def test_a_mesh_s_image_is_the_same_on_a_hidpi_screen(browser: Browser) -> None:
+    """Its size, its texts and its edges are in the page's pixels, not the screen's."""
+    image = pytest.importorskip("PIL.Image")
+    image_chops = pytest.importorskip("PIL.ImageChops")
+    saved = []
+    with _serve(_field_mesh_app()) as url:
+        for pixel_ratio in (1, 2):
+            with browser.new_context(base_url=url, device_scale_factor=pixel_ratio) as context:
+                page = context.new_page()
+                page.goto("/")
+                region = page.get_by_role("region", name="Heated beam")
+                with _posted(page):
+                    page.get_by_role("button", name="Show the temperature").click()
+                expect(region).to_have_attribute("aria-busy", "false")
+
+                def by_its_field(region: Locator = region) -> None:
+                    assert _hues(region) == {"red", "green"}
+
+                _eventually(by_its_field)
+                with page.expect_download() as download_info:
+                    page.get_by_role("button", name="Save Image").click()
+                saved.append(image.open(download_info.value.path()).convert("RGB"))
+    low, high = saved
+    assert high.size == low.size
+    # the same picture but for a few pixels of the edges' antialiasing: edges as thin as on
+    # the HiDPI screen differ on 0.5% of the pixels
+    differences = image_chops.difference(low, high).convert("L").getdata()
+    assert sum(value > 40 for value in differences) < 0.002 * low.width * low.height
 
 
 #: counts the arrays of values that `meshes.js` gives vtk.js, once vtk.js is loaded

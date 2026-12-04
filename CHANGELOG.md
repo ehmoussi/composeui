@@ -11,6 +11,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- A `MeshView` saves its image as a PNG file, on Qt and the web, with its Save Image button
+  (`save_image_text`). The image holds the title, the mesh as shown and the field's legend, at
+  twice the size of the view, on a light background whatever the theme.
+
 - On the web, a page shows the other sessions' writes to a `shared` database within 2 seconds,
   not only at the user's next request. The page asks for them every 2 seconds. These asks don't
   keep the session from going to disk or ending: `MainView.keeps_live` keeps it while its page

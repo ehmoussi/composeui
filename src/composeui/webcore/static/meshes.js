@@ -21,6 +21,13 @@
   var GROUP_OFFSET = -2;
   /* the lightness of a background past which it is light, as on Qt */
   var LIGHT = 128;
+  /* how many pixels of a saved image a pixel of the page gives, as on Qt: sharp in a document */
+  var IMAGE_SCALE = 2;
+  /* the heights of the image's title and legend, in the page's pixels */
+  var IMAGE_TITLE_HEIGHT = 28;
+  var IMAGE_LEGEND_HEIGHT = 72;
+  /* the legend's width at most, as on the page (`WebMeshRenderer`) */
+  var IMAGE_LEGEND_WIDTH = 512;
   /** @type {Map<string, MeshEntry>} each widget's render window, by widget id */
   var meshes = new Map();
   /** @type {boolean | null} whether the browser draws WebGL, once asked */
@@ -50,21 +57,30 @@
       return parseInt(color.slice(start, start + 2), 16) / 255;
     });
   }
-  /** the element's background, which the theme sets, as red, green, blue from 0 to 255
-   * @param {HTMLElement} element @returns {number[]} */
-  function backgroundOf(element) {
+  /** a CSS color as red, green, blue from 0 to 255
+   * @param {string} color @returns {number[]} */
+  function rgbOf(color) {
     var canvas = document.createElement("canvas");
     canvas.width = 1;
     canvas.height = 1;
     var context = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
     // the browser resolves any color syntax, oklch included
-    context.fillStyle = getComputedStyle(element).backgroundColor;
+    context.fillStyle = color;
     context.fillRect(0, 0, 1, 1);
     return Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3));
+  }
+  /** the element's background, which the theme sets
+   * @param {HTMLElement} element @returns {number[]} */
+  function backgroundOf(element) {
+    return rgbOf(getComputedStyle(element).backgroundColor);
   }
   /** @param {HTMLElement} element */
   function showDescription(element) {
     element.hidden = true;
+    // nothing drawn: no image to save
+    var figure = element.closest("figure");
+    var button = figure === null ? null : figure.querySelector("[data-mesh-png]");
+    if (button instanceof HTMLElement) button.hidden = true;
     var description = document.getElementById(
       /** @type {string} */ (element.getAttribute("aria-describedby"))
     );
@@ -162,11 +178,16 @@
     entry.renderer.resetCameraClippingRange();
     paint(entry);
   }
-  /* the parts' colors, opacity and edges, and the background, from the spec and the theme */
-  /** @param {MeshEntry} entry */
-  function paint(entry) {
+  /* the parts' colors, opacity and edges, and the background, from the spec and the theme,
+     or from `look`, an image's */
+  /**
+   * @param {MeshEntry} entry
+   * @param {{background: number[], lineScale: number}} [look]
+   */
+  function paint(entry, look) {
     var spec = entry.spec;
-    var background = backgroundOf(entry.element);
+    var background = look === undefined ? backgroundOf(entry.element) : look.background;
+    var lineWidth = spec.line_width * (look === undefined ? 1 : look.lineScale);
     var isDark = (Math.max.apply(null, background) + Math.min.apply(null, background)) / 2 <
       LIGHT;
     entry.renderer.setBackground(background.map(function (value) { return value / 255; }));
@@ -188,11 +209,11 @@
       if (part.lines !== null) {
         part.lines.getProperty().setColor(color);
         part.lines.getProperty().setOpacity(look.opacity);
-        part.lines.getProperty().setLineWidth(spec.line_width);
+        part.lines.getProperty().setLineWidth(lineWidth);
       }
       if (part.edges !== null) {
         part.edges.getProperty().setColor(rgb(spec.edge_color));
-        part.edges.getProperty().setLineWidth(spec.line_width);
+        part.edges.getProperty().setLineWidth(lineWidth);
         part.edges.setVisibility(look.edges);
       }
     });
@@ -506,9 +527,126 @@
       if (!shown.has(id) || !entry.element.isConnected) remove(entry);
     });
   }
+  /* the file's name: the title's letters, digits, spaces, "-" and "_", the other characters
+     as "_", as Qt names it (`image_name` in `chartimage.py`) */
+  /** @param {string} title */
+  function imageName(title) {
+    return (title.replace(/[^\p{L}\p{N} _-]/gu, "_").trim() || "mesh") + ".png";
+  }
+  /* the view's image: the canvas drawn again at `IMAGE_SCALE` times its size, in the light
+     theme whatever the page's (a figure for a document), under the title and over the
+     field's legend. vtk.js draws it, and the page again, in the click's task: the browser
+     shows no frame between them, and no other event comes between them. */
+  /** @param {MeshEntry} entry */
+  function saveImage(entry) {
+    var name = imageName(entry.spec.image.title);
+    var stage = document.createElement("div");
+    stage.dataset.theme = "composeui";
+    stage.style.cssText = "position: fixed; left: -100000px; top: 0;" +
+      " background-color: var(--color-base-100); color: var(--color-base-content)";
+    document.body.appendChild(stage);
+    var style = getComputedStyle(stage);
+    var background = rgbOf(style.backgroundColor);
+    var ink = "rgb(" + rgbOf(style.color).join(",") + ")";
+    stage.remove();
+    var renderWindow = entry.window.getRenderWindow();
+    // the canvas has a pixel per device pixel: twice the page's pixels on a HiDPI screen.
+    // The image has `IMAGE_SCALE` per page's pixel whatever the screen, as on Qt: its texts
+    // and its edges, drawn on the capture's canvas, are sized in them
+    var scale = IMAGE_SCALE / window.devicePixelRatio;
+    paint(entry, {background: background, lineScale: IMAGE_SCALE});
+    /** @type {Promise<string>} */
+    var captured = renderWindow.captureImages("image/png", {scale: scale})[0];
+    // now: vtk.js would draw on its own later, and a repaint before then (a swap, a field
+    // loaded, the theme) would give the page's colors. The draw captures at once, and the
+    // page's colors come back in the promise's callback, before any other event.
+    renderWindow.render();
+    captured.then(function (url) {
+      paint(entry);
+      var picture = new Image();
+      picture.onload = function () {
+        var canvas = composeImage(picture, entry.spec.image, background, ink);
+        canvas.toBlob(function (blob) {
+          window.ComposeUI.saveFile(/** @type {Blob} */ (blob), name);
+        });
+      };
+      picture.src = url;
+    });
+  }
+  /**
+   * @param {HTMLImageElement} picture @param {MeshImageSpec} spec
+   * @param {number[]} background @param {string} ink
+   */
+  function composeImage(picture, spec, background, ink) {
+    var titleHeight = spec.title === "" ? 0 : IMAGE_TITLE_HEIGHT * IMAGE_SCALE;
+    var legendHeight = spec.legend === null ? 0 : IMAGE_LEGEND_HEIGHT * IMAGE_SCALE;
+    var canvas = document.createElement("canvas");
+    canvas.width = picture.width;
+    canvas.height = titleHeight + picture.height + legendHeight;
+    var context = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
+    context.fillStyle = "rgb(" + background.join(",") + ")";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = ink;
+    context.textBaseline = "middle";
+    if (titleHeight > 0) {
+      context.font = "600 " + 16 * IMAGE_SCALE + "px system-ui, sans-serif";
+      context.fillText(spec.title, 0, titleHeight / 2);
+    }
+    context.drawImage(picture, 0, titleHeight);
+    if (spec.legend !== null) {
+      drawLegend(context, spec.legend, titleHeight + picture.height, picture.width, ink);
+    }
+    return canvas;
+  }
+  /* the legend as the page shows it: the title, a bar of the colors, the ticks under it,
+     the bar inset by half the widest tick, so that the end ticks stay inside */
+  /**
+   * @param {CanvasRenderingContext2D} context
+   * @param {NonNullable<MeshImageSpec["legend"]>} legend
+   * @param {number} top @param {number} width @param {string} ink
+   */
+  function drawLegend(context, legend, top, width, ink) {
+    var scale = IMAGE_SCALE;
+    var tickFont = 12 * scale + "px system-ui, sans-serif";
+    context.font = tickFont;
+    var inset = legend.marks.reduce(function (widest, mark) {
+      return Math.max(widest, context.measureText(mark[1]).width);
+    }, 0) / 2;
+    var barLeft = inset;
+    var barWidth = Math.min(width, IMAGE_LEGEND_WIDTH * scale) - 2 * inset;
+    var barTop = top + 34 * scale;
+    var barHeight = 16 * scale;
+    context.font = "600 " + 14 * scale + "px system-ui, sans-serif";
+    context.textAlign = "left";
+    context.fillText(legend.title, 0, top + 20 * scale);
+    // evenly spaced, as CSS's linear-gradient spaces them
+    var gradient = context.createLinearGradient(barLeft, 0, barLeft + barWidth, 0);
+    var last = Math.max(1, legend.colors.length - 1);
+    legend.colors.forEach(function (color, index) {
+      gradient.addColorStop(index / last, color);
+    });
+    context.fillStyle = gradient;
+    context.fillRect(barLeft, barTop, barWidth, barHeight);
+    context.fillStyle = ink;
+    context.font = tickFont;
+    context.textAlign = "center";
+    legend.marks.forEach(function (mark) {
+      context.fillText(mark[1], barLeft + mark[0] * barWidth, barTop + barHeight + 12 * scale);
+    });
+  }
+  document.addEventListener("click", function (event) {
+    var button = /** @type {Element} */ (event.target).closest("[data-mesh-png]");
+    if (!(button instanceof HTMLElement)) return;
+    var figure = /** @type {HTMLElement} */ (button.closest("figure"));
+    var element = figure.querySelector("[data-mesh]");
+    if (!(element instanceof HTMLElement)) return;
+    var entry = meshes.get(/** @type {string} */ (element.dataset.widget));
+    // none before the mesh is drawn: nothing to save yet
+    if (entry !== undefined) saveImage(entry);
+  });
   /* the theme changed: the background and the parts' colors follow it */
   function repaintMeshes() {
-    meshes.forEach(paint);
+    meshes.forEach(function (entry) { paint(entry); });
   }
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", repaintMeshes);
   window.ComposeUI.meshes = {sync: syncMeshes, repaint: repaintMeshes};

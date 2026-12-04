@@ -659,12 +659,16 @@ def chart_image_bytes(
     return buffer.getvalue()
 
 
-def image_name(title: str, image_format: str) -> str:
-    """Get a file name for the image of a chart of `title`, as a file can be named."""
+def image_name(title: str, image_format: str, untitled: str = "chart") -> str:
+    """Get a file name for the image of a chart or a mesh view of `title`.
+
+    The name keeps the title's letters, digits, spaces, "-" and "_", as any file system can
+    hold it. Without a title, the name is `untitled`.
+    """
     stem = "".join(
         character if character.isalnum() or character in " -_" else "_" for character in title
     ).strip()
-    return f"{stem or 'chart'}.{image_format}"
+    return f"{stem or untitled}.{image_format}"
 
 
 def _format_of(image_format: str) -> str:

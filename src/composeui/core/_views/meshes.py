@@ -1513,7 +1513,9 @@ class MeshView(View):
     platform without OpenGL windows, such as Qt's ``offscreen`` one for tests, and the web in a
     browser without WebGL. With ``camera=None``, the view fits the mesh. A user's move sets
     `camera`. With `shown_field`, the view colors the cells, of the shown groups only if any, by
-    one of the mesh's fields, through `color_scale`, and shows the scale's legend. A study saves
+    one of the mesh's fields, through `color_scale`, and shows the scale's legend. A button saves
+    the view's image as a PNG file: the title, the mesh as shown, twice its size on the screen,
+    and the legend, on a light background whatever the theme. A study saves
     `camera`, `shown_groups`, `other_cells`, `shown_field` and `shown_component`, but not the
     mesh, nor the scale and its range.
     """
@@ -1546,6 +1548,8 @@ class MeshView(View):
     color_scale: ColorScale = attrs.field(factory=ColorScale.sequential, metadata={OMIT: True})
     #: the legend's name of the magnitude, e.g. "Displacement (Magnitude)"
     magnitude_text: str = attrs.field(default=T("Magnitude"), metadata={UI_TEXT: True})
+    #: the text of the button that saves the view's image
+    save_image_text: str = attrs.field(default=T("Save Image"), metadata={UI_TEXT: True})
     #: True draws the cells' edges
     edges: bool = attrs.field(default=True, metadata={OMIT: True})
     #: None fits the mesh; otherwise the camera to keep

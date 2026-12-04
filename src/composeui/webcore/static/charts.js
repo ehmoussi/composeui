@@ -1012,7 +1012,9 @@
       var canvas = composePng(chart.ctx.canvas, spec.title, entries, ink, titleHeight);
       chart.destroy();
       stage.remove();
-      canvas.toBlob(function (blob) { download(/** @type {Blob} */ (blob), name); });
+      canvas.toBlob(function (blob) {
+        window.ComposeUI.saveFile(/** @type {Blob} */ (blob), name);
+      });
     });
     new uPlot(options, chartData(spec), plot);
   }
@@ -1055,18 +1057,6 @@
       x += /** @type {number} */ (widths[index]) + gap;
     });
     return canvas;
-  }
-  /** @param {Blob} blob @param {string} name */
-  function download(blob, name) {
-    var url = URL.createObjectURL(blob);
-    var link = document.createElement("a");
-    link.href = url;
-    link.download = name;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    // once the browser has the file
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
   /* the x range the user zoomed into, and a heatmap's y range; undefined while the chart
      shows all its data */

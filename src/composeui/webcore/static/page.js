@@ -4,9 +4,22 @@
    after it. */
 (function () {
   var PAGE_SCRIPT = /** @type {HTMLScriptElement} */ (document.currentScript);
-  /* what the page's other scripts share: `dispatch` from here, then `charts`, `maps` and
-     `meshes`, which their scripts add once loaded */
-  window.ComposeUI = {dispatch: dispatch, fetch: fetchOwn};
+  /* what the page's other scripts share: `dispatch`, `fetch` and `saveFile` from here, then
+     `charts`, `maps` and `meshes`, which their scripts add once loaded */
+  window.ComposeUI = {dispatch: dispatch, fetch: fetchOwn, saveFile: saveFile};
+  /* a file that the page made itself, such as a chart's image, downloaded as `name` */
+  /** @param {Blob} blob @param {string} name */
+  function saveFile(blob, name) {
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    // once the browser has the file
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
   /* a library the page loads only once it needs it. A request that fails is forgotten, so a
      later change of the page asks again, a few times: not at each change of a page offline. */
   var MAX_LIBRARY_FAILURES = 5;
