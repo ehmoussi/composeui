@@ -8,7 +8,7 @@ import json
 import threading
 import tracemalloc
 import weakref
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 import attrs
 import pytest
@@ -36,8 +36,9 @@ from composeui.core.view import (
 from tests.tables import MillionSource
 
 if TYPE_CHECKING:
-    from collections.abc import Hashable, Mapping, Sequence
+    from collections.abc import Callable, Hashable, Mapping, Sequence
     from pathlib import Path
+    from types import FunctionType
 
     from composeui.core.view import Filter, Sort
 
@@ -527,15 +528,32 @@ def test_a_new_source_s_rows_replace_the_old_one_s(
     assert len(table.rows(0, 10)) == 3
 
 
+def _kept_while(change: Callable[[], object]) -> int:
+    """Measure the memory that `change` allocates and keeps, on this thread alone.
+
+    `tracemalloc` counts every thread's allocations: keep those whose traceback passes
+    through `change`'s line, which no thread left by another test runs.
+    """
+    code = cast("FunctionType", change).__code__
+    tracemalloc.start(16)  # deep enough to reach `change`'s frame, about 10 frames up
+    try:
+        change()
+        snapshot = tracemalloc.take_snapshot()
+    finally:
+        tracemalloc.stop()
+    line = tracemalloc.Filter(
+        inclusive=True,
+        filename_pattern=code.co_filename,
+        lineno=code.co_firstlineno,
+        all_frames=True,
+    )
+    return sum(trace.size for trace in snapshot.filter_traces([line]).traces)
+
+
 def test_a_million_rows_keep_their_ids_alone_and_read_a_window() -> None:
     source = MillionSource()
     table = SourceTableView()
-    tracemalloc.start()
-    try:
-        table.source = source
-        kept = tracemalloc.get_traced_memory()[0]
-    finally:
-        tracemalloc.stop()
+    kept = _kept_while(lambda: setattr(table, "source", source))
 
     # 8 bytes an id, in an array: a list of a million integers takes about 36 MB
     assert kept < 9_000_000
