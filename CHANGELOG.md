@@ -16,6 +16,10 @@ backends' modules included, can change in any release without an entry here.
   keep the session from going to disk or ending: `MainView.keeps_live` keeps it while its page
   is open. When the page stops asking, it says so, with a link that reloads it.
 
+- `ComboBoxView.has_search` opens the list with a search field, on Qt, Textual and the web: the
+  list shows the first `max_shown` (100) choices whose label holds the `search`, and a line that
+  says how many more there are (`more_text`).
+
 - `MainView.notify_system(message, kind, title=)` shows a message as `notify` does, and by the
   system while the app's window or tab isn't the one in front: in the notification area on Qt,
   as the browser's notification on the web, and as the terminal's bell on Textual. On the web,

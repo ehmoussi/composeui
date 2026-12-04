@@ -145,6 +145,12 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   never swaps the box clicked or the search field, which keep the focus. A post that changes
   nothing, such as one of a stale page, swaps all three back as the view is. The check-all box
   shows partly checked through `tables.js`, which reads `data-indeterminate`.
+- **A drop-down list for one choice with a search.** With `has_search`, a combobox is a daisyUI
+  dropdown, not a `<select>`, whose list a browser can't filter or change while it is open. Each
+  choice is a button that posts its key as the `<select>` does (`change`). The server filters the
+  choices, and sends at most `max_shown` of them: the page never holds a list of thousands. A
+  search swaps only the list, and a pick the list and the summary, never the search field, which
+  keeps the focus and the text being typed. A pick closes the dropdown (`data-close-dropdown`).
 - **A drop-down list swapped while open.** When the app updates a multi-combobox, the response
   replaces the entire control.
   Each box has an id made from its key, so htmx gives it the focus back. But the dropdown is

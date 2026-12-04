@@ -23,9 +23,10 @@ from composeui.core.view import (
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
+from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox
 from examples.pipeform import EdgeType, PipeMainView
 from tests.buildings import SiteMainView, styled_site
-from tests.choices import Base, ChoicesMainView
+from tests.choices import Base, ChoicesMainView, GroupMainView
 from tests.filters import FiltersMainView
 
 if TYPE_CHECKING:
@@ -314,3 +315,58 @@ def test_a_none_choice_is_shown_selected_and_picked_back(qtbot: QtBot) -> None:
     combobox.setCurrentIndex(0)  # what the user's pick does
 
     assert (region.value, picked) == (None, [None])
+
+
+def test_a_combobox_s_search_field_moves_in_its_list_and_picks_by_key(qtbot: QtBot) -> None:
+    view = GroupMainView()
+    group = view.form.group
+    picks: list[object] = []
+    group.value_changed.connect(picks.append)
+    view.render(RendererType.QT)
+    qtbot.addWidget(_widget(view))
+    field = _field_widget(group)
+    assert isinstance(field, QValueComboBox)
+    popup = field.search_popup
+    assert popup is not None
+
+    qtbot.mouseClick(field, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(popup.isVisible)
+    assert popup.frameGeometry().top() > field.mapToGlobal(QPoint()).y()  # under it
+    assert popup.choices.currentItem().text() == "Wall 5"  # the choice, current in the list
+    qtbot.keyClicks(popup.search_field, "zzz")
+    qtbot.keyClick(popup.search_field, Qt.Key.Key_Return)  # nothing found: nothing picked
+    assert (popup.isVisible(), picks) == (True, [])
+    popup.search_field.clear()
+    qtbot.keyClicks(popup.search_field, "wall 1")
+    assert popup.choices.currentItem().text() == "Wall 1"  # Wall 5 isn't found: the first
+    qtbot.keyClick(popup.search_field, Qt.Key.Key_Down)
+    qtbot.keyClick(popup.search_field, Qt.Key.Key_Return)
+    assert (group.value, field.currentText(), popup.isVisible()) == ("wall 10", "Wall 10", False)
+
+    group.max_shown = 1
+    qtbot.mouseClick(field, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(popup.isVisible)
+    more = popup.choices.item(1)
+    assert more.text() == "3 more: refine the search"
+    center = popup.choices.visualItemRect(more).center()
+    qtbot.mouseClick(popup.choices.viewport(), Qt.MouseButton.LeftButton, pos=center)
+    assert (popup.isVisible(), picks) == (True, ["wall 10"])  # not a choice
+    qtbot.keyClick(popup.search_field, Qt.Key.Key_Escape)
+    assert not popup.isVisible()
+
+    # at the screen's bottom, the list opens above the combobox, as Qt's own does
+    window = field.window()
+    screen = field.screen().availableGeometry()
+    window.move(window.x(), window.y() + screen.bottom() - field.mapToGlobal(QPoint()).y() - 40)
+    qtbot.mouseClick(field, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(popup.isVisible)
+    top = field.mapToGlobal(QPoint()).y()
+    assert popup.frameGeometry().bottom() < top
+    assert popup.frameGeometry().top() >= screen.top()
+    qtbot.keyClick(popup.search_field, Qt.Key.Key_Escape)
+
+    group.has_search = False
+    assert field.search_popup is None
+    qtbot.mouseClick(field, Qt.MouseButton.LeftButton)  # the combobox's own list
+    qtbot.waitUntil(field.view().isVisible)
+    field.hidePopup()

@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
     from textual.widget import Widget
 
-    from composeui.core._views.choices import ChoicesShown
+    from composeui.core._views.choices import ChoicesShown, OptionsShown
     from composeui.core.signal import Signal
     from composeui.core.view import TreeNode, TreePath
 
@@ -80,17 +80,33 @@ class TextualRadioGroupRenderer(
         self._view.value_changed.emit(value)
 
 
+class ComboBoxViewLike(ValuesViewLike[TValue], Protocol):
+    has_search: bool
+    search: str
+    search_text: str
+
+    @property
+    def shown(self) -> OptionsShown: ...
+
+    def shown_once(self, name: str, value: Any) -> OptionsShown: ...
+
+
 class TextualComboBoxRenderer(
-    TextualWidgetRenderer[ValuesViewLike[TValue], ComposeComboBox[TValue]], Generic[TValue]
+    TextualWidgetRenderer[ComboBoxViewLike[TValue], ComposeComboBox[TValue]], Generic[TValue]
 ):
     _marks_invalid = True
 
-    def __init__(self, view: ValuesViewLike[TValue]) -> None:
+    def __init__(self, view: ComboBoxViewLike[TValue]) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
             {
                 "value": self._refresh_value,
-                "values": self._refresh_values,
+                "values": self._shown_refresher("values"),
+                "has_search": self._refresh_has_search,
+                "search": self._shown_refresher("search"),
+                "max_shown": self._shown_refresher("max_shown"),
+                "search_text": self._refresh_search_text,
+                "more_text": self._shown_refresher("more_text"),
             }
         )
 
@@ -99,26 +115,54 @@ class TextualComboBoxRenderer(
         if self._rendered_object is None:
             self._rendered_object = ComposeComboBox(self._view.values)
             self._rendered_object.value_changed.connect(self._update_value)
+            self._rendered_object.searched.connect(self._search)
 
     @staticmethod
     def _refresh_value(
-        _view: ValuesViewLike[TValue], rendered_object: ComposeComboBox[TValue], value: Any
+        _view: ComboBoxViewLike[TValue], rendered_object: ComposeComboBox[TValue], value: Any
     ) -> None:
         rendered_object.call_after_refresh(rendered_object.set_value, value)
 
     @staticmethod
-    def _refresh_values(
-        view: ValuesViewLike[TValue],
-        rendered_object: ComposeComboBox[TValue],
-        values: dict[str, Any],
+    def _show(widget: ComposeComboBox[TValue], shown: OptionsShown) -> None:
+        widget.show_choices([label for _key, label in shown.options], shown.more)
+
+    def _shown_refresher(
+        self, name: str
+    ) -> Callable[[ComboBoxViewLike[TValue], ComposeComboBox[TValue], Any], None]:
+        def refresh(
+            view: ComboBoxViewLike[TValue], widget: ComposeComboBox[TValue], value: Any
+        ) -> None:
+            if name == "values":
+                widget.set_values(value)
+                widget.call_after_refresh(widget.set_value, view.value)
+            elif name == "search":
+                widget.set_search(value)
+            self._show(widget, view.shown_once(name, value))
+
+        return refresh
+
+    def _refresh_has_search(
+        self, view: ComboBoxViewLike[TValue], widget: ComposeComboBox[TValue], value: bool
     ) -> None:
-        rendered_object.set_values(values)
-        rendered_object.call_after_refresh(rendered_object.set_value, view.value)
+        self._show(widget, view.shown_once("has_search", value))
+        widget.set_has_search(has_search=value)
+
+    @staticmethod
+    def _refresh_search_text(
+        _view: ComboBoxViewLike[TValue], widget: ComposeComboBox[TValue], value: str
+    ) -> None:
+        widget.set_search_text(value)
 
     def _update_value(self, value: TValue | None) -> None:
         with self.stop_refresh():
             self._view.value = value
         self._view.value_changed.emit(value)
+
+    def _search(self, text: str) -> None:
+        with self.stop_refresh():
+            self._view.search = text
+        self._show(cast("ComposeComboBox[TValue]", self._rendered_object), self._view.shown)
 
 
 class MultiValuesViewLike(ViewLike, Protocol):

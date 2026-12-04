@@ -113,6 +113,7 @@
   "None": "Aucun",
   "{count} files": "{count} fichiers",
   "{count} selected": "{count} sélectionnés",
+  "{count} more: refine the search": "{count} de plus : précisez la recherche",
   "Start": "Début",
   "End": "Fin",
   "From": "De",

@@ -14,6 +14,7 @@ from rich.style import Style
 from textual.widgets import (
     Select,
 )
+from textual.widgets._select import SelectCurrent, SelectOverlay
 from textual.widgets.collapsible import CollapsibleTitle
 
 from composeui.core.registry import RendererType
@@ -28,9 +29,9 @@ from composeui.textualcore.widgets.composeradioset import ComposeRadioSet
 from composeui.textualcore.widgets.composetree import ComposeTree
 from examples.pipeform import EdgeType, PipeMainView
 from tests.buildings import SiteMainView, styled_site
-from tests.choices import Base, ChoicesMainView
+from tests.choices import Base, ChoicesMainView, GroupMainView
 from tests.filters import FiltersMainView
-from tests.textualcore.support import _app_of, _field_widget, _widget
+from tests.textualcore.support import _app_of, _field_widget, _wait_until, _widget
 from tests.translated import TranslatedMainView
 
 
@@ -338,3 +339,29 @@ async def test_a_none_choice_is_shown_selected_and_picked_back() -> None:
         await pilot.pause()
 
         assert combobox.value is Select.NULL
+
+
+@pytest.mark.asyncio
+async def test_a_combobox_shows_the_search_set_before_the_app_runs_in_its_open_list() -> None:
+    view = GroupMainView()
+    app = _app_of(view)
+    group = view.form.group
+    group.search = "wall 1"  # before the widget is mounted
+    group.max_shown = 2
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        combobox = _field_widget(group.renderer)
+        assert isinstance(combobox, ComposeComboBox)
+        label = combobox.query_one(SelectCurrent).query_one("#label")
+        # closed: the choice, which the renderer shows after a refresh
+        await _wait_until(pilot, lambda: str(label.render()) == "Wall 5")
+        combobox.focus()
+        await pilot.press("enter")
+        options = combobox.query_one(SelectOverlay).options
+        assert [str(option.prompt) for option in options] == [
+            "Wall 1",
+            "Wall 10",
+            "2 more: refine the search",
+        ]
+        assert str(label.render()) == "⌕ wall 1"  # open: the search

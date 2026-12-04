@@ -75,7 +75,8 @@ class Driver(Protocol):
     async def pick(self, view: View, label: str) -> None:
         """Pick the choice `label` of `view`'s radio buttons or drop-down list.
 
-        A driver that picks by keys moves from the choice that `view` shows.
+        A driver that picks by keys moves from the choice that `view` shows. Of a list with
+        a search, among the choices that it shows, opened first.
         """
         ...
 
@@ -84,7 +85,14 @@ class Driver(Protocol):
         ...
 
     async def search(self, view: View, text: str) -> None:
-        """Replace the text of `view`'s search field with `text`."""
+        """Replace the text of `view`'s search field with `text`.
+
+        Of a drop-down list for one choice, in its list, opened first.
+        """
+        ...
+
+    def listed(self, view: View) -> list[str]:
+        """Read the lines of the list of `view`, a drop-down list with a search, open or not."""
         ...
 
     async def check(self, view: View, label: str) -> None:

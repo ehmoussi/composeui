@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any, Literal, Optional
+from typing import TYPE_CHECKING, Any, Literal, Optional, cast
 
 from rich.style import Style
 from rich.text import Text
@@ -15,6 +15,7 @@ from textual.widgets.selection_list import Selection
 from composeui.core.registry import RendererType
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.widgets.composechecklist import ComposeCheckList, ComposeMultiComboBox
+from composeui.textualcore.widgets.composecombobox import ComposeComboBox
 from composeui.textualcore.widgets.composefiltertable import ComposeFilterTable
 from composeui.textualcore.widgets.composeradioset import ComposeRadioSet
 from composeui.textualcore.widgets.composerange import ComposeRangeSlider
@@ -31,7 +32,7 @@ if TYPE_CHECKING:
     from textual.widget import Widget
     from textual.widgets.tree import TreeNode
 
-    from composeui.core.view import MainView, View
+    from composeui.core.view import ComboBoxView, MainView, View
 
 
 class TextualDriver:
@@ -109,13 +110,13 @@ class TextualDriver:
 
     async def pick(self, view: View, label: str) -> None:
         field = _widget(view)
-        await self._focus(field)
         if isinstance(field, Select):
-            await self._press("enter")  # opens its list, which takes the focus
+            await self._open_list(field)
             overlay = field.query_one(SelectOverlay)
             prompts = [str(option.prompt) for option in overlay.options]
             await self._press("home", *["down"] * prompts.index(label), "enter")
         else:
+            await self._focus(field)
             # by the arrow keys from the button pressed, where the set's cursor must be
             labels = [str(button.label) for button in field.query(RadioButton)]
             shown = self.chosen(view)
@@ -135,6 +136,13 @@ class TextualDriver:
         return str(pressed[0].label) if pressed else None
 
     async def search(self, view: View, text: str) -> None:
+        field = _widget(view)
+        if isinstance(field, ComposeComboBox):
+            await self._open_list(field)
+            # the list takes the keys: the search's own erased, then the text
+            keys = [key if key != " " else "space" for key in text]
+            await self._press(*["backspace"] * len(cast("ComboBoxView[Any]", view).search), *keys)
+            return
         await self._focus(_check_list(view).search_input)
         # select all, then type over it
         await self._press(
@@ -159,6 +167,11 @@ class TextualDriver:
             assert isinstance(option, Selection)
             rows.append((str(option.prompt), option.value in choices.selected))
         return rows
+
+    def listed(self, view: View) -> list[str]:
+        field = _widget(view)
+        assert isinstance(field, ComposeComboBox)
+        return [str(option.prompt) for option in field.query_one(SelectOverlay).options]
 
     def check_all_state(self, view: View) -> Optional[bool]:
         check_all = _check_list(view).check_all
@@ -219,6 +232,12 @@ class TextualDriver:
         assert node.line != -1  # shown
         moves = node.line - tree.cursor_line
         await self._press(*["down" if moves > 0 else "up"] * abs(moves))
+
+    async def _open_list(self, field: Select[Any]) -> None:
+        """Open the list of `field` by Enter, unless it's open: the list takes the focus."""
+        if not field.expanded:
+            await self._focus(field)
+            await self._press("enter")
 
     async def _focus(self, widget: Widget) -> None:
         assert self._pilot is not None

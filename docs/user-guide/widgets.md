@@ -341,6 +341,57 @@ assert DateRangeInputView.with_end(days.value, 1, first) == (first, first)
 
 Qt shows two of its date fields, with a dash between them, as Textual does with its own. The
 web shows two daisyUI fields, each with its Cally calendar.
+## Drop-down list with a search
+
+With `has_search`, a `ComboBoxView` opens its list with a search field, for a long list of
+`values`, such as the groups of a mesh. The list shows only the choices whose label holds the
+text of the search, in any case.
+
+```python
+from composeui.core.view import FormView, LabelRowComboBoxView, child, define_view
+
+
+@define_view
+class GroupForm(FormView):
+    group: LabelRowComboBoxView[str] = child(
+        LabelRowComboBoxView,
+        label="Mesh group",
+        values={f"GROUP_{index:05}": f"GROUP_{index:05}" for index in range(5000)},
+        has_search=True,
+    )
+
+
+form = GroupForm()
+assert len(form.group.shown.options) == 100  # the first 100 choices
+assert form.group.shown.more == "4900 more: refine the search"
+form.group.search = "0012"
+assert form.group.shown.options[0] == ("GROUP_00012", "GROUP_00012")
+```
+
+- **The choices shown.** The list shows at most `max_shown` choices (100), in the order of
+  `values`. A line under them says how many more the search finds: `more_text`
+  ("{count} more: refine the search"). `shown` gives the choices that the open list shows and
+  that line, `""` for none.
+- **The choice.** `value` and `value_changed` work as for a list without a search (see
+  [Forms and their fields](building-views.md#forms-and-their-fields)). A click on a choice, or
+  Enter, picks it and closes the list. Before an arrow key, Enter picks the current choice if the
+  list shows it, else the first one. The line of how many more is not a choice.
+- **The search.** `search` holds the text of the search field. Code can set it too. A study does
+  not save it, but a session keeps it (see
+  [Saving and loading state](building-views.md#saving-and-loading-state)). `search_text` is the
+  field's placeholder ("Search").
+
+What each backend shows, with `has_search`:
+
+- **Qt** shows a `QComboBox` whose list is a pop-up of its own: a search field above a
+  `QListWidget`. The arrow keys in the search field move in the list, and Escape closes it.
+- **Textual** shows a `Select`. While its list is open, the keys typed edit the search, and
+  Backspace erases its last character. The line of the `Select` then shows the search in place
+  of the choice. The arrow keys and Enter work the list as usual.
+- **The web** shows a daisyUI dropdown with a search field above a list of buttons, in place of a
+  `<select>`. It is open while the focus is in it. The arrow keys move from the search field
+  through the choices, Tab leaves the list, and Escape closes it.
+
 ## Choices of several values
 
 A `CheckListView` and a `MultiComboBoxView` pick several of their `values`, for example the bases

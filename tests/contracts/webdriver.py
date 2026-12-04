@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple, Optional
 from typing_extensions import override
 
 from composeui.webcore.webapplication import WebApplication
-from tests.webcore.support import _Browser, _element, _widget_id
+from tests.webcore.support import _Browser, _element, _find, _widget_id
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable, Mapping
@@ -104,6 +104,9 @@ class WebDriver:
         )
 
     def chosen(self, view: View) -> Optional[str]:
+        summary = self._summary(view)
+        if summary is not None:  # a list with a search: the choice's label, or nothing
+            return None if summary == "" else summary
         picked = [
             control
             for control in self._choices(view)
@@ -121,6 +124,12 @@ class WebDriver:
         values: dict[str, str] = json.loads(str(box.attributes["hx-vals"]))
         # an unchecked box posts no value
         self._send(view, values if "checked" in box.attributes else {**values, "checked": "on"})
+
+    def listed(self, view: View) -> list[str]:
+        assert self._client is not None
+        finder = _LineFinder(f"{_widget_id(view.renderer)}-list")
+        finder.feed(self._client.get("/").text)
+        return finder.lines
 
     def checks(self, view: View) -> list[tuple[str, bool]]:
         return [(box.text, "checked" in box.attributes) for box in self._boxes(view)]
@@ -180,8 +189,16 @@ class WebDriver:
         return [
             control
             for control in self._controls(view)
-            if control.tag == "option" or control.attributes.get("type") == "radio"
+            if control.tag == "option"
+            or control.attributes.get("type") == "radio"
+            or control.attributes.get("role") == "option"
         ]
+
+    def _summary(self, view: View) -> Optional[str]:
+        """Read what a drop-down list with a search shows closed; None for another view."""
+        assert self._client is not None
+        summary = _find(self._client.get("/").text, f"{_widget_id(view.renderer)}-summary")
+        return None if summary is None else summary.text.strip()
 
     def _boxes(self, view: View) -> list[_Control]:
         """Find the boxes of `view`'s choices shown, each with its label: not the check-all box."""
@@ -313,6 +330,34 @@ class _ControlFinder(HTMLParser):
             control = self.controls[self._labeled]
             self.controls[self._labeled] = control._replace(text="".join(self._text).strip())
         self._labeled, self._text = None, []
+
+
+class _LineFinder(HTMLParser):
+    """Find the text of each line of a list, by its id."""
+
+    def __init__(self, list_id: str) -> None:
+        super().__init__()
+        self._list_id = list_id
+        self._depth = 0  # the tags open in the list, from it
+        self.lines: list[str] = []
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+        if self._depth == 0 and dict(attrs).get("id") != self._list_id:
+            return
+        self._depth += 1
+        if tag == "li":
+            self.lines.append("")
+
+    @override
+    def handle_endtag(self, tag: str) -> None:
+        if self._depth > 0:
+            self._depth -= 1
+
+    @override
+    def handle_data(self, data: str) -> None:
+        if self._depth > 1:
+            self.lines[-1] += data.strip()
 
 
 class _CellFinder(HTMLParser):

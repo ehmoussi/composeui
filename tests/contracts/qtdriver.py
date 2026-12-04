@@ -9,6 +9,7 @@ from qtpy.QtCore import QCoreApplication, QLocale, QPoint, Qt
 from qtpy.QtGui import QBrush
 from qtpy.QtWidgets import (
     QAbstractButton,
+    QApplication,
     QComboBox,
     QLineEdit,
     QPlainTextEdit,
@@ -24,6 +25,7 @@ from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
 from composeui.qtcore.widgets.qconsole import QSearchField
 from composeui.qtcore.widgets.qrangeslider import QRangeSlider
 from composeui.qtcore.widgets.qtexteditor import QTextEditor
+from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox, _SearchPopup
 from composeui.qtcore.widgets.qvalueslider import QValueSlider
 from tests.qtcore.support import _widget
 
@@ -111,7 +113,12 @@ class QtDriver:
 
     async def pick(self, view: View, label: str) -> None:
         field = _widget(view)
-        if isinstance(field, QComboBox):
+        if isinstance(field, QValueComboBox) and field.search_popup is not None:
+            choices = self._open_search(field).choices
+            (item,) = choices.findItems(label, Qt.MatchFlag.MatchExactly)
+            center = choices.visualItemRect(item).center()
+            self._qtbot.mouseClick(choices.viewport(), Qt.MouseButton.LeftButton, pos=center)
+        elif isinstance(field, QComboBox):
             # by the arrow keys from the choice shown, its list closed
             moves = field.findText(label) - field.currentIndex()
             key = Qt.Key.Key_Down if moves > 0 else Qt.Key.Key_Up
@@ -131,7 +138,12 @@ class QtDriver:
         return checked[0] if checked else None
 
     async def search(self, view: View, text: str) -> None:
-        search_field = self._focus(_check_list(view).search_field)
+        field = _widget(view)
+        search_field = self._focus(
+            self._open_search(field).search_field
+            if isinstance(field, QValueComboBox)
+            else _check_list(view).search_field
+        )
         search_field.selectAll()
         if text == "":
             self._qtbot.keyClick(search_field, Qt.Key.Key_Backspace)
@@ -153,6 +165,13 @@ class QtDriver:
 
     def checks(self, view: View) -> list[tuple[str, bool]]:
         return [(box.text(), box.isChecked()) for box in _check_list(view).boxes]
+
+    def listed(self, view: View) -> list[str]:
+        field = _widget(view)
+        assert isinstance(field, QValueComboBox)
+        assert field.search_popup is not None
+        choices = field.search_popup.choices
+        return [choices.item(row).text() for row in range(choices.count())]
 
     def check_all_state(self, view: View) -> Optional[bool]:
         return _CHECK_STATES[_check_list(view).check_all.checkState()]
@@ -191,7 +210,21 @@ class QtDriver:
         )
         return background, text
 
+    def _open_search(self, field: QValueComboBox[object]) -> _SearchPopup:
+        """Open the list with a search of `field` by a click, unless it's open."""
+        popup = field.search_popup
+        assert popup is not None
+        if not popup.isVisible():
+            self._qtbot.mouseClick(field, Qt.MouseButton.LeftButton)
+            self._qtbot.waitUntil(popup.isVisible)
+        return popup
+
     def _focus(self, widget: TWidget) -> TWidget:
+        # offscreen, a pop-up's activation can come once it's closed, and leaves it active
+        window = widget.window()
+        if QApplication.activeWindow() is not window:
+            with self._qtbot.waitActive(window):
+                window.activateWindow()
         widget.setFocus()
         self._qtbot.waitUntil(widget.hasFocus)
         return widget

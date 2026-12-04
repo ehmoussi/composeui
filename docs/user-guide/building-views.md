@@ -193,7 +193,7 @@ The fields:
 | `CheckBoxView` | `is_checked`, with its `text` beside the box | Checks or unchecks the box (`toggled`) |
 | `SwitchView` | `is_checked`, with its `text` beside the switch (see [Switch](widgets.md#switch)) | Turns the switch on or off (`toggled`) |
 | `RadioGroupView` | `value`, one of `values` | Picks one of a few choices |
-| `ComboBoxView` | `value`, one of `values` | Picks one choice in a drop-down list |
+| `ComboBoxView` | `value`, one of `values` (see [Drop-down list with a search](widgets.md#drop-down-list-with-a-search)) | Picks one choice in a drop-down list |
 | `CheckListView` | `selected`, some of `values` (see [Choices of several values](widgets.md#choices-of-several-values)) | Checks several choices in a list |
 | `MultiComboBoxView` | `selected`, some of `values` | Checks several choices in a drop-down list |
 | `SliderView` | `value`, from `minimum` to `maximum` by `step` (see [Slider](widgets.md#slider)) | Drags a handle |
@@ -277,7 +277,7 @@ You can compose a view by mixing traits. For example, `LabelRowFloatInputView` c
 `FormLabelRowView` and `FloatInputMixin`. The mixins of `composeui.core.view` are the available
 building blocks: `InputMixin`, `FloatInputMixin`, `IntInputMixin`, `ParsedInputMixin`,
 `DateInputMixin`, `DateRangeInputMixin`, `FilePathInputMixin`, `SliderMixin`, `FloatSliderMixin`,
-`RangeSliderMixin`, `FloatRangeSliderMixin`, `CheckBoxMixin`, `ValuesGroupMixin`,
+`RangeSliderMixin`, `FloatRangeSliderMixin`, `CheckBoxMixin`, `ValuesGroupMixin`, `ComboBoxMixin`,
 `MultiValuesMixin`, `TableMixin`, `LogMixin`, `LabelMixin`, and `MarkdownMixin`.
 
 Larger views have sections of their own:

@@ -23,7 +23,7 @@ from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
-    from composeui.core._views.choices import ChoicesShown
+    from composeui.core._views.choices import ChoicesShown, OptionsShown
     from composeui.core.signal import Signal
     from composeui.core.view import TreeNode, TreePath
 
@@ -80,17 +80,34 @@ class QtRadioGroupRenderer(QtWidgetRenderer[ValuesViewLike[TValue], QRadioGroup]
             self._view.value = value
 
 
+class ComboBoxViewLike(ValuesViewLike[TValue], Protocol):
+    has_search: bool
+    search: str
+    search_text: str
+
+    @property
+    def shown(self) -> OptionsShown: ...
+
+    def shown_once(self, name: str, value: Any) -> OptionsShown: ...
+
+
 class QtComboBoxRenderer(
-    QtWidgetRenderer[ValuesViewLike[TValue], QValueComboBox[TValue]], Generic[TValue]
+    QtWidgetRenderer[ComboBoxViewLike[TValue], QValueComboBox[TValue]], Generic[TValue]
 ):
     _invalid_style = "QComboBox { border: 1px solid red; }"
 
-    def __init__(self, view: ValuesViewLike[TValue]) -> None:
+    def __init__(self, view: ComboBoxViewLike[TValue]) -> None:
         super().__init__(view)
+        self._is_search_connected = False
         self._refresh_dispatcher.update(
             {
                 "value": self._refresh_value,
-                "values": self._refresh_values,
+                "values": self._shown_refresher("values"),
+                "has_search": self._refresh_has_search,
+                "search": self._shown_refresher("search"),
+                "max_shown": self._shown_refresher("max_shown"),
+                "search_text": self._refresh_search_text,
+                "more_text": self._shown_refresher("more_text"),
             }
         )
 
@@ -107,22 +124,55 @@ class QtComboBoxRenderer(
 
     @staticmethod
     def _refresh_value(
-        _view: ValuesViewLike[TValue], rendered_object: QValueComboBox[TValue], value: TValue
+        _view: ComboBoxViewLike[TValue], rendered_object: QValueComboBox[TValue], value: TValue
     ) -> None:
         rendered_object.set_current_value(value)
 
     @staticmethod
-    def _refresh_values(
-        view: ValuesViewLike[TValue],
-        rendered_object: QValueComboBox[TValue],
-        values: dict[str, TValue],
+    def _show(widget: QValueComboBox[TValue], shown: OptionsShown) -> None:
+        widget.show_choices([label for _key, label in shown.options], shown.more)
+
+    def _shown_refresher(
+        self, name: str
+    ) -> Callable[[ComboBoxViewLike[TValue], QValueComboBox[TValue], Any], None]:
+        def refresh(
+            view: ComboBoxViewLike[TValue], widget: QValueComboBox[TValue], value: Any
+        ) -> None:
+            if name == "values":
+                widget.set_values(value)
+                widget.set_current_value(view.value)
+            elif name == "search":
+                widget.set_search(value)
+            self._show(widget, view.shown_once(name, value))
+
+        return refresh
+
+    def _refresh_has_search(
+        self, view: ComboBoxViewLike[TValue], widget: QValueComboBox[TValue], value: bool
     ) -> None:
-        rendered_object.set_values(values)
-        rendered_object.set_current_value(view.value)
+        if value and not self._is_search_connected:
+            # only a list with a search: each slot takes time to make, and most have none
+            self._connect(widget.searched, self._search)
+            self._is_search_connected = True
+        widget.set_has_search(has_search=value)
+        widget.set_search(view.search)
+        widget.set_search_text(view.search_text)
+        self._show(widget, view.shown_once("has_search", value))
+
+    @staticmethod
+    def _refresh_search_text(
+        _view: ComboBoxViewLike[TValue], widget: QValueComboBox[TValue], value: str
+    ) -> None:
+        widget.set_search_text(value)
 
     def _update_value(self, value: TValue | None) -> None:
         with self.stop_refresh():
             self._view.value = value
+
+    def _search(self, text: str) -> None:
+        with self.stop_refresh():
+            self._view.search = text
+        self._show(cast("QValueComboBox[TValue]", self._rendered_object), self._view.shown)
 
 
 class MultiValuesViewLike(ViewLike, Protocol):

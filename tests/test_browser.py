@@ -70,7 +70,7 @@ from examples.webhello import HelloApp, HelloMainView, NameRowView
 from tests.bookings import BookingMainView
 from tests.buildings import SiteMainView, SitePlanMainView
 from tests.charts import ChartPagesMainView
-from tests.choices import OneBaseMainView
+from tests.choices import GroupMainView, OneBaseMainView
 from tests.colorscales import ColoredTablesMainView, ColorsMainView
 from tests.console import MAX_LINES, ColoredRunMainView, RunMainView
 from tests.datafiles import DataFileMainView
@@ -5371,6 +5371,55 @@ def test_a_multi_combobox_stays_open_as_its_boxes_are_checked(choices_page: Page
     expect(unter).to_be_focused()
     page.get_by_role("heading", name="Choices").click()
     expect(unter).to_be_hidden()  # closed as the focus leaves, as before the swap
+
+
+def test_a_combobox_s_search_takes_the_keys_and_its_list_closes_on_a_pick(
+    browser: Browser,
+) -> None:
+    with _serve(WebApplication(build_main_view=GroupMainView).create_starlette_app()) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+        group = page.get_by_role("button", name="Group")
+        search = page.get_by_role("searchbox", name="Search")
+        group.click()
+        expect(search).to_be_visible()
+
+        with _posted(page):
+            search.press_sequentially("wall 1")
+        options = page.get_by_role("option")
+        expect(options).to_have_text(["Wall 1", "Wall 10", "Wall 11", "Wall 12"])
+        expect(search).to_be_focused()  # only the list swapped
+        search.press("ArrowDown")
+        page.keyboard.press("ArrowDown")  # pressed on the first choice: to the next
+        expect(page.get_by_role("option", name="Wall 10")).to_be_focused()
+        page.keyboard.press("ArrowUp")
+        page.keyboard.press("ArrowUp")  # from the first choice: back to the search
+        expect(search).to_be_focused()
+
+        with _posted(page):
+            search.press("Enter")  # the choice shown first: Wall 5 isn't
+        expect(group).to_have_text("Wall 1")
+        expect(search).to_be_hidden()  # closed on the pick
+
+        group.click()
+        expect(page.get_by_role("option", name="Wall 1", exact=True)).to_have_attribute(
+            "aria-selected", "true"
+        )
+        with _posted(page):
+            page.get_by_role("option", name="Wall 12").click()
+        expect(group).to_have_text("Wall 12")
+        expect(search).to_be_hidden()
+        group.click()
+        expect(search).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(search).to_be_hidden()
+
+        group.click()
+        search.click()
+        page.keyboard.press("Tab")  # the choices are no stops of Tab: out of the combobox
+        expect(search).to_be_hidden()
+        context.close()
 
 
 def test_a_range_slider_s_handles_stop_on_each_other_and_part_from_the_end(
