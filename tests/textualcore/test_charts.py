@@ -13,8 +13,10 @@ import re
 from typing import TYPE_CHECKING, Protocol, cast
 
 from rich.style import Style
+from textual.widgets import Input
 
 from composeui.core import chartimage
+from composeui.core.chartcolors import REST_COLORS, series_color
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     BarMode,
@@ -27,10 +29,12 @@ from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composechart import ComposeChart
 from composeui.textualcore.widgets.composecolorlegend import ComposeColorLegend
+from composeui.textualcore.widgets.composepiechart import ComposePie, ComposePieChart
 from examples.batman import BatmanMainView
 from examples.pipechart import MEASUREMENTS, PipeChartMainView
 from tests.charts import ChartPagesMainView
 from tests.colorscales import ColorsMainView
+from tests.piecharts import PiesMainView
 from tests.textualcore.support import _app_of, _names, _wait_until, _widget
 
 if TYPE_CHECKING:
@@ -800,3 +804,103 @@ def _background(style: str | Style) -> str:
     assert isinstance(style, Style)
     assert style.bgcolor is not None
     return style.bgcolor.get_truecolor().hex
+
+
+def _cell(pie: ComposePie, column: int, row: int) -> tuple[str, str | None, str | None]:
+    """Get a cell of the pie: its character, and its colors, the top half's and the bottom's."""
+    line = pie.render().split("\n")[row]
+    style = line.get_style_at_offset(pie.app.console, column)
+    colors = [
+        color.triplet.hex if color and color.triplet else None
+        for color in (style.color, style.bgcolor)
+    ]
+    return line.plain[column], colors[0], colors[1]
+
+
+def _square_color(chart: ComposePieChart) -> str:
+    """Get the color of the legend's first square, the first slice's."""
+    color = chart.legend.render().get_style_at_offset(chart.app.console, 0).color
+    assert color is not None
+    assert color.triplet is not None
+    return color.triplet.hex
+
+
+@pytest.mark.asyncio
+async def test_the_pie_chart_draws_its_slices_in_half_cells_and_lists_them() -> None:
+    view = PiesMainView()
+    app = _app_of(view)
+    expenses, votes = _widget(view.pies.expenses), _widget(view.pies.votes)
+    assert isinstance(expenses, ComposePieChart)
+    assert isinstance(votes, ComposePieChart)
+
+    async with app.run_test(size=(80, 40)) as pilot:
+        await pilot.pause()
+        is_dark = app.current_theme.dark
+        rent, other = series_color(0, is_dark=is_dark), REST_COLORS[is_dark]
+        assert str(expenses.title.render()) == "Expenses"
+        # round: twice as many columns as rows, the center between rows 5 and 6
+        assert (expenses.pie.size.width, expenses.pie.size.height) == (24, 12)
+        assert expenses.legend.render().plain.split("\n") == [
+            "■ Rent: 500 (50%)",
+            "■ Food: 250 (25%)",
+            "■ Transport: 100 (10%)",
+            "■ Other: 150 (15%)",
+        ]
+        assert _cell(expenses.pie, 20, 6) == ("▀", rent, rent)  # right of the center
+        assert _cell(expenses.pie, 12, 6) == (" ", None, None)  # the hole
+        assert _cell(expenses.pie, 10, 1) == ("▀", other, other)  # left of the top
+        # where the edge cuts a cell: its bottom half alone at the top, its top half at the
+        # bottom
+        assert _cell(expenses.pie, 6, 0) == ("▄", other, None)
+        assert _cell(expenses.pie, 6, 11) == ("▀", series_color(1, is_dark=is_dark), None)
+        assert _square_color(expenses) == rent
+        # 160 pixels: 10 rows
+        assert (votes.pie.size.width, votes.pie.size.height) == (20, 10)
+        assert _cell(votes.pie, 14, 5) == ("▀", "#228833", "#228833")
+
+        # the colors of the theme shown, as it changes
+        app.theme = "textual-light" if is_dark else "textual-dark"
+        await pilot.pause()
+        rent = series_color(0, is_dark=not is_dark)
+        assert _cell(expenses.pie, 20, 6) == ("▀", rent, rent)
+        assert _square_color(expenses) == rent
+
+        view.pies.expenses.title = ""
+        view.pies.expenses.hole = 0
+        view.pies.expenses.max_slices = None
+        view.pies.expenses.other_text = "Rest"
+        view.pies.votes.height = None
+        await pilot.pause()
+        assert not expenses.title.display
+        assert _cell(expenses.pie, 12, 6)[0] != " "  # no hole
+        assert len(expenses.legend.render().plain.split("\n")) == 5
+        assert votes.pie.size.height == 12
+        view.pies.expenses.slices = []
+        await pilot.pause()
+        assert expenses.legend.render().plain == ""
+        assert set(expenses.pie.render().plain) == {" ", "\n"}
+
+
+@pytest.mark.asyncio
+async def test_its_key_saves_the_pie_chart_s_image(tmp_path: Path) -> None:
+    pytest.importorskip("matplotlib")
+    view = PiesMainView()
+    app = _app_of(view)
+    expenses = _widget(view.pies.expenses)
+    assert isinstance(expenses, ComposePieChart)
+
+    async with app.run_test(size=(80, 40)) as pilot:
+        view.pies.expenses.save_image_text = "Export"
+        expenses.focus()
+        await pilot.pause()
+        footer = [binding.description for (_, binding, *_rest) in app.active_bindings.values()]
+        assert "Export" in footer
+
+        await pilot.press("s")
+        await pilot.pause()
+        assert [type(screen).__name__ for screen in app.screen_stack] == ["Screen", "FileSave"]
+        assert app.screen.query_one(Input).value == "Expenses.pdf"
+        app.screen.dismiss(tmp_path / "expenses.svg")
+        await pilot.pause()
+
+    assert "Rent: 500 (50%)" in (tmp_path / "expenses.svg").read_text()

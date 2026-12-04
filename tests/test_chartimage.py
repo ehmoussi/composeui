@@ -17,10 +17,13 @@ import matplotlib as mpl
 import numpy as np
 from matplotlib.colors import to_rgba
 from matplotlib.lines import Line2D
+from matplotlib.patches import Wedge
 
 from composeui.core.chartcolors import OVERLAID_OPACITY
 from composeui.core.chartimage import (
     REFERENCE_LINE_COLOR,
+    REST_COLOR,
+    SERIES_COLORS,
     ImageOptions,
     chart_figure,
     chart_image_bytes,
@@ -28,9 +31,10 @@ from composeui.core.chartimage import (
     image_style,
     save_chart_image,
 )
-from composeui.core.view import Axis, BarMode, ChartView, ReferenceLine, Scale, Series
+from composeui.core.view import Axis, BarMode, ChartView, ReferenceLine, Scale, Series, Slice
 from examples.pipechart import PipeChartMainView
 from tests.charts import ChartPagesMainView
+from tests.piecharts import PiesMainView
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -299,6 +303,55 @@ def test_many_series_are_named_beside_the_data() -> None:
 
     assert figure.axes[0].get_legend() is None
     assert len(figure.legends) == 1
+
+
+def test_a_pie_chart_draws_its_slices_clockwise_from_the_top_its_shares_in_the_legend() -> None:
+    pies = PiesMainView().pies
+    # a pie has no zoom: the ranges of a chart's image change nothing
+    figure = chart_figure(pies.expenses, ImageOptions(x_range=(5, 6), show_title=True))
+
+    (axes,) = figure.axes
+    wedges = [patch for patch in axes.patches if isinstance(patch, Wedge)]
+    # matplotlib's angles: counterclockwise from the right; Rent from the top to the bottom
+    assert [(wedge.theta1, wedge.theta2) for wedge in wedges] == [
+        (-90, 90),
+        (-180, -90),
+        (pytest.approx(-216), -180),
+        (-270, pytest.approx(-216)),
+    ]
+    assert {wedge.r for wedge in wedges} == {1}
+    assert {wedge.width for wedge in wedges} == {0.5}  # the ring the hole leaves
+    assert [wedge.get_facecolor() for wedge in wedges] == [
+        to_rgba(color) for color in (*SERIES_COLORS[:3], REST_COLOR)
+    ]
+    # told apart in black and white too, but the rest
+    assert [wedge.get_hatch() for wedge in wedges] == [None, "//", "..", None]
+    (legend,) = figure.legends
+    assert [text.get_text() for text in legend.get_texts()] == [
+        "Rent: 500 (50%)",
+        "Food: 250 (25%)",
+        "Transport: 100 (10%)",
+        "Other: 150 (15%)",
+    ]
+    assert axes.get_title() == "Expenses"
+    assert axes.get_xlim() == axes.get_ylim()  # round
+    # a slice of the app's color, a whole pie without a hole
+    votes = chart_figure(pies.votes)
+    yes, _no = votes.axes[0].patches
+    assert isinstance(yes, Wedge)
+    assert (yes.get_facecolor(), yes.width) == (to_rgba("#228833"), 1)  # to the center
+    assert votes.legends[0].get_texts()[0].get_text() == "Yes: 60 (60%)"
+    # nothing drawn yet, e.g. before a job's values: no slice, no legend
+    pies.votes.slices = [Slice("None yet", 0)]
+    empty = chart_figure(pies.votes)
+    assert (len(empty.axes[0].patches), empty.legends) == (0, [])
+
+
+def test_a_pie_chart_saves_as_a_vector_image_with_its_text(tmp_path: Path) -> None:
+    save_chart_image(PiesMainView().pies.votes, tmp_path / "votes.svg")
+
+    svg = (tmp_path / "votes.svg").read_text()
+    assert "Yes: 60 (60%)" in svg
 
 
 def test_a_png_is_as_large_as_its_millimetres_at_its_resolution(tmp_path: Path) -> None:

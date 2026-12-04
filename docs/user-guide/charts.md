@@ -7,7 +7,7 @@ legend. The chart draws its series over the same axes. A NaN is a point that the
 not draw.
 
 These sections cover the kinds of chart, axes and reference lines, colors, what each backend
-draws, clicks, and report images.
+draws, clicks, pie charts, and report images.
 
 ```python
 from composeui.core.view import Axis, ChartView, Series, child
@@ -395,6 +395,50 @@ click with.
 yellow and black, and says whether a click was on the bat
 (`uv run python -m examples.batman --backend web`, or `qt`).
 
+## Pie charts
+
+A `PieChartView` shows the parts of a total, for example the expenses of a budget by
+category. Its `slices` is a list of `Slice`, each with a `name` for the legend and a `value`.
+The angle of a slice is its part of the total. The slices go clockwise from the top, in their
+order.
+
+```python
+from composeui.core.view import PieChartView, Slice, child
+
+expenses: PieChartView = child(
+    PieChartView,
+    title="Expenses",
+    slices=[Slice("Rent", 500), Slice("Food", 250), Slice("Transport", 100)],
+    max_slices=6,
+    hole=0.5,
+)
+```
+
+- **The rest.** Past `max_slices`, the smallest slices go together in one slice, last, named
+  `other_text` ("Other" by default, translated). `None`, the default, draws every slice.
+- **A donut chart.** `hole` is the radius of a hole in the middle, as a part of the radius of
+  the pie: from 0, no hole, to less than 1.
+- **Values not drawn.** A slice whose value is NaN, 0, negative, or infinite is not drawn, so
+  that the values of a job never make the chart fail.
+- **The legend.** It names each slice with its value and its share, for example "Rent: 500
+  (59%)". A value that is a whole number shows without decimals.
+- **Colors.** Each backend colors the slices in the order of its theme's series colors, and the
+  rest in gray. A slice with a `color` of its own, as `#rrggbb`, has that color in every theme.
+- **What a study saves.** The study saves `title` and `slices`. `max_slices`, `hole`, and
+  `height` are the app's layout, as for a chart.
+
+Set a new `slices` list to draw the chart again, for example when a filter changes the total.
+`height` sets its height on screen, in pixels, as for a chart.
+
+Each backend draws the pie and its legend beside it:
+
+- **Qt** paints the slices. When the user hovers over a slice, a tooltip shows its value and
+  its share.
+- **The web** draws the slices as an SVG, without a script. When the user hovers over a slice,
+  the browser shows its value and its share. On a narrow page, the legend goes under the pie.
+- **Textual** draws the slices with half blocks (`▀`), two pixels in each cell, so that the pie
+  is round in twice as many columns as rows. Its default height is 12 rows.
+
 ## Report images
 
 A chart on screen follows its window and its theme. The figure of a report has the size and
@@ -415,6 +459,9 @@ figure = chart_figure(chart)  # a Matplotlib `Figure`, to annotate before saving
 - The suffix of the file picks the format. PDF, SVG, and EPS keep their text as text. PNG is
   drawn at `dpi`.
 - `x_range` and `y_range` show a region of the data.
+- A `PieChartView` saves the same way. Its figure shows all its slices, with their hatches, so
+  that a page printed in black and white tells them apart. A pie has no zoom: the ranges do
+  not change it.
 
 Each backend offers this as Save Image. Its text is translated like the other built-in text.
 
@@ -423,4 +470,4 @@ Each backend offers this as Save Image. Its text is translated like the other bu
 - **Textual** offers it with the `s` key on a chart.
 
 Without the `report` extra, Qt keeps the Export of pyqtgraph, and the web page draws a PNG
-of the chart itself.
+of the chart itself. A pie chart then has no Save Image on any backend.

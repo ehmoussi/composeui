@@ -82,6 +82,7 @@ from tests.markdown import HelpMainView
 from tests.menubutton import MenuButtonMainView
 from tests.metrics import JobsMainView
 from tests.pages import InputsPage, PagesMainView
+from tests.piecharts import PiesMainView
 from tests.ranges import RangesMainView
 from tests.sidebar import SidebarMainView
 from tests.splitter import SplitterMainView, VerticalSplitterMainView
@@ -370,6 +371,7 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     JobsMainView,
     ColorsMainView,
     ColoredTablesMainView,
+    PiesMainView,
     PagesMainView,
     SidebarMainView,
     TabsMainView,

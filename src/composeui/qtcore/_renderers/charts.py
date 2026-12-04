@@ -1,4 +1,4 @@
-"""The Qt chart renderer and its image-export helpers; the color legend's renderer."""
+"""The Qt chart renderers and their image-export helpers; the color legend's renderer."""
 
 from __future__ import annotations
 
@@ -10,15 +10,18 @@ from typing_extensions import Protocol, override
 
 from composeui.core import chartimage
 from composeui.core.renderer import ViewLike
-from composeui.core.view import ChartView
+from composeui.core.view import ChartView, PieChartView
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
 from composeui.qtcore.widgets.qchart import QChart
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
+from composeui.qtcore.widgets.qpiechart import QPieChart
 
 if TYPE_CHECKING:
+    from qtpy.QtWidgets import QWidget
+
     from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal
-    from composeui.core.view import Axis, BarMode, ReferenceLine, Series
+    from composeui.core.view import Axis, BarMode, ReferenceLine, Series, Slice
 
 
 class ChartViewLike(ViewLike, Protocol):
@@ -113,33 +116,138 @@ class QtChartRenderer(QtWidgetRenderer[ChartViewLike, QChart]):
 
     @staticmethod
     def _refresh_height(_view: ChartViewLike, rendered_object: QChart, value: int | None) -> None:
-        # None: as tall as the layout makes it
-        rendered_object.setMinimumHeight(0 if value is None else value)
-        rendered_object.setMaximumHeight(_QWIDGETSIZE_MAX if value is None else value)
-        # the layout lays it out again, back at its share of the column too
-        rendered_object.updateGeometry()
+        _set_height(rendered_object, value)
 
     def _save_image(self) -> None:
         """Ask where to save the chart's image, and save it as it shows, zoomed in too."""
         chart, view = self._rendered_object, self._view
         assert chart is not None
         assert isinstance(view, ChartView)
-        path, chosen = QFileDialog.getSaveFileName(
-            chart,
-            view.save_image_text,
-            chartimage.image_name(view.title, "pdf"),
-            ";;".join(_IMAGE_FILTERS),
-        )
-        if path == "":
+        filepath = _ask_image_path(chart, view.save_image_text, view.title)
+        if filepath is None:
             return
-        filepath = Path(path)
-        if filepath.suffix.lstrip(".").lower() not in chartimage.FORMATS:
-            filepath = filepath.with_name(f"{filepath.name}.{_IMAGE_FILTERS.get(chosen, 'pdf')}")
         x_range, y_range = chart.shown_range()
         options = chartimage.ImageOptions(
             x_range=x_range, y_range=y_range, y2_range=chart.shown_y2_range()
         )
         chartimage.save_chart_image(view, filepath, options)
+
+
+def _set_height(widget: QWidget, value: int | None) -> None:
+    """Give a chart the height of its view; None: as tall as the layout makes it."""
+    widget.setMinimumHeight(0 if value is None else value)
+    widget.setMaximumHeight(_QWIDGETSIZE_MAX if value is None else value)
+    # the layout lays it out again, back at its share of the column too
+    widget.updateGeometry()
+
+
+def _ask_image_path(parent: QWidget, caption: str, title: str) -> Path | None:
+    """Ask where to save a chart's image; None if the user cancels.
+
+    A path without an image's suffix gets the one of the format picked.
+    """
+    path, chosen = QFileDialog.getSaveFileName(
+        parent, caption, chartimage.image_name(title, "pdf"), ";;".join(_IMAGE_FILTERS)
+    )
+    if path == "":
+        return None
+    filepath = Path(path)
+    if filepath.suffix.lstrip(".").lower() not in chartimage.FORMATS:
+        filepath = filepath.with_name(f"{filepath.name}.{_IMAGE_FILTERS.get(chosen, 'pdf')}")
+    return filepath
+
+
+class PieChartViewLike(ViewLike, Protocol):
+    title: str
+    slices: list[Slice]
+    max_slices: int | None
+    other_text: str
+    hole: float
+    save_image_text: str
+    height: int | None
+
+
+class QtPieChartRenderer(QtWidgetRenderer[PieChartViewLike, QPieChart]):
+    def __init__(self, view: PieChartViewLike) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(
+            {
+                "title": self._refresh_title,
+                "slices": self._refresh_slices,
+                "max_slices": self._refresh_max_slices,
+                "other_text": self._refresh_other_text,
+                "hole": self._refresh_hole,
+                "save_image_text": self._refresh_save_image_text,
+                "height": self._refresh_height,
+            }
+        )
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = QPieChart()
+            self._connect(self._rendered_object.save_image_requested, self._save_image)
+            self.refresh()
+
+    @staticmethod
+    def _refresh_title(_view: PieChartViewLike, rendered_object: QPieChart, value: str) -> None:
+        rendered_object.set_title(value)
+
+    @staticmethod
+    def _refresh_slices(
+        view: PieChartViewLike, rendered_object: QPieChart, value: list[Slice]
+    ) -> None:
+        QtPieChartRenderer._show(
+            rendered_object, value, view.max_slices, view.other_text, view.hole
+        )
+
+    @staticmethod
+    def _refresh_max_slices(
+        view: PieChartViewLike, rendered_object: QPieChart, value: int | None
+    ) -> None:
+        QtPieChartRenderer._show(rendered_object, view.slices, value, view.other_text, view.hole)
+
+    @staticmethod
+    def _refresh_other_text(view: PieChartViewLike, rendered_object: QPieChart, value: str) -> None:
+        QtPieChartRenderer._show(rendered_object, view.slices, view.max_slices, value, view.hole)
+
+    @staticmethod
+    def _refresh_hole(view: PieChartViewLike, rendered_object: QPieChart, value: float) -> None:
+        QtPieChartRenderer._show(
+            rendered_object, view.slices, view.max_slices, view.other_text, value
+        )
+
+    @staticmethod
+    def _show(
+        rendered_object: QPieChart,
+        slices: list[Slice],
+        max_slices: int | None,
+        other_text: str,
+        hole: float,
+    ) -> None:
+        drawn = PieChartView.drawn_slices(slices, max_slices, other_text)
+        rendered_object.area.set_slices(drawn, hole)
+
+    @staticmethod
+    def _refresh_save_image_text(
+        _view: PieChartViewLike, rendered_object: QPieChart, value: str
+    ) -> None:
+        rendered_object.save_image_action.setText(f"{value}…")
+
+    @staticmethod
+    def _refresh_height(
+        _view: PieChartViewLike, rendered_object: QPieChart, value: int | None
+    ) -> None:
+        _set_height(rendered_object, value)
+
+    def _save_image(self) -> None:
+        """Ask where to save the pie's image, and save it."""
+        chart, view = self._rendered_object, self._view
+        assert chart is not None
+        assert isinstance(view, PieChartView)
+        filepath = _ask_image_path(chart, view.save_image_text, view.title)
+        if filepath is not None:
+            chartimage.save_chart_image(view, filepath)
 
 
 class ColorLegendViewLike(ViewLike, Protocol):

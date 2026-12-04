@@ -27,8 +27,13 @@ from composeui.core.view import (
     ChartView,
     Scale,
     Series,
+    Slice,
 )
-from composeui.webcore._renderers.charts import CHART_MAX_POINTS, WebChartRenderer
+from composeui.webcore._renderers.charts import (
+    CHART_MAX_POINTS,
+    WebChartRenderer,
+    WebPieChartRenderer,
+)
 from composeui.webcore.changes import collect_dirty
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import (
@@ -39,6 +44,7 @@ from examples.batman import BatmanMainView
 from examples.pipechart import MEASUREMENTS, PipeChartMainView
 from tests.charts import ChartPagesMainView
 from tests.colorscales import ColorsMainView
+from tests.piecharts import PiesMainView
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -675,3 +681,124 @@ def test_a_color_legend_is_a_gradient_of_its_scale_with_round_ticks_under_it() -
 def _ticks(markup: str) -> list[tuple[str, str]]:
     """Get the place, in percent, and the text of each tick of the legends in `markup`."""
     return re.findall(r'style="left: ([0-9.]+)%">([^<]*)</span>', markup)
+
+
+def _pie_html(main_view: PiesMainView, name: str) -> tuple[str, str]:
+    """Get a pie chart's HTML and its widget's id."""
+    renderer = getattr(main_view.pies, name).renderer
+    assert isinstance(renderer, WebPieChartRenderer)
+    return renderer.to_html(), renderer.widget_id
+
+
+def test_the_pie_chart_is_an_svg_of_its_slices_in_the_theme_s_colors_and_a_legend() -> None:
+    main_view = PiesMainView()
+    main_view.render(RendererType.WEB)
+
+    html, pie_id = _pie_html(main_view, "expenses")
+
+    figure = _element(html, pie_id)
+    assert figure.tag == "figure"
+    paths = [attributes for tag, attributes in figure.descendants if tag == "path"]
+    fills = [re.search(r"fill: ([^;]+);", path["style"] or "") for path in paths]
+    assert [fill.group(1) if fill else None for fill in fills] == [
+        "var(--color-primary)",
+        "var(--color-warning)",
+        "var(--color-accent)",
+        # the rest: a gray between the theme's text and background
+        "color-mix(in oklab, var(--color-base-content) 35%, var(--color-base-100))",
+    ]
+    # clockwise from the top: Rent from the top, by the right, to the bottom, in the ring
+    assert paths[0]["d"] == (
+        "M 0.00000 -1.00000 A 1 1 0 0 1 1.00000 0.00000 A 1 1 0 0 1 0.00000 1.00000"
+        " L 0.00000 0.50000 A 0.5 0.5 0 0 0 0.50000 0.00000"
+        " A 0.5 0.5 0 0 0 0.00000 -0.50000 Z"
+    )
+    shown = [
+        "Rent: 500 (50%)",
+        "Food: 250 (25%)",
+        "Transport: 100 (10%)",
+        "Other: 150 (15%)",
+    ]
+    assert re.findall(r"<title>(.*?)</title>", html) == shown  # on hover
+    legend = [attributes for tag, attributes in figure.descendants if tag == "li"]
+    assert len(legend) == 4
+    for text in shown:
+        assert text in figure.text
+    (svg,) = [attributes for tag, attributes in figure.descendants if tag == "svg"]
+    assert svg["aria-label"] == (
+        "Expenses: Rent 500 (50%), Food 250 (25%), Transport 100 (10%), Other 150 (15%)"
+    )
+    assert "width: 18rem; height: 18rem" in (svg["style"] or "")
+    assert "Expenses" in figure.text
+
+    votes, votes_id = _pie_html(main_view, "votes")
+    votes_svg = _element(votes, votes_id).descendants
+    assert "height: 160px" in next(a["style"] or "" for tag, a in votes_svg if tag == "svg")
+    assert "fill: #228833;" in next(a["style"] or "" for tag, a in votes_svg if tag == "path")
+
+
+def test_a_pie_chart_shows_a_whole_turn_and_its_text_as_set() -> None:
+    main_view = PiesMainView()
+    main_view.render(RendererType.WEB)
+    pie = main_view.pies.votes
+    hostile = '<b>"&amp;</b>'
+    pie.title = ""
+    pie.slices = [Slice(hostile, 3)]
+
+    html, pie_id = _pie_html(main_view, "votes")
+
+    figure = _element(html, pie_id)
+    (path,) = [attributes for tag, attributes in figure.descendants if tag == "path"]
+    # a whole turn in two halves, by the bottom: one arc from a point to itself draws none
+    assert path["d"] == (
+        "M 0.00000 -1.00000 A 1 1 0 0 1 0.00000 1.00000 A 1 1 0 0 1 0.00000 -1.00000 L 0 0 Z"
+    )
+    assert "figcaption" not in [tag for tag, _ in figure.descendants]
+    assert "b" not in [tag for tag, _ in figure.descendants]
+    assert figure.text.count(f"{hostile}: 3 (100%)") == 2  # its hover and its legend
+
+
+def test_the_pie_chart_s_corner_downloads_its_whole_image() -> None:
+    pytest.importorskip("matplotlib")
+    views: list[PiesMainView] = []
+
+    class PiesApp(WebApplication[PiesMainView]):
+        def __init__(self) -> None:
+            super().__init__(build_main_view=PiesMainView)
+
+        @override
+        def setup_session(self, main_view: PiesMainView) -> None:
+            views.append(main_view)
+
+    with _Browser(PiesApp().create_starlette_app()) as client:
+        page = client.get("/").text
+        (main_view,) = views
+        pie_id = _widget_id(main_view.pies.expenses.renderer)
+        figure = _element(page, pie_id)
+        # a form whose select names the format: the browser downloads with no script
+        (form,) = [attributes for tag, attributes in figure.descendants if tag == "form"]
+        assert (form["method"], form["action"]) == ("get", f"/_composeui/widget/{pie_id}/image")
+        (select,) = [attributes for tag, attributes in figure.descendants if tag == "select"]
+        assert select["name"] == "format"
+
+        # a pie has no zoom: a range changes nothing
+        response = client.get(
+            f"/_composeui/widget/{pie_id}/image", params={"format": "svg", "x_min": 1, "x_max": 2}
+        )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/svg+xml"
+    assert 'filename="Expenses.svg"' in response.headers["content-disposition"]
+    assert "Other: 150 (15%)" in response.text
+
+
+def test_without_matplotlib_the_pie_chart_has_no_image(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(chartimage, "is_available", lambda: False)
+    main_view = PiesMainView()
+    main_view.render(RendererType.WEB)
+
+    html, pie_id = _pie_html(main_view, "expenses")
+
+    tags = [tag for tag, _ in _element(html, pie_id).descendants]
+    assert "form" not in tags
+    assert "select" not in tags

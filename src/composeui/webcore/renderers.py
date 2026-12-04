@@ -11,7 +11,11 @@ from composeui.webcore._renderers.actions import (
     WebSeparatorRenderer,
     WebToolBarRenderer,
 )
-from composeui.webcore._renderers.charts import WebChartRenderer, WebColorLegendRenderer
+from composeui.webcore._renderers.charts import (
+    WebChartRenderer,
+    WebColorLegendRenderer,
+    WebPieChartRenderer,
+)
 from composeui.webcore._renderers.choices import (
     WebCheckListRenderer,
     WebComboBoxRenderer,
@@ -96,6 +100,7 @@ RENDERERS: Final[dict[str, Callable[[Any], Renderer[Any, Any]]]] = {
     "dialog_button": WebDialogButtonRenderer,
     "chart": WebChartRenderer,
     "color_legend": WebColorLegendRenderer,
+    "pie_chart": WebPieChartRenderer,
     "drawing": WebDrawingRenderer,
     "map": WebMapRenderer,
     "mesh": WebMeshRenderer,

@@ -1,8 +1,8 @@
 """A chart as a report's figure, drawn by matplotlib alike on every backend, or with none.
 
 A screen chart follows its window and theme; a report's figure has its page's size and
-fonts, and a light background. So the figure is drawn from the `ChartView`'s data, e.g.
-by a batch run writing a report's figures:
+fonts, and a light background. So the figure is drawn from the data of a `ChartView` or
+a `PieChartView`, e.g. by a batch run writing a report's figures:
 
     save_chart_image(chart, Path("pressure.pdf"), ImageOptions(width_mm=80))
 
@@ -23,7 +23,7 @@ import attrs
 
 from composeui.core._views.charts import SECONDS_PER_DAY
 from composeui.core.chartcolors import OVERLAID_OPACITY
-from composeui.core.view import BarMode, ChartKind, ChartView, LineStyle
+from composeui.core.view import BarMode, ChartKind, ChartView, LineStyle, PieChartView
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -169,12 +169,17 @@ def image_style(options: ImageOptions = DEFAULT_OPTIONS) -> Iterator[None]:
         yield
 
 
-def chart_figure(chart: ChartView, options: ImageOptions = DEFAULT_OPTIONS) -> Figure:
+def chart_figure(
+    chart: ChartView | PieChartView, options: ImageOptions = DEFAULT_OPTIONS
+) -> Figure:
     """Draw `chart` as a report's figure, which app code can add to before saving it.
 
-    Save it in `image_style` for its text to stay text, or with `save_chart_image`.
+    Save it in `image_style` for its text to stay text, or with `save_chart_image`. A pie
+    chart has no zoom: its figure shows every slice, whatever the options' ranges.
     """
     _require()
+    if isinstance(chart, PieChartView):
+        return _pie_figure(chart, options)
     from matplotlib.dates import (  # noqa: PLC0415 (an optional dependency, loaded when used)
         AutoDateLocator,
         ConciseDateFormatter,
@@ -222,6 +227,54 @@ def chart_figure(chart: ChartView, options: ImageOptions = DEFAULT_OPTIONS) -> F
             axes.xaxis.set_major_locator(locator)
             axes.xaxis.set_major_formatter(ConciseDateFormatter(locator, tz=datetime.timezone.utc))
         _add_legend(figure, axes, handles, is_inside=sides[True] is axes)
+    return figure
+
+
+#: the color of a pie's rest (`PieChartView.max_slices`): a gray, no part of the palette
+REST_COLOR = "#BBBBBB"
+
+
+def _pie_figure(chart: PieChartView, options: ImageOptions) -> Figure:
+    """Draw a pie chart: its slices clockwise from the top, their shares in the legend."""
+    from matplotlib.figure import Figure  # noqa: PLC0415 (an optional dependency, loaded when used)
+    from matplotlib.patches import Wedge  # noqa: PLC0415 (an optional dependency, loaded when used)
+
+    with image_style(options):
+        figure = Figure(
+            figsize=(options.width_mm / _MM_PER_INCH, options.height_mm / _MM_PER_INCH),
+            dpi=options.dpi,
+            layout="constrained",
+        )
+        axes = figure.add_subplot()
+        axes.set_aspect("equal")
+        axes.set_axis_off()
+        axes.set_xlim(-1.05, 1.05)
+        axes.set_ylim(-1.05, 1.05)
+        handles: list[Artist | Container] = []
+        for drawn in PieChartView.drawn_slices(chart.slices, chart.max_slices, chart.other_text):
+            color = drawn.color or (
+                REST_COLOR if drawn.is_rest else SERIES_COLORS[drawn.index % len(SERIES_COLORS)]
+            )
+            # matplotlib's angles go counterclockwise from the right
+            wedge = Wedge(
+                (0, 0),
+                1,
+                90 - drawn.end * 360,
+                90 - drawn.start * 360,
+                width=1 - chart.hole,
+                facecolor=color,
+                # printed in black and white, a figure still tells its slices apart
+                hatch=None if drawn.is_rest else HATCHES[drawn.index % len(HATCHES)] or None,
+                edgecolor="white",
+                linewidth=0.8,
+                label=f"{drawn.name}: {drawn.text}",
+            )
+            axes.add_patch(wedge)
+            handles.append(wedge)
+        if options.show_title and chart.title:
+            axes.set_title(chart.title)
+        if len(handles) > 0:
+            figure.legend(handles=handles, loc="outside right upper", frameon=False)
     return figure
 
 
@@ -452,7 +505,7 @@ def save_figure(figure: Figure, path: Path, options: ImageOptions = DEFAULT_OPTI
 
 
 def save_chart_image(
-    chart: ChartView,
+    chart: ChartView | PieChartView,
     path: Path,
     options: ImageOptions = DEFAULT_OPTIONS,
 ) -> None:
@@ -462,7 +515,7 @@ def save_chart_image(
 
 
 def chart_image_bytes(
-    chart: ChartView,
+    chart: ChartView | PieChartView,
     image_format: str,
     options: ImageOptions = DEFAULT_OPTIONS,
 ) -> bytes:

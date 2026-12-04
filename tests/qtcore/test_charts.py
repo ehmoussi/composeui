@@ -10,21 +10,24 @@ import attrs
 import numpy as np
 import pyqtgraph as pg
 import pytest
-from qtpy.QtCore import QPointF, Qt
+from qtpy.QtCore import QEvent, QPoint, QPointF, Qt
 from qtpy.QtGui import (
     QColor,
     QFont,
+    QHelpEvent,
     QPalette,
 )
 from qtpy.QtWidgets import (
+    QApplication,
     QFileDialog,
     QMainWindow,
     QMenu,
+    QToolTip,
     QWidget,
 )
 
 from composeui.core import chartimage
-from composeui.core.chartcolors import OVERLAID_OPACITY, SERIES_COLORS
+from composeui.core.chartcolors import OVERLAID_OPACITY, REST_COLORS, SERIES_COLORS
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     BarMode,
@@ -38,9 +41,11 @@ from composeui.core.view import (
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchart import QChart
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
+from composeui.qtcore.widgets.qpiechart import QPieArea, QPieChart
 from examples.pipechart import PipeChartMainView
 from tests.charts import ChartPagesMainView
 from tests.colorscales import ColorsMainView
+from tests.piecharts import PiesMainView
 from tests.qtcore.support import _widget
 
 if TYPE_CHECKING:
@@ -49,6 +54,7 @@ if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
 
     from composeui.core.chartimage import ImageOptions
+    from composeui.core.view import PieChartView
 
 
 def _rendered_chart(qtbot: QtBot) -> tuple[PipeChartMainView, QChart]:
@@ -875,3 +881,147 @@ def _near(color: QColor, expected: str) -> bool:
         (color.blue(), other.blue()),
     ]
     return all(abs(a - b) <= 4 for a, b in pairs)
+
+
+def _rendered_pies(qtbot: QtBot) -> PiesMainView:
+    view = PiesMainView()
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtWidgetRenderer)
+    window = view.renderer.qt_object
+    assert isinstance(window, QMainWindow)
+    qtbot.addWidget(window)
+    window.resize(900, 700)
+    window.show()
+    qtbot.waitExposed(window)
+    return view
+
+
+def _pie(view: PieChartView) -> QPieChart:
+    pie = _widget(view)
+    assert isinstance(pie, QPieChart)
+    return pie
+
+
+def _at(area: QPieArea, turn: float, radius: float) -> QPoint:
+    """Get the point of the pie at a part of a turn clockwise from the top, and of its radius."""
+    pie = area.pie_rect()
+    angle = 2 * math.pi * turn
+    x = pie.center().x() + radius * pie.width() / 2 * math.sin(angle)
+    y = pie.center().y() - radius * pie.width() / 2 * math.cos(angle)
+    return QPoint(round(x), round(y))
+
+
+def _color_at(area: QPieArea, turn: float, radius: float) -> str:
+    return str(area.grab().toImage().pixelColor(_at(area, turn, radius)).name())
+
+
+def test_the_pie_chart_paints_its_slices_in_the_theme_s_colors_and_lists_them(
+    qtbot: QtBot,
+) -> None:
+    view = _rendered_pies(qtbot)
+    expenses = _pie(view.pies.expenses)
+    area = expenses.area
+
+    assert (expenses.title.text(), expenses.title.isVisible()) == ("Expenses", True)
+    assert area.legend_texts() == [
+        "Rent: 500 (50%)",
+        "Food: 250 (25%)",
+        "Transport: 100 (10%)",
+        "Other: 150 (15%)",
+    ]
+    # clockwise from the top, each in the middle of its ring
+    colors = [_color_at(area, turn, 0.75) for turn in (0.25, 0.6, 0.8, 0.95)]
+    assert colors == [*SERIES_COLORS[False][:3], REST_COLORS[False]]
+    background = area.palette().color(QPalette.ColorRole.Window).name()
+    assert _color_at(area, 0.25, 0.2) == background  # the hole
+    votes = _pie(view.pies.votes)
+    assert _color_at(votes.area, 0.3, 0.5) == "#228833"  # the app's color
+    assert votes.height() == 160
+
+    palette = area.palette()
+    palette.setColor(QPalette.ColorRole.Window, QColor("#202020"))
+    area.setPalette(palette)
+    assert _color_at(area, 0.25, 0.75) == SERIES_COLORS[True][0]
+    assert _color_at(area, 0.95, 0.75) == REST_COLORS[True]
+
+    view.pies.expenses.hole = 0
+    view.pies.expenses.max_slices = None
+    view.pies.expenses.other_text = "Rest"
+    view.pies.expenses.title = ""
+    assert expenses.title.isHidden()
+    assert len(area.legend_texts()) == 5
+    assert _color_at(area, 0.25, 0.2) == SERIES_COLORS[True][0]  # no hole
+    view.pies.expenses.slices = []
+    assert area.legend_texts() == []
+    view.pies.votes.height = None
+    assert votes.maximumHeight() > 160
+
+
+def _tool_tip_at(area: QPieArea, point: QPoint) -> None:
+    event = QHelpEvent(QEvent.Type.ToolTip, point, area.mapToGlobal(point))
+    QApplication.sendEvent(area, event)
+
+
+def test_hovering_a_slice_shows_its_value_and_share(qtbot: QtBot) -> None:
+    view = _rendered_pies(qtbot)
+    area = _pie(view.pies.expenses).area
+
+    _tool_tip_at(area, _at(area, 0.6, 0.75))
+    qtbot.waitUntil(lambda: QToolTip.isVisible() and QToolTip.text() == "Food: 250 (25%)")
+
+    _tool_tip_at(area, _at(area, 0.6, 0.2))  # the hole
+    qtbot.waitUntil(lambda: not QToolTip.isVisible())
+
+    # narrower than its legend: no room for the pie, whose tooltip goes
+    _tool_tip_at(area, _at(area, 0.6, 0.75))
+    qtbot.waitUntil(QToolTip.isVisible)
+    area.setFixedWidth(40)
+    assert area.pie_rect().width() == 0
+    _tool_tip_at(area, QPoint(10, area.height() // 2))
+    qtbot.waitUntil(lambda: not QToolTip.isVisible())
+
+
+@pytest.mark.parametrize(
+    ("picked", "saved_as"),
+    [("expenses", ["expenses.svg"]), ("", [])],  # "": cancelled
+)
+def test_the_pie_chart_s_menu_saves_its_image(
+    picked: str,
+    saved_as: list[str],
+    qtbot: QtBot,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("matplotlib")
+    view = _rendered_pies(qtbot)
+    asked: list[tuple[str, str]] = []
+
+    def get_save_file_name(
+        _parent: QWidget, caption: str, name: str, _filters: str
+    ) -> tuple[str, str]:
+        asked.append((caption, name))
+        return (str(tmp_path / picked) if picked else ""), "SVG (*.svg)"
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", get_save_file_name)
+    view.pies.expenses.save_image_text = "Export"
+    pie = _pie(view.pies.expenses)
+    assert pie.contextMenuPolicy() == Qt.ContextMenuPolicy.ActionsContextMenu
+    (action,) = pie.actions()
+    assert action.text() == "Export…"
+
+    action.trigger()
+
+    assert asked == [("Export", "Expenses.pdf")]
+    assert [path.name for path in tmp_path.iterdir()] == saved_as
+    for name in saved_as:
+        assert "Rent: 500 (50%)" in (tmp_path / name).read_text()
+
+
+def test_without_matplotlib_the_pie_chart_has_no_menu(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(chartimage, "is_available", lambda: False)
+
+    pie = _pie(_rendered_pies(qtbot).pies.votes)
+
+    assert pie.actions() == []

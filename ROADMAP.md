@@ -165,7 +165,6 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
   on Textual, if it matches `textual-plotext`'s charts and keeps Python 3.9 support.
 - **Range selection** (Now). Selecting an x range emits it, for example to filter a table. Not
   on Textual.
-- **Pie charts** (Now). A view of its own, with a slice for the rest and an optional hole.
 - **Heatmaps** (Now). A grid of values colored by a color scale, with its legend.
 - **Vega-Lite figures on the web** (Now). A view that shows an app's Vega-Lite figure, such as
   an Altair chart, for what `ChartView` doesn't draw yet. Qt and Textual don't render it: the

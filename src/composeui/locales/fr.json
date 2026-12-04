@@ -13,6 +13,7 @@
   "Can't open {name}: {error}.": "Impossible d'ouvrir {name} : {error}.",
   "Language": "Langue",
   "Save Image": "Enregistrer l'image",
+  "Other": "Autres",
   "{header}: \"{text}\" isn't a valid value": "{header} : « {text} » n'est pas une valeur valide",
   "Search": "Rechercher",
   "Clear the search": "Effacer la recherche",

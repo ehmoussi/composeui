@@ -15,7 +15,7 @@ from typing_extensions import Protocol, override
 from composeui.core import chartimage
 from composeui.core.chartcolors import OVERLAID_OPACITY
 from composeui.core.renderer import ViewLike
-from composeui.core.view import BarMode, ChartKind, ChartView, ColorLegendView
+from composeui.core.view import BarMode, ChartKind, ChartView, ColorLegendView, PieChartView
 from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer
 
 if TYPE_CHECKING:
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
     from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal
-    from composeui.core.view import Axis, ReferenceLine, Series
+    from composeui.core.view import Axis, DrawnSlice, ReferenceLine, Series, Slice
 
 
 class ChartViewLike(ViewLike, Protocol):
@@ -335,15 +335,8 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
-        title = self._view.title
         # the corner's controls at the end of the row, the title in the middle of the rest
-        caption = (
-            Markup(
-                '<figcaption class="min-w-0 flex-1 text-center font-semibold">{}</figcaption>'
-            ).format(title)
-            if title
-            else Markup('<span class="flex-1"></span>')
-        )
+        caption = _figure_caption(self._view.title)
         return (
             # a column: a card's figures are rows of images otherwise (daisyUI's `card`)
             Markup(
@@ -392,6 +385,179 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
             '<a class="btn btn-ghost btn-xs join-item" data-chart-image download'
             ' href="/_composeui/widget/{widget_id}/image?format=pdf">{text}</a></div>'
         ).format(options=options, widget_id=self.widget_id, text=text)
+
+
+def _figure_caption(title: str) -> Markup:
+    """Get a figure's title, in the middle of its row; an empty span without one."""
+    if title == "":
+        return Markup('<span class="flex-1"></span>')
+    return Markup(
+        '<figcaption class="min-w-0 flex-1 text-center font-semibold">{}</figcaption>'
+    ).format(title)
+
+
+class PieChartViewLike(ViewLike, Protocol):
+    title: str
+    slices: list[Slice]
+    max_slices: int | None
+    other_text: str
+    hole: float
+    save_image_text: str
+    height: int | None
+
+
+#: the theme's colors of the slices, in order: the series' of `charts.js`
+_SLICE_COLORS: Final = ("primary", "warning", "accent", "secondary", "success", "info", "error")
+#: the rest's color: a gray between the theme's text and its background
+_REST_FILL: Final = "color-mix(in oklab, var(--color-base-content) 35%, var(--color-base-100))"
+#: the pie's side without a height of the view's: Tailwind's h-72
+_PIE_SIDE: Final = "18rem"
+
+
+class WebPieChartRenderer(WebRenderer[PieChartViewLike]):
+    """A pie chart drawn by the server, an SVG of its slices, its legend beside it.
+
+    The page runs no script for it: each slice names its value and share in a `<title>`,
+    which the browser shows on hover. The slices take the theme's colors, from its CSS
+    variables, in the order of the series of `charts.js`. Its corner downloads its image
+    as a report's figure, the same file as Qt saves, only with matplotlib: a form that
+    gets the image in the format picked.
+    """
+
+    _role = "pie_chart"
+    is_labelable = False
+
+    def __init__(self, view: PieChartViewLike) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(
+            dict.fromkeys(
+                (
+                    "title",
+                    "slices",
+                    "max_slices",
+                    "other_text",
+                    "hole",
+                    "save_image_text",
+                    "height",
+                ),
+                self._mark_dirty,
+            )
+        )
+
+    def _drawn(self) -> list[DrawnSlice]:
+        view = self._view
+        return PieChartView.drawn_slices(view.slices, view.max_slices, view.other_text)
+
+    @override
+    def to_html(self, *, oob: bool = False) -> Markup:
+        view = self._view
+        drawn = self._drawn()
+        side = _PIE_SIDE if view.height is None else f"{int(view.height)}px"
+        save_image_html = (
+            _image_form_html(self.widget_id, view.save_image_text)
+            if chartimage.is_available()
+            else Markup()
+        )
+        return Markup(
+            '<figure {root_attributes} class="flex w-full flex-col gap-2">'
+            '<div class="flex w-full items-center gap-2">{caption}{save_image_html}</div>'
+            '<div class="flex w-full flex-wrap items-center justify-center gap-4">'
+            '<svg viewBox="-1.01 -1.01 2.02 2.02" role="img" aria-label="{description}"'
+            ' style="width: {side}; height: {side}; max-width: 100%">{paths}</svg>'
+            '<ul class="flex flex-col gap-1 text-sm">{legend}</ul></div></figure>'
+        ).format(
+            root_attributes=self._root_attributes(oob=oob),
+            caption=_figure_caption(view.title),
+            save_image_html=save_image_html,
+            description=self._description(drawn),
+            side=side,
+            paths=Markup("").join(
+                Markup(
+                    '<path d="{d}" style="fill: {fill}; stroke: var(--color-base-100);'
+                    ' stroke-width: 0.01"><title>{name}: {text}</title></path>'
+                ).format(
+                    d=_slice_path(part, view.hole),
+                    fill=_slice_fill(part),
+                    name=part.name,
+                    text=part.text,
+                )
+                for part in drawn
+            ),
+            legend=Markup("").join(
+                Markup(
+                    '<li class="flex items-center gap-2">'
+                    '<span class="size-3 shrink-0 rounded-sm" style="background: {fill}"></span>'
+                    "<span>{name}: {text}</span></li>"
+                ).format(fill=_slice_fill(part), name=part.name, text=part.text)
+                for part in drawn
+            ),
+        )
+
+    def _description(self, drawn: list[DrawnSlice]) -> str:
+        """Describe the pie to a screen reader: its title, then each slice's share."""
+        shares = ", ".join(f"{part.name} {part.text}" for part in drawn)
+        title = self._view.title
+        return f"{title}: {shares}" if title and shares else title or shares
+
+    def image(self, image_format: str, _query: Mapping[str, str]) -> tuple[str, bytes]:
+        """Draw the pie's image; a pie has no zoom. See `WebChartRenderer.image`."""
+        view = self._view
+        assert isinstance(view, PieChartView)  # the pie renderer's only view
+        content = chartimage.chart_image_bytes(view, image_format)
+        return chartimage.image_name(view.title, image_format.lower()), content
+
+
+def _image_form_html(widget_id: str, text: str) -> Markup:
+    """Get the form downloading a pie's image, in the format picked in it.
+
+    A form that gets the image's address: the browser downloads it with no script, which
+    a page of pies alone doesn't load (see `charts.js`). The route only reads.
+    """
+    options = Markup("").join(
+        Markup('<option value="{}">{}</option>').format(image_format, image_format.upper())
+        for image_format in ("pdf", "svg", "png")
+    )
+    return Markup(
+        '<form class="join" method="get" action="/_composeui/widget/{widget_id}/image">'
+        '<select class="select select-xs join-item w-auto" name="format"'
+        ' aria-label="Image format">{options}</select>'
+        '<button type="submit" class="btn btn-ghost btn-xs join-item">{text}</button></form>'
+    ).format(widget_id=widget_id, options=options, text=text)
+
+
+def _slice_fill(part: DrawnSlice) -> str:
+    """Get a slice's color: the app's, checked as #rrggbb, or the theme's."""
+    if part.color is not None:
+        return part.color
+    if part.is_rest:
+        return _REST_FILL
+    return f"var(--color-{_SLICE_COLORS[part.index % len(_SLICE_COLORS)]})"
+
+
+def _pie_point(turn: float, radius: float) -> str:
+    """Get the point at a part of a turn, clockwise from the top, in the SVG's y down."""
+    angle = 2 * math.pi * turn
+    # rounded first: + 0.0 turns a -0.0 into 0, e.g. the cosine at a quarter turn
+    x, y = (
+        round(value, 5) + 0.0 for value in (radius * math.sin(angle), -radius * math.cos(angle))
+    )
+    return f"{x:.5f} {y:.5f}"
+
+
+def _slice_path(part: DrawnSlice, hole: float) -> str:
+    """Get a slice's outline, its arcs in two halves: a whole turn, alone, has two too."""
+    middle = (part.start + part.end) / 2
+    outer = (
+        f"M {_pie_point(part.start, 1)} A 1 1 0 0 1 {_pie_point(middle, 1)}"
+        f" A 1 1 0 0 1 {_pie_point(part.end, 1)}"
+    )
+    if hole == 0:
+        return f"{outer} L 0 0 Z"
+    radius = f"{hole:.5g} {hole:.5g}"  # as many digits as the points have, at most
+    return (
+        f"{outer} L {_pie_point(part.end, hole)} A {radius} 0 0 0 {_pie_point(middle, hole)}"
+        f" A {radius} 0 0 0 {_pie_point(part.start, hole)} Z"
+    )
 
 
 class ColorLegendViewLike(ViewLike, Protocol):
