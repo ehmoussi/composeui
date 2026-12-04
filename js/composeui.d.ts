@@ -13,6 +13,8 @@ declare global {
     dispatch(target: EventTarget, type: string): void;
     /* one of the app's own addresses, naming the page's version; reloads as htmx would */
     fetch(url: string): Promise<Response>;
+    /* downloads a file that the page made, such as a chart's image */
+    saveFile(blob: Blob, name: string): void;
     /* added by `charts.js`; `drawn`: each element drawn, or waiting for a width (null) */
     charts?: { sync(): void; redraw(): void; drawn: Map<HTMLElement, uPlot | null> };
     /* added by `maps.js` */
@@ -206,6 +208,13 @@ declare global {
     camera: MeshCameraSpec;
     view_angle: number;
     enabled: boolean;
+    /* what the view's image shows besides the mesh */
+    image: MeshImageSpec;
+  }
+  /* a mesh view's title, and its field's legend: null without one */
+  interface MeshImageSpec {
+    title: string;
+    legend: {title: string; colors: string[]; marks: [number, string][]} | null;
   }
   /* the header of a mesh view's geometry (`_geometry` in `graphics.py`): the count of points,
      and each part's counts of triangles, edges and segments */

@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from qtpy.QtCore import QPoint, QPointF, Qt
-from qtpy.QtGui import QColor, QGuiApplication, QPalette, QWheelEvent
-from qtpy.QtWidgets import QApplication, QVBoxLayout, QWidget
+from qtpy.QtGui import QColor, QGuiApplication, QImage, QPalette, QWheelEvent
+from qtpy.QtWidgets import QApplication, QFileDialog, QVBoxLayout, QWidget
 
-from composeui.core._views.meshes import MESH_OTHER_GREY
+from composeui.core._views.meshes import MESH_LINE_WIDTH, MESH_OTHER_GREY
 from composeui.core.chartcolors import series_color
 from composeui.core.colorscale import ColorScale
 from composeui.core.registry import RendererType
@@ -32,6 +32,8 @@ from composeui.qtcore._renderers.graphics import _VTK_PLATFORMS, QMeshDescriptio
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from pytestqt.qtbot import QtBot
 
 
@@ -457,3 +459,106 @@ def test_a_mesh_view_colors_its_groups_by_a_field_through_the_scale_s_table(qtbo
     view.mesh.shown_field = None
     assert _field_scalars(widget.actors[0]) is None
     assert widget.legend.isHidden()
+
+
+def _colors_in(image: QImage, top: int, bottom: int) -> list[QColor]:
+    """Get the colors of every other pixel of `image`'s rows from `top` to `bottom`."""
+    return [
+        image.pixelColor(x, y) for x in range(0, image.width(), 2) for y in range(top, bottom, 2)
+    ]
+
+
+def _dark_window(qtbot: QtBot, widget: QWidget) -> QWidget:
+    """Show `widget` in a window of a dark palette, which the widget inherits."""
+    window = QWidget()
+    qtbot.addWidget(window)
+    palette = window.palette()
+    palette.setColor(QPalette.ColorRole.Base, QColor("#202020"))
+    palette.setColor(QPalette.ColorRole.Window, QColor("#202020"))
+    window.setPalette(palette)
+    QVBoxLayout(window).addWidget(widget)
+    window.resize(500, 450)
+    window.show()
+    qtbot.waitExposed(window)
+    return window
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_a_user_saves_the_mesh_view_s_image_light_and_twice_as_large_under_a_dark_palette(
+    qtbot: QtBot,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    view, widget = _shown_mesh(qtbot)
+    window = _dark_window(qtbot, widget)
+    picked = ["", "beam", "beam field.png", "missing/beam.png"]
+    asked: list[tuple[str, str, str]] = []
+
+    def get_save_file_name(
+        _parent: QWidget, caption: str, name: str, filters: str
+    ) -> tuple[str, str]:
+        asked.append((caption, name, filters))
+        name = picked.pop(0)
+        return (str(tmp_path / name) if name else ""), filters
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", get_save_file_name)
+    button = widget.save_image_button
+    assert button.text() == "Save Image"
+    shown = widget.canvas.grabFramebuffer()
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)  # canceled
+    assert list(tmp_path.iterdir()) == []
+
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+
+    image = QImage(str(tmp_path / "beam.png"))
+    title, canvas = widget.title.geometry(), widget.canvas.geometry()
+    assert (image.width(), image.height()) == (
+        widget.width() * 2,
+        (canvas.bottom() + 1 - title.top()) * 2,
+    )
+    mesh_top = (canvas.top() - title.top()) * 2
+    # white around the mesh, the light group color on it, the title in dark text above it
+    assert image.pixelColor(2, mesh_top + 2).name() == "#ffffff"
+    light_blue = QColor(series_color(0, is_dark=False))
+    assert any(
+        abs(color.hue() - light_blue.hue()) < 10 and color.saturation() > 100
+        for color in _colors_in(image, mesh_top, image.height())
+    )
+    assert any(color.lightness() < 80 for color in _colors_in(image, 0, mesh_top))
+    # the screen as it was: dark, as large, edges as thin
+    assert widget.canvas.grabFramebuffer() == shown
+    assert widget.actors[0].GetProperty().GetLineWidth() == MESH_LINE_WIDTH
+    # and it follows its window's palette again
+    palette = window.palette()
+    palette.setColor(QPalette.ColorRole.Base, QColor("#f0f0f0"))
+    window.setPalette(palette)
+    assert widget.renderer.GetBackground() == pytest.approx(_rgb("#f0f0f0"), abs=1e-3)
+
+    view.mesh.mesh = _fielded_cubes()
+    view.mesh.color_scale = ColorScale(["#ff0000", "#0000ff"])
+    view.mesh.shown_field = "Cell"
+    view.mesh.title = ""
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+
+    # without a title, from the mesh's top to the legend's bottom
+    image = QImage(str(tmp_path / "beam field.png"))
+    canvas, legend = widget.canvas.geometry(), widget.legend.geometry()
+    assert image.height() == (legend.bottom() + 1 - canvas.top()) * 2
+    # the legend's bar under the mesh, from red to blue
+    legend_colors = _colors_in(image, (legend.top() - canvas.top()) * 2, image.height())
+    assert any(color.red() > 200 and color.blue() < 60 for color in legend_colors)
+    assert any(color.blue() > 200 and color.red() < 60 for color in legend_colors)
+    # a folder that doesn't exist: the user's file isn't there, and the log says so
+    with caplog.at_level(logging.WARNING, logger="COMPOSEUI"):
+        qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    assert not (tmp_path / "missing").exists()
+    assert "Cannot save the mesh view's image to" in caplog.text
+    assert (
+        asked
+        == [("Save Image", "Beam.png", "PNG (*.png)")] * 2
+        + [("Save Image", "mesh.png", "PNG (*.png)")] * 2
+    )
+    view.mesh.is_enabled = False
+    assert not button.isEnabled()
+    widget.setParent(None)  # the test's own widget again, which pytest-qt closes

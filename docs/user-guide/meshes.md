@@ -282,6 +282,23 @@ view = MeshView(
   components, for example "Displacement (DZ)" or "Displacement (Magnitude)". `magnitude_text`
   holds the text of the magnitude, "Magnitude" in English, as ComposeUI's other texts.
 
+## The image of the view
+
+A Save Image button beside the title saves what the view shows as a PNG file, for a report.
+The image holds the title, the mesh as the user turned it, and the legend of the field. It is
+twice the size of the view on the screen, and its background is light, also under a dark
+theme. The screen keeps its own colors.
+
+The file is named after the title, such as `Heated beam.png`, or `mesh.png` without a title.
+
+- **Qt** asks where to save the file. VTK draws the mesh again, at twice the size of its
+  canvas. Where Qt shows the description instead of the mesh, it shows no button.
+- **The web** downloads the file. vtk.js draws the mesh again in the browser: the server makes
+  no image. In a browser without WebGL, the button doesn't show.
+
+`save_image_text` sets the button's text, "Save Image" by default, which is translated like
+the other built-in text. A disabled view disables its button too.
+
 ## What each backend draws
 
 - **Qt** shows the outer surface of the mesh, which VTK draws in Qt's own OpenGL widget, with

@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import functools
+import logging
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from qtpy.QtWidgets import QFileDialog
 from typing_extensions import Protocol, override
 
+from composeui.core.chartimage import image_name
 from composeui.core.view import MeshCamera, MeshView, OtherCells
 from composeui.qtcore._renderers.graphics import (
     MESH_COLORING_FIELDS,
@@ -20,6 +24,8 @@ from composeui.qtcore.widgets.qmesh import QMesh
 if TYPE_CHECKING:
     from composeui.core.signal import SignalNoArgs
 
+_LOGGER = logging.getLogger("COMPOSEUI")
+
 
 class MeshViewLike(MeshColoringLike, Protocol):
     title: str
@@ -29,6 +35,7 @@ class MeshViewLike(MeshColoringLike, Protocol):
     edges: bool
     camera: MeshCamera | None
     height: int
+    save_image_text: str
     camera_changed: SignalNoArgs
 
 
@@ -43,6 +50,7 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
                 "edges": self._refresh_edges,
                 "camera": self._refresh_camera,
                 "height": self._refresh_height,
+                "save_image_text": self._refresh_save_image_text,
                 "shown_groups": self._refresh_shown_groups,
                 "other_cells": self._refresh_other_cells,
                 **{
@@ -57,6 +65,7 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
         if self._rendered_object is None:
             widget = self._rendered_object = QMesh()
             self._connect(widget.camera_moved, self._camera_moved)
+            self._connect(widget.save_image_button.clicked, self._save_image)
             self.refresh()
 
     @staticmethod
@@ -100,6 +109,25 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
     @staticmethod
     def _refresh_height(_view: MeshViewLike, widget: QMesh, value: int) -> None:
         widget.canvas.setFixedHeight(value)
+
+    @staticmethod
+    def _refresh_save_image_text(_view: MeshViewLike, widget: QMesh, value: str) -> None:
+        widget.save_image_button.setText(value)
+
+    def _save_image(self) -> None:
+        """Ask where to save the view's image, as a PNG file, and save it."""
+        widget, view = self._rendered_object, self._view
+        assert widget is not None
+        path, _chosen = QFileDialog.getSaveFileName(
+            widget, view.save_image_text, image_name(view.title, "png", "mesh"), "PNG (*.png)"
+        )
+        if path == "":
+            return
+        filepath = Path(path)
+        if filepath.suffix.lower() != ".png":
+            filepath = filepath.with_name(f"{filepath.name}.png")
+        if not widget.image().save(str(filepath)):  # its suffix: PNG
+            _LOGGER.warning("Cannot save the mesh view's image to %s", filepath)
 
     def _camera_moved(self) -> None:
         widget = self._rendered_object

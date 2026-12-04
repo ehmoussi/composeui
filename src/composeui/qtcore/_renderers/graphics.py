@@ -141,7 +141,15 @@ class QtMeshDescriptionRenderer(QtWidgetRenderer[MeshDescriptionLike, QMeshDescr
                 "title": self._refresh_title,
                 "description": self._refresh_description,
                 **dict.fromkeys(
-                    ("shown_groups", "other_cells", "edges", "camera", "height"), self._ignore
+                    (
+                        "shown_groups",
+                        "other_cells",
+                        "edges",
+                        "camera",
+                        "height",
+                        "save_image_text",
+                    ),
+                    self._ignore,
                 ),
                 **{
                     name: functools.partial(self._refresh_legend, name)

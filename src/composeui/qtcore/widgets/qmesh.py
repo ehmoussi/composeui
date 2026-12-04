@@ -7,14 +7,29 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import vtkmodules.vtkRenderingOpenGL2  # noqa: F401 (registers the OpenGL classes)
-from qtpy.QtCore import QEvent, Qt
+from qtpy.QtCore import QEvent, QRectF, Qt
 from qtpy.QtCore import Signal as QtSignal
-from qtpy.QtGui import QMouseEvent, QOpenGLContext, QSurfaceFormat, QWheelEvent
+from qtpy.QtGui import (
+    QColor,
+    QImage,
+    QMouseEvent,
+    QOpenGLContext,
+    QPainter,
+    QPalette,
+    QSurfaceFormat,
+    QWheelEvent,
+)
 from qtpy.QtOpenGLWidgets import QOpenGLWidget
-from qtpy.QtWidgets import QLabel, QVBoxLayout, QWidget
+from qtpy.QtWidgets import QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
 from typing_extensions import override
-from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
-from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, vtkCommand, vtkLookupTable, vtkPoints
+from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray, vtk_to_numpy
+from vtkmodules.vtkCommonCore import (
+    VTK_UNSIGNED_CHAR,
+    vtkCommand,
+    vtkLookupTable,
+    vtkPoints,
+    vtkUnsignedCharArray,
+)
 from vtkmodules.vtkCommonDataModel import (
     VTK_HEXAHEDRON,
     VTK_LINE,
@@ -64,6 +79,8 @@ _VTK_CELL_TYPES = {
 }
 #: the lightness of a color past which a background is light
 _LIGHT = 128
+#: how many pixels of a saved image a pixel of the screen gives: sharp in a document
+IMAGE_SCALE = 2
 #: how far a group's faces come forward, in the units of VTK's polygon offset: a group of faces
 #: lies on the surface of the cells around it, and would flicker through them
 _GROUP_OFFSET = -2.0
@@ -353,7 +370,13 @@ class QMesh(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.title: QLabel = plain_label()
-        layout.addWidget(self.title)
+        header = QHBoxLayout()
+        header.addWidget(self.title, 1)
+        #: saves the view's image (`image`)
+        self.save_image_button = QToolButton()
+        self.save_image_button.setAutoRaise(True)
+        header.addWidget(self.save_image_button)
+        layout.addLayout(header)
         self.canvas = VtkCanvas(self)
         self.canvas.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         layout.addWidget(self.canvas)
@@ -517,6 +540,76 @@ class QMesh(QWidget):
             focal_point=vtk_camera.GetFocalPoint(),
             view_up=vtk_camera.GetViewUp(),
         )
+
+    def image(self) -> QImage:
+        """Get the view's image: its title, the mesh at `IMAGE_SCALE` times its size, the legend.
+
+        In a light palette whatever the view's, as a figure for a document. All in this call:
+        the screen never shows the light colors.
+        """
+        # its resolve mask too: an inherited palette is inherited again, and follows changes
+        palette = self.palette()
+        self.setPalette(QPalette(QColor("white")))
+        try:
+            return self._composed(self._mesh_pixels())
+        finally:
+            self.setPalette(palette)
+
+    def _mesh_pixels(self) -> QImage:
+        """Draw the mesh at `IMAGE_SCALE` times the canvas's size, and get its pixels.
+
+        VTK draws in its own framebuffer (`VtkCanvas`), which takes the size of the render
+        window: VTK's tiles of a larger image draw the same view in each.
+        """
+        canvas = self.canvas
+        render_window = canvas.render_window
+        size = render_window.GetSize()
+        width, height = canvas.width() * IMAGE_SCALE, canvas.height() * IMAGE_SCALE
+        pixels = vtkUnsignedCharArray()
+        canvas.makeCurrent()
+        state = render_window.GetState()
+        state.Reset()
+        state.Push()
+        state.vtkglDepthFunc(_GL_LEQUAL)
+        for actor in self.actors:  # edges as thick as on the screen
+            actor.GetProperty().SetLineWidth(MESH_LINE_WIDTH * IMAGE_SCALE)
+        canvas.interactor.UpdateSize(width, height)
+        try:
+            render_window.Render()
+            render_window.GetPixelData(0, 0, width - 1, height - 1, 0, pixels, 0)
+        finally:
+            canvas.interactor.UpdateSize(*size)
+            for actor in self.actors:
+                actor.GetProperty().SetLineWidth(MESH_LINE_WIDTH)
+            state.Pop()
+            canvas.doneCurrent()
+            canvas.update()
+        # OpenGL's rows go up from the bottom
+        rows = np.ascontiguousarray(vtk_to_numpy(pixels).reshape(height, width, 3)[::-1])
+        return QImage(rows.data, width, height, width * 3, QImage.Format.Format_RGB888).copy()
+
+    def _composed(self, mesh: QImage) -> QImage:
+        """Get `mesh` under the title and over the legend, as they show, at the mesh's scale."""
+        canvas = self.canvas.geometry()
+        top = self.title.y() if not self.title.isHidden() else canvas.top()
+        legend = self.legend
+        bottom = legend.geometry().bottom() if not legend.isHidden() else canvas.bottom()
+        image = QImage(
+            self.width() * IMAGE_SCALE,
+            (bottom + 1 - top) * IMAGE_SCALE,
+            QImage.Format.Format_RGB32,
+        )
+        image.fill(self.palette().base().color())
+        painter = QPainter(image)
+        # the texts drawn at the scale, not enlarged pixels
+        painter.scale(IMAGE_SCALE, IMAGE_SCALE)
+        painter.translate(0, -top)
+        for widget in (self.title, legend):
+            if not widget.isHidden():
+                widget.render(painter, widget.pos())
+        painter.drawImage(QRectF(canvas), mesh)
+        painter.end()
+        return image
 
     def _end_interaction(self, _caller: object, _event: str) -> None:
         self.camera_moved.emit()

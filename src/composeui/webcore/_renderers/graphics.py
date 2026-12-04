@@ -28,6 +28,7 @@ from composeui.core.renderer import ViewLike
 from composeui.core.view import (
     ArrowShape,
     CircleShape,
+    ColorLegendView,
     DimensionShape,
     DrawingView,
     FieldLocation,
@@ -160,6 +161,7 @@ class MeshViewLike(ViewLike, Protocol):
     field_range: tuple[float, float] | None
     color_scale: ColorScale
     magnitude_text: str
+    save_image_text: str
     camera_changed: SignalNoArgs
 
 
@@ -293,7 +295,8 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
     only when its version changes, so a change of edges, camera, title or height sends no
     surface again. A field's positions on the scale come from a route of their own, at a
     version of their own, so a change of field sends no surface either. The legend is HTML,
-    under the canvas.
+    under the canvas. The script draws the view's image itself, from the canvas and from the
+    title and the legend's colors and ticks in the JSON: no route.
     """
 
     _role = "mesh"
@@ -317,6 +320,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
                     "field_range",
                     "color_scale",
                     "magnitude_text",
+                    "save_image_text",
                 ),
                 self._mark_dirty,
             )
@@ -376,6 +380,21 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
             color_legend_html(self._view.color_scale, coloring.title, coloring.low, coloring.high)
         )
 
+    def _image_spec(self) -> dict[str, Any]:
+        """Get what the view's image shows besides the mesh: the title, the field's legend."""
+        view = self._view
+        coloring = self._coloring()
+        legend = (
+            None
+            if coloring is None or coloring.title == ""
+            else {
+                "title": coloring.title,
+                "colors": list(view.color_scale.colors),
+                "marks": ColorLegendView.marks(view.color_scale, coloring.low, coloring.high),
+            }
+        )
+        return {"title": view.title, "legend": legend}
+
     def _parts(self) -> list[dict[str, Any]]:
         """Get how each part is drawn: the groups shown, then the other cells, or the mesh."""
         view = self._view
@@ -423,6 +442,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
                 },
                 "view_angle": MESH_VIEW_ANGLE,
                 "enabled": self.is_enabled,
+                "image": self._image_spec(),
             },
             allow_nan=False,
             separators=(",", ":"),
@@ -430,7 +450,9 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         label = Markup(' aria-label="{}"').format(view.title) if view.title else Markup()
         return Markup(
             '<figure {root} class="flex w-full flex-col gap-2">'
-            "{caption}"
+            '<div class="flex w-full items-center gap-2">{caption}'
+            '<button type="button" class="btn btn-ghost btn-xs" data-mesh-png{disabled}>'
+            "{save_image_text}</button></div>"
             '<div data-mesh="{spec}" data-widget="{widget}" role="region"{label}'
             ' aria-describedby="{widget}-description" tabindex="0" class="bg-base-100"'
             ' style="height:{height}px;position:relative;width:100%"></div>{legend}'
@@ -438,9 +460,11 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         ).format(
             legend=self._legend(),
             root=self._root_attributes(oob=oob),
-            caption=Markup("<figcaption>{}</figcaption>").format(view.title)
+            caption=Markup('<figcaption class="min-w-0 flex-1">{}</figcaption>').format(view.title)
             if view.title
-            else Markup(),
+            else Markup('<span class="flex-1"></span>'),
+            save_image_text=view.save_image_text,
+            disabled=Markup("") if self.is_enabled else Markup(" disabled"),
             spec=spec,
             widget=self.widget_id,
             label=label,

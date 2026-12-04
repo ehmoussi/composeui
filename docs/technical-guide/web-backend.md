@@ -362,6 +362,20 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   a new description, keeps the user's camera, which the post then sets. A disabled view drops
   the post, so its swaps show the server's camera. vtk.js's own keys
   (wireframe, reset) are off: they would change the view without the server knowing.
+- **The image, made by the page.** Save Image needs no route: the server has no WebGL to draw
+  the mesh. `meshes.js` paints the parts in the light theme's colors, with edges twice as
+  thick, and vtk.js captures the canvas (`captureImages`, `scale`). The canvas has a pixel per
+  device pixel, so the scale is 2 divided by `devicePixelRatio`: the image has two pixels per
+  page's pixel on any screen, as on Qt, and its texts and edges keep their size in it. The
+  script then paints the page's colors again, and draws the capture under the title and over
+  the legend on a canvas of its own. The JSON holds what the legend needs: its title, the
+  scale's colors and the ticks. The page makes the file's name from the title, as Qt does
+  (`image_name`). The markup holds no file name: it would be a changed copy of the title, and
+  a view's text must show exactly as set (`test_every_view_text_is_escaped`). vtk.js captures
+  at its next draw, which it asks for on a later task. A repaint before then, such as a swap, a
+  field loaded or a change of theme, would put the page's colors in the image. So the script
+  draws at once, and the capture happens in the click's task. The page's colors come back in
+  the promise's callback, before any other event.
 - **Depth offsets.** vtk.js resolves lines on faces with polygon offsets, as VTK does. A
   group's faces come forward, so that they win over the other cells' faces they lie on, and
   their edges come forward as much, so that the edges stay in front.
