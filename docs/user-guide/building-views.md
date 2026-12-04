@@ -288,7 +288,8 @@ Larger views have sections of their own:
   [menus](organizing-the-window.md#menus).
 - `TableView`, `RecordTableView`, and `SourceTableView` for [tables](tables.md).
 - `ChartView` for [charts](charts.md), `PieChartView` for [pie charts](charts.md#pie-charts),
-  `MapView` for [maps](maps.md), and `MeshView` for [3D meshes](meshes.md).
+  `HeatmapView` for [heatmaps](charts.md#heatmaps), `MapView` for [maps](maps.md), and
+  `MeshView` for [3D meshes](meshes.md).
 - `DrawingView` for a [diagram of shapes](widgets.md#drawing).
 
 ## The main view

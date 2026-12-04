@@ -1,4 +1,4 @@
-"""The Qt chart renderers and their image-export helpers; the color legend's renderer."""
+"""The Qt chart renderers and their image-export helpers; the heatmap and color legend's."""
 
 from __future__ import annotations
 
@@ -10,10 +10,11 @@ from typing_extensions import Protocol, override
 
 from composeui.core import chartimage
 from composeui.core.renderer import ViewLike
-from composeui.core.view import ChartView, PieChartView
+from composeui.core.view import ChartView, HeatmapView, PieChartView
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
 from composeui.qtcore.widgets.qchart import QChart
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
+from composeui.qtcore.widgets.qheatmap import QHeatmap
 from composeui.qtcore.widgets.qpiechart import QPieChart
 
 if TYPE_CHECKING:
@@ -21,7 +22,7 @@ if TYPE_CHECKING:
 
     from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal
-    from composeui.core.view import Axis, BarMode, ReferenceLine, Series, Slice
+    from composeui.core.view import Axis, BarMode, HeatmapGrid, ReferenceLine, Series, Slice
 
 
 class ChartViewLike(ViewLike, Protocol):
@@ -248,6 +249,124 @@ class QtPieChartRenderer(QtWidgetRenderer[PieChartViewLike, QPieChart]):
         filepath = _ask_image_path(chart, view.save_image_text, view.title)
         if filepath is not None:
             chartimage.save_chart_image(view, filepath)
+
+
+class HeatmapViewLike(ViewLike, Protocol):
+    title: str
+    x: Axis
+    y: Axis
+    grid: HeatmapGrid
+    color_scale: ColorScale
+    legend_title: str
+    show_values: bool
+    value_format: str
+    value_color: str | None
+    save_image_text: str
+    clicked: Signal[int, int]
+    height: int | None
+
+
+class QtHeatmapRenderer(QtWidgetRenderer[HeatmapViewLike, QHeatmap]):
+    def __init__(self, view: HeatmapViewLike) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(
+            {
+                "title": self._refresh_title,
+                "x": self._refresh_x,
+                "y": self._refresh_y,
+                "grid": self._refresh_grid,
+                "color_scale": self._refresh_color_scale,
+                "legend_title": self._refresh_legend_title,
+                "show_values": self._refresh_show_values,
+                "value_format": self._refresh_value_format,
+                "value_color": self._refresh_value_color,
+                "save_image_text": self._refresh_save_image_text,
+                "height": self._refresh_height,
+            }
+        )
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = QHeatmap()
+            self._connect(self._rendered_object.save_image_requested, self._save_image)
+            self._rendered_object.cell_clicked.connect(self._view.clicked.emit)
+            self.refresh()
+
+    @staticmethod
+    def _refresh_title(_view: HeatmapViewLike, rendered_object: QHeatmap, value: str) -> None:
+        rendered_object.set_title(value)
+
+    @staticmethod
+    def _refresh_x(_view: HeatmapViewLike, rendered_object: QHeatmap, value: Axis) -> None:
+        rendered_object.set_axis("bottom", value)
+
+    @staticmethod
+    def _refresh_y(_view: HeatmapViewLike, rendered_object: QHeatmap, value: Axis) -> None:
+        rendered_object.set_axis("left", value)
+
+    @staticmethod
+    def _refresh_grid(
+        _view: HeatmapViewLike, rendered_object: QHeatmap, value: HeatmapGrid
+    ) -> None:
+        rendered_object.set_grid(value)
+
+    @staticmethod
+    def _refresh_color_scale(
+        _view: HeatmapViewLike, rendered_object: QHeatmap, value: ColorScale
+    ) -> None:
+        rendered_object.set_scale(value)
+
+    @staticmethod
+    def _refresh_legend_title(
+        _view: HeatmapViewLike, rendered_object: QHeatmap, value: str
+    ) -> None:
+        rendered_object.set_legend_title(value)
+
+    # each with its new value: the view holds it only once the refresh is over
+    @staticmethod
+    def _refresh_show_values(view: HeatmapViewLike, rendered_object: QHeatmap, value: bool) -> None:
+        rendered_object.set_values_shown(
+            shown=value, value_format=view.value_format, color=view.value_color
+        )
+
+    @staticmethod
+    def _refresh_value_format(view: HeatmapViewLike, rendered_object: QHeatmap, value: str) -> None:
+        rendered_object.set_values_shown(
+            shown=view.show_values, value_format=value, color=view.value_color
+        )
+
+    @staticmethod
+    def _refresh_value_color(
+        view: HeatmapViewLike, rendered_object: QHeatmap, value: str | None
+    ) -> None:
+        rendered_object.set_values_shown(
+            shown=view.show_values, value_format=view.value_format, color=value
+        )
+
+    @staticmethod
+    def _refresh_save_image_text(
+        _view: HeatmapViewLike, rendered_object: QHeatmap, value: str
+    ) -> None:
+        rendered_object.save_image_action.setText(f"{value}…")
+
+    @staticmethod
+    def _refresh_height(
+        _view: HeatmapViewLike, rendered_object: QHeatmap, value: int | None
+    ) -> None:
+        _set_height(rendered_object, value)
+
+    def _save_image(self) -> None:
+        """Ask where to save the heatmap's image, and save it as it shows, zoomed in too."""
+        heatmap, view = self._rendered_object, self._view
+        assert heatmap is not None
+        assert isinstance(view, HeatmapView)
+        filepath = _ask_image_path(heatmap, view.save_image_text, view.title)
+        if filepath is None:
+            return
+        x_range, y_range = heatmap.shown_range()
+        options = chartimage.ImageOptions(x_range=x_range, y_range=y_range)
+        chartimage.save_chart_image(view, filepath, options)
 
 
 class ColorLegendViewLike(ViewLike, Protocol):

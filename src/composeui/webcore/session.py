@@ -42,7 +42,11 @@ from composeui.core.view import (
     View,
 )
 from composeui.webcore._renderers.actions import WebActionRenderer
-from composeui.webcore._renderers.charts import WebChartRenderer, WebPieChartRenderer
+from composeui.webcore._renderers.charts import (
+    WebChartRenderer,
+    WebHeatmapRenderer,
+    WebPieChartRenderer,
+)
 from composeui.webcore._renderers.content import WebConsoleRenderer, WebImageRenderer
 from composeui.webcore._renderers.files import WebFilePathInputRenderer, WebFileUploadRenderer
 from composeui.webcore._renderers.graphics import WebMeshRenderer
@@ -1020,13 +1024,15 @@ class WebSession(RenderTarget):
     def chart_image(
         self, widget_id: str, image_format: str, query: Mapping[str, str]
     ) -> tuple[str, bytes] | None:
-        """Draw the image of one of this session's charts; None if it isn't one.
+        """Draw the image of one of this session's charts or heatmaps; None if it isn't one.
 
         Raises `ValueError` for a format or a range it can't draw.
         """
         with self.lock:
             renderer = self.renderers.get(widget_id)
-            if not isinstance(renderer, (WebChartRenderer, WebPieChartRenderer)):
+            if not isinstance(
+                renderer, (WebChartRenderer, WebPieChartRenderer, WebHeatmapRenderer)
+            ):
                 return None
             return renderer.image(image_format, query)
 

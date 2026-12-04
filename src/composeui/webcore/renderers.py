@@ -14,6 +14,7 @@ from composeui.webcore._renderers.actions import (
 from composeui.webcore._renderers.charts import (
     WebChartRenderer,
     WebColorLegendRenderer,
+    WebHeatmapRenderer,
     WebPieChartRenderer,
 )
 from composeui.webcore._renderers.choices import (
@@ -101,6 +102,7 @@ RENDERERS: Final[dict[str, Callable[[Any], Renderer[Any, Any]]]] = {
     "chart": WebChartRenderer,
     "color_legend": WebColorLegendRenderer,
     "pie_chart": WebPieChartRenderer,
+    "heatmap": WebHeatmapRenderer,
     "drawing": WebDrawingRenderer,
     "map": WebMapRenderer,
     "mesh": WebMeshRenderer,

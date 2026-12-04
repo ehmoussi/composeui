@@ -50,6 +50,7 @@ from tests.dialogs import DialogsMainView
 from tests.expander import RecordMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.grid import GridMainView
+from tests.heatmaps import HeatmapsMainView
 from tests.hours import HoursMainView
 from tests.listview import PIPES, PipeExpander, PipesMainView
 from tests.markdown import HelpMainView
@@ -310,6 +311,7 @@ def _widgets_of(view: View) -> list[object]:
         ChoicesMainView,
         RangesMainView,
         DeckMainView,
+        HeatmapsMainView,
     ],
 )
 def test_a_main_view_rendered_again_keeps_every_widget(

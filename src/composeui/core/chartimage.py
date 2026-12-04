@@ -1,8 +1,8 @@
 """A chart as a report's figure, drawn by matplotlib alike on every backend, or with none.
 
 A screen chart follows its window and theme; a report's figure has its page's size and
-fonts, and a light background. So the figure is drawn from the data of a `ChartView` or
-a `PieChartView`, e.g. by a batch run writing a report's figures:
+fonts, and a light background. So the figure is drawn from the data of a `ChartView`, a
+`PieChartView` or a `HeatmapView`, e.g. by a batch run writing a report's figures:
 
     save_chart_image(chart, Path("pressure.pdf"), ImageOptions(width_mm=80))
 
@@ -17,13 +17,21 @@ import datetime
 import importlib.util
 import io
 import threading
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Union
 
 import attrs
 
 from composeui.core._views.charts import SECONDS_PER_DAY
 from composeui.core.chartcolors import OVERLAID_OPACITY
-from composeui.core.view import BarMode, ChartKind, ChartView, LineStyle, PieChartView
+from composeui.core.view import (
+    BarMode,
+    ChartKind,
+    ChartView,
+    ColorLegendView,
+    HeatmapView,
+    LineStyle,
+    PieChartView,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -33,9 +41,12 @@ if TYPE_CHECKING:
     from matplotlib.axes import Axes
     from matplotlib.container import Container
     from matplotlib.figure import Figure
-    from matplotlib.text import Annotation
+    from matplotlib.text import Annotation, Text
 
     from composeui.core.view import ReferenceLine
+
+#: a view that draws a report's figure
+ChartLike = Union[ChartView, PieChartView, HeatmapView]
 
 __all__ = ["ImageOptions", "chart_figure", "save_chart_image"]
 
@@ -99,7 +110,8 @@ class ImageOptions:
     font_size: float = 9
     #: a report usually captions its figures itself
     show_title: bool = False
-    #: the region shown, e.g. the one the user zoomed into; None: all the data
+    #: the region shown, e.g. the one the user zoomed into; None: all the data (a
+    #: heatmap's: all its cells)
     x_range: tuple[float, float] | None = None
     y_range: tuple[float, float] | None = None
     #: the second y axis' (`ChartView.y2`), if the chart shows it
@@ -169,17 +181,23 @@ def image_style(options: ImageOptions = DEFAULT_OPTIONS) -> Iterator[None]:
         yield
 
 
-def chart_figure(
-    chart: ChartView | PieChartView, options: ImageOptions = DEFAULT_OPTIONS
-) -> Figure:
+def chart_figure(chart: ChartLike, options: ImageOptions = DEFAULT_OPTIONS) -> Figure:
     """Draw `chart` as a report's figure, which app code can add to before saving it.
 
-    Save it in `image_style` for its text to stay text, or with `save_chart_image`. A pie
-    chart has no zoom: its figure shows every slice, whatever the options' ranges.
+    `chart` is a `ChartView`, a `PieChartView` or a `HeatmapView`. Save it in `image_style`
+    for its text to stay text, or with `save_chart_image`. A pie chart has no zoom: its
+    figure shows every slice, whatever the options' ranges.
     """
     _require()
     if isinstance(chart, PieChartView):
         return _pie_figure(chart, options)
+    if isinstance(chart, HeatmapView):
+        return _heatmap_figure(chart, options)
+    return _series_figure(chart, options)
+
+
+def _series_figure(chart: ChartView, options: ImageOptions) -> Figure:
+    """Draw a chart's series over its axes, with its reference lines and its legend."""
     from matplotlib.dates import (  # noqa: PLC0415 (an optional dependency, loaded when used)
         AutoDateLocator,
         ConciseDateFormatter,
@@ -228,6 +246,119 @@ def chart_figure(
             axes.xaxis.set_major_formatter(ConciseDateFormatter(locator, tz=datetime.timezone.utc))
         _add_legend(figure, axes, handles, is_inside=sides[True] is axes)
     return figure
+
+
+#: the colorbar's height, a share of the axes'
+_COLORBAR_FRACTION = 0.06
+#: the RGBA of an empty cell: none, the figure's white shows
+_EMPTY_CELL = (0.0, 0.0, 0.0, 0.0)
+
+
+def _heatmap_figure(heatmap: HeatmapView, options: ImageOptions) -> Figure:
+    """Draw a heatmap's cells in the colors `HeatmapView.cell_colors` gives, and its legend.
+
+    Its values written as the screen writes them, where they fit, and its legend a bar
+    under the axes, with the ticks of `ColorLegendView.marks`.
+    """
+    import matplotlib.cm as mcm  # noqa: PLC0415 (an optional dependency, loaded when used)
+    import matplotlib.colors as mcolors  # noqa: PLC0415 (an optional dependency, loaded when used)
+    from matplotlib.figure import Figure  # noqa: PLC0415 (an optional dependency, loaded when used)
+
+    grid, scale = heatmap.grid, heatmap.color_scale
+    with image_style(options):
+        figure = Figure(
+            figsize=(options.width_mm / _MM_PER_INCH, options.height_mm / _MM_PER_INCH),
+            dpi=options.dpi,
+            layout="constrained",
+        )
+        axes = figure.add_subplot()
+        axes.grid(visible=False)  # the cells' own edges
+        colors = HeatmapView.cell_colors(grid, scale)
+        if len(grid.columns) > 0 and len(grid.rows) > 0:
+            rgba = [
+                [_EMPTY_CELL if color is None else mcolors.to_rgba(color) for color in row]
+                for row in colors
+            ]
+            axes.pcolormesh(grid.column_edges(), grid.row_edges(), rgba)
+            _label_cells(axes, heatmap)
+        if grid.has_named_rows:
+            axes.invert_yaxis()  # the first row at the top
+        if options.x_range is not None:
+            axes.set_xlim(*options.x_range)
+        if options.y_range is not None:
+            low, high = options.y_range
+            axes.set_ylim(*((high, low) if grid.has_named_rows else (low, high)))
+        if options.show_title and heatmap.title:
+            axes.set_title(heatmap.title)
+        axes.set_xlabel(heatmap.x.label)
+        axes.set_ylabel(heatmap.y.label)
+        span = HeatmapView.color_range(grid, scale)
+        marks = ColorLegendView.marks(scale, *(span or (None, None)))
+        bar = figure.colorbar(
+            mcm.ScalarMappable(
+                norm=mcolors.Normalize(0, 1),
+                cmap=mcolors.ListedColormap(scale.table(256)),
+            ),
+            ax=axes,
+            location="bottom",
+            fraction=_COLORBAR_FRACTION,
+            ticks=[position for position, _text in marks],
+        )
+        bar.ax.set_xticklabels([text for _position, text in marks])
+        if heatmap.legend_title != "":
+            bar.set_label(heatmap.legend_title)
+        if heatmap.show_values:
+            _write_values(figure, axes, heatmap, colors)
+    return figure
+
+
+def _label_cells(axes: Axes, heatmap: HeatmapView) -> None:
+    """Name each column and row at its cell's middle; numbers are left to matplotlib."""
+    grid = heatmap.grid
+    if grid.has_named_columns:
+        axes.set_xticks(range(len(grid.columns)), [str(label) for label in grid.columns])
+    if grid.has_named_rows:
+        axes.set_yticks(range(len(grid.rows)), [str(label) for label in grid.rows])
+    axes.tick_params(length=0)
+
+
+def _write_values(
+    figure: Figure, axes: Axes, heatmap: HeatmapView, colors: list[list[str | None]]
+) -> None:
+    """Write each value at its cell's middle, in the color that reads on it, if it fits.
+
+    A value wider or taller than its cell is left out, as on screen: measured once the
+    figure is laid out, so call it last.
+    """
+    grid = heatmap.grid
+    columns, rows = grid.column_edges(), grid.row_edges()
+    written: list[tuple[Text, tuple[float, float, float, float]]] = []
+    for row_index, (row, row_colors) in enumerate(zip(grid.values, colors)):
+        for column_index, (value, color) in enumerate(zip(row, row_colors)):
+            text = HeatmapView.value_text(value, heatmap.value_format)
+            if color is not None and text != "":
+                cell = (
+                    columns[column_index],
+                    rows[row_index],
+                    columns[column_index + 1],
+                    rows[row_index + 1],
+                )
+                artist = axes.text(
+                    (cell[0] + cell[2]) / 2,
+                    (cell[1] + cell[3]) / 2,
+                    text,
+                    ha="center",
+                    va="center",
+                    color=HeatmapView.value_ink(color, heatmap.value_color),
+                    clip_on=True,
+                )
+                written.append((artist, cell))
+    figure.draw_without_rendering()  # the layout, which places the axes
+    for artist, (left, bottom, right, top) in written:
+        box = artist.get_window_extent()
+        (x0, y0), (x1, y1) = axes.transData.transform([(left, bottom), (right, top)])
+        if box.width > abs(x1 - x0) or box.height > abs(y1 - y0):
+            artist.remove()
 
 
 #: the color of a pie's rest (`PieChartView.max_slices`): a gray, no part of the palette
@@ -505,7 +636,7 @@ def save_figure(figure: Figure, path: Path, options: ImageOptions = DEFAULT_OPTI
 
 
 def save_chart_image(
-    chart: ChartView | PieChartView,
+    chart: ChartLike,
     path: Path,
     options: ImageOptions = DEFAULT_OPTIONS,
 ) -> None:
@@ -515,7 +646,7 @@ def save_chart_image(
 
 
 def chart_image_bytes(
-    chart: ChartView | PieChartView,
+    chart: ChartLike,
     image_format: str,
     options: ImageOptions = DEFAULT_OPTIONS,
 ) -> bytes:

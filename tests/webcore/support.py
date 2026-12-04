@@ -74,6 +74,7 @@ from tests.drawings import DrawingMainView
 from tests.expander import RecordMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.grid import GridMainView
+from tests.heatmaps import HeatmapsMainView
 from tests.horizontal import HorizontalMainView
 from tests.listview import PipesMainView
 from tests.lonerows import LoneRowsMainView
@@ -396,6 +397,7 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     _NotesMainView,
     _PicturesMainView,
     SwitchMainView,
+    HeatmapsMainView,
 ]
 with contextlib.suppress(ImportError):  # the beam needs NumPy, of the mesh extra
     from examples.beam import BeamMainView

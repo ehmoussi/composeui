@@ -142,6 +142,7 @@ not in the package: run them from a clone of the repository (see
   - [What each backend draws](user-guide/charts.md#what-each-backend-draws)
   - [Clicks on a chart](user-guide/charts.md#clicks-on-a-chart)
   - [Pie charts](user-guide/charts.md#pie-charts)
+  - [Heatmaps](user-guide/charts.md#heatmaps)
   - [Report images](user-guide/charts.md#report-images)
 - [Maps](user-guide/maps.md)
   - [Coordinates, points, and viewport](user-guide/maps.md#coordinates-points-and-viewport)

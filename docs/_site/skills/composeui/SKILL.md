@@ -357,6 +357,12 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   is the index of a category. `series_of` and `points_of` from
   `composeui.core.dataframesource` read a chart's line or a map's points from a frame.
   See https://ehmoussi.github.io/composeui/user-guide/charts.html
+- **Use `HeatmapView` for a grid of values colored by a `ColorScale`,** not a `ChartView`:
+  `grid=HeatmapGrid(values, columns=[...], rows=[...])`, a row of values for each row label.
+  The labels are names, or numbers in increasing order; `None` or NaN leaves a cell empty. Set
+  a new `HeatmapGrid` to draw it again: a study does not save it. Its axes are linear, without
+  bounds. `clicked` gives the indexes of the column and the row.
+  See https://ehmoussi.github.io/composeui/user-guide/charts.html#heatmaps
 - **Build a dashboard's filters with `column_filter(cls, column, ...)`**, from
   `composeui.core.dashboard`, on a choice, a range slider or a date range. Fill them from the
   whole frame with `fill_filters(view, frame)` in one reactive method, and read the rows that they

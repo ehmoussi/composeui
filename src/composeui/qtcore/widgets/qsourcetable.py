@@ -25,7 +25,7 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import override
 
-from composeui.core._views.tables import text_color
+from composeui.core.colorscale import text_color
 from composeui.qtcore.widgets.qfiltertable import QTableFilterBar
 from composeui.qtcore.widgets.qplaintext import plain_label
 

@@ -16,7 +16,7 @@ from textual_fspicker import FileSave, Filters
 from textual_fspicker.path_filters import Filter
 from typing_extensions import override
 
-from composeui.core._views.tables import text_color
+from composeui.core.colorscale import text_color
 from composeui.core.signal import Signal, SignalNoArgs
 from composeui.textualcore.widgets.composefiltertable import ComposeFilterBar
 

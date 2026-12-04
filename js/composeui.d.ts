@@ -126,10 +126,36 @@ declare global {
     y: uPlot.Scale;
     y2?: uPlot.Scale;
   };
-  /* the x range the user zoomed into */
+  /* the x range the user zoomed into, and a heatmap's y range */
   interface ChartZoom {
     min: number;
     max: number;
+    y?: { min: number; max: number };
+    /* a heatmap's cells' edges, as JSON: its zoom applies only to them */
+    cells?: string;
+  }
+  /* a heatmap's JSON (`WebHeatmapRenderer.heatmap_json`) */
+  interface HeatmapLabelsSpec {
+    /* where its cells start and end, one more than them */
+    edges: number[];
+    texts: string[];
+    /* names, each at its index: sent only then */
+    named?: boolean;
+  }
+  interface HeatmapSpec {
+    heatmap: true;
+    title: string;
+    x: ChartAxisSpec;
+    y: ChartAxisSpec;
+    columns: HeatmapLabelsSpec;
+    rows: HeatmapLabelsSpec;
+    /* the titles of the x axis, the y axis and the values */
+    titles: [string, string, string];
+    /* by row: each cell's color, null when empty, and its value's text */
+    colors: (string | null)[][];
+    texts: string[][];
+    /* the colors of the values written in the cells: sent only when they are */
+    inks?: (string | null)[][];
   }
 
   /* a map's JSON (`WebMapRenderer.to_html`) */

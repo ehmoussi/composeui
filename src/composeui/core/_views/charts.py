@@ -1,7 +1,8 @@
-"""The chart view and its values: series, axes and reference lines; a color scale's legend."""
+"""The chart and heatmap views and their values; a color scale's legend."""
 
 from __future__ import annotations
 
+import bisect
 import datetime
 import enum
 import math
@@ -23,7 +24,7 @@ from composeui.core._views.base import (
     _check_height,
     define_view,
 )
-from composeui.core.colorscale import ColorScale
+from composeui.core.colorscale import ColorScale, text_color
 from composeui.core.signal import Signal
 from composeui.core.translation import (
     T,
@@ -1069,3 +1070,281 @@ def _tick_text(tick: float, step: float) -> str:
     exponent = math.floor(math.log10(abs(tick)))
     digits = exponent - math.floor(math.log10(step)) + 1
     return f"{tick:.{max(digits, min(exponent + 1, 6), 1)}g}"
+
+
+#: a label of a heatmap's column or row: a name, or a number at the middle of its cells
+GridLabel = Union[str, float]
+
+
+def _to_grid_values(values: Iterable[Iterable[Optional[float]]]) -> tuple[tuple[float, ...], ...]:
+    """Get a grid's values as rows of floats, None as NaN, e.g. from a NumPy array."""
+    if hasattr(values, "tolist"):  # a NumPy array: its rows of Python numbers, at once
+        values = values.tolist()
+    return tuple(
+        tuple(math.nan if value is None else float(value) for value in row) for row in values
+    )
+
+
+def _to_labels(labels: Iterable[GridLabel]) -> tuple[GridLabel, ...]:
+    """Get a grid's labels: names as they are, numbers as floats, e.g. from a NumPy array."""
+    if hasattr(labels, "tolist"):
+        labels = labels.tolist()
+    return tuple(label if isinstance(label, str) else float(label) for label in labels)
+
+
+def _check_labels(name: str, labels: tuple[GridLabel, ...]) -> None:
+    names = [label for label in labels if isinstance(label, str)]
+    if 0 < len(names) < len(labels):
+        msg = f"Cannot make a HeatmapGrid of {name} that mix names and numbers."
+        raise ValueError(msg)
+    if len(names) > 0:
+        return
+    numbers = [float(label) for label in labels]
+    if not all(math.isfinite(number) for number in numbers) or any(
+        not low < high for low, high in zip(numbers, numbers[1:])
+    ):
+        msg = f"Cannot make a HeatmapGrid of {name} {list(labels)}: give finite, increasing ones."
+        raise ValueError(msg)
+
+
+def _edges(labels: tuple[GridLabel, ...]) -> list[float]:
+    """Get where the cells of `labels` start and end, in the axis' values: one more than them.
+
+    A name's cell is around its index, from -0.5 past it to 0.5 past it. A number's cell
+    goes halfway to each of its neighbours, and as far past it on the other side at an end.
+    """
+    if len(labels) == 0:
+        return []
+    if any(isinstance(label, str) for label in labels):
+        return [index - 0.5 for index in range(len(labels) + 1)]
+    centers = [float(label) for label in labels]
+    if len(centers) == 1:
+        return [centers[0] - 0.5, centers[0] + 0.5]
+    middles = [(low + high) / 2 for low, high in zip(centers, centers[1:])]
+    first = centers[0] - (middles[0] - centers[0])
+    last = centers[-1] + (centers[-1] - middles[-1])
+    return [first, *middles, last]
+
+
+@attrs.frozen
+class HeatmapGrid:
+    """The values of a `HeatmapView`: a row of values for each of `rows`, one per column.
+
+    `columns` and `rows` label the cells: names, e.g. weekdays, or numbers, e.g. the
+    values of a parameter, finite and increasing, at the middle of their cells. The cell
+    of a number goes halfway to its neighbours: cells can differ in width. A value of
+    None or NaN leaves its cell empty. `values` can be a NumPy array of rows.
+    """
+
+    def __attrs_post_init__(self) -> None:
+        _check_labels("columns", self.columns)
+        _check_labels("rows", self.rows)
+        if len(self.values) != len(self.rows):
+            msg = f"Cannot make a HeatmapGrid of {len(self.rows)} rows from {len(self.values)}."
+            raise ValueError(msg)
+        for index, row in enumerate(self.values):
+            if len(row) != len(self.columns):
+                msg = (
+                    f"Cannot make a HeatmapGrid of {len(self.columns)} columns: its row {index}"
+                    f" has {len(row)} values."
+                )
+                raise ValueError(msg)
+            if any(math.isinf(value) for value in row):
+                msg = f"Cannot color an infinite value of the HeatmapGrid's row {index}."
+                raise ValueError(msg)
+
+    #: the rows of values, the first one at the bottom for numbers in `rows`, at the top
+    #: for names
+    values: tuple[tuple[float, ...], ...] = attrs.field(default=(), converter=_to_grid_values)
+    #: the cells' labels along the x axis, from left to right
+    columns: tuple[GridLabel, ...] = attrs.field(default=(), converter=_to_labels)
+    #: the cells' labels along the y axis: names from the top, numbers from the bottom
+    rows: tuple[GridLabel, ...] = attrs.field(default=(), converter=_to_labels)
+
+    @property
+    def has_named_columns(self) -> bool:
+        """Tell whether the columns are names, each at its index on the x axis."""
+        return any(isinstance(label, str) for label in self.columns)
+
+    @property
+    def has_named_rows(self) -> bool:
+        """Tell whether the rows are names, each at its index on the y axis, the first on top."""
+        return any(isinstance(label, str) for label in self.rows)
+
+    def column_edges(self) -> list[float]:
+        """Get where the columns' cells start and end on the x axis, from left to right."""
+        return _edges(self.columns)
+
+    def row_edges(self) -> list[float]:
+        """Get where the rows' cells start and end on the y axis, from the first row."""
+        return _edges(self.rows)
+
+    def value_range(self) -> Optional[tuple[float, float]]:
+        """Get the lowest and the highest value; None without any, e.g. empty cells alone."""
+        values = [value for row in self.values for value in row if not math.isnan(value)]
+        return (min(values), max(values)) if len(values) > 0 else None
+
+    def cell_at(self, x: float, y: float) -> Optional[tuple[int, int]]:
+        """Get the column and the row of the cell at a point of the axes; None outside them.
+
+        A cell holds its start, not its end, but the last one holds both.
+        """
+        column, row = _index_at(self.column_edges(), x), _index_at(self.row_edges(), y)
+        return None if column is None or row is None else (column, row)
+
+    @staticmethod
+    def label_text(label: GridLabel) -> str:
+        """Get a column's or a row's label as shown, e.g. at an axis' tick."""
+        return label if isinstance(label, str) else f"{label:.6g}"
+
+
+def _index_at(edges: list[float], value: float) -> Optional[int]:
+    if len(edges) == 0 or not edges[0] <= value <= edges[-1]:
+        return None
+    return min(bisect.bisect_right(edges, value) - 1, len(edges) - 2)
+
+
+def _check_grid_axis(view: View, attribute: attrs.Attribute[Any], axis: Axis) -> None:
+    name = f"{type(view).__name__}.{attribute.name}"
+    if axis.scale is not Scale.LINEAR:
+        msg = f"Cannot show {name} as a {axis.scale.name.lower()} axis: only a linear one."
+        raise ValueError(msg)
+    if axis.has_bounds:
+        msg = f"Cannot bound {name}: it shows the grid's cells."
+        raise ValueError(msg)
+
+
+def _check_value_format(view: View, _attribute: attrs.Attribute[Any], value_format: str) -> None:
+    if value_format == "":
+        return
+    try:
+        value_format.format(1.5)
+    # e.g. "{:d}", "{0} {1}", "{x}", "{0[0]}", "{0.foo}"
+    except (ValueError, IndexError, KeyError, TypeError, AttributeError) as error:
+        msg = (
+            f"Cannot write the values of {type(view).__name__} with {value_format!r}: give a"
+            " format of one number, such as '{:.2f}'."
+        )
+        raise ValueError(msg) from error
+
+
+def _check_value_color(view: View, _attribute: attrs.Attribute[Any], color: Optional[str]) -> None:
+    if color is not None and _COLOR_PATTERN.fullmatch(color) is None:
+        msg = f"Cannot write the values of {type(view).__name__} in {color!r}: give #rrggbb."
+        raise ValueError(msg)
+
+
+#: from it, a value is written with an exponent
+_WHOLE_TEXT_LIMIT = 1e6
+
+
+@define_view
+class HeatmapView(View):
+    """A grid of values, each cell colored by its value, with the scale's legend under it.
+
+    E.g. the pickups by hour and weekday, or a result over two parameters. `grid` holds
+    the values and the labels of the columns and the rows (see `HeatmapGrid`): assign a new
+    one to redraw it. `color_scale` colors each value, from the lowest to the highest
+    unless the scale has its own range, and the legend shows the scale, titled
+    `legend_title`.
+
+    With `show_values`, each cell shows its value, in `value_format` or a short format, in
+    black or white, whichever reads on its color, or in `value_color`. A value that doesn't
+    fit its cell isn't shown. Hovering a cell shows its labels and its value, on Qt and the
+    web, and `clicked` emits the column and the row of the cell clicked. Its axes, `x` and
+    `y`, hold their titles and units (see `Axis`): linear, without bounds. A study saves
+    nothing of it: its fields are the app's.
+    """
+
+    _renderer_key = "heatmap"
+
+    title: str = attrs.field(default="", metadata={UI_TEXT: True})
+    x: Axis = attrs.field(factory=Axis, validator=[_check_grid_axis], metadata={UI_TEXT: True})
+    y: Axis = attrs.field(factory=Axis, validator=[_check_grid_axis], metadata={UI_TEXT: True})
+    grid: HeatmapGrid = attrs.field(factory=HeatmapGrid, metadata={OMIT: True})
+    #: the colors of the values
+    color_scale: ColorScale = attrs.field(factory=ColorScale.sequential, metadata={OMIT: True})
+    #: what the colors tell, e.g. "Pickups", over the legend and beside a hovered value
+    legend_title: str = attrs.field(default="", metadata={UI_TEXT: True})
+    #: whether each cell shows its value. The app's layout, not a study's
+    show_values: bool = attrs.field(default=False, metadata={OMIT: True})
+    #: how a value is written, e.g. "{:.2f}", or "{:.0%}" for a share; "": a short format
+    value_format: str = attrs.field(
+        default="", validator=[_check_value_format], metadata={OMIT: True}
+    )
+    #: the color of the values written, as #rrggbb; None: black or white, which reads on
+    #: each cell
+    value_color: Optional[str] = attrs.field(
+        default=None, validator=[_check_value_color], metadata={OMIT: True}
+    )
+    #: the action saving the heatmap as a report's image, with the `report` extra installed
+    save_image_text: str = attrs.field(default=T("Save Image"), metadata={UI_TEXT: True})
+    #: its height on screen, in pixels (a terminal's rows of about 16); None: the
+    #: backend's own. The app's layout, not a study's
+    height: Optional[int] = attrs.field(
+        default=None, validator=[_check_height], metadata={OMIT: True}
+    )
+    #: the user clicked a cell: its column, then its row, as indexes of the grid's labels;
+    #: where the backend has a pointer: Qt and the web, not Textual
+    clicked: Signal[int, int] = attrs.Factory(Signal[int, int])
+
+    @staticmethod
+    def color_range(grid: HeatmapGrid, scale: ColorScale) -> Optional[tuple[float, float]]:
+        """Get the range the scale colors by: its own, or the grid's values'; None: no range."""
+        found = grid.value_range()
+        try:
+            return scale.range(*(found or (None, None)))
+        except ValueError:  # no values, and a scale without its own range
+            return None
+
+    @staticmethod
+    def cell_colors(grid: HeatmapGrid, scale: ColorScale) -> list[list[Optional[str]]]:
+        """Get the color of each cell, as #rrggbb, by row; None for an empty cell."""
+        span = HeatmapView.color_range(grid, scale)
+        if span is None:
+            return [[None] * len(row) for row in grid.values]
+        return [scale.colors_of(row, low=span[0], high=span[1]) for row in grid.values]
+
+    @staticmethod
+    def value_text(value: float, value_format: str) -> str:
+        """Get a value as a cell writes it, in `value_format`, else short; "" for NaN."""
+        if math.isnan(value):
+            return ""
+        if value_format != "":
+            return value_format.format(value)
+        if abs(round(value)) >= _WHOLE_TEXT_LIMIT:  # 999999.6 too, not 7 digits
+            return f"{value:.3g}"
+        if value.is_integer():  # a count, e.g.
+            return f"{value + 0.0:.0f}"  # -0.0 as 0
+        short = f"{value:.3g}"
+        # under a million, a whole number rather than 3 digits and an exponent, e.g. 999.5
+        return f"{value:.0f}" if "e" in short and abs(value) >= 1 else short
+
+    @staticmethod
+    def value_ink(cell_color: str, value_color: Optional[str]) -> str:
+        """Get the color of a value written on a cell of `cell_color`."""
+        return value_color if value_color is not None else text_color(cell_color)
+
+    @staticmethod
+    def cell_lines(  # noqa: PLR0913 (the fields the hover shows, each by its name)
+        grid: HeatmapGrid,
+        column: int,
+        row: int,
+        *,
+        x: Axis,
+        y: Axis,
+        legend_title: str,
+        value_format: str,
+    ) -> list[str]:
+        """Get what hovering a cell shows: its column's label, its row's, then its value.
+
+        Each after its axis' or the legend's title, when it has one. An empty cell's value
+        is "-".
+        """
+        value = HeatmapView.value_text(grid.values[row][column], value_format) or "-"
+        parts = (
+            (x.label, HeatmapGrid.label_text(grid.columns[column])),
+            (y.label, HeatmapGrid.label_text(grid.rows[row])),
+            (legend_title, value),
+        )
+        return [f"{title}: {text}" if title != "" else text for title, text in parts]

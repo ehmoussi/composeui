@@ -19,26 +19,34 @@ from composeui.core import chartimage
 from composeui.core.chartcolors import REST_COLORS, series_color
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    Axis,
     BarMode,
     ChartKind,
+    HeatmapGrid,
+    HeatmapView,
     ReferenceLine,
     Scale,
     Series,
 )
+from composeui.textualcore._renderers.charts import MIN_HEATMAP_ROWS, PIXELS_PER_ROW
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composechart import ComposeChart
 from composeui.textualcore.widgets.composecolorlegend import ComposeColorLegend
+from composeui.textualcore.widgets.composeheatmap import ComposeHeatmap
 from composeui.textualcore.widgets.composepiechart import ComposePie, ComposePieChart
 from examples.batman import BatmanMainView
 from examples.pipechart import MEASUREMENTS, PipeChartMainView
 from tests.charts import ChartPagesMainView
 from tests.colorscales import ColorsMainView
+from tests.heatmaps import PICKUPS, HeatmapsMainView
 from tests.piecharts import PiesMainView
 from tests.textualcore.support import _app_of, _names, _wait_until, _widget
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from rich.text import Text
 
 
 @pytest.mark.asyncio
@@ -904,3 +912,180 @@ async def test_its_key_saves_the_pie_chart_s_image(tmp_path: Path) -> None:
         await pilot.pause()
 
     assert "Rent: 500 (50%)" in (tmp_path / "expenses.svg").read_text()
+
+
+def _heatmap_widgets(view: HeatmapsMainView) -> tuple[ComposeHeatmap, ComposeHeatmap]:
+    pickups, sweep = _widget(view.heatmaps.pickups), _widget(view.heatmaps.sweep)
+    assert isinstance(pickups, ComposeHeatmap)
+    assert isinstance(sweep, ComposeHeatmap)
+    return pickups, sweep
+
+
+def _cell_line(heatmap: ComposeHeatmap, name: str) -> Text:
+    """Get the line of the cells that writes the row's `name` at their left."""
+    (line,) = (
+        line for line in heatmap.cells.render().split() if line.plain.lstrip().startswith(name)
+    )
+    return line
+
+
+def _written_values(heatmap: ComposeHeatmap) -> list[str]:
+    """Get the values that the cells write, by row as shown: the text of each colored cell."""
+    return [
+        text
+        for line in heatmap.cells.render().split()
+        for span in line.spans
+        if (text := line.plain[span.start : span.end].strip()) != ""
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_heatmap_colors_its_cells_writes_the_values_that_fit_and_its_legend() -> None:
+    view = HeatmapsMainView()
+    view.render(RendererType.TEXTUAL)
+    app = _app_of(view)
+    pickups, sweep = _heatmap_widgets(view)
+    colors = HeatmapView.cell_colors(PICKUPS, view.heatmaps.pickups.color_scale)
+
+    async with app.run_test(size=(80, 60)) as pilot:
+        await pilot.pause()
+        lines = [line.plain for line in pickups.cells.render().split()]
+        assert lines[0] == "Day"  # the y title over the rows' names
+        # the first row of names at the top, each named on its middle line
+        assert [line.split()[0] for line in lines if line[:3] in ("Mon", "Tue", "Wed")] == [
+            "Mon",
+            "Tue",
+            "Wed",
+        ]
+        assert lines[-2].split() == ["0h", "6h", "12h", "18h"]
+        assert lines[-1].strip() == "Hour"
+        tuesday = _cell_line(pickups, "Tue")
+        # the empty cell without color: its value's span has none
+        assert [_background(span.style) for span in tuesday.spans] == [
+            color for color in colors[1] if color is not None
+        ]
+        assert tuesday.plain.split() == ["Tue", "50", "70", "80"]
+        assert _written_values(pickups) == [
+            "10", "20", "30", "40", "50", "70", "80", "0", "5", "15", "100",
+        ]  # fmt: skip
+        assert str(pickups.legend.title.render()) == "Pickups"
+        assert [text for _, text in pickups.legend.bar.marks] == [
+            "0",
+            "20",
+            "40",
+            "60",
+            "80",
+            "100",
+        ]
+        # numbers: the first row at the bottom, each cell as wide as its share of the axis
+        sweep_lines = sweep.cells.render().split()
+        named = [line.plain.split()[0] for line in sweep_lines if line.plain[:2] in ("10", "20")]
+        assert named == ["20", "10"]
+        assert _written_values(sweep) == []  # values not shown
+        widths = [span.end - span.start for span in _cell_line(sweep, "20").spans]
+        # the cells of 1, 2 and 4 span 1, 1.5 and 2 of the axis
+        assert widths[1] / widths[0] == pytest.approx(1.5, abs=0.1)
+        assert widths[2] / widths[0] == pytest.approx(2, abs=0.1)
+
+        view.heatmaps.pickups.value_color = "#ff0000"
+        view.heatmaps.pickups.value_format = "{:.0f} trips in all of the days"
+        view.heatmaps.pickups.legend_title = "Trips"
+        await pilot.pause()
+
+        assert _written_values(pickups) == []  # none fits its cell now
+        assert _cell_line(pickups, "Tue").plain.split() == ["Tue"]
+        view.heatmaps.pickups.value_format = "{:.0f}t"
+        await pilot.pause()
+        span = _cell_line(pickups, "Tue").spans[0]
+        assert isinstance(span.style, Style)
+        assert span.style.color is not None
+        assert span.style.color.get_truecolor().hex == "#ff0000"
+        assert str(pickups.legend.title.render()) == "Trips"
+
+
+@pytest.mark.asyncio
+async def test_a_heatmap_without_titles_gives_their_lines_to_its_cells_and_spaces_its_labels() -> (
+    None
+):
+    view = HeatmapsMainView()
+    view.render(RendererType.TEXTUAL)
+    app = _app_of(view)
+    pickups, _sweep = _heatmap_widgets(view)
+    hours = [f"{hour}h" for hour in range(30)]
+
+    async with app.run_test(size=(80, 60)) as pilot:
+        view.heatmaps.pickups.x = Axis()
+        view.heatmaps.pickups.y = Axis()
+        view.heatmaps.pickups.grid = HeatmapGrid([list(range(30))], columns=hours, rows=["Mon"])
+        await pilot.pause()
+
+        *cells, labels = pickups.cells.render().split()
+        # no title's line: the cells from the first line to the labels'
+        assert len(cells) == pickups.cells.size.height - 1
+        assert all(len(line.spans) == 30 for line in cells)
+        # 30 labels in 76 characters: those that would touch the one before are left out
+        written = labels.plain.split()
+        assert written[0] == "0h"
+        assert 0 < len(written) < len(hours)
+        assert [hour for hour in hours if hour in written] == written
+
+
+@pytest.mark.asyncio
+async def test_an_empty_heatmap_draws_no_cell_and_no_legend_mark() -> None:
+    view = HeatmapsMainView()
+    view.render(RendererType.TEXTUAL)
+    app = _app_of(view)
+    pickups, _sweep = _heatmap_widgets(view)
+
+    async with app.run_test(size=(80, 60)) as pilot:
+        view.heatmaps.pickups.grid = HeatmapGrid()  # values shown: none to write
+        await pilot.pause()
+
+        assert pickups.cells.render().plain == ""
+        assert _written_values(pickups) == []
+        assert pickups.legend.bar.marks == []
+
+
+@pytest.mark.parametrize(("picked", "saved"), [("pickups.svg", ["pickups.svg"]), (None, [])])
+@pytest.mark.asyncio
+async def test_its_key_saves_the_heatmap_s_image(
+    picked: str | None, saved: list[str], tmp_path: Path
+) -> None:
+    pytest.importorskip("matplotlib")
+    view = HeatmapsMainView()
+    view.render(RendererType.TEXTUAL)
+    app = _app_of(view)
+    pickups, _sweep = _heatmap_widgets(view)
+
+    async with app.run_test(size=(80, 60)) as pilot:
+        view.heatmaps.pickups.save_image_text = "Export"
+        pickups.cells.focus()
+        await pilot.pause()
+        footer = [binding.description for (_, binding, *_rest) in app.active_bindings.values()]
+        assert "Export" in footer
+
+        await pilot.press("s")
+        await pilot.pause()
+        assert [type(screen).__name__ for screen in app.screen_stack] == ["Screen", "FileSave"]
+        assert app.screen.query_one(Input).value == "Pickups.pdf"
+        # as the dialog's Save button does, or Cancel
+        app.screen.dismiss(None if picked is None else tmp_path / picked)
+        await pilot.pause()
+
+    assert _names(tmp_path) == saved
+
+
+@pytest.mark.asyncio
+async def test_a_heatmap_s_cells_take_the_rows_of_its_height() -> None:
+    view = HeatmapsMainView()
+    view.render(RendererType.TEXTUAL)
+    app = _app_of(view)
+    pickups, _sweep = _heatmap_widgets(view)
+
+    async with app.run_test(size=(80, 60)) as pilot:
+        await pilot.pause()
+        assert pickups.cells.size.height == round(300 / PIXELS_PER_ROW)
+        view.heatmaps.pickups.height = 10  # under the least
+        await pilot.pause()
+
+        assert pickups.cells.size.height == MIN_HEATMAP_ROWS

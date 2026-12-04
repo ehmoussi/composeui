@@ -7,7 +7,7 @@ legend. The chart draws its series over the same axes. A NaN is a point that the
 not draw.
 
 These sections cover the kinds of chart, axes and reference lines, colors, what each backend
-draws, clicks, pie charts, and report images.
+draws, clicks, pie charts, heatmaps, and report images.
 
 ```python
 from composeui.core.view import Axis, ChartView, Series, child
@@ -439,11 +439,70 @@ Each backend draws the pie and its legend beside it:
 - **Textual** draws the slices with half blocks (`▀`), two pixels in each cell, so that the pie
   is round in twice as many columns as rows. Its default height is 12 rows.
 
+## Heatmaps
+
+A `HeatmapView` shows a grid of values, each cell in the color of its value, with the legend of
+the colors under it. For example, it shows the pickups by hour and weekday, or a result over two
+parameters. Its `grid` is a `HeatmapGrid`: a row of values for each row label, and one value
+for each column label.
+
+```python
+from composeui.core.colorscale import ColorScale
+from composeui.core.view import Axis, HeatmapGrid, HeatmapView, child
+
+pickups: HeatmapView = child(
+    HeatmapView,
+    title="Pickups",
+    x=Axis("Hour"),
+    y=Axis("Day"),
+    legend_title="Pickups",
+    show_values=True,
+    grid=HeatmapGrid(
+        [[10, 20, 30], [50, None, 70]], columns=["0h", "6h", "12h"], rows=["Mon", "Tue"]
+    ),
+    color_scale=ColorScale.sequential(),
+)
+```
+
+- **Labels.** The labels of the columns and the rows are names or numbers. The first row of
+  names is at the top, and the first row of numbers at the bottom. Give numbers finite and in
+  increasing order. Each number is at the middle of its cell, and its cell goes halfway to the
+  next number. So cells can have different widths. `values` can be a NumPy array of rows, and
+  `columns` and `rows` NumPy arrays too. A value of `None` or NaN leaves its cell empty.
+- **Colors.** `color_scale` gives each value its color (see
+  [Color scales](tables.md#color-scales)). The scale goes from the lowest value to the highest,
+  unless it has its own `low` and `high`. `legend_title` names the values over the legend.
+- **Values in the cells.** With `show_values`, each cell writes its value, in black or white,
+  whichever reads on its color. `value_format` gives the format of the values, such as
+  `"{:.2f}"` or `"{:.0%}"`. The default is short: under a million, a whole value or a value of
+  1000 or more is rounded to a whole number, and other values keep 3 significant digits.
+  `value_color` writes all the values in one color, such as `"#ff0000"`. A value that is wider
+  or taller than its cell is not written.
+- **Axes.** `x` and `y` hold the titles and units of the axes. They are linear axes, without
+  bounds: a log axis, a time axis, or bounds raise `ValueError`.
+- **Hover and clicks.** Qt and the web show the labels and the value of the cell under the
+  pointer. A click on a cell emits its column and its row from `clicked`, as indexes of the
+  labels, for example to filter a table. Textual has no pointer.
+- **What a study saves.** Nothing of a heatmap: its grid, its scale, its axes, and how it
+  writes its values belong to the app.
+
+Set a new `grid` to draw the heatmap again. A grid of the same cells keeps the user's zoom.
+
+- **Qt** draws the cells over [pyqtgraph](https://www.pyqtgraph.org/) axes. The mouse zooms and
+  pans.
+- **The web** draws the cells over [uPlot](https://github.com/leeoniya/uPlot) axes. A drag zooms
+  across both axes, and a double click zooms back out. The legend under the plot shows the cell
+  under the pointer.
+- **Textual** draws each cell as colored characters, as large as the room allows, without zoom.
+- **The legend** of the colors is under the cells on each backend, as a `ColorLegendView` shows
+  it.
+
 ## Report images
 
 A chart on screen follows its window and its theme. The figure of a report has the size and
 fonts of the page, and a light background. `composeui.core.chartimage` draws such a figure
-from the data of the chart with Matplotlib (the `report` extra). The figure is the same
+from the data of the chart with Matplotlib (the `report` extra), for a `ChartView` or a
+`HeatmapView`. The figure is the same
 whatever the backend, and needs no UI, for example in a batch run that writes the figures of
 a report:
 
@@ -467,7 +526,8 @@ Each backend offers this as Save Image. Its text is translated like the other bu
 
 - **Qt** offers it in the context menu of the chart, at the region shown.
 - **The web** offers it in the corner of the figure, with a format to pick, at the user's zoom.
-- **Textual** offers it with the `s` key on a chart.
+- **Textual** offers it with the `s` key on a chart or a heatmap.
 
 Without the `report` extra, Qt keeps the Export of pyqtgraph, and the web page draws a PNG
-of the chart itself. A pie chart then has no Save Image on any backend.
+of the chart itself. A pie chart then has no Save Image on any backend, and a heatmap no
+image.

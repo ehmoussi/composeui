@@ -31,9 +31,20 @@ from composeui.core.chartimage import (
     image_style,
     save_chart_image,
 )
-from composeui.core.view import Axis, BarMode, ChartView, ReferenceLine, Scale, Series, Slice
+from composeui.core.view import (
+    Axis,
+    BarMode,
+    ChartView,
+    HeatmapGrid,
+    HeatmapView,
+    ReferenceLine,
+    Scale,
+    Series,
+    Slice,
+)
 from examples.pipechart import PipeChartMainView
 from tests.charts import ChartPagesMainView
+from tests.heatmaps import PICKUPS, HeatmapsMainView
 from tests.piecharts import PiesMainView
 
 if TYPE_CHECKING:
@@ -519,3 +530,84 @@ def test_without_matplotlib_drawing_an_image_says_what_to_install(
 
     with pytest.raises(ImportError, match=r"composeui\[report\]"):
         chart_figure(_pipe_chart())
+
+
+def test_a_heatmap_s_figure_paints_its_cells_writes_the_values_that_fit_and_its_legend() -> None:
+    view = HeatmapsMainView().heatmaps.pickups
+
+    figure = chart_figure(view, ImageOptions(width_mm=160, height_mm=100))
+
+    axes, bar = figure.axes
+    (mesh,) = axes.collections
+    colors = HeatmapView.cell_colors(PICKUPS, view.color_scale)
+    # by row, the first at the top; the empty cell without paint
+    expected = [
+        (0, 0, 0, 0) if color is None else to_rgba(color) for row in colors for color in row
+    ]
+    assert np.allclose(np.asarray(mesh.get_facecolor()), expected)
+    assert axes.get_title() == ""  # by default: a report captions its figures
+    assert axes.yaxis_inverted()
+    assert [tick.get_text() for tick in axes.get_yticklabels()] == ["Mon", "Tue", "Wed"]
+    assert [tick.get_text() for tick in axes.get_xticklabels()] == ["0h", "6h", "12h", "18h"]
+    assert (axes.get_xlabel(), axes.get_ylabel()) == ("Hour", "Day")
+    texts = {text.get_text(): text.get_color() for text in axes.texts}
+    assert sorted(texts, key=float) == [
+        "0",
+        "5",
+        "10",
+        "15",
+        "20",
+        "30",
+        "40",
+        "50",
+        "70",
+        "80",
+        "100",
+    ]
+    assert (texts["0"], texts["100"]) == ("#ffffff", "#000000")  # on dark violet, on yellow
+    assert bar.get_xlabel() == "Pickups"
+    assert [tick.get_text() for tick in bar.get_xticklabels()] == [
+        "0",
+        "20",
+        "40",
+        "60",
+        "80",
+        "100",
+    ]
+
+    # 40 columns: a cell of 4 mm, which "1" fits, not "1000"
+    view.grid = HeatmapGrid([[1, 1000] * 20], columns=range(40), rows=["only"])
+
+    narrow = chart_figure(view)
+
+    assert {text.get_text() for text in narrow.axes[0].texts} == {"1"}
+
+
+def test_a_heatmap_s_figure_shows_its_title_the_zoom_and_values_in_the_app_s_format_and_color() -> (
+    None
+):
+    view = HeatmapsMainView().heatmaps.pickups
+    view.value_format = "{:.1f}"
+    view.value_color = "#ff0000"
+
+    figure = chart_figure(
+        view, ImageOptions(x_range=(0.5, 2.5), y_range=(-0.5, 1.5), show_title=True)
+    )
+
+    axes = figure.axes[0]
+    assert axes.get_title() == "Pickups"
+    assert axes.get_xlim() == (0.5, 2.5)
+    assert axes.get_ylim() == (1.5, -0.5)  # still the first row at the top
+    assert {text.get_color() for text in axes.texts} == {"#ff0000"}
+    assert "10.0" in [text.get_text() for text in axes.texts]
+    numbers = chart_figure(HeatmapsMainView().heatmaps.sweep).axes[0]
+    assert not numbers.yaxis_inverted()  # the first row of numbers at the bottom
+    assert list(numbers.texts) == []  # values not shown
+
+
+def test_an_empty_heatmap_s_figure_has_its_axes_alone() -> None:
+    figure = chart_figure(HeatmapView(title="Nothing yet"))
+
+    axes, bar = figure.axes
+    assert list(axes.collections) == []
+    assert bar.get_xticklabels() == []  # no range: no ticks
