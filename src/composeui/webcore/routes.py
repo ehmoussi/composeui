@@ -35,6 +35,7 @@ from composeui.webcore.stale import (
     ENDED_MESSAGE,
     NOT_SAVED_MESSAGE,
     OUTDATED_HEADING,
+    follow_stopped_response,
     notice_response,
 )
 from composeui.webcore.streaming import StreamPlaces, StreamResponse
@@ -583,8 +584,8 @@ def _follow_poll(request: Request) -> Response:
 
     Not the user's request: it neither wakes a session on disk, nor counts as a use of the
     session unless `MainView.keeps_live`. So an open page doesn't keep its session for ever.
-    Without its session in memory, the page stops asking, and its user's next request opens
-    the session as any other's does.
+    Without its session in memory, the page stops asking, and says so: its user's next
+    request opens the session as any other's does.
     """
     store = _store(request)
     session_id, user_id = request.session.get(SESSION_KEY), _user_id(_user(request))
@@ -594,7 +595,7 @@ def _follow_poll(request: Request) -> Response:
     if session is not None and (tag is None or tag == session.page_tag):
         followed = session.follow()
     if session is None or followed is None:
-        return Response(status_code=204, headers=_NO_STORE)
+        return follow_stopped_response(request)
     body, keeps_live = followed
     if keeps_live:
         store.visit(session_id, user_id)

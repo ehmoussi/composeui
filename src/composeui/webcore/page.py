@@ -259,6 +259,18 @@ def jobs_poller(jobs: Jobs, *, oob: bool = False) -> Markup:
     return Markup('<div id="cui-jobs"{}{} hidden></div>').format(poll, swap)
 
 
+def follow_stopped_notice(message: str, link: str, link_text: str) -> Markup:
+    """Get the jobs' poller that no longer asks, saying `message`, with a link to `link`.
+
+    Visible, in a corner: the page stopped showing other sessions' changes without the user.
+    """
+    return Markup(
+        '<div id="cui-jobs" class="toast toast-end z-50">'
+        '<div role="status" class="alert alert-info alert-soft text-sm">'
+        '<span>{}</span><a class="link" href="{}">{}</a></div></div>'
+    ).format(message, link, link_text)
+
+
 #: milliseconds between two asks, in a page of a ``--reload`` server, whether it restarted
 RELOAD_POLL_MS = 1000
 

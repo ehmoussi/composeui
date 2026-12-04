@@ -118,10 +118,12 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   `FOLLOW_POLL_MS` (`follows_only`). This fetch isn't the user's. It takes the session with
   `SessionStore.peek`, which neither wakes a session on disk nor counts as a use, and counts a
   use (`visit`) only if `MainView.keeps_live` says so. Without its session in memory, or for a
-  page of an older session, the answer is a 204: htmx swaps nothing, and the poller stops, as
-  the session went to disk or ended without the user. The next click opens the session as
-  any other request does. These fetches stay out of uvicorn's access log (`_is_logged`), as a
-  `--reload` server's pages' asks do.
+  page of an older session, the answer replaces the poller with a notice that asks nothing
+  (`follow_stopped_response`): the session went to disk or ended without the user, who would
+  otherwise trust a page that no longer changes. Its link reloads the page, and the next click
+  opens the session as any other request does. The notice is in the server's language, not
+  the session's: no session answers it. These fetches stay out of uvicorn's access log
+  (`_is_logged`), as a `--reload` server's pages' asks do.
 - **A poll, not a push.** Server-Sent Events or a websocket would keep a connection open in
   every tab. Over HTTP/1.1, which uvicorn serves, a browser opens at most 6 connections to a
   server, for all its tabs together. An open connection would also keep its session from going

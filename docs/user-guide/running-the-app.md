@@ -478,9 +478,10 @@ Read this section before other people use the app, on a network or behind a reve
   sessions' writes every 2 seconds. These asks don't count as the user's requests: the session
   goes to disk after `session_idle`, and ends after `session_ttl`, as without them. While a job
   runs or a task repeats, the page asks as it does without a shared database, and these asks
-  count. Once the session is gone, the page stops asking. To keep the session while its page
-  is open, override `MainView.keeps_live`, for example for a board that the users watch
-  without a click:
+  count. Once the session is gone, the page stops asking. It says so in a corner, in the app's
+  language, with a link that reloads the page. To keep the session while its page is open,
+  override `MainView.keeps_live`, for example for a board that the users watch without a
+  click:
 
   ```python
   from composeui.core.view import MainView, define_view

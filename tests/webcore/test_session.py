@@ -64,7 +64,7 @@ from examples.webhello import HelloMainView, NameRowView
 from tests.datafiles import DataFileMainView
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
     from composeui.core.jobs import Job
@@ -312,6 +312,15 @@ class _FollowingApp(WebModelApplication[HelloMainView, _FollowingModel]):
         self.models.append(model)
 
 
+def _assert_stopped_following(text: str, headers: Mapping[str, str]) -> None:
+    """Check that the page stops asking and says so, rather than reload into a new session."""
+    notice = _element(text, "cui-jobs")
+    assert "hx-get" not in notice.attributes
+    assert notice.text == "This page no longer shows the other users' changes.Reload"
+    assert ("a", {"class": "link", "href": "/"}) in notice.descendants
+    assert "hx-refresh" not in headers
+
+
 def _follow_url(page: str) -> str:
     """Get the address that the page's poller asks while it only follows other sessions."""
     url = _element(page, "cui-jobs").attributes["hx-get"]
@@ -342,9 +351,7 @@ def test_a_page_that_follows_other_sessions_keeps_its_session_only_if_the_app_sa
         assert followed.status_code == 200
         assert not ended
     else:
-        # ended, and the page stops asking rather than reload into a new session
-        assert followed.status_code == 204
-        assert "hx-refresh" not in followed.headers
+        _assert_stopped_following(followed.text, followed.headers)
         assert ended
 
 
@@ -360,8 +367,7 @@ def test_a_page_that_follows_other_sessions_never_wakes_its_session_on_disk() ->
         _wait_until_released(app.models[0])
         followed = browser.get(url)
 
-    assert followed.status_code == 204
-    assert "hx-refresh" not in followed.headers
+    _assert_stopped_following(followed.text, followed.headers)
     assert len(app.models) == 1  # not built again
 
 
@@ -407,8 +413,7 @@ def test_a_page_of_an_ended_session_stops_following_the_session_after_it() -> No
         url = _follow_url(browser.get("/").text)
         followed = browser.get(url, headers={SESSION_TAG_HEADER: "an older page"})
 
-    assert followed.status_code == 204
-    assert "hx-refresh" not in followed.headers
+    _assert_stopped_following(followed.text, followed.headers)
 
 
 def test_each_browser_gets_its_own_model() -> None:
