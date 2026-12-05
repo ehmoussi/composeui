@@ -136,6 +136,11 @@ Every behavior change needs a test in `tests/`.
   for unhandled JavaScript errors and unexpected Content Security Policy (CSP) violations,
   even when visible assertions pass. An expected exception needs a narrow, explained
   allowance in its test, not a disabled guard.
+- A change that makes work grow more slowly with its size gets a test of `growth`
+  (`tests/growth.py`). It times the work at a size and at 4 times the size, and gives the
+  ratio, which doesn't depend on the machine: about 4 for work that grows with its size,
+  about 16 for work that grows with its square. Never compare a time with a fixed limit: a
+  slow CI runner fails it.
 - A property-based test, with [Hypothesis](https://hypothesis.readthedocs.io/), checks a
   rule for many inputs that Hypothesis makes. Use one when two implementations must agree,
   such as `SqliteSource` or `DataFrameSource` and `ListSource`. Use one also for a rule of
@@ -277,6 +282,10 @@ files, and delete `js/vendor/`.
   each event does in each state. The `state-machines` skill gives the method. It applies to jobs,
   threads and timers, `SqliteDatabase` locking, web sessions and post order, `page.js` loaders and
   swaps, reload, dialogs and screens, or a file being replaced.
+- Before you change code whose cost grows with the data or the events, read the `performance`
+  skill: work per row, point or session, per keystroke, mouse move or poll, a renderer's
+  refresh, a query, an import at startup, or data kept in memory. It says where the cost
+  comes from, how to measure a speed-up before you keep it, and how to test it.
 - When you change code that a TLA+ spec of `specs/` models, change the spec in the same
   commit and run `make specs` (see [Tests](#tests)). For a design that is not settled yet, you
   can write the spec before the code: the model checker finds a bad order of events sooner. A

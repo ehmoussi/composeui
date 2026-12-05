@@ -1,0 +1,164 @@
+---
+name: performance
+description: "Use before writing, changing or reviewing ComposeUI code whose cost grows with the data or the events: work per row, cell, point, node, file or session; work per keystroke, mouse move, scroll, timer or poll; a renderer's refresh; a job; a query; an import at startup; data kept in memory. Also before proposing, reviewing or testing a speed-up or a memory saving."
+---
+
+# Performance
+
+ComposeUI apps show large data: tables of a million rows, charts of 200,000 points, meshes,
+web sessions by the dozen. Code that is fast on the tests' 10 rows can take seconds there, and
+nothing in the tests shows it. Ruff's `PERF` rules find a few local patterns, not the cost of an
+algorithm.
+
+A speed-up has a cost too: more code, more branches to cover, more cases to keep right. Find
+where the time goes before you change code, and keep a change only when a measurement shows a
+clear gain on a size that apps reach.
+
+## Where the cost comes from
+
+Ask of each piece of code: how many times does it run, and on how much data?
+
+### Work that grows with the data
+
+- **Know the complexity.** A loop over the rows is fine; a loop over the rows inside a loop over
+  the rows, the selection or the columns is not. Hidden loops count: `list.index`, `in` or
+  `count` on a list, `sorted` in a loop, a `list.pop(0)`, a string built with `+=`.
+- **Choose the structure for the lookup.** A `dict` or a `set` to find an item, `bisect` on a
+  sorted list, a `deque` for a queue. Build the index once, outside the loop.
+- **Let the data's engine do the work.** A SQL query, a Polars or pandas expression, a NumPy
+  operation runs in C over the whole column. A Python loop over a frame's rows converts each
+  value to a Python object first. Filter, sort and group in the engine, and bring back only
+  the result.
+- **Read only what is shown.** A `SourceTableView` reads a window of rows
+  (`SOURCE_TABLE_WINDOW`), not the table. A chart needs no more points than the screen has
+  pixels. A step that reads every row to show 50 rows costs as much as the whole table.
+- **Don't copy large data without a need.** Each copy of a list of a million rows costs its
+  time and its memory. A view attribute that gets a new list pushes it to the renderer.
+
+### Work that runs at each event
+
+- **Count the events.** Typing, a mouse move, a scroll, a resize, a slider's drag send tens of
+  events a second. A timer or a poll (the web page's jobs and follow polls) runs for each
+  session, all the time.
+- **Do at each event only what the event changes.** Prepare the rest once, when its input
+  changes, and keep it: a chart's hover points once per drawing, a filter's parsed form once
+  per text.
+- **Every cache needs its invalidation.** Empty it at the one place where its input changes,
+  and test that a change shows. A stale cache is a bug that a speed-up added.
+- **Wait for the last of a burst.** For an input that changes quickly, run the work for the
+  latest value only: `Task.start_latest` waits `debounce` seconds for a newer call.
+
+### Rendering
+
+- **Set a view attribute once.** Each set pushes the change to its renderer. Build the new
+  value, then assign it, rather than change it in a loop.
+- **Refresh what changed.** A renderer's handler updates the part of the widget that its
+  attribute shows. On the web, a change re-renders the dirty fragments only: keep fragments
+  small, so that a small change sends a small response.
+- **Give the toolkit few, large operations.** Qt: one model reset rather than a signal per
+  cell, one selection range per run of rows rather than per row, one `QtSlot` per signal
+  (`_connect` with all its methods). Textual: mount widgets in one call, not one at a time.
+  The web: one swap of a fragment, not a request per cell.
+- **Watch the page's size.** On the web, each response is HTML that the browser parses. A
+  table or a list sends its window, not all its rows. The page's scripts in
+  `webcore/static/` run in the browser: a loop over the DOM at each event is as costly there.
+
+### Threads and jobs
+
+- **Keep the app's thread free.** Work that takes more than about 100 ms goes in a job
+  (`Task`, `build_task`): the window stays responsive meanwhile. Load the `state-machines`
+  skill before you add one.
+- **Hold a lock for the shortest time.** Compute outside the lock, and take it to swap the
+  result in. A long lock makes the other sessions or threads wait.
+- **A thread is not free.** Starting one per row or per event costs more than the work.
+
+### Memory
+
+- **Count per session.** On the web, each session holds its own views and models. A cost per
+  session times the sessions is the server's memory: share read-only data between sessions
+  (`shared_data`, a `shared` database).
+- **Keep compact forms of large data.** An `array` of integers takes 8 bytes per id, a list of
+  Python ints about 36. Keep a frame as a frame, not as a list of rows.
+- **Let go of what is gone.** A cache keyed by something that ends, such as a session or a
+  file, must drop its entries with it.
+
+### Startup and imports
+
+- **Import heavy modules when they are used.** `composeui.core` imports no backend, and a
+  backend loads a renderer's toolkit only when a view needs it, as `maprenderer.py` does. A
+  module-level import of NumPy, pandas, VTK or a toolkit adds to every app's start.
+- **Do no work at import.** Reading a file or building a large table at module level runs
+  before the window shows.
+
+### Input and output
+
+- **One query, not one per row.** Read the rows a window needs in one `SELECT`, with an index
+  on the columns that filter or sort. Write many rows in one transaction.
+- **Stream large files.** Read and write a large CSV or download in chunks, not in one string.
+
+## Changes that don't pay
+
+- **A gain on one step of a longer operation.** Measure what the user waits for. A table's
+  row test made 24 times faster gave 15% on the assignment of `rows` around it.
+- **A heuristic for a narrow case.** Conditions that pick a fast path for one shape of input
+  are code to keep right for every input. Add one only for a case that apps reach.
+- **Code for an input that no caller gives.** A fast path for ids given as a `range`, which no
+  source of ComposeUI gives, is dead code.
+- **A micro-gain off the hot path.** Code that runs once per click on a few hundred items is
+  not worth more lines.
+- **A faster wrong answer.** A speed-up keeps the output the same, ties, empty values and
+  duplicates included.
+
+## Measure
+
+1. **Find where the time goes.** Profile the slow operation before you guess: `python -m
+   cProfile -s cumulative`, `python -X importtime` for a start, `tracemalloc` for memory, the
+   browser's tools for the page.
+2. **Time it before and after.** In a scratch script, with `timeit` (the shortest of several
+   runs), on the code before the change (`git show origin/main:<file>`) and after, with the
+   same output.
+3. **At the sizes that apps reach,** and at 4 times that size, to see how the cost grows. The
+   example [`largetable.py`](../../../src/examples/largetable.py) has a million rows.
+4. **The whole operation that the user waits for,** not only the function that changed.
+5. **For an app's speed,** use `benchmarks/` (see its README). The roadmap's budgets are
+   measured there, and each result names its commit in `benchmarks/results/`.
+6. **Report the numbers** in the pull request: before, after, the size, the machine.
+
+## Test
+
+A test that compares a time with a fixed limit fails on a slow CI runner (Windows with Python
+3.9). Test what does not depend on the machine:
+
+- **How the time grows.** `growth` (`tests/growth.py`) times the work at a size and at 4
+  times the size, and gives the ratio. Work that grows with its size gives about 4, with its
+  square about 16: assert `< 8`. Work that must not grow with the size, such as a window read
+  from a large frame, gives about 1: assert `< 2.5`. Pick a size where the old code is clearly
+  past the limit, and check the output in the timed function.
+- **A time long enough to measure.** Time several milliseconds of work, such as 10 reads
+  rather than one: the other tests' workers disturb a time under a millisecond, and a ratio
+  of 1 measured 2.2 on macOS. Put the limit halfway between the new code's ratio and the old
+  one's, and check both.
+- **A count that the cost follows.** When the cost is in a count, test the count: the
+  selection ranges that a Qt table holds, the queries that a read sends, the fragments that a
+  response holds.
+- **Memory.** Measure with `tracemalloc` the allocations of the code under test, filtered by
+  their traceback, as `tests/test_source_table.py` does.
+- **A cache's correctness.** Change the input, and check that the output follows: hover,
+  change the series, hover again, and see the new values.
+- **No test of a constant factor.** A change that makes work faster by a factor, not by how it
+  grows, gets its measurement in the pull request, not a test.
+
+Break each test as the `test-audit` skill says: it must fail on the code before the change.
+The `repeat` and `slow` jobs of CI run a changed test module 20 times on Windows, the slowest
+runner: a growth test that fails there needs a larger size or a wider limit.
+
+## Review a change
+
+For each loop, event handler, query or cache in the change, ask:
+
+1. How many times does it run, and on how many items, at the sizes that apps reach?
+2. Does it grow faster than the data: a search, a copy or a query inside a loop?
+3. Does it run on the app's thread for longer than about 100 ms?
+4. What empties each cache, and which test shows it?
+5. What does it hold in memory, for each session?
+6. Is a speed-up measured, on the whole operation, with the same output?

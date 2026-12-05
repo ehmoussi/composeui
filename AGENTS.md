@@ -211,6 +211,9 @@ docs/            # user guide, examples guide, technical guide; Sphinx site (con
 - Load the `state-machines` skill before you change code that holds state over time: jobs,
   threads and timers, `SqliteDatabase` locking, web sessions and post order, `page.js` loaders and
   swaps, reload, dialogs and screens, or a file being replaced.
+- Load the `performance` skill before you change code whose cost grows with the data or the
+  events: work per row, point or session, per keystroke, mouse move or poll, a renderer's
+  refresh, a query, an import at startup, data kept in memory. Load it before a speed-up too.
 - When you change code that a TLA+ spec of `specs/` models, change the spec in the same
   commit and run `make specs`. `RepeatingTasks.tla` models `Task`'s repeats in `core/jobs.py`,
   and `LogOut.tla` the web's Log out in `webcore/routes.py` and `webcore/session.py`.
@@ -297,6 +300,10 @@ docs/            # user guide, examples guide, technical guide; Sphinx site (con
   for unhandled JavaScript errors and unexpected Content Security Policy (CSP) violations,
   even when visible assertions pass. An expected exception needs a narrow, explained
   allowance in its test, not a disabled guard.
+- A change that makes work grow more slowly with its size gets a test of `growth`
+  (`tests/growth.py`): the ratio of the work's times at a size and at 4 times the size,
+  which doesn't depend on the machine. Never compare a time with a fixed limit. See the
+  `performance` skill ("Test").
 - Use a Hypothesis property test when two implementations must agree (`SqliteSource` or
   `DataFrameSource` and `ListSource`) or for a rule of a pure function; not for rendered
   widgets or the browser, too slow for many inputs. Draw from small pools of values, so that
