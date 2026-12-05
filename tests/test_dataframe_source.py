@@ -19,6 +19,7 @@ pytest.importorskip("polars")
 pytest.importorskip("pandas")
 pytest.importorskip("pyarrow")
 import narwhals.stable.v2 as nw
+import numpy as np
 import pandas as pd
 import polars as pl
 
@@ -50,6 +51,7 @@ from composeui.core.view import (
     child,
     define_view,
 )
+from tests.growth import growth
 
 if TYPE_CHECKING:
     from collections.abc import Hashable, Iterator
@@ -315,6 +317,33 @@ def test_cells_show_the_id_column_when_it_is_one_of_the_columns(library: str) ->
 
     assert source.cells([12, 10], ["order", "amount"]) == {12: [12, 3.5], 10: [10, 1.5]}
     assert source.cells([11], ["amount", "order"]) == {11: [2.5, 11]}
+
+
+@pytest.mark.parametrize("library", ["polars", "pandas"])
+def test_a_window_of_cells_reads_in_a_time_that_the_frame_s_length_doesn_t_change(
+    library: str,
+) -> None:
+    def read_windows(size: int) -> Callable[[], object]:
+        columns = {"value": np.arange(size) * 0.5}
+        # a pandas index that isn't the rows' positions, as a filtered frame's
+        frame = (
+            pl.DataFrame(columns)
+            if library == "polars"
+            else pd.DataFrame(columns, index=range(size, 2 * size))
+        )
+        source = DataFrameSource(frame, {"value": "Value"})
+        # 10 windows across the frame: a time of several milliseconds, which other work
+        # beside the test disturbs less than a single window's
+        starts = [size * part // 11 for part in range(1, 11)]
+
+        def read() -> None:
+            for start in starts:
+                assert source.cells(range(start, start + 50), ["value"])[start] == [start / 2]
+
+        return read
+
+    # a comparison of every row's id grows with the frame: about 3.5 at this size
+    assert growth(read_windows, 1_000_000) < 2.5
 
 
 def test_the_columns_types_come_from_the_frame_s_schema() -> None:
