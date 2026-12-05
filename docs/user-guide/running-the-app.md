@@ -160,7 +160,8 @@ Each backend shows what it can of the theme:
 - **Qt** takes the colors and the font. With a theme, it draws the widgets in its Fusion style:
   the native styles of Windows and macOS leave out some of the colors. It takes the dark palette
   when the system's color scheme is dark, else the light one, and changes it when the scheme
-  changes. Some colors, such as an invalid field's border, change at the next change of the field.
+  changes. Error labels use the base text color if the error color has too little contrast.
+  Danger buttons use `error_content` on `error`, with black or white text if needed for contrast.
 - **Textual** takes the colors of each palette as two themes of its own, `app-dark` and
   `app-light`. The app starts in `app-dark`, and the user picks the other one in the command
   palette (Ctrl+P). Textual picks each text's color itself, so it reads no `*_content` color,
@@ -304,8 +305,8 @@ line, and the child shows the app.
 
 On Qt:
 
-- **On a change of the app's code,** the window stays open, at its place and size. The app
-  saves the study (the view state, and the data of the model). Then it runs the program
+- **On a change of the app's code that keeps the theme,** the window stays open at its place
+  and size. The app saves the study (the view state and the model's data). Then it runs the program
   again in the same process, with the program's modules imported again, and shows the new
   main view in the window. The new main view opens the study, and keeps its study file and
   the language shown.
@@ -313,8 +314,8 @@ On Qt:
   field, the new main view starts as the app starts.
 - **When the changed code fails,** for example on a syntax error, the window keeps the
   previous code, and the error is logged. The next change runs the code again.
-- **On a change of ComposeUI's own code,** the app saves the study and stops, and a new
-  child process starts and opens the study. Its window opens again. A running app cannot
+- **On a change of the theme or ComposeUI's own code,** the app saves the study and stops.
+  A new child process opens the study and shows its window. A running app cannot
   import ComposeUI again, because its objects keep the old classes. An app that does not
   answer within 5 seconds, for example while it is busy, is terminated, and its state
   since the previous change is lost. While a dialog is open, the app runs the changed code
@@ -677,7 +678,9 @@ if __name__ == "__main__":
 
 - **The theme.** The header's Theme menu still picks Light, Dark, or the browser's preference,
   and the charts take their colors from the theme. A theme for the web only goes in
-  `WebStyle(theme=...)`, which Qt and Textual ignore. `run` refuses a theme given both ways.
+  `WebStyle(theme=...)`, which Qt and Textual ignore. If you pass `theme` to `run`, leave
+  the theme in `WebStyle` at its default. A customized theme in both places raises
+  `ValueError`.
 - **The stylesheets.** The page loads them after ComposeUI's stylesheet and the theme, in their
   order, so their rules win. The server serves `folder` at `/_composeui/style/files/`. A
   stylesheet names a font or an image of the folder by its relative path, such as

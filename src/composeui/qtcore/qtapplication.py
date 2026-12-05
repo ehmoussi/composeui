@@ -163,17 +163,22 @@ class _Reloads:
             LOGGER.exception("The changed code fails: the window keeps the previous code")
             acknowledge_changes()
             return
+        if run.theme == self._run.theme:
+            try:
+                self._show(run)
+            except Exception:
+                # the window may be half replaced: a new process shows the state saved
+                LOGGER.exception("The changed app can't show: it runs again in a new process")
+            else:
+                acknowledge_changes()
+                return
+        # A new QApplication starts from the system style and font before applying the theme.
+        self._timer.stop()
         try:
-            self._show(run)
-        except Exception:
-            # the window may be half replaced: a new process shows the state saved
-            LOGGER.exception("The changed app can't show: it runs again in a new process")
             if run.model is not None and run.model is not self._run.model:
                 run.model.close()
-            self._timer.stop()
+        finally:
             _quit_without_asking()
-            return
-        acknowledge_changes()
 
     def _show(self, run: _Run) -> None:
         """Show `run`'s main view in the window, in place of the previous one."""

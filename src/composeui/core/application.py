@@ -707,7 +707,8 @@ def run(  # noqa: PLR0913 (each is an option of the app)
     the app has a model, wired to its main view by `setup_model`: once, or per session on the
     web. Each backend shows the app in the colors of `theme`, as far as it can. On the web, the
     server keeps to `web_settings`, and the pages take the look of `web_style`; the other
-    backends ignore them, and so the theme of a `web_style`.
+    backends ignore them, and so the theme of a `web_style`. If you pass `theme`, leave the
+    theme in `web_style` at its default.
     """
     if build_model is None and setup_model is not None:
         msg = "setup_model needs a model: pass build_model too"

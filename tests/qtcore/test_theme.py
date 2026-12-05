@@ -14,7 +14,7 @@ from qtpy.QtGui import QColor, QPalette
 from qtpy.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
 
 from composeui.core.registry import RendererType
-from composeui.core.theme import Palette, Theme
+from composeui.core.theme import MIN_CONTRAST, Palette, Theme, contrast
 from composeui.core.view import ButtonVariant, ButtonView, LabelView, TextRole
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.theme import apply_theme
@@ -132,6 +132,46 @@ def test_an_invalid_field_a_danger_button_and_an_error_label_take_the_theme_s_er
     assert "#b91c1c" in radius.styleSheet()
     assert "#b91c1c" in button.styleSheet()
     assert "#b91c1c" in label.styleSheet()
+
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    app.styleHints().colorSchemeChanged.emit(Qt.ColorScheme.Dark)
+    assert "#fca5a5" in radius.styleSheet()
+    assert "#fca5a5" in button.styleSheet()
+    label.ensurePolished()
+    assert label.palette().color(QPalette.ColorRole.WindowText) == QColor("#fca5a5")
+
+    label_view.role = TextRole.BODY
+    app.styleHints().colorSchemeChanged.emit(Qt.ColorScheme.Light)
+    assert label.styleSheet() == ""
+
+
+@pytest.mark.parametrize("color", [None, "#ffffff"])
+def test_error_text_has_contrast_on_its_background(
+    qtbot: QtBot, themed: Callable[[Theme], AppTheme], color: str | None
+) -> None:
+    light = Palette(error=color, error_content=None if color is None else "#000000")
+    themed(Theme(light=light))
+    button_view = ButtonView(text="Delete", variant=ButtonVariant.DANGER)
+    label_view = LabelView(text="Failed", role=TextRole.ERROR)
+    for view in (button_view, label_view):
+        view.render(RendererType.QT)
+        assert isinstance(view.renderer, QtWidgetRenderer)
+        widget = view.renderer.qt_object
+        assert isinstance(widget, (QPushButton, QLabel))
+        qtbot.addWidget(widget)
+        widget.ensurePolished()
+        palette = widget.palette()
+        if isinstance(widget, QPushButton):
+            text = palette.color(QPalette.ColorRole.ButtonText).name()
+            background = palette.color(QPalette.ColorRole.Button).name()
+            assert contrast(text, background) >= MIN_CONTRAST
+            if color is not None:
+                assert background == color
+        else:
+            text = palette.color(QPalette.ColorRole.WindowText).name()
+            background = palette.color(QPalette.ColorRole.Window).name()
+            assert contrast(text, background) >= MIN_CONTRAST
 
 
 _THEMED_APP = textwrap.dedent(

@@ -51,15 +51,15 @@ On Qt, `--reload` works like this:
    `rerun_program` removes the program's modules from `sys.modules`. These are the modules
    under the current directory, without ComposeUI's. Then it runs the program again as a new
    `__main__`. The app's `run` calls `keep_rerun`, which keeps the new app and ends the
-   program there, as `run` would. `_Reloads` opens the study in the new main view. It
-   detaches the previous views from their widgets (`_forget_widgets`), and renders the new
-   main view into the same `QMainWindow` (`QtMainRenderer(view, window)` removes the
+   program there, as `run` would. If the theme stays the same, `_Reloads` opens the study in
+   the new main view. It detaches the previous views from their widgets (`_forget_widgets`), then
+   renders the new main view into the same `QMainWindow` (`QtMainRenderer(view, window)` removes the
    previous bars, menus, and sidebar). Then the app removes the `taken` file
    (`acknowledge_changes`), and the supervisor keeps it running.
-6. **In a new process.** When ComposeUI's own code changed, the app exits after it saves the
-   study. It does the same when the new main view fails to show. It exits without the question
-   on unsaved changes (`_quit_without_asking`): Qt 6's `QApplication.quit` closes the windows,
-   and a window that refuses its close stops it. The supervisor then starts
+6. **In a new process.** When the theme or ComposeUI's own code changes, the app exits after it
+   saves the study. It does the same when the new main view fails to show. It exits without the
+   question on unsaved changes (`_quit_without_asking`). Qt 6's `QApplication.quit` closes the
+   windows. If a window refuses to close, the app keeps running. The supervisor then starts
    a new child, which opens the study (`load_reloaded_state`). It does the same when the app
    does not take the request within 5 seconds, after it terminates it, and at once when the app
    has not made the `following` file yet. When the program fails while it runs again, for

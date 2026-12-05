@@ -13,7 +13,9 @@ backends' modules included, can change in any release without an entry here.
 
 - `run(..., theme=Theme(...))` shows the app in its own colors on every backend, not on the web
   only. Qt takes the colors and the font, draws the widgets in its Fusion style, and follows the
-  system's light or dark color scheme. Textual takes the colors as two themes, `app-dark` and
+  system's light or dark color scheme. Qt uses readable text colors for severity labels and
+  danger buttons, and starts a fresh process if the app's theme changes under `--reload`.
+  Textual takes the colors as two themes, `app-dark` and
   `app-light`. `Palette` and `Theme` move to `composeui.core.theme`;
   `composeui.core.webstyle` still gives them. On Textual, a log's and a notification's error and
   warning now take the colors of the theme in use, not a fixed red and orange.

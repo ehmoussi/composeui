@@ -188,8 +188,8 @@ def test_run_gives_the_theme_to_every_backend(
     monkeypatch.setattr("sys.argv", ["count", "--backend", backend.name.lower()])
     monkeypatch.delenv(BACKEND_VARIABLE, raising=False)
     theme = Theme(light=Palette(primary="#1d4ed8"))
-    # the web's own stylesheets stay, with the theme
-    style = WebStyle(folder=Path(), stylesheets=["app.css"])
+    # the web's stylesheets stay when a shared theme replaces its default
+    style = WebStyle(theme=Theme(), folder=Path(), stylesheets=["app.css"])
 
     run(
         _CountMainView,
