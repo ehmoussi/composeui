@@ -165,16 +165,17 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   frozen item's lists, such as a `Series`' `x`, raise too: make a new item with
   `attrs.evolve`. A `RecordTableView`'s record changed in place is never seen: set new
   `records`.
-- **Derive a field from other fields with `@reactive`** (`composeui.core.reactivity`), not
-  with a callback on each of their signals. The method takes only `self`. The app runs it at
-  start-up, then again once per event (a signal's callbacks, a user's edit, a web request,
-  New, or Open) in which a view field or a task's state that it read in its last run changed.
-  Methods run in a fixed order: down the view tree, then in the order the class defines
-  them. Never set a field that the method reads, even to the same value: that raises
-  `ReactiveLoopError`, so correct a field from itself in a signal's callback. A model's data
-  and plain attributes are not inputs. A main view built without `Application` runs no
-  method until `start_reactions(main_view)`. `reactive_inputs(view)` shows what each read.
-  See https://ehmoussi.github.io/composeui/user-guide/reactive-methods.html
+- **Derive a field from other fields with `@reactive`** (`composeui.core.reactivity`), not with a
+  callback on each of their signals. The method takes only `self`. The app runs it at start-up, then
+  again once per event (a signal's callbacks, a user's edit, a web request, New, or Open) in which a
+  view field or a task's state that it read in its last run changed. A method runs after the methods
+  seen setting its inputs, else down the view tree, then in the order the class defines them. Define
+  it after the methods that set its inputs: else it runs twice at start-up, and the log warns. Never
+  set a field that the method reads, even to the same value: that raises `ReactiveLoopError`, so
+  correct a field from itself in a signal's callback. A model's data and plain attributes are not
+  inputs. A main view built without `Application` runs no method until `start_reactions(main_view)`.
+  `reactive_inputs(view)` shows what each read. See
+  https://ehmoussi.github.io/composeui/user-guide/reactive-methods.html
 - **A signal callback asks for `view`, `main_view`, or `model` by parameter name,** and
   `connect` injects them. Spell the names exactly. With `signal.connect`, `view` is the
   signal's owning view, available even before an app is built. With `Application.connect`,

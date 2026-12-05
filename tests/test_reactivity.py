@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import threading
+import warnings
 import weakref
 from typing import TYPE_CHECKING, Any, cast
 
@@ -18,6 +19,7 @@ from composeui.core.application import Application, ModelApplication
 from composeui.core.model import Model
 from composeui.core.reactivity import (
     ReactiveLoopError,
+    ReactiveOrderWarning,
     reactive,
     reactive_inputs,
     start_reactions,
@@ -279,25 +281,156 @@ class TaxView(MainView):
         self.taxed.text = str(self.price.value * 2)
 
 
-def test_methods_run_in_their_start_order_whatever_ran_before(
+def test_a_method_defined_too_early_runs_once_after_the_method_that_set_its_input(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.DEBUG, logger="COMPOSEUI_REACTIVITY")
     view = TaxView()
-    start_reactions(view)
+    with pytest.warns(ReactiveOrderWarning):
+        start_reactions(view)
+    # in start order: show_summary doesn't know yet that tax sets its input
     assert view.runs == ["summary", "tax", "summary"]
 
     view.runs.clear()
     caplog.clear()
     view.price.value = 20
-    # the same order again, though show_summary last read the price after tax did
-    assert view.runs == ["summary", "tax", "summary"]
+    assert view.runs == ["tax", "summary"]
     assert view.summary.text == "20 -> 40"
-    first, second = (
+    (summary_run,) = (
         message for message in _trace_messages(caplog) if "TaxView.show_summary" in message
     )
-    assert first.endswith("causes: price.value")
-    assert second.endswith("causes: taxed.text")
+    assert summary_run.endswith("causes: price.value, taxed.text")
+
+
+@define_view
+class DoublerView(View):
+    value: SliderView = child(SliderView, value=2)
+    doubled: LabelView = child(LabelView)
+
+    @reactive
+    def double(self) -> None:
+        self.doubled.text = str(self.value.value * 2)
+
+
+@define_view
+class EarlyView(MainView):
+    price: SliderView = child(SliderView, value=10)
+    taxed: LabelView = child(LabelView)
+    summary: LabelView = child(LabelView)
+
+    @reactive
+    def show_summary(self) -> None:
+        self.summary.text = self.taxed.text
+
+    @reactive
+    def tax(self) -> None:
+        self.taxed.text = str(self.price.value * 2)
+
+
+@define_view
+class ParentView(MainView):
+    doubler: DoublerView = child(DoublerView)
+    summary: LabelView = child(LabelView)
+
+    @reactive
+    def show_summary(self) -> None:
+        self.summary.text = self.doubler.doubled.text
+
+
+def test_a_method_defined_before_the_method_setting_its_input_is_warned_of() -> None:
+    with pytest.warns(ReactiveOrderWarning) as warned:
+        start_reactions(EarlyView())
+
+    assert [str(warning.message) for warning in warned] == [
+        "The reactive method EarlyView.show_summary ran before EarlyView.tax, which sets"
+        " taxed.text that it reads: it runs again. Define show_summary after tax to run it once."
+    ]
+
+
+@define_view
+class LoopView(MainView):
+    first: LabelView = child(LabelView, text="a")
+    second: LabelView = child(LabelView)
+
+    @reactive
+    def copy_first(self) -> None:
+        self.second.text = self.first.text.upper()
+
+    @reactive
+    def copy_second(self) -> None:
+        self.first.text = self.second.text.upper()
+
+
+@define_view
+class ChildFedChainView(MainView):
+    doubler: DoublerView = child(DoublerView)
+    summary: LabelView = child(LabelView)
+    shout: LabelView = child(LabelView)
+
+    @reactive
+    def show_summary(self) -> None:
+        self.summary.text = f"= {self.doubler.doubled.text}"
+
+    @reactive
+    def show_shout(self) -> None:
+        self.shout.text = f"{self.summary.text}!"
+
+
+@define_view
+class ChildFedEarlyChainView(MainView):
+    doubler: DoublerView = child(DoublerView)
+    shout: LabelView = child(LabelView)
+    summary: LabelView = child(LabelView)
+
+    @reactive
+    def show_shout(self) -> None:
+        self.shout.text = f"{self.summary.text}!"
+
+    @reactive
+    def show_summary(self) -> None:
+        self.summary.text = f"= {self.doubler.doubled.text}"
+
+
+@define_view
+class BranchReaderView(MainView):
+    doubler: DoublerView = child(DoublerView)
+    summary: LabelView = child(LabelView)
+    shout: LabelView = child(LabelView)
+
+    @reactive
+    def show_summary(self) -> None:
+        self.summary.text = f"= {self.doubler.doubled.text}"
+
+    @reactive
+    def show_shout(self) -> None:
+        # it reads the summary in a branch only, from the doubler's value
+        self.shout.text = f"{self.summary.text}!" if self.doubler.value.value > 2 else ""
+
+
+def test_a_method_that_runs_first_for_its_level_is_not_warned_of() -> None:
+    view = BranchReaderView()
+    start_reactions(view)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", ReactiveOrderWarning)
+        # show_shout waits with the doubler's method below show_summary's level: it runs
+        # first, reads the summary for the first time, then again after show_summary
+        view.doubler.value.value = 3
+
+    assert view.shout.text == "= 6!"
+
+
+# Each runs a method twice at start-up, which no order of definition avoids: methods that
+# set each other's inputs; a parent's method reading a field that its child's sets (a view's
+# methods start before its children's); and, in either order, a method reading a field set
+# by such a method, which runs again after the child's.
+@pytest.mark.parametrize(
+    "view_type", [LoopView, ParentView, ChildFedChainView, ChildFedEarlyChainView]
+)
+def test_methods_that_no_order_runs_once_are_not_warned_of(view_type: type[MainView]) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", ReactiveOrderWarning)
+        start_reactions(view_type())
 
 
 @define_view

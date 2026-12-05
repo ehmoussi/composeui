@@ -12,6 +12,7 @@ import logging
 import pathlib
 import threading
 import time
+import warnings
 import weakref
 from collections import deque
 from contextlib import contextmanager
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ReactiveLoopError",
+    "ReactiveOrderWarning",
     "reactive",
     "reactive_inputs",
     "start_reactions",
@@ -56,6 +58,10 @@ _TRACKING: contextvars.ContextVar[_Reaction | None] = contextvars.ContextVar(
 _RUNNING: contextvars.ContextVar[_Reaction | None] = contextvars.ContextVar(
     "composeui_running", default=None
 )
+#: the reactions running and run in the batch being flushed, None outside one
+_FLUSHING: contextvars.ContextVar[_Flush | None] = contextvars.ContextVar(
+    "composeui_flushing", default=None
+)
 #: the reactions to run once the current batch of changes is over, with causes only in a trace
 _PENDING: contextvars.ContextVar[dict[_Reaction, list[str] | None] | None] = contextvars.ContextVar(
     "composeui_pending", default=None
@@ -64,6 +70,10 @@ _PENDING: contextvars.ContextVar[dict[_Reaction, list[str] | None] | None] = con
 
 class ReactiveLoopError(RuntimeError):
     """A reactive method set a field that it reads, or methods kept changing each other."""
+
+
+class ReactiveOrderWarning(UserWarning):
+    """A reactive method ran before the method that sets its input, so it ran twice."""
 
 
 class _State:
@@ -88,8 +98,9 @@ def reactive(method: Callable[[_ViewT], None]) -> Callable[[_ViewT], None]:
     The application runs it once when the app starts, after `setup_model`, and records the
     fields that it reads. A run records them again: a branch not taken isn't an input. A
     `Task`'s state is an input too. An event, such as the callbacks of one signal, runs it
-    once after the event, with the other methods in the order they started. The method must
-    not set a field that it reads. Slow work goes to a task's `Task.start_latest`.
+    once after the event, after the methods that it saw set its inputs, else in the order the
+    methods started. The method must not set a field that it reads. Slow work goes to a
+    task's `Task.start_latest`.
     """
     if inspect.iscoroutinefunction(method):
         msg = "A reactive method must be synchronous"
@@ -237,8 +248,20 @@ class Source:
                 if readers and TRACE_LOGGER.isEnabledFor(logging.DEBUG)
                 else None
             )
+            writer = _RUNNING.get()
+            if writer is not None:
+                self._follow(writer, readers)
             for reaction in readers:
                 _schedule(reaction, cause)
+
+    def _follow(self, writer: _Reaction, readers: tuple[_Reaction, ...]) -> None:
+        """Run the `readers` after `writer` from now on, and note those that ran before it."""
+        flushing = _FLUSHING.get()
+        assert flushing is not None  # a reaction runs only in a flush
+        for reaction in readers:
+            reaction.level = max(reaction.level, writer.level + 1)
+            if reaction in flushing.runs:
+                flushing.early.append((reaction, writer, self))
 
     def _log_change(self, readers: tuple[_Reaction, ...]) -> str:
         # Use one name for this change and for every run that it causes.
@@ -306,13 +329,24 @@ _START_ORDER = itertools.count()
 
 
 class _Reaction:
-    __slots__ = ("__weakref__", "function", "inputs", "name", "order", "owner", "stopped")
+    __slots__ = (
+        "__weakref__",
+        "function",
+        "inputs",
+        "level",
+        "name",
+        "order",
+        "owner",
+        "stopped",
+    )
 
     def __init__(
         self, owner: View, function: Callable[[Any], None], name: str | None = None
     ) -> None:
         # tree order, then the class's, as `start_reactions` builds them
         self.order = next(_START_ORDER)
+        #: above the levels of the reactions seen changing its inputs: it runs after them
+        self.level = 0
         self.owner = weakref.ref(owner)
         self.function = function
         self.name = function.__qualname__ if name is None else name
@@ -467,8 +501,12 @@ def _set_watched(
 
     `batch` and `untracked` without their context managers: a field is set often.
     """
-    if _RUNNING.get() is not None:
+    running = _RUNNING.get()
+    if running is not None:
         check_write(view, name)
+        flushing = _FLUSHING.get()
+        assert flushing is not None  # a reaction runs only in a flush
+        flushing.writes.setdefault(running, {})[id(view), name] = view
     pending: dict[_Reaction, list[str] | None] = {}
     batching = _PENDING.set(pending) if _PENDING.get() is None else None
     # the hooks' reads, e.g. the renderer's old value, aren't the method's inputs
@@ -507,6 +545,16 @@ def set_value(view: object, name: str, value: Any) -> None:
         source = sources.get(name)
         if source is not None and _differs(old, value):
             source.changed()
+
+
+def _written_sources(flushing: _Flush, reaction: _Reaction) -> set[Source]:
+    """Get the fields that `reaction` set in the flush, once a reaction read them."""
+    sources: set[Source] = set()
+    for (_id, name), view in flushing.writes.get(reaction, {}).items():
+        source = view.__dict__.get(_SOURCES, {}).get(name)
+        if source is not None:
+            sources.add(source)
+    return sources
 
 
 def _replace_views(old: Any, new: Any) -> None:
@@ -597,19 +645,46 @@ def _flush(pending: dict[_Reaction, list[str] | None]) -> None:
         _run_all(pending)
 
 
+class _Flush:
+    """The runs of one flush, and the reactions that ran before a reaction setting their input."""
+
+    __slots__ = ("early", "runs", "writes")
+
+    def __init__(self) -> None:
+        self.runs: dict[_Reaction, int] = {}
+        #: (the reaction run again, the one that set its input after it, that input)
+        self.early: list[tuple[_Reaction, _Reaction, Source]] = []
+        #: the fields that each reaction set: their view, by its id and the field's name
+        self.writes: dict[_Reaction, dict[tuple[int, str], View]] = {}
+
+
 def _run_all(pending: dict[_Reaction, list[str] | None]) -> None:
-    """Run the `pending` reactions in their start order, and those they make pending."""
-    runs: dict[_Reaction, int] = {}
+    """Run the `pending` reactions by level, then start order, and those they make pending.
+
+    A reaction's level is above those of the reactions seen changing its inputs: it runs
+    after them, and once for their changes.
+    """
+    flushing = _Flush()
+    token = _FLUSHING.set(flushing)
+    try:
+        _run_queue(pending, flushing)
+    finally:
+        _FLUSHING.reset(token)
+    _warn_early(flushing)
+
+
+def _run_queue(pending: dict[_Reaction, list[str] | None], flushing: _Flush) -> None:
+    runs = flushing.runs
     error: Exception | None = None
-    # by start order: the orders are unique, so the reactions are never compared
-    queue: list[tuple[int, _Reaction]] = []
+    # the orders are unique, so the reactions are never compared
+    queue: list[tuple[int, int, _Reaction]] = []
     queued: dict[_Reaction, list[str] | None] = {}
 
     def take_pending() -> None:
         for reaction, causes in pending.items():
             if reaction not in queued:
                 queued[reaction] = causes
-                heapq.heappush(queue, (reaction.order, reaction))
+                heapq.heappush(queue, (reaction.level, reaction.order, reaction))
             elif causes is not None:
                 # It has not run yet: these changes belong to the same run.
                 queued[reaction] = (queued[reaction] or []) + causes
@@ -617,7 +692,7 @@ def _run_all(pending: dict[_Reaction, list[str] | None]) -> None:
 
     take_pending()
     while len(queue) > 0:
-        _order, reaction = heapq.heappop(queue)
+        _level, _order, reaction = heapq.heappop(queue)
         causes = queued.pop(reaction)
         runs[reaction] = runs.get(reaction, 0) + 1
         if runs[reaction] > _MAX_RUNS:
@@ -636,6 +711,44 @@ def _run_all(pending: dict[_Reaction, list[str] | None]) -> None:
         take_pending()
     if error is not None:
         raise error
+
+
+def _warn_early(flushing: _Flush) -> None:
+    """Warn of a method run again because a method of its view defined after it sets its input.
+
+    Python shows a warning once per text, not in each new view. Only when defining the method
+    after the other one helps: not for a method of another view, as a view's methods start
+    before its children's, nor for a method defined after already, nor after a writer run
+    again in the flush, nor for a helper's function, such as a task's, nor for methods that
+    feed each other.
+    """
+    for reaction, writer, source in flushing.early:
+        owner = reaction.owner()
+        if (
+            owner is None
+            or owner is not writer.owner()
+            # it ran first for its level, which a child view's method raised in the flush
+            or reaction.order > writer.order
+            # the writer ran again, e.g. for a child view's method: it would run after it
+            or flushing.runs.get(writer) != 1
+            or not (_is_method(reaction) and _is_method(writer))
+            or not _written_sources(flushing, reaction).isdisjoint(writer.inputs)
+        ):
+            continue
+        with untracked():
+            label = source.label(_paths(owner))
+        warnings.warn(
+            f"The reactive method {reaction.name} ran before {writer.name}, which sets {label}"
+            f" that it reads: it runs again. Define {reaction.function.__name__} after"
+            f" {writer.function.__name__} to run it once.",
+            ReactiveOrderWarning,
+            stacklevel=1,
+        )
+
+
+def _is_method(reaction: _Reaction) -> bool:
+    """Get whether `reaction` runs a reactive method, not a helper's function."""
+    return bool(getattr(reaction.function, _MARK, False))
 
 
 def _paths(root: View) -> dict[int, str]:

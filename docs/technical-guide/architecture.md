@@ -188,11 +188,17 @@ its inputs:
   them when the outermost batch ends. `Signal.emit`, `Renderer.stop_refresh`, the web session's
   handling of an event, New and Open (`_apply_state`, `_reset_state`), and `start_reactions`
   open one.
-- **A fixed order.** Each `_Reaction` takes a number when it starts. `_run_all` runs the
-  waiting reactions by that number, from a heap. If a reaction needs a 101st run in one
-  batch, `_run_all` stops the batch with `ReactiveLoopError`. Otherwise, when a method
-  fails, the waiting methods still run. `_run_all` raises the first exception and logs
-  any others.
+- **An order learned from the writes.** Each `_Reaction` takes a number when it starts, and a level,
+  0 at first. When a running reaction changes a `Source`, `Source._follow` raises each reader's
+  level above the writer's. `_run_all` runs the waiting reactions by level, then by number, from a
+  heap. A reader waiting with a writer then runs after it, once. The levels only grow: a stale one
+  delays a reaction, which costs at most the extra run of before. A reader that ran before the
+  writer in the same flush runs again. `_warn_early` then emits a `ReactiveOrderWarning`, which
+  Python shows once per text, when both are methods of one view, the reader starts first, and the
+  writer ran once in the flush. It doesn't when the reader set a field that the writer reads
+  (`_Flush.writes`), as no order helps a cycle. If a reaction needs a 101st run in one batch,
+  `_run_all` stops the batch with `ReactiveLoopError`. Otherwise, when a method fails, the waiting
+  methods still run. `_run_all` raises the first exception and logs any others.
 - **No leaks.** A `Source` holds its readers by weak key, and a `_Reaction` its view by weak
   reference. An ended web session calls `stop_reactions` on its main view.
 - **Tasks.** A `Task` has a `Source` too. Reading its state records it, its `changed` signal
