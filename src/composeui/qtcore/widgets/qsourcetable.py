@@ -31,7 +31,7 @@ from composeui.qtcore.widgets.qplaintext import plain_label
 from composeui.qtcore.widgets.qrowhover import QRowHover
 
 if TYPE_CHECKING:
-    from qtpy.QtGui import QKeyEvent, QPaintEvent
+    from qtpy.QtGui import QKeyEvent, QMouseEvent, QPaintEvent
 
 _Index = Union[QModelIndex, QPersistentModelIndex]
 
@@ -66,10 +66,13 @@ class QSourceTableModel(QAbstractTableModel):
         self._table = table
         #: the row read last: its position, its id, its cells and their colors
         self._row: Optional[tuple[int, Any, list[str], list[str | None]]] = None
+        #: changes with the rows' order: a row a gesture pressed may be elsewhere since
+        self.version = 0
 
     def reset(self) -> None:
         self.beginResetModel()
         self._row = None
+        self.version += 1
         self.endResetModel()
 
     def repaint(self) -> None:
@@ -146,6 +149,8 @@ class QSourceTableView(QTableView):
     header_clicked = Signal(int)
     row_clicked = Signal(int, bool)
     row_activated = Signal(int)
+    #: the user's gesture opened its row, which a new order moved: the selection says where
+    selected_activated = Signal()
     copy_requested = Signal()
     export_requested = Signal()
 
@@ -169,6 +174,8 @@ class QSourceTableView(QTableView):
         columns.sectionClicked.connect(self._header_clicked)
         self._activates_on_click = False
         self._hover = QRowHover(self)
+        #: the order's version at the press: a new order since makes Qt drop a double click
+        self._press_version = 0
         self.clicked.connect(self._row_clicked)
         self.doubleClicked.connect(self._row_double_clicked)
         self.export_action = QAction(self)
@@ -200,14 +207,33 @@ class QSourceTableView(QTableView):
 
     def _row_clicked(self, index: QModelIndex) -> None:
         modifiers = QApplication.keyboardModifiers()
+        version = self.data_model.version
         self.row_clicked.emit(index.row(), bool(modifiers & Qt.KeyboardModifier.ShiftModifier))
         held = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
         if self._activates_on_click and not modifiers & held:
-            self.row_activated.emit(index.row())
+            if self.data_model.version == version:
+                self.row_activated.emit(index.row())
+            else:  # the selection gave the rows a new order
+                self.selected_activated.emit()
 
     def _row_double_clicked(self, index: QModelIndex) -> None:
         if not self._activates_on_click:  # else its first click has
             self.row_activated.emit(index.row())
+
+    @override
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        self._press_version = self.data_model.version
+        super().mousePressEvent(event)
+
+    @override
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        if self.data_model.version != self._press_version:
+            # a new order since its first click: Qt's press would select the row now under
+            # the pointer. The first click opened the row with the option, else this does
+            if not self._activates_on_click:
+                self.selected_activated.emit()
+            return
+        super().mouseDoubleClickEvent(event)
 
     def set_sort_indicator(self, sort: Optional[tuple[int, bool]]) -> None:
         """Show the order: by a column, descending or not; None for the source's own."""

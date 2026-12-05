@@ -121,8 +121,14 @@ class ComposeSourceTable(ScrollView, can_focus=True):
         self.header_clicked: Signal[int] = Signal()
         self.row_clicked: Signal[int, bool] = Signal()
         self.row_activated: Signal[int] = Signal()
+        #: the user's gesture opened its row, which a new order moved: the selection says where
+        self.selected_activated: SignalNoArgs = SignalNoArgs()
         #: whether a click activates a row too, instead of a double click
         self.activates_on_click = False
+        #: changes with the rows' order: a row a gesture pointed at may be elsewhere since
+        self._version = 0
+        #: the version at a double click's first click
+        self._click_version = 0
         self.copy_requested: SignalNoArgs = SignalNoArgs()
         self.export_path_chosen: Signal[Path] = Signal()
         #: the name the export's dialog offers; None: no export
@@ -190,17 +196,20 @@ class ComposeSourceTable(ScrollView, can_focus=True):
             if row < self._table.row_count:
                 self.cursor = row
                 self.refresh()
+                version = self._version
                 if event.chain == 2:  # noqa: PLR2004 (a double click)
                     if not self.activates_on_click:  # else its first click has
-                        self.row_activated.emit(row)
+                        # its first click selected the row: a new order since moved it
+                        self._activate(row, self._click_version)
                 else:
+                    self._click_version = version
                     self.row_clicked.emit(row, event.shift)
                     if (
                         self.activates_on_click
                         and event.chain == 1
                         and not (event.ctrl or event.shift)
                     ):
-                        self.row_activated.emit(row)
+                        self._activate(row, version)
             return
         number_width = self._number_width()
         count = len(self._table.headers)
@@ -211,7 +220,15 @@ class ComposeSourceTable(ScrollView, can_focus=True):
         if column < count:
             self.header_clicked.emit(column)
 
+    def _activate(self, row: int, version: int) -> None:
+        """Emit the row a gesture opened, or else where the selection moved it."""
+        if self._version == version:
+            self.row_activated.emit(row)
+        else:
+            self.selected_activated.emit()
+
     def reset(self) -> None:
+        self._version += 1
         # the header's line, then the rows'
         self.virtual_size = Size(self._width(), self._table.row_count + 1)
         self.cursor = min(self.cursor, max(self._table.row_count - 1, 0))

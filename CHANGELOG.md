@@ -457,6 +457,14 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- A table's double click or `activates_on_click` click opens the row that the user pointed at
+  when a `selection_changed` callback gives new rows, or sorts a `SourceTableView`. Before, it
+  opened the row now at that position, or on Qt nothing; on the web, a double click's second
+  click selected the row that had moved under the pointer. Enter does the same on a
+  `TableView`; on Qt, the keys go on from the row selected after new rows, as on Textual. The
+  row selected opens, wherever it moved; in a table that selects several rows, such a gesture
+  opens nothing.
+
 - A `DataFrameSource` finds a text that a search or a text filter copies exactly, such as
   "Straße", or "İstanbul" in a PyArrow table or a pandas column that PyArrow holds. Before, the
   typed text was casefolded ("strasse") but the frame's library lowered the cells ("straße"),

@@ -44,6 +44,7 @@ class SourceTableViewLike(ViewLike, Protocol):
     def select_at(self, position: int) -> None: ...
     def extend_to(self, position: int) -> None: ...
     def activate_at(self, position: int) -> None: ...
+    def activate_selected(self) -> None: ...
     @property
     def count_text(self) -> str: ...
     def header(self, column: str) -> str: ...
@@ -110,6 +111,7 @@ class TextualSourceTableRenderer(
                 lambda position, is_extended: columns.select(position, is_extended=is_extended)
             )
             table.row_activated.connect(self._view.activate_at)
+            table.selected_activated.connect(self._view.activate_selected)
             table.copy_requested.connect(self._copy)
             table.export_path_chosen.connect(self._view.export_csv)
             bar.check = columns.filter_error
@@ -234,6 +236,8 @@ class TableViewLike(ViewLike, Protocol):
     header_groups: list[HeaderGroup]
     row_headers: list[str]
 
+    def activate_selected(self) -> None: ...
+
     def edit_cell(
         self,
         row: int,
@@ -301,6 +305,7 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
             table, bar = self._rendered_object.table, self._rendered_object.bar
             table.selected_rows_changed.connect(self._update_selected_rows)
             table.row_activated.connect(self._activate_row)
+            table.selected_activated.connect(self._view.activate_selected)
             table.cell_edited.connect(self._update_cell)
             table.cell_clicked.connect(self._click_cell)
             table.check_all_clicked.connect(self._check_all)

@@ -26,6 +26,9 @@ runs: RecordTableView[Run] = child(
 - **Activation.** Connect to `row_activated` to open a row: a double click, or Enter, emits the
   row's index in `rows`. A double click on a cell that edits, or on a button or a link, does not. On
   Textual and the web, Enter also selects the row first.
+  When a `selection_changed` callback gives new rows, the row selected opens, wherever it
+  moved. In a table that selects several rows, a gesture whose selection gave new rows opens
+  nothing.
 - **Open on a click.** Set `activates_on_click = True` to open a row with one click, as in
   a list of files where each row opens its file. The click selects the row, then
   `row_activated` emits. A double click emits once, for its first click. A click on a cell

@@ -275,6 +275,105 @@ async def test_a_click_activates_a_large_table_s_row_with_activates_on_click() -
         assert events[3:] == [("selected", [1, 2, 3, 5]), ("activated", 5)]
 
 
+_GESTURES = [("click", True), ("double click", True), ("double click", False)]
+
+
+async def _open_first_row(
+    pilot: Pilot[None], table: type[ComposeTable | ComposeSourceTable], gesture: str
+) -> None:
+    """Open the first row (the header's line, then the rows') with `gesture`."""
+    if gesture == "click":
+        await pilot.click(table, offset=(2, 1))
+    else:
+        await pilot.double_click(table, offset=(2, 1))
+    await pilot.pause()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("gesture", "activates_on_click"), _GESTURES)
+async def test_a_row_opened_after_its_selection_s_callback_gave_new_rows_is_the_row_selected(
+    gesture: str, *, activates_on_click: bool
+) -> None:
+    view = EditableTableMainView()
+    places = view.places
+    places.rows = [["Lake", "Calm"], ["Harbour", "Busy"], ["Bay", "Windy"]]
+    places.activates_on_click = activates_on_click
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+    opened: list[str] = []
+    places.row_activated.connect(lambda row: opened.append(places.rows[row][0]))
+
+    def reverse() -> None:
+        places.rows = list(reversed(places.rows))
+
+    places.selection_changed.connect(reverse)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        # the lake's row: its selection moves it to the end
+        await _open_first_row(pilot, ComposeTable, gesture)
+        assert opened == ["Lake"]
+        assert [places.rows[row][0] for row in places.selected_rows] == ["Lake"]
+
+
+@pytest.mark.asyncio
+async def test_enter_opens_nothing_once_its_selection_gave_new_rows_selecting_several() -> None:
+    view = EditableTableMainView()
+    places = view.places
+    places.rows = [["Lake", "Calm"], ["Harbour", "Busy"], ["Bay", "Windy"]]
+    places.selection_mode = SelectionMode.MULTIPLE
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+    opened: list[str] = []
+    places.row_activated.connect(lambda row: opened.append(places.rows[row][0]))
+
+    def reverse() -> None:
+        places.rows = list(reversed(places.rows))
+
+    places.selection_changed.connect(reverse)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        app.query_one(ComposeTable).focus()
+        await pilot.press("enter")  # the cursor shows on the lake, selecting nothing yet
+        await pilot.pause()
+        assert opened == ["Lake"]
+        # selects the lake, which moves it to the end: nothing says which row it meant
+        await pilot.press("enter")
+        await pilot.pause()
+        assert [places.rows[row][0] for row in places.selected_rows] == ["Lake"]
+        assert opened == ["Lake"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("gesture", "activates_on_click"), _GESTURES)
+async def test_a_large_table_s_row_opened_after_its_selection_sorted_it_is_the_one_selected(
+    gesture: str, *, activates_on_click: bool
+) -> None:
+    view = RoomsDataMainView()
+    rooms = view.rooms
+    rooms.activates_on_click = activates_on_click
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+    (kitchen,) = rooms.ids(0, 1)
+    opened: list[object] = []
+    rooms.row_activated.connect(opened.append)
+    rooms.selection_changed.connect(lambda: rooms.sort_by("name"))
+
+    async with app.run_test(size=(80, 30)) as pilot:
+        await pilot.pause()
+        # the kitchen's row: its selection sorts the rooms by name, which moves it to the end
+        await _open_first_row(pilot, ComposeSourceTable, gesture)
+        assert opened == [kitchen]
+        assert rooms.selected_ids == [kitchen]
+
+
 @pytest.mark.asyncio
 async def test_a_click_or_enter_adds_or_removes_its_row_in_a_table_selecting_several() -> None:
     view = HorizontalMainView()

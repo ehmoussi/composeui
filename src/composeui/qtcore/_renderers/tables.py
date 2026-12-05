@@ -50,6 +50,8 @@ class TableViewLike(ViewLike, Protocol):
     header_groups: list[HeaderGroup]
     row_headers: list[str]
 
+    def activate_selected(self) -> None: ...
+
     def edit_cell(
         self,
         row: int,
@@ -92,6 +94,7 @@ class SourceTableViewLike(ViewLike, Protocol):
     def select_at(self, position: int) -> None: ...
     def extend_to(self, position: int) -> None: ...
     def activate_at(self, position: int) -> None: ...
+    def activate_selected(self) -> None: ...
     @property
     def count_text(self) -> str: ...
     def header(self, column: str) -> str: ...
@@ -156,6 +159,7 @@ class QtSourceTableRenderer(QtWidgetRenderer[SourceTableViewLike, QDataFilterTab
                 lambda position, is_extended: columns.select(position, is_extended=is_extended)
             )
             table.row_activated.connect(self._view.activate_at)
+            table.selected_activated.connect(self._view.activate_selected)
             table.copy_requested.connect(
                 lambda: QApplication.clipboard().setText(self._view.selection_text())
             )
@@ -325,6 +329,7 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
             self._connect(table.selected_rows_changed, self._update_selected_rows)
             # a double click that edits nothing, Enter, or a click (see `QTextTableView`)
             self._connect(table.row_activated, self._activate_row)
+            self._connect(table.selected_activated, self._view.activate_selected)
             self._connect(table.cell_edited, self._update_cell)
             self._connect(table.cell_clicked, self._click_cell)
             self._connect(table.browse_clicked, self._browse)
