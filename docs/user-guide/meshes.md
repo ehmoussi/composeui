@@ -203,6 +203,11 @@ def show_result(view: MeshView, path: str) -> None:
   `focal_point`: for a camera above the mesh, give (0, 1, 0). A new mesh then keeps the camera.
   To fit the mesh again, set `camera` to `None`. `MeshView.fitted_camera(mesh)` gives the camera
   of the automatic fit.
+- **Preset views.** `MeshView.preset_camera(mesh, preset)` gives a camera that shows the whole
+  mesh from one side, for buttons such as Front, Top and Iso. `CameraPreset.FRONT` looks from
+  -y, `BACK` from +y, `LEFT` from -x and `RIGHT` from +x, with +z up. `TOP` looks from +z and
+  `BOTTOM` from -z, with +y up. `ISO` looks from the side of +x, -y and +z, as the automatic fit
+  does. For example, `view.camera = MeshView.preset_camera(view.mesh, CameraPreset.TOP)`.
 - **The user's camera.** The user rotates the mesh with the left button, pans with the
   middle button, and zooms with the wheel. On the web, the user can also rotate the mesh with
   the arrow keys and zoom with + and -, once the view has the focus. When the move ends,

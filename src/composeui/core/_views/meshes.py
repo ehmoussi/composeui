@@ -1358,6 +1358,40 @@ class MeshCamera:
 _PARALLEL = 1e-6
 
 
+class CameraPreset(enum.Enum):
+    """A side from which a mesh view's camera sees the whole mesh."""
+
+    #: from -y, +z up
+    FRONT = "front"
+    #: from +y, +z up
+    BACK = "back"
+    #: from -x, +z up
+    LEFT = "left"
+    #: from +x, +z up
+    RIGHT = "right"
+    #: from +z, +y up
+    TOP = "top"
+    #: from -z, +y up
+    BOTTOM = "bottom"
+    #: from the side of +x, -y and +z, +z up
+    ISO = "iso"
+
+
+_SIDE = 1 / math.sqrt(3)
+#: the direction from the mesh's center to the camera, and the direction up on screen
+_PRESET_DIRECTIONS: Final = MappingProxyType(
+    {
+        CameraPreset.FRONT: ((0.0, -1.0, 0.0), (0.0, 0.0, 1.0)),
+        CameraPreset.BACK: ((0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+        CameraPreset.LEFT: ((-1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
+        CameraPreset.RIGHT: ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
+        CameraPreset.TOP: ((0.0, 0.0, 1.0), (0.0, 1.0, 0.0)),
+        CameraPreset.BOTTOM: ((0.0, 0.0, -1.0), (0.0, 1.0, 0.0)),
+        CameraPreset.ISO: ((_SIDE, -_SIDE, _SIDE), (0.0, 0.0, 1.0)),
+    }
+)
+
+
 class OtherCells(enum.Enum):
     """How a mesh view draws the cells in none of its shown groups."""
 
@@ -1580,19 +1614,28 @@ class MeshView(View):
 
     @staticmethod
     def fitted_camera(mesh: Optional[Mesh]) -> MeshCamera:
-        """Get a camera that shows the whole mesh: from the side of +z for a flat mesh."""
+        """Get a camera that shows the whole mesh: `CameraPreset.ISO`, or `TOP` for a flat mesh."""
         bounds = mesh.bounds() if mesh is not None else None
-        x_min, x_max, y_min, y_max, z_min, z_max = bounds or (-1, 1, -1, 1, -1, 1)
-        center = ((x_min + x_max) / 2, (y_min + y_max) / 2, (z_min + z_max) / 2)
-        radius = math.hypot(x_max - x_min, y_max - y_min, z_max - z_min) / 2 or 1.0
-        distance = radius / math.sin(math.radians(MESH_VIEW_ANGLE / 2))
-        if z_min == z_max:
-            direction, view_up = (0.0, 0.0, 1.0), (0.0, 1.0, 0.0)
-        else:
-            side = 1 / math.sqrt(3)
-            direction, view_up = (side, -side, side), (0.0, 0.0, 1.0)
-        return MeshCamera(
-            position=tuple(c + d * distance for c, d in zip(center, direction)),
-            focal_point=center,
-            view_up=view_up,
-        )
+        flat = bounds is not None and bounds[4] == bounds[5]
+        return _preset_camera(bounds, CameraPreset.TOP if flat else CameraPreset.ISO)
+
+    @staticmethod
+    def preset_camera(mesh: Optional[Mesh], preset: CameraPreset) -> MeshCamera:
+        """Get a camera that shows the whole mesh from the side that `preset` names."""
+        return _preset_camera(mesh.bounds() if mesh is not None else None, preset)
+
+
+def _preset_camera(
+    bounds: Optional[tuple[float, float, float, float, float, float]], preset: CameraPreset
+) -> MeshCamera:
+    x_min, x_max, y_min, y_max, z_min, z_max = bounds or (-1, 1, -1, 1, -1, 1)
+    center = ((x_min + x_max) / 2, (y_min + y_max) / 2, (z_min + z_max) / 2)
+    # the sphere around the mesh fits the cone of view, whatever the side
+    radius = math.hypot(x_max - x_min, y_max - y_min, z_max - z_min) / 2 or 1.0
+    distance = radius / math.sin(math.radians(MESH_VIEW_ANGLE / 2))
+    direction, view_up = _PRESET_DIRECTIONS[preset]
+    return MeshCamera(
+        position=tuple(c + d * distance for c, d in zip(center, direction)),
+        focal_point=center,
+        view_up=view_up,
+    )

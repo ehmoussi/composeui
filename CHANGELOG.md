@@ -20,6 +20,10 @@ backends' modules included, can change in any release without an entry here.
   or on a link, or with Ctrl or Shift, does not open the row. Qt tints the row under the
   pointer.
 
+- `MeshView.preset_camera(mesh, preset)` gives a camera that shows the whole mesh from a side
+  that a `CameraPreset` names: front, back, left, right, top, bottom or iso. An app sets
+  `camera` to it, from buttons such as Front, Top and Iso.
+
 - `FileUploadView.drop_area` shows the view as an area that takes the files the user drops on
   it, with its button inside, on Qt and the web. A folder gives its files of `extensions`, those
   of its folders too, read up to 10 000 files and folders. `drop_text` and `drop_hint_text` set
