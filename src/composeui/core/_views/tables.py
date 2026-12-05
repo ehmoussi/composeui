@@ -1030,10 +1030,19 @@ class TableMixin:
         set_value(self, "selected_rows", [])
         rows = notify_renderer(cast("View", self), attribute, rows)
         set_value(self, "rows", rows)
+        # where each selected row's cells are in `rows`, -1 when there are several: one pass
+        # over the rows, rather than a search of every selected row
+        wanted = {tuple(cells) for candidates in selected for cells in candidates}
+        places: dict[tuple[str, ...], int] = {}
+        if wanted:
+            for index, cells in enumerate(rows):
+                key = tuple(cells)
+                if key in wanted:
+                    places[key] = -1 if key in places else index
         found: set[int] = set()
         for candidates in selected:
-            held = [rows.index(cells) for cells in candidates if rows.count(cells) == 1]
-            found.update(held[:1])
+            held = [places.get(tuple(cells), -1) for cells in candidates]
+            found.update([place for place in held if place >= 0][:1])
         self._show_rows(sorted(found), force=True)
         return rows
 

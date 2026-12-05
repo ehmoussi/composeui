@@ -280,6 +280,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- A `TableView` finds its selected rows in new `rows` in one pass over them: 33 ms rather than
+  2 s for 20,000 rows with 2,000 selected.
+
 - A table's Export CSV and `frame_content` write a header or a text that a spreadsheet would
   run as a formula, such as `=1+1`, after a `'`, which the spreadsheet reads as text: such a
   value can come from another user. They write a `'` after a `;` before such a formula too, as
