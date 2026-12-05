@@ -244,11 +244,18 @@ class DataFrameSource:
 
     def cells(self, ids: Sequence[Hashable], columns: Sequence[str]) -> dict[Hashable, list[Any]]:
         names = [self._column(name).name for name in columns]
-        rows = _collected(
-            self._frame.filter(nw.col(self._id).is_in(list(ids))).select(
-                nw.col(self._id).alias(_CELL_ID_KEY), *names
+        frame = self._frame
+        if isinstance(frame, nw.DataFrame) and self._id_column is None:
+            # the ids are the rows' positions: read those rows alone, rather than compare
+            # each row's id with them
+            count = len(frame)
+            positions = sorted(
+                {row_id for row_id in ids if type(row_id) is int and 0 <= row_id < count}
             )
-        )
+            frame = frame[positions, :]
+        else:
+            frame = frame.filter(nw.col(self._id).is_in(list(ids)))
+        rows = _collected(frame.select(nw.col(self._id).alias(_CELL_ID_KEY), *names))
         return {
             _python_value(row[0]): [_python_value(value) for value in row[1:]]
             for row in rows.iter_rows()

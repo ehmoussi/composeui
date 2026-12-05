@@ -280,6 +280,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- A `DataFrameSource` without an `id_column` reads a window of cells from the rows at their
+  positions, rather than compare every row's id: about 0.9 ms rather than 7.5 ms on a frame of
+  1,000,000 rows.
+
 - A `TableView` finds its selected rows in new `rows` in one pass over them: 33 ms rather than
   2 s for 20,000 rows with 2,000 selected.
 
