@@ -34,7 +34,7 @@ from composeui.core.view import (
     TextRole,
 )
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
-from composeui.qtcore.theme import theme_color
+from composeui.qtcore.theme import set_theme_style, theme_text_color
 from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qimagelabel import QImageLabel
 from composeui.qtcore.widgets.qmetric import QMetric
@@ -74,8 +74,10 @@ class QtLabelRenderer(QtWidgetRenderer[LabelViewLike, QLabel]):
         # a font that sets nothing takes all of the parent's, so the body text follows the app
         rendered_object.setFont(role_font(value))
         rendered_object.setForegroundRole(role_palette_color(value))
-        color = role_color(value)
-        rendered_object.setStyleSheet(f"QLabel {{ color : {color}; }}" if color else "")
+        if role_color(value) is None:
+            set_theme_style(rendered_object)
+        else:
+            set_theme_style(rendered_object, lambda: f"QLabel {{ color : {role_color(value)}; }}")
 
 
 class ImageViewLike(ViewLike, Protocol):
@@ -333,12 +335,16 @@ class QtLogRenderer(QtWidgetRenderer[LogViewLike, QLabel]):
     @staticmethod
     def _refresh_log_type(_view: LogViewLike, rendered_object: QLabel, value: LogType) -> None:
         if value == LogType.ERROR:
-            rendered_object.setStyleSheet(f"QLabel {{ color : {theme_color('error', 'red')}; }}")
+            set_theme_style(
+                rendered_object, lambda: f"QLabel {{ color : {theme_text_color('error', 'red')}; }}"
+            )
         elif value == LogType.WARNING:
-            warning = theme_color("warning", "orange")
-            rendered_object.setStyleSheet(f"QLabel {{ color : {warning}; }}")
+            set_theme_style(
+                rendered_object,
+                lambda: f"QLabel {{ color : {theme_text_color('warning', 'orange')}; }}",
+            )
         else:
-            rendered_object.setStyleSheet("")
+            set_theme_style(rendered_object)
 
 
 #: a notification's accent, by its kind: its border and its tint behind, translucent, so it

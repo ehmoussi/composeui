@@ -18,7 +18,7 @@ from composeui.core.view import (
     SliderMixin,
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
-from composeui.qtcore.theme import theme_color
+from composeui.qtcore.theme import set_danger_style
 from composeui.qtcore.widgets.qrangeslider import QRangeSlider
 from composeui.qtcore.widgets.qswitch import QSwitch
 from composeui.qtcore.widgets.qvalueslider import QValueSlider
@@ -216,7 +216,7 @@ class CheckBoxViewLike(ViewLike, Protocol):
 
 
 class QtCheckBoxRenderer(QtWidgetRenderer[CheckBoxViewLike, QCheckBox]):
-    _invalid_style = "QCheckBox {{ color: {error}; }}"
+    _invalid_style = "QCheckBox {{ color: {text}; }}"
     #: the widget it shows
     _widget_type: ClassVar[type[QCheckBox]] = QCheckBox
 
@@ -265,9 +265,7 @@ def show_variant(button: QPushButton, variant: ButtonVariant) -> None:
     # Qt has no variants: the style draws a default button emphasized, and a destroying
     # one is red like an invalid field
     button.setDefault(variant is ButtonVariant.PRIMARY)
-    is_danger = variant is ButtonVariant.DANGER
-    error = theme_color("error", "red")
-    button.setStyleSheet(f"QPushButton {{ color: {error}; }}" if is_danger else "")
+    set_danger_style(button, is_danger=variant is ButtonVariant.DANGER)
 
 
 class ButtonViewLike(ViewLike, Protocol):

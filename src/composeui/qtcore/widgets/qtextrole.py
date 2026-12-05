@@ -8,7 +8,7 @@ from qtpy.QtGui import QFont, QPalette
 from qtpy.QtWidgets import QApplication
 
 from composeui.core.view import TextRole
-from composeui.qtcore.theme import theme_color
+from composeui.qtcore.theme import theme_text_color
 
 if TYPE_CHECKING:
     from typing import Optional
@@ -52,4 +52,4 @@ def role_color(role: TextRole) -> Optional[str]:
     """Get the name of the color of `role` that no palette holds, if it has one."""
     if role not in _ROLE_COLORS:
         return None
-    return theme_color(*_ROLE_COLORS[role])
+    return theme_text_color(*_ROLE_COLORS[role])

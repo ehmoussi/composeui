@@ -18,7 +18,7 @@ from typing_extensions import override
 
 from composeui.core._views.tables import split_pattern
 from composeui.core.view import SEARCH_DELAY_MS, as_pattern
-from composeui.qtcore.theme import theme_color
+from composeui.qtcore.theme import set_theme_style, theme_color
 from composeui.qtcore.widgets.qflowlayout import QFlowLayout
 from composeui.qtcore.widgets.qplaintext import plain_label, plain_tool_tip
 from composeui.qtcore.widgets.qtexttable import QTextTableView
@@ -316,8 +316,12 @@ class QTableFilterBar(QWidget):
         self._focused_chip = None
 
     def _mark_invalid(self, reason: str | None) -> None:
-        error = theme_color("error", "red")
-        self.value.setStyleSheet(_INVALID_STYLE.format(error=error) if reason is not None else "")
+        if reason is None:
+            set_theme_style(self.value)
+        else:
+            set_theme_style(
+                self.value, lambda: _INVALID_STYLE.format(error=theme_color("error", "red"))
+            )
         self.value.setToolTip(plain_tool_tip(reason or ""))
         self.value.setProperty("invalid", reason is not None)
 

@@ -39,7 +39,7 @@ class ValuesViewLike(ViewLike, Protocol, Generic[TValue]):
 
 
 class QtRadioGroupRenderer(QtWidgetRenderer[ValuesViewLike[TValue], QRadioGroup], Generic[TValue]):
-    _invalid_style = "QRadioButton {{ color: {error}; }}"
+    _invalid_style = "QRadioButton {{ color: {text}; }}"
 
     def __init__(self, view: ValuesViewLike[TValue]) -> None:
         super().__init__(view)

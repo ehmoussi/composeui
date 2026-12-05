@@ -829,26 +829,32 @@ _NO_MODEL_APP = _SUPERVISOR_WAITS_LONGER + textwrap.dedent(
     import os, pathlib
     from qtpy.QtCore import QTimer
     from qtpy.QtWidgets import QApplication
+    from composeui.core.theme import Palette, Theme
     from composeui.core.view import MainView
     from composeui.qtcore.qtapplication import QtApplication
 
     VERSION = 1
+    COLOR = None
 
     class LoggingApplication(QtApplication):
         def render(self, renderer_type):
             super().render(renderer_type)
+            color = QApplication.palette().window().color().name()
             with pathlib.Path(os.environ["RUNS_LOG"]).open("a") as file:
-                file.write(f"render|{VERSION}|{os.getpid()}\\n")
+                file.write(f"render|{VERSION}|{os.getpid()}|{color}\\n")
             if VERSION == 2:
                 QTimer.singleShot(0, QApplication.quit)
 
-    LoggingApplication(build_main_view=MainView).run()
+    theme = None if COLOR is None else Theme(light=Palette(base_200=COLOR))
+    LoggingApplication(build_main_view=MainView, theme=theme).run()
     """
 )
 
 
-def test_a_qt_app_without_a_model_shows_the_changed_code_in_its_window(
+@pytest.mark.parametrize("new_color", [None, "#eef2ff"])
+def test_a_qt_app_reloads_in_place_unless_its_theme_changes(
     tmp_path: Path,
+    new_color: str | None,
 ) -> None:
     pytest.importorskip("qtpy.QtWidgets")
     log = tmp_path / "runs.log"
@@ -868,14 +874,21 @@ def test_a_qt_app_without_a_model_shows_the_changed_code_in_its_window(
     )
     try:
         _wait_for(lambda: "render|1" in _text(log) and _follows(tmp_path))
-        script.write_text(_NO_MODEL_APP.replace("VERSION = 1", "VERSION = 2"))
+        changed = _NO_MODEL_APP.replace("VERSION = 1", "VERSION = 2")
+        script.write_text(changed.replace("COLOR = None", f"COLOR = {new_color!r}"))
         assert program.wait(timeout=_TIMEOUT) == 0
     finally:
         _stop(program)
 
-    (_, _, app), changed = (line.split("|") for line in log.read_text().splitlines())
-    assert app != str(program.pid)  # shown by the supervisor's child
-    assert changed == ["render", "2", app]  # in the same window and process
+    first, second = (line.split("|") for line in log.read_text().splitlines())
+    assert first[:2] == ["render", "1"]
+    assert first[2] != str(program.pid)  # shown by the supervisor's child
+    assert second[:2] == ["render", "2"]
+    if new_color is None:
+        assert second[2:] == first[2:]  # the same process and palette
+    else:
+        assert second[2] != first[2]  # a fresh QApplication applied the changed theme
+        assert second[3] == new_color
 
 
 #: a Qt app whose first save of its state fails, then reloads as any other
