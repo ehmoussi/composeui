@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 import pyqtgraph as pg
@@ -110,6 +110,8 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._series: list[Series] = []
+        #: what hovering needs of the series, kept from one move of the mouse to the next
+        self._hover_cache: _HoverCache | None = None
         self._categories: list[str] = []
         self._bar_mode = BarMode.GROUPED
         #: whether the bars lie along the bottom axis, which then shows `_y`, and the left
@@ -356,6 +358,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
 
     def _draw(self) -> None:
         """Draw each series as its kind, on its y axis, and their legend."""
+        self._hover_cache = None
         self._fit_bottom_axis()
         plot = self.getPlotItem()
         plot.showAxis("right", ChartView.has_y2(self._series, self._reference_lines))
@@ -652,8 +655,40 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         self._hover.setPos(self._view2.mapSceneToView(scene_position))
         self._hover.setVisible(True)
 
+    def _hover_state(self) -> _HoverCache:
+        """Get what hovering needs of the series, made once for each drawing.
+
+        The mouse moves many times between two drawings: each move only looks up its x.
+        """
+        if self._hover_cache is None:
+            series = []
+            for curve in self._series:
+                y_log = self._is_log(on_y2=curve.on_y2)
+                points = (
+                    ChartView.bars_of(curve, self._categories, y_log=y_log)
+                    if curve.kind is ChartKind.BAR
+                    else ChartView.drawn_points(curve, x_log=self._x_log, y_log=y_log)
+                )
+                xs = np.asarray(points[0], dtype=float)
+                ys = np.asarray(points[1], dtype=float)
+                drawn = np.isfinite(xs) & np.isfinite(ys)
+                series.append(
+                    _HoverSeries(points, xs[drawn], ys[drawn], ChartView.is_whole(curve.y))
+                )
+            self._hover_cache = _HoverCache(
+                series,
+                # as precise as the series' own times
+                ChartView.time_format(x for curve in self._series for x in curve.x)
+                if ChartView.is_x_time(self._x, self._categories)
+                else None,
+                # a bar is hovered across its group's room
+                ChartView.bar_step(self._series, self._categories) / 2,
+            )
+        return self._hover_cache
+
     def _hover_lines(self, x: float) -> list[str]:
         """Get what the hover shows at `x`: where it is, then each series' value there."""
+        hover = self._hover_state()
         if len(self._categories) > 0:
             category = round(x)
             if not 0 <= category < len(self._categories):
@@ -668,40 +703,34 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
             ]
             # the interval of the first histogram's bin there, else the x
             values = [bins[0][0], bins[0][1]] if len(bins) > 0 else [x]
-            if ChartView.is_x_time(self._x, self._categories):
-                # as precise as the series' own times
-                time_format = ChartView.time_format(x for curve in self._series for x in curve.x)
-                texts = [ChartView.time_text(value, time_format) for value in values]
+            if hover.time_format is not None:
+                texts = [ChartView.time_text(value, hover.time_format) for value in values]
             else:
                 # the unit after the last value alone
                 texts = [_format(value, "") for value in values[:-1]]
                 texts.append(_format(values[-1], self._x.unit))
             # an en dash between the ends of a bin
             lines = [" \u2013 ".join(texts)]
-        # a bar is hovered across its group's room
-        reach = ChartView.bar_step(self._series, self._categories) / 2
-        for curve in self._series:
+        for curve, drawn in zip(self._series, hover.series):
             y: float | None
-            y_log = self._is_log(on_y2=curve.on_y2)
             if curve.kind is ChartKind.HISTOGRAM:
                 found = ChartView.bin_at(curve, x)
+                y_log = self._is_log(on_y2=curve.on_y2)
                 y = None if found is None or (y_log and not found[2] > 0) else found[2]
             elif curve.kind is ChartKind.BAR:
-                point = _nearest(*ChartView.bars_of(curve, self._categories, y_log=y_log), x)
-                y = None if point is None or abs(point[0] - x) > reach else point[1]
+                point = _nearest(drawn, x)
+                y = None if point is None or abs(point[0] - x) > hover.reach else point[1]
+            elif self._is_step(curve):
+                # the value held there, rather than the next point's
+                held = ChartView.held_value(*drawn.points, x)
+                y = None if held is None or math.isnan(held) else held
             else:
-                points = ChartView.drawn_points(curve, x_log=self._x_log, y_log=y_log)
-                if self._is_step(curve):
-                    # the value held there, rather than the next point's
-                    held = ChartView.held_value(*points, x)
-                    y = None if held is None or math.isnan(held) else held
-                else:
-                    point = _nearest(*points, x)
-                    y = None if point is None else point[1]
+                point = _nearest(drawn, x)
+                y = None if point is None else point[1]
             if y is not None:
                 # in its own y axis' unit
                 unit = self._y2.unit if curve.on_y2 else self._y.unit
-                value = _format(y, unit, is_whole=ChartView.is_whole(curve.y))
+                value = _format(y, unit, is_whole=drawn.is_whole)
                 lines.append(f"{curve.name}: {value}")
         return lines
 
@@ -710,13 +739,31 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         return curve.step and curve.kind is ChartKind.LINE
 
 
-def _nearest(x_values: list[float], y_values: list[float], x: float) -> tuple[float, float] | None:
+class _HoverSeries(NamedTuple):
+    """What hovering needs of a series."""
+
+    #: its points as drawn, gaps included: a step line holds each value up to the next x
+    points: tuple[list[float], list[float]]
+    #: the x and y of the points drawn, without the gaps: the nearest one is among them
+    xs: np.ndarray[Any, np.dtype[np.float64]]
+    ys: np.ndarray[Any, np.dtype[np.float64]]
+    #: whether its values are whole numbers, shown without decimals
+    is_whole: bool
+
+
+class _HoverCache(NamedTuple):
+    """What hovering needs of a chart, until it draws again."""
+
+    series: list[_HoverSeries]
+    #: how precisely a time axis shows the x, None on another axis
+    time_format: str | None
+    #: how far from a bar's x the bar is hovered
+    reach: float
+
+
+def _nearest(drawn: _HoverSeries, x: float) -> tuple[float, float] | None:
     """Get the drawn point with the x nearest `x`, None when none is drawn."""
-    xs = np.asarray(x_values, dtype=float)
-    ys = np.asarray(y_values, dtype=float)
-    drawn = np.isfinite(xs) & np.isfinite(ys)
-    if not drawn.any():
+    if len(drawn.xs) == 0:
         return None
-    distances = np.where(drawn, np.abs(xs - x), math.inf)
-    index = int(np.argmin(distances))
-    return float(xs[index]), float(ys[index])
+    index = int(np.argmin(np.abs(drawn.xs - x)))
+    return float(drawn.xs[index]), float(drawn.ys[index])

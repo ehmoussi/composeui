@@ -156,6 +156,20 @@ def test_hovering_the_chart_shows_the_values_at_the_cursor(qtbot: QtBot) -> None
     qtbot.waitUntil(lambda: chart.hover_text() == "")
 
 
+def test_the_hover_shows_the_values_of_the_series_drawn_last(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.series = [Series.line("Pressure", [0, 1, 2], [10, 20, 30.5])]
+    view_box = _view_box(chart)
+    qtbot.waitUntil(lambda: view_box.viewRange()[0][1] >= 2)
+    _chart_scene(chart).sigMouseMoved.emit(view_box.mapViewToScene(QPointF(1.05, 15)))
+    qtbot.waitUntil(lambda: "Pressure: 20.00 kPa" in chart.hover_text().splitlines())
+
+    view.chart.series = [Series.line("Pressure", [0, 1, 2], [10, 25, 30.5])]
+    _chart_scene(chart).sigMouseMoved.emit(view_box.mapViewToScene(QPointF(0.95, 15)))
+
+    qtbot.waitUntil(lambda: "Pressure: 25.00 kPa" in chart.hover_text().splitlines())
+
+
 def test_a_step_series_holds_each_value_until_the_next_point(qtbot: QtBot) -> None:
     view, chart = _rendered_chart(qtbot)
     view.chart.series = [Series.line("Running", [0, 2, 5], [1, 3, 2], step=True)]
