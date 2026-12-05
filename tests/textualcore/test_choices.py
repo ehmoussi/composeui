@@ -326,11 +326,10 @@ async def test_a_combobox_without_a_value_shows_none() -> None:
     assert isinstance(combobox, ComposeComboBox)
 
     async with app.run_test(size=(80, 24)) as pilot:
-        await pilot.pause()
+        # the renderer sets the value after the next refresh, which a slow machine makes late
+        await _wait_until(pilot, lambda: not combobox.is_blank())
         view.shape.size.value = None
-        await pilot.pause()
-
-        assert combobox.is_blank()
+        await _wait_until(pilot, combobox.is_blank)
 
 
 @pytest.mark.asyncio
