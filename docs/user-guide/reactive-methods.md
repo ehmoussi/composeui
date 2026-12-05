@@ -111,9 +111,26 @@ what ComposeUI tracks and what causes a run.
   again if a `value_changed` callback changes another input.
 - **After an assignment on its own.** If no batch is active, the methods run before the
   assignment returns. Two separate assignments can run the same method twice.
-- **In start order.** When several methods wait to run, ComposeUI picks the one it started
-  first. At start-up, it starts the main view's methods, then those of its child views, level
-  by level in field order. It uses definition order within a class, with base classes first.
+- **After the methods that set its inputs.** When several methods wait to run, a method runs
+  after the methods that ComposeUI saw set its inputs. It then runs once for all their
+  changes. Otherwise, ComposeUI picks the method it started first. At start-up, it starts the
+  main view's methods, then those of its child views, level by level in field order. It uses
+  definition order within a class, with base classes first.
+- **Twice at start-up, if defined too early.** ComposeUI learns which method sets which input
+  when the methods run. At start-up, a method defined before the method of its view that sets
+  its input runs first, then again. Python shows a `ReactiveOrderWarning` once for each
+  message:
+
+  ```text
+  The reactive method OrderView.show_total ran before OrderView.compute_price, which sets price.text that it reads: it runs again. Define show_total after compute_price to run it once.
+  ```
+
+  Define the method after the other one, and it runs once at start-up too. To fail an app's
+  tests on it, make the warning an error, such as with
+  `filterwarnings = ["error::composeui.core.reactivity.ReactiveOrderWarning"]` for pytest.
+  There is no warning when no order helps: for a method that reads a field that a child
+  view's method sets, as a view's methods start before those of its children, for a method
+  that reads a field set by such a method, and for methods that set each other's inputs.
 - **Again in the same batch.** A method can set a field that another method reads. If the
   other method is still waiting, it does not need an extra run. If it ran already, ComposeUI
   schedules it again.

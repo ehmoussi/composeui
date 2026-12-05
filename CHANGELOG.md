@@ -314,6 +314,12 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- A reactive method runs after the reactive methods that set its inputs, once for their
+  changes. Before, it ran in start order, then again with the new values: a method defined
+  before the one that sets its input showed a stale value, then ran twice. At start-up,
+  ComposeUI still runs such a method twice, and emits a `ReactiveOrderWarning` that names the
+  method to define it after.
+
 - A `MeshView` draws the cells' edges 1 pixel wide, not 2: on a refined mesh, the wide edges
   hid the colors of a field. Set `edge_width=2` for the edges of before.
 
