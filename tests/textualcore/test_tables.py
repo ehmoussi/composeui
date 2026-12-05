@@ -210,6 +210,72 @@ async def test_enter_or_a_double_click_activates_a_table_row_unless_it_edits() -
 
 
 @pytest.mark.asyncio
+async def test_a_click_activates_a_row_with_activates_on_click_unless_it_edits_or_clicks() -> None:
+    view = CellWidgetsMainView()
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+    assert isinstance(view.variables.renderer, TextualWidgetRenderer)
+    box = view.variables.renderer.widget
+    assert isinstance(box, ComposeFilterTable)
+    table = box.table
+    events: list[tuple[object, ...]] = []
+    view.variables.selection_changed.connect(lambda rows: events.append(("selected", rows)))
+    view.variables.row_activated.connect(lambda row: events.append(("activated", row)))
+    view.variables.cell_clicked.connect(lambda row, _column: events.append(("clicked", row)))
+
+    def x(column: int) -> int:
+        """Get the offset of a column's first character."""
+        return sum(each.get_render_width(table) for each in list(table.columns.values())[:column])
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        view.variables.activates_on_click = True
+        # the header, then the rows: the stress's is the second
+        await pilot.click(table, offset=(x(1) + 1, 2))  # its name: selected, then activated
+        assert events == [("selected", [1]), ("activated", 1)]
+        await pilot.double_click(table, offset=(x(1) + 1, 2))  # its first click only
+        assert events[2:] == [("activated", 1)]
+        await pilot.click(table, offset=(x(1) + 1, 1), control=True)
+        await pilot.pause()
+        assert events[3:] == [("selected", [0])]
+        await pilot.click(table, offset=(x(4) + 1, 1))  # a link reports its click only
+        assert events[4:] == [("clicked", 0)]
+        await pilot.click(table, offset=(x(0) + 1, 1))  # a box: toggled
+        assert view.variables.rows[0][0] == "False"
+        assert events[5:] == []
+
+        view.variables.activates_on_click = False
+        await pilot.click(table, offset=(x(1) + 1, 2))
+        await pilot.pause()
+        assert events[5:] == [("selected", [1])]
+        await pilot.double_click(table, offset=(x(1) + 1, 2))
+        assert events[6:] == [("activated", 1)]
+
+
+@pytest.mark.asyncio
+async def test_a_click_activates_a_large_table_s_row_with_activates_on_click() -> None:
+    view = MillionRowsMainView()
+    view.table.selection_mode = SelectionMode.MULTIPLE
+    view.table.activates_on_click = True
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+    events: list[tuple[str, object]] = []
+    view.table.selection_changed.connect(lambda ids: events.append(("selected", ids)))
+    view.table.row_activated.connect(lambda row_id: events.append(("activated", row_id)))
+
+    async with app.run_test(size=(80, 30)) as pilot:
+        await pilot.click(ComposeSourceTable, offset=(15, 2))  # the second row's line
+        await pilot.click(ComposeSourceTable, offset=(15, 4), shift=True)  # extends only
+        assert events == [("selected", [1]), ("activated", 1), ("selected", [1, 2, 3])]
+        await pilot.double_click(ComposeSourceTable, offset=(15, 6))
+        assert events[3:] == [("selected", [1, 2, 3, 5]), ("activated", 5)]
+
+
+@pytest.mark.asyncio
 async def test_a_click_or_enter_adds_or_removes_its_row_in_a_table_selecting_several() -> None:
     view = HorizontalMainView()
     table_view = view.tables.narrow

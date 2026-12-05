@@ -158,6 +158,8 @@ class ComposeTable(DataTable[Text]):
     the user changes them, re-emitting `DataTable`'s messages through a plain composeui
     `Signal` a renderer can connect to (see `ComposeRadioSet`). `row_activated` emits a
     row on Enter, after its selection, and on a double click that edits or clicks nothing.
+    With `activates_on_click`, a click without Ctrl or Shift on such a cell emits it, after
+    selecting the row, and the double click doesn't emit it again.
 
     The user edits the cells of `editable_columns` in a `ComposeRowEditor`: F2 opens it
     on the cursor's row, a double click on the clicked cell's. It types paths too, whose
@@ -199,6 +201,8 @@ class ComposeTable(DataTable[Text]):
         self.cell_clicked: Signal[int, int] = Signal()
         self.check_all_clicked: Signal[int] = Signal()
         self.editable_columns: list[int] = []
+        #: whether a click activates a row too, instead of a double click
+        self.activates_on_click = False
         self.cell_widgets: dict[int, CellWidget] = {}
         #: the widget of each cell, by its row and column; `cell_widgets` are the columns'
         self.widget_of: Callable[[int, int], CellWidget | None] = lambda _row, _column: None
@@ -391,6 +395,12 @@ class ComposeTable(DataTable[Text]):
                 self.cell_clicked.emit(row, column)
         elif is_enabled and column in self._editable_columns(kind=kind, row=row):
             self._edit_clicked(row, column, kind, event.chain)
+        elif self.activates_on_click:
+            if event.chain == 1 and not (event.ctrl or event.shift):
+                # selected first, as Enter does; `DataTable`'s click then moves no cursor
+                self.move_cursor(row=row, animate=False)
+                self._select(row)
+                self.row_activated.emit(row)
         elif event.chain == _DOUBLE_CLICK:
             self.row_activated.emit(row)
 

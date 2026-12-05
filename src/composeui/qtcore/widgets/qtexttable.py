@@ -50,10 +50,11 @@ from composeui.core.view import (
 )
 from composeui.qtcore.widgets.qmarkicon import QMarkAnimation, mark_icon, running_frame
 from composeui.qtcore.widgets.qplaintext import plain_tool_tip
+from composeui.qtcore.widgets.qrowhover import QRowHover
 
 if TYPE_CHECKING:
     from qtpy.QtCore import QAbstractItemModel
-    from qtpy.QtGui import QKeyEvent
+    from qtpy.QtGui import QKeyEvent, QPaintEvent
 
 _Index = Union[QModelIndex, QPersistentModelIndex]
 #: the roles a cell's `CellStyle` answers
@@ -614,8 +615,11 @@ class QTextTableView(QTableView):
     indexes, in order, only when the user changes them: setting them or the table from
     code stays silent. The user edits a cell of `set_editable_columns` with a double click
     or F2, and `cell_edited` emits its row, column and new text once the editor has closed.
-    Enter emits `activated` with the current cell, as a double click that edits nothing does,
-    also on macOS, whose Enter would edit the cell instead.
+    `row_activated` emits a row on Enter, also on macOS, whose Enter would edit the cell
+    instead, and on a double click that edits nothing. With `set_activates_on_click`, a
+    click without Ctrl or Shift on a cell that edits or clicks nothing emits it, after the
+    click has selected the row, and the double click doesn't emit it again. The row under
+    the pointer is then tinted (see `QRowHover`).
     `header_clicked` emits the column whose header the user clicked; the header shows the
     order `set_sort_indicator` gives, the table never sorting its rows itself.
 
@@ -629,6 +633,7 @@ class QTextTableView(QTableView):
     """
 
     selected_rows_changed = Signal(list)
+    row_activated = Signal(int)
     cell_edited = Signal(int, int, str)
     header_clicked = Signal(int)
     cell_clicked = Signal(int, int)
@@ -672,6 +677,46 @@ class QTextTableView(QTableView):
         #: the cells with a running mark, which `_animation` turns
         self._running_marks: list[tuple[int, int]] = []
         self._animation = QMarkAnimation(self)
+        self._activates_on_click = False
+        self._hover = QRowHover(self)
+        # Qt's double click activates: not again once its first click has
+        self._is_double_click = False
+        self.activated.connect(self._activate)
+        self.clicked.connect(self._activate_clicked)
+
+    def set_activates_on_click(self, *, activates: bool) -> None:
+        self._activates_on_click = activates
+        self._hover.set_active(is_active=activates)
+
+    @override
+    def paintEvent(self, event: QPaintEvent) -> None:
+        super().paintEvent(event)
+        self._hover.paint()
+
+    def _activate(self, index: QModelIndex) -> None:
+        if not (self._activates_on_click and self._is_double_click):
+            self.row_activated.emit(index.row())
+
+    def _activate_clicked(self, index: QModelIndex) -> None:
+        modifiers = QApplication.keyboardModifiers()
+        held = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+        if not self._activates_on_click or modifiers & held:
+            return
+        row, column = index.row(), index.column()
+        edits = Qt.ItemFlag.ItemIsEditable | Qt.ItemFlag.ItemIsUserCheckable
+        clicks = self._model.kind(row, column) in (CellKind.BUTTON, CellKind.LINK)
+        if not self._model.flags(index) & edits and not (
+            clicks and self._model.style(row, column).is_enabled
+        ):
+            self.row_activated.emit(row)
+
+    @override
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        self._is_double_click = True
+        try:
+            super().mouseDoubleClickEvent(event)
+        finally:
+            self._is_double_click = False
 
     def _hold_edit(self, row: int, column: int, text: str) -> None:
         # Qt commits the editor's text before closing it: a callback answering the edit with

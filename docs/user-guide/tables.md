@@ -26,6 +26,12 @@ runs: RecordTableView[Run] = child(
 - **Activation.** Connect to `row_activated` to open a row: a double click, or Enter, emits the
   row's index in `rows`. A double click on a cell that edits, or on a button or a link, does not. On
   Textual and the web, Enter also selects the row first.
+- **Open on a click.** Set `activates_on_click = True` to open a row with one click, as in
+  a list of files where each row opens its file. The click selects the row, then
+  `row_activated` emits. A double click emits once, for its first click. A click on a cell
+  that edits, on a button or on a link does not open the row. A click with Ctrl or Shift only
+  selects. The app sets the option: a study does not save it. To show that a click opens the
+  row, Qt tints the row under the pointer, and the web shows a hand pointer.
 - **Edits.** The table parses an edited cell into the type of its field, through the `cattrs`
   converter of the views. In an enum's cell, the user types a member's value as the cell
   shows it, such as `1` or `red`, not the member's name. `record_edited` emits the old and
@@ -504,7 +510,9 @@ filters.
 - **The selection** is a list of ids: `selected_ids`. A new order keeps the selected rows
   that it still shows. A click on a row selects it. With `SelectionMode.MULTIPLE`, the
   click adds the row, or removes it if it is selected. `selection_changed` emits the ids.
-  A double click, or Enter, emits the id of the row with `row_activated`.
+  A double click, or Enter, emits the id of the row with `row_activated`. With
+  `activates_on_click`, a click without Ctrl or Shift emits it too, as on any table (see
+  [A table of records](#a-table-of-records)).
 - **Ctrl+C** copies the selected rows, in their order, as tab-separated text that a
   spreadsheet takes. Each row is a line, with its cells as shown, and without the headers
   (`selection_text`). The view reads the rows from the source a window at a time.
