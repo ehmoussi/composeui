@@ -689,6 +689,21 @@ def test_a_table_s_cells_and_headers_look_as_the_view_says() -> None:
         assert "motion-safe:animate-spin" in marks["Running"]
         assert "motion-safe:animate-spin" not in marks["Queued"]
         assert "Since 10:02" in runs.text
+        # each state in a badge of its role's color, the neutral one in the text's color
+        badges = [
+            set(str(attributes.get("class")).split())
+            for _, attributes in runs.descendants
+            if "badge" in str(attributes.get("class")).split()
+        ]
+        assert badges == [
+            {"badge", "badge-sm", "cui-cell-badge", "badge-info"},
+            {"badge", "badge-sm", "cui-cell-badge"},
+        ]
+        # a check box shows no badge
+        assert not any(
+            "badge" in str(attributes.get("class"))
+            for _, attributes in _element(page, f"{table_id}-row-0").descendants
+        )
 
 
 def test_a_table_s_cell_widgets_post_their_edits_and_clicks() -> None:

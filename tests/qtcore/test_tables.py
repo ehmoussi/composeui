@@ -773,6 +773,40 @@ def test_a_running_mark_turns_while_its_table_shows_and_screen_readers_read_each
     assert not timer.isActive()
 
 
+def test_a_cell_s_badge_is_drawn_in_its_role_s_color_but_not_over_a_check_box(
+    qtbot: QtBot,
+) -> None:
+    view = StyledTablesMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 400)
+    window.show()
+    qtbot.waitExposed(window)
+
+    def blue(table: QTextTableView, row: int, column: int) -> float:
+        """Get how much bluer than red a cell's pixels are, on average."""
+        image = table.viewport().grab(table.visualRect(table.model().index(row, column)))
+        pixels = image.toImage()
+        colors = [
+            pixels.pixelColor(x, y) for x in range(pixels.width()) for y in range(pixels.height())
+        ]
+        return sum(color.blue() - color.red() for color in colors) / len(colors)
+
+    # the running run's state on a blue pill, gone with its badge
+    runs = _table(view.runs)
+    badged = blue(runs, 0, 1)
+    view.runs.cell_styles = {(0, 1): CellStyle(mark=NodeMark.RUNNING)}
+    assert badged > blue(runs, 0, 1) + 5
+    # a check box with a badge drawn as one without, on a row of the same color
+    points = _table(view.points)
+    box, plain = (
+        points.viewport().grab(points.visualRect(points.model().index(row, 4))).toImage()
+        for row in (0, 2)
+    )
+    assert box == plain
+
+
 # Qt warned "commitData called with an editor that does not belong to this view"
 @pytest.mark.qt_log_level_fail("WARNING")
 @pytest.mark.qt_log_ignore("propagateSizeHints")

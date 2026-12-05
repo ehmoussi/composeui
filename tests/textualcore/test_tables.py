@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Optional
 
 from attrs import Factory
+from rich.color import Color
 from textual.app import App
 from textual.binding import Binding
 from textual.coordinate import Coordinate
@@ -359,6 +360,15 @@ async def test_a_table_s_cells_and_headers_look_as_the_view_says() -> None:
         assert app.animation_level == "full"
         assert [str(runs.get_row_at(row)[1])[0] for row in range(2)] == ["◌", "◷"]
         assert runs.auto_refresh is None
+        # each run's state in a badge of its role's color; a check box with none
+        assert [str(span.style) for span in runs.get_row_at(0)[1].spans][-1] == (
+            "black on dodger_blue1"
+        )
+        assert str(runs.get_row_at(0)[1]).endswith(" Since 10:02 ")
+        assert not any("green3" in str(span.style) for span in rows[0][4].spans)
+        # a mark and a badge keep their colors on a background
+        warning = rows[2][3].get_style_at_offset(app.console, 0)
+        assert (warning.color, warning.bgcolor) == (Color.parse("orange1"), Color.parse("#fde68a"))
         # a click on a box toggles it, unless disabled
         await pilot.click(table, offset=(x(4) + 1, 2))
         await pilot.click(table, offset=(x(4) + 1, 3))

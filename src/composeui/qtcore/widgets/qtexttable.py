@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Callable, Optional, Union
+from typing import TYPE_CHECKING, Any, Callable, Final, Optional, Union
 
 from qtpy.QtCore import (
     QAbstractTableModel,
@@ -11,6 +11,7 @@ from qtpy.QtCore import (
     QObject,
     QPersistentModelIndex,
     QRect,
+    QRectF,
     QSize,
     Qt,
     QTimer,
@@ -39,6 +40,7 @@ from typing_extensions import override
 from composeui.core._views.tables import PLAIN_CELL
 from composeui.core.view import (
     CHECKED_TEXTS,
+    BadgeRole,
     CellKind,
     CellStyle,
     CellWidget,
@@ -62,6 +64,14 @@ _STYLE_ROLES = (
     Qt.ItemDataRole.ToolTipRole,
     Qt.ItemDataRole.AccessibleTextRole,
 )
+#: a badge's color by its role, as the web's: None for the palette's neutral one
+_BADGE_COLORS: Final = {
+    BadgeRole.NEUTRAL: None,
+    BadgeRole.INFO: "#2563eb",
+    BadgeRole.SUCCESS: "#16a34a",
+    BadgeRole.WARNING: "#d97706",
+    BadgeRole.ERROR: "#dc2626",
+}
 #: the cells `QCellDelegate` draws a widget in, rather than Qt
 _DRAWN_KINDS = (
     CellKind.BUTTON,
@@ -317,6 +327,10 @@ class QCellDelegate(QStyledItemDelegate):
     @override
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: _Index) -> None:
         widget = self._widget(index)
+        badge = self._model.style(index.row(), index.column()).badge
+        if widget is None and badge is not None:
+            self._paint_badge(painter, option, index, badge)
+            return
         if widget is None or widget.kind not in _DRAWN_KINDS:
             super().paint(painter, option, index)
             return
@@ -357,6 +371,52 @@ class QCellDelegate(QStyledItemDelegate):
         if is_enabled:
             button.state |= QStyle.StateFlag.State_Enabled
         style.drawControl(QStyle.ControlElement.CE_PushButton, button, painter, view)
+
+    def _paint_badge(
+        self, painter: QPainter, option: QStyleOptionViewItem, index: _Index, badge: BadgeRole
+    ) -> None:
+        """Draw the cell's background and mark, then its text in a pill of the role's color.
+
+        The pill is the role's color, light over the cell, so the cell's text color reads
+        on it, in a light and a dark theme.
+        """
+        view: Optional[QWidget] = option.widget  # None when painted outside a view
+        style = view.style() if view is not None else QApplication.style()
+        item = QStyleOptionViewItem(option)
+        self.initStyleOption(item, index)
+        area = style.subElementRect(QStyle.SubElement.SE_ItemViewItemText, item, view)
+        text, item.text = item.text, ""
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, item, painter, view)
+        metrics = item.fontMetrics
+        padding = metrics.averageCharWidth()
+        shown = metrics.elidedText(
+            text, Qt.TextElideMode.ElideRight, max(area.width() - 2 * padding, 0)
+        )
+        height = metrics.height() + 4
+        pill = QRect(
+            area.left(),
+            area.center().y() - height // 2,
+            min(metrics.horizontalAdvance(shown) + 2 * padding, area.width()),
+            height,
+        )
+        name = _BADGE_COLORS[badge]
+        color = QColor(name) if name is not None else item.palette.color(QPalette.ColorRole.Mid)
+        fill = QColor(color)
+        fill.setAlpha(56)
+        is_enabled = bool(item.state & QStyle.StateFlag.State_Enabled)
+        group = QPalette.ColorGroup.Normal if is_enabled else QPalette.ColorGroup.Disabled
+        is_selected = bool(item.state & QStyle.StateFlag.State_Selected)
+        role = QPalette.ColorRole.HighlightedText if is_selected else QPalette.ColorRole.Text
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(color)
+        painter.setBrush(fill)
+        radius = height / 2
+        painter.drawRoundedRect(QRectF(pill).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+        painter.setPen(item.palette.color(group, role))
+        painter.setFont(item.font)
+        painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, shown)
+        painter.restore()
 
     @override
     def editorEvent(

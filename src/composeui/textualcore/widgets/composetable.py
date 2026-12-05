@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar, Optional
+from typing import TYPE_CHECKING, ClassVar, Final, Optional
 
+from rich.style import Style
 from rich.text import Text
 from textual.binding import Binding
 from textual.containers import Vertical
@@ -15,6 +16,7 @@ from composeui.core._views.tables import PLAIN_CELL
 from composeui.core.signal import Signal
 from composeui.core.view import (
     CHECKED_TEXTS,
+    BadgeRole,
     CellKind,
     CellStyle,
     CellWidget,
@@ -46,6 +48,16 @@ _PATH_KINDS = (CellKind.FILE_PATH, CellKind.FOLDER_PATH, CellKind.SAVE_PATH)
 _DOUBLE_CLICK = 2
 #: a check box cell or a check-all header, by whether it's checked (None: some rows)
 _BOXES = {True: "\u2611", False: "\u2610", None: "\u25a3"}
+
+
+#: a badge's colors by its role: black text, which reads on each in any terminal's theme
+_BADGE_STYLES: Final = {
+    BadgeRole.NEUTRAL: Style(color="black", bgcolor="grey70"),
+    BadgeRole.INFO: Style(color="black", bgcolor="dodger_blue1"),
+    BadgeRole.SUCCESS: Style(color="black", bgcolor="green3"),
+    BadgeRole.WARNING: Style(color="black", bgcolor="orange1"),
+    BadgeRole.ERROR: Style(color="black", bgcolor="red1"),
+}
 
 
 class ComposeOptionPicker(ModalScreen[Optional[str]]):
@@ -285,6 +297,8 @@ class ComposeTable(DataTable[Text]):
         """Show a cell: its mark, then its text or its widget's, as its style says."""
         content = self._content(row, column, cells)
         style = self._style(row, column)
+        if style.badge is not None and self._widget(column, row) is None:
+            content = Text.assemble((f" {content.plain} ", _BADGE_STYLES[style.badge]))
         if style.mark is not None:
             # a running mark stands still: Textual can't change a cell without drawing all those
             # shown again, 10 times a second
@@ -293,7 +307,8 @@ class ComposeTable(DataTable[Text]):
         if not style.is_enabled:
             content.stylize("dim")
         if style.background is not None:
-            content.stylize(f"{style.text_color} on {style.background}")
+            # under the mark's and the badge's colors, which keep theirs
+            content.stylize_before(f"{style.text_color} on {style.background}")
         return content
 
     def _content(self, row: int, column: int, cells: list[str]) -> Text:
