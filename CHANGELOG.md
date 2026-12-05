@@ -14,6 +14,12 @@ backends' modules included, can change in any release without an entry here.
 - `MeshView.edge_width` and `MeshView.edge_color` set the width in pixels and the color of the
   cells' edges, on Qt and the web. Line cells keep their own width.
 
+- `activates_on_click` on a table (`TableView`, `RecordTableView`, `SourceTableView`) opens a
+  row with one click, on Qt, Textual and the web: the click selects the row, then
+  `row_activated` emits. A double click emits once. A click on a cell that edits, on a button
+  or on a link, or with Ctrl or Shift, does not open the row. Qt tints the row under the
+  pointer.
+
 - `FileUploadView.drop_area` shows the view as an area that takes the files the user drops on
   it, with its button inside, on Qt and the web. A folder gives its files of `extensions`, those
   of its folders too, read up to 10 000 files and folders. `drop_text` and `drop_hint_text` set

@@ -89,6 +89,7 @@ class TextualSourceTableRenderer(
                 "sort_descending": lambda _view, _table, _value: None,
                 # each click asks the view, which knows the mode
                 "selection_mode": lambda _view, _table, _value: None,
+                "activates_on_click": self._refresh_activates_on_click,
                 "selected_ids": self._repaint,
                 "texts": self._refresh_texts,
                 "export_filename": self._refresh_export_filename,
@@ -152,6 +153,12 @@ class TextualSourceTableRenderer(
         _view: SourceTableViewLike, rendered_object: ComposeDataFilterTable, value: bool
     ) -> None:
         rendered_object.table.loading = value
+
+    @staticmethod
+    def _refresh_activates_on_click(
+        _view: SourceTableViewLike, rendered_object: ComposeDataFilterTable, value: bool
+    ) -> None:
+        rendered_object.table.activates_on_click = value
 
     @staticmethod
     def _refresh_texts(
@@ -260,6 +267,7 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
                 "headers": self._refresh_headers,
                 "filter_texts": self._refresh_filter_texts,
                 "selection_mode": self._refresh_selection_mode,
+                "activates_on_click": self._refresh_activates_on_click,
                 # shown with `shown_rows`, which the view always sends next
                 "rows": lambda _view, _table, _value: None,
                 "sortable_columns": self._refresh_sort,
@@ -323,6 +331,12 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
         rendered_object.bar.set_texts(value)
         rendered_object.bar.set_count(_count_text(view, view.shown_rows))
         rendered_object.empty.update(value.get("no_match", ""))
+
+    @staticmethod
+    def _refresh_activates_on_click(
+        _view: TableViewLike, rendered_object: ComposeFilterTable, value: bool
+    ) -> None:
+        rendered_object.table.activates_on_click = value
 
     @staticmethod
     def _refresh_selection_mode(

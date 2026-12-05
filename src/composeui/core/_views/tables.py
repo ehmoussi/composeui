@@ -938,7 +938,9 @@ class TableMixin:
     the user changes them. New `rows` keep each selected row selected when they hold it
     exactly once, wherever it moved, and drop it otherwise. `row_activated` emits a row's
     index when the user opens it: a double click on a cell that doesn't edit or click, or
-    Enter, which also selects it on Textual and the web.
+    Enter, which also selects it on Textual and the web. With `activates_on_click`, a
+    click on such a cell selects the row and opens it, and the double click opens it once;
+    a click with Ctrl or Shift only selects.
 
     The user edits the cells of the columns in `editable_columns` (none by default).
     `cell_edited` emits the row, the column and the new text while `rows` still holds the
@@ -1141,6 +1143,8 @@ class TableMixin:
     selection_changed: Signal[list[int]] = attrs.Factory(Signal[list[int]])
     #: the user opened a row (a double click, Enter): its index in `rows`
     row_activated: Signal[int] = attrs.Factory(Signal[int])
+    #: whether a click opens a row too, instead of a double click: the app's, not a study's
+    activates_on_click: bool = attrs.field(default=False, metadata={OMIT: True})
     editable_columns: list[int] = attrs.Factory(list[int])
     cell_edited: Signal[int, int, str] = attrs.Factory(Signal[int, int, str])
     #: `rows` holds the user's edit: its row, its column and the cell's text
@@ -2150,7 +2154,8 @@ class SourceTableView(View):
     `selected_ids` holds their ids, and `selection_changed` emits them when the user
     changes them. The ids the app sets are kept as they are. A new order (a search, a
     filter, the source's `changed`) drops the selected rows it hides, and
-    `selection_changed` emits. `row_activated` emits a row's id (a double click, Enter).
+    `selection_changed` emits. `row_activated` emits a row's id (a double click, Enter,
+    or a click with `activates_on_click`, as on `TableView`).
 
     A study saves the settings and `selected_ids`, as JSON values (e.g. integers), and
     never the rows or the source: the app gives the view its source again.
@@ -2369,6 +2374,8 @@ class SourceTableView(View):
     # signals
     selection_changed: Signal[list[Any]] = attrs.Factory(Signal[list[Any]])
     row_activated: Signal[Any] = attrs.Factory(Signal[Any])
+    #: whether a click opens a row too, instead of a double click: the app's, not a study's
+    activates_on_click: bool = attrs.field(default=False, metadata={OMIT: True})
     #: the rows shown have a new order, e.g. to show `row_count`: a sort, a search, a
     #: filter, the source's change
     ordered: SignalNoArgs = attrs.Factory(SignalNoArgs)

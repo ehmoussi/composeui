@@ -428,6 +428,27 @@ def test_activating_a_table_row_emits_it_leaving_the_selection_to_its_click(
     assert activated == [2]
 
 
+def test_a_table_s_rows_are_marked_for_tables_js_once_a_click_opens_them(
+    tables: tuple[TestClient, HorizontalMainView],
+) -> None:
+    client, view = tables
+    table = view.tables.narrow
+    table_id = _widget_id(table.renderer)
+    marks = "data-activate-on-click"
+    assert marks not in _element(client.get("/").text, f"{table_id}-row-0").attributes
+
+    def activate_on_click() -> None:
+        table.activates_on_click = True
+
+    # set while a request that changes nothing else is handled: its answer swaps the rows
+    table.row_activated.connect(activate_on_click)
+    body = client.post(
+        f"/_composeui/widget/{table_id}", data={"event": "activate_row", "row": "1"}
+    ).text
+    rows = range(len(table.rows))
+    assert all(marks in _element(body, f"{table_id}-row-{row}").attributes for row in rows)
+
+
 def test_each_click_adds_or_removes_its_row_in_a_table_selecting_several(
     tables: tuple[TestClient, HorizontalMainView],
 ) -> None:
@@ -1349,6 +1370,29 @@ def test_a_large_table_s_row_selected_by_a_click_keeps_the_focus(
     # a row a stale page still shows: the rows as they now are, nothing selected
     assert _window(select("1000000"), table_id)[0].get("aria-rowindex") == "52"
     assert main_view.table.selected_ids == [54]
+
+
+def test_a_large_table_s_rows_are_marked_for_tables_js_once_a_click_opens_them(
+    million_views: list[MillionRowsMainView], million_client: TestClient
+) -> None:
+    page = million_client.get("/").text
+    (main_view,) = million_views
+    table = main_view.table
+    table_id = _widget_id(table.renderer)
+    marks = "data-activate-on-click"
+    assert all(marks not in row for row in _window(page, table_id))
+
+    def activate_on_click() -> None:
+        table.activates_on_click = True
+
+    # set while a request that changes nothing else is handled: its answer swaps the rows
+    table.row_activated.connect(activate_on_click)
+    response: httpx.Response = million_client.post(
+        f"/_composeui/widget/{table_id}", data={"event": "activate_row", "row": "3"}
+    )
+    rows = _window(response.text, table_id)
+    assert len(rows) > 0
+    assert all(marks in row for row in rows)
 
 
 def test_a_large_table_s_row_activated_emits_its_id(

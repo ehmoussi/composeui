@@ -66,9 +66,10 @@ class ComposeSourceTable(ScrollView, can_focus=True):
     the table scrolling to keep it shown. The table selects no row itself: `row_clicked`
     emits the position of the row the user clicked, or the cursor's on Space, and whether
     Shift extends the selection to it. `row_activated` emits it on a double click or
-    Enter. A selected row has the primary color. `copy_requested` emits on Ctrl+C. Its
-    key `e` asks where to export the rows as CSV, which `export_path_chosen` emits, unless
-    `set_export_filename` took it away.
+    Enter; with `activates_on_click`, on a click without Ctrl or Shift instead of a double
+    click, after `row_clicked`. A selected row has the primary color. `copy_requested`
+    emits on Ctrl+C. Its key `e` asks where to export the rows as CSV, which
+    `export_path_chosen` emits, unless `set_export_filename` took it away.
     """
 
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -120,6 +121,8 @@ class ComposeSourceTable(ScrollView, can_focus=True):
         self.header_clicked: Signal[int] = Signal()
         self.row_clicked: Signal[int, bool] = Signal()
         self.row_activated: Signal[int] = Signal()
+        #: whether a click activates a row too, instead of a double click
+        self.activates_on_click = False
         self.copy_requested: SignalNoArgs = SignalNoArgs()
         self.export_path_chosen: Signal[Path] = Signal()
         #: the name the export's dialog offers; None: no export
@@ -188,9 +191,16 @@ class ComposeSourceTable(ScrollView, can_focus=True):
                 self.cursor = row
                 self.refresh()
                 if event.chain == 2:  # noqa: PLR2004 (a double click)
-                    self.row_activated.emit(row)
+                    if not self.activates_on_click:  # else its first click has
+                        self.row_activated.emit(row)
                 else:
                     self.row_clicked.emit(row, event.shift)
+                    if (
+                        self.activates_on_click
+                        and event.chain == 1
+                        and not (event.ctrl or event.shift)
+                    ):
+                        self.row_activated.emit(row)
             return
         number_width = self._number_width()
         count = len(self._table.headers)

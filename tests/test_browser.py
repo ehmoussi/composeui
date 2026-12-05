@@ -293,18 +293,22 @@ def grid_base_url() -> Iterator[str]:
 
 
 class _PlacesApp(WebApplication[EditableTableMainView]):
-    """Places whose notes are editable; the status bar names each place the user opens."""
+    """Places whose notes are editable; the status bar counts the places the user opened."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, activates_on_click: bool = False) -> None:
         super().__init__(build_main_view=EditableTableMainView)
+        self._activates_on_click = activates_on_click
 
     @override
     def setup_session(self, main_view: EditableTableMainView) -> None:
         main_view.status_bar.timeout = 0
         places = main_view.places
+        places.activates_on_click = self._activates_on_click
+        opened: list[str] = []
 
         def show_opened(row: int) -> None:
-            main_view.status_bar.show_message(f"Opened {places.rows[row][0]}")
+            opened.append(places.rows[row][0])
+            main_view.status_bar.show_message(f"Opened {opened[-1]} ({len(opened)})")
 
         places.row_activated.connect(show_opened)
 
@@ -4153,16 +4157,21 @@ def test_a_double_click_or_enter_opens_a_table_row_once_selected_unless_it_edits
     lake, harbour = (page.get_by_role("row").filter(has_text=name) for name in ("Lake", "Harbour"))
     status_bar = page.locator("footer")
 
+    # a click only selects
+    with _posted(page):
+        harbour.get_by_text("Harbour").click()
+    expect(harbour).to_have_attribute("aria-current", "true")
+    expect(page.locator(".htmx-added")).to_have_count(0)
     with _posted(page):
         lake.get_by_text("Lake").dblclick()
-    expect(status_bar).to_have_text("Opened Lake")
+    expect(status_bar).to_have_text("Opened Lake (1)")
     expect(lake).to_have_attribute("aria-current", "true")
     expect(page.locator(".htmx-added")).to_have_count(0)
 
     harbour.focus()
     with _posted(page):
         page.keyboard.press("Enter")
-    expect(status_bar).to_have_text("Opened Harbour")
+    expect(status_bar).to_have_text("Opened Harbour (2)")
     expect(harbour).to_have_attribute("aria-current", "true")
     expect(page.locator(".htmx-added")).to_have_count(0)
 
@@ -4174,7 +4183,45 @@ def test_a_double_click_or_enter_opens_a_table_row_once_selected_unless_it_edits
     with _posted(page):
         note.press("Enter")
     expect(note).to_have_count(0)
-    expect(status_bar).to_have_text("Opened Harbour")
+    expect(status_bar).to_have_text("Opened Harbour (2)")
+
+
+def test_a_click_opens_a_table_row_once_selected_unless_it_edits(browser: Browser) -> None:
+    app = _PlacesApp(activates_on_click=True).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        lake, harbour = (
+            page.get_by_role("row").filter(has_text=name) for name in ("Lake", "Harbour")
+        )
+        status_bar = page.locator("footer")
+
+        lake.get_by_text("Lake").click()
+        expect(status_bar).to_have_text("Opened Lake (1)")
+        expect(lake).to_have_attribute("aria-current", "true")
+        # a double click opens it once, by its first click (the row selected stays, so the
+        # browser sends the double click); Ctrl+click only selects
+        expect(page.locator(".htmx-added")).to_have_count(0)
+        lake.get_by_text("Lake").dblclick()
+        expect(status_bar).to_have_text("Opened Lake (2)")
+        with _posted(page):
+            harbour.get_by_text("Harbour").click(modifiers=["Control"])
+        expect(harbour).to_have_attribute("aria-current", "true")
+        # a note's clicks open nothing: its double click edits it
+        expect(page.locator(".htmx-added")).to_have_count(0)
+        with _posted(page):
+            lake.get_by_text("Calm").dblclick()
+        note = lake.get_by_label("Note")
+        expect(note).to_be_focused()
+        expect(page.locator(".htmx-added")).to_have_count(0)
+        with _posted(page):
+            note.press("Escape")
+        expect(note).to_have_count(0)
+        # Enter opens a row too: the count shows that nothing else opened one
+        expect(page.locator(".htmx-added")).to_have_count(0)
+        harbour.focus()
+        page.keyboard.press("Enter")
+        expect(status_bar).to_have_text("Opened Harbour (3)")
 
 
 def test_a_row_clicked_before_the_last_click_is_answered_shows_selected(

@@ -28,9 +28,10 @@ from typing_extensions import override
 from composeui.core.colorscale import text_color
 from composeui.qtcore.widgets.qfiltertable import QTableFilterBar
 from composeui.qtcore.widgets.qplaintext import plain_label
+from composeui.qtcore.widgets.qrowhover import QRowHover
 
 if TYPE_CHECKING:
-    from qtpy.QtGui import QKeyEvent
+    from qtpy.QtGui import QKeyEvent, QPaintEvent
 
 _Index = Union[QModelIndex, QPersistentModelIndex]
 
@@ -135,7 +136,9 @@ class QSourceTableView(QTableView):
 
     The table selects no row itself: `row_clicked` emits the position the user clicked,
     or the current one on Space, and whether Shift extends the selection to it.
-    `row_activated` emits it on a double click, Enter or Return. `copy_requested` emits
+    `row_activated` emits it on a double click, Enter or Return; with
+    `set_activates_on_click`, on a click without Ctrl or Shift instead of a double click,
+    after `row_clicked`, the row under the pointer tinted (see `QRowHover`). `copy_requested` emits
     on the platform's Copy shortcut (Ctrl+C), `export_requested` on `export_action`, in
     the table's context menu.
     """
@@ -164,8 +167,10 @@ class QSourceTableView(QTableView):
         self.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         columns.setSectionsClickable(True)
         columns.sectionClicked.connect(self._header_clicked)
+        self._activates_on_click = False
+        self._hover = QRowHover(self)
         self.clicked.connect(self._row_clicked)
-        self.doubleClicked.connect(lambda index: self.row_activated.emit(index.row()))
+        self.doubleClicked.connect(self._row_double_clicked)
         self.export_action = QAction(self)
         self.export_action.triggered.connect(self.export_requested.emit)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
@@ -184,9 +189,25 @@ class QSourceTableView(QTableView):
         else:
             super().keyPressEvent(event)
 
+    def set_activates_on_click(self, *, activates: bool) -> None:
+        self._activates_on_click = activates
+        self._hover.set_active(is_active=activates)
+
+    @override
+    def paintEvent(self, event: QPaintEvent) -> None:
+        super().paintEvent(event)
+        self._hover.paint()
+
     def _row_clicked(self, index: QModelIndex) -> None:
         modifiers = QApplication.keyboardModifiers()
         self.row_clicked.emit(index.row(), bool(modifiers & Qt.KeyboardModifier.ShiftModifier))
+        held = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+        if self._activates_on_click and not modifiers & held:
+            self.row_activated.emit(index.row())
+
+    def _row_double_clicked(self, index: QModelIndex) -> None:
+        if not self._activates_on_click:  # else its first click has
+            self.row_activated.emit(index.row())
 
     def set_sort_indicator(self, sort: Optional[tuple[int, bool]]) -> None:
         """Show the order: by a column, descending or not; None for the source's own."""

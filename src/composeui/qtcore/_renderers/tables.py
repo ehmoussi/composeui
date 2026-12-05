@@ -21,8 +21,6 @@ from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from qtpy.QtCore import QModelIndex
-
     from composeui.core.signal import Signal
     from composeui.core.view import CellStyle, CellWidget, HeaderGroup
 
@@ -42,6 +40,7 @@ class TableViewLike(ViewLike, Protocol):
     shown_rows: list[int]
     selection_changed: Signal[list[int]]
     row_activated: Signal[int]
+    activates_on_click: bool
     editable_columns: list[int]
     cell_edited: Signal[int, int, str]
     cell_widgets: dict[int, CellWidget]
@@ -136,6 +135,7 @@ class QtSourceTableRenderer(QtWidgetRenderer[SourceTableViewLike, QDataFilterTab
                 "sort_descending": lambda _view, _table, _value: None,
                 # each click asks the view, which knows the mode
                 "selection_mode": lambda _view, _table, _value: None,
+                "activates_on_click": self._refresh_activates_on_click,
                 "selected_ids": self._repaint,
                 "texts": self._refresh_texts,
                 "export_filename": self._refresh_export_filename,
@@ -189,6 +189,12 @@ class QtSourceTableRenderer(QtWidgetRenderer[SourceTableViewLike, QDataFilterTab
         table.set_sort_indicator(sort)
         rendered_object.bar.set_count(view.count_text)
         rendered_object.empty.setVisible(view.row_count == 0 and view.count_text != "")
+
+    @staticmethod
+    def _refresh_activates_on_click(
+        _view: SourceTableViewLike, rendered_object: QDataFilterTable, value: bool
+    ) -> None:
+        rendered_object.table.set_activates_on_click(activates=value)
 
     @staticmethod
     def _refresh_texts(
@@ -285,6 +291,7 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
                 "headers": self._refresh_headers,
                 "filter_texts": self._refresh_filter_texts,
                 "selection_mode": self._refresh_selection_mode,
+                "activates_on_click": self._refresh_activates_on_click,
                 # shown with `shown_rows`, which the view always sends next
                 "rows": lambda _view, _table, _value: None,
                 "sortable_columns": self._refresh_sort,
@@ -316,8 +323,8 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
             self._rendered_object = QFilterTable()
             table, bar = self._rendered_object.table, self._rendered_object.bar
             self._connect(table.selected_rows_changed, self._update_selected_rows)
-            # a double click that edits nothing, or Enter (see `QTextTableView`)
-            self._connect(table.activated, self._activate_row)
+            # a double click that edits nothing, Enter, or a click (see `QTextTableView`)
+            self._connect(table.row_activated, self._activate_row)
             self._connect(table.cell_edited, self._update_cell)
             self._connect(table.cell_clicked, self._click_cell)
             self._connect(table.browse_clicked, self._browse)
@@ -357,6 +364,12 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
         _view: TableViewLike, rendered_object: QFilterTable, value: SelectionMode
     ) -> None:
         rendered_object.table.set_multiple_selection(is_multiple=value is SelectionMode.MULTIPLE)
+
+    @staticmethod
+    def _refresh_activates_on_click(
+        _view: TableViewLike, rendered_object: QFilterTable, value: bool
+    ) -> None:
+        rendered_object.table.set_activates_on_click(activates=value)
 
     @staticmethod
     def _refresh_sort(view: TableViewLike, rendered_object: QFilterTable, _value: Any) -> None:
@@ -491,8 +504,8 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
         """Get the widget of the cell at `position` among the rows shown."""
         return self._view.cell_widget(self._view.shown_rows[position], column)
 
-    def _activate_row(self, index: QModelIndex) -> None:
-        self._view.row_activated.emit(self._view.shown_rows[index.row()])
+    def _activate_row(self, position: int) -> None:
+        self._view.row_activated.emit(self._view.shown_rows[position])
 
     def _browse(self, position: int, column: int) -> None:
         """Pick a path in the cell's Qt dialog, then the cell's text; nothing if cancelled.

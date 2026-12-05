@@ -86,6 +86,7 @@ class TableViewLike(ViewLike, Protocol):
     shown_rows: list[int]
     selection_changed: Signal[list[int]]
     row_activated: Signal[int]
+    activates_on_click: bool
     editable_columns: list[int]
     cell_edited: Signal[int, int, str]
     cell_widgets: dict[int, CellWidget]
@@ -521,7 +522,9 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
     show it selected, each row keeping its own id so htmx gives the focus back to the
     row that had it. Selecting one row, it is the current one (`aria-current`).
     Selecting several, the table is a grid whose rows are each selected or not
-    (`aria-selected`), and a click adds or removes its row.
+    (`aria-selected`), and a click adds or removes its row. A double click on a row, or
+    Enter, then activates it, posted by `tables.js`; with `activates_on_click`, a click
+    instead of a double click (`data-activate-on-click`).
 
     Double clicking a cell of `editable_columns`, or pressing F2 on its row (see
     `tables.js`), edits it. The table comes back with a field in the cell, named by its
@@ -571,6 +574,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 "filter_texts": self._mark_dirty,
                 "file_texts": self._mark_dirty,
                 "selection_mode": self._mark_dirty,
+                "activates_on_click": self._part_marker("body"),
                 "rows": self._refresh_rows,
                 "sortable_columns": self._mark_dirty,
                 "filterable_columns": self._mark_dirty,
@@ -893,10 +897,16 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             ' hx-trigger="activate"'
             """ hx-vals='{{"event": "select", "row": "{index}"}}'"""
             ' hx-swap="none"'
-            # a double click or Enter then activates it (see `tables.js`)
-            ' data-activate="{index}">'
+            # a double click, Enter, or a click then activates it (see `tables.js`)
+            ' data-activate="{index}"{on_click}>'
             "{cells}</tr>"
-        ).format(widget_id=self.widget_id, index=index, selected=selected, cells=cells)
+        ).format(
+            widget_id=self.widget_id,
+            index=index,
+            selected=selected,
+            on_click=_on_click(self._view.activates_on_click),
+            cells=cells,
+        )
 
     def _cell_html(self, row: int, column: int, text: str, style: CellStyle) -> Markup:
         """Render a cell: its mark, then its text, widget or field, as `style` says."""
@@ -1378,11 +1388,17 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         return self._view.selection_mode is SelectionMode.MULTIPLE
 
 
+def _on_click(activates: bool) -> Markup:
+    """Mark a row that a click activates, for `tables.js`."""
+    return Markup(" data-activate-on-click") if activates else Markup()
+
+
 class SourceTableViewLike(ViewLike, Protocol):
     texts: dict[str, str]
     sort_column: str | None
     sort_descending: bool
     selection_mode: SelectionMode
+    activates_on_click: bool
     search: str
     filters: dict[str, str]
     filterable_columns: list[str]
@@ -1431,13 +1447,13 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
     (`SourceTableView.sort_by`), keeping the focus as it comes back (`autofocus`). A click
     on a row, or Enter on it, selects it (`select_at`): only the rows come back, the row
     keeping the focus. A double click on a row, or Enter, then activates it (`activate_at`,
-    posted by `tables.js`). The web doesn't extend a selection. While a
-    column of `filterable_columns` filters, the filter bar (`WebFilterBarRenderer`) is
-    above the frame. Ctrl+C in the frame posts `copy` (see `tables.js`): the selected rows'
-    text (`SourceTableView.selection_text`) comes back in a hidden element, which the page
-    writes to the clipboard. A link above the frame downloads the rows shown as CSV
-    (`csv_chunks`, streamed by the `/_composeui/widget/{id}/csv` route), unless
-    `export_filename` is None.
+    posted by `tables.js`), or a click with `activates_on_click`. The web doesn't extend a
+    selection. While a column of `filterable_columns` filters, the filter bar
+    (`WebFilterBarRenderer`) is above the frame. Ctrl+C in the frame posts `copy` (see
+    `tables.js`): the selected rows' text (`SourceTableView.selection_text`) comes back in
+    a hidden element, which the page writes to the clipboard. A link above the frame
+    downloads the rows shown as CSV (`csv_chunks`, streamed by the
+    `/_composeui/widget/{id}/csv` route), unless `export_filename` is None.
     """
 
     #: its `dispatch` decides by event: a disabled table still scrolls and is read
@@ -1470,7 +1486,13 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
                 ),
                 "row_count": self._reorder,
                 **dict.fromkeys(
-                    ("column_formats", "column_colors", "selected_ids", "selection_mode"),
+                    (
+                        "column_formats",
+                        "column_colors",
+                        "selected_ids",
+                        "selection_mode",
+                        "activates_on_click",
+                    ),
                     self._part_marker("rows"),
                 ),
                 "search": self._part_marker("bar"),
@@ -1676,10 +1698,11 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             '{selected}{autofocus} data-window-row hx-post="/_composeui/widget/{widget_id}"'
             """ hx-trigger="activate" hx-vals='{vals}'"""
             ' hx-swap="none"'
-            # a double click or Enter then activates it (see `tables.js`)
-            ' data-activate="{position}">{content}</tr>'
+            # a double click, Enter, or a click then activates it (see `tables.js`)
+            ' data-activate="{position}"{on_click}>{content}</tr>'
         ).format(
             position=position,
+            on_click=_on_click(self._view.activates_on_click),
             index=position + 2,
             selected=selected,
             autofocus=" autofocus" if is_focused else "",

@@ -354,6 +354,148 @@ def test_a_double_click_or_enter_activates_a_table_row_unless_it_edits(qtbot: Qt
     assert activated == [1, 0]
 
 
+def test_a_click_activates_a_row_with_activates_on_click_unless_it_edits_or_clicks(
+    qtbot: QtBot,
+) -> None:
+    view = CellWidgetsMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 400)
+    window.show()
+    qtbot.waitExposed(window)
+    table = _table(view.variables)
+    model = table.model()
+    events: list[tuple[object, ...]] = []
+    view.variables.selection_changed.connect(lambda rows: events.append(("selected", rows)))
+    view.variables.row_activated.connect(lambda row: events.append(("activated", row)))
+    view.variables.cell_clicked.connect(lambda row, _column: events.append(("clicked", row)))
+
+    def click(
+        row: int, column: int, modifier: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier
+    ) -> None:
+        center = table.visualRect(model.index(row, column)).center()
+        qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, modifier, center)
+
+    def double_click(row: int, column: int) -> None:
+        click(row, column)  # its first press, which Qt's double click handler checks
+        center = table.visualRect(model.index(row, column)).center()
+        qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
+
+    view.variables.activates_on_click = True
+    click(1, 1)  # the variable's name: selected, then activated
+    assert events == [("selected", [1]), ("activated", 1)]
+    double_click(1, 1)  # its first click activates the row again, the double click not
+    assert events[2:] == [("activated", 1)]
+    click(0, 1, Qt.KeyboardModifier.ControlModifier)
+    assert events[3:] == [("selected", [0])]
+    click(0, 4)  # a link reports its click only
+    assert events[4:] == [("clicked", 0)]
+    click(0, 0)  # an editable check box's cell
+    assert events[5:] == []
+
+    view.variables.activates_on_click = False
+    click(1, 1)
+    assert events[5:] == [("selected", [1])]
+    double_click(1, 1)
+    assert events[6:] == [("activated", 1)]
+
+
+@pytest.mark.parametrize("kind", ["text", "large"])
+def test_the_row_under_the_pointer_is_tinted_while_a_click_opens_rows(
+    qtbot: QtBot, kind: str
+) -> None:
+    view: EditableTableMainView | MillionRowsMainView
+    if kind == "text":
+        view = EditableTableMainView()
+        table_view: TableView | SourceTableView = view.places
+    else:
+        view = MillionRowsMainView()
+        table_view = view.table
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(600, 400)
+    window.show()
+    qtbot.waitExposed(window)
+    box = _widget(table_view)
+    assert isinstance(box, (QFilterTable, QDataFilterTable))
+    table = box.table
+    viewport = table.viewport()
+
+    def shade(row: int) -> str:
+        """Read the color at the row's right end, past its text."""
+        y = table.rowViewportPosition(row) + table.rowHeight(row) // 2
+        return viewport.grab().toImage().pixelColor(viewport.width() - 3, y).name()
+
+    def hover(row: int) -> None:
+        y = table.rowViewportPosition(row) + table.rowHeight(row) // 2
+        qtbot.mouseMove(viewport, QPoint(viewport.width() // 2, y))
+
+    # QTest keeps the buttons that another test left pressed: a move would drag
+    for button in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton):
+        qtbot.mouseRelease(table.horizontalHeader(), button, pos=QPoint(5, 5))
+    plain = [shade(0), shade(1)]
+    hover(1)
+    assert [shade(0), shade(1)] == plain  # a double click opens a row: no tint
+
+    table_view.activates_on_click = True
+    hover(0)
+    assert shade(0) not in plain
+    assert shade(1) == plain[1]
+    hover(1)  # the tint follows the pointer
+    assert [shade(0), shade(1) not in plain] == [plain[0], True]
+    if kind == "large":
+        # the rows scroll under the pointer, which stays over the second row shown
+        table.verticalScrollBar().setValue(3)
+        assert table.rowAt(table.rowViewportPosition(4)) == 4
+        assert shade(4) not in plain
+        assert shade(5) in plain
+        table.verticalScrollBar().setValue(0)
+    qtbot.mouseMove(table.horizontalHeader(), QPoint(5, 5))  # off the rows
+    assert [shade(0), shade(1)] == plain
+    hover(0)
+    assert shade(0) not in plain
+    table_view.activates_on_click = False  # under the pointer
+    assert shade(0) == plain[0]
+    hover(1)  # unseen: no tint for a row where the pointer no longer is
+    table_view.activates_on_click = True
+    assert shade(0) == plain[0]
+
+
+def test_a_click_activates_a_large_table_s_row_with_activates_on_click(qtbot: QtBot) -> None:
+    view = MillionRowsMainView()
+    view.table.selection_mode = SelectionMode.MULTIPLE
+    view.table.activates_on_click = True
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    container = _widget(view.table)
+    assert isinstance(container, QDataFilterTable)
+    table = container.table
+    model = table.model()
+    events: list[tuple[str, object]] = []
+    view.table.selection_changed.connect(lambda ids: events.append(("selected", ids)))
+    view.table.row_activated.connect(lambda row_id: events.append(("activated", row_id)))
+
+    def click(row: int, modifier: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier) -> None:
+        center = table.visualRect(model.index(row, 0)).center()
+        qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, modifier, center)
+
+    click(1)
+    click(3, Qt.KeyboardModifier.ShiftModifier)  # extends the selection only
+    assert events == [("selected", [1]), ("activated", 1), ("selected", [1, 2, 3])]
+    click(5)
+    qtbot.mouseDClick(
+        table.viewport(),
+        Qt.MouseButton.LeftButton,
+        pos=table.visualRect(model.index(5, 0)).center(),
+    )
+    assert events[3:] == [("selected", [1, 2, 3, 5]), ("activated", 5)]
+
+
 def test_picking_a_combobox_cell_s_option_with_the_mouse_edits_it_once(qtbot: QtBot) -> None:
     headers = ["Name", "Role"]
     table = QTextTableView()

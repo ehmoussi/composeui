@@ -2,24 +2,33 @@
    `page.js`, before the body is parsed: its listeners are there before the user can act */
 (function () {
   /* a double click on a table's row, or Enter, activates it, unless on a cell's field,
-     widget or editable text. Posted after the click or Enter selecting it, so the server
-     handles it after (see `webcore/order.py`); not from the row, which htmx would make wait
+     widget or editable text; a row with `data-activate-on-click`, a click without Ctrl,
+     Shift or Meta instead of the double click, whose second click does nothing. Posted
+     after the click or Enter selecting it, so the server handles it after (see
+     `webcore/order.py`); not from the row, which htmx would make wait
      for its selection's answer, then drop, the answer swapping the row out. Captured, as
      `page.js`'s Enter, which runs first: it dispatches the `activate` selecting the row. */
   document.addEventListener("keydown", function (event) {
     var target = /** @type {Element} */ (event.target);
     if (event.key === "Enter" && target.closest("input,select,button") === null) {
-      activateRow(target);
+      activateRow(target, "key");
     }
   }, true);
   document.addEventListener("dblclick", function (event) {
-    activateRow(/** @type {Element} */ (event.target));
+    activateRow(/** @type {Element} */ (event.target), "dblclick");
   });
-  /** @param {Element} target */
-  function activateRow(target) {
+  document.addEventListener("click", function (event) {
+    if (event.detail === 1 && !event.ctrlKey && !event.shiftKey && !event.metaKey) {
+      activateRow(/** @type {Element} */ (event.target), "click");
+    }
+  });
+  /** @param {Element} target @param {"key" | "click" | "dblclick"} how */
+  function activateRow(target, how) {
     if (target.closest("input,select,button,a,[data-edit]") !== null) return;
     var row = /** @type {HTMLElement | null} */ (target.closest("tr[data-activate]"));
     if (row === null) return;
+    var onClick = "activateOnClick" in row.dataset;
+    if ((how === "click" && !onClick) || (how === "dblclick" && onClick)) return;
     htmx.ajax("post", /** @type {string} */ (row.getAttribute("hx-post")), {
       source: /** @type {HTMLElement} */ (row.parentElement),
       values: {event: "activate_row", row: row.dataset.activate},
