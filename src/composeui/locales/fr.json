@@ -70,6 +70,8 @@
   "Done": "Terminé",
   "Warning": "Avertissement",
   "Error": "Erreur",
+  "Running": "En cours",
+  "Queued": "En attente",
   "Choose a file": "Choisir un fichier",
   "Drop files here": "Déposez les fichiers ici",
   "No file chosen": "Aucun fichier choisi",

@@ -576,6 +576,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 "done_text": self._part_marker("body"),
                 "warning_text": self._part_marker("body"),
                 "error_text": self._part_marker("body"),
+                "running_text": self._part_marker("body"),
+                "queued_text": self._part_marker("body"),
             }
         )
 

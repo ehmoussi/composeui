@@ -1363,13 +1363,18 @@ TreeNode(
   not. The app's code sets it, so it is never saved or loaded: build the nodes again from
   the model after a load.
 - **`mark`** is a `NodeMark` after the label: `DONE` (a green check), `WARNING` (an orange
-  "!") or `ERROR` (a red cross). The tree's `done_text`, `warning_text`, and `error_text`
-  name the marks: Qt shows the name as the mark's tooltip, and the web gives it to screen
-  readers as the node's description.
+  "!"), `ERROR` (a red cross), `RUNNING` (a blue circle that turns) or `QUEUED` (a gray
+  clock). The tree's `done_text`, `warning_text`, `error_text`, `running_text`, and
+  `queued_text` name the marks. Qt shows the name as the mark's tooltip and gives it to screen
+  readers after the label. The web gives it to screen readers as the node's description.
 - **`is_bold`** and **`is_underlined`** style the label.
 
 Qt shows the marks in a second column of the `QTreeWidget`, Textual as a colored glyph
-(✓, !, ✗), and the web as an icon in the node's button.
+(✓, !, ✗, ◌, ◷), and the web as an icon in the node's button. On Qt and the web, a running
+mark turns as it does in a table (see
+[Running and queued cells](tables.md#running-and-queued-cells)). On Textual, unlike a table's, a
+tree's running mark turns, as a spinner (⠋⠙⠹…), while the app animates fully. With
+`TEXTUAL_ANIMATIONS=basic` or `none`, it stands still.
 
 On the web, a label that is too long for the tree ends in an ellipsis.
 

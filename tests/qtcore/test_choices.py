@@ -19,6 +19,7 @@ from qtpy.QtWidgets import (
 
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    NodeMark,
     TreeNode,
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
@@ -188,8 +189,28 @@ def test_a_tree_shows_its_nodes_icon_style_and_mark_named_by_a_tooltip(
     assert not done.icon(1).isNull()
     assert done.icon(1).cacheKey() != failed.icon(1).cacheKey()
     assert [item.toolTip(1) for item in (done, failed, parking)] == ["Done", "Error", "Warning"]
+    # a screen reader reads the label, then the mark's name
+    assert done.data(0, Qt.ItemDataRole.AccessibleTextRole) == "Room 101, Done"
+    assert building.data(0, Qt.ItemDataRole.AccessibleTextRole) is None
     site.done_text = "Terminé"  # as the main view's language changes
     assert [item.toolTip(1) for item in (done, failed)] == ["Terminé", "Error"]
+    assert done.data(0, Qt.ItemDataRole.AccessibleTextRole) == "Room 101, Terminé"
+
+
+def test_a_tree_s_running_mark_turns(qtbot: QtBot) -> None:
+    view = SiteMainView()
+    view.render(RendererType.QT)
+    assert isinstance(view.site.renderer, QtWidgetRenderer)
+    tree = view.site.renderer.qt_object
+    assert isinstance(tree, QTreeWidget)
+    qtbot.addWidget(tree)
+    tree.show()
+    qtbot.waitExposed(tree)
+    view.site.nodes = [TreeNode("Survey", mark=NodeMark.RUNNING)]
+    survey = _tree_item(tree, "Survey")
+    turn = survey.icon(1).cacheKey()
+    qtbot.waitUntil(lambda: survey.icon(1).cacheKey() != turn)
+    assert survey.toolTip(1) == "Running"
 
 
 def _click_box_text(qtbot: QtBot, box: QCheckBox) -> None:

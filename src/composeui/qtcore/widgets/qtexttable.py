@@ -46,7 +46,7 @@ from composeui.core.view import (
     NodeMark,
     replace_cell,
 )
-from composeui.qtcore.widgets.qmarkicon import mark_icon
+from composeui.qtcore.widgets.qmarkicon import QMarkAnimation, mark_icon, running_frame
 from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 
 if TYPE_CHECKING:
@@ -60,6 +60,7 @@ _STYLE_ROLES = (
     Qt.ItemDataRole.ForegroundRole,
     Qt.ItemDataRole.DecorationRole,
     Qt.ItemDataRole.ToolTipRole,
+    Qt.ItemDataRole.AccessibleTextRole,
 )
 #: the cells `QCellDelegate` draws a widget in, rather than Qt
 _DRAWN_KINDS = (
@@ -165,7 +166,7 @@ class QTextTableModel(QAbstractTableModel):
         ):
             return self._link_look(role)
         if role in _STYLE_ROLES:
-            return self._style_data(self.style(index.row(), index.column()), role)
+            return self._style_data(index, role)
         text = self.text(index.row(), index.column())
         if kind is CellKind.CHECK_BOX:
             is_checked = text.casefold() == "true"
@@ -175,19 +176,32 @@ class QTextTableModel(QAbstractTableModel):
             return None
         return text if index.column() < len(self._rows[index.row()]) else None
 
-    def _style_data(self, style: CellStyle, role: int) -> Any:
-        """Get a role of the cell's look: its background, text color, mark or tooltip."""
-        if role == Qt.ItemDataRole.BackgroundRole:
-            return None if style.background is None else QColor(style.background)
-        if role == Qt.ItemDataRole.ForegroundRole:
-            # grayed by `QCellDelegate` when disabled, unless on a background
-            return None if style.text_color is None else QColor(style.text_color)
+    def _style_data(self, index: _Index, role: int) -> Any:
+        """Get a role of the cell's look: its colors, its mark, or the mark's name.
+
+        A screen reader reads a marked cell's mark, then its text; another cell by its text.
+        """
+        style = self.style(index.row(), index.column())
+        if role in (Qt.ItemDataRole.BackgroundRole, Qt.ItemDataRole.ForegroundRole):
+            return self._color_data(style, role)
         if style.mark is None:
             return None
         if role == Qt.ItemDataRole.DecorationRole:
-            return mark_icon(style.mark)
-        text = self.mark_texts.get(style.mark)
-        return None if text is None else plain_tool_tip(text)
+            frame = running_frame() if style.mark is NodeMark.RUNNING else 0
+            return mark_icon(style.mark, frame)
+        name = self.mark_texts.get(style.mark)
+        if role == Qt.ItemDataRole.AccessibleTextRole:
+            text = self.text(index.row(), index.column())
+            return None if name is None else f"{name}, {text}"
+        return None if name is None else plain_tool_tip(name)
+
+    @staticmethod
+    def _color_data(style: CellStyle, role: int) -> QColor | None:
+        """Get a cell's background, or its text's color."""
+        if role == Qt.ItemDataRole.BackgroundRole:
+            return None if style.background is None else QColor(style.background)
+        # grayed by `QCellDelegate` when disabled, unless on a background
+        return None if style.text_color is None else QColor(style.text_color)
 
     @staticmethod
     def _link_look(role: int) -> Any:
@@ -595,6 +609,9 @@ class QTextTableView(QTableView):
         self._model.cell_edited.connect(self._hold_edit)
         self._sort: tuple[int, bool] | None = None
         self.horizontalHeader().sectionClicked.connect(self._header_clicked)
+        #: the cells with a running mark, which `_animation` turns
+        self._running_marks: list[tuple[int, int]] = []
+        self._animation = QMarkAnimation(self)
 
     def _hold_edit(self, row: int, column: int, text: str) -> None:
         # Qt commits the editor's text before closing it: a callback answering the edit with
@@ -730,6 +747,20 @@ class QTextTableView(QTableView):
         finally:
             self._is_setting = False
         self.verticalHeader().setVisible(len(row_headers) > 0)
+        self._running_marks = [
+            position for position, style in styles.items() if style.mark is NodeMark.RUNNING
+        ]
+        self._animation.set_running(self._turn_running_marks if self._running_marks else None)
+
+    def _turn_running_marks(self) -> None:
+        """Redraw the cells of the running marks, the others left alone.
+
+        Qt paints only those in sight.
+        """
+        viewport = self.viewport()
+        assert viewport is not None
+        for row, column in self._running_marks:
+            viewport.update(self.visualRect(self._model.index(row, column)))
 
     def set_header_groups(self, groups: list[HeaderGroup]) -> None:
         header = self.horizontalHeader()

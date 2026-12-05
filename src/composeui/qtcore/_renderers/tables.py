@@ -305,6 +305,8 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
                 "done_text": functools.partial(self._refresh_mark_text, NodeMark.DONE),
                 "warning_text": functools.partial(self._refresh_mark_text, NodeMark.WARNING),
                 "error_text": functools.partial(self._refresh_mark_text, NodeMark.ERROR),
+                "running_text": functools.partial(self._refresh_mark_text, NodeMark.RUNNING),
+                "queued_text": functools.partial(self._refresh_mark_text, NodeMark.QUEUED),
             }
         )
 

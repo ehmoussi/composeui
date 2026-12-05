@@ -107,6 +107,7 @@ from tests.tables import (
     EditableTableMainView,
     MillionRowsMainView,
     SortedRoomsMainView,
+    StyledTablesMainView,
 )
 from tests.tabs import TabsMainView
 from tests.vertical import VerticalMainView
@@ -311,6 +312,14 @@ class _PlacesApp(WebApplication[EditableTableMainView]):
 def colors_base_url() -> Iterator[str]:
     """Serve an app whose console shows its output's ANSI colors, for the whole module."""
     app = WebApplication(build_main_view=ColoredRunMainView).create_starlette_app()
+    with _serve(app) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def results_base_url() -> Iterator[str]:
+    """Serve an app whose tables show marks, one of a running run, for the whole module."""
+    app = WebApplication(build_main_view=StyledTablesMainView).create_starlette_app()
     with _serve(app) as url:
         yield url
 
@@ -3068,6 +3077,23 @@ def test_the_tab_underline_follows_clicks_but_does_not_delay_selection(
     with _posted(page):
         details.click()
     assert center(line) == pytest.approx(center(details), abs=1)
+    context.close()
+
+
+def test_a_running_mark_turns_unless_the_user_asks_for_less_motion(
+    browser: Browser, results_base_url: str
+) -> None:
+    context = browser.new_context(base_url=results_base_url, reduced_motion="no-preference")
+    page = context.new_page()
+    page.goto("/")
+    running = page.get_by_role("img", name="Running")
+
+    def animation() -> str:
+        return str(running.evaluate("mark => getComputedStyle(mark).animationName"))
+
+    assert animation() == "spin"
+    page.emulate_media(reduced_motion="reduce")
+    assert animation() == "none"
     context.close()
 
 

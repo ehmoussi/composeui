@@ -19,6 +19,7 @@ from textual.widgets.collapsible import CollapsibleTitle
 
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    NodeMark,
     TreeNode,
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
@@ -267,6 +268,32 @@ async def test_a_tree_shows_its_nodes_style_and_mark_after_the_label() -> None:
             Color.parse("red"),
             Color.parse("orange1"),
         }
+
+
+@pytest.mark.asyncio
+async def test_a_tree_s_running_mark_turns_while_the_app_animates() -> None:
+    view = SiteMainView()
+    app = _app_of(view)
+    app.animation_level = "full"
+    tree = _widget(view.site)
+    assert isinstance(tree, ComposeTree)
+
+    def line() -> str:
+        # as drawn: the tree keeps a line until its node is refreshed
+        return tree.render_line(0).text.strip()
+
+    async with app.run_test(size=(80, 30)) as pilot:
+        view.site.nodes = [TreeNode("Survey", mark=NodeMark.RUNNING)]
+        await pilot.pause()
+        # turn after turn: a single redraw of the tree, after the nodes changed, shows one
+        turns = {line()}
+
+        def turned() -> bool:
+            turns.add(line())
+            return len(turns) >= 3
+
+        await _wait_until(pilot, turned)
+        assert {turn[-1] for turn in turns} <= set("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
 
 @pytest.mark.asyncio

@@ -199,13 +199,17 @@ class DataFilesTableMainView(MainView):
 
 @define_view
 class StyledTablesMainView(MainView):
-    """A result's points, colored, marked and grouped, and a key/value table of its numbers."""
+    """A result's points, colored, marked and grouped, its numbers, and its runs.
+
+    Its numbers are a key/value table; of its runs, one is running, one waits its turn.
+    """
 
     app_title = "Results"
     extension = ".results"
 
     points: TableView = Factory(TableView)
     numbers: TableView = Factory(TableView)
+    runs: TableView = Factory(TableView)
 
     @override
     def __attrs_post_init__(self) -> None:
@@ -231,6 +235,12 @@ class StyledTablesMainView(MainView):
         self.numbers.headers = ["Value"]
         self.numbers.row_headers = ["Number of calls", "Time (s)"]
         self.numbers.rows = [["2500"], ["3.2"]]
+        self.runs.headers = ["Run", "State"]
+        self.runs.rows = [["Mesh", "Since 10:02"], ["Load", "2nd in line"]]
+        self.runs.cell_styles = {
+            (0, 1): CellStyle(mark=NodeMark.RUNNING),
+            (1, 1): CellStyle(mark=NodeMark.QUEUED),
+        }
 
 
 class MillionSource:

@@ -281,6 +281,8 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
                 "done_text": lambda _view, _table, _value: None,
                 "warning_text": lambda _view, _table, _value: None,
                 "error_text": lambda _view, _table, _value: None,
+                "running_text": lambda _view, _table, _value: None,
+                "queued_text": lambda _view, _table, _value: None,
             }
         )
 

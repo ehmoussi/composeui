@@ -16,7 +16,7 @@ from composeui.core.renderer import ViewLike
 from composeui.core.view import NodeMark, TreeView
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
-from composeui.qtcore.widgets.qmarkicon import mark_icon
+from composeui.qtcore.widgets.qmarkicon import QMarkAnimation, mark_icon, running_frame
 from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 from composeui.qtcore.widgets.qradiogroup import QRadioGroup
 from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox
@@ -342,6 +342,8 @@ class QtTreeRenderer(QtWidgetRenderer[TreeView, QTreeWidget]):
                 "done_text": functools.partial(self._refresh_mark_text, NodeMark.DONE),
                 "warning_text": functools.partial(self._refresh_mark_text, NodeMark.WARNING),
                 "error_text": functools.partial(self._refresh_mark_text, NodeMark.ERROR),
+                "running_text": functools.partial(self._refresh_mark_text, NodeMark.RUNNING),
+                "queued_text": functools.partial(self._refresh_mark_text, NodeMark.QUEUED),
             }
         )
 
@@ -358,6 +360,7 @@ class QtTreeRenderer(QtWidgetRenderer[TreeView, QTreeWidget]):
             header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
             header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
             self._rendered_object.setSelectionMode(QTreeWidget.SelectionMode.SingleSelection)
+            QMarkAnimation(self._rendered_object)
             self._connect(self._rendered_object.itemSelectionChanged, self._update_selected)
             self._rendered_object.itemExpanded.connect(
                 lambda item: self._update_expanded(item, is_expanded=True)
@@ -372,6 +375,7 @@ class QtTreeRenderer(QtWidgetRenderer[TreeView, QTreeWidget]):
         cls, view: TreeView, rendered_object: QTreeWidget, value: list[TreeNode]
     ) -> None:
         rendered_object.clear()
+        running: list[QTreeWidgetItem] = []
 
         def add(
             parent: QTreeWidget | QTreeWidgetItem, nodes: Iterable[TreeNode], path: TreePath
@@ -388,9 +392,16 @@ class QtTreeRenderer(QtWidgetRenderer[TreeView, QTreeWidget]):
                 if node.mark is not None:
                     item.setIcon(1, mark_icon(node.mark))
                     item.setToolTip(1, plain_tool_tip(view.mark_text(node.mark)))
+                    _name_mark(item, view.mark_text(node.mark))
+                    if node.mark is NodeMark.RUNNING:
+                        running.append(item)
                 add(item, node.children, (*path, node.key))
 
         add(rendered_object, value, ())
+        animation = rendered_object.findChild(QMarkAnimation)
+        assert animation is not None
+        turn = functools.partial(_turn_running_marks, running)
+        animation.set_running(turn if running else None)
         rendered_object.setColumnHidden(1, all(node.mark is None for _, node in walk_tree(value)))
         # the view's, already kept to those still in the nodes
         cls._refresh_expanded(view, rendered_object, view.expanded)
@@ -421,6 +432,7 @@ class QtTreeRenderer(QtWidgetRenderer[TreeView, QTreeWidget]):
         for path, item in _tree_items(rendered_object):
             if view.node(path).mark is mark:
                 item.setToolTip(1, plain_tool_tip(value))
+                _name_mark(item, value)
 
     def _update_selected(self) -> None:
         assert self._rendered_object is not None
@@ -445,6 +457,18 @@ class QtTreeRenderer(QtWidgetRenderer[TreeView, QTreeWidget]):
 
 def _tree_path(item: QTreeWidgetItem) -> TreePath:
     return tuple(item.data(0, Qt.ItemDataRole.UserRole))
+
+
+def _name_mark(item: QTreeWidgetItem, name: str) -> None:
+    """Have a screen reader read a node's label, then its mark's name."""
+    item.setData(0, Qt.ItemDataRole.AccessibleTextRole, f"{item.text(0)}, {name}")
+
+
+def _turn_running_marks(items: list[QTreeWidgetItem]) -> None:
+    """Turn the running marks of `items`: Qt paints only those in sight."""
+    icon = mark_icon(NodeMark.RUNNING, running_frame())
+    for item in items:
+        item.setIcon(1, icon)
 
 
 def _tree_items(tree: QTreeWidget) -> list[tuple[TreePath, QTreeWidgetItem]]:
