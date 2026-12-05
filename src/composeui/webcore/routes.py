@@ -319,8 +319,16 @@ def _widget_response(
 
 #: the digits of the most files a page's `count` can say
 _MAX_COUNT_DIGITS = 6
-#: the page's fields that name a file it kept, and why
-_PAGE_REFUSALS = {"too_large": UploadRefusal.TOO_LARGE, "too_many": UploadRefusal.TOO_MANY}
+#: the page's fields that name a file it kept (or a folder it found empty), and why
+_PAGE_REFUSALS = {
+    "too_large": UploadRefusal.TOO_LARGE,
+    "too_many": UploadRefusal.TOO_MANY,
+    "one_file": UploadRefusal.ONE_FILE,
+    "no_file": UploadRefusal.NO_FILE,
+    "large_folder": UploadRefusal.LARGE_FOLDER,
+    "folder_too_many": UploadRefusal.FOLDER_TOO_MANY,
+    "folder_too_large": UploadRefusal.FOLDER_TOO_LARGE,
+}
 
 
 def _count(fields: Mapping[str, str]) -> int:

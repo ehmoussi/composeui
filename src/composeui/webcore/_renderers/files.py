@@ -797,6 +797,9 @@ class WebFolderPathInputRenderer(_WebPathInputRenderer[FolderPathInputViewLike])
 class FileUploadViewLike(ViewLike, Protocol):
     extensions: dict[str, tuple[str, ...]]
     multiple: bool
+    drop_area: bool
+    drop_text: str
+    drop_hint_text: str
     browse_text: str
     empty_text: str
     files_text: str
@@ -811,7 +814,8 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
 
     The hidden file input beside the button uploads the file (`/_composeui/widget/{id}/file`),
     and the session keeps a copy (see `WebSession.pick_file`). An upload swaps only the name,
-    so the button keeps the focus.
+    so the button keeps the focus. With `drop_area`, the page's script puts the files dropped
+    on the area, or a folder's, in that input, which then sends them as it sends a choice.
     """
 
     _role = "file_upload"
@@ -823,6 +827,9 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
             {
                 "extensions": self._mark_dirty,
                 "multiple": self._mark_dirty,
+                "drop_area": self._mark_dirty,
+                "drop_text": self._mark_dirty,
+                "drop_hint_text": self._mark_dirty,
                 "browse_text": self._mark_dirty,
                 "uploading_text": self._mark_dirty,
                 "empty_text": self._mark_name_dirty,
@@ -868,8 +875,7 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
         disabled = "" if self.is_enabled else " disabled"
         types = ",".join(self.file_types)
         return Markup(
-            '<div {root_attributes}{row_attributes} role="group"'
-            ' class="flex items-center gap-2">'
+            '<div {root_attributes}{row_attributes} role="group"{area_attributes}>{area_texts}'
             '<button type="button" class="btn" data-file-browse{disabled}>{browse}</button>'
             # emptied once sent: picking the same file again is a change too
             '<input type="file" name="file"{multiple}{accept} class="hidden" tabindex="-1"'
@@ -880,6 +886,8 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
         ).format(
             root_attributes=self._root_attributes(oob=oob),
             row_attributes=self._row_attributes(),
+            area_attributes=self._area_attributes(),
+            area_texts=self._area_texts(),
             disabled=disabled,
             browse=self._view.browse_text,
             multiple=Markup(" multiple") if self._view.multiple else "",
@@ -888,6 +896,27 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
             uploading=self._view.uploading_text,
             name=self._name_html(),
         )
+
+    def _area_attributes(self) -> Markup:
+        """Get the root's class: a row, or with `drop_area` the area, marked for the script."""
+        if not self._view.drop_area:
+            return Markup(' class="flex items-center gap-2"')
+        return Markup(
+            ' data-drop-area class="flex flex-col items-center gap-2 p-6 text-center'
+            ' rounded-box border-2 border-dashed border-base-300"'
+        )
+
+    def _area_texts(self) -> Markup:
+        """Get the texts above the button, with `drop_area`: `drop_text`, then the hint."""
+        view = self._view
+        if not view.drop_area:
+            return Markup()
+        hint = (
+            Markup('<span class="text-sm opacity-70">{}</span>').format(view.drop_hint_text)
+            if view.drop_hint_text
+            else Markup()
+        )
+        return Markup('<span class="font-semibold">{}</span>{}').format(view.drop_text, hint)
 
     @property
     def files(self) -> tuple[UploadedFile, ...]:

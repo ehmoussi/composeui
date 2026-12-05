@@ -13,6 +13,7 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from textual import events
 from textual.widget import AwaitMount
 from textual.widgets import (
     Input,
@@ -172,6 +173,50 @@ async def _shapes_picker(folder: Path) -> AsyncGenerator[_Picker, None]:
         picker = _Picker(pilot, widget, given)
         await picker.listed()
         yield picker
+
+
+@pytest.mark.asyncio
+async def test_a_drop_area_takes_the_paths_a_terminal_pastes_while_its_button_has_the_focus(
+    tmp_path: Path,
+) -> None:
+    survey = tmp_path / "my survey"
+    survey.mkdir()
+    parts = [survey / "roads.dbf", survey / "roads.shp"]
+    # a name of a % that a URL escapes, which a second decoding would read as "A"
+    escaped = survey / "roads%41.shx"
+    for path in [*parts, escaped, survey / "notes.txt", tmp_path / "flows.csv"]:
+        path.write_bytes(b"1")
+    view = DataFileMainView()
+    app = _app_of(view)
+    shapes, dataset = view.form.shapes, view.form.dataset
+    given: list[tuple[UploadedFile, ...]] = []
+    shapes.files_uploaded.connect(given.append)
+
+    async with app.run_test(size=(80, 40)) as pilot:
+        widget = _field_widget(shapes.renderer)
+        assert isinstance(widget, ComposeFileUpload)
+        widget.button.focus()
+        await pilot.pause()
+        # as a terminal pastes them, which the app hands to the focused widget: quoted
+        app.post_message(events.Paste(f'"{survey}"'))
+        await _wait_until(pilot, lambda: len(given) == 1)
+        # by their names: "%" before "."
+        assert given == [tuple(UploadedFile.of_path(path) for path in [escaped, *parts])]
+        # other text, a quote left open, or a file of another type: nothing; then a URL
+        unclosed = f'"{survey}'
+        for text in ["roads", unclosed, f'"{survey / "notes.txt"}"', escaped.as_uri()]:
+            app.post_message(events.Paste(text))
+        await _wait_until(pilot, lambda: len(given) == 2)
+        assert given[1] == (UploadedFile.of_path(escaped),)
+
+        # a button alone takes no path pasted
+        dataset_widget = _field_widget(dataset.renderer)
+        assert isinstance(dataset_widget, ComposeFileUpload)
+        dataset_widget.button.focus()
+        await pilot.pause()
+        app.post_message(events.Paste(f'"{tmp_path / "flows.csv"}"'))
+        await pilot.pause()
+        assert dataset.files == ()
 
 
 @pytest.mark.asyncio

@@ -5,8 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from qtpy.QtCore import QSize, Qt
+from qtpy.QtCore import QMimeData, QPointF, QSize, Qt, QUrl
+from qtpy.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent
 from qtpy.QtWidgets import (
+    QApplication,
     QFileDialog,
     QMessageBox,
 )
@@ -68,6 +70,74 @@ def test_a_file_upload_with_multiple_gives_the_files_picked_together_in_qt_s_dia
     shapes.files_text = "{count} shapefile parts"
     shapes.take_files(UploadedFile.of_path(path) for path in paths)
     assert widget.name.text() == "2 shapefile parts"
+
+
+def _drop(widget: QFileUpload, urls: list[QUrl], *, drop: bool = True) -> bool:
+    """Drag `urls` onto `widget`, then drop them if it takes them and `drop` is on.
+
+    Tell whether it took them as they entered.
+    """
+    mime = QMimeData()
+    mime.setUrls(urls)
+    center = widget.rect().center()
+    action, no_button = Qt.DropAction.CopyAction, Qt.MouseButton.NoButton
+    no_key = Qt.KeyboardModifier.NoModifier
+    enter = QDragEnterEvent(center, action, mime, no_button, no_key)
+    QApplication.sendEvent(widget, enter)
+    if enter.isAccepted() and drop:
+        QApplication.sendEvent(widget, QDropEvent(QPointF(center), action, mime, no_button, no_key))
+    return enter.isAccepted()
+
+
+def _local(*paths: Path) -> list[QUrl]:
+    return [QUrl.fromLocalFile(str(path)) for path in paths]
+
+
+def test_a_drop_area_takes_the_files_and_folders_dropped_from_the_file_manager(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    view = DataFileMainView()
+    view.render(RendererType.QT)
+    shapes = view.form.shapes
+    widget = _field_widget(shapes)
+    assert isinstance(widget, QFileUpload)
+    qtbot.addWidget(widget)
+    given: list[tuple[UploadedFile, ...]] = []
+    shapes.files_uploaded.connect(given.append)
+    survey = tmp_path / "survey"
+    survey.mkdir()
+    parts = [survey / "roads.dbf", survey / "roads.shp"]
+    for path in [*parts, survey / "notes.txt"]:
+        path.write_bytes(b"1")
+    assert (widget.drop_label.text(), widget.hint_label.text()) == (
+        "Drop files here",
+        "The .shp, .shx and .dbf files, or their folder",
+    )
+    assert (widget.drop_label.isHidden(), widget.hint_label.isHidden()) == (False, False)
+
+    # another type, or what isn't a local file, is refused as it enters: the cursor says so
+    assert not _drop(widget, _local(survey / "notes.txt", parts[0]))
+    assert not _drop(widget, [QUrl("https://example.org/roads.shp")])
+    # taken as it enters, the area marked, until the drag leaves it
+    assert _drop(widget, _local(survey), drop=False)
+    assert widget.area.property("dragOver") is True
+    QApplication.sendEvent(widget, QDragLeaveEvent())
+    assert (widget.area.property("dragOver"), given) == (False, [])
+    # a folder's files of the view's types, as a choice of them in the dialog gives them
+    assert _drop(widget, _local(survey))
+    assert given == [tuple(UploadedFile.of_path(path) for path in parts)]
+    assert widget.name.text() == "2 files"
+
+    # a button alone takes no drop, nor shows the area's texts: as the view says, once changed
+    dataset = _field_widget(view.form.dataset)
+    assert isinstance(dataset, QFileUpload)
+    assert (dataset.acceptDrops(), dataset.drop_label.isHidden()) == (False, True)
+    shapes.drop_area = False
+    assert (widget.acceptDrops(), widget.drop_label.isHidden(), widget.hint_label.isHidden()) == (
+        False,
+        True,
+        True,
+    )
 
 
 def test_a_file_upload_gives_the_user_s_file_from_qt_s_dialog_without_a_copy(

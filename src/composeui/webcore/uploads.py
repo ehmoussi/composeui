@@ -47,6 +47,16 @@ class UploadRefusal(enum.Enum):
     TOO_LARGE = enum.auto()
     NO_ROOM = enum.auto()
     TOO_MANY = enum.auto()
+    #: several files dropped on a drop area that takes one
+    ONE_FILE = enum.auto()
+    #: a folder dropped on a drop area, with no file of the area's types
+    NO_FILE = enum.auto()
+    #: a folder dropped, whose reading stopped past `MAX_DROP_ENTRIES` files and folders
+    LARGE_FOLDER = enum.auto()
+    #: a folder dropped, whose reading stopped past `MAX_UPLOAD_FILES` files of its types
+    FOLDER_TOO_MANY = enum.auto()
+    #: a folder dropped, whose reading stopped once its files passed `max_upload_size`
+    FOLDER_TOO_LARGE = enum.auto()
 
 
 class ReceivedFile(NamedTuple):

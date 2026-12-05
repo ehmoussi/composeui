@@ -2371,6 +2371,121 @@ def test_files_chosen_together_are_uploaded_together_unless_too_large_together(
         context.close()
 
 
+class _DropAreasApp(WebApplication[DataFileMainView]):
+    """The data files app, its dataset's upload too a drop area, which takes one file."""
+
+    def __init__(self) -> None:
+        super().__init__(build_main_view=DataFileMainView)
+        self.session_views: list[DataFileMainView] = []
+
+    @override
+    def setup_session(self, main_view: DataFileMainView) -> None:
+        main_view.form.dataset.drop_area = True
+        self.session_views.append(main_view)
+
+
+def _drop(area: Locator, paths: list[Path], *, drop: bool = True) -> None:
+    """Drag `paths`, files or folders of the computer, over `area`, and drop them unless `drop`.
+
+    Through Chromium's own drag (`Input.dispatchDragEvent`), as from the system's file
+    manager: a drag built in the page holds no folder to read.
+    """
+    page = area.page
+    box = area.bounding_box()
+    assert box is not None
+    point = {"x": box["x"] + box["width"] / 2, "y": box["y"] + box["height"] / 2}
+    data = {"items": [], "files": [str(path) for path in paths], "dragOperationsMask": 1}
+    protocol = page.context.new_cdp_session(page)
+    for kind in ("dragEnter", "dragOver", "drop") if drop else ("dragEnter", "dragOver"):
+        protocol.send("Input.dispatchDragEvent", {"type": kind, **point, "data": data})
+    protocol.detach()
+
+
+def test_files_dropped_on_an_upload_s_area_go_as_files_chosen_and_are_refused_as_they_are(
+    browser: Browser, tmp_path: Path
+) -> None:
+    for name in ("roads.shp", "roads.dbf", "rivers.shp", "notes.txt", "flows.csv", "rates.csv"):
+        (tmp_path / name).write_bytes(b"1")
+    with _serve(_DropAreasApp().create_starlette_app()) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+        shapes = page.get_by_role("group", name="Shapes")
+        expect(shapes).to_contain_text("The .shp, .shx and .dbf files, or their folder")
+
+        _drop(shapes, [tmp_path / "roads.shp"], drop=False)
+        expect(shapes).to_have_attribute("data-drag-over", "")
+        with _posted(page):
+            _drop(shapes, [tmp_path / "roads.shp", tmp_path / "roads.dbf"])
+        expect(shapes).to_contain_text("2 files")
+        expect(shapes).not_to_have_attribute("data-drag-over", "")
+
+        # refused together, as a choice is: the files kept stay
+        with _posted(page):
+            _drop(shapes, [tmp_path / "rivers.shp", tmp_path / "notes.txt"])
+        # Chromium gives the files in an order of its own
+        expect(page.get_by_role("alert")).to_contain_text(
+            re.compile(
+                r"Can't open '(rivers\.shp|notes\.txt)' and 1 other file: "
+                r"expected a \.shp or \.shx or \.dbf file\."
+            )
+        )
+        expect(shapes).to_contain_text("2 files")
+
+        # an area without `multiple` takes one file: the page says so, which its picker can't
+        dataset = page.get_by_role("group", name="Dataset")
+        with _posted(page):
+            _drop(dataset, [tmp_path / "flows.csv", tmp_path / "rates.csv"])
+        expect(page.get_by_role("alert")).to_contain_text(
+            re.compile(
+                r"Can't open '(flows|rates)\.csv' and 1 other file: one file goes there at a time\."
+            )
+        )
+        with _posted(page):
+            _drop(dataset, [tmp_path / "flows.csv"])
+        expect(dataset).to_contain_text("flows.csv")
+        context.close()
+
+
+def test_a_folder_dropped_on_an_upload_s_area_gives_its_files_of_its_types_then_its_folders(
+    browser: Browser, tmp_path: Path
+) -> None:
+    survey = tmp_path / "survey"
+    for name in ("roads.shx", "roads.shp", "notes.txt", ".draft.shp", "a parts/roads.dbf"):
+        (survey / name).parent.mkdir(parents=True, exist_ok=True)
+        (survey / name).write_bytes(b"1")
+    # over the limit of a choice, 5 MiB: the reading stops there
+    large = tmp_path / "large"
+    large.mkdir()
+    (large / "roads.shp").write_bytes(b"#" * (6 * 1024 * 1024))
+    app = _DropAreasApp()
+    with _serve(app.create_starlette_app()) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+        shapes = page.get_by_role("group", name="Shapes")
+
+        with _posted(page):
+            _drop(shapes, [survey])
+        expect(shapes).to_contain_text("3 files")
+        # its own files first, by their names, then its folders': as on Qt and Textual
+        (main_view,) = app.session_views
+        assert [file.path.name for file in main_view.form.shapes.files] == [
+            "roads.shp",
+            "roads.shx",
+            "roads.dbf",
+        ]
+
+        with _posted(page):
+            _drop(shapes, [large])
+        expect(page.get_by_role("alert")).to_contain_text(
+            "Can't open 'large': the folder's .shp or .shx or .dbf files are larger than 5 MiB"
+            " together."
+        )
+        expect(shapes).to_contain_text("3 files")
+        context.close()
+
+
 def test_an_error_stays_in_view_as_the_page_scrolls_until_the_user_closes_it(
     pipe_page: Page, tmp_path: Path
 ) -> None:

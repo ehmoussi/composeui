@@ -348,6 +348,32 @@ def _fail_the_second_move(monkeypatch: pytest.MonkeyPatch) -> None:
             {"too_many": "roads.shp", "count": "101"},
             "Can't open 'roads.shp' and 100 other files: at most 100 files go at once.",
         ),
+        (
+            [],
+            {"one_file": "roads.shp", "count": "2"},
+            "Can't open 'roads.shp' and 1 other file: one file goes there at a time.",
+        ),
+        (
+            [],
+            {"no_file": "survey", "count": "1"},
+            "Can't open 'survey': the folder holds no .shp or .shx or .dbf file.",
+        ),
+        (
+            [],
+            {"large_folder": "survey", "count": "1"},
+            "Can't open 'survey': the folder holds more than 10000 files and folders to read.",
+        ),
+        (
+            [],
+            {"folder_too_many": "survey", "count": "1"},
+            "Can't open 'survey': the folder holds more than 100 .shp or .shx or .dbf files.",
+        ),
+        (
+            [],
+            {"folder_too_large": "survey", "count": "1"},
+            "Can't open 'survey': the folder's .shp or .shx or .dbf files are larger than 1 MiB"
+            " together.",
+        ),
     ],
     ids=[
         "same name",
@@ -358,6 +384,11 @@ def _fail_the_second_move(monkeypatch: pytest.MonkeyPatch) -> None:
         "no room",
         "page: too large",
         "page: too many",
+        "page: one file",
+        "page: folder without such a file",
+        "page: folder too long to read",
+        "page: folder of too many files",
+        "page: folder too large",
     ],
 )
 def test_files_given_together_are_refused_together_and_the_last_ones_stay(
@@ -374,7 +405,9 @@ def test_files_given_together_are_refused_together_and_the_last_ones_stay(
         client.post(url, files=[("file", ("kept.shp", b"0"))])
         kept = shapes.files
         uploads = kept[0].path.parent.parent  # the field's, each upload in a folder
-        failing = page_fields.pop("fail", None)
+        # the parameter's dict stays as it is: a test run again gets it again
+        failing = page_fields.get("fail")
+        sent = {name: value for name, value in page_fields.items() if name != "fail"}
         if failing == "folder":
             _fail_the_choice_s_folder(monkeypatch)
         elif failing == "move":
@@ -383,7 +416,7 @@ def test_files_given_together_are_refused_together_and_the_last_ones_stay(
         response = client.post(
             url,
             files=[("file", file) for file in files]
-            + [(field_name, (None, value)) for field_name, value in page_fields.items()],
+            + [(field_name, (None, value)) for field_name, value in sent.items()],
         )
 
         status = _swapped(response.text, _widget_id(main_view.notification.renderer))

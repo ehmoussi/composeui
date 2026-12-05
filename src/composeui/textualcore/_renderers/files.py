@@ -180,6 +180,7 @@ class TextualFilePathInputRenderer(_TextualPathInputRenderer[FilePathInputViewLi
 class FileUploadViewLike(ViewLike, Protocol):
     extensions: dict[str, tuple[str, ...]]
     multiple: bool
+    drop_area: bool
     browse_text: str
     empty_text: str
     files_text: str
@@ -189,7 +190,11 @@ class FileUploadViewLike(ViewLike, Protocol):
 
 
 class TextualFileUploadRenderer(TextualWidgetRenderer[FileUploadViewLike, ComposeFileUpload]):
-    """A button opening textual-fspicker's picker, then the file's name: never a copy."""
+    """A button opening textual-fspicker's picker, then the file's name: never a copy.
+
+    With `drop_area`, the button also takes the paths that a terminal pastes for files dropped
+    on it (`ComposeFileUpload`); a terminal shows no area, nor its texts.
+    """
 
     def __init__(self, view: FileUploadViewLike) -> None:
         super().__init__(view)
@@ -201,6 +206,10 @@ class TextualFileUploadRenderer(TextualWidgetRenderer[FileUploadViewLike, Compos
                 "files": functools.partial(self._refresh_name, "files"),
                 "extensions": self._refresh_extensions,
                 "multiple": self._refresh_multiple,
+                "drop_area": self._refresh_drop_area,
+                # a terminal shows no area: the button takes the paths pasted
+                "drop_text": lambda _view, _widget, _value: None,
+                "drop_hint_text": lambda _view, _widget, _value: None,
                 # the web's only: here, the file needs no upload
                 "uploading_text": lambda _view, _widget, _value: None,
             }
@@ -241,6 +250,12 @@ class TextualFileUploadRenderer(TextualWidgetRenderer[FileUploadViewLike, Compos
         _view: FileUploadViewLike, rendered_object: ComposeFileUpload, value: bool
     ) -> None:
         rendered_object.multiple = value
+
+    @staticmethod
+    def _refresh_drop_area(
+        _view: FileUploadViewLike, rendered_object: ComposeFileUpload, value: bool
+    ) -> None:
+        rendered_object.drop_area = value
 
 
 class SavePathInputViewLike(PathInputViewLike, Protocol):

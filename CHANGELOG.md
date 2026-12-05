@@ -11,6 +11,12 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `FileUploadView.drop_area` shows the view as an area that takes the files the user drops on
+  it, with its button inside, on Qt and the web. A folder gives its files of `extensions`, those
+  of its folders too, read up to 10 000 files and folders. `drop_text` and `drop_hint_text` set
+  the area's texts. Textual shows the button alone, which takes the paths that a terminal
+  pastes for files dropped on it.
+
 - A `MeshView` saves its image as a PNG file, on Qt and the web, with its Save Image button
   (`save_image_text`). The image holds the title, the mesh as shown and the field's legend, at
   twice the size of the view, on a light background whatever the theme.
