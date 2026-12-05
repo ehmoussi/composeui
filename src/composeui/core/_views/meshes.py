@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple, Optional, Protocol, Un
 import attrs
 from typing_extensions import TypeIs, override
 
-from composeui.core._views.base import OMIT, UI_TEXT, View, define_view
+from composeui.core._views.base import _COLOR_PATTERN, OMIT, UI_TEXT, View, define_view
 from composeui.core.colorscale import ColorScale
 from composeui.core.signal import SignalNoArgs
 from composeui.core.translation import T
@@ -1373,9 +1373,9 @@ class OtherCells(enum.Enum):
 MESH_TABLE_COLORS: Final = 256
 #: the angle that a 3D view's camera sees, top to bottom, in degrees: VTK's own
 MESH_VIEW_ANGLE = 30.0
-#: how each backend draws a mesh view: the width of a line cell on screen, in pixels; the color of
-#: the cells' edges; the grey of the cells in none of the shown groups, on a light and on a dark
-#: background, and their opacity when transparent, which the groups show through
+#: how each backend draws a mesh view: the width of a line cell on screen, in pixels; the
+#: default color of the cells' edges; the grey of the cells in none of the shown groups, on a light
+#: and on a dark background, and their opacity when transparent, which the groups show through
 MESH_LINE_WIDTH: Final = 2.0
 MESH_EDGE_COLOR: Final = "#404040"
 MESH_OTHER_GREY: Final = {False: "#a0a0a0", True: "#707070"}
@@ -1503,6 +1503,18 @@ def _check_field_range(
         raise ValueError(msg)
 
 
+def _check_edge_width(_instance: Any, _attribute: attrs.Attribute[Any], value: float) -> None:
+    if not (math.isfinite(value) and value > 0):
+        msg = f"Cannot draw a mesh's edges {value} pixels wide: give a positive width."
+        raise ValueError(msg)
+
+
+def _check_edge_color(_instance: Any, _attribute: attrs.Attribute[Any], value: str) -> None:
+    if _COLOR_PATTERN.fullmatch(value) is None:
+        msg = f"Cannot color a mesh's edges {value!r}: give the color as #rrggbb."
+        raise ValueError(msg)
+
+
 @define_view
 class MeshView(View):
     """An interactive 3D view of a mesh, its groups shown in their own colors, or a field.
@@ -1552,6 +1564,14 @@ class MeshView(View):
     save_image_text: str = attrs.field(default=T("Save Image"), metadata={UI_TEXT: True})
     #: True draws the cells' edges
     edges: bool = attrs.field(default=True, metadata={OMIT: True})
+    #: the width of the cells' edges on the screen, in pixels; line cells keep their own
+    edge_width: float = attrs.field(
+        default=1.0, converter=float, validator=_check_edge_width, metadata={OMIT: True}
+    )
+    #: the color of the cells' edges, as #rrggbb, in both themes
+    edge_color: str = attrs.field(
+        default=MESH_EDGE_COLOR, validator=_check_edge_color, metadata={OMIT: True}
+    )
     #: None fits the mesh; otherwise the camera to keep
     camera: Optional[MeshCamera] = attrs.field(default=None)
     height: int = attrs.field(default=400, validator=attrs.validators.ge(1), metadata={OMIT: True})

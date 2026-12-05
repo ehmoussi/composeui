@@ -403,6 +403,8 @@ class QMesh(QWidget):
         #: the field's colors, which the groups' actors map its positions through
         self.lookup_table: vtkLookupTable | None = None
         self._edges = True
+        self._edge_width = 1.0
+        self._edge_color = MESH_EDGE_COLOR
         #: the legend of the field shown, under the canvas
         self.legend = QColorLegend()
         self.legend.setVisible(False)
@@ -472,6 +474,14 @@ class QMesh(QWidget):
             actor.GetProperty().SetEdgeVisibility(edges and color is not None)
         self.canvas.update()
 
+    def set_edge_look(self, width: float, color: str) -> None:
+        """Draw the cells' edges `width` pixels wide, in `color`: line cells keep theirs."""
+        self._edge_width, self._edge_color = width, color
+        for actor in self.actors:
+            actor.GetProperty().SetEdgeWidth(width)
+            actor.GetProperty().SetEdgeColor(*_rgb(color))
+        self.canvas.update()
+
     def _add_actor(
         self,
         data: vtkDataSet,
@@ -485,7 +495,10 @@ class QMesh(QWidget):
         actor = vtkActor()
         actor.SetMapper(mapper)
         prop = actor.GetProperty()
-        prop.SetEdgeColor(*_rgb(MESH_EDGE_COLOR))
+        prop.SetEdgeColor(*_rgb(self._edge_color))
+        # a width of the edges' own: the line cells, a beam, stay as wide
+        prop.UseLineWidthForEdgeThicknessOff()
+        prop.SetEdgeWidth(self._edge_width)
         prop.SetLineWidth(MESH_LINE_WIDTH)
         prop.SetEdgeVisibility(self._edges and color is not None)
         mapper.SetScalarVisibility(color is not None and self.lookup_table is not None)
@@ -571,8 +584,9 @@ class QMesh(QWidget):
         state.Reset()
         state.Push()
         state.vtkglDepthFunc(_GL_LEQUAL)
-        for actor in self.actors:  # edges as thick as on the screen
+        for actor in self.actors:  # lines and edges as thick as on the screen
             actor.GetProperty().SetLineWidth(MESH_LINE_WIDTH * IMAGE_SCALE)
+            actor.GetProperty().SetEdgeWidth(self._edge_width * IMAGE_SCALE)
         canvas.interactor.UpdateSize(width, height)
         try:
             render_window.Render()
@@ -581,6 +595,7 @@ class QMesh(QWidget):
             canvas.interactor.UpdateSize(*size)
             for actor in self.actors:
                 actor.GetProperty().SetLineWidth(MESH_LINE_WIDTH)
+                actor.GetProperty().SetEdgeWidth(self._edge_width)
             state.Pop()
             canvas.doneCurrent()
             canvas.update()

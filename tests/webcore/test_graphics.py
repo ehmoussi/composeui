@@ -212,15 +212,19 @@ def test_a_mesh_view_gives_its_page_how_to_draw_it_and_escapes_its_texts(
         "view_up": list(fitted.view_up),
     }
     assert spec["enabled"] is True
+    assert (spec["edge_width"], spec["edge_color"]) == (1, "#404040")
     assert _save_image_buttons(beam_client, widget) == [False]
     beam.beam.other_cells = OtherCells.SHOWN
     beam.beam.edges = False
+    beam.beam.edge_width = 3
+    beam.beam.edge_color = "#ff0000"
     beam.beam.is_enabled = False
     spec = _mesh_spec(beam_client, beam.beam)
     # its Save Image too, as on Qt, where the view's widget disables its children
     assert _save_image_buttons(beam_client, widget) == [True]
     assert [(part["opacity"], part["edges"]) for part in spec["parts"]] == [(1, False)] * 3
     assert spec["enabled"] is False
+    assert (spec["edge_width"], spec["edge_color"]) == (3, "#ff0000")
     beam.beam.other_cells = OtherCells.HIDDEN
     beam.beam.shown_groups = []
     assert len(_mesh_spec(beam_client, beam.beam)["parts"]) == 1
@@ -233,6 +237,7 @@ def test_the_geometry_s_version_follows_the_surfaces_only(
     view = beam.beam
     versions = [_mesh_spec(beam_client, view)["version"]]
     view.edges = False
+    view.edge_width = 3
     view.title = "Another title"
     view.height = 300
     view.camera = MeshCamera(position=(1, 2, 3), focal_point=(0, 0, 0))

@@ -145,6 +145,8 @@ class QtMeshDescriptionRenderer(QtWidgetRenderer[MeshDescriptionLike, QMeshDescr
                         "shown_groups",
                         "other_cells",
                         "edges",
+                        "edge_width",
+                        "edge_color",
                         "camera",
                         "height",
                         "save_image_text",

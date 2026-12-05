@@ -187,7 +187,8 @@
   function paint(entry, look) {
     var spec = entry.spec;
     var background = look === undefined ? backgroundOf(entry.element) : look.background;
-    var lineWidth = spec.line_width * (look === undefined ? 1 : look.lineScale);
+    var lineScale = look === undefined ? 1 : look.lineScale;
+    var lineWidth = spec.line_width * lineScale;
     var isDark = (Math.max.apply(null, background) + Math.min.apply(null, background)) / 2 <
       LIGHT;
     entry.renderer.setBackground(background.map(function (value) { return value / 255; }));
@@ -213,7 +214,7 @@
       }
       if (part.edges !== null) {
         part.edges.getProperty().setColor(rgb(spec.edge_color));
-        part.edges.getProperty().setLineWidth(lineWidth);
+        part.edges.getProperty().setLineWidth(spec.edge_width * lineScale);
         part.edges.setVisibility(look.edges);
       }
     });

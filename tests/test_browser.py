@@ -41,6 +41,7 @@ from composeui.core.colorscale import ColorScale
 from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, shared, table
 from composeui.core.view import (
     ButtonView,
+    CellType,
     ChartView,
     DateInputView,
     FieldLocation,
@@ -890,6 +891,55 @@ def test_a_mesh_shows_its_description_without_webgl(browser: Browser) -> None:
         box = description.bounding_box()
         assert box is not None
         assert box["width"] > 100
+
+
+@define_view
+class _EdgesMainView(MainView):
+    thin: MeshView = child(MeshView, title="Thin edges", edge_color="#ff0000", edge_width=1)
+    wide: MeshView = child(MeshView, title="Wide edges", edge_color="#ff0000", edge_width=6)
+
+
+def test_a_mesh_draws_its_edges_as_wide_and_in_the_color_it_sets_but_not_its_lines(
+    browser: Browser,
+) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    image = pytest.importorskip("PIL.Image")
+
+    def build() -> _EdgesMainView:
+        main_view = _EdgesMainView()
+        # a square on the left, its edges drawn, and a beam on the right, a line cell
+        points = [[0.0, 0, 0], [1.0, 0, 0], [1.0, 1, 0], [0.0, 1, 0], [2.0, 0.5, 0], [3.0, 0.5, 0]]
+        mesh = Mesh(points, {CellType.QUAD: [[0, 1, 2, 3]], CellType.LINE: [[4, 5]]})
+        main_view.thin.mesh = main_view.wide.mesh = mesh
+        return main_view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+
+        def counts(name: str) -> tuple[int, int]:
+            """Get the count of the red edges' pixels, and of the blue beam's on the right."""
+            canvas = page.get_by_role("region", name=name).locator("canvas")
+            pixels = image.open(io.BytesIO(canvas.screenshot())).convert("RGB")
+            middle = pixels.width // 2
+            edges = beam = 0
+            for index, (red, _green, blue) in enumerate(pixels.getdata()):
+                edges += red > blue + 60
+                beam += index % pixels.width > middle and blue > red + 60
+            return edges, beam
+
+        drawn: dict[str, tuple[int, int]] = {}
+
+        def both_drawn() -> None:
+            for name in ("Thin edges", "Wide edges"):
+                drawn[name] = counts(name)
+                assert min(drawn[name]) > 0
+
+        _eventually(both_drawn)
+        (thin_edges, thin_beam), (wide_edges, wide_beam) = drawn.values()
+        assert wide_edges > 2 * thin_edges
+        assert wide_beam == thin_beam > 0
 
 
 @define_view
