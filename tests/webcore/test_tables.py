@@ -411,10 +411,12 @@ def test_activating_a_table_row_emits_it_leaving_the_selection_to_its_click(
     table_id = _widget_id(table.renderer)
     activated: list[int] = []
     table.row_activated.connect(activated.append)
+    version = _version(client.get("/").text, f"{table_id}-body")
 
     def activate(row: str) -> Any:
         return client.post(
-            f"/_composeui/widget/{table_id}", data={"event": "activate_row", "row": row}
+            f"/_composeui/widget/{table_id}",
+            data={"event": "activate_row", "row": row, "version": version},
         )
 
     activate("2")
@@ -428,6 +430,40 @@ def test_activating_a_table_row_emits_it_leaving_the_selection_to_its_click(
     assert activated == [2]
 
 
+def test_a_row_opened_on_a_page_older_than_its_selection_s_new_rows_is_the_row_selected(
+    tables: tuple[TestClient, HorizontalMainView],
+) -> None:
+    client, view = tables
+    table = view.tables.narrow
+    table_id = _widget_id(table.renderer)
+    first = table.rows[0]
+    opened: list[list[Any]] = []
+    table.row_activated.connect(lambda row: opened.append(table.rows[row]))
+
+    def reverse() -> None:
+        table.rows = list(reversed(table.rows))
+
+    table.selection_changed.connect(reverse)
+
+    def click(row: str) -> None:
+        """Post a click's select, then its open, as the page drew the rows before the click."""
+        version = _version(client.get("/").text, f"{table_id}-body")
+        url = f"/_composeui/widget/{table_id}"
+        client.post(url, data={"event": "select", "row": row})
+        client.post(url, data={"event": "activate_row", "row": row, "version": version})
+
+    click("0")
+    assert table.rows[table.selected_rows[0]] == first
+    assert opened == [first]
+
+    # selecting several, nothing says which row the click meant, though it selects one
+    table.selection_mode = SelectionMode.MULTIPLE
+    table.selected_rows = []
+    click("0")
+    assert len(table.selected_rows) == 1
+    assert opened == [first]
+
+
 def test_a_table_s_rows_are_marked_for_tables_js_once_a_click_opens_them(
     tables: tuple[TestClient, HorizontalMainView],
 ) -> None:
@@ -435,7 +471,8 @@ def test_a_table_s_rows_are_marked_for_tables_js_once_a_click_opens_them(
     table = view.tables.narrow
     table_id = _widget_id(table.renderer)
     marks = "data-activate-on-click"
-    assert marks not in _element(client.get("/").text, f"{table_id}-row-0").attributes
+    page = client.get("/").text
+    assert marks not in _element(page, f"{table_id}-row-0").attributes
 
     def activate_on_click() -> None:
         table.activates_on_click = True
@@ -443,7 +480,8 @@ def test_a_table_s_rows_are_marked_for_tables_js_once_a_click_opens_them(
     # set while a request that changes nothing else is handled: its answer swaps the rows
     table.row_activated.connect(activate_on_click)
     body = client.post(
-        f"/_composeui/widget/{table_id}", data={"event": "activate_row", "row": "1"}
+        f"/_composeui/widget/{table_id}",
+        data={"event": "activate_row", "row": "1", "version": _version(page, f"{table_id}-body")},
     ).text
     rows = range(len(table.rows))
     assert all(marks in _element(body, f"{table_id}-row-{row}").attributes for row in rows)
@@ -1244,6 +1282,13 @@ def million_client(million_views: list[MillionRowsMainView]) -> Iterator[TestCli
         yield client
 
 
+def _version(markup: str, body_id: str) -> str:
+    """Get the version of the rows that the `<tbody>` of `body_id` shows, as the page posts it."""
+    version = _element(markup, body_id).attributes["data-version"]
+    assert version is not None
+    return version
+
+
 def _window(markup: str, table_id: str) -> list[dict[str, str | None]]:
     """Get the rows a large table drew, from its `<tbody>`: no filler."""
     body = _element(markup, f"{table_id}-rows")
@@ -1388,7 +1433,8 @@ def test_a_large_table_s_rows_are_marked_for_tables_js_once_a_click_opens_them(
     # set while a request that changes nothing else is handled: its answer swaps the rows
     table.row_activated.connect(activate_on_click)
     response: httpx.Response = million_client.post(
-        f"/_composeui/widget/{table_id}", data={"event": "activate_row", "row": "3"}
+        f"/_composeui/widget/{table_id}",
+        data={"event": "activate_row", "row": "3", "version": _version(page, f"{table_id}-rows")},
     )
     rows = _window(response.text, table_id)
     assert len(rows) > 0
@@ -1405,13 +1451,16 @@ def test_a_large_table_s_row_activated_emits_its_id(
     activated: list[object] = []
     table.row_activated.connect(activated.append)
 
+    page = million_client.get("/").text
+    version = _version(page, f"{table_id}-rows")
+
     def activate(position: str) -> str:
         response: httpx.Response = million_client.post(
-            f"/_composeui/widget/{table_id}", data={"event": "activate_row", "row": position}
+            f"/_composeui/widget/{table_id}",
+            data={"event": "activate_row", "row": position, "version": version},
         )
         return response.text
 
-    page = million_client.get("/").text
     assert _window(page, table_id)[3].get("data-activate") == "3"
     activate("3")
     assert activated == [3]
@@ -1421,10 +1470,44 @@ def test_a_large_table_s_row_activated_emits_its_id(
     assert _window(activate("1000000"), table_id)[0].get("aria-rowindex") == "2"
     table.is_enabled = False
     response = million_client.post(
-        f"/_composeui/widget/{table_id}", data={"event": "activate_row", "row": "3"}
+        f"/_composeui/widget/{table_id}",
+        data={"event": "activate_row", "row": "3", "version": version},
     )
     assert response.status_code == 400
     assert activated == [3]
+
+
+def test_a_large_table_s_row_opened_on_a_page_older_than_its_new_order_is_the_row_selected(
+    rooms_data_views: list[RoomsDataMainView], rooms_data_client: TestClient
+) -> None:
+    rooms_data_client.get("/")
+    (main_view,) = rooms_data_views
+    table = main_view.rooms
+    table_id = _widget_id(table.renderer)
+    (kitchen,) = table.ids(0, 1)
+    opened: list[object] = []
+    table.row_activated.connect(opened.append)
+    table.selection_changed.connect(lambda: table.sort_by("name"))
+
+    def click(position: str) -> None:
+        """Post a click's select, then its open, as the page drew the rows before the click."""
+        version = _version(rooms_data_client.get("/").text, f"{table_id}-rows")
+        url = f"/_composeui/widget/{table_id}"
+        rooms_data_client.post(url, data={"event": "select", "position": position})
+        rooms_data_client.post(
+            url, data={"event": "activate_row", "row": position, "version": version}
+        )
+
+    click("0")
+    assert table.selected_ids == [kitchen]
+    assert opened == [kitchen]
+
+    # selecting several, nothing says which row the click meant, though it selects one
+    table.selection_mode = SelectionMode.MULTIPLE
+    table.selected_ids = []
+    click("0")
+    assert len(table.selected_ids) == 1
+    assert opened == [kitchen]
 
 
 @pytest.fixture

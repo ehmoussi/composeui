@@ -96,6 +96,8 @@ class TableViewLike(ViewLike, Protocol):
     header_groups: list[HeaderGroup]
     row_headers: list[str]
 
+    def activate_selected(self) -> None: ...
+
     def refusing(self, message: str) -> contextlib.AbstractContextManager[None]: ...
     def edit_cell(
         self,
@@ -563,6 +565,9 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         super().__init__(view)
         #: the cell the user is editing, by row and column
         self._editing: tuple[int, int] | None = None
+        #: counts the changes of `rows`: a row's index posted from an older page names
+        #: another row
+        self._version = 0
         self._server_files: _ServerFiles | None = None
         #: the file path cell the list of the server's files picks for
         self._files_cell: tuple[int, int] | None = None
@@ -599,6 +604,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
 
     def _refresh_rows(self, view: TableViewLike, rendered_object: str, value: Any) -> None:
         self._editing = None  # its row may have moved, or be gone
+        self._version += 1
         self._mark_dirty(view, rendered_object, value)
 
     @property
@@ -808,8 +814,10 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 '<tr><td colspan="{}" class="text-center opacity-70">{}</td></tr>'
             ).format(columns, no_match)
         return self._table_part(
-            Markup('<tbody id="{widget_id}-body"{oob}>{rows}</tbody>').format(
-                widget_id=self.widget_id, oob=self._oob(oob=oob), rows=rows
+            Markup(
+                '<tbody id="{widget_id}-body" data-version="{version}"{oob}>{rows}</tbody>'
+            ).format(
+                widget_id=self.widget_id, version=self._version, oob=self._oob(oob=oob), rows=rows
             ),
             oob=oob,
         )
@@ -1182,29 +1190,46 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             "add_filter": self._add_filter,
             "remove_filter": self._remove_filter,
             "clear_filters": self._clear_filters,
+            "select": self._select,
+            "activate_row": self._activate_row,
         }
         if event in handlers:
             handlers[event](form)
-            return
-        if event not in ("select", "activate_row"):
+        else:
             super().dispatch(event, form)
+
+    def _posted_row(self, form: Mapping[str, str]) -> int | None:
+        """Get the row that `form` names, or None for a row a stale page still shows."""
         row = form.get("row", "")
         if not row.isdigit() or int(row) not in self._view.shown_rows:
-            # a row a stale page still shows: swap the table back as it now is
+            # swap the table back as it now is
             self._mark_dirty(self._view, self.widget_id, self._view.rows)
-            return
-        if event == "activate_row":
-            # the click or Enter before it has selected the row
-            self._view.row_activated.emit(int(row))
+            return None
+        return int(row)
+
+    def _select(self, form: Mapping[str, str]) -> None:
+        row = self._posted_row(form)
+        if row is None:
             return
         if self._is_multiple():
-            rows = sorted(set(self._view.selected_rows) ^ {int(row)})
-        elif self._view.selected_rows == [int(row)]:
+            rows = sorted(set(self._view.selected_rows) ^ {row})
+        elif self._view.selected_rows == [row]:
             return
         else:
-            rows = [int(row)]
+            rows = [row]
         self._view.selected_rows = rows
         self._view.selection_changed.emit(rows)
+
+    def _activate_row(self, form: Mapping[str, str]) -> None:
+        if form.get("version") != str(self._version):
+            # the click or Enter before it selected the row, and that selection's callbacks
+            # gave new rows: the row posted is another one now
+            self._view.activate_selected()
+            return
+        row = self._posted_row(form)
+        if row is not None:
+            # the click or Enter before it has selected the row
+            self._view.row_activated.emit(row)
 
     def _sort(self, form: Mapping[str, str]) -> None:
         column = self._column(form, self._view.sortable_columns)
@@ -1419,6 +1444,7 @@ class SourceTableViewLike(ViewLike, Protocol):
     def select_at(self, position: int) -> None: ...
     def extend_to(self, position: int) -> None: ...
     def activate_at(self, position: int) -> None: ...
+    def activate_selected(self) -> None: ...
     def header(self, column: str) -> str: ...
     def filter_error(self, column: str, text: str) -> str | None: ...
     def filter_takes_pattern(self, column: str) -> bool: ...
@@ -1478,6 +1504,8 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         self._focused_row: int | None = None
         #: the text the user copied, sent once in the "copied" part; None: nothing to send
         self._copied: str | None = None
+        #: counts the rows' new orders: a position posted from an older page names another row
+        self._version = 0
         self._refresh_dispatcher.update(
             {
                 **dict.fromkeys(
@@ -1519,6 +1547,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
     def _reorder(self, _view: SourceTableViewLike, _rendered_object: str, _value: Any) -> None:
         """Show a new order of the rows from its first: the frame comes back to the top."""
         self._start, self._before = 0, None
+        self._version += 1
         self._mark_parts("frame", "count")
 
     _parts_inside = MappingProxyType({**_BAR_PARTS_INSIDE, "frame": ("rows",)})
@@ -1589,6 +1618,11 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         self._view.select_at(int(position))
 
     def _activate(self, form: Mapping[str, str]) -> None:
+        if form.get("version") != str(self._version):
+            # the click or Enter before it selected the row, and that selection's callbacks
+            # gave the rows a new order: the position posted is another row's now
+            self._view.activate_selected()
+            return
         position = form.get("row", "")
         if not position.isdigit() or int(position) >= self._view.row_count:
             self._mark_parts("rows")  # a row a stale page still shows
@@ -1779,8 +1813,11 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
                 after=self._filler_html(after, width),
             )
         return self._table_part(
-            Markup('<tbody id="{}-rows"{}>{}</tbody>').format(
-                self.widget_id, Markup(' hx-swap-oob="true"') if oob else Markup(), body
+            Markup('<tbody id="{}-rows" data-version="{}"{}>{}</tbody>').format(
+                self.widget_id,
+                self._version,
+                Markup(' hx-swap-oob="true"') if oob else Markup(),
+                body,
             ),
             oob=oob,
         )

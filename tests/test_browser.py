@@ -53,6 +53,7 @@ from composeui.core.view import (
     Mesh,
     MeshField,
     MeshView,
+    SelectionMode,
     Series,
     SidebarView,
     StreamContent,
@@ -293,17 +294,29 @@ def grid_base_url() -> Iterator[str]:
 
 
 class _PlacesApp(WebApplication[EditableTableMainView]):
-    """Places whose notes are editable; the status bar counts the places the user opened."""
+    """Places whose notes are editable; the status bar counts the places the user opened.
 
-    def __init__(self, *, activates_on_click: bool = False) -> None:
+    With `reverses`, a selection reverses the places, as a callback that sorts them does.
+    """
+
+    def __init__(
+        self,
+        *,
+        activates_on_click: bool = False,
+        selection_mode: SelectionMode = SelectionMode.SINGLE,
+        reverses: bool = False,
+    ) -> None:
         super().__init__(build_main_view=EditableTableMainView)
         self._activates_on_click = activates_on_click
+        self._selection_mode = selection_mode
+        self._reverses = reverses
 
     @override
     def setup_session(self, main_view: EditableTableMainView) -> None:
         main_view.status_bar.timeout = 0
         places = main_view.places
         places.activates_on_click = self._activates_on_click
+        places.selection_mode = self._selection_mode
         opened: list[str] = []
 
         def show_opened(row: int) -> None:
@@ -311,6 +324,13 @@ class _PlacesApp(WebApplication[EditableTableMainView]):
             main_view.status_bar.show_message(f"Opened {opened[-1]} ({len(opened)})")
 
         places.row_activated.connect(show_opened)
+        if self._reverses:
+            places.rows = [["Lake", "Calm"], ["Harbour", "Busy"], ["Bay", "Windy"]]
+
+            def reverse() -> None:
+                places.rows = list(reversed(places.rows))
+
+            places.selection_changed.connect(reverse)
 
 
 @pytest.fixture(scope="module")
@@ -5545,6 +5565,51 @@ def test_a_large_table_draws_the_rows_scrolled_to_keeping_the_focus(
     first = page.locator("tr[data-window-row]").first.get_attribute("aria-rowindex")
     assert first is not None
     assert int(first) > 1_000
+
+
+@pytest.mark.parametrize("activates_on_click", [False, True])
+def test_a_double_click_whose_first_click_gave_new_rows_opens_the_row_it_selected(
+    browser: Browser, *, activates_on_click: bool
+) -> None:
+    app = _PlacesApp(activates_on_click=activates_on_click, reverses=True)
+    with _serve(app.create_starlette_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        lake = page.get_by_role("row").filter(has_text="Lake")
+        box = lake.get_by_text("Lake").bounding_box()
+        assert box is not None
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+        # the first click's answer reverses the rows: the second lands on the bay's row
+        with _posted(page):
+            page.mouse.down()
+            page.mouse.up()
+        expect(page.get_by_role("row").nth(3)).to_contain_text("Lake")
+        expect(page.locator(".htmx-added")).to_have_count(0)  # its rows take clicks
+        page.mouse.down(click_count=2)
+        page.mouse.up(click_count=2)
+        expect(page.locator("footer")).to_have_text("Opened Lake (1)")
+        # the second click posted no select: none waits for its answer, which would show
+        # the bay selected
+        expect(page.locator(".htmx-request")).to_have_count(0)
+        expect(page.locator(".htmx-added")).to_have_count(0)
+        expect(lake).to_have_attribute("aria-current", "true")
+
+
+def test_enter_opens_its_row_in_a_table_selecting_several(browser: Browser) -> None:
+    app = _PlacesApp(selection_mode=SelectionMode.MULTIPLE).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        harbour = page.get_by_role("row").filter(has_text="Harbour")
+
+        # the page posts the version of the rows it shows: the server opens the row posted,
+        # not a row selected, of which there can be several
+        harbour.focus()
+        with _posted(page):
+            page.keyboard.press("Enter")
+        expect(page.locator("footer")).to_have_text("Opened Harbour (1)")
+        expect(harbour).to_have_attribute("aria-selected", "true")
 
 
 def test_a_large_table_s_row_opens_on_a_double_click_or_enter_once_selected(

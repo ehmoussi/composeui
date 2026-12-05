@@ -1187,6 +1187,16 @@ class TableMixin:
         default=None, init=False, repr=False, metadata={OMIT: True}
     )
 
+    def activate_selected(self) -> None:
+        """Emit `row_activated` with the row selected, the only one, as the user's gesture did.
+
+        For a gesture whose selection's callbacks gave new rows: the row it selected has
+        moved, or is gone and nothing is selected. Selecting several, nothing says which row
+        the gesture meant, and nothing emits.
+        """
+        if self.selection_mode is SelectionMode.SINGLE and len(self.selected_rows) == 1:
+            self.row_activated.emit(self.selected_rows[0])
+
     def sort_by(self, column: int) -> None:
         """Sort as a click on the column's header does: ascending, descending, then not."""
         if self.sort_column != column:
@@ -2642,6 +2652,16 @@ class SourceTableView(View):
         ids = self.ids(position, position + 1)
         if len(ids) > 0:
             self.row_activated.emit(ids[0])
+
+    def activate_selected(self) -> None:
+        """Emit `row_activated` with the row selected, the only one, as the user's gesture did.
+
+        For a gesture whose selection's callbacks gave the rows a new order: the row it
+        selected has moved, or is gone and nothing is selected. Selecting several, nothing
+        says which row the gesture meant, and nothing emits.
+        """
+        if self.selection_mode is SelectionMode.SINGLE and len(self.selected_ids) == 1:
+            self.row_activated.emit(self.selected_ids[0])
 
     def _select(self, selected: list[Any]) -> None:
         if selected != self.selected_ids:

@@ -496,6 +496,71 @@ def test_a_click_activates_a_large_table_s_row_with_activates_on_click(qtbot: Qt
     assert events[3:] == [("selected", [1, 2, 3, 5]), ("activated", 5)]
 
 
+@pytest.mark.parametrize("activates_on_click", [True, False])
+def test_a_row_opened_after_its_selection_s_callback_gave_new_rows_is_the_row_selected(
+    qtbot: QtBot, *, activates_on_click: bool
+) -> None:
+    view = EditableTableMainView()
+    places = view.places
+    places.rows = [["Lake", "Calm"], ["Harbour", "Busy"], ["Bay", "Windy"]]
+    places.activates_on_click = activates_on_click
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    table = _table(places)
+    opened: list[str] = []
+    places.row_activated.connect(lambda row: opened.append(places.rows[row][0]))
+
+    def reverse() -> None:
+        places.rows = list(reversed(places.rows))
+
+    places.selection_changed.connect(reverse)
+    center = table.visualRect(table.model().index(0, 0)).center()
+    # the lake's row: its press selects it, which moves it to the end. With the option, the
+    # click opens it, and the double click not again
+    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
+    qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
+    assert opened == ["Lake"]
+    assert [places.rows[row][0] for row in places.selected_rows] == ["Lake"]
+
+    # the keys go on from the row selected, though the rows are new: Up selects the harbour,
+    # which gives new rows again, and Enter opens it
+    qtbot.keyClick(table, Qt.Key.Key_Up)
+    qtbot.keyClick(table, Qt.Key.Key_Return)
+    assert [places.rows[row][0] for row in places.selected_rows] == ["Harbour"]
+    assert opened == ["Lake", "Harbour"]
+
+
+@pytest.mark.parametrize("activates_on_click", [True, False])
+def test_a_large_table_s_row_opened_after_its_selection_sorted_it_is_the_one_selected(
+    qtbot: QtBot, *, activates_on_click: bool
+) -> None:
+    view = RoomsDataMainView()
+    rooms = view.rooms
+    rooms.activates_on_click = activates_on_click
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    container = _widget(rooms)
+    assert isinstance(container, QDataFilterTable)
+    table = container.table
+    (kitchen,) = rooms.ids(0, 1)
+    opened: list[object] = []
+    rooms.row_activated.connect(opened.append)
+    rooms.selection_changed.connect(lambda: rooms.sort_by("name"))
+    center = table.visualRect(table.model().index(0, 0)).center()
+    # the kitchen's row: its press selects it, and the sort by name moves it to the end. With
+    # the option, the click opens it, and the double click not again
+    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
+    qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
+    assert opened == [kitchen]
+    assert rooms.selected_ids == [kitchen]
+
+
 def test_picking_a_combobox_cell_s_option_with_the_mouse_edits_it_once(qtbot: QtBot) -> None:
     headers = ["Name", "Role"]
     table = QTextTableView()

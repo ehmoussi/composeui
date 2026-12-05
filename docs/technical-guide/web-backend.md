@@ -294,6 +294,15 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   dispatches `activate`, which selects a row, before `tables.js` activates it. A cell's Escape is
   captured: else the sidebar's Escape in `page.js` would first move the focus, and the cell
   would post the text typed.
+- **A row opened from an older page.** A click selects its row before `tables.js` posts the
+  row's opening, and a selection's callback can give the table new rows meanwhile. The row's
+  index, or its position in a large table, then names another row. Each table's `<tbody>`
+  carries the version of its rows (`data-version`), which the renderer counts up with each new
+  `rows` or order, and the opening posts it. The server opens the row selected when the version
+  posted is older: the selection follows its row. A double click posts the version that its
+  first click saw. When that click's answer gives new rows before the second click, the second
+  click lands on another row: `tables.js` stops it on `window`, before `page.js`'s listener on
+  the document posts its selection.
 - **Types without Node.** The scripts carry JSDoc types. `make js-check` checks them with
   TypeScript's compiler, a binary, in strict mode, with `noUncheckedIndexedAccess`: an element read
   from an array or a map may be missing (`js/tsconfig.json`). `js/composeui.d.ts` declares the

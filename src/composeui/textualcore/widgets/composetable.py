@@ -13,7 +13,7 @@ from typing_extensions import override
 
 from composeui.core._views.files import with_extension
 from composeui.core._views.tables import PLAIN_CELL
-from composeui.core.signal import Signal
+from composeui.core.signal import Signal, SignalNoArgs
 from composeui.core.view import (
     CHECKED_TEXTS,
     BadgeRole,
@@ -196,6 +196,8 @@ class ComposeTable(DataTable[Text]):
         super().__init__(cursor_type="row", show_cursor=False, zebra_stripes=True)
         self.selected_rows_changed: Signal[list[int]] = Signal()
         self.row_activated: Signal[int] = Signal()
+        #: the user's gesture opened its row, which new rows moved: the selection says where
+        self.selected_activated: SignalNoArgs = SignalNoArgs()
         self.cell_edited: Signal[int, int, str] = Signal()
         self.header_clicked: Signal[int] = Signal()
         self.cell_clicked: Signal[int, int] = Signal()
@@ -214,6 +216,10 @@ class ComposeTable(DataTable[Text]):
         self._is_multiple = False
         self._headers: list[str] = []
         self._rows: list[list[str]] = []
+        #: changes with the rows' cells: a row a gesture pointed at may be elsewhere since
+        self._version = 0
+        #: the version at a double click's first click
+        self._click_version = 0
         self._styles: dict[tuple[int, int], CellStyle] = {}
         self._row_headers: list[str] = []
         self._groups: list[HeaderGroup] = []
@@ -232,6 +238,8 @@ class ComposeTable(DataTable[Text]):
         `styles` how the cells look, by row and column, and `row_headers` the rows'
         headers, likewise.
         """
+        if rows != self._rows:
+            self._version += 1
         self._headers, self._rows = headers, rows
         if selected is not None:
             self._selected_rows = selected
@@ -384,6 +392,9 @@ class ComposeTable(DataTable[Text]):
         row = event.style.meta.get("row", -1)
         if row < 0:
             return
+        version = self._version
+        if event.chain == 1:
+            self._click_version = version
         self.show_cursor = True
         if self._is_multiple:
             self._toggle(row)
@@ -395,14 +406,39 @@ class ComposeTable(DataTable[Text]):
                 self.cell_clicked.emit(row, column)
         elif is_enabled and column in self._editable_columns(kind=kind, row=row):
             self._edit_clicked(row, column, kind, event.chain)
-        elif self.activates_on_click:
+        else:
+            self._open_clicked(event, row, version)
+
+    def _open_clicked(self, event: events.Click, row: int, version: int) -> None:
+        """Open the row clicked, as `activates_on_click` says, if its rows are still those shown.
+
+        `version` is the rows' version as the click came. When the click's selection, or its
+        first click's, gave new rows, the click opens the row selected, and stops
+        `DataTable`'s own click handler, which would select the row now under the pointer.
+        """
+        if self.activates_on_click:
             if event.chain == 1 and not (event.ctrl or event.shift):
                 # selected first, as Enter does; `DataTable`'s click then moves no cursor
                 self.move_cursor(row=row, animate=False)
                 self._select(row)
-                self.row_activated.emit(row)
-        elif event.chain == _DOUBLE_CLICK:
+                if not self._activate(row, version):
+                    event.prevent_default()
+            elif self._version != self._click_version:
+                event.prevent_default()  # its first click opened the row
+        elif event.chain == _DOUBLE_CLICK and not self._activate(row, self._click_version):
+            event.prevent_default()
+
+    def _activate(self, row: int, version: int) -> bool:
+        """Emit the row a gesture opened, or else where the selection moved it.
+
+        Tell whether the row is still where the gesture pointed: new rows since may have
+        moved it.
+        """
+        if self._version == version:
             self.row_activated.emit(row)
+            return True
+        self.selected_activated.emit()
+        return False
 
     def _edit_clicked(self, row: int, column: int, kind: CellKind | None, chain: int) -> None:
         """Edit an editable cell clicked `chain` times in a row, as its widget does."""
@@ -601,6 +637,7 @@ class ComposeTable(DataTable[Text]):
 
     @override
     def action_select_cursor(self) -> None:
+        version = self._version
         if self._is_multiple and self.show_cursor:
             self._toggle(self.cursor_row)
         self.show_cursor = True
@@ -608,7 +645,7 @@ class ComposeTable(DataTable[Text]):
         if self.cursor_row < self.row_count:
             # selected now, not on `DataTable`'s message, so before it's activated
             self._select(self.cursor_row)
-            self.row_activated.emit(self.cursor_row)
+            self._activate(self.cursor_row, version)  # Enter has moved the cursor already
 
     def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
         self._select(event.cursor_row)

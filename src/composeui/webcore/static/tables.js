@@ -22,16 +22,42 @@
       activateRow(/** @type {Element} */ (event.target), "click");
     }
   });
+  /* the rows' version as the first click of a double click saw them: when its selection's
+     answer gives new rows before the second click, that click lands on another row. It
+     selects nothing then (stopped before `page.js`'s listener, on the document), and the
+     double click posts the first click's version: the server opens the row selected. */
+  /** @type {{body: string, version: string | undefined} | null} */
+  var firstClick = null;
+  window.addEventListener("click", function (event) {
+    var row = rowOf(/** @type {Element} */ (event.target));
+    if (row === null) return;
+    var body = /** @type {HTMLElement} */ (row.parentElement);
+    if (event.detail === 1) firstClick = {body: body.id, version: body.dataset.version};
+    else if (firstVersion(body) !== body.dataset.version) event.stopPropagation();
+  }, true);
+  /** @param {HTMLElement} body @returns {string | undefined} */
+  function firstVersion(body) {
+    return firstClick !== null && firstClick.body === body.id
+      ? firstClick.version : body.dataset.version;
+  }
+  /** @param {Element} target @returns {HTMLElement | null} */
+  function rowOf(target) {
+    if (target.closest("input,select,button,a,[data-edit]") !== null) return null;
+    return /** @type {HTMLElement | null} */ (target.closest("tr[data-activate]"));
+  }
   /** @param {Element} target @param {"key" | "click" | "dblclick"} how */
   function activateRow(target, how) {
-    if (target.closest("input,select,button,a,[data-edit]") !== null) return;
-    var row = /** @type {HTMLElement | null} */ (target.closest("tr[data-activate]"));
+    var row = rowOf(target);
     if (row === null) return;
     var onClick = "activateOnClick" in row.dataset;
     if ((how === "click" && !onClick) || (how === "dblclick" && onClick)) return;
+    var body = /** @type {HTMLElement} */ (row.parentElement);
+    /* the rows' version: the server opens the row selected if the select posted before
+       gave new rows */
+    var version = how === "dblclick" ? firstVersion(body) : body.dataset.version;
     htmx.ajax("post", /** @type {string} */ (row.getAttribute("hx-post")), {
-      source: /** @type {HTMLElement} */ (row.parentElement),
-      values: {event: "activate_row", row: row.dataset.activate},
+      source: body,
+      values: {event: "activate_row", row: row.dataset.activate, version: version},
       swap: "none"
     });
   }

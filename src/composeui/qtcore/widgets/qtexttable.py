@@ -108,6 +108,8 @@ class QTextTableModel(QAbstractTableModel):
         super().__init__(parent)
         self._headers: list[str] = []
         self._rows: list[list[str]] = []
+        #: changes with the rows' cells: a row a gesture pressed may be elsewhere since
+        self.version = 0
         self.editable_columns: list[int] = []
         self.cell_widgets: dict[int, CellWidget] = {}
         #: the widget of each cell, by its row and column, instead of `cell_widgets`'
@@ -145,6 +147,8 @@ class QTextTableModel(QAbstractTableModel):
     ) -> None:
         self.beginResetModel()
         self._headers = headers
+        if rows != self._rows:
+            self.version += 1
         self._rows = rows
         self.styles = styles
         self._row_headers = row_headers
@@ -634,6 +638,8 @@ class QTextTableView(QTableView):
 
     selected_rows_changed = Signal(list)
     row_activated = Signal(int)
+    #: the user's gesture opened its row, which new rows moved: the selection says where
+    selected_activated = Signal()
     cell_edited = Signal(int, int, str)
     header_clicked = Signal(int)
     cell_clicked = Signal(int, int)
@@ -681,6 +687,10 @@ class QTextTableView(QTableView):
         self._hover = QRowHover(self)
         # Qt's double click activates: not again once its first click has
         self._is_double_click = False
+        #: the rows' version at the press, and whether a click there opens its row: new
+        #: rows from the press's selection make Qt drop the click, and its double click
+        self._press_version = 0
+        self._press_opens = False
         self.activated.connect(self._activate)
         self.clicked.connect(self._activate_clicked)
 
@@ -697,21 +707,48 @@ class QTextTableView(QTableView):
         if not (self._activates_on_click and self._is_double_click):
             self.row_activated.emit(index.row())
 
-    def _activate_clicked(self, index: QModelIndex) -> None:
-        modifiers = QApplication.keyboardModifiers()
-        held = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
-        if not self._activates_on_click or modifiers & held:
-            return
+    def _opens(self, index: QModelIndex) -> bool:
+        """Tell whether a click (with the option) or a double click on a cell opens its row."""
         row, column = index.row(), index.column()
         edits = Qt.ItemFlag.ItemIsEditable | Qt.ItemFlag.ItemIsUserCheckable
         clicks = self._model.kind(row, column) in (CellKind.BUTTON, CellKind.LINK)
-        if not self._model.flags(index) & edits and not (
+        return not self._model.flags(index) & edits and not (
             clicks and self._model.style(row, column).is_enabled
+        )
+
+    def _activate_clicked(self, index: QModelIndex) -> None:
+        if self._activates_on_click and not _is_held() and self._opens(index):
+            self.row_activated.emit(index.row())
+
+    @override
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        self._press_version = self._model.version
+        self._press_opens = self._opens(self.indexAt(event.position().toPoint()))
+        super().mousePressEvent(event)
+
+    @override
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        super().mouseReleaseEvent(event)
+        if (
+            self._press_opens
+            and self._model.version != self._press_version
+            and self._activates_on_click
+            and event.button() == Qt.MouseButton.LeftButton
+            and not _is_held()
         ):
-            self.row_activated.emit(row)
+            self.selected_activated.emit()
+        self._press_opens = False  # once: not again at a double click's release
 
     @override
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        if self._model.version != self._press_version:
+            # new rows since its first click: Qt's press would select the row now under
+            # the pointer. The first click opened the row with the option, else this does
+            if not self._activates_on_click and self._opens(
+                self.indexAt(event.position().toPoint())
+            ):
+                self.selected_activated.emit()
+            return
         self._is_double_click = True
         try:
             super().mouseDoubleClickEvent(event)
@@ -903,6 +940,16 @@ class QTextTableView(QTableView):
                 QItemSelectionModel.SelectionFlag.ClearAndSelect
                 | QItemSelectionModel.SelectionFlag.Rows,
             )
+            if self.selectionMode() is QAbstractItemView.SelectionMode.SingleSelection and (
+                not selection.isEmpty()
+            ):
+                # the keys go on from the row selected, as on Textual: new rows leave no
+                # current row, and Enter would open nothing
+                row = selection.first().top()
+                column = max(self.currentIndex().column(), 0)
+                self.selectionModel().setCurrentIndex(
+                    self._model.index(row, column), QItemSelectionModel.SelectionFlag.NoUpdate
+                )
         finally:
             self._is_setting = False
 
@@ -922,3 +969,9 @@ def _runs(rows: list[int]) -> list[tuple[int, int]]:
         else:
             runs.append((row, row))
     return runs
+
+
+def _is_held() -> bool:
+    """Tell whether Ctrl or Shift is down: a click then only selects."""
+    held = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+    return bool(QApplication.keyboardModifiers() & held)
