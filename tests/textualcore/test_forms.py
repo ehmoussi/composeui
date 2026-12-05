@@ -28,6 +28,7 @@ from composeui.textualcore.widgets.composefiltertable import (
     ComposeFilterTable,
 )
 from composeui.textualcore.widgets.composeformdialog import ComposeFormDialog
+from composeui.textualcore.widgets.composelabel import ComposeLabel
 from examples.pipeform import PipeMainView
 from tests.folderform import StudyMainView
 from tests.lonerows import LoneRowsMainView
@@ -166,7 +167,7 @@ async def test_a_form_shows_its_other_views_between_its_rows_in_their_order() ->
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("log_type", "color"),
-    [(LogType.ERROR, "red"), (LogType.WARNING, "orange"), (LogType.INFO, None)],
+    [(LogType.ERROR, "text-error"), (LogType.WARNING, "text-warning"), (LogType.INFO, None)],
 )
 async def test_a_row_s_message_is_coloured_by_its_type(
     log_type: LogType, color: str | None
@@ -188,8 +189,8 @@ async def test_a_row_s_message_is_coloured_by_its_type(
 
         if color is None:
             assert not label.styles.has_rule("color")
-        else:
-            assert label.styles.color == TextualColor.parse(color)
+        else:  # the theme's
+            assert label.styles.color == TextualColor.parse(app.theme_variables[color])
 
 
 @pytest.mark.asyncio
@@ -205,4 +206,4 @@ async def test_a_row_without_a_label_shows_its_field_and_its_message() -> None:
         assert row is not None
         children = list(row.children)
         assert children[0] is field  # no label above it
-        assert [type(child) for child in children[1:]] == [Label]  # its message
+        assert [type(child) for child in children[1:]] == [ComposeLabel]  # its message

@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from textual.containers import Horizontal
 from textual.content import Content
-from textual.widgets import Label, Static
+from textual.widgets import Static
 from typing_extensions import Protocol, override
 
 from composeui.core._views.content import (
@@ -16,7 +15,14 @@ from composeui.core._views.content import (
     matches_text,
 )
 from composeui.core.renderer import ViewLike
-from composeui.core.view import ConsoleView, LogType, MetricView, NotificationBar, StatusBar
+from composeui.core.view import (
+    ConsoleView,
+    LogType,
+    MetricView,
+    NotificationBar,
+    StatusBar,
+    TextRole,
+)
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composebutton import ComposeButton
 from composeui.textualcore.widgets.composeconsole import ComposeConsoleBox
@@ -24,11 +30,10 @@ from composeui.textualcore.widgets.composeimage import ComposeImage
 from composeui.textualcore.widgets.composelabel import ComposeLabel
 from composeui.textualcore.widgets.composemarkdown import ComposeMarkdown
 from composeui.textualcore.widgets.composemetric import ComposeMetric
+from composeui.textualcore.widgets.composenotificationbar import ComposeNotificationBar
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    from composeui.core.view import TextRole
 
 
 class LabelViewLike(ViewLike, Protocol):
@@ -284,7 +289,7 @@ class LogViewLike(ViewLike, Protocol):
     log_type: LogType
 
 
-class TextualLogRenderer(TextualWidgetRenderer[LogViewLike, Label]):
+class TextualLogRenderer(TextualWidgetRenderer[LogViewLike, ComposeLabel]):
     def __init__(self, view: LogViewLike) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
@@ -297,37 +302,41 @@ class TextualLogRenderer(TextualWidgetRenderer[LogViewLike, Label]):
     @override
     def render(self) -> None:
         if self._rendered_object is None:
-            self._rendered_object = Label(markup=False)
+            self._rendered_object = ComposeLabel(markup=False)
             # default `width: auto` sizes to the unwrapped text - fine for a short
             # label, but a long validation message would silently overflow past the
             # terminal width and get clipped instead of wrapping.
             self._rendered_object.styles.width = "1fr"
 
     @staticmethod
-    def _refresh_log_message(_view: LogViewLike, rendered_object: Label, value: str) -> None:
+    def _refresh_log_message(_view: LogViewLike, rendered_object: ComposeLabel, value: str) -> None:
         rendered_object.display = value != ""
         rendered_object.update(value)
 
     @staticmethod
-    def _refresh_log_type(_view: LogViewLike, rendered_object: Label, value: LogType) -> None:
-        if value == LogType.ERROR:
-            rendered_object.styles.color = "red"
-        elif value == LogType.WARNING:
-            rendered_object.styles.color = "orange"
-        else:
-            rendered_object.styles.color = None
+    def _refresh_log_type(
+        _view: LogViewLike, rendered_object: ComposeLabel, value: LogType
+    ) -> None:
+        # in the theme's colors, as a label of the role
+        rendered_object.show_role(_LOG_ROLES[value])
 
 
-#: the colour of a notification's border and text, by its kind: as a log's, for an error
-_NOTIFICATION_COLORS = {LogType.ERROR: "red", LogType.WARNING: "orange", LogType.INFO: None}
+#: the role whose look a log's message takes, by its type
+_LOG_ROLES = {
+    LogType.ERROR: TextRole.ERROR,
+    LogType.WARNING: TextRole.WARNING,
+    LogType.INFO: TextRole.BODY,
+}
 
 
-class TextualNotificationBarRenderer(TextualWidgetRenderer[NotificationBar, Horizontal]):
+class TextualNotificationBarRenderer(
+    TextualWidgetRenderer[NotificationBar, ComposeNotificationBar]
+):
     """A bordered line above the content, outside its scrolling: the message and a close button."""
 
     def __init__(self, view: NotificationBar) -> None:
         super().__init__(view)
-        self._label = Static(markup=False)
+        self._label = Static(markup=False, classes="-message")
         self._close = ComposeButton()
         #: the last message sent to the system: the render's refresh sends none
         self._sent_number = view.system_number
@@ -355,35 +364,37 @@ class TextualNotificationBarRenderer(TextualWidgetRenderer[NotificationBar, Hori
             self._close.styles.min_width = 3  # a button's default fits a word, not a cross
             self._close.styles.width = "auto"
             self._close.clicked.connect(self._dismiss)
-            bar = Horizontal(self._label, self._close)
-            bar.styles.height = "auto"
-            self._rendered_object = bar
+            self._rendered_object = ComposeNotificationBar(self._label, self._close)
 
     def _dismiss(self) -> None:
         self._view.dismiss(self._view.number)
 
     @staticmethod
-    def _refresh_shown(view: NotificationBar, rendered_object: Horizontal, _value: bool) -> None:
+    def _refresh_shown(
+        view: NotificationBar, rendered_object: ComposeNotificationBar, _value: bool
+    ) -> None:
         # an empty bar takes no room
         rendered_object.display = view.is_visible and view.message != ""
 
     def _refresh_message(
-        self, view: NotificationBar, rendered_object: Horizontal, value: str
+        self, view: NotificationBar, rendered_object: ComposeNotificationBar, value: str
     ) -> None:
         self._label.update(value)
         rendered_object.display = view.is_visible and value != ""
 
     def _refresh_kind(
-        self, _view: NotificationBar, rendered_object: Horizontal, value: LogType
+        self, _view: NotificationBar, rendered_object: ComposeNotificationBar, value: LogType
     ) -> None:
-        color = _NOTIFICATION_COLORS[value]
-        rendered_object.styles.border = ("round", color or "gray")
-        self._label.styles.color = color
+        rendered_object.show_kind(value)
 
-    def _refresh_close_text(self, _view: NotificationBar, _bar: Horizontal, value: str) -> None:
+    def _refresh_close_text(
+        self, _view: NotificationBar, _bar: ComposeNotificationBar, value: str
+    ) -> None:
         self._close.tooltip = value
 
-    def _refresh_system_number(self, _view: NotificationBar, bar: Horizontal, value: int) -> None:
+    def _refresh_system_number(
+        self, _view: NotificationBar, bar: ComposeNotificationBar, value: int
+    ) -> None:
         if value <= self._sent_number:
             return
         self._sent_number = value
@@ -393,7 +404,7 @@ class TextualNotificationBarRenderer(TextualWidgetRenderer[NotificationBar, Hori
             bar.app.bell()
 
     @staticmethod
-    def _noop(_view: NotificationBar, _bar: Horizontal, _value: Any) -> None:
+    def _noop(_view: NotificationBar, _bar: ComposeNotificationBar, _value: Any) -> None:
         pass
 
 

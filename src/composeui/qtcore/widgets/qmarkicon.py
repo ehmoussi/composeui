@@ -9,19 +9,21 @@ from qtpy.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from typing_extensions import override
 
 from composeui.core.view import NodeMark
+from composeui.qtcore.theme import theme_color
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from qtpy.QtWidgets import QWidget
 
-#: a `NodeMark`'s color, as a log's warning and error are colored
+#: a `NodeMark`'s color, as a log's warning and error are colored: in the theme, and without
+#: one; a queued mark's gray in both
 _MARK_COLORS: Final = {
-    NodeMark.DONE: "green",
-    NodeMark.WARNING: "orange",
-    NodeMark.ERROR: "red",
-    NodeMark.RUNNING: "royalblue",
-    NodeMark.QUEUED: "gray",
+    NodeMark.DONE: ("success", "green"),
+    NodeMark.WARNING: ("warning", "orange"),
+    NodeMark.ERROR: ("error", "red"),
+    NodeMark.RUNNING: ("info", "royalblue"),
+    NodeMark.QUEUED: (None, "gray"),
 }
 #: how long a running mark shows each turn of its circle, in milliseconds
 _FRAME_MS: Final = 100
@@ -34,18 +36,24 @@ def running_frame() -> int:
     return int(time.monotonic() * 1000 / _FRAME_MS) % _FRAMES
 
 
-@functools.cache
 def mark_icon(mark: NodeMark, frame: int = 0) -> QIcon:
     """Draw `mark` in a circle, as the web's icons are: a check, a "!", a cross or a clock.
 
     A running mark is an open circle, turned by `frame` (see `running_frame`).
     """
+    name, plain = _MARK_COLORS[mark]
+    return _drawn_mark(mark, frame, plain if name is None else theme_color(name, plain))
+
+
+@functools.cache
+def _drawn_mark(mark: NodeMark, frame: int, color: str) -> QIcon:
+    """Draw `mark` in `color`: once for each, as a tree may show many."""
     size = 32  # scaled down sharp, on a high-density screen too
     pixmap = QPixmap(size, size)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    pen = QPen(QColor(_MARK_COLORS[mark]), 3)
+    pen = QPen(QColor(color), 3)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     painter.setPen(pen)

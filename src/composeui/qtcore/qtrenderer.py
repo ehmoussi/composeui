@@ -14,6 +14,7 @@ from typing_extensions import TypeVarTuple, Unpack, override
 from composeui.core.renderer import NoRenderedObjectError, Renderer, ViewLike
 from composeui.core.view import FormRowView
 from composeui.qtcore.qtslot import connect_slot
+from composeui.qtcore.theme import theme_color
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -62,7 +63,8 @@ def _main_thread_invoker() -> _MainThreadInvoker:
 
 class QtWidgetRenderer(Renderer[TView, TWidget]):
     #: a field renderer's style sheet while its form row is invalid (see
-    #: `FormRowView.is_invalid`); None for a widget that is never a row's field
+    #: `FormRowView.is_invalid`), its ``{error}`` the theme's color; None for a widget that is
+    #: never a row's field
     _invalid_style: ClassVar[str | None] = None
 
     def __init__(self, view: TView) -> None:
@@ -149,7 +151,9 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
         def refresh(view: TView, renderer_object: TWidget, value: Any) -> None:
             is_invalid = isinstance(view, FormRowView) and view.is_invalid_once(name, value)
             assert isinstance(renderer_object, QWidget)  # a field renderer's
-            renderer_object.setStyleSheet((self._invalid_style if is_invalid else None) or "")
+            style = self._invalid_style if is_invalid else None
+            error = theme_color("error", "red")
+            renderer_object.setStyleSheet("" if style is None else style.format(error=error))
 
         return refresh
 

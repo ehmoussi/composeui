@@ -39,7 +39,7 @@ class ValuesViewLike(ViewLike, Protocol, Generic[TValue]):
 
 
 class QtRadioGroupRenderer(QtWidgetRenderer[ValuesViewLike[TValue], QRadioGroup], Generic[TValue]):
-    _invalid_style = "QRadioButton { color: red; }"
+    _invalid_style = "QRadioButton {{ color: {error}; }}"
 
     def __init__(self, view: ValuesViewLike[TValue]) -> None:
         super().__init__(view)
@@ -95,7 +95,7 @@ class ComboBoxViewLike(ValuesViewLike[TValue], Protocol):
 class QtComboBoxRenderer(
     QtWidgetRenderer[ComboBoxViewLike[TValue], QValueComboBox[TValue]], Generic[TValue]
 ):
-    _invalid_style = "QComboBox { border: 1px solid red; }"
+    _invalid_style = "QComboBox {{ border: 1px solid {error}; }}"
 
     def __init__(self, view: ComboBoxViewLike[TValue]) -> None:
         super().__init__(view)
@@ -300,13 +300,13 @@ class _QtChoicesRenderer(
 class QtCheckListRenderer(_QtChoicesRenderer[QCheckList]):
     """A list of check boxes, with a search field and a check-all box."""
 
-    _invalid_style = "QListWidget { border: 1px solid red; }"
+    _invalid_style = "QListWidget {{ border: 1px solid {error}; }}"
 
 
 class QtMultiComboBoxRenderer(_QtChoicesRenderer[QMultiComboBox]):
     """A drop-down list of check boxes: a button showing the choice, its menu the list."""
 
-    _invalid_style = "QPushButton { border: 1px solid red; }"
+    _invalid_style = "QPushButton {{ border: 1px solid {error}; }}"
     _shown_attributes = (*_QtChoicesRenderer._shown_attributes, "empty_text", "count_text")  # noqa: SLF001 (the base renderer's attributes)
 
     @override

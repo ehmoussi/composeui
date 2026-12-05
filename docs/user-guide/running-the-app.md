@@ -118,6 +118,59 @@ assert main_view.table.is_visible
 Before an app is built, for example in a test that builds the main view itself,
 `current_backend()` is `None` and `renders` is `False`.
 
+### Give the app its own colors
+
+Give a `Theme` to `run` as `theme` to show the app in your colors on each backend. A `Palette`
+holds the colors of the light theme or of the dark theme.
+
+```python
+from composeui.core.application import run
+from composeui.core.theme import Palette, Theme
+from composeui.core.view import MainView, define_view
+
+
+@define_view
+class StudioMainView(MainView):
+    pass
+
+
+if __name__ == "__main__":
+    run(
+        StudioMainView,
+        theme=Theme(
+            light=Palette(primary="#0b5cad", primary_content="#ffffff", error="#b42318"),
+            dark=Palette(primary="#6ea8ff", primary_content="#0a1a2f"),
+            font='"Inter", sans-serif',
+        ),
+    )
+```
+
+- **The colors.** Each color is `#rrggbb` or `oklch(L C H)`. A `*_content` color is the text on
+  its color, such as a primary button's text on `primary`. `error`, `warning`, `success` and
+  `info` color the invalid fields, the danger buttons, the labels of these roles, and the logs.
+  On Qt and the web, they color the badges and the marks of the tables and the trees too.
+  Each value that you leave out keeps ComposeUI's.
+- **Readable colors.** When a palette sets a text color or its background, the two must have a
+  contrast of at least 4.5:1, the WCAG AA level for text. If one of the two is left out,
+  ComposeUI's color is used for it. A pair below 4.5:1 raises `ValueError` and names the two
+  colors.
+
+Each backend shows what it can of the theme:
+
+- **Qt** takes the colors and the font. With a theme, it draws the widgets in its Fusion style:
+  the native styles of Windows and macOS leave out some of the colors. It takes the dark palette
+  when the system's color scheme is dark, else the light one, and changes it when the scheme
+  changes. Some colors, such as an invalid field's border, change at the next change of the field.
+- **Textual** takes the colors of each palette as two themes of its own, `app-dark` and
+  `app-light`. The app starts in `app-dark`, and the user picks the other one in the command
+  palette (Ctrl+P). Textual picks each text's color itself, so it reads no `*_content` color,
+  and no `neutral` or `info`. A terminal has no font or corners to change.
+- **The web** takes all of the theme, the corners and borders too. See
+  [Change the look of the web app](#change-the-look-of-the-web-app).
+
+Without a theme, Qt keeps its native style and colors, and Textual its own themes. The API
+reference of [`Theme`](../api/theme.md) describes each field.
+
 ### Open folders, files and pages for the user
 
 The same app can run on the user's computer or on a server that the user reaches from their
@@ -588,16 +641,19 @@ change it. A `WebApplication` or a `WebModelApplication` takes them as `settings
 
 ### Change the look of the web app
 
-Give the look of the web app to `run` as a `WebStyle`. Its `theme` sets the colors, the
-corners, the borders, and the font. Its `stylesheets` add CSS rules of your own, from a
-`folder` that holds them with their fonts and images. Qt and Textual ignore the style.
+The web app takes the colors and the font of the app's `theme` (see
+[Give the app its own colors](#give-the-app-its-own-colors)), and the corners and the borders
+too. Give the rest of its look to `run` as a `WebStyle`: its `stylesheets` add CSS rules of
+your own, from a `folder` that holds them with their fonts and images. Qt and Textual ignore
+the `WebStyle`.
 
 ```python
 from pathlib import Path
 
 from composeui.core.application import run
+from composeui.core.theme import Palette, Theme
 from composeui.core.view import MainView, define_view
-from composeui.core.webstyle import Palette, Theme, WebStyle
+from composeui.core.webstyle import WebStyle
 
 
 @define_view
@@ -608,29 +664,20 @@ class StudioMainView(MainView):
 if __name__ == "__main__":
     run(
         StudioMainView,
-        web_style=WebStyle(
-            theme=Theme(
-                light=Palette(primary="#0b5cad", primary_content="#ffffff"),
-                dark=Palette(primary="#6ea8ff", primary_content="#0a1a2f"),
-                radius_field="0.125rem",
-                radius_box="0.25rem",
-                font='"Inter", sans-serif',
-            ),
-            folder=Path("style"),
-            stylesheets=("studio.css",),
+        theme=Theme(
+            light=Palette(primary="#0b5cad", primary_content="#ffffff"),
+            dark=Palette(primary="#6ea8ff", primary_content="#0a1a2f"),
+            radius_field="0.125rem",
+            radius_box="0.25rem",
+            font='"Inter", sans-serif',
         ),
+        web_style=WebStyle(folder=Path("style"), stylesheets=("studio.css",)),
     )
 ```
 
-- **The theme.** A `Palette` holds the colors of the light theme or of the dark theme, each
-  `#rrggbb` or `oklch(L C H)`. A `*_content` color is the text on its color, such as a primary
-  button's text on `primary`. Each value that you leave out keeps ComposeUI's. The header's
-  Theme menu still picks Light, Dark, or the browser's preference, and the charts take their
-  colors from the theme.
-- **Readable colors.** When a palette sets a text color or its background, the two must have a
-  contrast of at least 4.5:1, the WCAG AA level for text. If one of the two is left out,
-  ComposeUI's color is used for it. A pair below 4.5:1 raises `ValueError` and names the two
-  colors.
+- **The theme.** The header's Theme menu still picks Light, Dark, or the browser's preference,
+  and the charts take their colors from the theme. A theme for the web only goes in
+  `WebStyle(theme=...)`, which Qt and Textual ignore. `run` refuses a theme given both ways.
 - **The stylesheets.** The page loads them after ComposeUI's stylesheet and the theme, in their
   order, so their rules win. The server serves `folder` at `/_composeui/style/files/`. A
   stylesheet names a font or an image of the folder by its relative path, such as

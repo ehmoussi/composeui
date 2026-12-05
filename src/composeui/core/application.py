@@ -36,6 +36,7 @@ from composeui.core.signal import _STREAM_HANDLER as SIGNAL_STREAM_HANDLER
 from composeui.core.signal import LOGGER as SIGNAL_LOGGER
 from composeui.core.signal import Signal
 from composeui.core.study import open_study
+from composeui.core.webstyle import WebStyle
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -50,8 +51,8 @@ if TYPE_CHECKING:
         _ViewModelCallback,
         _ViewOnlyCallback,
     )
+    from composeui.core.theme import Theme
     from composeui.core.view import MainView, View
-    from composeui.core.webstyle import WebStyle
 
 __all__ = [
     "Application",
@@ -643,6 +644,28 @@ class WebSettings:
                 raise ValueError(msg)
 
 
+def _backend_settings(
+    backend: RendererType,
+    web_settings: WebSettings | None,
+    web_style: WebStyle | None,
+    theme: Theme | None,
+) -> dict[str, object]:
+    """Get what the backend's applications take of the options of `run`."""
+    settings: dict[str, object] = {}
+    if backend is not RendererType.WEB:
+        if theme is not None:
+            settings["theme"] = theme
+        return settings
+    # the web's applications take settings and a style, which holds its theme
+    if web_settings is not None:
+        settings["settings"] = web_settings
+    if theme is not None:
+        web_style = attrs.evolve(web_style or WebStyle(), theme=theme)
+    if web_style is not None:
+        settings["style"] = web_style
+    return settings
+
+
 @overload
 def run(
     build_main_view: Callable[[], MainViewT],
@@ -652,6 +675,7 @@ def run(
     default_backend: RendererType = RendererType.WEB,
     web_settings: WebSettings | None = None,
     web_style: WebStyle | None = None,
+    theme: Theme | None = None,
 ) -> None: ...
 @overload
 def run(
@@ -662,6 +686,7 @@ def run(
     default_backend: RendererType = RendererType.WEB,
     web_settings: WebSettings | None = None,
     web_style: WebStyle | None = None,
+    theme: Theme | None = None,
 ) -> None: ...
 def run(  # noqa: PLR0913 (each is an option of the app)
     build_main_view: Callable[[], MainViewT],
@@ -671,6 +696,7 @@ def run(  # noqa: PLR0913 (each is an option of the app)
     default_backend: RendererType = RendererType.WEB,
     web_settings: WebSettings | None = None,
     web_style: WebStyle | None = None,
+    theme: Theme | None = None,
 ) -> None:
     """Run the app on the backend the command line names, e.g. ``--backend qt``.
 
@@ -679,11 +705,15 @@ def run(  # noqa: PLR0913 (each is an option of the app)
     ``--port``, ``--help``...). Only that backend is imported, so the others' extras
     needn't be installed; without its own, it stops and names the extra. With `build_model`,
     the app has a model, wired to its main view by `setup_model`: once, or per session on the
-    web. On the web, the server keeps to `web_settings`, and the pages take the look of
-    `web_style`; the other backends ignore them.
+    web. Each backend shows the app in the colors of `theme`, as far as it can. On the web, the
+    server keeps to `web_settings`, and the pages take the look of `web_style`; the other
+    backends ignore them, and so the theme of a `web_style`.
     """
     if build_model is None and setup_model is not None:
         msg = "setup_model needs a model: pass build_model too"
+        raise ValueError(msg)
+    if theme is not None and web_style is not None and not web_style.theme.is_default():
+        msg = "the theme is given twice: pass it as theme only, for every backend"
         raise ValueError(msg)
     backends = {backend.name.lower(): backend for backend in RendererType}
     parser = argparse.ArgumentParser(add_help=False)
@@ -708,13 +738,7 @@ def run(  # noqa: PLR0913 (each is an option of the app)
             f"the {args.backend} backend needs {', '.join(missing)}, from the "
             f'{backend.extra} extra: pip install "composeui[{backend.extra}]"'
         )
-    # only the web's applications take settings and a style
-    settings: dict[str, object] = {}
-    if backends[args.backend] is RendererType.WEB:
-        if web_settings is not None:
-            settings["settings"] = web_settings
-        if web_style is not None:
-            settings["style"] = web_style
+    settings = _backend_settings(backends[args.backend], web_settings, web_style, theme)
     app: Application[MainViewT]
     if build_model is None:
         app = module.APPLICATION(build_main_view=build_main_view, **settings)

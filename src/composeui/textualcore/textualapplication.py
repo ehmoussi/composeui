@@ -6,7 +6,7 @@ import argparse
 import logging
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, NamedTuple, TypeVar
 
 from typing_extensions import override
 
@@ -27,11 +27,13 @@ from composeui.core.reload import (
     take_changes,
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
+from composeui.textualcore.theme import apply_theme
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from composeui.core.model import Model
+    from composeui.core.theme import Theme
     from composeui.core.view import MainView
 
 
@@ -73,17 +75,23 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _exec(
-    args: argparse.Namespace | None,
-    start: Callable[[], None],
-    main_view: MainView,
-    model: Model | None,
-    render: Callable[[RendererType], None],
-) -> None:
+class _Run(NamedTuple):
+    """An app ready to start, its command line parsed."""
+
+    args: argparse.Namespace | None
+    start: Callable[[], None]
+    main_view: MainView
+    model: Model | None
+    render: Callable[[RendererType], None]
+    theme: Theme | None
+
+
+def _exec(run: _Run) -> None:
     """Start the app, then show the main view until it exits, or run it again on every change.
 
-    A supervisor never shows it, and closes `model` first: the child processes open their own.
+    A supervisor never shows it, and closes its model first: the child processes open their own.
     """
+    args, start, main_view, model, _render, _theme = run
     assert args is not None
     is_supervisor = args.reload and not is_reloaded()
     log_file = args.log_file
@@ -100,7 +108,7 @@ def _exec(
             start()
             autosave = main_view._autosave  # noqa: SLF001 (the app's start took it)
             if not is_supervisor:
-                is_clean = _show(main_view, model, render)
+                is_clean = _show(run)
     finally:
         if autosave is not None:
             # first: a snapshot being written reads the model's data
@@ -111,22 +119,21 @@ def _exec(
         run_reloading()
 
 
-def _show(
-    main_view: MainView,
-    model: Model | None,
-    render: Callable[[RendererType], None],
-) -> bool:
+def _show(run: _Run) -> bool:
     """Show the main view until the app exits; tell whether it exited cleanly.
 
     Textual catches an error of a callback, exits the app and shows it, with a return code
     of 1: not a clean exit, the autosave's folder is kept.
     """
+    _args, _start, main_view, model, render, theme = run
     if is_reloaded():
         load_reloaded_state(main_view, model)
     render(RendererType.TEXTUAL)
     renderer = main_view.renderer
     app = renderer.app if isinstance(renderer, TextualMainRenderer) else None
     assert app is not None
+    if theme is not None:
+        apply_theme(app, theme)
     if is_reloaded():
         # on a change, the app saves its state and exits, as only a new process imports the
         # changed code afresh: the supervisor runs it again, which opens the state
@@ -166,19 +173,23 @@ def _terminal_client() -> ClientCapabilities:
 
 
 class TextualApplication(Application[MainViewT]):
-    """The Textual app: it shows the main view in the terminal."""
+    """The Textual app: it shows the main view in the terminal, in the colors of `theme`."""
 
     backend = RendererType.TEXTUAL
     can_autosave = True
 
-    def __init__(self, *, build_main_view: Callable[[], MainViewT]) -> None:
+    def __init__(
+        self, *, build_main_view: Callable[[], MainViewT], theme: Theme | None = None
+    ) -> None:
         super().__init__(build_main_view=build_main_view)
+        #: the colors that the app shows its views in, if not its own
+        self.theme = theme
         _add_arguments(self._parser)
 
     @override
     def run(self) -> None:
         self._args = self._parse_arguments()
-        _exec(self._args, self._start, self.main_view, None, self.render)
+        _exec(_Run(self._args, self._start, self.main_view, None, self.render, self.theme))
 
     @override
     def _client(self) -> ClientCapabilities:
@@ -197,7 +208,10 @@ class TextualModelApplication(ModelApplication[MainViewT, ModelT]):
         build_main_view: Callable[[], MainViewT],
         build_model: Callable[[], ModelT],
         setup_model: Callable[[MainViewT, ModelT], None] | None = None,
+        theme: Theme | None = None,
     ) -> None:
+        #: the colors that the app shows its views in, if not its own
+        self.theme = theme
         super().__init__(
             build_main_view=build_main_view, build_model=build_model, setup_model=setup_model
         )
@@ -206,7 +220,7 @@ class TextualModelApplication(ModelApplication[MainViewT, ModelT]):
     @override
     def run(self) -> None:
         self._args = self._parse_arguments()
-        _exec(self._args, self._start, self.main_view, self.model, self.render)
+        _exec(_Run(self._args, self._start, self.main_view, self.model, self.render, self.theme))
 
     @override
     def _client(self) -> ClientCapabilities:

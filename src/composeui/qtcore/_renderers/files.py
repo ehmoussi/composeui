@@ -127,7 +127,7 @@ _SERVER_LIST_TEXTS = (
 class _QtPathInputRenderer(QtWidgetRenderer[TPathView, QFilePathField]):
     """A field typing a path, then a "…" button opening one of Qt's dialogs (`ask`)."""
 
-    _invalid_style = "QLineEdit { border: 1px solid red; }"
+    _invalid_style = "QLineEdit {{ border: 1px solid {error}; }}"
 
     def __init__(self, view: TPathView) -> None:
         super().__init__(view)

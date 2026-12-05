@@ -12,6 +12,7 @@ view
 signal
 application
 client
+theme
 webstyle
 model
 sqlitemodel

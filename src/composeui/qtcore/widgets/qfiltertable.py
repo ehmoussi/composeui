@@ -18,6 +18,7 @@ from typing_extensions import override
 
 from composeui.core._views.tables import split_pattern
 from composeui.core.view import SEARCH_DELAY_MS, as_pattern
+from composeui.qtcore.theme import theme_color
 from composeui.qtcore.widgets.qflowlayout import QFlowLayout
 from composeui.qtcore.widgets.qplaintext import plain_label, plain_tool_tip
 from composeui.qtcore.widgets.qtexttable import QTextTableView
@@ -30,7 +31,7 @@ REMOVE = "\u00d7"
 #: after a chip's text: a pencil, as its click edits the filter
 EDIT = "\u270e"
 #: the value field's style while what it holds can't filter, as a form's invalid field
-_INVALID_STYLE = "QLineEdit { border: 1px solid red; }"
+_INVALID_STYLE = "QLineEdit {{ border: 1px solid {error}; }}"
 
 
 class _ValueEdit(QLineEdit):
@@ -315,7 +316,8 @@ class QTableFilterBar(QWidget):
         self._focused_chip = None
 
     def _mark_invalid(self, reason: str | None) -> None:
-        self.value.setStyleSheet(_INVALID_STYLE if reason is not None else "")
+        error = theme_color("error", "red")
+        self.value.setStyleSheet(_INVALID_STYLE.format(error=error) if reason is not None else "")
         self.value.setToolTip(plain_tool_tip(reason or ""))
         self.value.setProperty("invalid", reason is not None)
 

@@ -11,6 +11,13 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `run(..., theme=Theme(...))` shows the app in its own colors on every backend, not on the web
+  only. Qt takes the colors and the font, draws the widgets in its Fusion style, and follows the
+  system's light or dark color scheme. Textual takes the colors as two themes, `app-dark` and
+  `app-light`. `Palette` and `Theme` move to `composeui.core.theme`;
+  `composeui.core.webstyle` still gives them. On Textual, a log's and a notification's error and
+  warning now take the colors of the theme in use, not a fixed red and orange.
+
 - `Jobs.wait(until=...)` returns once a condition is true, such as a task being over, while
   other jobs go on. A test of a main view that no toolkit shows can then check the app during a
   long job.
