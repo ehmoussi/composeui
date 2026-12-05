@@ -4287,10 +4287,16 @@ def test_a_library_that_failed_to_load_loads_again_on_the_next_swap(
                 route.continue_()
 
         page.route(f"**/{library}*", fail_the_first)
-        with page.expect_event("requestfailed"):
+        with page.expect_event("requestfailed", lambda request: library in request.url) as failed:
             page.goto("/")
-        with page.expect_response(lambda response: library in response.url):
-            page.get_by_role("button", name="Change").click()
+        # the page handles the failure after the browser reports it, by removing the script: a
+        # change of the page before that finds the library still loading
+        page.wait_for_function(
+            "url => ![...document.scripts].some(script => script.src === url)",
+            arg=failed.value.url,
+        )
+        # a change of the page; any other one since the failure may have asked first
+        page.get_by_role("button", name="Change").click()
 
         is_ready = False
         for _ in range(600):  # frames, not time: the wait ends once the library runs
