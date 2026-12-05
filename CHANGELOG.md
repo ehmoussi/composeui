@@ -11,6 +11,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `Jobs.wait(until=...)` returns once a condition is true, such as a task being over, while
+  other jobs go on. A test of a main view that no toolkit shows can then check the app during a
+  long job.
+
 - `MeshView.edge_width` and `MeshView.edge_color` set the width in pixels and the color of the
   cells' edges, on Qt and the web. Line cells keep their own width.
 

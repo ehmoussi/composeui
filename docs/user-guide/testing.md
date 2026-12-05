@@ -201,6 +201,11 @@ def test_count_shows_the_rows_once_its_job_is_over() -> None:
   `monkeypatch.setattr`, for example a constant that sets the duration of a step.
 - **A task too.** `jobs.wait()` also gives a [loading task](threads.md#reusable-loading-tasks)
   its outcome, so its `finished` or `failed` callbacks run.
+- **One task, while others go on.** `jobs.wait()` returns only once every job is over. To check
+  the app while a long job goes on, give `until` a condition, such as
+  `jobs.wait(until=lambda: not loader.is_running)`. The call emits the results one at a time,
+  and returns once the condition is true. The results that come after wait for a later call.
+  If the condition is still false after `timeout`, `wait` raises `TimeoutError`.
 - **Another session's write too.** When another model writes to a
   [shared database](sqlite-model.md#a-database-shared-by-every-session), `jobs.wait()` emits
   the `changed` of its tables, also with no job running. So a test can check that a page shows

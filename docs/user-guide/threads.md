@@ -605,7 +605,9 @@ main_view.checker.cancel()
   When a session comes back from disk, its `loaded` callbacks start its tasks again: start a
   repeating task there, not only from a button.
 - **Without a toolkit.** `jobs.wait()` emits the outcome of the run in progress. A later call
-  starts a run that is due.
+  starts a run that is due. To wait for a later run, give `wait` a condition that the run
+  makes true, such as `jobs.wait(until=lambda: len(values) == 3)` for a `finished` callback
+  that keeps the values in a list. Then `wait` also waits for the timer.
 
 ## Data shared by the sessions
 

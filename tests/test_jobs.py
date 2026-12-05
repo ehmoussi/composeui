@@ -789,6 +789,31 @@ def test_waiting_for_a_job_running_past_its_time_says_how_many(
     jobs.wait(timeout=5)
 
 
+def test_waiting_until_a_task_is_over_emits_its_outcome_while_another_job_goes_on(
+    app: ModelApplication[MainView, _Model],
+) -> None:
+    jobs = app.main_view.jobs
+    release = threading.Event()
+    run: list[str] = []
+    jobs.start(lambda _job: release.wait(10)).finished.connect(lambda _: run.append("over"))
+    loader = jobs.task(_double)
+    loaded: list[int] = []
+    loader.finished.connect(loaded.append)
+    try:
+        loader.start(3)
+
+        jobs.wait(until=lambda: not loader.is_running)
+
+        assert loaded == [6]
+        assert jobs.is_running  # e.g. a run that goes on while a study opens
+        with pytest.raises(TimeoutError, match=r"condition is still false after 0\.1 s"):
+            jobs.wait(timeout=0.1, until=lambda: run == ["over"])
+    finally:
+        release.set()
+    jobs.wait()
+    assert run == ["over"]
+
+
 def test_progress_values_and_handlers_keep_the_workers_type(tmp_path: Path) -> None:
     script = tmp_path / "progress_types.py"
     script.write_text(
@@ -1228,20 +1253,6 @@ def test_a_view_replaced_in_its_main_view_is_freed_with_its_tasks_callbacks() ->
     assert old() is None
 
 
-def _until(main_view: MainView, condition: Callable[[], bool]) -> None:
-    """Emit what the jobs of `main_view`, rendered by no toolkit, give until `condition` holds.
-
-    A repeating task's next run comes from the timer's thread, after its wait.
-    """
-    deadline = time.monotonic() + 10
-    while True:
-        main_view.jobs.wait()
-        if condition() or time.monotonic() > deadline:
-            break
-        time.sleep(0.01)
-    assert condition()
-
-
 @pytest.mark.parametrize(
     ("max_wait", "failures", "wait"),
     [
@@ -1288,18 +1299,18 @@ def test_a_failed_run_waits_longer_and_a_run_that_succeeds_waits_every_again() -
         finally:
             times.append((start, time.monotonic()))
 
-    # after a failure, 0.5 s; after two in a row, 25 s: longer than `_until` waits
+    # after a failure, 0.5 s; after two in a row, 25 s: longer than `wait` waits
     task = main_view.jobs.task(work, every=0.01, backoff=50.0, max_wait=100.0)
     task.start()
-    _until(main_view, lambda: task.error is not None)
+    main_view.jobs.wait(until=lambda: task.error is not None)
     assert not task.has_result
 
-    _until(main_view, lambda: task.has_result)
+    main_view.jobs.wait(until=lambda: task.has_result)
     assert task.error is None  # the success replaced the failure
     assert times[1][0] - times[0][1] >= 0.5  # never sooner than the wait
 
     # the success set the count of failures back: the next failure waits 0.5 s again
-    _until(main_view, lambda: len(times) == 4 and not task.is_running)
+    main_view.jobs.wait(until=lambda: len(times) == 4 and not task.is_running)
     task.cancel()
 
 
@@ -1323,7 +1334,7 @@ def test_start_latest_repeats_a_task_with_its_new_arguments() -> None:
         task.start_latest("latest")  # while the first run goes on: it no longer counts
     finally:
         release.set()
-    _until(main_view, lambda: runs.count("latest") >= 2)
+    main_view.jobs.wait(until=lambda: runs.count("latest") >= 2)
     task.cancel()
 
     assert runs[0] == "first"
@@ -1359,7 +1370,7 @@ def test_a_run_that_the_timer_posted_before_a_stop_starts_no_run(
     task.cancel_with(main_view.stop)
     try:
         task.start()
-        _until(main_view, lambda: task.has_result)
+        main_view.jobs.wait(until=lambda: task.has_result)
         assert posted.wait(10)  # the next run is on its way to the main thread
         assert main_view.stop.is_enabled  # between two runs, Stop still stops it
 
@@ -1403,7 +1414,7 @@ def test_cancelling_the_jobs_stops_a_task_waiting_for_its_next_run() -> None:
     task = main_view.jobs.task(_read, every=0.01)
     task.start("status")
     # its run is over: the next one, due or not, waits for `wait` to start
-    _until(main_view, lambda: task.has_result and not task.is_running)
+    main_view.jobs.wait(until=lambda: task.has_result and not task.is_running)
     heard: list[bool] = []
     task.changed.connect(lambda: heard.append(task.is_repeating))
     once = main_view.jobs.task(_read)  # no repeat to stop: nothing to tell
@@ -1440,7 +1451,7 @@ def test_new_stops_a_repeating_task_and_a_loaded_callback_starts_it_for_the_new_
     main_view.loaded.connect(start_checking)
     new_study(main_view, None)  # as the app's start does
     # between two runs: the next one, posted or not, can start only in `wait`, after New
-    _until(main_view, lambda: len(runs) >= 2 and not task.is_running)
+    main_view.jobs.wait(until=lambda: len(runs) >= 2 and not task.is_running)
     # each run is the study's, as the one that the start started: no change of the user's
     assert not main_view.has_unsaved_changes()
 
@@ -1448,7 +1459,7 @@ def test_new_stops_a_repeating_task_and_a_loaded_callback_starts_it_for_the_new_
 
     assert not task.has_result  # the run before belongs to the study replaced
     count = len(runs)
-    _until(main_view, lambda: runs.count("second") >= 2 and not task.is_running)
+    main_view.jobs.wait(until=lambda: runs.count("second") >= 2 and not task.is_running)
     task.cancel()
 
     assert set(runs[count:]) == {"second"}  # the first study's repeat stopped

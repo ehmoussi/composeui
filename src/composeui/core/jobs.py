@@ -1419,28 +1419,41 @@ class Jobs:
             # a method of `Task` that only its jobs call: not for apps
             task._set_enabled()  # noqa: SLF001
 
-    def wait(self, timeout: float = 10.0) -> None:
+    def wait(self, timeout: float = 10.0, *, until: Callable[[], bool] | None = None) -> None:
         """Wait for every job to be over, and emit the results here: for a main view not rendered.
 
         Use it for a main view that no toolkit shows, e.g. in a test. Its jobs' results wait
         for this call, which emits them on its own thread, as a toolkit would on its main one.
         It also emits the tables' ``changed`` of a `shared` database that another session
         wrote to before this call, with or without a job running.
-        Raises `TimeoutError` if jobs are still running after `timeout` seconds.
+        With `until`, it emits the results one by one and returns once `until()` is true,
+        e.g. ``until=lambda: not task.is_running``, the other jobs still running: the results
+        that come after it wait for a later call.
+        Raises `TimeoutError` if jobs are still running, or `until()` is still false, after
+        `timeout` seconds.
         """
         main_view = self._main_view()
         if main_view is not None and main_view.renderer is not None:
             msg = "Jobs.wait is for a main view no toolkit shows: its event loop emits them"
             raise RuntimeError(msg)
         deadline = time.monotonic() + timeout
-        while self.is_running or self._expected_posts > 0 or not self._results.empty():
+        # with `until`, also wait with no job running: a repeating task's next run or another
+        # session's write can still come, and make it true
+        while not until() if until is not None else self._has_results_to_come():
             remaining = deadline - time.monotonic()
             try:
                 emit = self._results.get(timeout=max(remaining, 0))
             except queue.Empty:
-                msg = f"{len(self._running)} jobs still running after {timeout} s"
+                if until is not None:
+                    msg = f"The condition is still false after {timeout} s"
+                else:
+                    msg = f"{len(self._running)} jobs still running after {timeout} s"
                 raise TimeoutError(msg) from None
             emit()
+
+    def _has_results_to_come(self) -> bool:
+        """Get whether a job runs, or a result is on its way or queued, for `wait`."""
+        return self.is_running or self._expected_posts > 0 or not self._results.empty()
 
     def _run(
         self,
