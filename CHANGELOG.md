@@ -280,6 +280,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- On Qt, a table selects rows that follow each other as one range: 11 ms rather than 9 s to
+  select 50,000 rows.
+
 - A `DataFrameSource` without an `id_column` reads a window of cells from the rows at their
   positions, rather than compare every row's id: about 0.9 ms rather than 7.5 ms on a frame of
   1,000,000 rows.

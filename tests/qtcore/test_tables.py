@@ -192,6 +192,25 @@ def test_clicking_a_table_row_selects_it_and_emits_only_for_the_user(qtbot: QtBo
     assert emitted == [[1]]
 
 
+def test_rows_selected_by_code_that_follow_each_other_are_one_range_for_qt(
+    qtbot: QtBot,
+) -> None:
+    view = TableView(
+        headers=["Room"],
+        rows=[[f"Room {index}"] for index in range(1000)],
+        selection_mode=SelectionMode.MULTIPLE,
+    )
+    view.render(RendererType.QT)
+    qtbot.addWidget(_widget(view))
+    table = _table(view)
+
+    view.selected_rows = [*range(400), *range(401, 1000)]
+
+    # Qt compares each range with the others: a range per row takes seconds for thousands
+    assert table.selectionModel().selection().count() == 2
+    assert len(table.selectionModel().selectedRows()) == 999
+
+
 def test_each_click_adds_or_removes_its_row_in_a_table_selecting_several(
     qtbot: QtBot,
 ) -> None:

@@ -757,9 +757,11 @@ class QTextTableView(QTableView):
         self._is_setting = True
         try:
             selection = QItemSelection()
-            for row in rows:
-                index = self._model.index(row, 0)
-                selection.select(index, index)
+            count = self._model.rowCount()
+            # a range for each run of rows that follow each other, rather than one per row:
+            # Qt compares each range with the others
+            for first, last in _runs(sorted({row for row in rows if 0 <= row < count})):
+                selection.select(self._model.index(first, 0), self._model.index(last, 0))
             self.selectionModel().select(
                 selection,
                 QItemSelectionModel.SelectionFlag.ClearAndSelect
@@ -773,3 +775,14 @@ class QTextTableView(QTableView):
     ) -> None:
         if not self._is_setting:
             self.selected_rows_changed.emit(self.selected_rows())
+
+
+def _runs(rows: list[int]) -> list[tuple[int, int]]:
+    """Get the first and the last row of each run of `rows`, in order, that follow each other."""
+    runs: list[tuple[int, int]] = []
+    for row in rows:
+        if len(runs) > 0 and runs[-1][1] == row - 1:
+            runs[-1] = (runs[-1][0], row)
+        else:
+            runs.append((row, row))
+    return runs
