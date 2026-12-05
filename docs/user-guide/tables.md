@@ -326,9 +326,10 @@ table.cell_styles = {
 - **`is_enabled`**, `True` by default, as for a view. `False` grays the cell. The user never
   edits it, even in an editable column, and its widget is disabled. `check_all` leaves it as it is,
   and `column_checked` ignores it.
-- **`mark`** shows a `NodeMark` before the text: done, warning, or error. `done_text`,
-  `warning_text`, and `error_text` name it, as a tooltip (Qt, the web) and for screen
-  readers (the web).
+- **`mark`** shows a `NodeMark` before the text: done, warning, error, running, or queued.
+  `done_text`, `warning_text`, `error_text`, `running_text`, and `queued_text` name it, as a
+  tooltip (Qt, the web) and for screen readers (Qt, the web). See
+  [Running and queued cells](#running-and-queued-cells).
 - **`row_span`** makes the cell cover the cells under it in its column, for example a group
   over its rows. The span holds only while the table shows those rows right under the cell,
   in their order. A sort or a filter that moves or hides them shortens it.
@@ -360,7 +361,7 @@ What each backend shows:
   spans its rows (`QTableView.setSpan`). The header is twice as tall with groups. A click on
   a group sorts nothing. The rows' headers show in the vertical header.
 - **Textual** colors the cell's text, dims a disabled cell, and shows the mark as a glyph
-  (✓, !, ✗). A terminal has no cell across rows: the covered cells are empty. With groups,
+  (✓, !, ✗, ◌, ◷). A terminal has no cell across rows: the covered cells are empty. With groups,
   the header has two lines, each group's text over its first column. The rows' headers are
   the `DataTable`'s row labels.
 - **The web** colors the cell, grays a disabled cell, and shows the mark as an icon named
@@ -369,6 +370,35 @@ What each backend shows:
 
 The Measurements tab of [`pipechart.py`](../../src/examples/pipechart.py) uses each of these
 looks.
+
+### Running and queued cells
+
+A cell can show the state of a job, such as a computation: `NodeMark.RUNNING` while it runs,
+`NodeMark.QUEUED` while it waits its turn, then `DONE` or `ERROR`. Put the details in the
+cell's text, such as the start time or the position in the queue:
+
+```python
+from composeui.core.view import CellStyle, NodeMark
+
+runs.headers = ["Run", "State"]
+runs.rows = [["Mesh", "Since 10:02"], ["Load", "2nd in line"]]
+runs.cell_styles = {
+    (0, 1): CellStyle(mark=NodeMark.RUNNING),
+    (1, 1): CellStyle(mark=NodeMark.QUEUED),
+}
+```
+
+The running mark turns, except on Textual, and the queued mark is a clock:
+
+- **Qt** turns a blue open circle while the table shows, 10 times a second. It redraws only
+  the cells of the running marks, and stops while the table is hidden.
+- **Textual** shows a blue circle that stands still (◌): a turning mark would make Textual
+  draw all the cells that the table shows again, 10 times a second. The clock is ◷.
+- **The web** turns a blue circle, unless the browser asks for less motion
+  (`prefers-reduced-motion`). Then the circle stands still.
+
+A screen reader reads the mark's name, then the text, on Qt and the web. A terminal has no
+screen reader support: let the cell's text say the state when it matters.
 
 ## A large table
 

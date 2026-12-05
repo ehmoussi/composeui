@@ -52,7 +52,7 @@ from composeui.core._views.base import (
     notify_renderer,
 )
 from composeui.core._views.charts import ColorLegendView
-from composeui.core._views.choices import NodeMark
+from composeui.core._views.choices import NodeMark, name_mark
 from composeui.core._views.files import (
     FORMULA_STARTS,
     _write_csv,
@@ -1158,6 +1158,8 @@ class TableMixin:
     done_text: str = attrs.field(default=T("Done"), metadata={UI_TEXT: True})
     warning_text: str = attrs.field(default=T("Warning"), metadata={UI_TEXT: True})
     error_text: str = attrs.field(default=T("Error"), metadata={UI_TEXT: True})
+    running_text: str = attrs.field(default=T("Running"), metadata={UI_TEXT: True})
+    queued_text: str = attrs.field(default=T("Queued"), metadata={UI_TEXT: True})
     #: `rows` as the edit being emitted leaves them, while its callbacks run
     _edited_rows: Optional[list[list[str]]] = attrs.field(
         default=None, init=False, repr=False, metadata={OMIT: True}
@@ -1203,9 +1205,7 @@ class TableMixin:
 
     def mark_text(self, mark: NodeMark) -> str:
         """Get the name of `mark` in the main view's language."""
-        if mark is NodeMark.DONE:
-            return self.done_text
-        return self.warning_text if mark is NodeMark.WARNING else self.error_text
+        return name_mark(self, mark)
 
     def cell_style(self, row: int, column: int) -> CellStyle:
         """Get how a cell looks, by its index in `rows`: plain unless `cell_styles` say."""

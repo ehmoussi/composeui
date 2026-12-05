@@ -291,10 +291,16 @@ def test_a_refusal_shows_in_a_notification_or_raises_outside_an_app() -> None:
     assert app.main_view.notification.message == "Can't rename: the name is taken"
 
 
-def test_a_table_and_a_tree_name_their_marks() -> None:
-    names = [TableView().mark_text(NodeMark.DONE), TreeView().mark_text(NodeMark.DONE)]
-
-    assert names == ["Done", "Done"]
+@pytest.mark.parametrize("view_type", [TableView, TreeView])
+def test_a_table_and_a_tree_name_each_mark_by_its_own_text(
+    view_type: type[TableView | TreeView],
+) -> None:
+    view = view_type()
+    assert view.mark_text(NodeMark.DONE) == "Done"
+    view.running_text = "En cours"  # as the main view's language changes
+    view.queued_text = "En attente"
+    names = [view.mark_text(mark) for mark in NodeMark]
+    assert names == ["Done", "Warning", "Error", "En cours", "En attente"]
 
 
 def test_a_console_ends_a_line_at_a_newline_and_starts_it_again_at_a_return() -> None:

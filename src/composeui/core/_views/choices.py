@@ -9,6 +9,7 @@ from typing import (
     ClassVar,
     Generic,
     Optional,
+    Protocol,
     TypeVar,
     cast,
 )
@@ -537,6 +538,11 @@ class NodeMark(enum.Enum):
     WARNING = enum.auto()
     #: failed, e.g. an analysis that stopped on an error: a red cross
     ERROR = enum.auto()
+    #: in progress, e.g. an analysis that runs: a blue circle turning, which stands still
+    #: where the user asks for less motion
+    RUNNING = enum.auto()
+    #: waiting its turn, e.g. an analysis in a queue: a gray clock
+    QUEUED = enum.auto()
 
 
 @attrs.frozen
@@ -586,6 +592,26 @@ def _structure_tree_node(data: Mapping[str, Any], _type: type) -> TreeNode:
 
 CONVERTER.register_unstructure_hook(TreeNode, _unstructure_tree_node)
 CONVERTER.register_structure_hook(TreeNode, _structure_tree_node)
+
+
+class _MarkTexts(Protocol):
+    done_text: str
+    warning_text: str
+    error_text: str
+    running_text: str
+    queued_text: str
+
+
+def name_mark(texts: _MarkTexts, mark: NodeMark) -> str:
+    """Get the name of `mark` from the `<mark>_text` fields of a tree or a table."""
+    names = {
+        NodeMark.DONE: texts.done_text,
+        NodeMark.WARNING: texts.warning_text,
+        NodeMark.ERROR: texts.error_text,
+        NodeMark.RUNNING: texts.running_text,
+        NodeMark.QUEUED: texts.queued_text,
+    }
+    return names[mark]
 
 
 def walk_tree(
@@ -670,12 +696,12 @@ class TreeView(View):
     done_text: str = attrs.field(default=T("Done"), metadata={UI_TEXT: True})
     warning_text: str = attrs.field(default=T("Warning"), metadata={UI_TEXT: True})
     error_text: str = attrs.field(default=T("Error"), metadata={UI_TEXT: True})
+    running_text: str = attrs.field(default=T("Running"), metadata={UI_TEXT: True})
+    queued_text: str = attrs.field(default=T("Queued"), metadata={UI_TEXT: True})
 
     def mark_text(self, mark: NodeMark) -> str:
         """Get the name of `mark` in the main view's language."""
-        if mark is NodeMark.DONE:
-            return self.done_text
-        return self.warning_text if mark is NodeMark.WARNING else self.error_text
+        return name_mark(self, mark)
 
     def node(self, path: TreePath) -> TreeNode:
         """Get the node at `path`, e.g. the selected one's label; KeyError if none is there."""

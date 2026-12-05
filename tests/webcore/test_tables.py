@@ -677,6 +677,19 @@ def test_a_table_s_cells_and_headers_look_as_the_view_says() -> None:
         ] == [None, "row", "row"]
         assert "Number of calls" in numbers.text
 
+        # a run's state named for screen readers before its text; the running one turns,
+        # unless the user asks for less motion
+        runs = _element(page, _widget_id(view.runs.renderer))
+        marks = {
+            attributes.get("aria-label"): set(str(attributes.get("class")).split())
+            for _, attributes in runs.descendants
+            if attributes.get("role") == "img"
+        }
+        assert set(marks) == {"Running", "Queued"}
+        assert "motion-safe:animate-spin" in marks["Running"]
+        assert "motion-safe:animate-spin" not in marks["Queued"]
+        assert "Since 10:02" in runs.text
+
 
 def test_a_table_s_cell_widgets_post_their_edits_and_clicks() -> None:
     views: list[CellWidgetsMainView] = []

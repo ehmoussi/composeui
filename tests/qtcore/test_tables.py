@@ -6,11 +6,12 @@ import threading
 from typing import TYPE_CHECKING, Any, Optional
 
 import pytest
-from qtpy.QtCore import QModelIndex, QPoint, Qt
+from qtpy.QtCore import QEvent, QModelIndex, QObject, QPoint, QRect, Qt, QTimer
 from qtpy.QtGui import (
     QColor,
     QImage,
     QKeySequence,
+    QPaintEvent,
     QShortcut,
 )
 from qtpy.QtWidgets import (
@@ -37,6 +38,7 @@ from composeui.core.view import (
     EditRefusedError,
     HeaderGroup,
     ListSource,
+    NodeMark,
     SelectionMode,
     SourceTableView,
     T,
@@ -47,6 +49,7 @@ from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.renderers import RENDERERS as QT_RENDERERS
 from composeui.qtcore.widgets.qfiltertable import QFilterTable
 from composeui.qtcore.widgets.qformlabel import QFormLabel
+from composeui.qtcore.widgets.qmarkicon import QMarkAnimation
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 from composeui.qtcore.widgets.qtexttable import QCheckHeader, QTextTableView
 from examples.pipeform import PipeMainView
@@ -718,6 +721,56 @@ def test_a_table_s_cells_and_headers_look_as_the_view_says(qtbot: QtBot) -> None
     assert data(1, 2, Qt.ItemDataRole.BackgroundRole) is None
     view.numbers.row_headers = ["Calls", "Time (s)"]
     assert numbers.model().headerData(0, Qt.Orientation.Vertical) == "Calls"
+
+
+def test_a_running_mark_turns_while_its_table_shows_and_screen_readers_read_each_mark(
+    qtbot: QtBot,
+) -> None:
+    view = StyledTablesMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    runs = _table(view.runs)
+    model = runs.model()
+    running, queued = model.index(0, 1), model.index(1, 1)
+    # the mark's name, then the cell's text; a cell without a mark read by its text
+    assert running.data(Qt.ItemDataRole.AccessibleTextRole) == "Running, Since 10:02"
+    assert queued.data(Qt.ItemDataRole.AccessibleTextRole) == "Queued, 2nd in line"
+    assert model.index(0, 0).data(Qt.ItemDataRole.AccessibleTextRole) is None
+    view.runs.queued_text = "En attente"  # as the main view's language changes
+    assert queued.data(Qt.ItemDataRole.AccessibleTextRole) == "En attente, 2nd in line"
+
+    # the timer redraws the running cell, its mark turned
+    painted: list[QRect] = []
+
+    class Paints(QObject):
+        @override
+        def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+            if isinstance(event, QPaintEvent):
+                painted.append(event.rect())
+            return False
+
+    paints = Paints(runs)
+    runs.viewport().installEventFilter(paints)
+    turn = running.data(Qt.ItemDataRole.DecorationRole).cacheKey()
+    qtbot.waitUntil(lambda: runs.visualRect(running) in painted)
+    qtbot.waitUntil(lambda: running.data(Qt.ItemDataRole.DecorationRole).cacheKey() != turn)
+    assert queued.data(Qt.ItemDataRole.DecorationRole) is not None
+
+    # no timer while the table is hidden, or without a running mark
+    animation = runs.findChild(QMarkAnimation)
+    assert animation is not None
+    timer = animation.findChild(QTimer)
+    assert timer is not None
+    assert timer.isActive()
+    window.hide()
+    assert not timer.isActive()
+    window.show()
+    assert timer.isActive()
+    view.runs.cell_styles = {(1, 1): CellStyle(mark=NodeMark.QUEUED)}
+    assert not timer.isActive()
 
 
 # Qt warned "commitData called with an editor that does not belong to this view"

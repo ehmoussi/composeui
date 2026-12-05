@@ -328,6 +328,8 @@ class TextualTreeRenderer(TextualWidgetRenderer[TreeView, ComposeTree]):
                 "done_text": lambda _view, _rendered_object, _value: None,
                 "warning_text": lambda _view, _rendered_object, _value: None,
                 "error_text": lambda _view, _rendered_object, _value: None,
+                "running_text": lambda _view, _rendered_object, _value: None,
+                "queued_text": lambda _view, _rendered_object, _value: None,
             }
         )
 

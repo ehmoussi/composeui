@@ -286,6 +286,8 @@ class ComposeTable(DataTable[Text]):
         content = self._content(row, column, cells)
         style = self._style(row, column)
         if style.mark is not None:
+            # a running mark stands still: Textual can't change a cell without drawing all those
+            # shown again, 10 times a second
             glyph, mark_style = MARKS[style.mark]
             content = Text.assemble((glyph, mark_style), " ", content)
         if not style.is_enabled:

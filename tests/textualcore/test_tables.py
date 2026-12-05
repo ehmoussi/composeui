@@ -354,6 +354,11 @@ async def test_a_table_s_cells_and_headers_look_as_the_view_says() -> None:
         assert [str(span.style) for span in rows[1][2].spans] == ["#ffffff on #dc2626"]
         assert str(rows[2][3]) == "! 40.0"
         assert any("dim" in str(span.style) for span in rows[1][1].spans)
+        # a running mark stands still, even as the app animates: no timer draws the table again
+        runs = table_of(view.runs)
+        assert app.animation_level == "full"
+        assert [str(runs.get_row_at(row)[1])[0] for row in range(2)] == ["◌", "◷"]
+        assert runs.auto_refresh is None
         # a click on a box toggles it, unless disabled
         await pilot.click(table, offset=(x(4) + 1, 2))
         await pilot.click(table, offset=(x(4) + 1, 3))

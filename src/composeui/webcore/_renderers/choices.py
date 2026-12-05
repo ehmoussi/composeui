@@ -605,6 +605,8 @@ class WebTreeRenderer(WebRenderer[TreeView]):
                 "done_text": self._mark_dirty,
                 "warning_text": self._mark_dirty,
                 "error_text": self._mark_dirty,
+                "running_text": self._mark_dirty,
+                "queued_text": self._mark_dirty,
             }
         )
 

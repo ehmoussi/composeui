@@ -17,6 +17,12 @@ backends' modules included, can change in any release without an entry here.
   the area's texts. Textual shows the button alone, which takes the paths that a terminal
   pastes for files dropped on it.
 
+- `NodeMark.RUNNING` and `NodeMark.QUEUED` mark a table's cell or a tree's node as running or
+  waiting its turn, on Qt, Textual and the web. The running mark turns on Qt, on the web unless the
+  user asks for less motion, and in a Textual tree while the app animates. In a Textual table,
+  it stands still. `running_text` and `queued_text` name the marks. On Qt, a screen reader now
+  reads a cell's or a node's mark too.
+
 - A `MeshView` saves its image as a PNG file, on Qt and the web, with its Save Image button
   (`save_image_text`). The image holds the title, the mesh as shown and the field's legend, at
   twice the size of the view, on a light background whatever the theme.
