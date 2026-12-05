@@ -280,6 +280,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- On Qt, a chart prepares what its hover shows once per drawing, not at each move of the mouse:
+  3 ms rather than 54 ms per move over 3 series of 200,000 points.
+
 - On Qt, a table selects rows that follow each other as one range: 11 ms rather than 9 s to
   select 50,000 rows.
 
