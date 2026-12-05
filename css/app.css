@@ -500,6 +500,23 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   background-color: color-mix(in oklch, var(--color-primary) 18%, transparent);
 }
 
+/* a cell's badge (`CellStyle.badge`): its role's colour as a tint and a border, its text the
+   theme's, which reads on the tint in the light and the dark theme. daisyUI's soft badge
+   writes the text in the role's colour, too light to read in the light theme. */
+.cui-cell-badge {
+  color: var(--color-base-content);
+  background-color: color-mix(
+    in oklab,
+    var(--badge-color, var(--color-base-content)) 16%,
+    var(--color-base-100)
+  );
+  border-color: color-mix(
+    in oklab,
+    var(--badge-color, var(--color-base-content)) 45%,
+    transparent
+  );
+}
+
 /* a chart's x without a title: its value in the legend has no name, so no colon either */
 .u-inline.u-live .chart-unnamed th::after {
   content: none;

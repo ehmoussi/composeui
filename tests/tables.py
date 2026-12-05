@@ -12,6 +12,7 @@ from typing_extensions import override
 from composeui.core.signal import SignalNoArgs
 from composeui.core.view import (
     SOURCE_TABLE_JOB_ROWS,
+    BadgeRole,
     CellStyle,
     CellWidget,
     Column,
@@ -201,7 +202,8 @@ class DataFilesTableMainView(MainView):
 class StyledTablesMainView(MainView):
     """A result's points, colored, marked and grouped, its numbers, and its runs.
 
-    Its numbers are a key/value table; of its runs, one is running, one waits its turn.
+    Its numbers are a key/value table; of its runs, one is running, one waits its turn, each
+    state in a badge.
     """
 
     app_title = "Results"
@@ -231,6 +233,7 @@ class StyledTablesMainView(MainView):
             (2, 3): CellStyle(background="#fde68a", mark=NodeMark.WARNING),
             (1, 1): CellStyle(is_enabled=False),
             (1, 4): CellStyle(is_enabled=False),
+            (0, 4): CellStyle(badge=BadgeRole.SUCCESS),  # a check box: no badge
         }
         self.numbers.headers = ["Value"]
         self.numbers.row_headers = ["Number of calls", "Time (s)"]
@@ -238,8 +241,8 @@ class StyledTablesMainView(MainView):
         self.runs.headers = ["Run", "State"]
         self.runs.rows = [["Mesh", "Since 10:02"], ["Load", "2nd in line"]]
         self.runs.cell_styles = {
-            (0, 1): CellStyle(mark=NodeMark.RUNNING),
-            (1, 1): CellStyle(mark=NodeMark.QUEUED),
+            (0, 1): CellStyle(mark=NodeMark.RUNNING, badge=BadgeRole.INFO),
+            (1, 1): CellStyle(mark=NodeMark.QUEUED, badge=BadgeRole.NEUTRAL),
         }
 
 

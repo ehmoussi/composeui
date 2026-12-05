@@ -26,6 +26,7 @@ from composeui.core.renderer import ViewLike
 from composeui.core.view import (
     CHECKED_TEXTS,
     SEARCH_DELAY_MS,
+    BadgeRole,
     CellKind,
     NodeMark,
     SelectionMode,
@@ -57,6 +58,17 @@ SOURCE_TABLE_WINDOW_ROWS = 100
 #: each: past them, a scroll position maps to a row by its ratio, as browsers cap an
 #: element's height (about 33M pixels in Chrome, 17M in Firefox)
 SOURCE_TABLE_SCROLLED_ROWS = 400_000
+
+
+#: a badge's color by its role, the theme's (whole names: `make css` finds them here); the
+#: neutral one the text's own
+_BADGE_CLASSES: Final = {
+    BadgeRole.NEUTRAL: "",
+    BadgeRole.INFO: "badge-info",
+    BadgeRole.SUCCESS: "badge-success",
+    BadgeRole.WARNING: "badge-warning",
+    BadgeRole.ERROR: "badge-error",
+}
 
 
 class TableViewLike(ViewLike, Protocol):
@@ -911,10 +923,10 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 look, edit if is_typed else Markup(), self._marked(style, content)
             )
         if not is_typed:
-            return Markup("<td{}>{}</td>").format(self._look(style), self._marked(style, text))
+            return Markup("<td{}>{}</td>").format(self._look(style), self._badged(style, text))
         if self._editing != (row, column):
             return Markup('<td{look} data-edit hx-trigger="dblclick"{post}>{marked}</td>').format(
-                look=self._look(style), post=post("start_edit"), marked=self._marked(style, text)
+                look=self._look(style), post=post("start_edit"), marked=self._badged(style, text)
             )
         header = self._view.headers[column]
         # its own id, so htmx gives it the focus back when the table is swapped
@@ -949,6 +961,13 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         if style.row_span > 1:
             attributes += Markup(' rowspan="{}"').format(style.row_span)
         return attributes
+
+    def _badged(self, style: CellStyle, text: str) -> Markup:
+        """Put a cell's text, after its mark, in its badge, if any."""
+        if style.badge is None:
+            return self._marked(style, text)
+        classes = f"badge badge-sm cui-cell-badge {_BADGE_CLASSES[style.badge]}".strip()
+        return Markup('<span class="{}">{}</span>').format(classes, self._marked(style, text))
 
     def _marked(self, style: CellStyle, content: str) -> Markup:
         """Put the cell's mark, if any, before its content, named for screen readers."""

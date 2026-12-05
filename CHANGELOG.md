@@ -17,6 +17,10 @@ backends' modules included, can change in any release without an entry here.
   the area's texts. Textual shows the button alone, which takes the paths that a terminal
   pastes for files dropped on it.
 
+- `CellStyle.badge` shows a table cell's text in a badge of a `BadgeRole`'s color (neutral,
+  info, success, warning or error), on Qt, Textual and the web, such as a run's state. The color
+  follows the theme on Qt and the web.
+
 - `NodeMark.RUNNING` and `NodeMark.QUEUED` mark a table's cell or a tree's node as running or
   waiting its turn, on Qt, Textual and the web. The running mark turns on Qt, on the web unless the
   user asks for less motion, and in a Textual tree while the app animates. In a Textual table,
@@ -291,6 +295,9 @@ backends' modules included, can change in any release without an entry here.
   search is already empty, Escape works as before, for example to close a dialog.
 
 ### Changed
+
+- On Textual, a table cell's mark keeps its color on the cell's `background`, as it does on Qt
+  and the web.
 
 - On Qt, a chart prepares what its hover shows once per drawing, not at each move of the mouse:
   3 ms rather than 54 ms per move over 3 series of 200,000 points.
