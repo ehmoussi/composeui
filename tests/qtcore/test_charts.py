@@ -547,9 +547,10 @@ def test_hovering_a_bar_chart_shows_its_category_s_values(qtbot: QtBot) -> None:
     view_box = _view_box(chart)
     qtbot.waitUntil(lambda: view_box.viewRange()[0][1] > 2)
 
-    _chart_scene(chart).sigMouseMoved.emit(view_box.mapViewToScene(QPointF(1.1, 50)))
+    # straight to the hover, not through the mouse's rate-limited proxy: this page squeezes
+    # its charts, and a layout during the proxy's delay can move the plot from under the point
+    chart.show_hover(view_box.mapViewToScene(QPointF(1.1, 50)))
 
-    qtbot.waitUntil(lambda: chart.hover_text() != "")
     # whole numbers, as they are: not 80.00, nor 4.528e+04 for a count of 45280
     assert chart.hover_text().splitlines() == ["Bedroom", "Heating: 80 kWh"]
 
@@ -581,10 +582,9 @@ def test_hovering_a_histogram_shows_its_bin_and_each_value_there(qtbot: QtBot) -
     # a resize, and this page squeezes its charts, which macOS then leaves unfitted
     view_box.setRange(xRange=(0, 80), yRange=(0, 10), padding=0)
 
-    # in the wide bin, far from its start
-    _chart_scene(chart).sigMouseMoved.emit(view_box.mapViewToScene(QPointF(35, 1)))
+    # in the wide bin, far from its start; straight to the hover, as for the bars above
+    chart.show_hover(view_box.mapViewToScene(QPointF(35, 1)))
 
-    qtbot.waitUntil(lambda: chart.hover_text() != "")
     assert chart.hover_text().splitlines() == [
         "20.00 \u2013 40.00 min",
         "Before: 5.000",
