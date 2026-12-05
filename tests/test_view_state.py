@@ -60,6 +60,7 @@ from composeui.core.view import (
     Series,
     SliderView,
     SourceTableView,
+    TableView,
     TextRole,
     TreeNode,
     TreeView,
@@ -79,6 +80,7 @@ from tests.console import RunMainView
 from tests.datafiles import DataFileMainView
 from tests.filters import FiltersMainView
 from tests.frames import FramedMainView
+from tests.growth import growth
 from tests.horizontal import HorizontalMainView, TablesRow
 from tests.memory import MemoryMainView
 from tests.metrics import JobsMainView
@@ -87,7 +89,7 @@ from tests.tables import EditableTableMainView
 from tests.toolbar import ToolBarMainView
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from composeui.core.jobs import Job
 
@@ -1984,6 +1986,23 @@ def test_a_table_selecting_several_rows_keeps_each_through_new_rows() -> None:
     # back to a single row: the first selected one stays
     table.selection_mode = SelectionMode.SINGLE
     assert table.selected_rows == [0]
+
+
+def test_a_table_finds_its_selected_rows_in_new_rows_in_a_time_that_grows_with_them() -> None:
+    def reverse_rows(size: int) -> Callable[[], object]:
+        rows = [[f"Room {index}"] for index in range(size)]
+        table = TableView(headers=["Room"], rows=rows, selection_mode=SelectionMode.MULTIPLE)
+        table.selected_rows = list(range(0, size, 10))
+        moved = sorted(size - 1 - row for row in table.selected_rows)
+
+        def reverse() -> None:
+            table.rows = [list(cells) for cells in reversed(rows)]
+            assert table.selected_rows == moved
+
+        return reverse
+
+    # a search of each selected row through the rows grows with the square of their count
+    assert growth(reverse_rows, 2000) < 8
 
 
 def test_rows_answering_an_edit_keep_its_row_selected_as_edited_or_as_it_was() -> None:
