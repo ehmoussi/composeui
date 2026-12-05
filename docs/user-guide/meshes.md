@@ -191,6 +191,10 @@ def show_result(view: MeshView, path: str) -> None:
   doesn't draw the edges of these cells.
 - **Edges.** `edges` is `True` by default: the view draws the edges of the cells. Set it to
   `False` for a large mesh, whose edges hide its shape.
+- **Edge width and color.** `edge_width` is the width of the edges in pixels of the screen, 1
+  by default: a screen scaled to 200% shows them half as wide. It must be positive.
+  `edge_color` is their color as `#rrggbb`, `#404040` by default, in both themes. Line cells,
+  such as beams, stay 2 pixels wide.
 - **Automatic fit.** `camera` is `None` by default. The view then fits the mesh, seen from
   the side of +x, -y and +z, or from +z for a flat mesh. It fits again when the mesh changes.
 - **Your own camera.** Set `camera` to a `MeshCamera(position=..., focal_point=...,
@@ -207,9 +211,9 @@ def show_result(view: MeshView, path: str) -> None:
 - **Height.** `height` is in pixels, 400 by default.
 - **State.** The study saves `camera`, `shown_groups`, `other_cells`, `shown_field` and
   `shown_component`, and a saved `None` fits the mesh again. The study doesn't save `mesh`,
-  `edges`, `height`, `field_range`, `color_scale`, the title or the description. After a study
-  opens, build the mesh again from the model. An app that picks a scale for each field sets
-  `color_scale` again too.
+  `edges`, `edge_width`, `edge_color`, `height`, `field_range`, `color_scale`, the title or the
+  description. After a study opens, build the mesh again from the model. An app that picks a
+  scale for each field sets `color_scale` again too.
 
 ## Fields
 

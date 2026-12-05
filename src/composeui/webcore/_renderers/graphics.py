@@ -13,7 +13,6 @@ from markupsafe import Markup
 from typing_extensions import Protocol, override
 
 from composeui.core._views.meshes import (
-    MESH_EDGE_COLOR,
     MESH_LINE_WIDTH,
     MESH_OTHER_GREY,
     MESH_OTHER_OPACITY,
@@ -154,6 +153,8 @@ class MeshViewLike(ViewLike, Protocol):
     shown_groups: list[str]
     other_cells: OtherCells
     edges: bool
+    edge_width: float
+    edge_color: str
     camera: MeshCamera | None
     height: int
     shown_field: str | None
@@ -313,6 +314,8 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
                     "shown_groups",
                     "other_cells",
                     "edges",
+                    "edge_width",
+                    "edge_color",
                     "camera",
                     "height",
                     "shown_field",
@@ -433,7 +436,8 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
                 else _geometry_version(mesh, view.shown_groups, view.other_cells),
                 "parts": self._parts(),
                 "field": self._field_spec(),
-                "edge_color": MESH_EDGE_COLOR,
+                "edge_color": view.edge_color,
+                "edge_width": view.edge_width,
                 "line_width": MESH_LINE_WIDTH,
                 "camera": {
                     "position": camera.position,

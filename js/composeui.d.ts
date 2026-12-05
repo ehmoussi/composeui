@@ -204,6 +204,7 @@ declare global {
     parts: MeshPartSpec[];
     field: MeshFieldSpec | null;
     edge_color: string;
+    edge_width: number;
     line_width: number;
     camera: MeshCameraSpec;
     view_angle: number;

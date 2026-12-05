@@ -11,6 +11,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `MeshView.edge_width` and `MeshView.edge_color` set the width in pixels and the color of the
+  cells' edges, on Qt and the web. Line cells keep their own width.
+
 - `FileUploadView.drop_area` shows the view as an area that takes the files the user drops on
   it, with its button inside, on Qt and the web. A folder gives its files of `extensions`, those
   of its folders too, read up to 10 000 files and folders. `drop_text` and `drop_hint_text` set
@@ -295,6 +298,9 @@ backends' modules included, can change in any release without an entry here.
   search is already empty, Escape works as before, for example to close a dialog.
 
 ### Changed
+
+- A `MeshView` draws the cells' edges 1 pixel wide, not 2: on a refined mesh, the wide edges
+  hid the colors of a field. Set `edge_width=2` for the edges of before.
 
 - On Textual, a table cell's mark keeps its color on the cell's `background`, as it does on Qt
   and the web.

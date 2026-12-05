@@ -680,6 +680,19 @@ def test_a_mesh_view_refuses_a_range_it_cannot_color_by(field_range: tuple[float
         MeshView(field_range=field_range)
 
 
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({"edge_width": 0}, "give a positive width"),
+        ({"edge_width": math.inf}, "give a positive width"),
+        ({"edge_color": "red"}, "give the color as #rrggbb"),
+    ],
+)
+def test_a_mesh_view_refuses_edges_it_cannot_draw(arguments: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        MeshView(**arguments)
+
+
 def _mixed_block() -> tuple[Any, dict[CellType, Any]]:
     """Get a row of 4 cubes: a hexahedron, 6 tetrahedra, 2 wedges and 6 pyramids (VTK's order)."""
     points, hexahedra = _grid((4, 1, 1))

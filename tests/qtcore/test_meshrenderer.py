@@ -250,6 +250,36 @@ def test_a_mesh_view_draws_the_surface_of_the_mesh_or_of_its_groups(qtbot: QtBot
 
 
 @pytest.mark.usefixtures("vtk_shown")
+def test_a_mesh_view_draws_its_edges_as_wide_and_in_the_color_it_sets_but_not_its_lines(
+    qtbot: QtBot,
+) -> None:
+    view, widget = _shown_mesh(qtbot)
+    # a square on the left, its edges drawn, and a beam on the right, a line cell
+    points = [[0.0, 0, 0], [1.0, 0, 0], [1.0, 1, 0], [0.0, 1, 0], [2.0, 0.5, 0], [3.0, 0.5, 0]]
+    cells = {CellType.QUAD: [[0, 1, 2, 3]], CellType.LINE: [[4, 5]]}
+    view.mesh.mesh = Mesh(points, cells)
+    view.mesh.edge_color = "#ff0000"
+
+    def edge_pixels(width: float) -> int:
+        """Get the count of pixels that the red edges tint, at `width`."""
+        view.mesh.edge_width = width
+        image = widget.canvas.grabFramebuffer()
+        # the edges' red blended with the blue face, more red than blue: not in grey edges
+        return sum(
+            1
+            for x in range(image.width())
+            for y in range(image.height())
+            if image.pixelColor(x, y).red() > image.pixelColor(x, y).blue()
+        )
+
+    thin = edge_pixels(1)
+    assert thin > 0
+    assert edge_pixels(6) > 2 * thin
+    # the beam as wide as before: Mesa's OpenGL draws any line one pixel wide, so not in pixels
+    assert [actor.GetProperty().GetLineWidth() for actor in widget.actors] == [MESH_LINE_WIDTH]
+
+
+@pytest.mark.usefixtures("vtk_shown")
 def test_a_mesh_view_fits_the_mesh_until_its_camera_is_set(qtbot: QtBot) -> None:
     view, widget = _shown_mesh(qtbot)
     moves: list[MeshCamera | None] = []
