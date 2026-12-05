@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Final
 from markupsafe import Markup, escape
 
 from composeui import __version__
+from composeui.core._views.files import MAX_DROP_ENTRIES
 from composeui.webcore.uploads import MAX_UPLOAD_FILES
 
 if TYPE_CHECKING:
@@ -54,7 +55,8 @@ $style_links<script src="$page_url" data-uplot="$uplot_url" data-cally="$cally_u
 </head>
 
 <body class="bg-base-200 min-h-screen" data-max-upload="$max_upload_size"
-  data-max-upload-files="$max_upload_files" data-session="$session_tag"
+  data-max-upload-files="$max_upload_files" data-max-drop-entries="$max_drop_entries"
+  data-session="$session_tag"
   data-version="$version">
 <div id="app">
 $content
@@ -307,7 +309,8 @@ def get_page(  # noqa: PLR0913 (each is a part of the page)
 
     `pollers` are the elements asking the server for news: `jobs_poller`'s, and
     `reload_poller`'s. The page's script sends no files larger than `max_upload_size`
-    together, nor more than `MAX_UPLOAD_FILES` at once, and `session_tag` with its requests
+    together, nor more than `MAX_UPLOAD_FILES` at once, reads no more than `MAX_DROP_ENTRIES`
+    entries of a folder dropped, and sends `session_tag` with its requests
     (`SESSION_TAG_HEADER`, or Save's `SESSION_TAG_FIELD`).
     `downloads` names the files the page fetches (`downloads.downloads_marker`), and
     `style_links` the app's stylesheets, after ComposeUI's (`style.StyleFiles`).
@@ -324,6 +327,7 @@ def get_page(  # noqa: PLR0913 (each is a part of the page)
             "style_links": style_links,
             "max_upload_size": max_upload_size,
             "max_upload_files": MAX_UPLOAD_FILES,
+            "max_drop_entries": MAX_DROP_ENTRIES,
             "session_tag": escape(session_tag),
             "session_field": SESSION_TAG_FIELD,
             "save_form": SAVE_FORM_ID,

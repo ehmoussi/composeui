@@ -23,6 +23,24 @@ the Open and Save actions transfer a study file. For request order and session l
   apart (case, or composed and decomposed accents) refuse the choice. The files go to a new
   folder, which the field holds only once all of them are there. A move that fails removes
   that folder, and the field keeps its previous files.
+- **Files dropped on an area.** A drop adds no route. `page.js` puts the files dropped on a
+  `drop_area`, or those of a folder, in the view's hidden file input, then fires its `change`:
+  htmx sends them as it sends a choice, with the same checks of size and count, the same
+  order, and the same "Uploading..." mark. The server gets the same post as for a click, so a
+  crafted drop can do nothing that a crafted choice cannot. The page reads a folder with
+  `webkitGetAsEntry`, a part at a time (`readEntries`), and skips its hidden names and the
+  types that the input doesn't accept. It stops at the first limit passed: the entries read
+  (`MAX_DROP_ENTRIES`, which Qt and Textual share through `dropped_files`), the files kept
+  (`MAX_UPLOAD_FILES`), or their size (`max_upload_size`). The time to read a folder grows
+  with its entries, not their size, and the page knows a file's size without reading it. It
+  sends the base names only, as a choice does: keeping the folders would need a check of each
+  part of the path on the server. A drop that the page refuses names the refusal to the
+  route, as a choice too large does: `one_file` for several files on a view without
+  `multiple`, `no_file` for a folder without a file of its types, and `large_folder`,
+  `folder_too_many` or `folder_too_large` for a folder whose reading stopped, named alone, as
+  the page doesn't know how many files it holds. The area takes no
+  drop while its files go or while it reads a folder; a folder read after the area was swapped
+  goes to the area with its id, if it still takes a drop.
 - **An upload in the app's folder.** With `upload_folder`, `_keep_in_folder` takes the name
   first with an empty file opened exclusively, so two sessions never share it. A name that a
   table's cell holds counts as taken, even with its file gone: the same text would reach the

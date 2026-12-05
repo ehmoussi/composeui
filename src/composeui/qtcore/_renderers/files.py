@@ -245,6 +245,9 @@ class QtFilePathInputRenderer(_QtPathInputRenderer[FilePathInputViewLike]):
 class FileUploadViewLike(ViewLike, Protocol):
     extensions: dict[str, tuple[str, ...]]
     multiple: bool
+    drop_area: bool
+    drop_text: str
+    drop_hint_text: str
     browse_text: str
     empty_text: str
     files_text: str
@@ -254,7 +257,11 @@ class FileUploadViewLike(ViewLike, Protocol):
 
 
 class QtFileUploadRenderer(QtWidgetRenderer[FileUploadViewLike, QFileUpload]):
-    """A button opening Qt's file dialog, then the name of the file picked: never a copy."""
+    """A button opening Qt's file dialog, then the name of the file picked: never a copy.
+
+    With `drop_area`, an area that takes the files dropped from the file manager, the drag
+    refused on entering when `dropped_files` refuses it.
+    """
 
     def __init__(self, view: FileUploadViewLike) -> None:
         super().__init__(view)
@@ -264,9 +271,12 @@ class QtFileUploadRenderer(QtWidgetRenderer[FileUploadViewLike, QFileUpload]):
                 "empty_text": functools.partial(self._refresh_name, "empty_text"),
                 "files_text": functools.partial(self._refresh_name, "files_text"),
                 "files": functools.partial(self._refresh_name, "files"),
-                # read by the dialog each time it opens
-                "extensions": lambda _view, _rendered_object, _value: None,
-                "multiple": lambda _view, _rendered_object, _value: None,
+                # read by the dialog each time it opens, and by a drop
+                "extensions": self._refresh_extensions,
+                "multiple": self._refresh_multiple,
+                "drop_area": self._refresh_drop_area,
+                "drop_text": self._refresh_drop_text,
+                "drop_hint_text": self._refresh_drop_hint_text,
                 # the web's only: here, the file needs no upload
                 "uploading_text": lambda _view, _rendered_object, _value: None,
             }
@@ -277,7 +287,11 @@ class QtFileUploadRenderer(QtWidgetRenderer[FileUploadViewLike, QFileUpload]):
         if self._rendered_object is None:
             self._rendered_object = QFileUpload()
             self._connect(self._rendered_object.button.clicked, self.browse)
+            self._connect(self._rendered_object.files_dropped, self._take_dropped)
             self.refresh()
+
+    def _take_dropped(self, paths: tuple[Path, ...]) -> None:
+        self._view.take_files(UploadedFile.of_path(path) for path in paths)
 
     def browse(self) -> None:
         """Hand the files the user picks in Qt's dialog to the view; nothing if cancelled."""
@@ -296,6 +310,38 @@ class QtFileUploadRenderer(QtWidgetRenderer[FileUploadViewLike, QFileUpload]):
         _view: FileUploadViewLike, rendered_object: QFileUpload, value: str
     ) -> None:
         rendered_object.button.setText(value)
+
+    @staticmethod
+    def _refresh_extensions(
+        _view: FileUploadViewLike,
+        rendered_object: QFileUpload,
+        value: dict[str, tuple[str, ...]],
+    ) -> None:
+        rendered_object.extensions = dict(value)
+
+    @staticmethod
+    def _refresh_multiple(
+        _view: FileUploadViewLike, rendered_object: QFileUpload, value: bool
+    ) -> None:
+        rendered_object.multiple = value
+
+    @staticmethod
+    def _refresh_drop_area(
+        _view: FileUploadViewLike, rendered_object: QFileUpload, value: bool
+    ) -> None:
+        rendered_object.set_drop_area(is_area=value)
+
+    @staticmethod
+    def _refresh_drop_text(
+        _view: FileUploadViewLike, rendered_object: QFileUpload, value: str
+    ) -> None:
+        rendered_object.drop_label.setText(value)
+
+    @staticmethod
+    def _refresh_drop_hint_text(
+        _view: FileUploadViewLike, rendered_object: QFileUpload, value: str
+    ) -> None:
+        rendered_object.set_hint(value)
 
     @staticmethod
     def _refresh_name(

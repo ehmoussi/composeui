@@ -305,13 +305,22 @@
     if (element.type === "file" && /\/file$/.test(element.getAttribute("hx-post") || "")) {
       var files = Array.from(/** @type {FileList} */ (element.files));
       var size = files.reduce(function (total, file) { return total + file.size; }, 0);
-      var refusal = files.length > Number(document.body.dataset.maxUploadFiles) ? "too_many"
+      /* a drop area's folder may give no file, pass a limit as it is read, or give more files
+         than the area takes (see `dropFiles` below) */
+      var folder = element.dataset.droppedFolder;
+      var stopped = element.dataset.droppedRefusal;
+      delete element.dataset.droppedFolder;
+      delete element.dataset.droppedRefusal;
+      var refusal = stopped !== undefined ? stopped
+        : files.length === 0 && folder !== undefined ? "no_file"
+        : files.length > 1 && !element.multiple ? "one_file"
+        : files.length > Number(document.body.dataset.maxUploadFiles) ? "too_many"
         : size > Number(document.body.dataset.maxUpload) ? "too_large" : null;
-      var first = files[0];
-      if (first && refusal !== null) {
+      var first = files.length > 0 ? /** @type {File} */ (files[0]).name : folder;
+      if (first !== undefined && refusal !== null) {
         delete parameters.file;
-        parameters[refusal] = first.name;
-        parameters.count = String(files.length);
+        parameters[refusal] = first;
+        parameters.count = String(Math.max(files.length, 1));
       }
     }
   });
@@ -719,6 +728,185 @@
     if (button === null || button.getAttribute("aria-disabled") === "true") return;
     var parent = /** @type {HTMLElement} */ (button.parentElement);
     /** @type {HTMLInputElement} */ (parent.querySelector('input[type="file"]')).click();
+  });
+  /* a file upload's drop area (see `WebFileUploadRenderer`): the files dropped on it, and
+     those of a folder dropped, of the input's types, go in its hidden input, which sends
+     them as it sends a choice: the same post, checks and "Uploading..." text. A folder's
+     reading stops at the first limit it passes, which the page then names. The area
+     takes no drop while disabled, while its files go, or while it reads a folder. On a page
+     that holds an area, a drop beside it opens nothing: the browser would leave the page. */
+  /** @param {EventTarget | null} target */
+  function dropArea(target) {
+    return target instanceof Element
+      ? /** @type {HTMLElement | null} */ (target.closest("[data-drop-area]"))
+      : null;
+  }
+  /** @param {HTMLElement} area */
+  function areaInput(area) {
+    return /** @type {HTMLInputElement} */ (area.querySelector('input[type="file"]'));
+  }
+  /** @param {HTMLElement} area */
+  function takesDrop(area) {
+    var button = /** @type {Element} */ (area.querySelector("[data-file-browse]"));
+    return !areaInput(area).disabled && button.getAttribute("aria-disabled") !== "true"
+      && !area.hasAttribute("data-reading");
+  }
+  /** @param {Event} event */
+  function draggedFiles(event) {
+    var transfer = /** @type {DragEvent} */ (event).dataTransfer;
+    return transfer !== null && Array.from(transfer.types).indexOf("Files") >= 0
+      && document.querySelector("[data-drop-area]") !== null;
+  }
+  ["dragenter", "dragover"].forEach(function (type) {
+    document.addEventListener(type, function (event) {
+      if (!draggedFiles(event)) return;
+      event.preventDefault();
+      var area = dropArea(event.target);
+      var takes = area !== null && takesDrop(area);
+      /** @type {DataTransfer} */ (/** @type {DragEvent} */ (event).dataTransfer).dropEffect =
+        takes ? "copy" : "none";
+      if (area !== null && takes) area.setAttribute("data-drag-over", "");
+    });
+  });
+  document.addEventListener("dragleave", function (event) {
+    var area = dropArea(event.target);
+    var into = /** @type {DragEvent} */ (event).relatedTarget;
+    if (area !== null && !(into instanceof Node && area.contains(into))) {
+      area.removeAttribute("data-drag-over");
+    }
+  });
+  /**
+   * What a drop gave: its files kept, the entries its folders held, the files' size, and the
+   * first limit passed, which stops the reading, as the page names it to the route.
+   * @typedef {{files: File[], entries: number, size: number, stop: string | null}} DropRead
+   */
+  /**
+   * Read a folder and its folders into `read`, its own files first, in the order of their
+   * names: their files of `types` (any if empty), never a hidden one. Stops at the first limit passed: the entries
+   * read (`large_folder`), the files kept (`folder_too_many`), their size
+   * (`folder_too_large`). Fails if an entry can't be read.
+   * @param {FileSystemDirectoryEntry} folder
+   * @param {string[]} types
+   * @param {DropRead} read
+   * @returns {Promise<void>}
+   */
+  function readFolder(folder, types, read) {
+    var body = document.body.dataset;
+    var reader = folder.createReader();
+    /** @type {FileSystemEntry[]} */
+    var entries = [];
+    /** @returns {Promise<FileSystemEntry[]>} a reader gives its entries a part at a time */
+    function readAll() {
+      return new Promise(function (resolve, reject) {
+        reader.readEntries(function (part) {
+          read.entries += part.length;
+          if (read.entries > Number(body.maxDropEntries)) read.stop = "large_folder";
+          if (part.length === 0 || read.stop !== null) resolve(entries);
+          else { entries = entries.concat(part); resolve(readAll()); }
+        }, reject);
+      });
+    }
+    return readAll().then(function (all) {
+      /* its own files first, then its folders', as Qt and Textual give them */
+      var shown = all.filter(function (entry) { return entry.name.charAt(0) !== "."; })
+        .sort(function (a, b) {
+          return a.isDirectory !== b.isDirectory ? (a.isDirectory ? 1 : -1)
+            : a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+        });
+      return shown.reduce(function (/** @type {Promise<void>} */ previous, entry) {
+        return previous.then(function () {
+          if (read.stop !== null) return undefined;
+          if (entry.isDirectory) {
+            return readFolder(/** @type {FileSystemDirectoryEntry} */ (entry), types, read);
+          }
+          var name = entry.name.toLowerCase();
+          var dot = name.lastIndexOf(".");
+          if (types.length > 0 && (dot <= 0 || types.indexOf(name.slice(dot)) < 0)) {
+            return undefined;
+          }
+          return new Promise(function (resolve, reject) {
+            /** @type {FileSystemFileEntry} */ (entry).file(resolve, reject);
+          }).then(function (file) {
+            var kept = /** @type {File} */ (file);
+            read.files.push(kept);
+            read.size += kept.size;
+            read.stop = read.files.length > Number(body.maxUploadFiles) ? "folder_too_many"
+              : read.size > Number(body.maxUpload) ? "folder_too_large" : null;
+          });
+        });
+      }, Promise.resolve());
+    });
+  }
+  /**
+   * Put `files` in the area's input, which sends them; with `folder`, the folder that gave
+   * them, named if it gave none, or if `refusal` stopped its reading. The area may have been
+   * swapped while a folder was read.
+   * @param {string} areaId
+   * @param {File[]} files
+   * @param {string | undefined} folder
+   * @param {string | null} refusal
+   */
+  function dropFiles(areaId, files, folder, refusal) {
+    var area = document.getElementById(areaId);
+    if (area === null || !area.hasAttribute("data-drop-area")) return;
+    area.removeAttribute("data-reading");
+    if (!takesDrop(area)) return;
+    var input = areaInput(area);
+    var transfer = new DataTransfer();
+    if (refusal === null) files.forEach(function (file) { transfer.items.add(file); });
+    input.files = transfer.files;
+    if (folder !== undefined) input.dataset.droppedFolder = folder;
+    if (refusal !== null) input.dataset.droppedRefusal = refusal;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  document.addEventListener("drop", function (event) {
+    if (!draggedFiles(event)) return;
+    event.preventDefault();
+    var area = dropArea(event.target);
+    if (area === null) return;
+    area.removeAttribute("data-drag-over");
+    if (!takesDrop(area)) return;
+    var transfer = /** @type {DataTransfer} */ (/** @type {DragEvent} */ (event).dataTransfer);
+    /* read now: the drop's items are gone once this handler returns */
+    var dropped = Array.from(transfer.items).filter(function (item) {
+      return item.kind === "file";
+    }).map(function (item) {
+      return { entry: item.webkitGetAsEntry(), file: item.getAsFile() };
+    });
+    var areaId = area.id;
+    if (!dropped.some(function (item) { return item.entry !== null && item.entry.isDirectory; })) {
+      dropFiles(areaId, Array.from(transfer.files), undefined, null);
+      return;
+    }
+    var types = (areaInput(area).accept || "").split(",").filter(Boolean);
+    area.setAttribute("data-reading", "");
+    /** @type {DropRead} */
+    var read = { files: [], entries: 0, size: 0, stop: null };
+    var folderName = "";
+    /* the files dropped first, then the folders, one after the other: the limits count all */
+    /** @type {FileSystemDirectoryEntry[]} */
+    var folders = [];
+    dropped.forEach(function (item) {
+      var entry = item.entry;
+      if (entry !== null && entry.isDirectory) {
+        folderName = folderName || entry.name;
+        folders.push(/** @type {FileSystemDirectoryEntry} */ (entry));
+      } else if (item.file !== null) {
+        read.files.push(item.file);
+        read.size += item.file.size;
+      }
+    });
+    folders.reduce(function (/** @type {Promise<void>} */ previous, folder) {
+      return previous.then(function () {
+        return read.stop === null ? readFolder(folder, types, read) : undefined;
+      });
+    }, Promise.resolve()).then(function () {
+      dropFiles(areaId, read.files, folderName, read.stop);
+    }, function () {
+      // a folder that can't be read: nothing goes, and the area takes drops again
+      var current = document.getElementById(areaId);
+      if (current !== null) current.removeAttribute("data-reading");
+    });
   });
   /* the sidebar (see `WebSidebarRenderer`): on a wide screen, its button in the header
      retracts and expands the column, then posts its state; on a phone, it shows and hides

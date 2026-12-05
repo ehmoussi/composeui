@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import mimetypes
+import os
 import re
 import shutil
 from collections.abc import Callable, Mapping
@@ -311,6 +312,17 @@ class FileUploadMixin:
     )
     #: whether the user can give several files at once
     multiple: bool = attrs.field(default=False, metadata={OMIT: True})
+    #: whether the view is an area that takes the files dropped on it, the button inside: on
+    #: Qt from the file manager, on the web from the computer, and on Textual as the paths
+    #: that a terminal pastes when the button has the focus. A folder gives its files of
+    #: `extensions`, those of its folders too, the hidden ones left out, read up to
+    #: `MAX_DROP_ENTRIES` files and folders; a file of another type refuses the drop, as do a
+    #: folder that can't be read and more than one file without `multiple`
+    drop_area: bool = attrs.field(default=False, metadata={OMIT: True})
+    #: the area's text, above the button, with `drop_area`
+    drop_text: str = attrs.field(default=T("Drop files here"), metadata={UI_TEXT: True})
+    #: shown below `drop_text`, such as the types the area takes; nothing while empty
+    drop_hint_text: str = attrs.field(default="", metadata={UI_TEXT: True})
     #: the button's text
     browse_text: str = attrs.field(default=T("Choose a file"), metadata={UI_TEXT: True})
     #: shown beside the button while the view holds no file
@@ -361,6 +373,73 @@ class FileUploadMixin:
     def clear(self) -> None:
         """Hold no file; on the web, the session deletes its copies once the jobs are over."""
         self.files = ()
+
+
+#: the most entries, files and folders, hidden ones too, that a drop reads in its folders,
+#: on every backend: a folder as large as a disk would take minutes to read
+MAX_DROP_ENTRIES = 10_000
+
+
+class _LargeFolderError(Exception):
+    """A drop's folders hold more than `MAX_DROP_ENTRIES` entries."""
+
+
+def dropped_files(
+    paths: Iterable[Path], extensions: Mapping[str, tuple[str, ...]], *, multiple: bool
+) -> Optional[tuple[Path, ...]]:
+    """Get the files that a drop of `paths` gives an upload; None if the upload refuses it.
+
+    A file of a type outside `extensions` refuses the drop, as on the web. A folder gives
+    its files of `extensions` and those of its folders, in the order of their names; never a
+    hidden one, nor a folder's link, which can loop. More than one file needs `multiple`; a
+    drop that gives no file is refused too, as is one with a folder that can't be read, or whose
+    folders hold more than `MAX_DROP_ENTRIES` entries, which it stops reading there.
+    """
+    types = {t.lower() for ts in extensions.values() for t in ts}
+    files: list[Path] = []
+    read = [0]  # the entries read in the drop's folders, shared by them
+    try:
+        for path in paths:
+            if path.is_dir():
+                files.extend(_folder_files(path, types, read))
+            elif path.is_file() and (not types or path.suffix.lower() in types):
+                files.append(path)
+            else:
+                return None
+    except (_LargeFolderError, OSError):
+        return None
+    if not files or (len(files) > 1 and not multiple):
+        return None
+    return tuple(files)
+
+
+def _folder_files(folder: Path, types: set[str], read: list[int]) -> Iterator[Path]:
+    """Get the files of `folder` and its folders of `types` (any if empty), but hidden ones.
+
+    A folder gives its own files, then those of its folders, each in the order of their names.
+    `read` counts the entries read, which raise `_LargeFolderError` past `MAX_DROP_ENTRIES`.
+    A folder that can't be read raises `OSError`.
+    """
+    folders = [folder]  # those to read, the next one last
+    while folders:
+        with os.scandir(folders.pop()) as found:
+            # an entry knows its type: a check of each file would ask the disk again, which is
+            # slow on a network drive
+            entries = list(found)
+        read[0] += len(entries)
+        if read[0] > MAX_DROP_ENTRIES:
+            raise _LargeFolderError
+        shown = sorted(
+            (entry for entry in entries if not entry.name.startswith(".")),
+            key=lambda entry: entry.name,
+        )
+        for entry in shown:
+            if (not types or Path(entry.name).suffix.lower() in types) and entry.is_file():
+                yield Path(entry.path)
+        # never a folder's link, which can loop
+        folders.extend(
+            Path(entry.path) for entry in reversed(shown) if entry.is_dir(follow_symlinks=False)
+        )
 
 
 class _UploadShown(Protocol):
@@ -514,7 +593,10 @@ class FilePathInputView(FilePathInputMixin, View):
 
 @define_view
 class FileUploadView(FileUploadMixin, View):
-    """A button with which the user gives the app a file, then the file's name."""
+    """A button with which the user gives the app a file, then the file's name.
+
+    With `drop_area`, an area around them also takes the files that the user drops on it.
+    """
 
     _renderer_key = "file_upload"
 

@@ -150,7 +150,9 @@ Chromium. Browser tests are slow and opt-in, so the gate is stricter for them:
   `keyboard.press`; `page.evaluate` that sets a value, dispatches an event or
   calls `htmx.ajax` supplies the event ordering the browser should produce. Use
   `page.evaluate` only to read what no locator exposes (a computed style,
-  `typeof htmx`).
+  `typeof htmx`). Drop files and folders of the computer through Chromium's own
+  drag (`Input.dispatchDragEvent` of a CDP session, the `_drop` helper), not a
+  `DataTransfer` built in the page: that one holds no folder to read.
 - **Wait on events, not time.** `expect(...)` assertions retry on their own; wrap
   an action that posts in `_posted(page)` to wait for the server's answer. No
   `time.sleep` or `page.wait_for_timeout`, nor `cui-<id>` locators

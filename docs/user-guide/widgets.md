@@ -733,6 +733,73 @@ What each backend does:
 - **The web** opens the browser's file picker, which takes several files. The page does not send
   a choice that is too large or holds too many files.
 
+### Files dropped on an area
+
+Set `drop_area=True` to show the view as an area that takes the files the user drops on it, with
+the button inside. Use it for the first step of a task, such as the files of a new study.
+
+```python
+from composeui.core.view import (
+    FileUploadView,
+    LabelView,
+    MainView,
+    UploadedFile,
+    child,
+    define_view,
+)
+
+
+@define_view
+class NewStudyView(MainView):
+    files: FileUploadView = child(
+        FileUploadView,
+        extensions={"Study": (".comm", ".med", ".zip")},
+        multiple=True,
+        drop_area=True,
+        drop_text="Drop the study's files here",
+        drop_hint_text=".comm and .med files, their folder, or a .zip",
+        browse_text="Choose files",
+    )
+    summary: LabelView = child(LabelView)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.files.files_uploaded.connect(self._show_files)
+
+    def _show_files(self, files: tuple[UploadedFile, ...]) -> None:
+        self.summary.text = ", ".join(file.name for file in files)
+```
+
+- **A drop gives what a choice gives.** The view emits `uploaded` and `files_uploaded`, and
+  shows the file's name or how many files, as after a click on the button.
+- **A folder gives its files of `extensions`,** and those of its folders, in the order of their
+  names. The hidden files and folders, whose names start with a dot, stay out. The other files
+  of the folder stay out too. Without `extensions`, a folder gives all its files that are not
+  hidden.
+- **A file of another type refuses the drop,** as it refuses a choice. More than one file
+  refuses the drop without `multiple`, and so do a folder that gives no file and a folder
+  that can't be read.
+- **A folder is read up to 10 000 files and folders,** hidden ones included, on every backend.
+  A larger folder, such as a whole disk, would take minutes to read: the view stops reading it
+  and refuses the drop. On the web, the reading also stops once the files kept pass a limit of
+  a choice, 100 files or `max_upload_size`, and the notification names the limit.
+- **The files go without their folders.** A drop gives a list of files, as a choice does. On
+  the web, two files of the same name, from two folders, refuse the drop.
+- **`drop_text`** is the area's text, and **`drop_hint_text`** shows below it, such as the
+  types that the area takes. An empty `drop_hint_text` shows nothing.
+
+What each backend does:
+
+- **Qt** takes the files and folders dropped from the file manager. A drag that the view refuses
+  shows a cursor that says so, and drops nothing. Qt reads a folder as the drag enters the view.
+- **Textual** shows the button alone, without the area or its texts. Many terminals paste the
+  paths of the files dropped on them. When the button has the focus, the view takes these paths,
+  quoted or as `file://` URLs. It ignores any other text that is pasted.
+- **The web** takes the files dropped from the computer, and the files of a folder when the
+  browser gives them. The page sends them as it sends a choice, with the same limits. A
+  notification says why a drop is refused. On a page with an area, a file dropped beside the
+  area does nothing: without an area, the browser would open the file instead of the page.
+
 ### When the copy is deleted
 
 The session keeps its copy while the view holds the file. After the view's next upload, or after

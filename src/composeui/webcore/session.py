@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 
 from composeui.core._files import partial_path, scratch_directory
 from composeui.core._views.dialogs import dialogs_in
-from composeui.core._views.files import _publish
+from composeui.core._views.files import MAX_DROP_ENTRIES, _publish
 from composeui.core._views.main import session_views
 from composeui.core.model import InvalidStateError
 from composeui.core.reactivity import batch, stop_reactions
@@ -822,7 +822,8 @@ class WebSession(RenderTarget):
     ) -> tuple[str, str | None] | None:
         """Say why the files that arrived, `filename` the first of `count`, aren't kept.
 
-        None if the widget takes no file.
+        With a refusal of a folder dropped, such as `NO_FILE`, `filename` is the folder. None
+        if the widget takes no file.
         """
         with self.lock:
             renderer = self.renderers.get(widget_id)
@@ -836,18 +837,43 @@ class WebSession(RenderTarget):
                 ),
             ):
                 return None
-            if refusal is UploadRefusal.NO_ROOM:
-                return self._refuse_file(filename, _no_room(count), count)
-            if refusal is UploadRefusal.TOO_MANY:
-                return self._refuse_file(
-                    filename, f"at most {MAX_UPLOAD_FILES} files go at once", count
-                )
-            size = self.main_view.max_upload_size / 1024**2
-            if count > 1:
-                return self._refuse_file(
-                    filename, f"the files are larger than {size:g} MiB together", count
-                )
-            return self._refuse_file(filename, f"the file is larger than {size:g} MiB")
+            return self._refuse_file(filename, self._refusal_error(renderer, refusal, count), count)
+
+    def _refusal_error(
+        self,
+        renderer: WebTableRenderer
+        | WebActionRenderer
+        | WebFilePathInputRenderer
+        | WebFileUploadRenderer,
+        refusal: UploadRefusal,
+        count: int,
+    ) -> str:
+        """Get why the files of a refused upload, `count` of them, aren't kept."""
+        # the types a folder's files were read for, if any: ".shp or .dbf "
+        types = renderer.file_types if isinstance(renderer, WebFileUploadRenderer) else []
+        kind = f"{' or '.join(types)} " if types else ""
+        size = self.main_view.max_upload_size / 1024**2
+        errors = {
+            UploadRefusal.NO_ROOM: _no_room(count),
+            UploadRefusal.TOO_MANY: f"at most {MAX_UPLOAD_FILES} files go at once",
+            UploadRefusal.TOO_LARGE: (
+                f"the files are larger than {size:g} MiB together"
+                if count > 1
+                else f"the file is larger than {size:g} MiB"
+            ),
+            UploadRefusal.ONE_FILE: "one file goes there at a time",
+            UploadRefusal.NO_FILE: f"the folder holds no {kind}file",
+            UploadRefusal.LARGE_FOLDER: (
+                f"the folder holds more than {MAX_DROP_ENTRIES} files and folders to read"
+            ),
+            UploadRefusal.FOLDER_TOO_MANY: (
+                f"the folder holds more than {MAX_UPLOAD_FILES} {kind}files"
+            ),
+            UploadRefusal.FOLDER_TOO_LARGE: (
+                f"the folder's {kind}files are larger than {size:g} MiB together"
+            ),
+        }
+        return errors[refusal]
 
     def _refuse_file(self, filename: str, error: str, count: int = 1) -> tuple[str, str | None]:
         others = {1: "", 2: " and 1 other file"}.get(count, f" and {count - 1} other files")

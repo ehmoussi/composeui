@@ -191,6 +191,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `UploadedFile`, and read its `path`. On the web, that copy stays for a job that reads it, until
   the session's end at the latest; `MainView.max_upload_size` sets the largest file. With
   `multiple=True`, connect `files_uploaded`, which gives the files of one choice together.
+  `drop_area=True` also takes the files dropped on the view, with the same signals.
 - **Open a folder, a file or a page with `main_view.open_folder(path)`, `open_file(path)` and
   `open_url(url)`,** not a program of your own: on the web, that program would start on the
   server. Show a path with `main_view.display_path(path, roots=...)`. Each one adapts to where

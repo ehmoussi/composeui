@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import datetime
 import io
+import os
 import pickle
+import sys
 import threading
 from collections import defaultdict
 from pathlib import Path
@@ -21,7 +24,7 @@ from pygments.util import ClassNotFound
 from typing_extensions import override
 
 from composeui.core._views.content import follow_match, line_styles_after
-from composeui.core._views.files import DOWNLOAD_CHUNK_SIZE, save_download
+from composeui.core._views.files import DOWNLOAD_CHUNK_SIZE, dropped_files, save_download
 from composeui.core._views.inputs import (
     MAX_HIGHLIGHT_SIZE,
     MAX_READ_ONLY_HIGHLIGHT_SIZE,
@@ -900,6 +903,56 @@ def test_a_file_upload_takes_several_files_at_once_only_with_multiple() -> None:
         several.take_files(())
     several.clear()
     assert (several.files, several.file) == ((), None)
+
+
+def test_a_drop_gives_a_folder_s_files_of_the_upload_s_types_and_refuses_another_type(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    study = tmp_path / "study"
+    for name in ("b.comm", "a.MED", "notes.txt", ".draft.comm", ".cache/c.comm", "mesh/d.med"):
+        (study / name).parent.mkdir(parents=True, exist_ok=True)
+        (study / name).write_text("1", encoding="utf-8")
+    (study / "empty").mkdir()
+    # a link back to the folder: walked, it would never end (Windows may refuse to make it)
+    with contextlib.suppress(OSError):
+        (study / "mesh" / "back").symlink_to(study, target_is_directory=True)
+    types = {"Code_Aster": (".comm", ".med")}
+    kept = (study / "a.MED", study / "b.comm", study / "mesh" / "d.med")
+
+    # by their names, its folders' after its own; never hidden, nor of another type
+    assert dropped_files([study], types, multiple=True) == kept
+    assert dropped_files([study / "b.comm", study / "mesh"], types, multiple=True) == (
+        study / "b.comm",
+        study / "mesh" / "d.med",
+    )
+    # without types, any file that isn't hidden
+    assert dropped_files([study / "mesh"], {}, multiple=False) == (study / "mesh" / "d.med",)
+    assert dropped_files([study / "notes.txt"], {}, multiple=False) == (study / "notes.txt",)
+    # a file of another type, or what isn't a file, refuses the whole drop, as on the web
+    assert dropped_files([study, study / "notes.txt"], types, multiple=True) is None
+    assert dropped_files([tmp_path / "gone.comm"], types, multiple=True) is None
+    # a folder holding none, or more files than the upload takes
+    assert dropped_files([study / "empty"], types, multiple=True) is None
+    assert dropped_files([study], types, multiple=False) is None
+    assert dropped_files([study / "mesh"], types, multiple=False) == (study / "mesh" / "d.med",)
+    # a folder too large to read in a moment: its 7 entries, hidden ones too, then the mesh's
+    monkeypatch.setattr("composeui.core._views.files.MAX_DROP_ENTRIES", 7)
+    assert dropped_files([study], types, multiple=True) is None
+    assert dropped_files([study / "mesh"], types, multiple=True) == (study / "mesh" / "d.med",)
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,  # posix only
+    reason="a folder that its owner can't read: POSIX's permissions, which root passes",
+)
+def test_a_drop_with_a_folder_that_can_t_be_read_is_refused_as_on_the_web(tmp_path: Path) -> None:
+    (tmp_path / "study" / "locked").mkdir(parents=True)
+    (tmp_path / "study" / "a.comm").write_text("1", encoding="utf-8")
+    (tmp_path / "study" / "locked").chmod(0)
+    try:
+        assert dropped_files([tmp_path / "study"], {}, multiple=True) is None
+    finally:
+        (tmp_path / "study" / "locked").chmod(0o700)
 
 
 def test_a_stream_is_saved_in_a_job_and_a_failure_or_a_cancel_leaves_the_file_as_it_was(

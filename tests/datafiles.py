@@ -25,12 +25,14 @@ class DataFileForm(FormView):
     dataset: LabelRowFileUploadView = child(
         LabelRowFileUploadView, label="Dataset", extensions={"CSV": (".csv",)}
     )
-    #: a shapefile's files, which name each other: given together
+    #: a shapefile's files, which name each other: given together, or dropped with their folder
     shapes: LabelRowFileUploadView = child(
         LabelRowFileUploadView,
         label="Shapes",
         extensions={"Shapefile": (".shp", ".shx", ".dbf")},
         multiple=True,
+        drop_area=True,
+        drop_hint_text="The .shp, .shx and .dbf files, or their folder",
     )
 
 
