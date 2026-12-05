@@ -34,6 +34,7 @@ from composeui.core.view import (
     TextRole,
 )
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
+from composeui.qtcore.theme import theme_color
 from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qimagelabel import QImageLabel
 from composeui.qtcore.widgets.qmetric import QMetric
@@ -332,9 +333,10 @@ class QtLogRenderer(QtWidgetRenderer[LogViewLike, QLabel]):
     @staticmethod
     def _refresh_log_type(_view: LogViewLike, rendered_object: QLabel, value: LogType) -> None:
         if value == LogType.ERROR:
-            rendered_object.setStyleSheet("QLabel { color : red; }")
+            rendered_object.setStyleSheet(f"QLabel {{ color : {theme_color('error', 'red')}; }}")
         elif value == LogType.WARNING:
-            rendered_object.setStyleSheet("QLabel { color : orange; }")
+            warning = theme_color("warning", "orange")
+            rendered_object.setStyleSheet(f"QLabel {{ color : {warning}; }}")
         else:
             rendered_object.setStyleSheet("")
 

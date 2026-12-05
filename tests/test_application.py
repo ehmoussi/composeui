@@ -9,6 +9,7 @@ import subprocess
 import sys
 import textwrap
 import threading
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import attrs
@@ -39,6 +40,7 @@ from composeui.core.sqlitemodel import (
     table,
 )
 from composeui.core.study import save_study
+from composeui.core.theme import Palette, Theme
 from composeui.core.view import (
     ButtonView,
     FileView,
@@ -48,12 +50,11 @@ from composeui.core.view import (
     MapView,
     define_view,
 )
-from composeui.core.webstyle import Theme, WebStyle
+from composeui.core.webstyle import WebStyle
 from tests.typechecking import REJECTED, check_rejected_lines
 
 if TYPE_CHECKING:
     import argparse
-    from pathlib import Path
 
     from composeui.core.jobs import Job
 
@@ -168,6 +169,50 @@ def test_run_gives_the_web_settings_and_style_to_the_web_backend_only(
     if backend is RendererType.WEB:
         assert app.settings is settings
         assert app.style is style
+
+
+@pytest.mark.parametrize("has_model", [False, True])
+@pytest.mark.parametrize("backend", list(RendererType))
+def test_run_gives_the_theme_to_every_backend(
+    backend: RendererType, monkeypatch: pytest.MonkeyPatch, *, has_model: bool
+) -> None:
+    # Any: the web's app holds the theme in its style, the others as their own
+    started: list[Any] = []
+    module = pytest.importorskip(backend.value.applications)
+    application = module.MODEL_APPLICATION if has_model else module.APPLICATION
+
+    def record(app: Any) -> None:
+        started.append(app)
+
+    monkeypatch.setattr(application, "run", record)
+    monkeypatch.setattr("sys.argv", ["count", "--backend", backend.name.lower()])
+    monkeypatch.delenv(BACKEND_VARIABLE, raising=False)
+    theme = Theme(light=Palette(primary="#1d4ed8"))
+    # the web's own stylesheets stay, with the theme
+    style = WebStyle(folder=Path(), stylesheets=["app.css"])
+
+    run(
+        _CountMainView,
+        build_model=Model if has_model else None,
+        web_style=style,
+        theme=theme,
+    )
+
+    (app,) = started
+    if backend is RendererType.WEB:
+        assert app.style.theme is theme
+        assert app.style.stylesheets == ("app.css",)
+    else:
+        assert app.theme is theme
+
+
+def test_run_refuses_a_theme_given_twice() -> None:
+    with pytest.raises(ValueError, match="the theme is given twice"):
+        run(
+            _CountMainView,
+            web_style=WebStyle(theme=Theme(radius_box="0")),
+            theme=Theme(radius_box="0"),
+        )
 
 
 @pytest.mark.parametrize("kind", ["APPLICATION", "MODEL_APPLICATION"])

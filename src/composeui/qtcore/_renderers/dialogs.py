@@ -13,6 +13,7 @@ from composeui.core.view import DialogKind, DialogView, OkCancelDialogView
 from composeui.qtcore._renderers.forms import _widget_of
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.qtslot import connect_slot
+from composeui.qtcore.theme import theme_color
 from composeui.qtcore.widgets.qformdialog import QFormDialog
 from composeui.qtcore.widgets.qwindowrelease import release_when_hidden
 
@@ -122,7 +123,9 @@ class QtDialogRenderer(QtWidgetRenderer[DialogView, QMessageBox]):
         is_safe_first = is_destructive and kind is DialogKind.CONFIRM
         box.setDefaultButton(self._reject_button if is_safe_first else self._accept_button)
         # red like a `ButtonVariant.DANGER` button
-        self._accept_button.setStyleSheet("QPushButton { color: red; }" if is_safe_first else "")
+        error = theme_color("error", "red")
+        style = f"QPushButton {{ color: {error}; }}" if is_safe_first else ""
+        self._accept_button.setStyleSheet(style)
 
     def _refresh_accept_text(
         self, _view: DialogView, _rendered_object: QMessageBox, value: str

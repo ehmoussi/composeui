@@ -48,6 +48,7 @@ from composeui.core.view import (
     NodeMark,
     replace_cell,
 )
+from composeui.qtcore.theme import theme_color
 from composeui.qtcore.widgets.qmarkicon import QMarkAnimation, mark_icon, running_frame
 from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 from composeui.qtcore.widgets.qrowhover import QRowHover
@@ -65,13 +66,13 @@ _STYLE_ROLES = (
     Qt.ItemDataRole.ToolTipRole,
     Qt.ItemDataRole.AccessibleTextRole,
 )
-#: a badge's color by its role, as the web's: None for the palette's neutral one
+#: a badge's color by its role, in the theme and without one: None for the palette's neutral one
 _BADGE_COLORS: Final = {
     BadgeRole.NEUTRAL: None,
-    BadgeRole.INFO: "#2563eb",
-    BadgeRole.SUCCESS: "#16a34a",
-    BadgeRole.WARNING: "#d97706",
-    BadgeRole.ERROR: "#dc2626",
+    BadgeRole.INFO: ("info", "#2563eb"),
+    BadgeRole.SUCCESS: ("success", "#16a34a"),
+    BadgeRole.WARNING: ("warning", "#d97706"),
+    BadgeRole.ERROR: ("error", "#dc2626"),
 }
 #: the cells `QCellDelegate` draws a widget in, rather than Qt
 _DRAWN_KINDS = (
@@ -405,7 +406,11 @@ class QCellDelegate(QStyledItemDelegate):
             height,
         )
         name = _BADGE_COLORS[badge]
-        color = QColor(name) if name is not None else item.palette.color(QPalette.ColorRole.Mid)
+        color = (
+            QColor(theme_color(*name))
+            if name is not None
+            else item.palette.color(QPalette.ColorRole.Mid)
+        )
         fill = QColor(color)
         fill.setAlpha(56)
         is_enabled = bool(item.state & QStyle.StateFlag.State_Enabled)

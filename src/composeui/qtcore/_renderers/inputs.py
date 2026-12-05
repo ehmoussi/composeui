@@ -37,7 +37,7 @@ class InputViewLike(_InputViewLike, Protocol):
 
 
 class QtInputRenderer(QtWidgetRenderer[InputViewLike, QLineEdit]):
-    _invalid_style = "QLineEdit { border: 1px solid red; }"
+    _invalid_style = "QLineEdit {{ border: 1px solid {error}; }}"
 
     def __init__(self, view: InputViewLike) -> None:
         super().__init__(view)
@@ -80,7 +80,7 @@ class QtInputRenderer(QtWidgetRenderer[InputViewLike, QLineEdit]):
 
 
 class QtTextAreaRenderer(QtWidgetRenderer[InputViewLike, QTextArea]):
-    _invalid_style = "QPlainTextEdit { border: 1px solid red; }"
+    _invalid_style = "QPlainTextEdit {{ border: 1px solid {error}; }}"
 
     def __init__(self, view: InputViewLike) -> None:
         super().__init__(view)
@@ -232,7 +232,7 @@ class FloatInputViewLike(_InputViewLike, Protocol):
 
 
 class QtFloatInputRenderer(QtWidgetRenderer[FloatInputViewLike, QLineEdit]):
-    _invalid_style = "QLineEdit { border: 1px solid red; }"
+    _invalid_style = "QLineEdit {{ border: 1px solid {error}; }}"
 
     def __init__(self, view: FloatInputViewLike) -> None:
         super().__init__(view)
@@ -336,7 +336,7 @@ class QtIntInputRenderer(QtWidgetRenderer[IntInputViewLike, QSpinBox]):
     puts the last value back, as any Qt spin box does.
     """
 
-    _invalid_style = "QSpinBox { border: 1px solid red; }"
+    _invalid_style = "QSpinBox {{ border: 1px solid {error}; }}"
 
     def __init__(self, view: IntInputViewLike) -> None:
         super().__init__(view)
@@ -431,7 +431,7 @@ class QtDateInputRenderer(QtWidgetRenderer[DateInputViewLike, QDateField]):
     web's in the browser's.
     """
 
-    _invalid_style = "QLineEdit { border: 1px solid red; }"
+    _invalid_style = "QLineEdit {{ border: 1px solid {error}; }}"
 
     def __init__(self, view: DateInputViewLike) -> None:
         super().__init__(view)
@@ -523,7 +523,7 @@ class DateRangeInputViewLike(ViewLike, Protocol):
 class QtDateRangeInputRenderer(QtWidgetRenderer[DateRangeInputViewLike, QDateRangeField]):
     """Two date fields, the start and the end, each beside its calendar button."""
 
-    _invalid_style = "QLineEdit { border: 1px solid red; }"
+    _invalid_style = "QLineEdit {{ border: 1px solid {error}; }}"
 
     def __init__(self, view: DateRangeInputViewLike) -> None:
         super().__init__(view)

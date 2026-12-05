@@ -18,6 +18,7 @@ from composeui.core.view import (
     SliderMixin,
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
+from composeui.qtcore.theme import theme_color
 from composeui.qtcore.widgets.qrangeslider import QRangeSlider
 from composeui.qtcore.widgets.qswitch import QSwitch
 from composeui.qtcore.widgets.qvalueslider import QValueSlider
@@ -41,7 +42,7 @@ class SliderViewLike(ViewLike, Protocol):
 class QtSliderRenderer(QtWidgetRenderer[SliderViewLike, QValueSlider]):
     """A horizontal slider stopping on each step, its value painted beside the track."""
 
-    _invalid_style = "QSlider { border: 1px solid red; }"
+    _invalid_style = "QSlider {{ border: 1px solid {error}; }}"
     #: the arithmetic of its steps
     _steps: ClassVar[StepRules] = SliderMixin
 
@@ -141,7 +142,7 @@ class RangeSliderViewLike(ViewLike, Protocol):
 class QtRangeSliderRenderer(QtWidgetRenderer[RangeSliderViewLike, QRangeSlider]):
     """A horizontal slider with two handles stopping on each step, its ends beside the track."""
 
-    _invalid_style = "QSlider { border: 1px solid red; }"
+    _invalid_style = "QSlider {{ border: 1px solid {error}; }}"
     #: the rules of its two ends
     _range: ClassVar[Any] = RangeSliderMixin
 
@@ -215,7 +216,7 @@ class CheckBoxViewLike(ViewLike, Protocol):
 
 
 class QtCheckBoxRenderer(QtWidgetRenderer[CheckBoxViewLike, QCheckBox]):
-    _invalid_style = "QCheckBox { color: red; }"
+    _invalid_style = "QCheckBox {{ color: {error}; }}"
     #: the widget it shows
     _widget_type: ClassVar[type[QCheckBox]] = QCheckBox
 
@@ -265,7 +266,8 @@ def show_variant(button: QPushButton, variant: ButtonVariant) -> None:
     # one is red like an invalid field
     button.setDefault(variant is ButtonVariant.PRIMARY)
     is_danger = variant is ButtonVariant.DANGER
-    button.setStyleSheet("QPushButton { color: red; }" if is_danger else "")
+    error = theme_color("error", "red")
+    button.setStyleSheet(f"QPushButton {{ color: {error}; }}" if is_danger else "")
 
 
 class ButtonViewLike(ViewLike, Protocol):

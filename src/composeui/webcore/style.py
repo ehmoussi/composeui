@@ -15,7 +15,8 @@ from starlette.responses import FileResponse, PlainTextResponse, Response
 if TYPE_CHECKING:
     from starlette.requests import Request
 
-    from composeui.core.webstyle import Palette, Theme, WebStyle
+    from composeui.core.theme import Palette, Theme
+    from composeui.core.webstyle import WebStyle
 
 #: the files of the app's folder that the page may load: stylesheets, fonts, images
 _SERVED_SUFFIXES: Final = frozenset(

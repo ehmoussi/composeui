@@ -26,6 +26,7 @@ from composeui.core.reload import (
     take_changes,
 )
 from composeui.qtcore._renderers.navigation import QtMainRenderer, QtMainWindow
+from composeui.qtcore.theme import apply_theme
 
 if TYPE_CHECKING:
     import argparse
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
 
     from composeui.core.autosave import Autosave
     from composeui.core.model import Model
+    from composeui.core.theme import Theme
     from composeui.core.view import MainView, View
 
 
@@ -53,6 +55,7 @@ class _Run(NamedTuple):
     main_view: MainView
     model: Model | None
     render: Callable[[RendererType], None]
+    theme: Theme | None
 
 
 def _add_reload_argument(parser: argparse.ArgumentParser) -> None:
@@ -73,6 +76,8 @@ def _exec(run: _Run) -> int:
         # changed code itself
         return run_reloading()
     app = QApplication(sys.argv)
+    if run.theme is not None:
+        apply_theme(app, run.theme)
     signal.signal(signal.SIGINT, signal.SIG_DFL)  # kill the program when Ctr+c
     if not is_reloaded():
         run.render(RendererType.QT)
@@ -214,20 +219,24 @@ def _forget_widgets(view: View, window: QMainWindow) -> None:
 
 
 class QtApplication(Application[MainViewT]):
-    """The Qt app: it shows the main view in a window."""
+    """The Qt app: it shows the main view in a window, in the colors of `theme`."""
 
     backend = RendererType.QT
     can_autosave = True
 
-    def __init__(self, *, build_main_view: Callable[[], MainViewT]) -> None:
+    def __init__(
+        self, *, build_main_view: Callable[[], MainViewT], theme: Theme | None = None
+    ) -> None:
         super().__init__(build_main_view=build_main_view)
+        #: the colors that the app shows its views in, if not its own
+        self.theme = theme
         _add_reload_argument(self._parser)
 
     @override
     def run(self) -> None:
         super().run()
         assert self._args is not None
-        run = _Run(self._args, self.main_view, None, self.render)
+        run = _Run(self._args, self.main_view, None, self.render, self.theme)
         keep_rerun(run)
         sys.exit(_exec(run))
 
@@ -244,7 +253,10 @@ class QtModelApplication(ModelApplication[MainViewT, ModelT]):
         build_main_view: Callable[[], MainViewT],
         build_model: Callable[[], ModelT],
         setup_model: Callable[[MainViewT, ModelT], None] | None = None,
+        theme: Theme | None = None,
     ) -> None:
+        #: the colors that the app shows its views in, if not its own
+        self.theme = theme
         try:
             super().__init__(
                 build_main_view=build_main_view, build_model=build_model, setup_model=setup_model
@@ -265,7 +277,7 @@ class QtModelApplication(ModelApplication[MainViewT, ModelT]):
             self.model.close()
             raise
         assert self._args is not None
-        run = _Run(self._args, self.main_view, self.model, self.render)
+        run = _Run(self._args, self.main_view, self.model, self.render, self.theme)
         keep_rerun(run)
         sys.exit(_exec(run))
 
