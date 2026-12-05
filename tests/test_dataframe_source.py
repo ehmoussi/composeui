@@ -342,8 +342,10 @@ def test_a_window_of_cells_reads_in_a_time_that_the_frame_s_length_doesn_t_chang
 
         return read
 
-    # a comparison of every row's id grows with the frame: about 3.5 at this size
-    assert growth(read_windows, 1_000_000) < 2.5
+    # a comparison of every row's id grows with the frame: about 11 from 250,000 rows to
+    # 4 million. A ratio of 1 measured up to 2.85 on macOS: 16 times the rows, rather than 4,
+    # keeps the two apart
+    assert growth(read_windows, 250_000, factor=16) < 6
 
 
 def test_the_columns_types_come_from_the_frame_s_schema() -> None:

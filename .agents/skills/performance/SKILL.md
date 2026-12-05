@@ -130,14 +130,16 @@ A test that compares a time with a fixed limit fails on a slow CI runner (Window
 3.9). Test what does not depend on the machine:
 
 - **How the time grows.** `growth` (`tests/growth.py`) times the work at a size and at 4
-  times the size, and gives the ratio. Work that grows with its size gives about 4, with its
-  square about 16: assert `< 8`. Work that must not grow with the size, such as a window read
-  from a large frame, gives about 1: assert `< 2.5`. Pick a size where the old code is clearly
-  past the limit, and check the output in the timed function.
+  times the size, in turn, and gives the ratio. Work that grows with its size gives about 4,
+  with its square about 16: assert `< 8`. Pick a size where the old code is clearly past the
+  limit, and check the output in the timed function.
+- **Work that must not grow with the size**, such as a window read from a large frame, gives
+  about 1. Old code that grows with the size gives about 3.5 at 4 times the size, too close:
+  a ratio of 1 measured 2.85 on macOS. Time it at 16 times the size (`factor=16`), where the
+  old code gives about 11, and assert `< 6`.
 - **A time long enough to measure.** Time several milliseconds of work, such as 10 reads
-  rather than one: the other tests' workers disturb a time under a millisecond, and a ratio
-  of 1 measured 2.2 on macOS. Put the limit halfway between the new code's ratio and the old
-  one's, and check both.
+  rather than one: the other tests' workers disturb a time under a millisecond. Put the limit
+  halfway between the new code's ratio and the old one's, and check both.
 - **A count that the cost follows.** When the cost is in a count, test the count: the
   selection ranges that a Qt table holds, the queries that a read sends, the fragments that a
   response holds.
