@@ -16,6 +16,7 @@ from hypothesis import strategies as st
 from composeui.core._views.meshes import field_coloring, mesh_surface
 from composeui.core.colorscale import ColorScale
 from composeui.core.view import (
+    CameraPreset,
     CellType,
     FieldLocation,
     MainView,
@@ -232,6 +233,31 @@ def test_the_fitted_camera_sees_the_whole_mesh_from_its_side() -> None:
     assert MeshView.fitted_camera(None).focal_point == (0, 0, 0)
     point = Mesh([[1, 1, 1]], {})
     assert MeshView.fitted_camera(point).focal_point == (1, 1, 1)
+
+
+@pytest.mark.parametrize(
+    ("preset", "side", "view_up"),
+    [
+        (CameraPreset.FRONT, (0, -1, 0), (0, 0, 1)),
+        (CameraPreset.BACK, (0, 1, 0), (0, 0, 1)),
+        (CameraPreset.LEFT, (-1, 0, 0), (0, 0, 1)),
+        (CameraPreset.RIGHT, (1, 0, 0), (0, 0, 1)),
+        (CameraPreset.TOP, (0, 0, 1), (0, 1, 0)),
+        (CameraPreset.BOTTOM, (0, 0, -1), (0, 1, 0)),
+        (CameraPreset.ISO, (1, -1, 1), (0, 0, 1)),
+    ],
+)
+def test_a_preset_camera_sees_the_whole_mesh_from_its_side(
+    preset: CameraPreset, side: tuple[int, int, int], view_up: tuple[int, int, int]
+) -> None:
+    # long along x: a camera too close to see it from the front sees it from the side
+    block = Mesh([[x, y, z] for x in (0, 10) for y in (1, 2) for z in (-1, 0)], {})
+    camera = MeshView.preset_camera(block, preset)
+    assert camera.focal_point == (5, 1.5, -0.5)
+    assert _corners_seen(camera, block)
+    sight = np.array(camera.position) - np.array(camera.focal_point)
+    assert np.allclose(sight / np.linalg.norm(sight), np.array(side) / np.linalg.norm(side))
+    assert camera.view_up == view_up
 
 
 @pytest.mark.parametrize("automatic", [False, True])
