@@ -24,6 +24,11 @@ backends' modules included, can change in any release without an entry here.
   that a `CameraPreset` names: front, back, left, right, top, bottom or iso. An app sets
   `camera` to it, from buttons such as Front, Top and Iso.
 
+- `MeshView.orientation_axes` shows the x, y and z axes in the top right corner of the view, on
+  Qt and the web, a dot at each end. A click on a dot turns the camera to look from that end,
+  and a drag on the axes turns it as a drag on the mesh does: moves of the user's that
+  `camera_changed` reports. The view's image leaves the axes out.
+
 - `FileUploadView.drop_area` shows the view as an area that takes the files the user drops on
   it, with its button inside, on Qt and the web. A folder gives its files of `extensions`, those
   of its folders too, read up to 10 000 files and folders. `drop_text` and `drop_hint_text` set

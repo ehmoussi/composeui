@@ -44,11 +44,16 @@ from vtkmodules.vtkCommonDataModel import (
 from vtkmodules.vtkFiltersCore import vtkExtractCells
 from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter
 from vtkmodules.vtkInteractionStyle import vtkInteractorStyleTrackballCamera
+from vtkmodules.vtkInteractionWidgets import (
+    vtkCameraOrientationRepresentation,
+    vtkCameraOrientationWidget,
+)
 from vtkmodules.vtkRenderingCore import vtkActor, vtkMapper, vtkPolyDataMapper, vtkRenderer
 from vtkmodules.vtkRenderingOpenGL2 import vtkGenericOpenGLRenderWindow
 from vtkmodules.vtkRenderingUI import vtkGenericRenderWindowInteractor
 
 from composeui.core._views.meshes import (
+    MESH_AXIS_COLORS,
     MESH_EDGE_COLOR,
     MESH_LINE_WIDTH,
     MESH_OTHER_GREY,
@@ -355,6 +360,16 @@ class VtkCanvas(QOpenGLWidget):
             self._send(event, forward if delta > 0 else "MouseWheelBackwardEvent")
 
 
+def _style_axes(axes: vtkCameraOrientationWidget) -> None:
+    """Draw the axes as the web does: dots of the axes' colors, no disc."""
+    representation = vtkCameraOrientationRepresentation()  # typed, as GetRepresentation isn't
+    axes.SetRepresentation(representation)
+    representation.ContainerVisibilityOff()
+    representation.SetXAxisColor(*_rgb(MESH_AXIS_COLORS[0]))
+    representation.SetYAxisColor(*_rgb(MESH_AXIS_COLORS[1]))
+    representation.SetZAxisColor(*_rgb(MESH_AXIS_COLORS[2]))
+
+
 def _rgb(color: str) -> tuple[float, float, float]:
     return (int(color[1:3], 16) / 255, int(color[3:5], 16) / 255, int(color[5:7], 16) / 255)
 
@@ -405,6 +420,8 @@ class QMesh(QWidget):
         self._edges = True
         self._edge_width = 1.0
         self._edge_color = MESH_EDGE_COLOR
+        #: the axes in the corner, made when first shown
+        self.orientation_axes: vtkCameraOrientationWidget | None = None
         #: the legend of the field shown, under the canvas
         self.legend = QColorLegend()
         self.legend.setVisible(False)
@@ -480,6 +497,23 @@ class QMesh(QWidget):
         for actor in self.actors:
             actor.GetProperty().SetEdgeWidth(width)
             actor.GetProperty().SetEdgeColor(*_rgb(color))
+        self.canvas.update()
+
+    def set_orientation_axes(self, *, shown: bool) -> None:
+        """Show the axes in the top right corner, which turn the camera along a clicked axis."""
+        axes = self.orientation_axes
+        if axes is None:
+            if not shown:
+                return
+            axes = self.orientation_axes = vtkCameraOrientationWidget()
+            axes.SetParentRenderer(self.renderer)
+            axes.SetInteractor(self.canvas.interactor)
+            # at once: the canvas paints when Qt does, so VTK's frames between would not show
+            axes.AnimateOff()
+            # a click on an axis, or a drag of the axes: a move of the user's, as the style's
+            axes.AddObserver(vtkCommand.EndInteractionEvent, self._end_interaction)
+            _style_axes(axes)
+        axes.SetEnabled(int(shown))
         self.canvas.update()
 
     def _add_actor(
@@ -587,12 +621,18 @@ class QMesh(QWidget):
         for actor in self.actors:  # lines and edges as thick as on the screen
             actor.GetProperty().SetLineWidth(MESH_LINE_WIDTH * IMAGE_SCALE)
             actor.GetProperty().SetEdgeWidth(self._edge_width * IMAGE_SCALE)
+        # the axes are a control of the screen, not part of the figure
+        axes = None if self.orientation_axes is None else self.orientation_axes.GetDefaultRenderer()
+        if axes is not None:
+            axes.DrawOff()
         canvas.interactor.UpdateSize(width, height)
         try:
             render_window.Render()
             render_window.GetPixelData(0, 0, width - 1, height - 1, 0, pixels, 0)
         finally:
             canvas.interactor.UpdateSize(*size)
+            if axes is not None:
+                axes.DrawOn()
             for actor in self.actors:
                 actor.GetProperty().SetLineWidth(MESH_LINE_WIDTH)
                 actor.GetProperty().SetEdgeWidth(self._edge_width)

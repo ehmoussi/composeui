@@ -12,6 +12,7 @@ import contextlib
 import datetime
 import io
 import json
+import math
 import re
 import secrets
 import socket
@@ -1001,6 +1002,96 @@ def _held_mesh_app() -> Starlette:
         return main_view
 
     return WebApplication(build_main_view=build).create_starlette_app()
+
+
+@define_view
+class _AxesMeshMainView(MainView):
+    mesh: MeshView = child(
+        MeshView, title="Turned beam", description="A beam", orientation_axes=True
+    )
+    hide: ButtonView = child(ButtonView, text="Hide the axes")
+    seen: LabelView = child(LabelView, text="Not turned")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.hide.clicked.connect(self._hide)
+        self.mesh.camera_changed.connect(self._show_camera)
+
+    def _hide(self) -> None:
+        self.mesh.orientation_axes = False
+
+    def _show_camera(self) -> None:
+        camera = self.mesh.camera
+        assert camera is not None
+        sight = [p - f for p, f in zip(camera.position, camera.focal_point)]
+        length = math.hypot(*sight)
+        self.seen.text = "Seen from {:.2f}, {:.2f}, {:.2f} up {:.0f}, {:.0f}, {:.0f}".format(
+            *(value / length for value in sight), *camera.view_up
+        )
+
+
+def _axes_mesh_app() -> Starlette:
+    pytest.importorskip("numpy")  # the mesh extra's
+    from examples.beam import beam  # noqa: PLC0415 (NumPy's)
+
+    def build() -> _AxesMeshMainView:
+        main_view = _AxesMeshMainView()
+        main_view.mesh.mesh = beam(4)
+        return main_view
+
+    return WebApplication(build_main_view=build).create_starlette_app()
+
+
+def test_a_user_who_clicks_an_axis_in_the_corner_looks_along_it(browser: Browser) -> None:
+    with _serve(_axes_mesh_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Turned beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+        seen = page.get_by_text(re.compile("^Seen from"))
+        top = region.locator('[data-axis="2"][data-sign="1"]')
+        with _posted(page):
+            top.click()
+        # from +z, as far as before, +y up: posted as a move of the user's
+        expect(seen).to_have_text("Seen from 0.00, 0.00, 1.00 up 0, 1, 0")
+        # the axes follow the camera: z at their center, x to the right, y up
+        z, x, y = (
+            _center(region.locator(f'[data-axis="{axis}"][data-sign="1"]')) for axis in "201"
+        )
+        assert x[0] > z[0] + 20
+        assert abs(x[1] - z[1]) < 1
+        assert y[1] < z[1] - 20
+        assert abs(y[0] - z[0]) < 1
+        with _posted(page):
+            region.locator('[data-axis="0"][data-sign="-1"]').click()
+        expect(seen).to_have_text("Seen from -1.00, 0.00, 0.00 up 0, 0, 1")
+        # a drag that starts on a dot turns the camera, as a drag on the canvas does, and
+        # doesn't look along the dot's axis
+        start = _center(top)
+        with _posted(page):
+            page.mouse.move(*start)
+            page.mouse.down()
+            page.mouse.move(start[0] + 30, start[1], steps=10)
+            page.mouse.up()
+        # 30 pixels to the right turn the mesh 60 degrees to the right, around +z
+        expect(seen).to_have_text("Seen from -0.50, 0.87, 0.00 up 0, 0, 1")
+        # the axes hidden while the user drags them: the turn stays, the user's
+        start = _center(top)
+        page.mouse.move(*start)
+        page.mouse.down()
+        page.mouse.move(start[0] + 30, start[1], steps=10)
+        page.get_by_role("button", name="Hide the axes").focus()
+        page.keyboard.press("Enter")
+        expect(region.locator("[data-axis]")).to_have_count(0)
+        expect(seen).to_have_text("Seen from 0.50, 0.87, 0.00 up 0, 0, 1")
+        page.mouse.up()
+
+
+def _center(locator: Locator) -> tuple[float, float]:
+    box = locator.bounding_box()
+    assert box is not None
+    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
 
 
 #: counts the bodies that the page's fetches read, before the script's own callback runs

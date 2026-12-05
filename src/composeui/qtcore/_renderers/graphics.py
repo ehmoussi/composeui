@@ -147,6 +147,7 @@ class QtMeshDescriptionRenderer(QtWidgetRenderer[MeshDescriptionLike, QMeshDescr
                         "edges",
                         "edge_width",
                         "edge_color",
+                        "orientation_axes",
                         "camera",
                         "height",
                         "save_image_text",
