@@ -1414,6 +1414,9 @@ MESH_LINE_WIDTH: Final = 2.0
 MESH_EDGE_COLOR: Final = "#404040"
 MESH_OTHER_GREY: Final = {False: "#a0a0a0", True: "#707070"}
 MESH_OTHER_OPACITY: Final = 0.2
+#: the colors of the x, y and z axes that a mesh view shows in its corner, light enough for
+#: VTK's black letters
+MESH_AXIS_COLORS: Final = ("#f87171", "#4ade80", "#60a5fa")
 
 
 class FieldColoring(NamedTuple):
@@ -1558,12 +1561,13 @@ class MeshView(View):
     Textual doesn't render this view. Qt shows the `description` instead, without VTK or on a
     platform without OpenGL windows, such as Qt's ``offscreen`` one for tests, and the web in a
     browser without WebGL. With ``camera=None``, the view fits the mesh. A user's move sets
-    `camera`. With `shown_field`, the view colors the cells, of the shown groups only if any, by
-    one of the mesh's fields, through `color_scale`, and shows the scale's legend. A button saves
-    the view's image as a PNG file: the title, the mesh as shown, twice its size on the screen,
-    and the legend, on a light background whatever the theme. A study saves
-    `camera`, `shown_groups`, `other_cells`, `shown_field` and `shown_component`, but not the
-    mesh, nor the scale and its range.
+    `camera`. With `orientation_axes`, axes in a corner turn the camera too: a click on the end
+    of an axis looks from it, and a drag turns it. With `shown_field`, the view colors the
+    cells, of the shown groups only if any, by one of the mesh's fields, through `color_scale`,
+    and shows the scale's legend. A button saves the view's image as a PNG file: the title, the
+    mesh as shown, twice its size on the screen, and the legend, on a light background whatever
+    the theme. A study saves `camera`, `shown_groups`, `other_cells`, `shown_field` and
+    `shown_component`, but not the mesh, nor the scale and its range.
     """
 
     _renderer_key = "mesh"
@@ -1606,6 +1610,9 @@ class MeshView(View):
     edge_color: str = attrs.field(
         default=MESH_EDGE_COLOR, validator=_check_edge_color, metadata={OMIT: True}
     )
+    #: True shows the axes in the top right corner; a click on an end of one looks from it, a
+    #: drag on them turns the camera
+    orientation_axes: bool = attrs.field(default=False, metadata={OMIT: True})
     #: None fits the mesh; otherwise the camera to keep
     camera: Optional[MeshCamera] = attrs.field(default=None)
     height: int = attrs.field(default=400, validator=attrs.validators.ge(1), metadata={OMIT: True})

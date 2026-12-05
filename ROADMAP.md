@@ -189,8 +189,6 @@ Not on Textual.
 
 - **Picking cells and groups** (Now). A click on the 3D view emits the cell or the group under
   it.
-- **An orientation widget** (Next). Axes in a corner of the 3D view, which the user clicks to
-  look along an axis, on Qt and the web.
 - **Values at the corners of each cell** (Next). A field with a value per corner of each cell,
   such as a MED file's ELNO stress, kept as one array with an offset per cell, as VTK's
   quadrature data is. The drawn surface gives each face its own corners, so the jumps between

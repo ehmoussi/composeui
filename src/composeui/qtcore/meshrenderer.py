@@ -35,6 +35,7 @@ class MeshViewLike(MeshColoringLike, Protocol):
     edges: bool
     edge_width: float
     edge_color: str
+    orientation_axes: bool
     camera: MeshCamera | None
     height: int
     save_image_text: str
@@ -52,6 +53,7 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
                 "edges": self._refresh_edges,
                 "edge_width": self._refresh_edge_width,
                 "edge_color": self._refresh_edge_color,
+                "orientation_axes": self._refresh_orientation_axes,
                 "camera": self._refresh_camera,
                 "height": self._refresh_height,
                 "save_image_text": self._refresh_save_image_text,
@@ -113,6 +115,10 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
     @staticmethod
     def _refresh_edge_color(view: MeshViewLike, widget: QMesh, value: str) -> None:
         widget.set_edge_look(view.edge_width, value)
+
+    @staticmethod
+    def _refresh_orientation_axes(_view: MeshViewLike, widget: QMesh, value: bool) -> None:
+        widget.set_orientation_axes(shown=value)
 
     @staticmethod
     def _refresh_camera(view: MeshViewLike, widget: QMesh, value: MeshCamera | None) -> None:

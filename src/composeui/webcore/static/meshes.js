@@ -28,6 +28,12 @@
   var IMAGE_LEGEND_HEIGHT = 72;
   /* the legend's width at most, as on the page (`WebMeshRenderer`) */
   var IMAGE_LEGEND_WIDTH = 512;
+  /* the width and height of the axes in the corner, in the page's pixels */
+  var AXES_SIZE = 96;
+  /* what a drag on the axes turns, in degrees per pixel, and how far the pointer goes before
+     a press is a drag, in pixels */
+  var AXES_TURN = 2;
+  var DRAG_DISTANCE = 3;
   /** @type {Map<string, MeshEntry>} each widget's render window, by widget id */
   var meshes = new Map();
   /** @type {boolean | null} whether the browser draws WebGL, once asked */
@@ -361,6 +367,184 @@
       }).then(settled, settled);
     }, POST_DELAY);
   }
+  /* the axes in the top right corner (`orientation_axes`): SVG over the canvas, drawn again
+     at each change of the camera. A dot per end of an axis, the plus ones lettered, nearer
+     ones over farther ones. A click on a dot looks along it from the same distance, +z up, or
+     +y up along z, as on Qt: a move of the user's. The image that the view saves draws the
+     canvas alone: no axes in it */
+  /** @param {MeshEntry} entry @param {boolean} shown */
+  function showAxes(entry, shown) {
+    if (!shown) {
+      if (entry.axes !== null) {
+        // the turn of a drag stays the user's: posted, not taken back by the next swap
+        if (entry.axes.endDrag !== null) entry.axes.endDrag();
+        entry.axes.subscription.unsubscribe();
+        entry.axes.svg.remove();
+      }
+      entry.axes = null;
+      return;
+    }
+    if (entry.axes !== null) return;
+    var svg = svgElement("svg", {
+      width: AXES_SIZE, height: AXES_SIZE, "aria-hidden": "true",
+      style: "position: absolute; top: 4px; right: 4px; overflow: visible"
+    });
+    /** @type {SVGElement[]} */
+    var lines = [];
+    /** @type {SVGElement[]} */
+    var dots = [];
+    entry.spec.axis_colors.forEach(function (color, axis) {
+      lines.push(svg.appendChild(svgElement("line", {
+        x1: AXES_SIZE / 2, y1: AXES_SIZE / 2, stroke: color, "stroke-width": 2
+      })));
+      [1, -1].forEach(function (sign) {
+        var dot = svgElement("g", {"data-axis": axis, "data-sign": sign, style: "cursor: pointer"});
+        dot.appendChild(svgElement("circle", sign > 0 ? {r: 9, fill: color} : {
+          r: 6.5, fill: color, "fill-opacity": 0.35, stroke: color, "stroke-opacity": 0.7
+        }));
+        if (sign > 0) {
+          var letter = dot.appendChild(svgElement("text", {
+            "text-anchor": "middle", "dominant-baseline": "central", fill: "#000",
+            "font-size": 11, "font-weight": "bold", "font-family": "system-ui, sans-serif"
+          }));
+          letter.textContent = "XYZ".charAt(axis);
+        }
+        dots.push(svg.appendChild(dot));
+      });
+    });
+    svg.addEventListener("pointerdown", function (event) {
+      if (event.button !== 0) return; // the middle button pans on the canvas
+      // the axes' own drag, not vtk.js's, which takes the pointer on the canvas around
+      event.stopPropagation();
+      event.preventDefault();
+      dragAxes(entry, svg, event);
+    });
+    entry.container.appendChild(svg);
+    var vtkCamera = entry.renderer.getActiveCamera();
+    entry.axes = {
+      svg: svg,
+      subscription: vtkCamera.onModified(function () { drawAxes(entry, lines, dots); }),
+      endDrag: null
+    };
+    drawAxes(entry, lines, dots);
+  }
+  /**
+   * @param {string} name
+   * @param {Record<string, string | number>} attributes
+   * @returns {SVGElement}
+   */
+  function svgElement(name, attributes) {
+    var element = document.createElementNS("http://www.w3.org/2000/svg", name);
+    Object.keys(attributes).forEach(function (key) {
+      element.setAttribute(key, String(attributes[key]));
+    });
+    return element;
+  }
+  /* each end of an axis where the camera sees it: right and up on the screen, and towards
+     the viewer for the order of the dots */
+  /** @param {MeshEntry} entry @param {SVGElement[]} lines @param {SVGElement[]} dots */
+  function drawAxes(entry, lines, dots) {
+    var vtkCamera = entry.renderer.getActiveCamera();
+    var position = vtkCamera.getPosition();
+    var focalPoint = vtkCamera.getFocalPoint();
+    var toViewer = unit([0, 1, 2].map(function (index) {
+      return position[index] - focalPoint[index];
+    }));
+    var right = unit(cross(vtkCamera.getViewUp(), toViewer));
+    var up = cross(toViewer, right);
+    var center = AXES_SIZE / 2;
+    var radius = AXES_SIZE / 2 - 12;
+    var ends = dots.map(function (dot) {
+      var axis = Number(dot.getAttribute("data-axis"));
+      var sign = Number(dot.getAttribute("data-sign"));
+      var x = center + radius * sign * /** @type {number} */ (right[axis]);
+      var y = center - radius * sign * /** @type {number} */ (up[axis]);
+      dot.setAttribute("transform", "translate(" + x + " " + y + ")");
+      if (sign > 0) {
+        var line = /** @type {SVGElement} */ (lines[axis]);
+        line.setAttribute("x2", String(x));
+        line.setAttribute("y2", String(y));
+      }
+      return {dot: dot, depth: sign * /** @type {number} */ (toViewer[axis])};
+    });
+    // the farther first: the nearer cover them
+    ends.sort(function (a, b) { return a.depth - b.depth; });
+    var svg = /** @type {SVGElement} */ (/** @type {SVGElement} */ (dots[0]).parentNode);
+    ends.forEach(function (end) { svg.appendChild(end.dot); });
+  }
+  /** @param {number[]} vector @returns {number[]} */
+  function unit(vector) {
+    var length = Math.hypot.apply(null, vector) || 1;
+    return vector.map(function (value) { return value / length; });
+  }
+  /** @param {number[]} a @param {number[]} b @returns {number[]} */
+  function cross(a, b) {
+    var a0 = /** @type {number} */ (a[0]), a1 = /** @type {number} */ (a[1]);
+    var a2 = /** @type {number} */ (a[2]), b0 = /** @type {number} */ (b[0]);
+    var b1 = /** @type {number} */ (b[1]), b2 = /** @type {number} */ (b[2]);
+    return [a1 * b2 - a2 * b1, a2 * b0 - a0 * b2, a0 * b1 - a1 * b0];
+  }
+  /* a press on the axes: a drag turns the camera, as the arrow keys do, and a click on a dot
+     without a drag looks from it. Either is a move of the user's, posted once it ends */
+  /** @param {MeshEntry} entry @param {SVGElement} svg @param {PointerEvent} press */
+  function dragAxes(entry, svg, press) {
+    var dot = /** @type {Element} */ (press.target).closest("[data-axis]");
+    var last = [press.clientX, press.clientY];
+    var isDragging = false;
+    svg.setPointerCapture(press.pointerId);
+    /** @param {PointerEvent} event */
+    function move(event) {
+      var dx = event.clientX - /** @type {number} */ (last[0]);
+      var dy = event.clientY - /** @type {number} */ (last[1]);
+      // a hand's tremble in a click is not a drag
+      if (!isDragging && Math.hypot(dx, dy) < DRAG_DISTANCE) return;
+      isDragging = true;
+      last = [event.clientX, event.clientY];
+      var vtkCamera = entry.renderer.getActiveCamera();
+      vtkCamera.azimuth(-dx * AXES_TURN);
+      vtkCamera.elevation(dy * AXES_TURN);
+      vtkCamera.orthogonalizeViewUp();
+      entry.renderer.resetCameraClippingRange();
+      entry.window.getRenderWindow().render();
+    }
+    var hasEnded = false;
+    /* a release, the pointer lost (canceled), or the axes hidden. The loss also follows a
+       release, and the browser sends none for the hidden axes' SVG: the drag ends once */
+    /** @param {boolean} isRelease */
+    function end(isRelease) {
+      if (hasEnded) return;
+      hasEnded = true;
+      svg.removeEventListener("pointermove", move);
+      if (entry.axes !== null && entry.axes.endDrag === endDrag) entry.axes.endDrag = null;
+      if (isDragging) cameraMoved(entry);
+      else if (isRelease && dot !== null) {
+        lookAlong(entry, Number(dot.getAttribute("data-axis")),
+          Number(dot.getAttribute("data-sign")));
+      }
+    }
+    function endDrag() { end(false); }
+    /** @type {NonNullable<MeshEntry["axes"]>} */ (entry.axes).endDrag = endDrag;
+    svg.addEventListener("pointermove", move);
+    svg.addEventListener("pointerup", function () { end(true); }, {once: true});
+    svg.addEventListener("lostpointercapture", endDrag, {once: true});
+  }
+  /* the camera on the side of `sign` of `axis` (0 to 2), as far from what it looks at */
+  /** @param {MeshEntry} entry @param {number} axis @param {number} sign */
+  function lookAlong(entry, axis, sign) {
+    var vtkCamera = entry.renderer.getActiveCamera();
+    var focalPoint = vtkCamera.getFocalPoint();
+    var position = vtkCamera.getPosition();
+    var distance = Math.hypot(position[0] - focalPoint[0], position[1] - focalPoint[1],
+      position[2] - focalPoint[2]);
+    vtkCamera.setPosition.apply(vtkCamera, focalPoint.map(
+      /** @param {number} value @param {number} index */
+      function (value, index) { return index === axis ? value + sign * distance : value; }
+    ));
+    vtkCamera.setViewUp.apply(vtkCamera, axis === 2 ? [0, 1, 0] : [0, 0, 1]);
+    entry.renderer.resetCameraClippingRange();
+    entry.window.getRenderWindow().render();
+    cameraMoved(entry);
+  }
   /** @param {MeshEntry} entry */
   function load(entry) {
     var version = entry.spec.version;
@@ -440,6 +624,7 @@
     if (entry.camera === null || !isMoving && values.some(function (value, index) {
       return value !== /** @type {number[]} */ (entry.camera)[index];
     })) setCamera(entry, spec.camera);
+    showAxes(entry, spec.axes);
     paint(entry);
     load(entry);
     loadField(entry);
@@ -465,7 +650,7 @@
       renderer: view.getRenderer(), spec: JSON.parse(text), text: "", parts: [],
       version: null, loading: null, failures: 0, camera: null, timer: undefined, moves: 0,
       isMoving: false, counts: null, field: null, fieldLoading: null, fieldFailures: 0,
-      colored: null,
+      colored: null, axes: null,
       observer: new ResizeObserver(function () {
         if (container.clientWidth > 0 && container.clientHeight > 0) view.resize();
       }),
@@ -487,6 +672,8 @@
     entry.isDeleted = true;
     entry.loading = null;
     entry.fieldLoading = null;
+    // before the timer's clear: a drag of the axes that it ends starts a post's timer
+    showAxes(entry, false);
     clearTimeout(entry.timer);
     entry.observer.disconnect();
     var canvas = entry.container.querySelector("canvas");

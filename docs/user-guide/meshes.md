@@ -213,12 +213,21 @@ def show_result(view: MeshView, path: str) -> None:
   the arrow keys and zoom with + and -, once the view has the focus. When the move ends,
   `camera` holds the user's camera and `camera_changed` emits, with no arguments. When code
   sets `camera`, the signal doesn't emit. A disabled view doesn't take the user's moves.
+- **Orientation axes.** Set `orientation_axes` to `True` to show the x, y and z axes in the
+  top right corner of the view, `False` by default. A dot marks each end of an axis, in red,
+  green or blue, with its letter on the plus end. The axes turn with the mesh. When the user
+  clicks a dot, the camera looks from that end, from the same distance: with +z up, or with
+  +y up along z, as the preset views do. The click is a move of the user's: `camera` holds
+  the new camera and `camera_changed` emits. A drag that starts on the axes turns the camera
+  as a drag on the mesh does, and the click on a dot counts only without a drag. Qt draws
+  VTK's `vtkCameraOrientationWidget`, whose minus dots are as bright as the plus ones, and the
+  web an SVG over the canvas.
 - **Height.** `height` is in pixels, 400 by default.
 - **State.** The study saves `camera`, `shown_groups`, `other_cells`, `shown_field` and
   `shown_component`, and a saved `None` fits the mesh again. The study doesn't save `mesh`,
-  `edges`, `edge_width`, `edge_color`, `height`, `field_range`, `color_scale`, the title or the
-  description. After a study opens, build the mesh again from the model. An app that picks a
-  scale for each field sets `color_scale` again too.
+  `edges`, `edge_width`, `edge_color`, `orientation_axes`, `height`, `field_range`,
+  `color_scale`, the title or the description. After a study opens, build the mesh again from
+  the model. An app that picks a scale for each field sets `color_scale` again too.
 
 ## Fields
 
@@ -294,9 +303,9 @@ view = MeshView(
 ## The image of the view
 
 A Save Image button beside the title saves what the view shows as a PNG file, for a report.
-The image holds the title, the mesh as the user turned it, and the legend of the field. It is
-twice the size of the view on the screen, and its background is light, also under a dark
-theme. The screen keeps its own colors.
+The image holds the title, the mesh as the user turned it, and the legend of the field, not the
+orientation axes. It is twice the size of the view on the screen, and its background is light,
+also under a dark theme. The screen keeps its own colors.
 
 The file is named after the title, such as `Heated beam.png`, or `mesh.png` without a title.
 

@@ -371,6 +371,16 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   a new description, keeps the user's camera, which the post then sets. A disabled view drops
   the post, so its swaps show the server's camera. vtk.js's own keys
   (wireframe, reset) are off: they would change the view without the server knowing.
+- **The orientation axes, in SVG.** vtk.js has no widget like VTK's
+  `vtkCameraOrientationWidget`, which Qt shows: its `vtkInteractiveOrientationWidget` is a grey
+  cube whose faces it picks in the pointer's moves, in its own time. `meshes.js` draws the axes
+  in an SVG over the canvas instead, from the camera at each of its changes. A click on a dot is
+  a move of the user's, posted as a turn is. A press on the axes captures the pointer: past 3
+  pixels, its moves turn the camera, 2 degrees a pixel (`azimuth`, `elevation`), and its
+  release posts the turn instead of the click. When a swap hides the axes during a drag, the
+  drag ends and posts its turn: the browser sends no event for a removed element, and the next
+  swap would set the server's camera back. The dots are elements of the page, so a test clicks
+  them as a user does. The image draws the canvas alone, so the axes stay out of it.
 - **The image, made by the page.** Save Image needs no route: the server has no WebGL to draw
   the mesh. `meshes.js` paints the parts in the light theme's colors, with edges twice as
   thick, and vtk.js captures the canvas (`captureImages`, `scale`). The canvas has a pixel per

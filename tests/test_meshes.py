@@ -271,6 +271,7 @@ def test_a_mesh_view_state_keeps_its_camera_groups_and_field_but_not_its_mesh_or
     original.mesh.shown_groups = ["volume"]
     original.mesh.other_cells = OtherCells.HIDDEN
     original.mesh.edges = False
+    original.mesh.orientation_axes = True
     original.mesh.height = 600
     original.mesh.shown_field = "Displacement"
     original.mesh.shown_component = 1
@@ -290,6 +291,7 @@ def test_a_mesh_view_state_keeps_its_camera_groups_and_field_but_not_its_mesh_or
     assert restored.mesh.field_range is None
     assert restored.mesh.mesh is None
     assert restored.mesh.edges
+    assert not restored.mesh.orientation_axes
     assert restored.mesh.height == 400
 
 

@@ -8,11 +8,11 @@ from importlib.util import find_spec
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from qtpy.QtCore import QPoint, QPointF, Qt
-from qtpy.QtGui import QColor, QGuiApplication, QImage, QPalette, QWheelEvent
+from qtpy.QtCore import QEvent, QPoint, QPointF, Qt
+from qtpy.QtGui import QColor, QGuiApplication, QImage, QMouseEvent, QPalette, QWheelEvent
 from qtpy.QtWidgets import QApplication, QFileDialog, QVBoxLayout, QWidget
 
-from composeui.core._views.meshes import MESH_LINE_WIDTH, MESH_OTHER_GREY
+from composeui.core._views.meshes import MESH_AXIS_COLORS, MESH_LINE_WIDTH, MESH_OTHER_GREY
 from composeui.core.chartcolors import series_color
 from composeui.core.colorscale import ColorScale
 from composeui.core.registry import RendererType
@@ -332,6 +332,68 @@ def test_a_user_who_rotates_or_zooms_the_mesh_sets_the_camera_once_the_move_ends
     assert _distance(widget.camera()) > distance
 
 
+def _hover(canvas: QWidget, position: QPoint) -> None:
+    """Move the pointer over `canvas` to `position`, no button down."""
+    point = QPointF(position)
+    # sent: Qt moves no pointer on Wayland
+    event = QMouseEvent(
+        QEvent.Type.MouseMove,
+        point,
+        QPointF(canvas.mapToGlobal(position)),
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    QApplication.sendEvent(canvas, event)
+
+
+def _axis_handle(widget: Any, axis: int, *, plus: bool) -> QPoint:
+    """Find where the pointer is over the end of an axis of the corner: +x is 0, plus."""
+    canvas = widget.canvas
+    axes = widget.orientation_axes.GetRepresentation()
+    for x in range(canvas.width() - 140, canvas.width(), 3):
+        for y in range(0, 140, 3):
+            _hover(canvas, QPoint(x, y))
+            if (axes.GetPickedAxis(), axes.GetPickedDir()) == (axis, 0 if plus else 1):
+                return QPoint(x, y)
+    message = f"No end of the axis {axis} in the corner"
+    raise AssertionError(message)
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_a_user_who_clicks_an_axis_in_the_corner_looks_along_it(qtbot: QtBot) -> None:
+    view, widget = _shown_mesh(qtbot)
+    moves: list[MeshCamera | None] = []
+    view.mesh.camera_changed.connect(lambda: moves.append(view.mesh.camera))
+    fitted = MeshView.fitted_camera(view.mesh.mesh)
+    view.mesh.orientation_axes = True
+    qtbot.mouseClick(
+        widget.canvas, Qt.MouseButton.LeftButton, pos=_axis_handle(widget, 0, plus=True)
+    )
+    # from +x, as far as before, +z up: a move of the user's
+    assert moves == [widget.camera()]
+    camera = widget.camera()
+    assert camera.focal_point == pytest.approx(fitted.focal_point)
+    sight = [p - f for p, f in zip(camera.position, camera.focal_point)]
+    assert sight == pytest.approx([_distance(fitted), 0, 0])
+    assert camera.view_up == pytest.approx((0, 0, 1))
+
+    top = _axis_handle(widget, 2, plus=True)
+    view.mesh.orientation_axes = False
+    _hover(widget.canvas, top)
+    qtbot.mouseClick(widget.canvas, Qt.MouseButton.LeftButton, pos=top)
+    # no axes: a click that turns nothing
+    assert widget.camera() == pytest.approx(camera)
+    view.mesh.orientation_axes = True
+    top = _axis_handle(widget, 2, plus=True)
+    qtbot.mouseClick(widget.canvas, Qt.MouseButton.LeftButton, pos=top)
+    camera = widget.camera()
+    assert [p - f for p, f in zip(camera.position, camera.focal_point)] == pytest.approx(
+        [0, 0, _distance(fitted)]
+    )
+    assert camera.view_up == pytest.approx((0, 1, 0))
+
+
 def _distance(camera: MeshCamera) -> float:
     """Get how far the camera stands from the point it looks at."""
     return math.dist(camera.position, camera.focal_point)
@@ -498,6 +560,23 @@ def _colors_in(image: QImage, top: int, bottom: int) -> list[QColor]:
     ]
 
 
+def _shows_the_y_axis(image: QImage, size: int) -> bool:
+    """Whether the top right corner of `image`, `size` pixels wide and high, has the y axis."""
+    corner = image.copy(image.width() - size, 0, size, size)
+    return any(_is_y_axis(color) for color in _colors_in(corner, 0, size))
+
+
+def _is_y_axis(color: QColor) -> bool:
+    """Tell whether `color` is the y axis's: no scale from red to blue has it."""
+    axis = QColor(MESH_AXIS_COLORS[1])
+    return all(
+        abs(shown - expected) < 40
+        for shown, expected in zip(
+            (color.red(), color.green(), color.blue()), (axis.red(), axis.green(), axis.blue())
+        )
+    )
+
+
 def _dark_window(qtbot: QtBot, widget: QWidget) -> QWidget:
     """Show `widget` in a window of a dark palette, which the widget inherits."""
     window = QWidget()
@@ -569,12 +648,16 @@ def test_a_user_saves_the_mesh_view_s_image_light_and_twice_as_large_under_a_dar
     view.mesh.color_scale = ColorScale(["#ff0000", "#0000ff"])
     view.mesh.shown_field = "Cell"
     view.mesh.title = ""
+    view.mesh.orientation_axes = True
     qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
 
     # without a title, from the mesh's top to the legend's bottom
     image = QImage(str(tmp_path / "beam field.png"))
     canvas, legend = widget.canvas.geometry(), widget.legend.geometry()
     assert image.height() == (legend.bottom() + 1 - canvas.top()) * 2
+    # the axes of the corner on the screen only: a control, not part of the figure
+    assert _shows_the_y_axis(widget.canvas.grabFramebuffer(), 130)
+    assert not _shows_the_y_axis(image, 260)
     # the legend's bar under the mesh, from red to blue
     legend_colors = _colors_in(image, (legend.top() - canvas.top()) * 2, image.height())
     assert any(color.red() > 200 and color.blue() < 60 for color in legend_colors)

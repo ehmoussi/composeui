@@ -209,6 +209,10 @@ declare global {
     camera: MeshCameraSpec;
     view_angle: number;
     enabled: boolean;
+    /* whether the axes show in the corner (`orientation_axes`) */
+    axes: boolean;
+    /* the colors of the x, y and z axes */
+    axis_colors: string[];
     /* what the view's image shows besides the mesh */
     image: MeshImageSpec;
   }
@@ -258,6 +262,13 @@ declare global {
     fieldFailures: number;
     /* what the parts' field values and table were last set from; null: not set */
     colored: string | null;
+    /* the axes in the corner, while shown: their SVG, what redraws it with the camera, and
+       what ends the user's drag of them, while one lasts */
+    axes: {
+        svg: SVGElement;
+        subscription: {unsubscribe: () => void};
+        endDrag: (() => void) | null;
+    } | null;
     observer: ResizeObserver;
     isDeleted: boolean;
   }
