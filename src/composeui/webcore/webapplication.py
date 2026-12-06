@@ -41,7 +41,6 @@ from starlette.middleware import Middleware
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.routing import Mount, Route
-from starlette.staticfiles import StaticFiles
 from typing_extensions import override
 
 from composeui.core._files import hold_scratch, scratch_directory
@@ -88,6 +87,7 @@ from composeui.webcore.routes import (
 )
 from composeui.webcore.session import Hibernation, SessionFolder, SessionStore
 from composeui.webcore.stale import NoticeLook, StalePageMiddleware
+from composeui.webcore.staticfiles import CompressedStaticFiles
 from composeui.webcore.streaming import StreamPlaces
 from composeui.webcore.style import StyleFiles, style_file, theme
 from composeui.webcore.users import UserHeaderMiddleware, UserHeaders
@@ -220,7 +220,7 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
                     Route("/style/files/{name:path}", style_file, methods=["GET"]),
                     Mount(
                         "/static",
-                        app=StaticFiles(directory=Path(__file__).parent / "static"),
+                        app=CompressedStaticFiles(Path(__file__).parent / "static"),
                         name="static",
                     ),
                 ],
@@ -343,18 +343,23 @@ class _SessionMiddleware(SessionMiddleware):
         self.signer = _SteadySigner(secret_key)
 
 
+#: the paths whose answers `_GZipMiddleware` leaves as they are
+_NOT_COMPRESSED = ("/_composeui/download/", "/_composeui/static/")
+
+
 class _GZipMiddleware(GZipMiddleware):
-    """Compress the answers but the app's downloads, sent as they are.
+    """Compress the answers but the app's downloads and static files.
 
-    The downloads are at `/_composeui/download/{ticket}`.
+    The downloads are at `/_composeui/download/{ticket}`: sent as they are. A download can be
+    large, or written as it's sent (`StreamContent`): compressing it would take the event
+    loop's time, which every session shares, piece after piece.
 
-    A download can be large, or written as it's sent (`StreamContent`): compressing it would
-    take the event loop's time, which every session shares, piece after piece.
+    The static files (`/_composeui/static/`) come compressed once (`CompressedStaticFiles`).
     """
 
     @override
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["path"].startswith("/_composeui/download/"):
+        if scope["type"] == "http" and scope["path"].startswith(_NOT_COMPRESSED):
             await self.app(scope, receive, send)
         else:
             await super().__call__(scope, receive, send)
