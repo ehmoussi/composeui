@@ -327,6 +327,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- On the web, a chart whose points change takes the new points without being drawn again. It
+  keeps the user's zoom and the series that the user hid in its legend, and a live dashboard
+  updates faster. A change of its series, axes or theme still draws it again, at the user's
+  zoom, as does a change of the points of stacked bars or of a histogram.
+
 - A reactive method runs after the reactive methods that set its inputs, once for their
   changes. Before, it ran in start order, then again with the new values: a method defined
   before the one that sets its input showed a stale value, then ran twice. At start-up,

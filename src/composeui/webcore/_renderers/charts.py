@@ -6,6 +6,7 @@ as an SVG. Also a color scale's legend, a gradient in HTML.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from typing import TYPE_CHECKING, Any, Final
@@ -195,7 +196,9 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
 
     The user zooms by dragging across it, back out with a double click, and reads the
     values at the cursor in its legend. A series' legend entry hides or shows it. A new
-    `series` list swaps the figure, the page keeping the user's zoom (see `charts.js`).
+    `series` list swaps the figure, the page keeping the user's zoom (see `charts.js`). A
+    figure of the same version, only its points changed, keeps the uPlot chart, which takes
+    them in place (`data-chart-version`).
 
     A click on the plot, rather than the end of a drag, posts its point: `clicked` emits
     it. Its corner downloads its image as a report's figure, in the format picked beside.
@@ -229,6 +232,13 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
 
     def chart_json(self) -> str:
         """Get what the page's script draws, as JSON."""
+        return self._chart_parts()[0]
+
+    def _chart_parts(self) -> tuple[str, str]:
+        """Get what the page's script draws, as JSON, and the version of all but its points.
+
+        A chart of the same version takes the new points in place (see `charts.js`).
+        """
         view = self._view
         x_log = ChartView.is_x_log(view.x, view.categories, view.series)
         slots = ChartView.bar_slots(view.series, view.categories, view.bar_mode)
@@ -293,11 +303,25 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
         _add_histograms(spec, view)
         if len(points) > 0 and all(x == points[0][0] for x, _y in points):
             # uPlot's own columns: the x shared, then each series' y
-            spec["data"] = [points[0][0], *([_json_number(v) for v in y] for _x, y in points)]
+            data_key = "data"
+            data: list[Any] = [
+                points[0][0],
+                *([_json_number(v) for v in y] for _x, y in points),
+            ]
         else:
             # each series by its own x, joined in the browser
-            spec["pairs"] = [[x, [_json_number(v) for v in y]] for x, y in points]
-        return json.dumps(spec, allow_nan=False, separators=(",", ":"))
+            data_key = "pairs"
+            data = [[x, [_json_number(v) for v in y]] for x, y in points]
+        # stacked bars and bins: the page builds their shapes from the points once
+        has_shapes = any("bases" in sent or "ends" in sent for sent in spec["series"])
+        if has_shapes:
+            spec[data_key] = data
+        shape = json.dumps(spec, allow_nan=False, separators=(",", ":"))
+        version = hashlib.sha256(shape.encode()).hexdigest()[:16]
+        if has_shapes:
+            return shape, version
+        spec[data_key] = data
+        return json.dumps(spec, allow_nan=False, separators=(",", ":")), version
 
     def _description(self) -> str:
         """Describe the chart to a screen reader, which can't read its canvas."""
@@ -346,14 +370,16 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
         view = self._view
+        spec, version = self._chart_parts()
         return _figure_html(
             self._root_attributes(oob=oob),
             view.title,
             self._save_image_html(),
             self.widget_id,
-            self.chart_json(),
+            spec,
             self._description(),
             view.height,
+            version=version,
         )
 
     def _save_image_html(self) -> Markup:
@@ -403,10 +429,12 @@ def _figure_html(  # noqa: PLR0913 (the parts of a figure, each by its name)
     description: str,
     height: int | None,
     under: Markup = Markup(),  # noqa: B008 (an immutable, empty Markup)
+    version: str | None = None,
 ) -> Markup:
     """Get a figure that the page's script draws from `spec`, its title and `corner` over it.
 
-    The plot is `height` pixels tall, or the page's own height; `under` goes under it.
+    The plot is `height` pixels tall, or the page's own height; `under` goes under it. A
+    plot of the `version` shown takes the new points in place; without one, it is drawn again.
     """
     # the corner's controls at the end of the row, the title in the middle of the rest
     caption = _figure_caption(title)
@@ -414,6 +442,8 @@ def _figure_html(  # noqa: PLR0913 (the parts of a figure, each by its name)
         height_attributes = Markup(' class="h-72 w-full"')
     else:
         height_attributes = Markup(' class="w-full" style="height: {}px"').format(int(height))
+    if version is not None:
+        height_attributes += Markup(' data-chart-version="{}"').format(version)
     return Markup(
         # a column: a card's figures are rows of images otherwise (daisyUI's `card`)
         '<figure {root_attributes} class="flex w-full flex-col gap-2">'

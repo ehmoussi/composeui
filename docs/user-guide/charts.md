@@ -378,7 +378,10 @@ height to the backend.
 - **Textual** draws the chart with `textual-plotext` (in the `tui` extra), without zoom or hover.
   Its legend names the bars before the lines and the dots.
 
-A new `series` list keeps the user's zoom.
+A new `series` list keeps the user's zoom. On the web, when only the points change, for example
+when a job adds the next point of a residual, the chart also keeps the series that the user hid
+in its legend. The page then updates the chart without drawing it again. Stacked bars and
+histograms are the exception: a change of their points draws the chart again.
 
 [`src/examples/pipechart.py`](../../src/examples/pipechart.py) plots the pressure drop of a
 pipe against its flow rate, with measurements over it, and the pressure of the pump as a
