@@ -195,7 +195,16 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   `maps.js`; vtk.js, then `meshes.js`), one after the other. A failed load is forgotten, and asked
   again on a later change of the page, up to five times: never as the other file arrives. Once both
   are there, each change of the page goes to the script before any check that a chart is shown, so a
-  chart swapped out is destroyed, and a map finalized.
+  chart swapped out is moved or destroyed, and a map finalized.
+- **A chart updated in place.** The figure gives the version of its JSON without the points
+  (`data-chart-version`). When a swap brings an element of the same version, `charts.js` moves the
+  uPlot chart into it and gives it the new points with `setData`. The chart keeps the user's zoom,
+  hidden series and cursor, and the page skips the cost of a new uPlot chart. The chart follows its
+  element's size, so it takes a new `height`, which htmx gives the element only once the swap
+  settles. Another version destroys the chart and draws a new one, at the user's x range. The points
+  of stacked bars and histograms are in the version: `charts.js` builds their bases and bins from
+  the points once, when it draws them. Each series' `whole` flag is in the version too: a series
+  whose values stop being whole numbers is drawn again.
 - **A chart's bars.** The server places the bars: the JSON of a chart holds each bar series'
   offset and width (`ChartView.bar_slots`), and the room between two bars' x. A series of
   another kind takes no room, so a line stands at the categories, over the bars. Without

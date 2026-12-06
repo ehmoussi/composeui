@@ -178,13 +178,10 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
 - **Linked charts and a scatter plot matrix** (Next). Charts that zoom together, and a helper
   that builds a matrix of them.
 - **Timelines** (Next). Intervals on a time axis, one row per category.
-- **Charts updated in place** (Now). On the web, a chart whose points change keeps its uPlot
-  chart and takes the new points, with the user's zoom and selection. A change of its series,
-  axes or theme draws it again. Done when the live dashboard of "Budgets" reaches its budget.
-- **Points added to a series** (Now, after charts updated in place). The web sends the browser
-  only the points added at the end of a series, or the points that a moving window adds and
-  removes, for live data such as a solver's residual. The page gets the whole chart again when
-  it doesn't have the version that the change starts from.
+- **Points added to a series** (Now). The web sends the browser only the points added at the
+  end of a series, or the points that a moving window adds and removes, for live data such as a
+  solver's residual. The page gets the whole chart again when it doesn't have the version that
+  the change starts from.
 - **Full resolution on zoom** (Next). The web fetches the points of the range shown, for long
   series.
 

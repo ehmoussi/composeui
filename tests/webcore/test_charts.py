@@ -84,6 +84,38 @@ def _chart_spec(markup: str, chart: ChartView) -> dict[str, Any]:
     return spec
 
 
+def _chart_version(chart: ChartView) -> str | None:
+    """Get the version of the chart's shape that its figure gives the page."""
+    assert isinstance(chart.renderer, WebChartRenderer)
+    plot = _element(chart.renderer.to_html(), f"{_widget_id(chart.renderer)}-plot")
+    return plot.attributes["data-chart-version"]
+
+
+def test_a_chart_keeps_its_version_while_only_its_points_change() -> None:
+    chart = ChartView(series=[Series.line("Residual", [0, 1], [8, 4])])
+    chart.render(RendererType.WEB)
+    first = _chart_version(chart)
+
+    chart.series = [Series.line("Residual", [0, 1, 2], [8, 4, 2])]
+    # the page takes the new points in place
+    assert _chart_version(chart) == first
+
+    chart.series = [*chart.series, Series.line("Error", [0, 1, 2], [1, 1, 1])]
+    # the page draws it again
+    assert _chart_version(chart) not in {first, None}
+
+
+def test_a_histogram_s_version_changes_with_its_bins() -> None:
+    chart = ChartView(series=[Series.histogram("Durations", [0, 10, 20], [6, 9])])
+    chart.render(RendererType.WEB)
+    first = _chart_version(chart)
+
+    chart.series = [Series.histogram("Durations", [0, 10, 20], [6, 12])]
+
+    # the page builds the bins from their points once: they are drawn again
+    assert _chart_version(chart) not in {first, None}
+
+
 def test_the_chart_sends_its_series_for_the_page_to_draw(
     chart_views: list[PipeChartMainView], chart_client: TestClient
 ) -> None:

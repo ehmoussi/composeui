@@ -3,9 +3,11 @@
    shows its first chart, from a swap too (see `page.js`), which then calls `sync` at each
    change of the page. A
    chart waits to be drawn until its element has a width (one on a hidden page has
-   none), follows its element's width, and is rebuilt when the theme changes: uPlot
-   can't recolor a chart. One swapped out is destroyed, leaving the x range the user
-   zoomed into to the chart swapped in with its id (a job adding points). */
+   none), follows its element's size, and is rebuilt when the theme changes: uPlot
+   can't recolor a chart. One swapped for an element of the same version (`WebChartRenderer`:
+   only its points changed, as a job adds some) moves into that element and takes its points,
+   keeping the user's zoom, hidden series and cursor. One swapped for another version is
+   destroyed, leaving the x range the user zoomed into to the chart drawn in its place. */
 (function () {
   /** @type {Map<HTMLElement, uPlot | null>} each element drawn, or waiting for a width */
   var charts = new Map();
@@ -14,6 +16,10 @@
   /** @type {WeakMap<uPlot, string>} the heatmaps, zoomed across both axes, to their cells'
       edges: a zoom is kept only on the same cells */
   var heatmaps = new WeakMap();
+  /** @type {WeakMap<uPlot, {element: HTMLElement, spec: ChartSpec | HeatmapSpec}>} each
+      chart's element, which a swap of the same version changes, and the spec it was drawn
+      from, whose points such a swap replaces */
+  var places = new WeakMap();
   /* a CSS color as the canvas takes it: daisyUI's variables, mixed, resolved */
   /** @param {HTMLElement} element @param {string} color */
   function resolveColor(element, color) {
@@ -849,11 +855,13 @@
     var options = "heatmap" in spec
       ? heatmapOptions(element, spec, element.clientWidth)
       : chartOptions(element, spec, element.clientWidth);
+    var place = { element: element, spec: spec };
     // the image's download follows the zoom
     var hooks = /** @type {uPlot.Hooks.Arrays} */ (options.hooks);
-    hooks.setScale = [function (chart) { updateImageLink(element, chart); }];
-    hooks.setLegend = [function () { keepLegendWidths(element.chartLegend); }];
+    hooks.setScale = [function (chart) { updateImageLink(place.element, chart); }];
+    hooks.setLegend = [function () { keepLegendWidths(place.element.chartLegend); }];
     var chart = new uPlot(options, "heatmap" in spec ? heatmapData(spec) : chartData(spec), element);
+    places.set(chart, place);
     if ("heatmap" in spec) {
       heatmaps.set(chart, JSON.stringify([spec.columns.edges, spec.rows.edges]));
     }
@@ -864,7 +872,30 @@
     }
     charts.set(element, chart);
     updateImageLink(element, chart);
-    postClicks(element, chart);
+    postClicks(place, chart);
+  }
+  /* a chart swapped for an element of the same version: moved into it, its legend after it,
+     with the element's points; at the user's zoom, the y ranges fitted to the points in it */
+  /** @param {uPlot} chart @param {HTMLElement} element */
+  function moveChart(chart, element) {
+    var place = /** @type {{element: HTMLElement, spec: ChartSpec}} */ (places.get(chart));
+    /** @type {ChartSpec} */
+    var spec = JSON.parse(/** @type {string} */ (element.dataset.chart));
+    var zoom = chartZoom(chart);
+    var legend = place.element.chartLegend;
+    // the chart's functions read the points of the spec it was drawn from
+    place.spec.data = spec.data;
+    place.spec.pairs = spec.pairs;
+    place.element = element;
+    element.appendChild(chart.root);
+    if (legend !== undefined) {
+      element.chartLegend = legend;
+      element.after(legend);
+    }
+    charts.set(element, chart);
+    chart.setData(chartData(place.spec), zoom === undefined);
+    if (zoom !== undefined) chart.setScale("x", zoom);
+    updateImageLink(element, chart);
   }
   /* each value of the legend as wide as the widest it has shown: a value of other digits
      at the cursor, e.g. a minus sign or an exponent, would move its neighbours */
@@ -883,8 +914,8 @@
   /* a click on the plot posts its point, in the axes' values (see `WebChartRenderer`);
      not the end of a drag, which zooms */
   var CLICK_SLOP = 3;
-  /** @param {HTMLElement} element @param {uPlot} chart */
-  function postClicks(element, chart) {
+  /** @param {{element: HTMLElement}} place @param {uPlot} chart */
+  function postClicks(place, chart) {
     /** @type {{x: number, y: number} | null} */
     var down = null;
     /** @param {MouseEvent} event @param {{x: number, y: number}} from */
@@ -905,7 +936,7 @@
     chart.over.addEventListener("click", function (event) {
       if (down === null) return;
       down = null;
-      var figure = /** @type {HTMLElement} */ (element.closest("figure"));
+      var figure = /** @type {HTMLElement} */ (place.element.closest("figure"));
       // a horizontal chart's x down its side, its y along the bottom
       var isHorizontal = chartScales(chart).x.ori === 1;
       htmx.ajax("post", "/_composeui/widget/" + figure.id, {
@@ -1101,38 +1132,56 @@
   function chartScales(chart) {
     return /** @type {ChartScales} */ (chart.scales);
   }
-  /** @param {HTMLElement} element */
-  function destroyChart(element) {
-    var chart = charts.get(element);
-    charts.delete(element);
-    /** @type {ResizeObserver} */ (element.chartObserver).disconnect();
-    if (chart === null || chart === undefined) return;
-    var zoom = chartZoom(chart);
-    if (zoom !== undefined) chartZooms.set(element.id, zoom);
-    chart.destroy();
-  }
-  /* the charts shown, or waiting for a width, and those swapped out destroyed */
+  /* the charts shown, or waiting for a width; those swapped out moved into an element of
+     the same version, else destroyed */
   function syncCharts() {
+    /** @type {Map<string, {chart: uPlot | null | undefined, version: string | undefined}>}
+        the charts swapped out, by their element's id */
+    var left = new Map();
     charts.forEach(function (chart, element) {
-      if (!element.isConnected) destroyChart(element);
+      if (element.isConnected) return;
+      charts.delete(element);
+      /** @type {ResizeObserver} */ (element.chartObserver).disconnect();
+      left.set(element.id, { chart: chart, version: element.dataset.chartVersion });
     });
     document.querySelectorAll("[data-chart]").forEach(function (element) {
       if (!(element instanceof HTMLElement) || charts.has(element)) return;
-      charts.set(element, null);
-      var observer = new ResizeObserver(function () {
-        var chart = charts.get(element);
-        var width = element.clientWidth;
-        if (width === 0) return;
-        if (chart === null) {
-          drawChart(element, chartZooms.get(element.id));
-          chartZooms.delete(element.id);
-        } else if (chart !== undefined && chart.width !== width) {
-          chart.setSize({ width: width, height: element.clientHeight });
-        }
-      });
-      element.chartObserver = observer;
-      observer.observe(element);
+      var old = left.get(element.id);
+      var version = element.dataset.chartVersion;
+      if (old !== undefined && old.chart && version !== undefined && old.version === version) {
+        left.delete(element.id);
+        moveChart(old.chart, element);
+      } else {
+        charts.set(element, null);
+      }
+      observeChart(element);
     });
+    left.forEach(function (old, id) {
+      if (old.chart === null || old.chart === undefined) return;
+      var zoom = chartZoom(old.chart);
+      if (zoom !== undefined) chartZooms.set(id, zoom);
+      old.chart.destroy();
+    });
+  }
+  /* drawn once it has a width, then at its element's size: a chart moved into it takes its
+     height too, which htmx gives it once the swap settles */
+  /** @param {HTMLElement} element */
+  function observeChart(element) {
+    var observer = new ResizeObserver(function () {
+      var chart = charts.get(element);
+      var width = element.clientWidth;
+      if (width === 0) return;
+      if (chart === null) {
+        drawChart(element, chartZooms.get(element.id));
+        chartZooms.delete(element.id);
+      } else if (
+        chart !== undefined && (chart.width !== width || chart.height !== element.clientHeight)
+      ) {
+        chart.setSize({ width: width, height: element.clientHeight });
+      }
+    });
+    element.chartObserver = observer;
+    observer.observe(element);
   }
   /* the theme changed: each chart drawn again in its colors, at the same zoom */
   function redrawCharts() {

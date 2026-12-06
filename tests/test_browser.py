@@ -4645,7 +4645,7 @@ def test_a_click_sees_the_value_typed_before_it_though_it_reaches_the_server_fir
     expect(chart_page.locator(".u-legend")).to_contain_text("D = 80 mm")
 
 
-def test_a_swapped_chart_is_destroyed_and_keeps_the_zoom(chart_page: Page) -> None:
+def test_a_chart_of_other_series_is_drawn_again_at_the_zoom(chart_page: Page) -> None:
     chart_page.goto("/")
     add = chart_page.get_by_role("button", name="Add Curve")
     add.click()
@@ -4653,6 +4653,7 @@ def test_a_swapped_chart_is_destroyed_and_keeps_the_zoom(chart_page: Page) -> No
     chart_page.evaluate(
         "ComposeUI.charts.drawn.values().next().value.setScale('x', {min: 0.5, max: 1})"
     )
+    old_canvas = chart_page.locator("figure canvas").element_handle()
 
     # the server has the new diameter before the click: the two would else race
     with _posted(chart_page):
@@ -4665,7 +4666,109 @@ def test_a_swapped_chart_is_destroyed_and_keeps_the_zoom(chart_page: Page) -> No
     expect(chart_page.locator(".uplot")).to_have_count(1)
     expect(chart_page.locator(".u-legend")).to_have_count(1)
     assert chart_page.evaluate("ComposeUI.charts.drawn.size") == 1
+    assert not old_canvas.evaluate("canvas => canvas.isConnected")
     assert _x_range(chart_page) == [0.5, 1]
+
+
+@define_view
+class _LiveChartMainView(MainView):
+    """A solver's residual, a point more at each step, the earlier ones scaled again."""
+
+    chart: ChartView = child(
+        ChartView, series=[Series.line("Residual", [0, 1, 2, 3], [8.5, 4.2, 2.1, 1.3])]
+    )
+    step: ButtonView = child(ButtonView, text="Step")
+    taller: ButtonView = child(ButtonView, text="Taller")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.step.clicked.connect(self._step)
+        self.taller.clicked.connect(lambda: setattr(self.chart, "height", 500))
+
+    def _step(self) -> None:
+        (residual,) = self.chart.series
+        count = len(residual.x)
+        scaled = [2 * y for y in residual.y]
+        self.chart.series = [Series.line("Residual", [*residual.x, count], [*scaled, 1.1 / count])]
+
+
+def _chart_state(page: Page) -> dict[str, Any]:
+    """Get the page's one chart: its points, its x and y ranges, and if its series shows."""
+    state: dict[str, Any] = page.evaluate(
+        "(() => { const [chart] = ComposeUI.charts.drawn.values(); return {"
+        " count: chart.data[0].length, x: [chart.scales.x.min, chart.scales.x.max],"
+        " y: [chart.scales.y.min, chart.scales.y.max], shown: chart.series[1].show }; })()"
+    )
+    return state
+
+
+def _wait_for_points(page: Page, count: int) -> None:
+    """Wait until the page's one chart is drawn with `count` points."""
+    page.wait_for_function(
+        "count => { const [chart] = ComposeUI.charts.drawn.values();"
+        " return chart && chart.data[0].length === count; }",
+        arg=count,
+    )
+
+
+def test_a_chart_whose_points_change_takes_them_in_place(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_LiveChartMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        canvas = page.locator("figure canvas")
+        expect(canvas).to_have_count(1)
+        drawn = canvas.element_handle()
+        step = page.get_by_role("button", name="Step")
+
+        # all the points shown: the new one too
+        with _posted(page):
+            step.click()
+        _wait_for_points(page, 5)
+        shown = _chart_state(page)
+        assert (shown["count"], shown["x"], shown["shown"]) == (5, [0, 4], True)
+
+        # zoomed in by a drag: kept, the y range fitted to the points in it
+        plot = page.locator(".u-over").bounding_box()
+        assert plot is not None
+        middle = plot["y"] + plot["height"] / 2
+        page.mouse.move(plot["x"] + plot["width"] * 0.2, middle)
+        page.mouse.down()
+        page.mouse.move(plot["x"] + plot["width"] * 0.6, middle, steps=5)
+        page.mouse.up()
+        zoomed = _chart_state(page)["x"]
+        assert zoomed != [0, 4]
+        top = _chart_state(page)["y"][1]
+        with _posted(page):
+            step.click()
+        _wait_for_points(page, 6)
+        shown = _chart_state(page)
+        # the step doubled the points in the zoom: 8.4 at x = 1, now 16.8
+        assert top < 16.8
+        assert (shown["x"], shown["y"][1] >= 16.8) == (zoomed, True)
+
+        # the series hidden from the legend: kept hidden
+        page.locator(".u-legend .u-series").filter(has_text="Residual").click()
+        with _posted(page):
+            step.click()
+        _wait_for_points(page, 7)
+        shown = _chart_state(page)
+        assert (shown["x"], shown["shown"]) == (zoomed, False)
+        # the same canvas, moved into the new element, its legend after it
+        assert drawn.evaluate("canvas => canvas.isConnected")
+        expect(page.locator(".uplot")).to_have_count(1)
+        expect(page.locator(".u-legend")).to_have_count(1)
+        assert page.locator("[data-chart] + .u-legend").count() == 1
+
+        # a new height alone: the same canvas, as tall as its element
+        with _posted(page):
+            page.get_by_role("button", name="Taller").click()
+        page.wait_for_function(
+            "() => { const [chart] = ComposeUI.charts.drawn.values();"
+            " return chart.height === 500; }"
+        )
+        assert drawn.evaluate("canvas => canvas.isConnected")
 
 
 def test_the_chart_follows_the_theme(chart_page: Page) -> None:
