@@ -371,6 +371,10 @@ backends' modules included, can change in any release without an entry here.
   `SourceTableView.csv_escapes_formulas` and `frame_content(..., escapes_formulas=False)` keep
   the exact values.
 
+- The web server compresses each of the page's scripts and its stylesheet once, not at each
+  download, and the browser keeps them without asking again until their content changes. A
+  download of vtk.js took 150 ms of the server's event loop, during which every session waited.
+
 - The web compresses its answers at gzip level 6, not 9. A page with a chart and a map of
   270 KB now reloads in 41 ms instead of 112 ms, for 4% more bytes. The compression runs on the
   server's event loop, so the other sessions' requests waited for it too.

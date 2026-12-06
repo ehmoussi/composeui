@@ -187,6 +187,16 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
     check-all box, a large table's scroll windows, and its clipboard.
   - `charts.js` loads with uPlot, `maps.js` with deck.gl, and `meshes.js` with vtk.js, once
     the page shows the first chart, map or mesh.
+- **Compressed once, kept by the browser.** `CompressedStaticFiles` (`staticfiles.py`) reads and
+  compresses each file at gzip level 9 at its first request, in a thread, and keeps both forms in
+  memory: about 6 MB for all of them. `GZipMiddleware` would compress a file again at each
+  download, on the event loop that every session shares: 150 ms for vtk.js. Requests that come
+  while a first one compresses compress too, without a lock: the first file kept is the one that
+  every later request gets. An address whose `?v=` names the content served gets
+  `Cache-Control: public, max-age=31536000, immutable`, so the browser doesn't ask again. Any
+  other address, such as an older page's, gets `no-cache`, so a browser never keeps new content
+  under it. A weak `ETag` lets the browser keep its copy (304). A request of a range of bytes, or
+  of a file outside the folder's own, goes to Starlette's `StaticFiles`, uncompressed.
 - **Classic scripts, no bundler.** Each script keeps its code in a closure, and shares only
   what the others use, under `window.ComposeUI`: `dispatch` from `page.js`, and the `sync`
   functions of `charts.js`, `maps.js` and `meshes.js`, which they add once loaded. `page.js`

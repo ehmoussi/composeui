@@ -48,6 +48,6 @@ def test_fetching_a_widget_returns_its_current_fragment(
 
 
 def test_the_server_compresses_what_it_sends(client: TestClient) -> None:
-    response = client.get("/_composeui/static/app.css", headers={"Accept-Encoding": "gzip"})
+    response = client.get("/", headers={"Accept-Encoding": "gzip"})
 
     assert response.headers["Content-Encoding"] == "gzip"

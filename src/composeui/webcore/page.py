@@ -9,6 +9,7 @@ from markupsafe import Markup, escape
 
 from composeui import __version__
 from composeui.core._views.files import MAX_DROP_ENTRIES
+from composeui.webcore.staticfiles import static_digest
 from composeui.webcore.uploads import MAX_UPLOAD_FILES
 
 if TYPE_CHECKING:
@@ -23,8 +24,7 @@ def _static_url(name: str) -> str:
     A new version of the file has a new address. So a browser never keeps using a copy it
     cached of an older one (e.g. a stylesheet without the classes a new page uses).
     """
-    digest = hashlib.sha256((_STATIC / name).read_bytes()).hexdigest()[:16]
-    return f"/_composeui/static/{name}?v={digest}"
+    return f"/_composeui/static/{name}?v={static_digest((_STATIC / name).read_bytes())}"
 
 
 #: the start of each page: its language, title and icon. No `data-theme`: daisyUI then
