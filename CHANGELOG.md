@@ -524,6 +524,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, an update that changes many views at once shows in a time that grows as their
+  number. Before, it grew as its square: 1,000 labels changed by a job took 4.7 s to show, and a
+  page whose labels changed several times a second fell behind, to one update every 3 s. htmx
+  is patched for it, until htmx 4.
+
 - A table's double click or `activates_on_click` click opens the row that the user pointed at
   when a `selection_changed` callback gives new rows, or sorts a `SourceTableView`. Before, it
   opened the row now at that position, or on Qt nothing; on the web, a double click's second

@@ -110,6 +110,11 @@ $DeckglVersion = '9.2.6'
 $VtkjsVersion = '38.0.9'
 # vtk.js's file without its style block (see Invoke-WebDeps)
 $VtkjsStrippedSha256 = 'e264a02c45fbca3111214212fa1a0694d59b55bf0e937a5f7a2512f2e070a6ae'
+# htmx's file with its out-of-band swaps patched (see Invoke-WebDeps)
+$HtmxPatchedSha256 = '100bc97069d6850f7d139a89331c09cb00f1ca0895812449e8b8a7b940bd7831'
+$HtmxOobSwapped = 'if(r.shouldSwap){Re(t);je(s,e,e,t,i);Te()}ie(i.elts,'
+$HtmxOobPatched = 'const l=i.elts,k=l.length;if(r.shouldSwap){Re(t);je(s,e,e,t,i);Te()}' +
+    'ie(i.elts.slice(i.elts===l?k:k-(l.indexOf(e)>=0?1:0)),'
 $WebDeps = @(
     # the declarations of htmx and uPlot, for js-check, not in the package
     @{
@@ -144,7 +149,7 @@ $WebDeps = @(
     }
     @{
         Url    = "https://unpkg.com/htmx.org@$HtmxVersion/dist/htmx.min.js"
-        Path   = "$Static/htmx.min.js"
+        Path   = "$Static/htmx.dist.js"
         Sha256 = '71ea67185bfa8c98c39d31717c6fce5d852370fcdfd129db4543774d3145c0de'
     }
     @{
@@ -455,7 +460,10 @@ function Invoke-Specs {
 # address, and its LICENSE goes beside it. vtk.js's file starts with a block (lines 1 to 5)
 # that adds a <style> element, the CSS of vtk.js's own widgets, which the page doesn't use and
 # whose policy refuses it (`style-src 'self'`, headers.py): removed, and the result checked
-# too, so a change of that block upstream fails here
+# too, so a change of that block upstream fails here. htmx 2 fires `htmx:oobAfterSwap`, after
+# each out-of-band swap, on every element that the answer swapped so far: K²/2 events for K
+# fragments. The patch fires it on the elements that the swap adds, and the result is checked
+# too (see "Requests and updates" in the technical guide).
 function Invoke-WebDeps {
     foreach ($dependency in $WebDeps) {
         Save-Verified $dependency.Url $dependency.Path $dependency.Sha256
@@ -484,6 +492,17 @@ function Invoke-WebDeps {
         throw "The SHA-256 of vtk.js without its style block is not ${VtkjsStrippedSha256}"
     }
     Move-Item -Force $stripped "$Static/vtk.min.js"
+    $htmx = [IO.File]::ReadAllText("$PSScriptRoot/$Static/htmx.dist.js")
+    $patched = "$PSScriptRoot/$Static/htmx.min.js.tmp"
+    # UTF-8 without a BOM, as sed writes it
+    [IO.File]::WriteAllText($patched, $htmx.Replace($HtmxOobSwapped, $HtmxOobPatched),
+        (New-Object System.Text.UTF8Encoding $false))
+    Remove-Item "$Static/htmx.dist.js" -Force
+    if (-not (Test-Sha256 $patched $HtmxPatchedSha256)) {
+        Remove-Item $patched -Force
+        throw "The SHA-256 of htmx with its out-of-band swaps patched is not ${HtmxPatchedSha256}"
+    }
+    Move-Item -Force $patched "$Static/htmx.min.js"
 }
 
 # git's hooks of .githooks/ in this clone: a commit's message and branch follow AGENTS.md
