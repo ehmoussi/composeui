@@ -15,6 +15,7 @@ from rich.color import Color
 from textual.app import App
 from textual.binding import Binding
 from textual.coordinate import Coordinate
+from textual.screen import ModalScreen
 from textual.widgets import (
     Footer,
     Input,
@@ -47,6 +48,7 @@ from composeui.textualcore.widgets.composefiltertable import (
     ComposeFilterChip,
     ComposeFilterTable,
 )
+from composeui.textualcore.widgets.composemenubutton import ComposeMenuPopup
 from composeui.textualcore.widgets.composesourcetable import (
     ComposeDataFilterTable,
     ComposeSourceTable,
@@ -69,6 +71,7 @@ from tests.tables import (
     GatedSource,
     MillionRowsMainView,
     MillionSource,
+    OrderMenusMainView,
     OrdersMainView,
     PartsTableView,
     RequiredOptionsMainView,
@@ -1776,3 +1779,99 @@ async def test_a_row_expanded_before_the_app_starts_shows_its_detail() -> None:
         assert isinstance(detail, ComposeFilterTable)
         await _wait_until(pilot, lambda: detail.table.row_count == 1)
         assert _detail_titles(box) == ["▾ 101  Martin  Martin", "▾ 103  Bernard  Bernard"]
+
+
+@pytest.mark.asyncio
+async def test_a_row_menu_covered_as_its_row_goes_stays_and_refuses_its_entries() -> None:
+    view = OrderMenusMainView()
+    app = _app_of(view)
+    orders = view.orders
+    picked: list[Optional[int]] = []
+    orders.order_menu.open_order.triggered.connect(lambda: picked.append(orders.menu_row))
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        box = _widget(orders)
+        assert isinstance(box, ComposeFilterTable)
+        app.screen.set_focus(box.table)
+        await pilot.pause()
+        await pilot.press("shift+f10")  # no row selected: the cursor shows none
+        await pilot.pause()
+        assert not isinstance(app.screen, ComposeMenuPopup)
+        orders.selected_rows = [2]
+        await pilot.pause()
+        await pilot.press("shift+f10")
+        await pilot.pause()
+        popup = app.screen
+        assert isinstance(popup, ComposeMenuPopup)
+        await pilot.press("escape")  # closed, nothing picked
+        await pilot.pause()
+        assert app.screen is not popup
+        await pilot.press("shift+f10")
+        await pilot.pause()
+        popup = app.screen
+        assert isinstance(popup, ComposeMenuPopup)
+
+        # e.g. a job's callback showing a dialog: the popup isn't on top as its row goes
+        cover: ModalScreen[None] = ModalScreen()
+        await app.push_screen(cover)
+        orders.records = list(ORDERS[:2])
+        await pilot.pause()
+        assert app.screen is cover  # not dismissed in place of the popup
+        cover.dismiss()
+        await pilot.pause()
+        assert app.screen is popup
+        await pilot.press("enter")  # Open, its row gone
+        await pilot.pause()
+        assert app.screen is not popup
+        assert picked == []
+
+
+@pytest.mark.asyncio
+async def test_a_row_menu_s_entry_acts_only_from_the_list_of_an_enabled_table() -> None:
+    view = OrderMenusMainView()
+    app = _app_of(view)
+    orders = view.orders
+    picked: list[Optional[int]] = []
+    orders.order_menu.open_order.triggered.connect(lambda: picked.append(orders.menu_row))
+    # its key would act on the row of the menu opened last: unbound, as on Qt and the web
+    orders.order_menu.open_order.shortcut = "Ctrl+d"
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        box = _widget(orders)
+        assert isinstance(box, ComposeFilterTable)
+        orders.selected_rows = [2]
+        app.screen.set_focus(box.table)
+        await pilot.pause()
+        await pilot.press("shift+f10")
+        await pilot.pause()
+        assert isinstance(app.screen, ComposeMenuPopup)
+        await pilot.press("escape")  # closed: `menu_row` stays the row of its last
+        await pilot.pause()
+        assert orders.menu_row == 2
+        await pilot.press("ctrl+d")
+        orders.order_menu.open_order.shortcut = "Ctrl+e"  # set once the app runs
+        await pilot.pause()
+        await pilot.press("ctrl+e")
+        await pilot.pause()
+        assert picked == []
+
+        await pilot.press("shift+f10")
+        await pilot.pause()
+        assert isinstance(app.screen, ComposeMenuPopup)
+        # e.g. a job that disables the table while its row's menu is open
+        orders.is_enabled = False
+        await pilot.pause()
+        await pilot.press("enter")  # Open, its table disabled
+        await pilot.pause()
+        assert picked == []
+        orders.is_enabled = True
+        await pilot.pause()
+        app.screen.set_focus(box.table)  # a disabled table lost the focus
+        await pilot.pause()
+        await pilot.press("shift+f10")
+        await pilot.pause()
+        await pilot.press("enter")  # Open, from the list of an enabled table
+        await pilot.pause()
+        assert picked == [2]

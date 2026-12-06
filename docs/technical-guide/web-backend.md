@@ -460,6 +460,20 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   its view is, and forgotten once the table drops the view. `shows` is true only for the
   details of rows shown, so a hidden one is not drawn. The arrow's button has an id of its
   row, so that htmx gives it the focus back after the swap.
+- **A row's menu is a popover from its row's last cell.** Each row ends with a "⋮" button.
+  Only the menu's row holds the list of entries, so a long table sends no list per row. The
+  list is a popover, anchored to its button by CSS anchor positioning: the table's frame,
+  which scrolls, would cut a list inside it. The button's click posts the row, and the answer
+  swaps two cells only: the menu's row's, with its entries as `row_menu_opened` left them, and
+  the one that held the list before, without it. The server keeps no open or closed state:
+  each swap of the body holds the list of the row opened last. `tables.js` keeps that state.
+  It shows a list that arrives while its button has the focus, if the list was open or the
+  button was clicked, and not when the focus is on the button by chance. It hides the list
+  as the focus leaves the menu. An entry posts its place in the
+  menu and the number of the opening, not its row: the table acts on `menu_row`, which
+  follows its row through new rows. It refuses an older opening, a row gone, or an entry
+  disabled or hidden since. The entries' own renderers refuse every event (`passes_events`):
+  only the table's checks apply.
 - **A check-all box posts its state.** A click does what the page showed, partly checked to
   checked, not what the server would decide from its own rows, which a stale page may not show.
 

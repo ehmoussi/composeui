@@ -43,6 +43,7 @@ from tests.tables import (
     EditableTableMainView,
     MillionRowsMainView,
     MillionSource,
+    OrderMenusMainView,
     OrdersMainView,
     PartsTableView,
     Room,
@@ -1841,3 +1842,80 @@ def test_a_row_s_button_shows_its_detail_in_a_row_under_it() -> None:
             == 400
         )
         assert emitted == [[0]]
+
+
+def test_a_row_s_menu_refuses_an_entry_its_list_no_longer_offers() -> None:
+    views: list[OrderMenusMainView] = []
+
+    class OrderMenusApp(WebApplication[OrderMenusMainView]):
+        @override
+        def setup_session(self, main_view: OrderMenusMainView) -> None:
+            views.append(main_view)
+
+    app = OrderMenusApp(build_main_view=OrderMenusMainView)
+    with _Browser(app.create_starlette_app()) as client:
+        client.get("/")
+        (view,) = views
+        orders, menu = view.orders, view.orders.order_menu
+        table_id = _widget_id(orders.renderer)
+        picked: list[int | None] = []
+        menu.open_order.triggered.connect(lambda: picked.append(orders.menu_row))
+
+        def post(event: str, **values: str) -> str:
+            response: httpx.Response = client.post(
+                f"/_composeui/widget/{table_id}", data={"event": event, **values}
+            )
+            assert response.status_code == 200
+            return response.text
+
+        def entries(answer: str, row: int) -> list[str | None]:
+            cell = _swapped(answer, f"{table_id}-menu-cell-{row}")
+            return [a.get("role") for tag, a in cell.descendants if tag == "button"]
+
+        post("open_menu", row="1")
+        # the cell of the row opened before without its list, the new row's with it
+        answer = post("open_menu", row="2")
+        assert entries(answer, 1) == [None]  # its "⋮" button alone
+        assert entries(answer, 2) == [None, "menuitem", "menuitem"]
+        answer = post("menu_entry", entry="0", opening="1")  # an older opening's list
+        assert entries(answer, 2) == [None, "menuitem", "menuitem"]  # the list as it now is
+        menu.open_order.is_visible = False
+        post("menu_entry", entry="0", opening="2")  # hidden since
+        menu.open_order.is_visible = True
+        post("menu_entry", entry="1", opening="2")  # the separator
+        post("menu_entry", entry="9", opening="2")
+        post("menu_entry", entry="²", opening="2")  # a digit that `int` refuses
+        post("open_menu", row="²")
+        post("open_menu", row="7")  # a row a stale page still shows
+        assert (picked, orders.menu_row) == ([], 2)
+        post("menu_entry", entry="0", opening="2")
+        assert picked == [2]
+        orders.records = list(ORDERS[:2])
+        post("menu_entry", entry="0", opening="2")  # its row gone
+        assert picked == [2]
+
+        # an entry's own renderer takes no event: the table takes them for it
+        entry_id = _widget_id(menu.open_order.renderer)
+        response = client.post(f"/_composeui/widget/{entry_id}", data={"event": "triggered"})
+        assert (response.status_code, picked) == (400, [2])
+        orders.is_enabled = False
+        assert "disabled" in _element(client.get("/").text, f"{table_id}-menu-0").attributes
+
+
+def test_a_row_s_menu_button_is_named_by_its_text_braces_included() -> None:
+    # the button's markup is a template that each row fills: the text's braces stay text
+    text = "Actions {row} {list} }{"
+
+    class OrderMenusApp(WebApplication[OrderMenusMainView]):
+        @override
+        def setup_session(self, main_view: OrderMenusMainView) -> None:
+            main_view.orders.menu_text = text
+            views.append(main_view)
+
+    views: list[OrderMenusMainView] = []
+    app = OrderMenusApp(build_main_view=OrderMenusMainView)
+    with _Browser(app.create_starlette_app()) as client:
+        page = client.get("/").text
+        table_id = _widget_id(views[0].orders.renderer)
+        button = _element(page, f"{table_id}-menu-0")
+        assert (button.attributes.get("aria-label"), button.descendants) == (text, [])

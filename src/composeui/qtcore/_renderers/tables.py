@@ -6,14 +6,15 @@ import functools
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from qtpy.QtCore import Qt
-from qtpy.QtWidgets import QApplication, QFileDialog
+from qtpy.QtCore import QPoint, Qt
+from qtpy.QtWidgets import QApplication, QFileDialog, QMenu
 from typing_extensions import Protocol, override
 
 from composeui.core._views.tables import SourceTableByPosition
 from composeui.core.registry import RendererType
 from composeui.core.renderer import ViewLike
 from composeui.core.view import CellKind, NodeMark, SelectionMode
+from composeui.qtcore._renderers.actions import QtMenuRenderer
 from composeui.qtcore._renderers.files import _ask_file, _ask_folder, _ask_save
 from composeui.qtcore._renderers.forms import _widget_of
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from composeui.core.signal import Signal
-    from composeui.core.view import CellStyle, CellWidget, HeaderGroup, View
+    from composeui.core.view import CellStyle, CellWidget, HeaderGroup, Menu, View
 
 
 class TableViewLike(ViewLike, Protocol):
@@ -53,10 +54,13 @@ class TableViewLike(ViewLike, Protocol):
     row_headers: list[str]
     expand_text: str
     collapse_text: str
+    row_menu: Menu | None
+    menu_row: int | None
 
     @property
     def children_views(self) -> list[View]: ...
     def activate_selected(self) -> None: ...
+    def open_row_menu(self, row: int) -> bool: ...
     def row_has_detail(self, row: int) -> bool: ...
     def expanded_details(self) -> dict[int, View]: ...
     def toggle_detail(self, row: int) -> None: ...
@@ -296,6 +300,9 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
     `shown_rows`. A file path cell's button opens Qt's file dialog in the directory of
     the cell's path, if any. The details of the rows shown show under their rows, each
     rendered once built; the widget of a detail whose record is gone is deleted.
+
+    The `row_menu` pops up where the table asks (see `QTextTableView`), once
+    `open_row_menu` has run its callbacks, and closes when its row is gone.
     """
 
     def __init__(self, view: TableViewLike) -> None:
@@ -330,6 +337,11 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
                 "queued_text": functools.partial(self._refresh_mark_text, NodeMark.QUEUED),
                 "expand_text": self._refresh_details,
                 "collapse_text": self._refresh_details,
+                # the name of the web's "⋮" button only
+                "menu_text": lambda _view, _table, _value: None,
+                # set once, and rendered with the table
+                "row_menu": lambda _view, _table, _value: None,
+                "menu_row": self._refresh_menu_row,
             }
         )
 
@@ -348,7 +360,17 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
             self._connect(table.check_all_clicked, self._check_all)
             self._connect(table.header_clicked, self._sort_by)
             self._connect(table.detail_toggled, self._toggle_detail)
+            self._connect(table.row_menu_requested, self._open_row_menu)
             table.set_widget_of(self._cell_widget)
+            menu = self._view.row_menu
+            if menu is not None and isinstance(menu.renderer, QtMenuRenderer):
+                menu.renderer.set_parent_rendered_object(table)
+                menu.renderer.render()
+                row_menu = self._row_menu()
+                assert row_menu is not None  # rendered just now
+                for action in row_menu.actions():
+                    # a key does nothing there: the menu acts on the row it opened on
+                    action.setShortcutVisibleInContextMenu(False)
             bar.check = self._view.filter_error
             bar.placeholder = lambda column, is_pattern: self._view.filter_placeholder(
                 column, is_pattern=is_pattern
@@ -359,6 +381,26 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
             self._connect(bar.filter_removed, self._remove_filter)
             self._connect(bar.filters_cleared, self._clear_filters)
             self.refresh()
+
+    def _row_menu(self) -> QMenu | None:
+        menu = self._view.row_menu
+        return (
+            menu.renderer.qt_object
+            if menu is not None and isinstance(menu.renderer, QtMenuRenderer)
+            else None
+        )
+
+    def _open_row_menu(self, position: int, point: QPoint) -> None:
+        menu = self._row_menu()
+        if menu is not None and self._view.open_row_menu(self._view.shown_rows[position]):
+            menu.popup(point)
+
+    def _refresh_menu_row(
+        self, _view: TableViewLike, _rendered_object: QFilterTable, value: int | None
+    ) -> None:
+        menu = self._row_menu()
+        if value is None and menu is not None:
+            menu.close()  # its row is gone
 
     @classmethod
     def _refresh_headers(

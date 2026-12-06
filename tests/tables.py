@@ -12,6 +12,7 @@ from typing_extensions import override
 from composeui.core.signal import SignalNoArgs
 from composeui.core.view import (
     SOURCE_TABLE_JOB_ROWS,
+    ActionView,
     BadgeRole,
     CellStyle,
     CellWidget,
@@ -19,8 +20,10 @@ from composeui.core.view import (
     HeaderGroup,
     ListSource,
     MainView,
+    Menu,
     NodeMark,
     RecordTableView,
+    SeparatorAction,
     SourceColumn,
     SourceTableView,
     T,
@@ -433,3 +436,53 @@ class OrdersMainView(MainView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.orders.records = list(ORDERS)
+
+
+@define_view
+class OrderMenu(Menu):
+    """An order's menu: Open, then Clear the parts, which an order without parts disables."""
+
+    open_order: ActionView = child(ActionView, text="Open")
+    separator: SeparatorAction = child(SeparatorAction)
+    clear_parts: ActionView = child(ActionView, text="Clear the parts")
+
+
+@define_view
+class MenuOrdersTableView(OrdersTableView):
+    """Orders with a menu on each row."""
+
+    row_menu: Optional[Menu] = child(OrderMenu)
+
+    @property
+    def order_menu(self) -> OrderMenu:
+        assert isinstance(self.row_menu, OrderMenu)
+        return self.row_menu
+
+
+@define_view
+class OrderMenusMainView(MainView):
+    """Orders whose menu clears an order's parts, an entry disabled for an order without."""
+
+    app_title = "Order menus"
+
+    orders: MenuOrdersTableView = child(
+        MenuOrdersTableView,
+        columns=[Column("number", "Order"), Column("client", "Client", filterable=True)],
+    )
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.orders.records = list(ORDERS)
+        self.orders.row_menu_opened.connect(self._enable_entries)
+        self.orders.order_menu.clear_parts.triggered.connect(self._clear_parts)
+
+    def _enable_entries(self, row: int) -> None:
+        self.orders.order_menu.clear_parts.is_enabled = len(self.orders.records[row].parts) > 0
+
+    def _clear_parts(self) -> None:
+        row = self.orders.menu_row
+        assert row is not None
+        records = list(self.orders.records)
+        records[row] = attrs.evolve(records[row], parts=())
+        self.orders.records = records

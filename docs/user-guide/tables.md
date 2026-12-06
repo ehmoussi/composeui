@@ -424,6 +424,102 @@ tables show only text: the arrow is in the row's label, the + and - keys work as
 details show under the table, each with its row's text as its title. The names of the arrow
 for screen readers are `expand_text` and `collapse_text`.
 
+### A menu on each row
+
+A table can give each row a menu of actions, such as Open and Delete the results for a list of
+studies. Set its `row_menu` to a `Menu`, whose `ActionView` and `SeparatorAction` fields are the
+entries, in order, as in a menu of the window:
+
+```python
+from typing import Optional, cast
+
+import attrs
+
+from composeui.core.view import (
+    ActionView,
+    Column,
+    MainView,
+    Menu,
+    RecordTableView,
+    SeparatorAction,
+    child,
+    define_view,
+)
+
+
+@attrs.frozen
+class Study:
+    name: str
+    has_results: bool = False
+
+
+@define_view
+class StudyMenu(Menu):
+    open_study: ActionView = child(ActionView, text="Open")
+    separator: SeparatorAction = child(SeparatorAction)
+    delete_results: ActionView = child(ActionView, text="Delete the results")
+
+
+@define_view
+class StudiesTableView(RecordTableView[Study]):
+    row_menu: Optional[Menu] = child(StudyMenu)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.row_menu_opened.connect(self._enable_entries)
+        self.menu.delete_results.triggered.connect(self._delete_results)
+
+    @property
+    def menu(self) -> StudyMenu:
+        return cast("StudyMenu", self.row_menu)
+
+    def _enable_entries(self, row: int) -> None:
+        self.menu.delete_results.is_enabled = self.records[row].has_results
+
+    def _delete_results(self) -> None:
+        row = self.menu_row
+        if row is not None:  # None: its row is gone since
+            records = list(self.records)
+            records[row] = attrs.evolve(records[row], has_results=False)
+            self.records = records
+
+
+@define_view
+class StudiesMainView(MainView):
+    studies: StudiesTableView = child(StudiesTableView, columns=[Column("name", "Study")])
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.studies.records = [Study("Beam", has_results=True), Study("Plate")]
+```
+
+- **Entries for the row.** `row_menu_opened` emits the row's index in `rows` when the user opens
+  its menu, before the menu shows. Its callbacks enable, disable, check or hide the entries for
+  that row.
+- **The menu's row.** `menu_row` holds the index of the row whose menu the user opened last. An
+  entry's `triggered` callbacks read it to act on that row. It is `None` before the first
+  opening, and once the row is gone.
+- **New rows.** When `rows` changes, `menu_row` follows its row if the new rows hold the row's
+  cells exactly once. A `RecordTableView` finds the row's record by `detail_key` instead, so a
+  record that changes but keeps its key keeps its menu, and so does a record that the user
+  edits in the table, under its new key. Else the menu closes, and `menu_row` becomes `None`.
+- **Set once.** Give `row_menu` when the table is built, as a field's default or an argument:
+  it can't change after.
+- **Entries only.** A row's menu holds `ActionView` and `SeparatorAction` fields. A submenu or
+  a file action (`OpenFileAction`, `PickFileAction`, `SaveAction` or `SaveAsAction`) raises a
+  `TypeError`. An entry's `shortcut` does nothing there: the menu
+  acts on the row it opened on.
+- **Not saved.** The study doesn't save, load or reset the menu, its entries, or `menu_row`.
+
+Qt pops up a `QMenu` at the pointer on a right click on a row, and under the current cell on
+the keyboard's menu key or Shift+F10. Textual shows a list under the selected row on Shift+F10.
+
+On the web, each row ends with a "⋮" button. Its list opens under it, or over it where the
+window has no room under it. The keyboard's menu key or Shift+F10 on a row opens it too. The
+arrow keys move through the entries, and Escape closes the list. An entry that changes while
+its list is open shows the change at the next opening. The name of the button for screen
+readers is `menu_text`.
+
 ### How cells and headers look
 
 A cell can have a background color, such as red for NaN or orange for a warning. It can be

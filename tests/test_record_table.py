@@ -21,8 +21,11 @@ from composeui.core.view import (
     CellWidget,
     Column,
     MainView,
+    Menu,
+    PickFileAction,
     RecordTableView,
     T,
+    TableView,
     View,
     child,
     define_view,
@@ -31,6 +34,8 @@ from tests.tables import (
     COLUMNS,
     ORDERS,
     Order,
+    OrderMenu,
+    OrderMenusMainView,
     OrdersMainView,
     OrdersTableView,
     Part,
@@ -616,3 +621,65 @@ def test_a_cell_spans_the_rows_under_it_down_to_a_row_whose_detail_shows(
     assert orders.shown_cell_styles()[0, 1].row_span == 3
     orders.expanded_rows = [0]  # its detail between its rows and those under it
     assert orders.shown_cell_styles()[0, 1].row_span == 1
+
+
+def test_a_row_s_menu_follows_its_row_s_cells_through_new_rows_or_closes() -> None:
+    table = TableView(headers=["Room"], rows=[["Kitchen"], ["Hall"]], row_menu=OrderMenu())
+    seen: list[Optional[int]] = []
+    table.row_menu_opened.connect(lambda: seen.append(table.menu_row))
+    assert table.open_row_menu(1)
+    assert seen == [1]  # set before the callbacks run
+    table.rows = [["Hall"], ["Attic"], ["Kitchen"]]
+    assert table.menu_row == 0
+    table.rows = [["Hall"], ["Hall"]]  # twice: no way to tell which
+    assert table.menu_row is None
+
+    table.rows = [["Kitchen"], ["Hall"]]
+    table.search = "Kit"
+    assert not table.open_row_menu(1)  # not shown
+    assert (seen, table.menu_row) == ([1], None)
+    table.row_menu_opened.connect(lambda: setattr(table, "rows", []))
+    assert not table.open_row_menu(0)  # its callbacks removed its row
+    assert not TableView(rows=[["Kitchen"]]).open_row_menu(0)  # no menu
+
+
+def test_a_record_s_menu_stays_on_its_record_through_new_columns() -> None:
+    orders = OrderMenusMainView().orders
+    orders.open_row_menu(2)
+    orders.columns = [Column("client", "Client")]  # each row's cells change
+    assert orders.menu_row == 2
+
+
+def test_a_record_the_user_edits_keeps_its_menu_under_its_new_key() -> None:
+    table = RecordTableView[Order](
+        columns=[Column("number", "Order"), Column("client", "Client", editable=True)],
+        records=list(ORDERS),
+        row_menu=OrderMenu(),
+    )  # no details: each record is its own key, which the edit changes
+    table.open_row_menu(0)
+    table.edit_cell(0, 1, "Martine")
+    assert table.menu_row == 0
+    table.records = [*table.records[1:], table.records[0]]
+    assert table.menu_row == 2
+
+
+@define_view
+class _PickFileMenu(Menu):
+    pick: PickFileAction = child(PickFileAction)
+
+
+@define_view
+class _SubmenuMenu(Menu):
+    orders: OrderMenu = child(OrderMenu)
+
+
+@pytest.mark.parametrize(
+    ("menu", "entry"),
+    [(_PickFileMenu, "PickFileAction"), (_SubmenuMenu, "OrderMenu")],
+)
+def test_a_row_s_menu_refuses_an_entry_a_row_s_list_can_t_show(
+    menu: type[Menu], entry: str
+) -> None:
+    # a file action runs through a form of its own on the web, and a submenu shows on Qt only
+    with pytest.raises(TypeError, match=f"SeparatorAction entries, not a {entry}"):
+        TableView(row_menu=menu())

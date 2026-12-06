@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 from typing import TYPE_CHECKING, Any, cast
 
 from typing_extensions import Protocol, override
@@ -9,18 +10,26 @@ from typing_extensions import Protocol, override
 from composeui.core._views.tables import SourceTableByPosition
 from composeui.core.registry import RendererType
 from composeui.core.renderer import ViewLike
-from composeui.core.view import CellKind, SelectionMode
+from composeui.core.view import ActionView, CellKind, SelectionMode, SeparatorAction
+from composeui.textualcore._renderers.actions import (
+    TextualActionRenderer,
+    _action_label,
+    _ComposeUIApp,
+)
 from composeui.textualcore._renderers.forms import _widget_of
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer, refresh_once_mounted
 from composeui.textualcore.widgets.composefiltertable import ComposeFilterTable
+from composeui.textualcore.widgets.composemenubutton import ComposeMenuPopup
 from composeui.textualcore.widgets.composesourcetable import ComposeDataFilterTable
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
+    from textual.geometry import Region
+
     from composeui.core.signal import Signal
-    from composeui.core.view import CellStyle, CellWidget, HeaderGroup, NodeMark, View
+    from composeui.core.view import CellStyle, CellWidget, HeaderGroup, Menu, NodeMark, View
 
 
 class SourceTableViewLike(ViewLike, Protocol):
@@ -237,6 +246,8 @@ class TableViewLike(ViewLike, Protocol):
     cell_styles: dict[tuple[int, int], CellStyle]
     header_groups: list[HeaderGroup]
     row_headers: list[str]
+    row_menu: Menu | None
+    menu_row: int | None
 
     @property
     def children_views(self) -> list[View]: ...
@@ -244,6 +255,7 @@ class TableViewLike(ViewLike, Protocol):
     def row_has_detail(self, row: int) -> bool: ...
     def expanded_details(self) -> dict[int, View]: ...
     def toggle_detail(self, row: int) -> None: ...
+    def open_row_menu(self, row: int) -> bool: ...
 
     def edit_cell(
         self,
@@ -271,6 +283,9 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
     `shown_rows`. A terminal's table shows only text: the details of the rows shown
     expanded show under the table, in the rows' order, each under its row's text. Each
     is rendered once built; the widget of a detail whose record is gone is removed.
+
+    The `row_menu` is a popup list under the cursor's row (see `ComposeTable`), its
+    entries as `open_row_menu` leaves them; it closes when its row is gone.
     """
 
     def __init__(self, view: TableViewLike) -> None:
@@ -307,8 +322,15 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
                 # a terminal's arrow has no tooltip: the arrow says it
                 "expand_text": lambda _view, _table, _value: None,
                 "collapse_text": lambda _view, _table, _value: None,
+                # the name of the web's "⋮" button only
+                "menu_text": lambda _view, _table, _value: None,
+                # set once, and rendered with the table
+                "row_menu": lambda _view, _table, _value: None,
+                "menu_row": self._refresh_menu_row,
             }
         )
+        #: the row menu's popup while it shows
+        self._menu_popup: ComposeMenuPopup | None = None
 
     @override
     def render(self) -> None:
@@ -323,6 +345,13 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
             table.check_all_clicked.connect(self._check_all)
             table.header_clicked.connect(self._sort_by)
             table.detail_toggled.connect(self._toggle_detail)
+            table.row_menu_requested.connect(self._open_row_menu)
+            menu = self._view.row_menu
+            for entry in [] if menu is None else menu.children_views:
+                if isinstance(entry.renderer, TextualActionRenderer):
+                    # picked only while the table is enabled and shown
+                    entry.renderer.menu_button = table
+                    entry.renderer.is_row_entry = True
             table.widget_of = self._cell_widget
             bar.check = self._view.filter_error
             bar.placeholder = lambda column, is_pattern: self._view.filter_placeholder(
@@ -333,6 +362,51 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
             bar.filter_added.connect(self._add_filter)
             bar.filter_removed.connect(self._remove_filter)
             bar.filters_cleared.connect(self._clear_filters)
+
+    def _open_row_menu(self, position: int, under: Region) -> None:
+        """List the row menu's shown entries under the row, as its callbacks leave them."""
+        menu = self._view.row_menu
+        if menu is None or not self._view.open_row_menu(self._view.shown_rows[position]):
+            return
+        shown = [
+            child
+            for child in menu.children_views
+            if isinstance(child, (ActionView, SeparatorAction)) and child.is_visible
+        ]
+        entries = [
+            None
+            if isinstance(child, SeparatorAction)
+            else (
+                _action_label(
+                    text=child.text, is_checkable=child.is_checkable, is_checked=child.is_checked
+                ),
+                child.is_enabled,
+            )
+            for child in shown
+        ]
+        app = self._get_app()
+        assert app is not None  # the table asked, mounted
+        popup = self._menu_popup = ComposeMenuPopup(entries, under)
+        app.push_screen(popup, functools.partial(self._pick_entry, shown))
+
+    def _pick_entry(self, shown: Sequence[View], index: int | None) -> None:
+        self._menu_popup = None  # the only one: a popup is modal
+        if index is None or self._view.menu_row is None:  # closed, or its row gone
+            return
+        action = shown[index]
+        assert isinstance(action, ActionView)
+        app = self._get_app()
+        assert isinstance(app, _ComposeUIApp)
+        app.trigger(action)
+
+    def _refresh_menu_row(
+        self, _view: TableViewLike, _rendered_object: ComposeFilterTable, value: int | None
+    ) -> None:
+        popup = self._menu_popup
+        # only from the top: `dismiss` pops the top screen, whichever it is; a popup covered
+        # (by a dialog of a job's callback) refuses its pick instead
+        if value is None and popup is not None and popup.app.screen is popup:
+            popup.dismiss(None)
 
     @classmethod
     def _refresh_headers(

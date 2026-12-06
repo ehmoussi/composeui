@@ -10,6 +10,7 @@ import pytest
 from qtpy.QtCore import QEvent, QModelIndex, QObject, QPoint, QRect, Qt, QTimer
 from qtpy.QtGui import (
     QColor,
+    QContextMenuEvent,
     QHelpEvent,
     QImage,
     QKeySequence,
@@ -24,6 +25,7 @@ from qtpy.QtWidgets import (
     QHeaderView,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QToolTip,
     QWidget,
 )
@@ -70,6 +72,7 @@ from tests.tables import (
     GatedSource,
     MillionRowsMainView,
     MillionSource,
+    OrderMenusMainView,
     OrdersMainView,
     Part,
     PartsTableView,
@@ -2098,3 +2101,34 @@ def test_a_row_s_arrow_shows_its_detail_under_its_cells_without_selecting_the_ro
         orders.records = list(ORDERS[:1])
     assert orders.expanded_rows == [0]
     assert _is_under_cells(table, 0, box, cells)
+
+
+def test_a_right_click_on_a_row_pops_its_menu_up_under_the_pointer(qtbot: QtBot) -> None:
+    view = OrderMenusMainView()
+    view.orders.order_menu.open_order.shortcut = "Ctrl+D"
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    table = _table(view.orders)
+    viewport = table.viewport()
+    (menu,) = table.findChildren(QMenu)
+    # its key does nothing there, the menu acting on the row it opened on: not shown
+    assert not menu.actions()[0].isShortcutVisibleInContextMenu()
+    opened: list[int] = []
+    view.orders.row_menu_opened.connect(opened.append)
+
+    # the menu key, no row current yet: no row's menu
+    QApplication.sendEvent(
+        table, QContextMenuEvent(QContextMenuEvent.Reason.Keyboard, QPoint(), QPoint())
+    )
+    assert (opened, menu.isVisible()) == ([], False)
+    point = viewport.mapToGlobal(table.visualRect(table.model().index(2, 1)).center())
+    QApplication.sendEvent(
+        viewport,
+        QContextMenuEvent(QContextMenuEvent.Reason.Mouse, viewport.mapFromGlobal(point), point),
+    )
+    assert opened == [2]
+    qtbot.waitUntil(menu.isVisible)
+    assert menu.geometry().topLeft() == point

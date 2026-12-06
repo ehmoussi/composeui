@@ -1,4 +1,4 @@
-"""The rules of the tables that every backend follows: their colored columns."""
+"""The rules of the tables that every backend follows: their colored columns, their row menus."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import pytest
 from composeui.core.colorscale import ColorScale
 from composeui.core.view import ListSource
 from tests.colorscales import SAMPLES, ColoredTablesMainView
+from tests.tables import ORDERS, OrderMenusMainView
 
 if TYPE_CHECKING:
     from composeui.core.view import RecordTableView, SourceTableView
@@ -87,3 +88,42 @@ async def test_a_new_scale_colors_the_cells_again(
             else:
                 main_view.tables.source.column_colors = {"temperature": scale}
         assert driver.cell_look(table, 2, 1) == look
+
+
+@pytest.mark.asyncio
+async def test_a_row_s_menu_shows_its_entries_as_its_callbacks_set_them_for_the_row(
+    driver: Driver,
+) -> None:
+    main_view = OrderMenusMainView()
+    orders = main_view.orders
+    opened: list[int] = []
+    orders.row_menu_opened.connect(opened.append)
+    async with driver.open(main_view):
+        # 102 has no parts: Clear the parts disabled for it alone
+        await driver.open_row_menu(orders, 1)
+        assert driver.menu_entries(orders) == [("Open", True), ("Clear the parts", False)]
+        assert (opened, orders.menu_row) == ([1], 1)
+        await driver.pick_menu_entry(orders, "Open")  # closes it
+        await driver.open_row_menu(orders, 0)
+        assert driver.menu_entries(orders) == [("Open", True), ("Clear the parts", True)]
+        # the entry's callback acts on the menu's row
+        await driver.pick_menu_entry(orders, "Clear the parts")
+        assert [order.parts for order in orders.records] == [(), (), ORDERS[2].parts]
+
+        await driver.open_row_menu(orders, 2)
+        async with driver.by_code():
+            # its row moved, its record changed: found by its key, the order's number
+            orders.records = [attrs.evolve(ORDERS[2], client="Bernard SA"), ORDERS[0]]
+        assert orders.menu_row == 0
+        assert driver.menu_entries(orders) == [("Open", True), ("Clear the parts", True)]
+        async with driver.by_code():
+            orders.records = [ORDERS[0]]  # its row gone: the menu closes
+        assert orders.menu_row is None
+        assert driver.menu_entries(orders) == []
+
+        # a row that the menu's callbacks remove shows no menu
+        async with driver.by_code():
+            orders.row_menu_opened.connect(lambda: setattr(orders, "records", []))
+        await driver.open_row_menu(orders, 0)
+        assert (orders.records, orders.menu_row) == ([], None)
+        assert driver.menu_entries(orders) == []

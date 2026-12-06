@@ -134,7 +134,15 @@ class WebRenderer(Renderer[TView, str]):
     @property
     def takes_events(self) -> bool:
         """Whether a browser's event may act on the view: enabled and shown, as its page says."""
-        return self.is_enabled and self._is_view_shown
+        return (
+            self.is_enabled
+            and self._is_view_shown
+            and (self.parent is None or self.parent.passes_events(self))
+        )
+
+    def passes_events(self, _child: WebRenderer[Any]) -> bool:
+        """Tell whether `_child` takes the browser's events itself, not this renderer for it."""
+        return True
 
     @property
     def _is_view_shown(self) -> bool:

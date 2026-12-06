@@ -10,6 +10,7 @@ from qtpy.QtCore import (
     QModelIndex,
     QObject,
     QPersistentModelIndex,
+    QPoint,
     QRect,
     QRectF,
     QSize,
@@ -17,7 +18,16 @@ from qtpy.QtCore import (
     QTimer,
     Signal,
 )
-from qtpy.QtGui import QColor, QHelpEvent, QIcon, QMouseEvent, QPainter, QPalette, QPixmap
+from qtpy.QtGui import (
+    QColor,
+    QContextMenuEvent,
+    QHelpEvent,
+    QIcon,
+    QMouseEvent,
+    QPainter,
+    QPalette,
+    QPixmap,
+)
 from qtpy.QtWidgets import (
     QAbstractItemDelegate,
     QAbstractItemView,
@@ -55,7 +65,7 @@ from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 from composeui.qtcore.widgets.qrowhover import QRowHover
 
 if TYPE_CHECKING:
-    from qtpy.QtCore import QAbstractItemModel, QPoint
+    from qtpy.QtCore import QAbstractItemModel
     from qtpy.QtGui import QKeyEvent, QPaintEvent
 
 _Index = Union[QModelIndex, QPersistentModelIndex]
@@ -768,6 +778,10 @@ class QTextTableView(QTableView):
     The rows of `set_details` start with a button (see `QDetailHeader`), whose click, or
     + and - on the row, emits `detail_toggled`. An expanded row is taller: its detail's
     widget shows under its cells, across the table, as tall as the widget asks.
+
+    A right click on a row emits `row_menu_requested` with the row and the point under the
+    pointer, and the keyboard's menu key (or Shift+F10) with the current row and the
+    bottom left corner of its cell, where a menu shows.
     """
 
     selected_rows_changed = Signal(list)
@@ -780,6 +794,7 @@ class QTextTableView(QTableView):
     browse_clicked = Signal(int, int)
     check_all_clicked = Signal(int)
     detail_toggled = Signal(int)
+    row_menu_requested = Signal(int, QPoint)
 
     def __init__(self) -> None:
         super().__init__()
@@ -916,6 +931,19 @@ class QTextTableView(QTableView):
             super().mouseDoubleClickEvent(event)
         finally:
             self._is_double_click = False
+
+    @override
+    def contextMenuEvent(self, event: QContextMenuEvent) -> None:
+        viewport = self.viewport()
+        assert viewport is not None
+        if event.reason() is QContextMenuEvent.Reason.Keyboard:
+            index = self.currentIndex()
+            point = viewport.mapToGlobal(self.visualRect(index).bottomLeft())
+        else:
+            point = event.globalPos()
+            index = self.indexAt(viewport.mapFromGlobal(point))
+        if index.isValid():
+            self.row_menu_requested.emit(index.row(), point)
 
     def _hold_edit(self, row: int, column: int, text: str) -> None:
         # Qt commits the editor's text before closing it: a callback answering the edit with

@@ -27,12 +27,15 @@ from composeui.core.renderer import ViewLike
 from composeui.core.view import (
     CHECKED_TEXTS,
     SEARCH_DELAY_MS,
+    ActionView,
     BadgeRole,
     CellKind,
     NodeMark,
     SelectionMode,
+    SeparatorAction,
     as_pattern,
 )
+from composeui.webcore._renderers.actions import _between_items
 from composeui.webcore._renderers.files import _PATH_KINDS, _FilesTexts, _ServerFiles
 from composeui.webcore.changes import _DIRTY
 from composeui.webcore.serverfiles import resolve_roots
@@ -51,7 +54,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from composeui.core.signal import Signal
-    from composeui.core.view import CellStyle, CellWidget, HeaderGroup, View
+    from composeui.core.view import CellStyle, CellWidget, HeaderGroup, Menu, View
 
 
 #: the rows of a large table the page draws at once, around those scrolled to
@@ -61,6 +64,9 @@ SOURCE_TABLE_WINDOW_ROWS = 100
 #: element's height (about 33M pixels in Chrome, 17M in Firefox)
 SOURCE_TABLE_SCROLLED_ROWS = 400_000
 
+
+#: a line between two groups of a row menu's entries
+_MENU_SEPARATOR: Final = Markup('<li role="separator"><hr class="my-1 border-base-300 p-0"></li>')
 
 #: a badge's color by its role, the theme's (whole names: `make css` finds them here); the
 #: neutral one the text's own
@@ -99,10 +105,14 @@ class TableViewLike(ViewLike, Protocol):
     row_headers: list[str]
     expand_text: str
     collapse_text: str
+    row_menu: Menu | None
+    menu_row: int | None
+    menu_text: str
 
     @property
     def children_views(self) -> list[View]: ...
     def activate_selected(self) -> None: ...
+    def open_row_menu(self, row: int) -> bool: ...
     def row_has_detail(self, row: int) -> bool: ...
     def expanded_details(self) -> dict[int, View]: ...
     def toggle_detail(self, row: int) -> None: ...
@@ -565,6 +575,15 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
     once built, and dropped from it once its record is gone. The page holds only the details
     of the rows shown.
 
+    With a `row_menu`, each row ends with a "⋮" button, named by `menu_text`, whose click
+    (or the keyboard's menu key on the row, see `tables.js`) posts its row. The answer
+    swaps the row's cell with the list of the entries as `open_row_menu` leaves them, and
+    the cell of the row opened before without its list. The list is a popover anchored to
+    the button, which `tables.js` shows. An entry posts its place in the menu and the
+    number of the opening, refused for an older one, a row gone, or an entry disabled or
+    hidden since. The entries' own renderers take no event: the table takes them for them.
+    An entry changed while its list is open shows as changed at the next opening.
+
     The table shows `shown_rows`, each row keeping the id of its index in `rows`. A
     sortable column's header is a button sorting by it. While a column filters, the bar
     above the table has a search, posted as the user types, and "+ Filter", opening an
@@ -575,6 +594,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
     """
 
     _role = "table"
+    _parts_inside = MappingProxyType({**_BAR_PARTS_INSIDE, "body": ("menu",)})
 
     def __init__(self, view: TableViewLike) -> None:
         super().__init__(view)
@@ -616,8 +636,18 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 "queued_text": self._part_marker("body"),
                 "expand_text": self._part_marker("body"),
                 "collapse_text": self._part_marker("body"),
+                # set once
+                "row_menu": lambda _view, _rendered_object, _value: None,
+                "menu_text": self._part_marker("body"),
+                "menu_row": self._part_marker("menu"),
             }
         )
+        #: counts the menu's openings: an entry posted from an older one is refused
+        self._menu_opening = 0
+        #: the row whose list of entries the page holds filled
+        self._menu_list_row: int | None = None
+        #: the menu text and enabled state it was made for, and the cell's markup
+        self._menu_cell_template: tuple[tuple[str, bool], Markup] | None = None
         #: the details built, whose renderers are in the session
         self._details: list[View] = []
         #: whether a row has a detail, as `rows` were at a version
@@ -627,6 +657,18 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
     def render(self) -> None:
         super().render()
         self._render_details()
+        menu = self._view.row_menu
+        if menu is not None:
+            # disabled with the table, their events posted to it (see `passes_events`)
+            self._adopt(menu.children_views)
+
+    @override
+    def passes_events(self, child: WebRenderer[Any]) -> bool:
+        menu = self._view.row_menu
+        return menu is None or all(
+            child._view is not entry  # noqa: SLF001 (a renderer of this backend)
+            for entry in menu.children_views
+        )
 
     def _render_details(self) -> None:
         """Render the details expanded since into the session, and drop those gone."""
@@ -689,6 +731,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             "body": self._body_html,
             "files": self._files_html,
             "files-list": self._files_list_html,
+            "menu": self._menu_html,
         }
 
     @override
@@ -807,6 +850,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         if self._has_details():
             top.insert(0, Markup("<td{}></td>").format(span))
         bottom = []
+        corner = [Markup("<td{}></td>").format(span)] if self._view.row_menu is not None else []
         for column in range(len(headers)):
             group = self._view.header_group(column)
             if group is None:
@@ -820,7 +864,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                     )
                 )
             bottom.append(self._header_html(column, ""))
-        rows = Markup("<tr>{}</tr>").format(Markup("").join(top)) + (
+        rows = Markup("<tr>{}</tr>").format(Markup("").join([*top, *corner])) + (
             Markup("<tr>{}</tr>").format(Markup("").join(bottom)) if groups else ""
         )
         return self._table_part(
@@ -874,7 +918,10 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             max(len(self._view.headers), 1)
             + (1 if self._view.row_headers else 0)
             + (1 if has_details else 0)
+            + (1 if self._view.row_menu is not None else 0)
         )
+        # the body holds the entries of the menu's row, as the menu part does
+        self._menu_list_row = self._view.menu_row
         rows = Markup("").join(
             self._row_html(index, self._view.rows[index], position, styles, covered)
             + self._detail_html(index, details.get(index), columns)
@@ -965,6 +1012,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             cells = Markup('<th scope="row">{}</th>{}').format(header, cells)
         if self._has_details():
             cells = self._expander_html(index) + cells
+        if self._view.row_menu is not None:
+            cells += self._menu_cell_html(index)
 
         is_selected = index in self._view.selected_rows
         if self._is_multiple():
@@ -1020,6 +1069,96 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             turn="" if is_expanded else " -rotate-90",
             icon=_icon("chevron"),
         )
+
+    def _menu_cell_html(self, row: int, *, oob: bool = False) -> Markup:
+        """Render the cell of a row's "⋮" button, with its list for the menu's row only."""
+        # the same for every row but its number: escaped once, rather than for each row
+        key = (self._view.menu_text, self.is_enabled)
+        if self._menu_cell_template is None or self._menu_cell_template[0] != key:
+            # the button's own id, so htmx gives it the focus back, and `tables.js` shows
+            # its list again, when its cell or the body is swapped
+            template = Markup(
+                '<td id="{widget_id}-menu-cell-{{row}}" class="w-0 px-1"{{oob}}>'
+                "<div data-row-menu>"
+                '<button id="{widget_id}-menu-{{row}}" type="button"{{anchor}}'
+                ' class="btn btn-ghost btn-xs btn-square" aria-haspopup="menu"'
+                ' aria-label="{text}" hx-post="/_composeui/widget/{widget_id}" hx-swap="none"'
+                """ hx-vals='{{{{"event": "open_menu", "row": "{{row}}"}}}}'{disabled}>"""
+                "⋮</button>{{list}}</div></td>"
+            ).format(
+                widget_id=self.widget_id,
+                # its braces kept as text by the row's own `format`, which reads the template
+                text=escape(self._view.menu_text).replace("{", "{{").replace("}", "}}"),
+                disabled="" if self.is_enabled else Markup(" disabled"),
+            )
+            self._menu_cell_template = (key, template)
+        is_menu_row = row == self._view.menu_row
+        return self._menu_cell_template[1].format(
+            row=row,
+            oob=self._oob(oob=oob),
+            # the list is placed by its button: one list at a time, one name per table
+            anchor=Markup(' style="anchor-name: --{}-menu"').format(self.widget_id)
+            if is_menu_row
+            else Markup(),
+            list=self._menu_list_html() if is_menu_row else Markup(),
+        )
+
+    def _menu_list_html(self) -> Markup:
+        """Render the list of the menu's entries, as `row_menu_opened` left them."""
+        menu = self._view.row_menu
+        assert menu is not None  # a row has a menu only then
+        items: list[tuple[bool, str]] = [
+            (
+                isinstance(entry, SeparatorAction),
+                _MENU_SEPARATOR
+                if isinstance(entry, SeparatorAction)
+                else self._menu_entry_html(place, entry),
+            )
+            for place, entry in enumerate(menu.children_views)
+            if isinstance(entry, (ActionView, SeparatorAction)) and entry.is_visible
+        ]
+        # a popover, over the page: the table's frame cuts what overflows it. Under its
+        # button, or over it, where the window has no room under it.
+        return Markup(
+            '<ul role="menu" tabindex="-1" popover class="dropdown dropdown-end menu my-1'
+            ' w-max min-w-40 rounded-box border border-base-300 bg-base-100 p-2 shadow-lg"'
+            ' style="position-anchor: --{widget_id}-menu; position-try-fallbacks: flip-block">'
+            "{items}</ul>"
+        ).format(
+            widget_id=self.widget_id,
+            items=Markup("").join(item for _, item in _between_items(items)),
+        )
+
+    def _menu_entry_html(self, place: int, entry: ActionView) -> Markup:
+        """Render an entry of the menu, posting its place in the menu and the opening's number."""
+        check = "✓ " if entry.is_checkable and entry.is_checked else ""
+        if not (self.is_enabled and entry.is_enabled):
+            return Markup(
+                '<li class="menu-disabled"><button type="button" role="menuitem" disabled>'
+                "{}{}</button></li>"
+            ).format(check, entry.text)
+        return Markup(
+            '<li><button type="button" role="menuitem"{post}>{check}{text}</button></li>'
+        ).format(
+            post=self._post(
+                {"event": "menu_entry", "entry": str(place), "opening": str(self._menu_opening)}
+            ),
+            check=check,
+            text=entry.text,
+        )
+
+    def _menu_html(self, *, oob: bool = False) -> Markup:
+        """Render the cells that changed: the one with a list before, then the menu row's."""
+        shown = set(self._view.shown_rows)
+        before, row = self._menu_list_row, self._view.menu_row
+        self._menu_list_row = row
+        cells = [
+            self._menu_cell_html(before, oob=oob)
+            if before is not None and before != row and before in shown
+            else Markup(),
+            self._menu_cell_html(row, oob=oob) if row is not None and row in shown else Markup(),
+        ]
+        return self._table_part(Markup("").join(cells), oob=oob)
 
     def _detail_html(self, row: int, detail: View | None, columns: int) -> Markup:
         """Render the row of an expanded row's detail, across the columns; "" for another row."""
@@ -1307,6 +1446,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             "select": self._select,
             "activate_row": self._activate_row,
             "toggle_detail": self._toggle_detail,
+            "open_menu": self._open_menu,
+            "menu_entry": self._pick_menu_entry,
         }
         if event in handlers:
             handlers[event](form)
@@ -1316,7 +1457,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
     def _posted_row(self, form: Mapping[str, str]) -> int | None:
         """Get the row that `form` names, or None for a row a stale page still shows."""
         row = form.get("row", "")
-        if not row.isdigit() or int(row) not in self._view.shown_rows:
+        # ASCII: `int` refuses other digits, such as "²", which `isdigit` takes
+        if not (row.isascii() and row.isdigit()) or int(row) not in self._view.shown_rows:
             # swap the table back as it now is
             self._mark_dirty(self._view, self.widget_id, self._view.rows)
             return None
@@ -1350,6 +1492,31 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         row = self._posted_row(form)
         if row is not None:
             self._view.toggle_detail(row)
+
+    def _open_menu(self, form: Mapping[str, str]) -> None:
+        row = self._posted_row(form)
+        if row is None:
+            return
+        self._menu_opening += 1
+        self._view.open_row_menu(row)
+        # its entries as the callbacks left them, or its list emptied, its row gone
+        self._mark_parts("menu")
+
+    def _pick_menu_entry(self, form: Mapping[str, str]) -> None:
+        menu = self._view.row_menu
+        place = form.get("entry", "")
+        entries = [] if menu is None else menu.children_views
+        is_place = place.isascii() and place.isdigit() and int(place) < len(entries)
+        entry = entries[int(place)] if is_place else None
+        if (
+            form.get("opening") != str(self._menu_opening)
+            or self._view.menu_row is None
+            or not isinstance(entry, ActionView)
+            or not (entry.is_visible and entry.is_enabled)
+        ):
+            self._mark_parts("menu")  # the list as it now is
+            return
+        entry.triggered.emit()
 
     def _sort(self, form: Mapping[str, str]) -> None:
         column = self._column(form, self._view.sortable_columns)

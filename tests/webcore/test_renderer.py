@@ -162,8 +162,8 @@ def _states(main_view: MainView) -> Iterator[str]:
     """Bring `main_view` to each state that shows other text, naming it once there.
 
     As first shown; then with what only shows on demand: dialogs, a list of the server's
-    files, a cell's field, an upload's files, a table's search, its filter editor, and the
-    error or chip of each column filtered.
+    files, a cell's field, an upload's files, a row's menu, a table's search, its filter
+    editor, and the error or chip of each column filtered.
     """
     yield "as first shown"
     tables: list[tuple[TableView, WebTableRenderer]] = []
@@ -180,7 +180,9 @@ def _states(main_view: MainView) -> Iterator[str]:
         if isinstance(view, TableView) and isinstance(renderer, WebTableRenderer):
             tables.append((view, renderer))
             _open_cell(view, renderer)
-    yield "dialogs open, a cell edited, the server's files listed, files given"
+            if view.row_menu is not None and view.rows:
+                renderer.dispatch("open_menu", {"row": "0"})
+    yield "dialogs open, a cell edited, the server's files listed, files given, a menu open"
     for view, renderer in tables:
         view.search = _HOSTILE  # last: it hides every row
         for column in view.filterable_columns:

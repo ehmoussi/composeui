@@ -6,12 +6,13 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Literal, Optional, TypeVar
 
 from qtpy.QtCore import QCoreApplication, QLocale, QPoint, Qt
-from qtpy.QtGui import QBrush
+from qtpy.QtGui import QBrush, QContextMenuEvent
 from qtpy.QtWidgets import (
     QAbstractButton,
     QApplication,
     QComboBox,
     QLineEdit,
+    QMenu,
     QPlainTextEdit,
     QRadioButton,
     QTableView,
@@ -215,6 +216,34 @@ class QtDriver:
         )
         return background, text
 
+    async def open_row_menu(self, view: View, position: int) -> None:
+        table = _widget(view).findChild(QTableView)
+        assert isinstance(table, QTableView)
+        table.selectRow(position)
+        self._focus(table)
+        # the menu key's event, which the system's plugin (xcb, Windows) makes, not offscreen's
+        QApplication.sendEvent(
+            table, QContextMenuEvent(QContextMenuEvent.Reason.Keyboard, QPoint(), QPoint())
+        )  # the menu pops up at once, if it does
+
+    def menu_entries(self, view: View) -> list[tuple[str, bool]]:
+        menu = _shown_menu(view)
+        if menu is None:
+            return []
+        return [
+            (action.text(), action.isEnabled())
+            for action in menu.actions()
+            if action.isVisible() and not action.isSeparator()
+        ]
+
+    async def pick_menu_entry(self, view: View, text: str) -> None:
+        menu = _shown_menu(view)
+        assert menu is not None
+        (action,) = [action for action in menu.actions() if action.text() == text]
+        place = menu.actionGeometry(action).center()
+        self._qtbot.mouseClick(menu, Qt.MouseButton.LeftButton, pos=place)
+        self._qtbot.waitUntil(lambda: not menu.isVisible())
+
     def _open_search(self, field: QValueComboBox[object]) -> _SearchPopup:
         """Open the list with a search of `field` by a click, unless it's open."""
         popup = field.search_popup
@@ -233,6 +262,12 @@ class QtDriver:
         widget.setFocus()
         self._qtbot.waitUntil(widget.hasFocus)
         return widget
+
+
+def _shown_menu(view: View) -> Optional[QMenu]:
+    """Find the row menu that `view`'s table shows, None while none shows."""
+    shown = [menu for menu in _widget(view).findChildren(QMenu) if menu.isVisible()]
+    return shown[0] if shown else None
 
 
 def _text_boxes(view: View) -> list[QLineEdit | QPlainTextEdit]:

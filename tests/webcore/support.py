@@ -93,6 +93,7 @@ from tests.tables import (
     CellWidgetsMainView,
     DataFilesTableMainView,
     EditableTableMainView,
+    OrderMenusMainView,
     SortedRoomsMainView,
     StyledTablesMainView,
 )
@@ -399,6 +400,7 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     _PicturesMainView,
     SwitchMainView,
     HeatmapsMainView,
+    OrderMenusMainView,
 ]
 with contextlib.suppress(ImportError):  # the beam needs NumPy, of the mesh extra
     from examples.beam import BeamMainView
