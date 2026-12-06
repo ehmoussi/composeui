@@ -321,8 +321,8 @@ uv sync --group dev --group docs --all-extras
   `composeui.core`, add its page and its entry in `docs/api/index.md`.
 - **The widget catalog is built from the views.** The `widget-catalog` directive
   (`docs/_ext/widgetcatalog.py`) lists each view of the modules of `core/_views/` that has a
-  `_renderer_key`, by module, with the first paragraph of its docstring. A column per backend says
-  whether its `RENDERERS` has the key. A new widget, or a new backend, is in the catalog
+  `_renderer_key`, by module, with the first paragraph of its docstring. Each backend column
+  shows a screenshot for a renderer in its `RENDERERS`. A new widget or backend is in the catalog
   without a change to `docs/widgets.md`.
 - **A warning fails the build**, as a broken link or a docstring that autodoc cannot read.
 - **`tests/test_docs.py` checks examples and navigation:** that the examples import only public
@@ -344,6 +344,12 @@ uv sync --group dev --group docs --all-extras
   use `.\make.ps1 widget-screenshots -Widgets ButtonView, RowInputView`. The Qt `MeshView`
   capture needs a display with OpenGL. Add sample data to `docs/widget_previews.py` when a
   new widget needs it. Commit the generated images with the catalog change.
+
+- **The user guide also shows its Python examples.** Run
+  `uv run --group browser python docs/guide_screenshots.py` to capture them in
+  `docs/images/guide/`. Pass names such as `searchable-choice` to capture specific examples.
+  The script reads the Python snippets from the guide and supplies any sample data they need.
+  Use the catalog images for comparisons that do not accompany a code example.
 
 ## Continuous integration
 

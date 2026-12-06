@@ -15,6 +15,8 @@ The user cannot edit it. On every backend, each line break (`\n`) in the text st
 and a line too long for the page wraps to the next line. A word longer than a line, such as a
 path, breaks where the line ends.
 
+![The read-only label says No pipe yet](../images/guide/label-web.png)
+
 ```python
 from composeui.core.view import LabelView, child
 
@@ -45,6 +47,10 @@ sets them.
 A `ButtonView` is a button that the user clicks (`clicked`), for example under a form to
 submit it. `text` names it.
 
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![Apply filters is a desktop push button](../images/widgets/ButtonView-qt.png) | ![Apply filters appears as a focused terminal button](../images/widgets/ButtonView-textual.png) | ![Apply filters appears as a primary button](../images/widgets/ButtonView-web.png) |
+
 Its `variant` (`ButtonVariant`) tells the actions apart:
 
 - **`PRIMARY`,** the default, is the main action of the page, for example to submit its form.
@@ -61,6 +67,10 @@ red text. Textual and the web color the button by its variant.
 A `SwitchView` is a check box drawn as a switch: a track with a knob. Use it for a setting
 that applies as soon as the user turns it on or off, such as live updates. Use a check box
 for an option that the app reads later, for example when the user submits a form.
+
+| Check box | Switch |
+| --- | --- |
+| ![A checked box labeled Live updates](../images/guide/checkbox-web.png) | ![The Live updates switch is on](../images/guide/switch-web.png) |
 
 ```python
 from attrs import field
@@ -100,10 +110,14 @@ out as a switch.
 The `help` of a labeled row says what to enter. A "?" button beside the label shows it.
 A click, a tap, or the keyboard opens it. Textual shows the help as a hint under the label.
 
+![The help button reveals a hint beside the room name field](../images/guide/form-help-web.png)
+
 ## Text area
 
 A `TextAreaView` takes several lines of text, for example a comment. Its `text` holds the
 lines, separated by `"\n"`. In a form, use `LabelRowTextAreaView`.
+
+![A labeled text area holds two lines about a room](../images/widgets/LabelRowTextAreaView-web.png)
 
 - **Enter** starts a new line. The field emits `editing_finished` when it loses the focus after
   a change.
@@ -149,6 +163,10 @@ class StudyView(MainView):
     def write_input(self, folder: Path) -> None:
         (folder / "study.comm").write_text(self.commands.text, encoding="utf-8")
 ```
+
+| Qt | Web |
+| --- | --- |
+| ![The study editor shows command text](../images/guide/text-editor-qt.png) | ![The browser shows the same study commands in the editor](../images/guide/text-editor-web.png) |
 
 - **The text as in a file.** The text shows in a fixed-width font, with the numbers of its
   lines on its left. A long line scrolls sideways rather than wrapping, except on the web in a
@@ -223,6 +241,10 @@ What each backend shows:
 An `IntInputView` takes a whole number between its `minimum` and `maximum`, for example
 an hour of the day.
 
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![The number 12 has spin buttons beside it](../images/widgets/IntInputView-qt.png) | ![The number 12 appears in a terminal text field](../images/widgets/IntInputView-textual.png) | ![The number 12 appears in a browser field](../images/widgets/IntInputView-web.png) |
+
 - **Qt** shows a spin box, which keeps the number in range.
 - **The other backends** show a text field for digits. They do not refuse a number out of
   range (Textual marks it), so validate the number.
@@ -234,6 +256,8 @@ memory typed as "4 GB" or "4096 MB". The app gives two functions:
 
 - **`parse`** reads a text into a value. It raises `ValueError` for a text that it can't read.
 - **`format`** writes a value as text. `parse` must read that text back.
+
+![The input displays a numeric value with its GB unit](../images/guide/parsed-input-web.png)
 
 ```python
 from __future__ import annotations
@@ -294,6 +318,10 @@ on the web.
 A `DateInputView` takes a `datetime.date`, for example the first day of a booking, or no
 date (`None`).
 
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![A date field has a calendar button](../images/widgets/DateInputView-qt.png) | ![The date is typed in a terminal field](../images/widgets/DateInputView-textual.png) | ![A calendar icon sits at the end of the field](../images/widgets/DateInputView-web.png) |
+
 The user types the date in the format that `date_format` gives (`dd`, `MM`, `yyyy`).
 ISO 8601 is always understood. The catalogs translate `date_format` as text, so the format
 follows the main view's language: "MM/dd/yyyy" in English, "dd/MM/yyyy" in French.
@@ -316,6 +344,8 @@ A `DateRangeInputView` takes a range of dates, for example the days of the trips
 `value` is a pair: the first and the last day. Either can be `None`, for a range open on that
 side. It shows two date fields, each typed or picked as a [date input](#date-input)'s, named by
 `start_text` ("Start") and `end_text` ("End").
+
+![The first date is September 1, 2014, and the end date is empty](../images/guide/date-range-web.png)
 
 ```python
 import datetime
@@ -346,6 +376,8 @@ web shows two daisyUI fields, each with its Cally calendar.
 With `has_search`, a `ComboBoxView` opens its list with a search field, for a long list of
 `values`, such as the groups of a mesh. The list shows only the choices whose label holds the
 text of the search, in any case.
+
+![The Mesh group search for 0012 shows matching group names](../images/guide/searchable-choice-web.png)
 
 ```python
 from composeui.core.view import FormView, LabelRowComboBoxView, child, define_view
@@ -401,6 +433,8 @@ What each backend shows, with `has_search`:
 A `CheckListView` and a `MultiComboBoxView` pick several of their `values`, for example the bases
 that a dashboard shows. A check list shows a check box per choice. A multi-combobox shows the
 same list in a drop-down list, for a long list or a narrow sidebar.
+
+![The Bases field shows Unter above the selected Morning, Noon, and Evening choices](../images/guide/multiple-choices-web.png)
 
 ```python
 from composeui.core.view import (
@@ -465,6 +499,10 @@ Each has its row views: `RowCheckListView`, `LabelRowCheckListView`, `RowMultiCo
 A `FilePathInputView` takes the path of a file, for example a data file or a template file
 for the app to read. The user types the path, or picks the file with the "…" button beside
 the field.
+
+| Qt | Web |
+| --- | --- |
+| ![The Measurements field has a browse button and a reload button](../images/guide/file-path-qt.png) | ![The Measurements field offers browsing and reloading](../images/guide/file-path-web.png) |
 
 ```python
 from composeui.core.view import FormView, LabelRowFilePathInputView, child, define_view
@@ -597,6 +635,8 @@ class MeshForm(FormView):
     )
 ```
 
+![The Mesh field holds the relative path inputs/model.med](../images/guide/relative-path-web.png)
+
 - **`text` keeps the relative path.** `path` reads it from `base_folder`: "inputs/model.med"
   reads as `~/studies/beam/inputs/model.med`. An absolute path reads as it is.
 - **A picked path inside `base_folder`** shows relative to it, and one outside it shows whole.
@@ -618,6 +658,10 @@ it: the app sets it, for example from the study that it opens.
 button and the file's name. It has no text field: the user can pick a file, but cannot type a
 path of the server. Use it for a public app. Use a [file path input](#file-path-input) when the
 user names a file that stays where it is.
+
+| Textual | Web |
+| --- | --- |
+| ![The terminal offers a CSV chooser](../images/guide/file-upload-textual.png) | ![The browser offers a CSV chooser](../images/guide/file-upload-web.png) |
 
 ```python
 from composeui.core.view import (
@@ -738,6 +782,8 @@ What each backend does:
 Set `drop_area=True` to show the view as an area that takes the files the user drops on it, with
 the button inside. Use it for the first step of a task, such as the files of a new study.
 
+![An outlined upload area contains a Choose files button](../images/guide/file-drop-area-web.png)
+
 ```python
 from composeui.core.view import (
     FileUploadView,
@@ -821,6 +867,8 @@ folder, until an app starts again: the start removes them.
 A `FolderPathInputView` takes the path of a folder, for example where the app writes its
 results. The user types the path, or picks the folder with the "…" button beside the field.
 
+![The Results folder field has an ellipsis button](../images/guide/folder-path-web.png)
+
 ```python
 from pathlib import Path
 
@@ -863,6 +911,8 @@ What the "…" button opens:
 A `SavePathInputView` takes the path of a file to save, for example a report that the app
 writes. The file may not exist yet. The user types the path, or picks it with the "…"
 button beside the field.
+
+![The Report field has an ellipsis button for choosing a PDF path](../images/guide/save-path-web.png)
 
 ```python
 from pathlib import Path
@@ -914,6 +964,8 @@ What the "…" button opens:
 
 A `DownloadView` is a button that gives the user a file that the app makes, for example a
 report. The web downloads the file in the browser. Qt and Textual ask where to save it.
+
+![The two-pipe summary has an Export CSV button](../images/guide/download-web.png)
 
 `content` is a function of the app that makes the file. ComposeUI calls it at each click, so the
 file holds what the app shows at that moment: rows that the user added after the app started are
@@ -1179,6 +1231,10 @@ step. The value shows beside the track, so the row is no taller than the other r
 150 ms (`DRAG_REPORT_DELAY_MS`), and on release: the app's work on each step, such as a dashboard
 drawn again, would make the handle lag. A key or a click reports at once.
 
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![A track and a handle set 40 on Qt](../images/widgets/SliderView-qt.png) | ![A terminal slider displays the selected whole number](../images/widgets/SliderView-textual.png) | ![A filled track and a handle set 40 on the web](../images/widgets/SliderView-web.png) |
+
 Qt shows a horizontal `QSlider`, Textual ComposeUI's own slider, which the arrow keys
 move, and the web a range input.
 
@@ -1195,6 +1251,8 @@ the same with both values.
 
 A `FloatSliderView` is a slider for a decimal number, for example an opacity from 0 to 1. It has
 the same fields and signal as a `SliderView`, as `float` values.
+
+![The opacity slider shows 0.5](../images/guide/decimal-slider-web.png)
 
 ```python
 from composeui.core.view import FloatSliderView
@@ -1213,6 +1271,10 @@ A `RangeSliderView` picks a range of whole numbers with two handles, for example
 to show. Its `value` is a pair, the low and the high end, from `minimum` to `maximum` by
 `step`. A `FloatRangeSliderView` does the same with decimal numbers, with the exact steps of a
 [decimal slider](#decimal-slider).
+
+| Whole number | Decimal |
+| --- | --- |
+| ![The range covers hour 8 to hour 18](../images/guide/integer-range-web.png) | ![The distance ranges from 2.5 to 12.0](../images/guide/decimal-range-web.png) |
 
 ```python
 from composeui.core.view import FloatRangeSliderView, RangeSliderView
@@ -1243,6 +1305,10 @@ slider. The web stacks two range inputs on one track, named by `low_text` ("From
 A `ProgressBarView` shows how far a long task has gone: `value` steps out of `maximum`.
 While `maximum` is `None`, the bar shows only that the task runs.
 
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![A filled bar shows the work at 65 percent](../images/widgets/ProgressBarView-qt.png) | ![The terminal bar shows completed and remaining work](../images/widgets/ProgressBarView-textual.png) | ![The browser draws a blue progress bar](../images/widgets/ProgressBarView-web.png) |
+
 Qt shows a `QProgressBar`, Textual a `ProgressBar`, and the web a `<progress>` bar.
 
 [`src/examples/taskview.py`](../../src/examples/taskview.py) follows tasks that run in
@@ -1256,6 +1322,8 @@ It shows its `label` and its `value` in large type. A badge shows the change sin
 point: `delta` is the change, and `delta_text` says the point, for example "since
 yesterday". The sign of the change sets the color of the badge. To show a row of metrics,
 put them in a `HorizontalView`.
+
+![Completed tasks shows 42 with a change since yesterday](../images/guide/metric-web.png)
 
 Set `delta_format` to a Python number format, such as `".1f"` for one decimal place:
 
@@ -1295,6 +1363,8 @@ main_view.import_log.log_message = "The file has no column named radius."
 main_view.import_log.log_type = LogType.WARNING
 ```
 
+![The warning says the file has no column named radius](../images/guide/log-message-web.png)
+
 The view hides while `log_message` is empty. An error shows in red and a warning in orange. A
 [check of a row](building-views.md#check-a-form) writes the same two fields of the row, and the row
 shows its message under its field.
@@ -1330,6 +1400,8 @@ Edit and Delete buttons. The view fields of a subclass are its content, one abov
 other. They show only while `is_expanded` is true. The user clicks the `title` to expand
 or collapse the section (`toggled`).
 
+![The expanded Room details section reveals a sentence about the windows](../images/widgets/ExpanderView-web.png)
+
 Qt shows a header button with an arrow, Textual a `Collapsible`, and the web a `<details>`
 element.
 
@@ -1337,6 +1409,10 @@ element.
 
 A `TreeView` shows `nodes` in a tree, for example the buildings, floors, and rooms of a site.
 Each node is a `TreeNode` with its `label` and `children`.
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![Study 1 expands to show Monte Carlo completed and Sobol failed](../images/guide/tree-qt.png) | ![Terminal marks show Monte Carlo completed and Sobol failed](../images/guide/tree-textual.png) | ![The expanded study shows the two marked analyses](../images/guide/tree-web.png) |
 
 A path identifies a node: the `key`s from its top-level node down to it, for example
 `("Building A", "Floor 1")`. The key of a node is its label, unless you give one.
@@ -1388,6 +1464,8 @@ A `MarkdownView` shows read-only Markdown `text`, for example a help page or the
 a report. Its links open in the browser. The view never reads raw HTML in the text as
 markup: Qt and the web show it as text, and Textual leaves out its tags.
 
+![A Markdown heading and two list items render as formatted text](../images/widgets/MarkdownView-web.png)
+
 [`src/examples/pipeform.py`](../../src/examples/pipeform.py) has a help page.
 [`src/examples/markdownviewer.py`](../../src/examples/markdownviewer.py) shows a Markdown file
 (`uv run python -m examples.markdownviewer --markdown README.md --backend qt`).
@@ -1417,6 +1495,10 @@ class ReportMainView(MainView):
         figure.add_subplot().plot([0, 1, 2], [3, 1, 2])
         self.curve.show_figure(figure)
 ```
+
+| Qt | Textual without pixel graphics | Web |
+| --- | --- | --- |
+| ![Qt shows the Matplotlib curve for pressure over time](../images/guide/image-qt.png) | ![The terminal shows the description Pressure over time](../images/guide/image-textual.png) | ![The browser shows the same Matplotlib curve](../images/guide/image-web.png) |
 
 Set `image` again to show another image. `show_figure` draws the figure once: call it again after
 the figure changes. A file is read each time the image shows, so set `image` again after the file
@@ -1453,6 +1535,10 @@ a Matplotlib figure that a slider redraws in a [task](threads.md).
 
 A `DrawingView` shows a diagram made of lines, shapes, and text. To update the diagram, set a
 new `shapes` list. Each backend draws the shapes itself, without an image.
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![A beam has a point load labeled F = 25 kN](../images/guide/drawing-qt.png) | ![Terminal characters draw the beam and its load](../images/guide/drawing-textual.png) | ![The web draws the same beam and load](../images/guide/drawing-web.png) |
 
 ```python
 from composeui.core.view import (
@@ -1547,6 +1633,10 @@ differs in four ways:
 A `ConsoleView` shows plain text that the app adds to as it comes, for example the output of a
 solver that a [job](threads.md) runs. To show one message to the user, such as an error, use a
 [log message](#log-message) instead.
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![The completed solver output shows Step 1 and Done](../images/guide/console-qt.png) | ![The terminal console shows the same solver output](../images/guide/console-textual.png) | ![The browser console shows Step 1 and Done](../images/guide/console-web.png) |
 
 Call `append` with the new text, such as the output of a program that the job reports as its
 progress (see [Run an external program](threads.md#run-an-external-program)):
@@ -1649,6 +1739,10 @@ The standard File menu (`FileMenu`) provides study commands:
   Save As asks for a file.
 - **The web:** New, Open, and Save in the page header. Open uploads a study. Save downloads
   it instead of writing into the original file. There is no Save As or Exit.
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![The File menu lists New, Open, Save, Save As, and Exit](../images/widgets/FileMenu-qt.png) | ![The footer lists the File menu keyboard shortcuts](../images/widgets/FileMenu-textual.png) | ![The page header holds New, Open, and Save buttons](../images/widgets/FileMenu-web.png) |
 
 See [Saving and loading state](building-views.md#saving-and-loading-state) and
 [Unsaved changes](building-views.md#unsaved-changes). To leave out the File menu, set

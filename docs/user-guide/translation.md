@@ -73,6 +73,10 @@ base language (`fr.json`). Text that no catalog translates shows as written.
   the language shown checked, and it is not study data. A language that it cannot name shows
   its code. Name it in a subclass: `names = {**LanguageMenu.names, "eo": "Esperanto"}`.
 
+| Qt | Web |
+| --- | --- |
+| ![The menu offers English and Français with English selected](../images/widgets/LanguageMenu-qt.png) | ![The browser menu offers the two languages by name](../images/widgets/LanguageMenu-web.png) |
+
 [`src/examples/pipeform.py`](../../src/examples/pipeform.py) is translated into French. Start
 it with `uv run python -m examples.pipeform --backend qt --language fr`, or switch from its
 Language menu.

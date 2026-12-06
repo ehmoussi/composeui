@@ -1,0 +1,525 @@
+"""Take screenshots of interactive states shown in the user guide."""
+
+from __future__ import annotations
+
+import argparse
+from functools import partial
+from typing import TYPE_CHECKING
+
+import guide_examples as guide
+from screenshots import BACKENDS, IMAGES, Example, capture, configure_offscreen
+from widget_previews import (
+    Preview,
+    SampleForm,
+    SamplePage,
+    SampleSplitter,
+    open_dialog,
+)
+
+from composeui.core import view as views
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from playwright.sync_api import Page
+
+
+@views.define_view
+class WidePage(SamplePage):
+    width = views.PageWidth.WIDE
+
+
+@views.define_view
+class FullPage(SamplePage):
+    width = views.PageWidth.FULL
+
+
+@views.define_view
+class RunTable(views.RecordTableView[guide.Run]):
+    pass
+
+
+def _preview(make_view: Callable[[], views.View]) -> views.MainView:
+    return Preview(sample=make_view())
+
+
+def _room_name() -> SampleForm:
+    return SampleForm(
+        field=views.LabelRowInputView(
+            label="Room name",
+            help="Use the name on the room's door.",
+            log_message="Enter a room name.",
+        )
+    )
+
+
+def _show_help(page: Page) -> None:
+    page.get_by_role("button", name="Help").click()
+    page.get_by_text("Use the name on the room's door.", exact=True).wait_for()
+
+
+def _open_choices(page: Page) -> None:
+    page.locator('[aria-haspopup="listbox"]').click()
+    page.get_by_role("searchbox", name="Search").fill("0012")
+    page.get_by_role("option", name="GROUP_00012", exact=True).wait_for()
+    page.get_by_role("option", name="GROUP_00001", exact=True).wait_for(state="hidden")
+
+
+def _open_sidebar(page: Page) -> None:
+    page.locator("[data-sidebar-toggle]").click()
+    page.get_by_role("heading", name="New record").wait_for()
+
+
+def _show_results(page: Page) -> None:
+    page.get_by_role("navigation", name="Pages").get_by_role("link", name="Results").click()
+    page.get_by_role("cell", name="Main pipe", exact=True).wait_for()
+
+
+def _focus_splitter(page: Page) -> None:
+    divider = page.get_by_role("separator", name="Resize the panes")
+    divider.press("ArrowUp")
+
+
+def _focus_order_detail(page: Page) -> None:
+    page.get_by_role("button", name="Hide the details").focus()
+
+
+def _table_filters() -> views.RecordTableView[guide.Run]:
+    table = RunTable(
+        columns=[
+            views.Column("id", "Run"),
+            views.Column("radius", "Radius", sortable=True, filterable=True),
+        ],
+        records=[guide.Run("A", 18.0), guide.Run("B", 24.0), guide.Run("C", 16.0)],
+    )
+    table.filters = {1: "18..24"}
+    return table
+
+
+def _table_cell_widgets() -> views.TableView:
+    return views.TableView(
+        headers=["Keep", "Variable", "Role", "Distribution", "Help", "Data"],
+        rows=[
+            ["True", "Radius", "Input", "Normal", "Units", "radius.csv"],
+            ["False", "Mass", "Output", "Fixed", "Units", "mass.csv"],
+        ],
+        editable_columns=[0, 2, 5],
+        cell_widgets={
+            0: views.CellWidget.check_box(check_all=True),
+            2: views.CellWidget.combobox(["Input", "Output"]),
+            3: views.CellWidget.button(),
+            4: views.CellWidget.link(),
+            5: views.CellWidget.file_path({"CSV": (".csv",)}),
+        },
+    )
+
+
+def _table_header_styles() -> views.TableView:
+    return views.TableView(
+        headers=["Group", "Point", "Standard space", "Physical space"],
+        header_groups=[views.HeaderGroup("Coordinates", column=2, column_count=2)],
+        rows=[["A", "P1", "0.5", "12.0"], ["", "P2", "nan", "nan"]],
+        cell_styles={
+            (0, 0): views.CellStyle(row_span=2),
+            (1, 1): views.CellStyle(is_enabled=False),
+            (1, 2): views.CellStyle(background="#dc2626"),
+            (1, 3): views.CellStyle(background="#fde68a", mark=views.NodeMark.WARNING),
+        },
+    )
+
+
+def _table_job_states() -> views.TableView:
+    return views.TableView(
+        headers=["Run", "State"],
+        rows=[["Mesh", "Since 10:02"], ["Load", "2nd in line"]],
+        cell_styles={
+            (0, 1): views.CellStyle(mark=views.NodeMark.RUNNING, badge=views.BadgeRole.INFO),
+            (1, 1): views.CellStyle(mark=views.NodeMark.QUEUED, badge=views.BadgeRole.NEUTRAL),
+        },
+    )
+
+
+def _replace_file() -> views.DialogView:
+    return views.DialogView(
+        title="Replace file?",
+        text="report.txt already exists. Replace it?",
+        kind=views.DialogKind.CONFIRM,
+        is_destructive=True,
+        accept_text="Replace",
+    )
+
+
+def _study_tree() -> views.TreeView:
+    return views.TreeView(
+        nodes=[
+            views.TreeNode(
+                "Study 1",
+                [
+                    views.TreeNode("Monte Carlo", mark=views.NodeMark.DONE),
+                    views.TreeNode("Sobol", mark=views.NodeMark.ERROR),
+                ],
+                is_bold=True,
+            ),
+        ],
+        expanded=[("Study 1",)],
+    )
+
+
+def _documented_examples(card: str) -> list[Example]:
+    direct = {
+        "form-feedback": ("building-views", "Building views", "PipeMainView"),
+        "label": ("widgets", "Label", "summary"),
+        "file-drop-area": ("widgets", "Files dropped on an area", "NewStudyView"),
+        "download": ("widgets", "Download", "ResultsView"),
+        "parsed-input": ("widgets", "Text read by the app", "LimitsForm"),
+        "date-range": ("widgets", "Date range", "days"),
+        "multiple-choices": ("widgets", "Choices of several values", "filters"),
+        "file-path": ("widgets", "File path input", "DataForm"),
+        "folder-path": ("widgets", "Folder path input", "OutputForm"),
+        "save-path": ("widgets", "Save path input", "ReportForm"),
+        "decimal-slider": ("widgets", "Decimal slider", "opacity"),
+        "integer-range": ("widgets", "Range slider", "hours"),
+        "decimal-range": ("widgets", "Range slider", "distance"),
+        "metric": ("widgets", "Metric", "metric"),
+        "grouped-bars": ("charts", "Kinds of chart", "orders"),
+        "stacked-bars": ("charts", "Stacked bars", "energy"),
+        "horizontal-bars": ("charts", "Horizontal bars", "languages"),
+        "histogram": ("charts", "Histograms", "durations"),
+        "dual-axis": ("charts", "A second y axis", "sales"),
+        "table-colors": ("tables", "Colored columns", "SamplesView"),
+        "widget-per-row": ("tables", "A widget per row", "StudyInputsMainView"),
+    }
+    compared = {
+        "frame": ("building-views", "Frame a layout", "ReportView"),
+        "pie": ("charts", "Pie charts", "expenses"),
+        "heatmap": ("charts", "Heatmaps", "pickups"),
+        "toolbar": ("organizing-the-window", "Toolbars", "AppMainView"),
+        "drawing": ("widgets", "Drawing", "BeamMainView"),
+        "console": ("widgets", "Console", "main_view"),
+        "image": ("widgets", "Image", "ReportMainView"),
+        "color-legend": ("tables", "A color legend", "ResultsView"),
+    }
+    dialog_target = "dialog[open] .modal-box"
+    sidebar = partial(
+        guide.sample,
+        "organizing-the-window",
+        "Sidebar",
+        "AppMainView",
+        context={"Pages": guide.Pages, "NewRecordForm": guide.NewRecordForm},
+    )
+    return [
+        *[
+            Example(
+                name,
+                partial(guide.sample, *case),
+                backends=("qt", "web") if name == "file-path" else ("web",),
+                window=(750, 650),
+                web_target=card,
+                fits_height=("qt",),
+            )
+            for name, case in direct.items()
+        ],
+        *[
+            Example(
+                name,
+                partial(guide.sample, *case, setup=guide.show_curve if name == "image" else None),
+                window=(680, 650),
+                terminal=(62, 27),
+                web_target='[role="toolbar"]' if name == "toolbar" else card,
+                toolbar=name == "toolbar",
+                fits_height=("qt",) if name != "toolbar" else (),
+            )
+            for name, case in compared.items()
+        ],
+        Example(
+            "status",
+            guide.status,
+            window=(550, 160),
+            terminal=(52, 9),
+            web_target='[data-cui="status_bar"]',
+        ),
+        Example(
+            "notification",
+            guide.notification,
+            backends=("web",),
+            web_target='[data-cui="notification_bar"]',
+        ),
+        Example("log-message", guide.log_message, backends=("web",), web_target=card),
+        Example(
+            "switch",
+            partial(guide.sample, "widgets", "Switch", "main_view"),
+            backends=("web",),
+            web_target=card,
+        ),
+        Example(
+            "checkbox",
+            partial(_preview, partial(views.CheckBoxView, text="Live updates", is_checked=True)),
+            backends=("web",),
+            web_target=card,
+        ),
+        Example(
+            "tree",
+            partial(_preview, _study_tree),
+            window=(700, 300),
+            terminal=(52, 14),
+            web_target=card,
+        ),
+        Example(
+            "menu-button",
+            partial(guide.sample, "organizing-the-window", "A button with a menu", "MoreButton"),
+            backends=("web",),
+            window=(620, 320),
+            menu_label="More",
+        ),
+        Example(
+            "text-editor",
+            partial(
+                guide.sample, "widgets", "Text editor", "StudyView", setup=guide.editor_contents
+            ),
+            backends=("qt", "web"),
+            window=(700, 580),
+            web_target=card,
+        ),
+        Example(
+            "relative-path",
+            partial(
+                guide.sample, "widgets", "Relative paths", "MeshForm", setup=guide.relative_path
+            ),
+            backends=("web",),
+            web_target=card,
+        ),
+        Example(
+            "pipe-list",
+            partial(
+                guide.sample,
+                "organizing-the-window",
+                "A list of views",
+                "PipeList",
+                context={"Pipe": guide.Pipe},
+                setup=guide.list_pipes,
+            ),
+            backends=("web",),
+            web_target=card,
+        ),
+        Example(
+            "paths-by-kind",
+            partial(guide.sample, "tables", "Paths by the row's kind", "StudyFilesMainView"),
+            backends=("web",),
+            web_target=card,
+        ),
+        Example(
+            "file-upload",
+            partial(guide.sample, "widgets", "File upload", "ExplorerView"),
+            backends=("textual", "web"),
+            terminal=(52, 8),
+            web_target=card,
+        ),
+        Example(
+            "table-records",
+            partial(
+                guide.sample,
+                "tables",
+                "A table of records",
+                "runs",
+                context={"Run": guide.Run},
+                setup=guide.run_records,
+            ),
+            window=(680, 300),
+            terminal=(60, 16),
+            web_target=card,
+        ),
+        Example("source-readings", guide.source_readings, backends=("web",), web_target=card),
+        Example(
+            "table-details",
+            partial(
+                guide.sample,
+                "tables",
+                "Details under a row",
+                "OrdersMainView",
+                setup=guide.expand_order,
+            ),
+            backends=("web",),
+            web_window=(620, 560),
+            web_target=card,
+            web_action=_focus_order_detail,
+        ),
+        Example(
+            "pages",
+            partial(
+                guide.sample,
+                "organizing-the-window",
+                "Pages",
+                "Pages",
+                context={"FormPage": guide.FormPage},
+                setup=guide.results_page,
+            ),
+            window=(680, 260),
+            terminal=(62, 14),
+            fits_height=("web",),
+            web_action=_show_results,
+        ),
+        Example(
+            "tabs",
+            partial(
+                guide.sample,
+                "organizing-the-window",
+                "Tabs",
+                "PipeTabs",
+                context={"HistoryTab": views.TabPage},
+            ),
+            window=(680, 260),
+            terminal=(62, 13),
+            web_target=card,
+            fits_height=("qt",),
+        ),
+        Example(
+            "pipe-menu",
+            partial(guide.sample, "organizing-the-window", "Menus", "AppMainView"),
+            menu_label="Pipe",
+            window=(550, 160),
+            terminal=(52, 7),
+            fits_height=("web",),
+        ),
+        Example("sidebar", sidebar, window=(1060, 270), terminal=(57, 14)),
+        Example(
+            "mobile-sidebar",
+            sidebar,
+            backends=("web",),
+            window=(390, 350),
+            web_action=_open_sidebar,
+        ),
+        Example(
+            "dialog",
+            partial(guide.sample, "organizing-the-window", "Dialogs", "ClearDialog"),
+            open_dialog,
+            window=(570, 300),
+            terminal=(52, 15),
+            dialog=True,
+            web_target=dialog_target,
+        ),
+        Example(
+            "form-dialog",
+            partial(guide.sample, "organizing-the-window", "Form dialogs", "dialog"),
+            open_dialog,
+            backends=("web",),
+            window=(570, 350),
+            web_target=dialog_target,
+        ),
+        Example(
+            "content-dialog",
+            partial(
+                guide.sample,
+                "organizing-the-window",
+                "Content dialogs",
+                "OpenStudyDialog",
+                setup=guide.pick_folder_entries,
+            ),
+            open_dialog,
+            backends=("web",),
+            window=(600, 400),
+            web_target=dialog_target,
+        ),
+        Example(
+            "dialog-buttons",
+            partial(
+                guide.sample, "organizing-the-window", "Buttons and checks of a dialog", "dialog"
+            ),
+            open_dialog,
+            backends=("web",),
+            window=(600, 350),
+            web_target=dialog_target,
+        ),
+        Example(
+            "mesh-field",
+            partial(guide.sample, "meshes", "Fields", "view"),
+            backends=("web",),
+            window=(700, 690),
+            web_target=card,
+            web_ready='[data-mesh][aria-busy="false"]',
+        ),
+    ]
+
+
+def _examples() -> list[Example]:
+    card = '[data-cui="card"]'
+    cases = {
+        "table-filters": _table_filters,
+        "table-cell-widgets": _table_cell_widgets,
+        "table-header-styles": _table_header_styles,
+        "table-job-states": _table_job_states,
+    }
+    return [
+        *_documented_examples(card),
+        *[
+            Example(
+                name,
+                partial(_preview, make_view),
+                web_window=(750, 540),
+                web_target=card,
+                backends=("web",),
+            )
+            for name, make_view in cases.items()
+        ],
+        Example(
+            "form-help",
+            partial(_preview, _room_name),
+            window=(600, 300),
+            web_action=_show_help,
+            backends=("web",),
+        ),
+        Example(
+            "searchable-choice",
+            partial(guide.sample, "widgets", "Drop-down list with a search", "GroupForm"),
+            backends=("web",),
+            window=(650, 400),
+            web_action=_open_choices,
+        ),
+        Example(
+            "narrow-splitter",
+            partial(_preview, SampleSplitter),
+            window=(390, 550),
+            web_target=card,
+            backends=("web",),
+        ),
+        Example(
+            "vertical-splitter",
+            guide.vertical_splitter,
+            window=(700, 690),
+            web_target=card,
+            backends=("web",),
+            web_action=_focus_splitter,
+        ),
+        Example(
+            "narrow-page", partial(_preview, SamplePage), window=(1360, 290), backends=("web",)
+        ),
+        Example("wide-page", partial(_preview, WidePage), window=(1360, 290), backends=("web",)),
+        Example("full-page", partial(_preview, FullPage), window=(1360, 290), backends=("web",)),
+        Example(
+            "replace-file",
+            partial(_preview, _replace_file),
+            open_dialog,
+            window=(600, 330),
+            web_target="dialog[open] .modal-box",
+            backends=("web",),
+        ),
+    ]
+
+
+def main() -> None:
+    examples = _examples()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("names", nargs="*", help="guide previews to capture")
+    parser.add_argument("--backend", choices=BACKENDS)
+    arguments = parser.parse_args()
+    names = set(arguments.names)
+    if unknown := names.difference(example.name for example in examples):
+        parser.error(f"unknown previews: {', '.join(sorted(unknown))}")
+    images = IMAGES / "guide"
+    images.mkdir(parents=True, exist_ok=True)
+    configure_offscreen()
+    selected = [example for example in examples if not names or example.name in names]
+    capture(selected, images, widgets=False, backend=arguments.backend)
+
+
+if __name__ == "__main__":
+    main()

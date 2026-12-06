@@ -33,6 +33,8 @@ Four functions make a series, each of one kind (its `kind`, a `ChartKind`):
 - `Series.histogram(name, edges, heights)` draws a bar across each bin, from one edge to the
   next (see [Histograms](#histograms)).
 
+![Grouped Shop and Online bars appear with a Target line](../images/guide/grouped-bars-web.png)
+
 A chart can mix the kinds. The chart draws the bars and the bins first, then the lines and the
 dots over them.
 
@@ -85,6 +87,8 @@ energy = ChartView(
 )
 ```
 
+![Heating and Cooling stack above zero and Solar extends below it](../images/guide/stacked-bars-web.png)
+
 - **Each side of 0.** A value over 0 stacks up on the values over 0 before it, and a value
   under 0 stacks down. A gap adds nothing.
 - **Each y axis.** The bars on `y2` make a stack of their own, beside the bars on `y`.
@@ -131,6 +135,8 @@ languages = ChartView(
 )
 ```
 
+![Developer counts by language use horizontal bars and a target line](../images/guide/horizontal-bars-web.png)
+
 - **The same axes.** `x` and `y` keep their meaning: only where the chart draws them changes.
   Set `horizontal` back to `False`, and the same series stand again.
 - **Bars alone, on `y`.** A horizontal chart has bar series only, none on `y2`, and no time
@@ -157,6 +163,8 @@ A histogram shows how values spread, for example the durations of trips.
 `Series.histogram(name, edges, heights)` draws a bar across each bin, from one edge to the
 next, on an x axis of numbers or of dates. Give at least two finite edges in increasing order,
 and one height for each bin: one fewer than the edges. The bins can have different widths.
+
+![Trip durations are grouped into intervals measured in minutes](../images/guide/histogram-web.png)
 
 ```python
 from composeui.core.histogram import histogram
@@ -306,6 +314,8 @@ sales: ChartView = child(
 )
 ```
 
+![Units sold use the left axis and revenue uses the logarithmic right axis](../images/guide/dual-axis-web.png)
+
 - **Shown when used.** The chart shows the second axis only when a series or a horizontal
   reference line is on it. A vertical line stands at an x, so `on_y2` has no effect on it.
 - **Its own unit and scale.** Each axis has its own range. The hovered value of a series shows
@@ -328,6 +338,8 @@ its legend beside the plot, because the legend can cover what either axis draws.
 - A horizontal line at a y, for example a capacity.
 - With `vertical=True`, a vertical line at an x, for example now. On a chart with
   categories, the x is the index of a category.
+
+![The pipe chart shows the pump pressure as a line across the curves](../images/pipechart-qt.png)
 
 ```python
 from composeui.core.view import LineStyle, ReferenceLine
@@ -362,6 +374,8 @@ with these exceptions:
   series, the chart shows the value held at the cursor.
   [`src/examples/taskview.py`](../../src/examples/taskview.py) charts its running tasks this way.
 
+![The task view draws steps for the number of tasks running](../images/taskview-web.png)
+
 `height` sets the height of the chart on screen, in pixels, for example to keep the
 proportions of a shape. A terminal row is about 16 pixels. `None`, the default, leaves the
 height to the backend.
@@ -377,6 +391,10 @@ height to the backend.
   thins the series to the extremes of each bucket of its points.
 - **Textual** draws the chart with `textual-plotext` (in the `tui` extra), without zoom or hover.
   Its legend names the bars before the lines and the dots.
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![The chart draws a line through the measured temperatures](../images/widgets/ChartView-qt.png) | ![The same temperatures are plotted in a terminal](../images/widgets/ChartView-textual.png) | ![The same temperatures are plotted on a browser grid](../images/widgets/ChartView-web.png) |
 
 A new `series` list keeps the user's zoom. On the web, when only the points change, for example
 when a job adds the next point of a residual, the chart also keeps the series that the user hid
@@ -404,6 +422,10 @@ A `PieChartView` shows the parts of a total, for example the expenses of a budge
 category. Its `slices` is a list of `Slice`, each with a `name` for the legend and a `value`.
 The angle of a slice is its part of the total. The slices go clockwise from the top, in their
 order.
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![A donut chart splits expenses into rent, food, and transport](../images/guide/pie-qt.png) | ![The terminal shows shares of rent, food, and transport](../images/guide/pie-textual.png) | ![An Expenses donut chart and legend show the three shares](../images/guide/pie-web.png) |
 
 ```python
 from composeui.core.view import PieChartView, Slice, child
@@ -448,6 +470,10 @@ A `HeatmapView` shows a grid of values, each cell in the color of its value, wit
 the colors under it. For example, it shows the pickups by hour and weekday, or a result over two
 parameters. Its `grid` is a `HeatmapGrid`: a row of values for each row label, and one value
 for each column label.
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![The heatmap shows pickup counts by day and hour](../images/guide/heatmap-qt.png) | ![A terminal grid shows the same pickup counts](../images/guide/heatmap-textual.png) | ![The browser heatmap shows pickup counts and a color legend](../images/guide/heatmap-web.png) |
 
 ```python
 from composeui.core.colorscale import ColorScale

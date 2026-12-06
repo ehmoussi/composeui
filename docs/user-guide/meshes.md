@@ -235,6 +235,8 @@ A field holds values on the points or on the cells of a mesh, such as a temperat
 displacement. The view colors the mesh by one field, through a
 [color scale](tables.md#color-scales), and shows the scale's legend under the mesh.
 
+![The beam is colored by the DZ component of its displacement](../images/guide/mesh-field-web.png)
+
 ```python
 import numpy as np
 
@@ -336,6 +338,10 @@ the other built-in text. A disabled view disables its button too.
   sends the field again, not the surface. Without a GPU, as in a virtual machine, the browser
   turns such a mesh slowly.
 - **Textual** doesn't show a `MeshView`. The other views of the app still show.
+
+| Qt | Web |
+| --- | --- |
+| ![The beam surface and its edges appear in a Qt mesh view](../images/widgets/MeshView-qt.png) | ![The browser draws the same beam with its edges](../images/widgets/MeshView-web.png) |
 
 To show a table of the groups instead on a backend without meshes, see
 [Adapt the views to the backend](running-the-app.md#adapt-the-views-to-the-backend).
