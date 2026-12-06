@@ -4,8 +4,8 @@ The example apps in [`src/examples/`](../src/examples/) show ComposeUI's feature
 complete apps. This guide says what each example shows, and how to run it. Each section
 has a screenshot of the example on each backend that shows it. The
 [user guide](user-guide.md) explains each feature. The examples live in the repository.
-The [Kelmarsh dashboard](#kelmarsh-wind-farm) and [study](#kelmarsh-wind-farm-study) also run
-as standalone scripts.
+The [Kelmarsh dashboard](#kelmarsh-wind-farm), [data explorer](#data-explorer), and
+[Kelmarsh study](#kelmarsh-wind-farm-study) also run as standalone scripts.
 
 ## Contents
 
@@ -13,6 +13,7 @@ as standalone scripts.
 - [Overview](#overview)
 - [Where to start](#where-to-start)
 - [Kelmarsh wind farm](#kelmarsh-wind-farm)
+- [Data explorer](#data-explorer)
 - [Kelmarsh wind farm study](#kelmarsh-wind-farm-study)
 - [Pipe form](#pipe-form)
 - [Markdown viewer](#markdown-viewer)
@@ -25,7 +26,6 @@ as standalone scripts.
 - [First dashboard](#first-dashboard)
 - [Uber pickups](#uber-pickups)
 - [Uber pickups on a dataframe](#uber-pickups-on-a-dataframe)
-- [Data explorer](#data-explorer)
 - [Figure viewer](#figure-viewer)
 - [Batman](#batman)
 - [Cantilever beam](#cantilever-beam)
@@ -51,6 +51,7 @@ options, such as `--language` and `-f FILE`.
 | Example | Default backend | Shows |
 | --- | --- | --- |
 | [`kelmarsh.py`](../src/examples/kelmarsh.py) | web | Wind and power measurements, dashboard filters, metrics, three charts, a turbine map, a table, and a CSV download |
+| [`dataexplorer.py`](../src/examples/dataexplorer.py) | web | Profile, plot, filter, and export a CSV or Parquet file |
 | [`kelmarsh_study.py`](../src/examples/kelmarsh_study.py) | web | Dashboard pages, anomaly review, a record table with details and actions, a form dialog, SQLite studies, and a French translation |
 | [`pipeform.py`](../src/examples/pipeform.py) | web | Forms and their checks, pages, a menu, a confirm dialog, Markdown help, a French translation |
 | [`markdownviewer.py`](../src/examples/markdownviewer.py) | web | A Markdown view, a file path input, a notification, an option of the app's own, no File menu |
@@ -63,7 +64,6 @@ options, such as `--language` and `-f FILE`.
 | [`uberdashboard.py`](../src/examples/uberdashboard.py) | web | A first dashboard from a CSV: filters of a frame's columns in a sidebar, a multi-combobox, a date range, a range slider, metrics, a bar chart, a map, a large table, and a download of the rows shown |
 | [`uberpickups.py`](../src/examples/uberpickups.py) | web | A CSV URL loaded once into a SQLite database that the sessions share, reactive methods, a slider in a sidebar that filters a large table and a street map and marks a bar chart |
 | [`uberpickupsframe.py`](../src/examples/uberpickupsframe.py) | web | The Uber pickups app on a Polars frame instead of SQLite: a large table of a dataframe |
-| [`dataexplorer.py`](../src/examples/dataexplorer.py) | web | A user's CSV or Parquet file: an upload, a summary, a large table of any columns, and the rows shown exported |
 | [`figureviewer.py`](../src/examples/figureviewer.py) | web | An image from a file, and a Matplotlib figure that a slider redraws in a task |
 | [`batman.py`](../src/examples/batman.py) | qt | Series colors, fills, and clicks on a chart |
 | [`beam.py`](../src/examples/beam.py) | qt | A 3D mesh in VTK or vtk.js: its groups in color, the other cells transparent, its edges, a new mesh, its fields with a legend, and the user's camera |
@@ -76,8 +76,8 @@ The tests in [`tests/`](../tests/) also run these examples, as
 ## Where to start
 
 Start with the [Kelmarsh wind farm](#kelmarsh-wind-farm) to see how to turn a dataframe into a
-dashboard. Continue with the [Kelmarsh wind farm study](#kelmarsh-wind-farm-study) to add
-pages and save the user's work.
+dashboard. Then use the [data explorer](#data-explorer) to inspect a file of your own.
+The [Kelmarsh wind farm study](#kelmarsh-wind-farm-study) adds pages and saves the user's work.
 
 Read the examples in this order. Each one adds a few features to the ones before it:
 
@@ -99,7 +99,6 @@ The other examples each show one topic:
   a chart, a map, a table, and a download. It follows
   [Dashboards from a dataframe](user-guide/dashboards.md) of the user guide.
 - [Uber pickups](#uber-pickups): a CSV download in a loading task, a bar chart, and a map.
-- [Data explorer](#data-explorer): a user's own file, uploaded, filtered, and exported.
 - [Uber pickups on a dataframe](#uber-pickups-on-a-dataframe): the same app on a
   dataframe, in a large table.
 - [Figure viewer](#figure-viewer): an analysis's own Matplotlib figure, redrawn by a slider.
@@ -157,6 +156,62 @@ under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 It shows [dashboard filters and exports](user-guide/dashboards.md), a
 [large table](user-guide/tables.md#a-large-table), and [charts](user-guide/charts.md).
+
+## Data explorer
+
+[`dataexplorer.py`](../src/examples/dataexplorer.py) shows the columns, distributions, and
+correlations of a CSV or Parquet file you drop into the app. Search, sort, or filter the rows,
+then select **Export CSV** to save the rows shown. The script is about 390 lines.
+
+```bash
+uv run python -m examples.dataexplorer --sample
+```
+
+The web is the default backend. Add `--backend qt` or `--backend textual` to change it.
+Polars reads both file formats by default. Add `--engine pandas` to use pandas.
+For a standalone copy of the script, run `uv run dataexplorer.py --sample`.
+For Qt or Textual, install the backend extra from the same Git revision as the script.
+
+```bash
+uv run --with "composeui[pyside6] @ git+https://github.com/ehmoussi/composeui3.git@e7e2c16" dataexplorer.py --backend qt
+uv run --with "composeui[tui] @ git+https://github.com/ehmoussi/composeui3.git@e7e2c16" dataexplorer.py --backend textual
+```
+
+Select **Load Kelmarsh sample** to open the bundled wind farm measurements without an upload.
+A standalone copy downloads and caches the sample when the file is absent.
+The [Kelmarsh wind farm example](#kelmarsh-wind-farm) describes the source and the full dataset.
+
+The [file reader](user-guide/dashboards.md#a-file-from-a-user) detects the CSV separator.
+For each column, **Column summary** shows its type and missing count. For numeric columns,
+it also shows extrema and the mean of finite values. **Histogram** counts finite values in
+the selected numeric column. **Correlations** shows pairwise Pearson coefficients for the
+first 20 numeric columns and samples 20,000 rows when the file has more. Empty cells
+indicate an undefined coefficient, for example when a column is constant.
+
+Each session reads its whole file into memory. A Parquet file is compressed, so it can take much
+more memory than its size.
+
+On Qt:
+
+![Data explorer on Qt](images/dataexplorer-qt.png)
+
+On Textual:
+
+![Data explorer on Textual](images/dataexplorer-textual.png)
+
+On the web:
+
+![Data explorer on the web](images/dataexplorer-web.png)
+
+It shows:
+
+- A [file drop area](user-guide/widgets.md#file-upload) and a
+  [reusable task](user-guide/threads.md#reusable-loading-tasks) that reads and profiles the file.
+- A [large table](user-guide/tables.md#a-large-table) on a `DataFrameSource` that reads rows as
+  they come into view. [Color scales](user-guide/tables.md#colored-columns) show where each
+  numeric cell falls within its column's range.
+- A [histogram](user-guide/charts.md#histograms) and a
+  [heatmap](user-guide/charts.md#heatmaps). The plots summarize the imported file.
 
 ## Kelmarsh wind farm study
 
@@ -682,47 +737,6 @@ It shows:
   The chart's series comes from [`Series.bars`](user-guide/charts.md#kinds-of-chart), and
   the map's points from the frame, with
   [`points_of`](user-guide/maps.md#coordinates-points-and-viewport).
-
-## Data explorer
-
-[`dataexplorer.py`](../src/examples/dataexplorer.py) explores a CSV or Parquet file that the user
-gives.
-
-```bash
-uv run python -m examples.dataexplorer   # web; or --backend qt, or textual
-```
-
-It needs Polars, which reads both formats.
-[`read_frame`](user-guide/dashboards.md#a-file-from-a-user) finds a CSV file's separator (a
-comma, a semicolon, a tab, or a bar) from the file's first line. It refuses a compressed CSV file,
-and one of more than 1000 columns. These screenshots use made-up rows.
-
-Each session reads its whole file into memory. A Parquet file is compressed, so it can take much
-more memory than its size. Before you give this app to the public, set `max_upload_size` for your
-server's memory, or read the file in a process with a memory limit.
-
-On Qt:
-
-![Data explorer on Qt](images/dataexplorer-qt.png)
-
-On Textual:
-
-![Data explorer on Textual](images/dataexplorer-textual.png)
-
-On the web:
-
-![Data explorer on the web](images/dataexplorer-web.png)
-
-It shows:
-
-- a [file upload](user-guide/widgets.md#file-upload), with a larger `max_upload_size` than the
-  default. On the web, each session keeps its own copy of the file.
-- a [reusable task](user-guide/threads.md#reusable-loading-tasks) that reads the file. A new file
-  replaces the one being read, and a file that cannot be read says why.
-- [metrics](user-guide/widgets.md#metric) that summarize the file.
-- a [large table](user-guide/tables.md#a-large-table) on a `DataFrameSource`, which shows the
-  file's own columns, with [`show_frame`](user-guide/dashboards.md#a-frame-in-a-table). The user
-  filters its rows, and exports those shown as CSV.
 
 ## Figure viewer
 

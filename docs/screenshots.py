@@ -45,7 +45,7 @@ from typing_extensions import override
 from composeui.core import view as view_module
 from composeui.core.model import Model
 from composeui.core.registry import RendererType
-from composeui.core.view import MainView, UploadedFile, View
+from composeui.core.view import MainView, View
 from composeui.qtcore.qtapplication import QtApplication, QtModelApplication
 from composeui.textualcore.textualapplication import TextualApplication, TextualModelApplication
 from composeui.webcore.webapplication import WebApplication, WebModelApplication
@@ -309,13 +309,10 @@ def _uberpickups(main_view: Any, _model: Optional[Model]) -> None:
     main_view.jobs.wait()
 
 
-def _dataexplorer(main_view: Any, _model: Optional[Model]) -> None:
-    lines = ["Base,Trips,Active vehicles"] + [
-        f"B02{500 + index},{1200 + index * 37},{80 + index}" for index in range(40)
-    ]
-    path = Path(tempfile.mkdtemp()) / "trips.csv"
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    main_view.upload.take_file(UploadedFile.of_path(path))
+def _dataexplorer(main_view: dataexplorer.DataExplorerMainView, _model: Optional[Model]) -> None:
+    main_view.apply_arguments(argparse.Namespace(engine="polars", sample=True))
+    main_view.jobs.wait()
+    main_view.table.filters = {"Wind speed (m/s)": "> 0"}
     main_view.jobs.wait()
 
 
@@ -415,7 +412,11 @@ def _examples() -> list[Example]:
             fits_height=BACKENDS,
         ),
         Example(
-            "dataexplorer", dataexplorer.DataExplorerMainView, _dataexplorer, window=(1200, 1200)
+            "dataexplorer",
+            dataexplorer.DataExplorerMainView,
+            _dataexplorer,
+            window=(1200, 900),
+            web_window=(1200, 1290),
         ),
         Example(
             "figureviewer", figureviewer.FigureViewerMainView, _figureviewer, fits_height=BACKENDS

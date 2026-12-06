@@ -11,6 +11,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- The data explorer example accepts CSV and Parquet drops and shows column statistics, a
+  histogram, and a correlation heatmap. Explore the Kelmarsh sample or use your own file with
+  Polars or pandas. The large table colors numeric cells and exports the filtered rows.
+
 - The Kelmarsh wind farm study extends the dashboard with pages for anomaly review and
   reporting. It saves filters and SQLite annotations in a study file and includes a
   French translation.
