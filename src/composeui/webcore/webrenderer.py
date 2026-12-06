@@ -213,6 +213,14 @@ class WebRenderer(Renderer[TView, str]):
     def call_on_main_thread(self, callback: Callable[[], None]) -> None:
         call_in_session(self._target, callback)
 
+    def _url(self, path: str) -> str:
+        """Get `path`, an address of the backend, naming the session's tab if it has one.
+
+        For a request that the page sends without its headers, such as an image's or a link's
+        (`RenderTarget.url`).
+        """
+        return path if self._target is None else self._target.url(path)
+
     def _in_session(self) -> contextlib.AbstractContextManager[None]:
         """Register the renderers built in the block into this one's session, if it has one."""
         return contextlib.nullcontext() if self._target is None else rendering_into(self._target)

@@ -44,6 +44,8 @@ from composeui.core.view import (
     child,
     define_view,
 )
+from composeui.webcore.page import TAB_HEADER
+from composeui.webcore.rendertarget import TAB_QUERY
 from composeui.webcore.routes import SESSION_KEY
 from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebApplication
@@ -492,10 +494,27 @@ def _shows_files(renderer: WebRenderer[Any]) -> bool:
     return dialog is not None and "hidden" not in dialog.attributes
 
 
-def _type_name(client: TestClient, main_view: HelloMainView, name: str) -> None:
+def _type_name(
+    client: TestClient, main_view: HelloMainView, name: str, tab: str | None = None
+) -> None:
+    """Type `name` in the hello form, from the page of `tab`'s session with a session per tab."""
     field_id = _field_id(main_view.form.name)
-    response = client.post(f"/_composeui/widget/{field_id}", data={"value": name, "event": "input"})
+    response = client.post(
+        f"/_composeui/widget/{field_id}",
+        data={"value": name, "event": "input"},
+        headers={} if tab is None else {TAB_HEADER: tab},
+    )
     assert response.status_code == 200
+
+
+def _open_tab(client: TestClient, address: str = "/") -> tuple[str, str]:
+    """Open `address` in a tab of the client's browser, with a session per tab.
+
+    Get the address that the tab lands on, and its session's id, which the address names.
+    """
+    response = client.get(address)
+    assert response.status_code == 200
+    return str(response.url), response.url.params[TAB_QUERY]
 
 
 class _Clock:

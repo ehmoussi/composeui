@@ -14,6 +14,8 @@ if TYPE_CHECKING:
 
     from composeui.webcore.webrenderer import WebRenderer
 
+#: The query parameter of an address that names the tab's session (`RenderTarget.tab`).
+TAB_QUERY = "tab"
 #: The session whose view tree is being rendered (see `rendering_into`).
 _RENDER_TARGET: ContextVar[RenderTarget | None] = ContextVar(
     "composeui_web_render_target", default=None
@@ -38,6 +40,18 @@ class RenderTarget:
         self.pending: dict[str, WebRenderer[Any]] = {}
         #: the session closed: nothing runs in it anymore, a job's outcome included
         self.has_ended = False
+        #: the session's id, which its tab's addresses hold, with a session per tab
+        #: (`SessionStore.per_tab`); None when the cookie alone names the session
+        self.tab: str | None = None
+
+    def url(self, path: str) -> str:
+        """Get `path`, an address of the backend, naming this session's tab if it has one.
+
+        For a request that the page can't give a header, such as an image's or a link's.
+        """
+        if self.tab is None:
+            return path
+        return f"{path}{'&' if '?' in path else '?'}{TAB_QUERY}={self.tab}"
 
     def take_pending(self) -> dict[str, WebRenderer[Any]]:
         """Get the renderers changed outside any request, sending them is then the caller's."""

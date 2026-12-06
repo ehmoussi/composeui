@@ -44,6 +44,7 @@ from composeui.webcore.downloads import (
     Downloads,
     OpenedUrl,
 )
+from composeui.webcore.page import TAB_HEADER
 from composeui.webcore.streaming import MAX_QUEUED_BYTES, Stream, StreamFailedError
 from composeui.webcore.webapplication import WebApplication
 from tests.console import RunMainView
@@ -65,7 +66,14 @@ if TYPE_CHECKING:
     from examples.webhello import HelloMainView
 
 
-from tests.webcore.support import _Browser, _element, _session_of, _swapped, _widget_id
+from tests.webcore.support import (
+    _Browser,
+    _element,
+    _open_tab,
+    _session_of,
+    _swapped,
+    _widget_id,
+)
 
 
 def test_an_uploaded_file_name_cannot_reach_the_download_header(
@@ -270,6 +278,54 @@ def test_a_url_the_app_opens_is_named_until_the_page_of_its_session_opens_its_ta
     assert followed.headers["cache-control"] == "no-store"
     assert tabs(after) == ([], "")
     assert views[0].notification.message == ""  # the browser opens it: nothing to tell
+
+
+def _marker_links(markup: str) -> list[str]:
+    """Get the address of each link of the marker of the files and URLs the page fetches."""
+    found = _element(markup, "cui-downloads").descendants
+    return [a["href"] or "" for tag, a in found if tag == "a"]
+
+
+def test_with_a_session_per_tab_a_tab_fetches_its_files_and_opens_its_urls() -> None:
+    """The page follows each link without its script's headers: the address names the tab."""
+    reports: list[ReportMainView] = []
+    openings: list[OpeningMainView] = []
+    settings = WebSettings(session_per_tab=True)
+
+    class ReportApp(WebApplication[ReportMainView]):
+        @override
+        def setup_session(self, main_view: ReportMainView) -> None:
+            reports.append(main_view)
+
+    class OpeningApp(WebApplication[OpeningMainView]):
+        @override
+        def setup_session(self, main_view: OpeningMainView) -> None:
+            openings.append(main_view)
+
+    report_app = ReportApp(build_main_view=ReportMainView, settings=settings)
+    with _Browser(report_app.create_starlette_app()) as client:
+        address, tab = _open_tab(client)
+        export_id = _widget_id(reports[0].export.renderer)
+        answered = client.post(
+            f"/_composeui/widget/{export_id}", data={"event": "click"}, headers={TAB_HEADER: tab}
+        ).text
+        (file_link,) = _marker_links(answered)
+        # the page, reloaded before it fetched the file, names it too
+        assert _marker_links(client.get(address).text) == [file_link]
+        fetched = client.get(file_link)
+
+    opening_app = OpeningApp(build_main_view=OpeningMainView, settings=settings)
+    with _Browser(opening_app.create_starlette_app()) as client:
+        _, tab = _open_tab(client)
+        help_id = _widget_id(openings[0].help.renderer)
+        answered = client.post(
+            f"/_composeui/widget/{help_id}", data={"event": "click"}, headers={TAB_HEADER: tab}
+        ).text
+        (url_link,) = _marker_links(answered)
+        opened = client.get(url_link, follow_redirects=False)
+
+    assert fetched.content == b"a,b\n1,2\n"
+    assert opened.headers["location"] == HELP_URL
 
 
 def test_a_session_keeps_its_newest_files_within_its_limits(

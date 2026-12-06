@@ -185,13 +185,13 @@ class WebImageRenderer(WebRenderer[ImageViewLike]):
             )
         height = self._view.height
         return Markup(
-            '<img {} class="max-w-full self-start object-contain object-left" alt="{}"'
-            ' src="/_composeui/widget/{}/picture?version={}"{}>'
+            '<img {} class="max-w-full self-start object-contain object-left" alt="{}" src="{}"{}>'
         ).format(
             self._root_attributes(oob=oob),
             self._view.description,
-            self.widget_id,
-            _image_version(content),
+            self._url(
+                f"/_composeui/widget/{self.widget_id}/picture?version={_image_version(content)}"
+            ),
             Markup("") if height is None else Markup(' style="height: {}px"').format(int(height)),
         )
 
@@ -324,14 +324,14 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
             "<span>{copy}</span><span>{copied}</span></span></button>"
             '<span class="sr-only" role="status" data-console-copy-status></span>'
             # a plain link: htmx can't start a download
-            '<a class="btn btn-ghost btn-xs" href="/_composeui/widget/{widget_id}/text"'
-            " download>{save}</a></div>"
+            '<a class="btn btn-ghost btn-xs" href="{text_url}" download>{save}</a></div>'
             '<pre id="{widget_id}-text" class="cui-console" data-console'
             ' data-max-lines="{max_lines}" tabindex="0">'
             "{lines}{last}</pre></div>"
         ).format(
             root_attributes=self._root_attributes(oob=oob),
             widget_id=self.widget_id,
+            text_url=self._url(f"/_composeui/widget/{self.widget_id}/text"),
             save=self._view.texts.get("save", ""),
             copy=self._view.texts.get("copy", ""),
             copied=self._view.texts.get("copied") or self._view.tr("Copied"),

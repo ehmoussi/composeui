@@ -9,6 +9,7 @@ from markupsafe import Markup, escape
 
 from composeui import __version__
 from composeui.core._views.files import MAX_DROP_ENTRIES
+from composeui.webcore.rendertarget import TAB_QUERY
 from composeui.webcore.staticfiles import static_digest
 from composeui.webcore.uploads import MAX_UPLOAD_FILES
 
@@ -56,7 +57,7 @@ $style_links<script src="$page_url" data-uplot="$uplot_url" data-cally="$cally_u
 
 <body class="bg-base-200 min-h-screen" data-max-upload="$max_upload_size"
   data-max-upload-files="$max_upload_files" data-max-drop-entries="$max_drop_entries"
-  data-session="$session_tag"
+  data-session="$session_tag"$tab_attribute
   data-version="$version">
 <div id="app">
 $content
@@ -67,7 +68,7 @@ $downloads
 <form id="$save_form" method="post" action="/_composeui/state/download" hidden>
 <input type="hidden" name="page" autocomplete="off">
 <input type="hidden" name="post" autocomplete="off">
-<input type="hidden" name="$session_field" value="$session_tag" autocomplete="off"></form>
+<input type="hidden" name="$session_field" value="$session_tag" autocomplete="off">$tab_field</form>
 </body>
 
 </html>
@@ -123,6 +124,9 @@ SAVE_FORM_ID = "cui-save"
 SESSION_TAG_HEADER = "X-ComposeUI-Session"
 #: the same, as a field of the form that Save and Save As post: no headers
 SESSION_TAG_FIELD = "session"
+#: the header in which the page's requests name its tab's session, with a session per tab
+#: (`RenderTarget.tab`); a request without headers names it in its address (`TAB_QUERY`)
+TAB_HEADER = "X-ComposeUI-Tab"
 
 
 #: the header in which the page's requests name the version of ComposeUI that served it
@@ -301,6 +305,7 @@ def get_page(  # noqa: PLR0913 (each is a part of the page)
     pollers: Markup,
     max_upload_size: int,
     session_tag: str = "",
+    tab: str | None = None,
     icon: str | None = None,
     downloads: str = "",
     style_links: Markup = NO_LINKS,
@@ -311,7 +316,8 @@ def get_page(  # noqa: PLR0913 (each is a part of the page)
     `reload_poller`'s. The page's script sends no files larger than `max_upload_size`
     together, nor more than `MAX_UPLOAD_FILES` at once, reads no more than `MAX_DROP_ENTRIES`
     entries of a folder dropped, and sends `session_tag` with its requests
-    (`SESSION_TAG_HEADER`, or Save's `SESSION_TAG_FIELD`).
+    (`SESSION_TAG_HEADER`, or Save's `SESSION_TAG_FIELD`). With a session per tab, they
+    name its `tab` too (`TAB_HEADER`, or Save's `TAB_QUERY` field).
     `downloads` names the files the page fetches (`downloads.downloads_marker`), and
     `style_links` the app's stylesheets, after ComposeUI's (`style.StyleFiles`).
     """
@@ -330,6 +336,14 @@ def get_page(  # noqa: PLR0913 (each is a part of the page)
             "max_drop_entries": MAX_DROP_ENTRIES,
             "session_tag": escape(session_tag),
             "session_field": SESSION_TAG_FIELD,
+            "tab_attribute": Markup("")
+            if tab is None
+            else Markup(' data-session-tab="{}"').format(tab),
+            "tab_field": Markup("")
+            if tab is None
+            else Markup('<input type="hidden" name="{}" value="{}" autocomplete="off">').format(
+                TAB_QUERY, tab
+            ),
             "save_form": SAVE_FORM_ID,
             "version": PAGE_VERSION,
             **_STATIC_URLS,

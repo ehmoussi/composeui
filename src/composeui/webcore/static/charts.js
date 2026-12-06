@@ -959,6 +959,9 @@
     if (figure === null || link === null) return;
     var format = /** @type {HTMLSelectElement} */ (figure.querySelector("[data-chart-format]"));
     var query = new URLSearchParams({ format: format.value });
+    // a link has no headers: its address names the tab's session (`TAB_QUERY`)
+    var tab = document.body.dataset.sessionTab;
+    if (tab) query.set("tab", tab);
     if (chart !== null && chart !== undefined && chartZoom(chart) !== undefined) {
       var scales = chartScales(chart);
       query.set("x_min", String(scales.x.min));

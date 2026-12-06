@@ -33,7 +33,7 @@ pytest.importorskip("playwright.sync_api")
 import uvicorn
 from playwright.sync_api import Browser, Error, expect, sync_playwright
 from starlette.applications import Starlette
-from starlette.responses import HTMLResponse
+from starlette.responses import HTMLResponse, PlainTextResponse
 from starlette.routing import Route as StarletteRoute
 
 from composeui.core import chartimage
@@ -420,6 +420,16 @@ def tasks_base_url() -> Iterator[str]:
 def chart_base_url() -> Iterator[str]:
     """Serve the pipe chart example, for the whole module."""
     app = WebApplication(build_main_view=PipeChartMainView).create_starlette_app()
+    with _serve(app) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def tab_sessions_base_url() -> Iterator[str]:
+    """Serve the pipe chart example with a session per tab, for the whole module."""
+    app = WebApplication(
+        build_main_view=PipeChartMainView, settings=WebSettings(session_per_tab=True)
+    ).create_starlette_app()
     with _serve(app) as url:
         yield url
 
@@ -1611,6 +1621,15 @@ def tasks_page(browser: Browser, tasks_base_url: str) -> Iterator[Page]:
 def chart_page(browser: Browser, chart_base_url: str) -> Iterator[Page]:
     """Open the pipe chart example like `page`, in a session of its own."""
     context = browser.new_context(base_url=chart_base_url)
+    page = context.new_page()
+    yield page
+    context.close()
+
+
+@pytest.fixture
+def tab_sessions_page(browser: Browser, tab_sessions_base_url: str) -> Iterator[Page]:
+    """Open the pipe chart example with a session per tab, in a browser of its own."""
+    context = browser.new_context(base_url=tab_sessions_base_url)
     page = context.new_page()
     yield page
     context.close()
@@ -5311,6 +5330,120 @@ def test_a_zoom_on_all_the_data_but_not_a_vertical_line_past_it_is_kept(
     chart_pages_page.mouse.up()
 
     expect(link).to_have_attribute("href", re.compile(r"&x_min=0&x_max="))
+
+
+def _tab_of(page: Page) -> str:
+    """Get the id of the session that the page's address names (a session per tab)."""
+    expect(page).to_have_url(re.compile(r"\?tab="))
+    return page.url.rsplit("?tab=", 1)[-1]
+
+
+def test_a_copy_of_a_tab_moves_to_a_session_of_its_own_and_a_reload_keeps_its_own(
+    tab_sessions_page: Page,
+) -> None:
+    tab_sessions_page.goto("/")
+    tab = _tab_of(tab_sessions_page)
+    tab_sessions_page.get_by_role("button", name="Add Curve").click()
+    expect(tab_sessions_page.locator(".u-legend")).to_contain_text("D = 50 mm")
+
+    # e.g. a duplicated tab, or the address pasted in a new tab
+    copy = tab_sessions_page.context.new_page()
+    copy.goto(tab_sessions_page.url)
+    expect(copy).not_to_have_url(re.compile(re.escape(tab)))
+    _tab_of(copy)
+    tab_sessions_page.reload()
+
+    expect(copy.get_by_role("button", name="Add Curve")).to_be_visible()
+    expect(copy.locator(".u-legend")).not_to_contain_text("D = 50 mm")
+    expect(tab_sessions_page).to_have_url(re.compile(re.escape(tab)))
+    expect(tab_sessions_page.locator(".u-legend")).to_contain_text("D = 50 mm")
+
+
+def test_a_tab_whose_address_a_copy_opened_on_another_page_keeps_its_own_page(
+    browser: Browser,
+) -> None:
+    """The copy's load opened its address's page in the session: the tab copied reloads."""
+    app = WebApplication(
+        build_main_view=PagesMainView, settings=WebSettings(session_per_tab=True)
+    ).create_starlette_app()
+    with _serve(app) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+        inputs_address = page.url
+        tab = _tab_of(page)
+        with _posted(page):
+            page.get_by_role("link", name="Results").click()
+        expect(page.get_by_text("Total: 0")).to_be_visible()
+
+        # e.g. a bookmark of its first page, opened while the tab is still open
+        copy = context.new_page()
+        with page.expect_event("load"):
+            copy.goto(inputs_address)
+        expect(copy).not_to_have_url(re.compile(re.escape(tab)))
+
+        expect(page).to_have_url(re.compile(rf"/results\?tab={re.escape(tab)}$"))
+        expect(page.get_by_text("Total: 0")).to_be_visible()
+        with _posted(page):
+            page.get_by_role("link", name="Inputs").click()
+        expect(page.get_by_role("textbox")).to_be_visible()  # the session shows its page
+        context.close()
+
+
+def test_a_copy_of_a_tab_leaves_the_tab_the_file_that_it_has_not_fetched_yet(
+    browser: Browser,
+) -> None:
+    app = WebApplication(
+        build_main_view=ReportMainView, settings=WebSettings(session_per_tab=True)
+    ).create_starlette_app()
+    lost = threading.Event()
+    fetched: list[str] = []
+
+    async def losing_the_first_fetch(scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["path"].startswith("/_composeui/download/"):
+            if not lost.is_set():
+                # the tab's fetch of its file fails on the way: its ticket stays unfetched
+                lost.set()
+                await PlainTextResponse("Lost", status_code=503)(scope, receive, send)
+                return
+            fetched.append(scope["path"])
+        await app(scope, receive, send)
+
+    with _serve(cast("Starlette", losing_the_first_fetch)) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+        page.get_by_role("button", name="Export", exact=True).click()
+        assert lost.wait(10)
+
+        copy = context.new_page()
+        # the tab copied reloads, and fetches its file again: the copy left it alone
+        with page.expect_download() as download:
+            copy.goto(page.url)
+
+        assert download.value.suggested_filename == "report é.csv"
+        assert Path(download.value.path()).read_bytes() == b"a,b\n1,2\n"
+        context.close()
+    assert len(fetched) == 1  # the copy fetched nothing, before it moved
+
+
+def test_with_a_session_per_tab_the_image_link_names_the_tab_in_each_format(
+    tab_sessions_page: Page,
+) -> None:
+    pytest.importorskip("matplotlib")
+    tab_sessions_page.goto("/")
+    tab = _tab_of(tab_sessions_page)
+    tab_sessions_page.get_by_role("button", name="Add Curve").click()
+    # the answer draws the figure again, with its link in the first format
+    expect(tab_sessions_page.locator(".u-legend")).to_contain_text("D = 50 mm")
+    link = tab_sessions_page.get_by_role("link", name="Save Image")
+
+    tab_sessions_page.get_by_label("Image format").select_option("svg")
+
+    expect(link).to_have_attribute("href", re.compile(rf"\?format=svg&tab={re.escape(tab)}"))
+    with tab_sessions_page.expect_download() as download_info:
+        link.click()
+    assert "Flow Rate (L/s)" in Path(download_info.value.path()).read_text()
 
 
 def test_the_image_link_follows_the_zoom_and_the_format(chart_page: Page) -> None:

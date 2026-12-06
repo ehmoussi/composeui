@@ -21,6 +21,8 @@ LOCK_NAME = "lock"
 SEEN_NAME = "last-seen"
 #: the file of a session's save that names its user, absent without a login
 USER_NAME = "user"
+#: the file of a session's save that names its browser, with a session per tab only
+BROWSER_NAME = "browser"
 #: the folder of the sessions' uploads, each in a directory that one saved session names
 UPLOADS_FOLDER_NAME = "uploads"
 
@@ -131,16 +133,16 @@ def read_seen(path: Path) -> float | None:
 
 
 def write_user(path: Path, user: str | None) -> None:
-    """Write the user of a session's save at `path`; nothing without one."""
+    """Write the user, or the browser, of a session's save at `path`; nothing without one."""
     if user is not None:
         path.write_text(user, encoding="utf-8")
 
 
 def read_user(path: Path) -> str | None:
-    """Read the user of a session's save; None if `path` is absent.
+    """Read the user, or the browser, of a session's save; None if `path` is absent.
 
     A damaged name names no user: no proxy sends the character that replaces a byte it
-    can't read, and `UserHeaders` takes no empty id.
+    can't read, and `UserHeaders` takes no empty id. Nor a browser, whose id is ASCII.
     """
     try:
         return path.read_text(encoding="utf-8", errors="replace")

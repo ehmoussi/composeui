@@ -187,7 +187,7 @@
   var refusedTabs = new Set();
   function startDownloads() {
     var marker = document.getElementById("cui-downloads");
-    if (!marker) return;
+    if (!marker || askingTabs) return;
     marker.querySelectorAll("a[data-ticket]").forEach(function (element) {
       var link = /** @type {HTMLAnchorElement} */ (element);
       var ticket = link.dataset.ticket;
@@ -379,6 +379,51 @@
   document.addEventListener("htmx:configRequest", function (event) {
     var tag = document.body.dataset.session;
     if (tag) event.detail.headers["X-ComposeUI-Session"] = tag;
+    var tab = document.body.dataset.sessionTab;
+    if (tab) event.detail.headers["X-ComposeUI-Tab"] = tab;
+  });
+  /* With a session per tab (`TAB_HEADER`), the page's address names its tab's session
+     (`?tab=`). Another tab at a copy of the address, such as a duplicated tab, or an
+     address pasted or bookmarked, would share it: as it loads, a page asks the other tabs,
+     and moves to a new session, at its page's address without the session's id, if one
+     shows the session. A reload asks nobody: the page it replaces is gone. A tab that
+     doesn't answer, such as one that the browser froze in the background, leaves the two
+     sharing the session, as without a session per tab.
+     The copy's load was served by the session first: it opened its address's page, took
+     the fragments that the session kept for the next answer, maybe the log out the app
+     asked for. The tab that answers reloads, to show the session as it now is, unless a
+     Save may still answer (`saving`), which a reload would drop. The copy fetches no file
+     of the session (`startDownloads`) until no tab answered in `TAB_ANSWER_MS`: the files
+     are the other tab's, whose reload fetches them. */
+  var TAB_ANSWER_MS = 300;
+  /* the page waits for the other tabs' answer, its files held */
+  var askingTabs = false;
+  document.addEventListener("DOMContentLoaded", function () {
+    var tab = document.body.dataset.sessionTab;
+    if (!tab || typeof BroadcastChannel === "undefined") return;
+    var channel = new BroadcastChannel("composeui-tabs");
+    var moving = false;
+    channel.addEventListener("message", function (event) {
+      var message = /** @type {{kind: string, tab: string, page: string}} */ (event.data);
+      if (moving || message.tab !== tab) return;
+      if (message.kind === "ask" && message.page !== PAGE_ID) {
+        channel.postMessage({kind: "shown", tab: tab, page: message.page});
+        if (saving === null) {
+          moving = true;
+          location.reload();
+        }
+      } else if (message.kind === "shown" && message.page === PAGE_ID) {
+        moving = true;
+        location.replace(location.origin + location.pathname);
+      }
+    });
+    askingTabs = true;
+    channel.postMessage({kind: "ask", tab: tab, page: PAGE_ID});
+    setTimeout(function () {
+      if (moving) return;
+      askingTabs = false;
+      startDownloads();
+    }, TAB_ANSWER_MS);
   });
   /* each request also names the version of ComposeUI that served the page
      (`VERSION_HEADER`): after an upgrade, an address that the server no longer serves
@@ -443,6 +488,8 @@
     var headers = {};
     var version = document.body.dataset.version;
     if (version) headers["X-ComposeUI-Version"] = version;
+    var tab = document.body.dataset.sessionTab;
+    if (tab) headers["X-ComposeUI-Tab"] = tab;
     return fetch(url, {credentials: "same-origin", headers: headers}).then(function (response) {
       checkSaveAnswered();
       if (response.headers.get("HX-Refresh") === "true") {

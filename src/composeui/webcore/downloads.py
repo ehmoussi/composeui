@@ -122,25 +122,29 @@ def _is_expired(kept: _Kept, now: float) -> bool:
 
 
 def downloads_marker(
-    tickets: list[tuple[str, Union[DownloadedFile, OpenedUrl]]], *, oob: bool = False
+    tickets: list[tuple[str, Union[DownloadedFile, OpenedUrl]]],
+    *,
+    oob: bool = False,
+    url: Callable[[str], str] = str,
 ) -> Markup:
     """Get the element naming the files the page fetches and the URLs it opens: a link each.
 
     Each answer that names a ticket carries it, until the page fetches it: an answer can be
     lost, or the page reloaded. The page's script follows each link once. A URL's link
     shows only if the browser refuses the new tab, a popup that no click opened: the user
-    then clicks it.
+    then clicks it. `url` gives the address of a link, from the backend's
+    (`RenderTarget.url`).
     """
     swap = Markup(' hx-swap-oob="true"') if oob else Markup()
     links = Markup("").join(
         Markup(
-            '<a href="/_composeui/open/{ticket}" target="_blank" rel="noopener"'
+            '<a href="{href}" target="_blank" rel="noopener"'
             ' data-ticket="{ticket}" data-open hidden class="alert alert-info link">{url}</a>'
-        ).format(ticket=ticket, url=kept.url)
+        ).format(href=url(f"/_composeui/open/{ticket}"), ticket=ticket, url=kept.url)
         if isinstance(kept, OpenedUrl)
-        else Markup(
-            '<a href="/_composeui/download/{ticket}" download="{name}" data-ticket="{ticket}"></a>'
-        ).format(ticket=ticket, name=kept.filename)
+        else Markup('<a href="{href}" download="{name}" data-ticket="{ticket}"></a>').format(
+            href=url(f"/_composeui/download/{ticket}"), ticket=ticket, name=kept.filename
+        )
         for ticket, kept in tickets
     )
     return Markup('<div id="cui-downloads"{} class="toast toast-end z-50" hidden>{}</div>').format(

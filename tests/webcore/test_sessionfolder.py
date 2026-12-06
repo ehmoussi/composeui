@@ -44,6 +44,7 @@ from composeui.core.view import (
 from composeui.core.webstyle import WebStyle
 from composeui.webcore import session as session_module
 from composeui.webcore import webapplication as webapplication_module
+from composeui.webcore.rendertarget import TAB_QUERY
 from composeui.webcore.session import Hibernation, SessionFolder, SessionStore, WebSession
 from composeui.webcore.sessionfolder import FolderInUseError
 from composeui.webcore.uploads import ReceivedFile
@@ -54,6 +55,7 @@ from tests.webcore.support import (
     _Browser,
     _Clock,
     _HelloApp,
+    _open_tab,
     _part,
     _pick_cell_file,
     _pick_file,
@@ -131,6 +133,31 @@ def test_a_session_in_a_folder_outlives_its_server_under_the_same_cookie(
     assert 'value="Bob"' in page
     assert _saved_ids(folder) == [session_id]  # saved again as the second server stopped
     assert second.session_views[0].browser_id == first.session_views[0].browser_id
+
+
+def test_a_tab_s_session_in_a_folder_outlives_its_server_for_its_browser_only(
+    tmp_path: Path,
+) -> None:
+    """The next server knows the browser that a tab's session belongs to."""
+    folder = tmp_path / "sessions"
+    settings = WebSettings(session_folder=folder, session_per_tab=True)
+    first = _HelloApp(settings)
+    with _Browser(first.create_starlette_app()) as browser:
+        address, tab = _open_tab(browser)
+        _type_name(browser, first.session_views[0], "Bob", tab)
+        cookie = browser.cookies["session"]
+
+    second = _HelloApp(settings)
+    web = second.create_starlette_app()
+    with _cookie_browser(web, cookie) as browser:
+        page = browser.get(address)
+        # not entered: one server, whose start and stop the first browser runs
+        others = _Browser(web).get(address)
+
+    assert str(page.url) == address
+    assert 'value="Bob"' in page.text
+    assert others.url.params[TAB_QUERY] != tab
+    assert 'value="Bob"' not in others.text
 
 
 _CRASHED_WITH_AN_IDLE_SESSION = """

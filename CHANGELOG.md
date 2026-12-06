@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `WebSettings(session_per_tab=True)` gives each tab of a browser a session of its own, rather
+  than one session for every tab. The tab's address names its session (`?tab=`), so that a
+  reload keeps it, and a new tab, or a copy of the address, starts a new one. A session belongs
+  to its browser: another browser at the same address gets a new session.
+
 - The Kelmarsh wind farm example filters real SCADA measurements and shows energy, capacity
   factor, availability, charts, a turbine map, and a table with a CSV download. It includes
   a sample for offline use and runs with uv as a standalone script.

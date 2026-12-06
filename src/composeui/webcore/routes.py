@@ -18,6 +18,7 @@ from starlette.responses import (
 )
 
 from composeui.core import chartimage
+from composeui.core._views.containers import _ROUTE_PATTERN
 from composeui.core.client import building_for_browser
 from composeui.core.view import StreamContent
 from composeui.webcore.icons import icon_path
@@ -28,7 +29,9 @@ from composeui.webcore.page import (
     SESSION_TAG_FIELD,
     SESSION_TAG_HEADER,
     STALE_HEADER,
+    TAB_HEADER,
 )
+from composeui.webcore.rendertarget import TAB_QUERY
 from composeui.webcore.session import MAX_STATE_SIZE
 from composeui.webcore.stale import (
     ENDED_HEADING,
@@ -107,12 +110,21 @@ def _user_id(user: User | None) -> str | None:
     return None if user is None else user.id
 
 
-def _browser_id(request: Request, user: str | None) -> str:
-    """Get the id of the request's browser for `user`, from its cookie, else a new one put there."""
+def _cookie_browser_id(request: Request, user: str | None) -> str | None:
+    """Get the id of the request's browser for `user`, from its cookie; None without one."""
     digest = None if user is None else _user_digest(user)
     browser_id = request.session.get(BROWSER_KEY)
     if isinstance(browser_id, str) and request.session.get(BROWSER_USER_KEY) == digest:
         return browser_id
+    return None
+
+
+def _browser_id(request: Request, user: str | None) -> str:
+    """Get the id of the request's browser for `user`, from its cookie, else a new one put there."""
+    browser_id = _cookie_browser_id(request, user)
+    if browser_id is not None:
+        return browser_id
+    digest = None if user is None else _user_digest(user)
     browser_id = secrets.token_urlsafe(16)
     request.session[BROWSER_KEY] = browser_id
     if digest is None:
@@ -127,19 +139,59 @@ def _store(request: Request) -> SessionStore:
     return store
 
 
-def _session(request: Request, tag: object = None) -> WebSession | None:
+def _session_id(request: Request, tab: object = None) -> object:
+    """Get the id of the request's session, as it gives it, so of any type; None without one.
+
+    The cookie's, or with a session per tab (`SessionStore.per_tab`), the tab's: Save's form
+    gives it as `tab`, the page's other requests in a header (`TAB_HEADER`), and those
+    that can't, such as a link's or an image's, in their address (`TAB_QUERY`).
+    """
+    if not _store(request).per_tab:
+        return request.session.get(SESSION_KEY)
+    if tab is not None:
+        return tab
+    return request.headers.get(TAB_HEADER) or request.query_params.get(TAB_QUERY)
+
+
+#: the browser of a request without one in its cookie, with a session per tab: no session's
+_NO_BROWSER = ""
+
+
+def _owner(
+    request: Request, *, may_make: bool = False
+) -> tuple[User | None, str | None, str | None]:
+    """Get the request's user, their id, and with a session per tab, the browser's id.
+
+    A session belongs to them (`SessionStore`): with a session per tab, its id is in the
+    tab's address, which the browser alone, whose cookie is signed, doesn't make it own. A
+    request that may build a session (`may_make`) makes the browser's id if the cookie has
+    none; another one sets no cookie, and gets no session.
+    """
+    user = _user(request)
+    user_id = _user_id(user)
+    browser = None
+    if _store(request).per_tab:
+        browser = (
+            _browser_id(request, user_id)
+            if may_make
+            else (_cookie_browser_id(request, user_id) or _NO_BROWSER)
+        )
+    return user, user_id, browser
+
+
+def _session(request: Request, tag: object = None, tab: object = None) -> WebSession | None:
     """Get the request's session; None if gone, or not the one that served its page.
 
     A tab left open on a page of an ended session (e.g. before the server restarted)
     shares its cookie with a newer tab: it names the newer tab's session, whose views it
     doesn't show. Its htmx requests name its own session (`SESSION_TAG_HEADER`), and Save's
     form gives it as `tag`, so it reloads, as for a session that is gone. A link names none.
+    Save's form gives its `tab` too (`_session_id`).
     """
-    user = _user(request)
-    user_id = _user_id(user)
+    user, user_id, browser = _owner(request)
     # a session on disk is built again, for the browser its cookie names, and its user
     with building_for_browser(functools.partial(_browser_id, request, user_id), user):
-        session = _store(request).get(request.session.get(SESSION_KEY), user_id)
+        session = _store(request).get(_session_id(request, tab), user_id, browser)
     if tag is None:
         tag = request.headers.get(SESSION_TAG_HEADER)
     if session is not None and tag is not None and tag != session.page_tag:
@@ -147,31 +199,47 @@ def _session(request: Request, tag: object = None) -> WebSession | None:
     return session
 
 
-async def _session_off_loop(request: Request, tag: object = None) -> WebSession | None:
+async def _session_off_loop(
+    request: Request, tag: object = None, tab: object = None
+) -> WebSession | None:
     """Get the request's session as `_session` does, for a route's coroutine.
 
     Off the event loop when it's on disk, or being saved: it's built again, or waited for. A
     save that starts between the two looks is waited for on the loop: it takes milliseconds.
     """
-    if _store(request).is_at_hand(request.session.get(SESSION_KEY), _user_id(_user(request))):
-        return _session(request, tag)
-    return await run_in_threadpool(_session, request, tag)
+    _, user_id, browser = _owner(request)
+    if _store(request).is_at_hand(_session_id(request, tab), user_id, browser):
+        return _session(request, tag, tab)
+    return await run_in_threadpool(_session, request, tag, tab)
 
 
-def _session_or_new(request: Request) -> WebSession | None:
+def _session_or_new(request: Request) -> tuple[str, WebSession, bool] | None:
     """Get the request's session, or a new one; None while the server has too many.
 
-    For a whole page, which the session then serves: whichever page asks.
+    For a whole page, which the session then serves: whichever page asks. With the
+    session's id, and whether it is new.
     """
-    user = _user(request)
-    user_id = _user_id(user)
+    user, user_id, browser = _owner(request, may_make=True)
+    asked = _session_id(request)
     with building_for_browser(functools.partial(_browser_id, request, user_id), user):
-        found = _store(request).get_or_create(request.session.get(SESSION_KEY), user_id)
+        found = _store(request).get_or_create(asked, user_id, browser)
     if found is None:
         return None
     session_id, session = found
-    request.session[SESSION_KEY] = session_id  # the same, but for a new session
-    return session
+    if not _store(request).per_tab:
+        request.session[SESSION_KEY] = session_id  # the same, but for a new session
+    return session_id, session, session_id != asked
+
+
+def _tab_path(request: Request, session_id: str, path: str) -> str | None:
+    """Get the address of `path` in the tab of the session `session_id`; None if it's this one.
+
+    With a session per tab, a page's address names its session (`TAB_QUERY`): a page that
+    a session served at another address, such as a new one, goes there.
+    """
+    if not _store(request).per_tab or request.query_params.get(TAB_QUERY) == session_id:
+        return None
+    return f"{path}?{TAB_QUERY}={session_id}"
 
 
 def _reload_instance(request: Request) -> str | None:
@@ -194,10 +262,13 @@ def _too_many_sessions() -> Response:
 
 def homepage(request: Request) -> Response:
     """Show the app; one with pages is sent to its first page's address."""
-    session = _session_or_new(request)
-    if session is None:
+    found = _session_or_new(request)
+    if found is None:
         return _too_many_sessions()
-    path = session.home_path()
+    session_id, session, _ = found
+    home = session.home_path()
+    # a page of the router, else this one, at its tab's address
+    path = _tab_path(request, session_id, "/") if home is None else session.url(home)
     if path is not None:
         return RedirectResponse(path, status_code=303, headers=_NO_STORE)
     html = session.page_html(_reload_instance(request), _style_links(request))
@@ -208,13 +279,25 @@ def page(request: Request) -> Response:
     """Show the app on the page of the address's route (`/<route>`).
 
     An address no page has is not found, rather than sent to a page: a browser asks
-    for addresses of its own (e.g. `/favicon.ico`), which must not navigate.
+    for addresses of its own (e.g. `/favicon.ico`), which must not navigate. One that no
+    route can be (`_ROUTE_PATTERN`), such as the icon's, gets no session: with a session
+    per tab, each page's load would else build one. With a session per tab, the session
+    made for another one ends there: no tab holds it.
     """
-    session = _session_or_new(request)
-    if session is None:
-        return _too_many_sessions()
-    if not session.open_route(request.path_params["route"]):
+    route = request.path_params["route"]
+    if _ROUTE_PATTERN.fullmatch(route) is None:
         return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
+    found = _session_or_new(request)
+    if found is None:
+        return _too_many_sessions()
+    session_id, session, is_new = found
+    if not session.open_route(route):
+        if is_new and _store(request).per_tab:
+            _store(request).drop(session_id)
+        return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
+    path = _tab_path(request, session_id, request.url.path)
+    if path is not None:
+        return RedirectResponse(path, status_code=303, headers=_NO_STORE)
     html = session.page_html(_reload_instance(request), _style_links(request))
     return _page_response(request, session, html)
 
@@ -287,8 +370,10 @@ def _leave(request: Request, session: WebSession, url: str, *, is_page: bool = F
     A page's load (`is_page`) goes there itself; htmx's requests follow ``HX-Redirect``.
     """
     if session.closed:
-        # e.g. Exit: end the session; the page it lands on starts a fresh one
-        _store(request).drop(request.session.get(SESSION_KEY))
+        # e.g. Exit: end the session; the page it lands on starts a fresh one. By its own
+        # id: the request's may name another one, such as a page's load that got a new one
+        own_id = request.session.get(SESSION_KEY) if session.tab is None else session.tab
+        _store(request).drop(own_id)
     if is_page:
         return RedirectResponse(url, status_code=303, headers=_NO_STORE)
     return Response(headers={**_NO_STORE, "HX-Redirect": url})
@@ -313,7 +398,7 @@ def _widget_response(
     if session.closed or logout_url is not None:
         return _leave(request, session, logout_url or "/")
     # a navigation puts the new page's address in the browser's history
-    headers = _NO_STORE if path is None else {**_NO_STORE, "HX-Push-Url": path}
+    headers = _NO_STORE if path is None else {**_NO_STORE, "HX-Push-Url": session.url(path)}
     return HTMLResponse(body, headers=headers)
 
 
@@ -596,8 +681,9 @@ def _follow_poll(request: Request) -> Response:
     request opens the session as any other's does.
     """
     store = _store(request)
-    session_id, user_id = request.session.get(SESSION_KEY), _user_id(_user(request))
-    session = store.peek(session_id, user_id)
+    session_id = _session_id(request)
+    _, user_id, browser = _owner(request)
+    session = store.peek(session_id, user_id, browser)
     tag = request.headers.get(SESSION_TAG_HEADER)
     followed = None
     if session is not None and (tag is None or tag == session.page_tag):
@@ -606,7 +692,7 @@ def _follow_poll(request: Request) -> Response:
         return follow_stopped_response(request)
     body, keeps_live = followed
     if keeps_live:
-        store.visit(session_id, user_id)
+        store.visit(session_id, user_id, browser)
     return _polled(request, session, body)
 
 
@@ -641,9 +727,10 @@ async def state_save(request: Request) -> Response:
     none, or one that didn't serve the page, such as the same session woken from the disk.
     """
     form = await request.form()
-    session = await _session_off_loop(request, form.get(SESSION_TAG_FIELD))
+    tab = form.get(TAB_QUERY)
+    session = await _session_off_loop(request, form.get(SESSION_TAG_FIELD), tab)
     if session is None:
-        if await _session_off_loop(request) is None:
+        if await _session_off_loop(request, tab=tab) is None:
             return notice_response(request, ENDED_HEADING, ENDED_MESSAGE)
         return notice_response(request, OUTDATED_HEADING, NOT_SAVED_MESSAGE)
     trigger = form.get("trigger")
