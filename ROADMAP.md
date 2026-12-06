@@ -221,6 +221,12 @@ Not on Textual.
   `/_composeui/jobs` is not enough, even with a delay per task: changes shown sooner than its
   300 ms while jobs run, or 2 s while a page follows other sessions, or too many polls for the
   server.
+- **htmx 4** (Next). The page moves to htmx 4, which swaps the fragments of one answer together:
+  1,000 out-of-band fragments take 80 ms, against 270 ms with htmx 2 patched (see
+  [Requests and updates](docs/technical-guide/web-backend.md#requests-and-updates)). The post
+  numbers and the protection against stale fragments move from XHR to `fetch`. The events and
+  the settings change names, error answers swap, and a swap settles after 1 ms, not 20 ms.
+  Remove the patch of htmx 2 then.
 
 ## Deployment and users
 
