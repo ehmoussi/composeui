@@ -375,9 +375,10 @@ backends' modules included, can change in any release without an entry here.
   download, and the browser keeps them without asking again until their content changes. A
   download of vtk.js took 150 ms of the server's event loop, during which every session waited.
 
-- The web compresses its answers at gzip level 6, not 9. A page with a chart and a map of
-  270 KB now reloads in 41 ms instead of 112 ms, for 4% more bytes. The compression runs on the
-  server's event loop, so the other sessions' requests waited for it too.
+- The web compresses its pages and their updates at gzip level 1, not 9. A page of 8 charts of
+  4,000 points (860 KiB) now takes 22 ms to compress instead of 139 ms, for 4% more bytes, and
+  21% more at 1,000 points. The compression runs on the server's event loop, so the other
+  sessions' requests waited for it too.
 
 - A web server with many sessions in memory answers nearly as fast as one with few. A request no
   longer checks the expiry of every session: it checks its own session, and all of them at
