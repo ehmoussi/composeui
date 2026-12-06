@@ -29,13 +29,11 @@ from composeui.core._views.base import (
     STRETCH,
     UI_TEXT,
     View,
-    _attach_jobs,
     _release_tasks,
-    _retranslate,
+    _set_up_built,
     _ViewT,
     child,
     define_view,
-    set_references,
     view_fields,
 )
 from composeui.core._views.dialogs import dialogs_in
@@ -542,12 +540,5 @@ class ListView(View, Generic[ItemT]):
         language; the list's renderer renders it, if the list is rendered. Set in
         `item_views`, it starts its reactive methods if the list's are started.
         """
-        view = self.build_item(item)
-        main_view = None if self._main_view is None else self._main_view()
-        if main_view is not None:
-            set_references(view, main_view, None if self._model is None else self._model())
-        jobs = None if self._task_jobs is None else self._task_jobs()
-        if jobs is not None:
-            _attach_jobs(view, jobs)
-        _retranslate(view, self._tr)
-        return view
+        model = None if self._model is None else self._model()
+        return _set_up_built(self, self.build_item(item), model)

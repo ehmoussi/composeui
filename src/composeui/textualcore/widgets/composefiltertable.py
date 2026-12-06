@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from textual.app import ComposeResult
     from textual.binding import BindingType
     from textual.timer import Timer
+    from textual.widget import AwaitMount, Widget
 
 
 #: a chip's remove button: a multiplication sign, as a close button often is
@@ -372,7 +373,8 @@ class ComposeFilterBar(Horizontal):
 class ComposeFilterTable(Vertical):
     """A table of text under its filter bar, which shows only while a column filters.
 
-    When the filters hide every row, `empty` says so under the headers.
+    When the filters hide every row, `empty` says so under the headers. Under the table,
+    `details` holds the details of the rows expanded (see `show_details`).
     """
 
     DEFAULT_CSS = """
@@ -382,6 +384,16 @@ class ComposeFilterTable(Vertical):
             color: $text-muted;
             text-align: center;
             width: 1fr;
+        }
+        & > .details {
+            height: auto;
+        }
+        & .detail {
+            height: auto;
+            margin-top: 1;
+            & > Static.detail-title {
+                text-style: bold;
+            }
         }
     }
     """
@@ -393,9 +405,55 @@ class ComposeFilterTable(Vertical):
         self.table = ComposeTable()
         self.empty = Static("", classes="empty", markup=False)
         self.empty.display = False
+        self.details = Vertical(classes="details")
+        #: the box of each detail's widget mounted, under its title
+        self._boxes: dict[Widget, Vertical] = {}
+        # each box's title: a box mounted may not have mounted its children yet
+        self._titles: dict[Widget, Static] = {}
 
     @override
     def compose(self) -> ComposeResult:
         yield self.bar
         yield self.table
         yield self.empty
+        yield self.details
+
+    def show_details(
+        self, details: list[tuple[str, Widget]], built: list[Widget]
+    ) -> list[tuple[Widget, AwaitMount]]:
+        """Show each detail's widget under its title, in order, and hide the others.
+
+        A detail's widget stays mounted while hidden: its row may expand again. One that
+        isn't among the details `built` since is removed. Get the widgets mounted since,
+        with their mounting.
+        """
+        for widget, box in list(self._boxes.items()):
+            if widget not in built:  # its record is gone
+                box.remove()
+                del self._boxes[widget]
+                del self._titles[widget]
+        shown = {widget for _title, widget in details}
+        for widget, box in self._boxes.items():
+            box.display = widget in shown
+        mounted: list[tuple[Widget, AwaitMount]] = []
+        previous: Vertical | None = None
+        for title, widget in details:
+            held = self._boxes.get(widget)
+            if held is not None:
+                box = held
+                self._titles[widget].update(title)
+                children = list(self.details.children)
+                place = 0 if previous is None else children.index(previous) + 1
+                if children.index(held) != place:
+                    self.details.move_child(held, before=children[place])
+            else:
+                self._titles[widget] = Static(title, classes="detail-title", markup=False)
+                box = Vertical(self._titles[widget], widget, classes="detail")
+                self._boxes[widget] = box
+                if previous is None:
+                    mounting = self.details.mount(box, before=0)
+                else:
+                    mounting = self.details.mount(box, after=previous)
+                mounted.append((widget, mounting))
+            previous = box
+        return mounted

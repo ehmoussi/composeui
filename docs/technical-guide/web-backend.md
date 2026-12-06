@@ -438,6 +438,12 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   go each in a `<template>` of its own: bare, they switch htmx's parsing of the whole answer to
   a table's rules, which mangles the fragments after them. An invalid filter value swaps only
   its message, which `syncInvalidFields` marks the field by.
+- **A row's detail is a row of the body.** An expanded row of a `RecordTableView` is followed
+  by a `<tr>` whose one cell spans the columns and holds the detail's fragment. A toggle swaps
+  the `<tbody>`, details included: the detail's renderer is kept while its row is collapsed, as
+  its view is, and forgotten once the table drops the view. `shows` is true only for the
+  details of rows shown, so a hidden one is not drawn. The arrow's button has an id of its
+  row, so that htmx gives it the focus back after the swap.
 - **A check-all box posts its state.** A click does what the page showed, partly checked to
   checked, not what the server would decide from its own rows, which a stale page may not show.
 

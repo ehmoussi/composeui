@@ -11,6 +11,12 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- A `RecordTableView`'s rows can expand to show a detail under them, a view of their own,
+  such as a table of an order's parts: override `build_detail`. A click on the row's arrow
+  expands it without selecting it. `expanded_rows` and `expanded_changed` hold and report the
+  rows expanded, and new records keep their details by `detail_key`. The search finds a row by
+  its detail's text (`detail_text`). On Textual, the details show under the table.
+
 - `run(..., theme=Theme(...))` shows the app in its own colors on every backend, not on the web
   only. Qt takes the colors and the font, draws the widgets in its Fusion style, and follows the
   system's light or dark color scheme. Qt uses readable text colors for severity labels and

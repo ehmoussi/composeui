@@ -152,6 +152,22 @@ def _release_tasks(root: View) -> None:
         views.extend(view.children_views)
 
 
+def _set_up_built(owner: View, view: View, model: Optional[Model]) -> View:
+    """Set up `view`, which `owner` built since, as the views built with the main view were.
+
+    Its signals pass the main view and `model` on, its tasks run in the main view's jobs,
+    and it shows the main view's language.
+    """
+    main_view = None if owner._main_view is None else owner._main_view()  # noqa: SLF001 (set as the main view is built)
+    if main_view is not None:
+        set_references(view, main_view, model)
+    jobs = None if owner._task_jobs is None else owner._task_jobs()  # noqa: SLF001 (the view's jobs, which this module keeps)
+    if jobs is not None:
+        _attach_jobs(view, jobs)
+    _retranslate(view, owner._tr)  # noqa: SLF001 (set as the views are translated)
+    return view
+
+
 def set_references(root: View, main_view: MainView, model: Optional[Model]) -> None:
     """Give `root` and its children their main view, and their signals the main view and model.
 

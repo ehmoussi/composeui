@@ -7,9 +7,11 @@ from typing import TYPE_CHECKING, Any, cast
 from typing_extensions import Protocol, override
 
 from composeui.core._views.tables import SourceTableByPosition
+from composeui.core.registry import RendererType
 from composeui.core.renderer import ViewLike
 from composeui.core.view import CellKind, SelectionMode
-from composeui.textualcore.textualrenderer import TextualWidgetRenderer
+from composeui.textualcore._renderers.forms import _widget_of
+from composeui.textualcore.textualrenderer import TextualWidgetRenderer, refresh_once_mounted
 from composeui.textualcore.widgets.composefiltertable import ComposeFilterTable
 from composeui.textualcore.widgets.composesourcetable import ComposeDataFilterTable
 
@@ -18,7 +20,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from composeui.core.signal import Signal
-    from composeui.core.view import CellStyle, CellWidget, HeaderGroup, NodeMark
+    from composeui.core.view import CellStyle, CellWidget, HeaderGroup, NodeMark, View
 
 
 class SourceTableViewLike(ViewLike, Protocol):
@@ -236,7 +238,12 @@ class TableViewLike(ViewLike, Protocol):
     header_groups: list[HeaderGroup]
     row_headers: list[str]
 
+    @property
+    def children_views(self) -> list[View]: ...
     def activate_selected(self) -> None: ...
+    def row_has_detail(self, row: int) -> bool: ...
+    def expanded_details(self) -> dict[int, View]: ...
+    def toggle_detail(self, row: int) -> None: ...
 
     def edit_cell(
         self,
@@ -261,7 +268,9 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
     """A table under its filter bar; the table shows `shown_rows`, in their order.
 
     The widgets know the rows only as shown: their indexes map back to `rows` through
-    `shown_rows`.
+    `shown_rows`. A terminal's table shows only text: the details of the rows shown
+    expanded show under the table, in the rows' order, each under its row's text. Each
+    is rendered once built; the widget of a detail whose record is gone is removed.
     """
 
     def __init__(self, view: TableViewLike) -> None:
@@ -295,6 +304,9 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
                 "error_text": lambda _view, _table, _value: None,
                 "running_text": lambda _view, _table, _value: None,
                 "queued_text": lambda _view, _table, _value: None,
+                # a terminal's arrow has no tooltip: the arrow says it
+                "expand_text": lambda _view, _table, _value: None,
+                "collapse_text": lambda _view, _table, _value: None,
             }
         )
 
@@ -310,6 +322,7 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
             table.cell_clicked.connect(self._click_cell)
             table.check_all_clicked.connect(self._check_all)
             table.header_clicked.connect(self._sort_by)
+            table.detail_toggled.connect(self._toggle_detail)
             table.widget_of = self._cell_widget
             bar.check = self._view.filter_error
             bar.placeholder = lambda column, is_pattern: self._view.filter_placeholder(
@@ -399,6 +412,13 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
     def _refresh_shown_rows(
         cls, view: TableViewLike, rendered_object: ComposeFilterTable, value: list[int]
     ) -> None:
+        details = view.expanded_details()
+        positions = {row: position for position, row in enumerate(value)}
+        table = rendered_object.table
+        table.detail_rows = frozenset(
+            position for position, row in enumerate(value) if view.row_has_detail(row)
+        )
+        table.expanded_rows = frozenset(positions[row] for row in details if row in positions)
         rendered_object.table.fill(
             view.headers,
             [view.rows[row] for row in value],
@@ -411,6 +431,29 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
         rendered_object.bar.set_count(_count_text(view, value))
         rendered_object.empty.display = len(value) == 0 and len(view.rows) > 0
         cls._refresh_checked_columns(view, rendered_object)
+        cls._show_details(view, rendered_object, [row for row in value if row in details])
+
+    @staticmethod
+    def _show_details(
+        view: TableViewLike, rendered_object: ComposeFilterTable, rows: list[int]
+    ) -> None:
+        """Show the details of `rows`, rendered if expanded for the first time."""
+        details = view.expanded_details()
+        for row in rows:
+            if details[row].renderer is None:
+                details[row].render(RendererType.TEXTUAL)
+        shown = [
+            ("▾ " + "  ".join(view.rows[row]), widget)
+            for row in rows
+            if (widget := _widget_of(details[row])) is not None
+        ]
+        built = [_widget_of(detail) for detail in view.children_views if detail.renderer]
+        mounted = rendered_object.show_details(
+            shown, [widget for widget in built if widget is not None]
+        )
+        by_widget = {_widget_of(detail): detail for detail in details.values()}
+        for widget, mounting in mounted:
+            rendered_object.call_next(refresh_once_mounted, mounting, by_widget[widget])
 
     @staticmethod
     def _refresh_checked_columns(
@@ -487,6 +530,9 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
 
     def _activate_row(self, position: int) -> None:
         self._view.row_activated.emit(self._view.shown_rows[position])
+
+    def _toggle_detail(self, position: int) -> None:
+        self._view.toggle_detail(self._view.shown_rows[position])
 
     def _check_all(self, column: int) -> None:
         if column in self._view.editable_columns:

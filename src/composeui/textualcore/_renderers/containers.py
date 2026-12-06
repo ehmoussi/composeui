@@ -27,7 +27,10 @@ from composeui.core.view import (
     View,
 )
 from composeui.textualcore._renderers.forms import _widget_of
-from composeui.textualcore.textualrenderer import TextualWidgetRenderer, _refresh_tree
+from composeui.textualcore.textualrenderer import (
+    TextualWidgetRenderer,
+    refresh_once_mounted,
+)
 from composeui.textualcore.widgets.composecollapsible import ComposeCollapsible
 from composeui.textualcore.widgets.composeflow import ComposeFlow
 from composeui.textualcore.widgets.composelist import ComposeList
@@ -37,7 +40,6 @@ from composeui.textualcore.widgets.composetabbedcontent import ComposeTabbedCont
 
 if TYPE_CHECKING:
     from textual.css.types import AlignHorizontal
-    from textual.widget import AwaitMount
 
     from composeui.core.view import Frame
 
@@ -246,14 +248,8 @@ class TextualListRenderer(TextualWidgetRenderer["ListView[Any]", ComposeList]):
                     mounting = column.mount(widget, before=0)
                 else:
                     mounting = column.mount(widget)
-                column.call_next(TextualListRenderer._refresh_once_mounted, mounting, view)
+                column.call_next(refresh_once_mounted, mounting, view)
             previous = widget
-
-    @staticmethod
-    async def _refresh_once_mounted(mounting: AwaitMount, view: View) -> None:
-        """Give `view`'s widgets its state once mounted: Textual's widgets take it only then."""
-        await mounting
-        _refresh_tree(view)
 
 
 class TextualTabPageRenderer(TextualWidgetRenderer[TabPage, TabPane]):

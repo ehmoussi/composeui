@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import re
 from abc import abstractmethod
+from collections import deque
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -176,6 +177,29 @@ class WebRenderer(Renderer[TView, str]):
                 if isinstance(child, WebRenderer) and child not in self.children:
                     child.parent = self
                     self.children.append(child)
+
+    def _forget(self, views: Iterable[View]) -> None:
+        """Drop the renderers of `views`, whose records are gone, from this one and the session."""
+        gone: deque[View] = deque(views)
+        while len(gone) > 0:
+            view = gone.popleft()
+            gone.extend(view.children_views)
+            renderer: Any = view.renderer
+            renderers = (
+                renderer.renderers if isinstance(renderer, RendererContainer) else [renderer]
+            )
+            # not a view this backend doesn't render, nor one never rendered
+            shown = [
+                child
+                for child in renderers
+                if isinstance(child, WebRenderer) and child._rendered_object is not None  # noqa: SLF001 (a renderer of this backend)
+            ]
+            for child in shown:
+                if child in self.children:
+                    self.children.remove(child)
+                if self._target is not None:
+                    self._target.renderers.pop(child.widget_id, None)
+                    self._target.pending.pop(child.widget_id, None)
 
     @override
     def call_on_main_thread(self, callback: Callable[[], None]) -> None:

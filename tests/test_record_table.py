@@ -12,11 +12,32 @@ import attrs
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from typing_extensions import override
 
-from composeui.core.application import Application
+from composeui.core.application import Application, _add_reference_to_signals
 from composeui.core.model import InvalidStateError, RefusedError
-from composeui.core.view import CellWidget, Column, MainView, RecordTableView, T, child, define_view
-from tests.tables import COLUMNS, Room, RoomsMainView
+from composeui.core.view import (
+    CellStyle,
+    CellWidget,
+    Column,
+    MainView,
+    RecordTableView,
+    T,
+    View,
+    child,
+    define_view,
+)
+from tests.tables import (
+    COLUMNS,
+    ORDERS,
+    Order,
+    OrdersMainView,
+    OrdersTableView,
+    Part,
+    PartsTableView,
+    Room,
+    RoomsMainView,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -442,3 +463,156 @@ class _AnyRecordsTable(RecordTableView[_T]):
 def test_a_generic_table_not_told_its_records_type_says_how_to_build_it() -> None:
     with pytest.raises(TypeError, match=r"RecordTableView\[Room\]"):
         _ = _AnyRecordsTable(columns=COLUMNS).record_type
+
+
+@pytest.fixture
+def orders_view() -> OrdersMainView:
+    view = OrdersMainView()
+    view.status_bar.timeout = 0
+    _add_reference_to_signals(view, None)  # as the app does
+    return view
+
+
+def _parts(table: RecordTableView[Order], row: int) -> list[Part]:
+    detail = table.detail_view(row)
+    assert isinstance(detail, PartsTableView)
+    return detail.records
+
+
+def test_a_row_s_detail_is_built_as_it_first_expands_and_kept_while_collapsed(
+    orders_view: OrdersMainView,
+) -> None:
+    orders = orders_view.orders  # the main view kept: the views hold it weakly
+    emitted: list[list[int]] = []
+    orders.expanded_changed.connect(emitted.append)
+    assert [orders.row_has_detail(row) for row in range(3)] == [True, False, True]
+    assert orders.detail_view(0) is None
+
+    orders.toggle_detail(0)
+    assert orders.expanded_rows == [0]
+    assert emitted == [[0]]
+    detail = orders.detail_view(0)
+    assert _parts(orders, 0) == list(ORDERS[0].parts)
+    assert orders.expanded_details() == {0: detail}
+    # its signals pass the main view on, as those of the views built with it
+    received: list[object] = []
+    assert isinstance(detail, PartsTableView)
+    detail.selection_changed.connect(lambda _rows, main_view: received.append(main_view))
+    detail.selection_changed.emit([0])
+    assert received == [orders_view]
+
+    orders.toggle_detail(0)
+    assert (orders.expanded_rows, orders.expanded_details()) == ([], {})
+    orders.toggle_detail(0)
+    assert orders.detail_view(0) is detail  # kept, with what the user did in it
+    assert emitted == [[0], [], [0]]
+
+    orders.toggle_detail(1)  # a row without a detail
+    orders.expanded_rows = [0, 2]  # the app's: not emitted
+    assert emitted == [[0], [], [0]]
+    assert _parts(orders, 2) == [Part("Valve", 4)]
+    with pytest.raises(ValueError, match=r"rows \[1\] have no detail"):
+        orders.expanded_rows = [1]
+    with pytest.raises(ValueError, match="a row is expanded twice"):
+        orders.expanded_rows = [2, 2]
+    assert orders.expanded_rows == [0, 2]
+
+
+def test_new_records_keep_each_detail_and_its_expansion_by_the_record_s_key(
+    orders_view: OrdersMainView, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    orders = orders_view.orders
+    orders.expanded_rows = [0, 2]
+    martin, bernard = orders.detail_view(0), orders.detail_view(2)
+
+    # moved, changed, new
+    orders.records = [ORDERS[2], Order(101, "Martin", (Part("Pump", 3),)), Order(104, "Petit")]
+    assert orders.expanded_rows == [0, 1]
+    assert orders.detail_view(0) is bernard
+    assert orders.detail_view(1) is not martin
+    assert _parts(orders, 1) == [Part("Pump", 3)]
+
+    def update(_table: OrdersTableView, view: View, record: Order) -> bool:
+        assert isinstance(view, PartsTableView)
+        view.records = list(record.parts)
+        return True
+
+    monkeypatch.setattr(OrdersTableView, "update_detail", update)
+    shown = orders.detail_view(1)
+    orders.records = [ORDERS[2], Order(101, "Martin", (Part("Pump", 4),)), Order(104, "Petit")]
+    assert orders.detail_view(1) is shown
+    assert _parts(orders, 1) == [Part("Pump", 4)]
+
+    orders.records = [ORDERS[1], Order(101, "Martin", (Part("Pump", 4),))]
+    assert orders.expanded_rows == [1]  # 103's gone with its record
+    orders.records = [*orders.records, ORDERS[2]]
+    assert (orders.expanded_rows, orders.detail_view(2)) == ([1], None)
+
+    with pytest.raises(ValueError, match="have the key 101"):
+        orders.records = [ORDERS[0], ORDERS[0]]
+    assert orders.expanded_rows == [1]
+
+
+@define_view
+class _OrdersByRecordView(RecordTableView[Order]):
+    """Orders with the defaults: told apart by the whole record, which an edit changes."""
+
+    @override
+    def build_detail(self, record: Order) -> PartsTableView:
+        return PartsTableView(columns=[Column("name", "Part")], records=list(record.parts))
+
+
+def test_a_record_the_user_edits_keeps_its_row_expanded_under_its_new_key() -> None:
+    table = _OrdersByRecordView(
+        columns=[Column("number", "Order"), Column("client", "Client", editable=True)],
+        records=list(ORDERS),
+    )
+    # by default, every row has a detail, and the search doesn't read it
+    assert [table.row_has_detail(row) for row in range(3)] == [True, True, True]
+    table.search = "Pump"
+    assert table.shown_rows == []
+    table.search = ""
+    table.expanded_rows = [0]
+    table.edit_cell(0, 1, "Martine")
+    assert table.records[0].client == "Martine"
+    assert table.expanded_rows == [0]
+    assert _parts(table, 0) == list(ORDERS[0].parts)
+
+
+def test_an_edit_giving_a_record_another_record_s_key_is_refused_and_says_why(
+    orders_view: OrdersMainView,
+) -> None:
+    orders = orders_view.orders
+    orders.columns = [Column("number", "Order", editable=True)]
+    orders.expanded_rows = [2]
+    records = orders.records
+    emitted: list[Order] = []
+    orders.record_edited.connect(lambda _old, new: emitted.append(new))
+
+    assert not orders.edit_cell(0, 0, "103")
+
+    assert (orders.records, orders.expanded_rows, emitted) == (records, [2], [])
+    assert orders_view.notification.message == 'Order: another row has "103"'
+    orders_view.set_language("fr")
+    assert orders_view.notification.message == "Order : une autre ligne a « 103 »"
+    assert orders.edit_cell(0, 0, "104")  # a key no other record has
+    assert [order.number for order in orders.records] == [104, 102, 103]
+
+
+def test_the_search_finds_a_row_by_its_detail_s_text(orders_view: OrdersMainView) -> None:
+    orders = orders_view.orders
+    orders.search = "VALVE"
+    assert orders.shown_rows == [2]
+    orders.search = "martin"
+    assert orders.shown_rows == [0]
+
+
+def test_a_cell_spans_the_rows_under_it_down_to_a_row_whose_detail_shows(
+    orders_view: OrdersMainView,
+) -> None:
+    orders = orders_view.orders
+    orders.cell_styles = {(0, 1): CellStyle(row_span=3)}
+    orders.expanded_rows = [2]
+    assert orders.shown_cell_styles()[0, 1].row_span == 3
+    orders.expanded_rows = [0]  # its detail between its rows and those under it
+    assert orders.shown_cell_styles()[0, 1].row_span == 1
