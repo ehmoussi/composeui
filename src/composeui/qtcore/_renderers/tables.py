@@ -11,9 +11,11 @@ from qtpy.QtWidgets import QApplication, QFileDialog
 from typing_extensions import Protocol, override
 
 from composeui.core._views.tables import SourceTableByPosition
+from composeui.core.registry import RendererType
 from composeui.core.renderer import ViewLike
 from composeui.core.view import CellKind, NodeMark, SelectionMode
 from composeui.qtcore._renderers.files import _ask_file, _ask_folder, _ask_save
+from composeui.qtcore._renderers.forms import _widget_of
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qfiltertable import QFilterTable
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
@@ -22,7 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from composeui.core.signal import Signal
-    from composeui.core.view import CellStyle, CellWidget, HeaderGroup
+    from composeui.core.view import CellStyle, CellWidget, HeaderGroup, View
 
 
 class TableViewLike(ViewLike, Protocol):
@@ -49,8 +51,15 @@ class TableViewLike(ViewLike, Protocol):
     cell_styles: dict[tuple[int, int], CellStyle]
     header_groups: list[HeaderGroup]
     row_headers: list[str]
+    expand_text: str
+    collapse_text: str
 
+    @property
+    def children_views(self) -> list[View]: ...
     def activate_selected(self) -> None: ...
+    def row_has_detail(self, row: int) -> bool: ...
+    def expanded_details(self) -> dict[int, View]: ...
+    def toggle_detail(self, row: int) -> None: ...
 
     def edit_cell(
         self,
@@ -285,7 +294,8 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
 
     The widgets know the rows only as shown: their indexes map back to `rows` through
     `shown_rows`. A file path cell's button opens Qt's file dialog in the directory of
-    the cell's path, if any.
+    the cell's path, if any. The details of the rows shown show under their rows, each
+    rendered once built; the widget of a detail whose record is gone is deleted.
     """
 
     def __init__(self, view: TableViewLike) -> None:
@@ -318,6 +328,8 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
                 "error_text": functools.partial(self._refresh_mark_text, NodeMark.ERROR),
                 "running_text": functools.partial(self._refresh_mark_text, NodeMark.RUNNING),
                 "queued_text": functools.partial(self._refresh_mark_text, NodeMark.QUEUED),
+                "expand_text": self._refresh_details,
+                "collapse_text": self._refresh_details,
             }
         )
 
@@ -335,6 +347,7 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
             self._connect(table.browse_clicked, self._browse)
             self._connect(table.check_all_clicked, self._check_all)
             self._connect(table.header_clicked, self._sort_by)
+            self._connect(table.detail_toggled, self._toggle_detail)
             table.set_widget_of(self._cell_widget)
             bar.check = self._view.filter_error
             bar.placeholder = lambda column, is_pattern: self._view.filter_placeholder(
@@ -432,6 +445,32 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
         rendered_object.bar.set_count(_count_text(view, value))
         rendered_object.empty.setVisible(len(value) == 0 and len(view.rows) > 0)
         cls._refresh_checked_columns(view, rendered_object)
+        # the table's new rows are back to their height
+        cls._refresh_details(view, rendered_object, None)
+
+    @staticmethod
+    def _refresh_details(view: TableViewLike, rendered_object: QFilterTable, _value: Any) -> None:
+        positions = {row: position for position, row in enumerate(view.shown_rows)}
+        shown = {
+            positions[row]: detail
+            for row, detail in view.expanded_details().items()
+            if row in positions
+        }
+        for detail in shown.values():
+            if detail.renderer is None:
+                detail.render(RendererType.QT)  # expanded for the first time
+        details = {
+            position: widget
+            for position, detail in shown.items()
+            if (widget := _widget_of(detail)) is not None
+        }
+        built = [_widget_of(detail) for detail in view.children_views if detail.renderer]
+        rendered_object.table.set_details(
+            frozenset(positions[row] for row in view.shown_rows if view.row_has_detail(row)),
+            details,
+            (view.expand_text, view.collapse_text),
+            [widget for widget in built if widget is not None],
+        )
 
     @staticmethod
     def _refresh_checked_columns(
@@ -511,6 +550,9 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
 
     def _activate_row(self, position: int) -> None:
         self._view.row_activated.emit(self._view.shown_rows[position])
+
+    def _toggle_detail(self, position: int) -> None:
+        self._view.toggle_detail(self._view.shown_rows[position])
 
     def _browse(self, position: int, column: int) -> None:
         """Pick a path in the cell's Qt dialog, then the cell's text; nothing if cancelled.

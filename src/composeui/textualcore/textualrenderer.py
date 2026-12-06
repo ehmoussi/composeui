@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from textual.app import App
-    from textual.widget import Widget
+    from textual.widget import AwaitMount, Widget
 
 
 TView = TypeVar("TView", bound=ViewLike)
@@ -177,6 +177,12 @@ class TextualWidgetRenderer(Renderer[TView, TWidget]):
             rendered_object.set_class(is_invalid, ROW_INVALID_CLASS)
 
         return refresh
+
+
+async def refresh_once_mounted(mounting: AwaitMount, view: View) -> None:
+    """Give `view`'s widgets its state once mounted: Textual's widgets take it only then."""
+    await mounting
+    _refresh_tree(view)
 
 
 def _refresh_tree(root: View) -> None:

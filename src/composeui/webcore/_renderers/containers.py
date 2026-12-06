@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 from abc import abstractmethod
-from collections import deque
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from markupsafe import Markup
@@ -12,7 +11,6 @@ from typing_extensions import override
 
 from composeui.core._views.dialogs import dialogs_in
 from composeui.core.registry import RendererType
-from composeui.core.renderer import RendererContainer
 from composeui.core.view import (
     Align,
     DialogView,
@@ -482,29 +480,6 @@ class WebListRenderer(WebRenderer["ListView[Any]"]):
         dirty = _DIRTY.get()
         if dirty is not None:
             dirty[self.widget_id] = self
-
-    def _forget(self, views: list[View]) -> None:
-        """Drop the renderers of `views`, whose records are gone, from the list and the session."""
-        gone: deque[View] = deque(views)
-        while len(gone) > 0:
-            view = gone.popleft()
-            gone.extend(view.children_views)
-            renderer: Any = view.renderer
-            renderers = (
-                renderer.renderers if isinstance(renderer, RendererContainer) else [renderer]
-            )
-            # not a view this backend doesn't render, nor one never rendered
-            shown = [
-                child
-                for child in renderers
-                if isinstance(child, WebRenderer) and child._rendered_object is not None  # noqa: SLF001 (a renderer of this backend)
-            ]
-            for child in shown:
-                if child in self.children:
-                    self.children.remove(child)
-                if self._target is not None:
-                    self._target.renderers.pop(child.widget_id, None)
-                    self._target.pending.pop(child.widget_id, None)
 
     @override
     def _mark_dirty(self, view: ListView[Any], rendered_object: str, value: Any) -> None:

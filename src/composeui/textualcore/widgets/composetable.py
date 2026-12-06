@@ -185,11 +185,17 @@ class ComposeTable(DataTable[Text]):
     its text in its own, those it covers empty: a terminal has no cells across rows. The
     rows' headers show on the left, unless there are none. With `set_header_groups`,
     the header has two lines: a group's text over its first column, then each column's.
+
+    The rows of `detail_rows` start their header with an arrow, ▸ while collapsed and ▾
+    while in `expanded_rows`, whose click, or + and - on the cursor's row, emits
+    `detail_toggled` instead of selecting the row. `fill` shows them.
     """
 
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("f2", "edit_row", "Edit"),
         Binding("space", "toggle_check", "Check", show=False),
+        Binding("plus", "toggle_detail(True)", "Expand", show=False),
+        Binding("minus", "toggle_detail(False)", "Collapse", show=False),
     ]
 
     def __init__(self) -> None:
@@ -202,6 +208,10 @@ class ComposeTable(DataTable[Text]):
         self.header_clicked: Signal[int] = Signal()
         self.cell_clicked: Signal[int, int] = Signal()
         self.check_all_clicked: Signal[int] = Signal()
+        self.detail_toggled: Signal[int] = Signal()
+        #: the rows with a detail, and those expanded
+        self.detail_rows: frozenset[int] = frozenset()
+        self.expanded_rows: frozenset[int] = frozenset()
         self.editable_columns: list[int] = []
         #: whether a click activates a row too, instead of a double click
         self.activates_on_click = False
@@ -257,7 +267,7 @@ class ComposeTable(DataTable[Text]):
             for offset in range(1, style.row_span)
         }
         for row, cells in enumerate(rows):
-            label = Text(self._row_headers[row]) if row < len(self._row_headers) else None
+            label = self._label(row)
             self.add_row(
                 *check,
                 *(
@@ -268,6 +278,14 @@ class ComposeTable(DataTable[Text]):
             )
         # clearing moved the cursor back to the first row
         self.set_selected_rows(self._selected_rows)
+
+    def _label(self, row: int) -> Text | None:
+        """Get a row's header: its detail's arrow, if a row has one, then its header text."""
+        text = self._row_headers[row] if row < len(self._row_headers) else None
+        if len(self.detail_rows) == 0:
+            return None if text is None else Text(text)
+        arrow = ("▾" if row in self.expanded_rows else "▸") if row in self.detail_rows else " "
+        return Text(f"{arrow} {text or ''}".rstrip() or " ")
 
     def set_header_groups(self, groups: list[HeaderGroup]) -> None:
         self._groups = groups
@@ -392,6 +410,10 @@ class ComposeTable(DataTable[Text]):
         row = event.style.meta.get("row", -1)
         if row < 0:
             return
+        if event.style.meta.get("column", 0) < 0 and row in self.detail_rows:
+            # the row's header, its detail's arrow: `DataTable` doesn't select the row
+            self.detail_toggled.emit(row)
+            return
         version = self._version
         if event.chain == 1:
             self._click_version = version
@@ -468,6 +490,11 @@ class ComposeTable(DataTable[Text]):
                 and len(self._editable_columns(kind=CellKind.CHECK_BOX, row=row)) > 0
             )
         return super().check_action(action, parameters)
+
+    def action_toggle_detail(self, expand: bool) -> None:
+        row = self.cursor_row
+        if self.show_cursor and row in self.detail_rows and (row in self.expanded_rows) != expand:
+            self.detail_toggled.emit(row)
 
     def action_edit_row(self) -> None:
         row = self.cursor_row

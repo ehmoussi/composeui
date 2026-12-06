@@ -310,6 +310,98 @@ class StudyInputsMainView(MainView):
 - **The header's check box comes from `cell_widgets`.** A check-all box (`check_all`) is a
   column's: `cell_widget` doesn't add one.
 
+### Details under a row
+
+A row of a `RecordTableView` can expand to show a detail under it: a view of its own, such as a
+table of an order's parts. Subclass the table and override `build_detail`:
+
+```python
+from collections.abc import Hashable
+
+import attrs
+
+from composeui.core.view import Column, MainView, RecordTableView, child, define_view
+
+
+@attrs.frozen
+class Part:
+    name: str
+    quantity: int
+
+
+@attrs.frozen
+class Order:
+    number: int
+    client: str
+    parts: tuple[Part, ...] = ()
+
+
+@define_view
+class PartsTableView(RecordTableView[Part]):
+    pass
+
+
+@define_view
+class OrdersTableView(RecordTableView[Order]):
+    def build_detail(self, record: Order) -> PartsTableView:
+        return PartsTableView(
+            columns=[Column("name", "Part"), Column("quantity", "Quantity")],
+            records=list(record.parts),
+        )
+
+    def has_detail(self, record: Order) -> bool:
+        return len(record.parts) > 0
+
+    def detail_key(self, record: Order) -> Hashable:
+        return record.number
+
+    def detail_text(self, record: Order) -> str:
+        return " ".join(part.name for part in record.parts)
+
+
+@define_view
+class OrdersMainView(MainView):
+    orders: OrdersTableView = child(
+        OrdersTableView,
+        columns=[Column("number", "Order"), Column("client", "Client")],
+    )
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.orders.records = [
+            Order(101, "Martin", (Part("Pump", 2), Part("Sensor", 7))),
+            Order(102, "Dupont"),
+        ]
+```
+
+- **Which rows expand.** `has_detail` says which records have a detail: all of them by
+  default. A row with a detail starts with an arrow. A click on the arrow expands or collapses
+  the row, and doesn't select or open it.
+- **The rows expanded.** `expanded_rows` holds the indexes in `records` of the rows expanded.
+  The app sets it to expand rows itself. `expanded_changed` emits the new list when the user
+  expands or collapses a row, not when the app sets it. `detail_view(row)` gives a row's detail,
+  or `None` before it first expands.
+- **A detail is built once.** The table builds a row's detail when the row first expands, and
+  keeps it while the row is collapsed, with what the user did in it. Its signals get the main
+  view and the model, as the table's do.
+- **New records.** When `records` changes, each record keeps its detail and stays expanded if
+  its key stays: `detail_key` gives the key, the record itself by default. A changed record
+  with the same key gets a new detail, unless `update_detail(view, record)` shows the change
+  in the detail and returns `True`. A record that the user edits in the table keeps its detail
+  under its new key. Two records with the same key raise a `ValueError`. The table refuses a
+  user's edit that would give a record the key of another one, and says why in a notification.
+- **Search.** The table's search finds a row by the text of its cells, and by the text that
+  `detail_text` gives: none by default.
+- **Not saved.** The details and `expanded_rows` are the app's: the study doesn't save, load
+  or reset them.
+
+Qt shows the detail's widget under the row's cells, inset in a band across the table, and
+the arrow in the row's header. The + and - keys expand and collapse the current row. On the
+web, the arrow is a button in the row's first cell, and the detail is a row under it. Textual
+tables show only text: the arrow is in the row's label, the + and - keys work as on Qt, and the
+details show under the table, each with its row's text as its title. The names of the arrow
+for screen readers are `expand_text` and `collapse_text`.
+
 ### How cells and headers look
 
 A cell can have a background color, such as red for NaN or orange for a warning. It can be

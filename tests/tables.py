@@ -30,7 +30,7 @@ from composeui.core.view import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Hashable, Mapping, Sequence
 
     from composeui.core.view import Filter, Sort
 
@@ -363,3 +363,73 @@ class GatedMainView(MainView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.table.source = GatedSource()
+
+
+@attrs.frozen
+class Part:
+    name: str
+    quantity: int
+
+
+@attrs.frozen
+class Order:
+    number: int
+    client: str
+    parts: tuple[Part, ...] = ()
+
+
+@define_view
+class PartsTableView(RecordTableView[Part]):
+    """An order's parts: the detail of its row."""
+
+
+@define_view
+class OrdersTableView(RecordTableView[Order]):
+    """Orders, each with a detail of its parts, if it has some; told apart by number."""
+
+    @override
+    def build_detail(self, record: Order) -> PartsTableView:
+        return PartsTableView(
+            columns=[Column("name", "Part"), Column("quantity", "Quantity")],
+            records=list(record.parts),
+        )
+
+    @override
+    def has_detail(self, record: Order) -> bool:
+        return len(record.parts) > 0
+
+    @override
+    def detail_key(self, record: Order) -> Hashable:
+        return record.number
+
+    @override
+    def detail_text(self, record: Order) -> str:
+        return " ".join(part.name for part in record.parts)
+
+
+ORDERS = [
+    Order(101, "Martin", (Part("Pump", 2), Part("Sensor", 7))),
+    Order(102, "Dupont"),
+    Order(103, "Bernard", (Part("Valve", 4),)),
+]
+
+
+@define_view
+class OrdersMainView(MainView):
+    """Orders, whose rows expand to show their parts, with a button each."""
+
+    app_title = "Orders"
+
+    orders: OrdersTableView = child(
+        OrdersTableView,
+        columns=[
+            Column("number", "Order"),
+            Column("client", "Client", filterable=True),
+            Column("client", "Call", widget=CellWidget.button("Call")),
+        ],
+    )
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.orders.records = list(ORDERS)

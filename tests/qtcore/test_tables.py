@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import threading
+from functools import partial
 from typing import TYPE_CHECKING, Any, Optional
 
 import pytest
 from qtpy.QtCore import QEvent, QModelIndex, QObject, QPoint, QRect, Qt, QTimer
 from qtpy.QtGui import (
     QColor,
+    QHelpEvent,
     QImage,
     QKeySequence,
     QPaintEvent,
@@ -19,8 +21,10 @@ from qtpy.QtWidgets import (
     QApplication,
     QComboBox,
     QFileDialog,
+    QHeaderView,
     QLineEdit,
     QMainWindow,
+    QToolTip,
     QWidget,
 )
 from typing_extensions import override
@@ -39,6 +43,7 @@ from composeui.core.view import (
     HeaderGroup,
     ListSource,
     NodeMark,
+    RecordTableView,
     SelectionMode,
     SourceTableView,
     T,
@@ -57,6 +62,7 @@ from examples.studyinputs import OUTPUT_FOLDER, PATH, StudyInputsMainView
 from tests.horizontal import HorizontalMainView
 from tests.studyfiles import StudyFilesTableMainView, StudyPathsMainView
 from tests.tables import (
+    ORDERS,
     CellWidgetsMainView,
     DataFilesTableMainView,
     EditableTableMainView,
@@ -64,6 +70,9 @@ from tests.tables import (
     GatedSource,
     MillionRowsMainView,
     MillionSource,
+    OrdersMainView,
+    Part,
+    PartsTableView,
     Room,
     RoomsDataMainView,
     SortedRoomsMainView,
@@ -1989,3 +1998,103 @@ def test_a_large_table_qt_doesn_t_render_still_orders_its_rows_in_a_job(
 
     assert view.table.renderer is None
     assert ordering  # in a job, as in a table shown
+
+
+def _arrow(header: QHeaderView, position: int) -> QPoint:
+    """Get a point on the arrow of the row at `position`, in the header's viewport."""
+    return QPoint(4, header.sectionViewportPosition(position) + 4)
+
+
+def _header_colors(header: QHeaderView, position: int, height: int) -> set[int]:
+    """Get the colors of the header's section at `position`, over `height`, its cells'."""
+    top = header.sectionViewportPosition(position)
+    image = header.viewport().grab(QRect(0, top, header.width(), height)).toImage()
+    return {image.pixel(x, y) for x in range(image.width()) for y in range(image.height())}
+
+
+def _is_under_cells(table: QTextTableView, row: int, widget: QWidget, cells: int) -> bool:
+    """Tell whether `widget` shows in `row`, under its cells, `cells` high."""
+    top = table.rowViewportPosition(row)
+    geometry = widget.geometry()
+    return top + cells < geometry.top() and geometry.bottom() < top + table.rowHeight(row)
+
+
+def _detail_widget(table: RecordTableView[Any], row: int) -> QWidget:
+    """Get the widget of a row's detail, built."""
+    detail = table.detail_view(row)
+    assert detail is not None
+    return _widget(detail)
+
+
+def test_a_row_s_arrow_shows_its_detail_under_its_cells_without_selecting_the_row(
+    qtbot: QtBot,
+) -> None:
+    view = OrdersMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(700, 500)
+    window.show()
+    qtbot.waitExposed(window)
+    orders = view.orders
+    table = _table(orders)
+    header = table.verticalHeader()
+    events: list[tuple[str, list[int]]] = []
+    orders.expanded_changed.connect(lambda rows: events.append(("expanded", rows)))
+    orders.selection_changed.connect(lambda rows: events.append(("selected", rows)))
+    cells = table.rowHeight(0)
+    arrow = partial(_arrow, header)
+
+    assert header.isVisible()
+    colors = [len(_header_colors(header, position, cells)) for position in range(3)]
+    assert colors[1] < colors[0] == colors[2]  # no arrow on 102's row
+    qtbot.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=arrow(0))
+    assert events == [("expanded", [0])]
+    detail = orders.detail_view(0)
+    assert isinstance(detail, PartsTableView)
+    box = _widget(detail)
+    assert box.isVisible()
+    assert _is_under_cells(table, 0, box, cells)
+    QApplication.sendEvent(
+        header.viewport(),
+        QHelpEvent(QEvent.Type.ToolTip, arrow(0), header.viewport().mapToGlobal(arrow(0))),
+    )
+    assert QToolTip.text() == "Hide the details"
+    # the rest of its header selects the row, as any row's header does
+    below = QPoint(4, header.sectionViewportPosition(0) + header.sectionSize(0) - 4)
+    qtbot.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=below)
+    assert events[-1] == ("selected", [0])
+
+    # the detail as tall as it asks, as its content changes
+    height = table.rowHeight(0)
+    detail.records = [Part(str(number), number) for number in range(6)]
+    qtbot.waitUntil(lambda: table.rowHeight(0) > height)
+
+    # + and - on the row
+    orders.selected_rows = [2]
+    table.setFocus()
+    qtbot.keyClicks(table, "++")  # the second on a row expanded
+    assert orders.expanded_rows == [0, 2]
+    qtbot.keyClick(table, Qt.Key.Key_Minus)
+    assert orders.expanded_rows == [0]
+
+    qtbot.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=arrow(0))
+    assert not box.isVisible()
+    assert table.rowHeight(0) == cells
+    # from code: shown, not the user's doing
+    orders.expanded_rows = [0, 2]
+    assert box.isVisible()
+    assert events == [
+        ("expanded", [0]),
+        ("selected", [0]),
+        ("expanded", [0, 2]),
+        ("expanded", [0]),
+        ("expanded", []),
+    ]
+
+    # its record gone, its widget goes too
+    gone = _detail_widget(orders, 2)
+    with qtbot.waitSignal(gone.destroyed):
+        orders.records = list(ORDERS[:1])
+    assert orders.expanded_rows == [0]
+    assert _is_under_cells(table, 0, box, cells)

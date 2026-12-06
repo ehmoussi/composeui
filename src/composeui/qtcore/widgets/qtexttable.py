@@ -17,7 +17,7 @@ from qtpy.QtCore import (
     QTimer,
     Signal,
 )
-from qtpy.QtGui import QColor, QIcon, QMouseEvent, QPainter, QPalette, QPixmap
+from qtpy.QtGui import QColor, QHelpEvent, QIcon, QMouseEvent, QPainter, QPalette, QPixmap
 from qtpy.QtWidgets import (
     QAbstractItemDelegate,
     QAbstractItemView,
@@ -33,6 +33,7 @@ from qtpy.QtWidgets import (
     QStyleOptionHeader,
     QStyleOptionViewItem,
     QTableView,
+    QToolTip,
     QWidget,
 )
 from typing_extensions import override
@@ -54,7 +55,7 @@ from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 from composeui.qtcore.widgets.qrowhover import QRowHover
 
 if TYPE_CHECKING:
-    from qtpy.QtCore import QAbstractItemModel
+    from qtpy.QtCore import QAbstractItemModel, QPoint
     from qtpy.QtGui import QKeyEvent, QPaintEvent
 
 _Index = Union[QModelIndex, QPersistentModelIndex]
@@ -67,6 +68,10 @@ _STYLE_ROLES = (
     Qt.ItemDataRole.AccessibleTextRole,
 )
 #: a badge's color by its role, in the theme and without one: None for the palette's neutral one
+#: the space around a row's detail, in its band, and its indent on the left
+DETAIL_MARGIN: Final = 8
+DETAIL_INDENT: Final = 24
+
 _BADGE_COLORS: Final = {
     BadgeRole.NEUTRAL: None,
     BadgeRole.INFO: ("info", "#2563eb"),
@@ -122,6 +127,8 @@ class QTextTableModel(QAbstractTableModel):
         self._row_headers: list[str] = []
         #: each mark's name, its tooltip
         self.mark_texts: dict[NodeMark, str] = {}
+        #: the height of each expanded row's detail, under its cells, by row
+        self.detail_heights: dict[int, int] = {}
 
     def widget(self, row: int, column: int) -> CellWidget | None:
         """Get a cell's widget: for `CellWidget.path_by`, that of its row's kind."""
@@ -316,6 +323,23 @@ class QCellDelegate(QStyledItemDelegate):
     def _is_disabled(self, index: _Index) -> bool:
         return not self._model.style(index.row(), index.column()).is_enabled
 
+    def _over_cell(self, option: QStyleOptionViewItem, index: _Index) -> QStyleOptionViewItem:
+        """Get `option` over the cell alone: not over the detail under its (last) row."""
+        view = self.parent()
+        span = view.rowSpan(index.row(), index.column()) if isinstance(view, QTableView) else 1
+        height = self._model.detail_heights.get(index.row() + span - 1, 0)
+        if height == 0:
+            return option
+        cell = QStyleOptionViewItem(option)
+        cell.rect = option.rect.adjusted(0, 0, 0, -height)
+        return cell
+
+    @override
+    def updateEditorGeometry(
+        self, editor: QWidget, option: QStyleOptionViewItem, index: _Index
+    ) -> None:
+        super().updateEditorGeometry(editor, self._over_cell(option, index), index)
+
     @override
     def initStyleOption(self, option: QStyleOptionViewItem, index: _Index) -> None:
         super().initStyleOption(option, index)
@@ -332,6 +356,7 @@ class QCellDelegate(QStyledItemDelegate):
 
     @override
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: _Index) -> None:
+        option = self._over_cell(option, index)
         widget = self._widget(index)
         badge = self._model.style(index.row(), index.column()).badge
         if widget is None and badge is not None:
@@ -436,6 +461,7 @@ class QCellDelegate(QStyledItemDelegate):
         option: QStyleOptionViewItem,
         index: _Index,
     ) -> bool:
+        option = self._over_cell(option, index)
         widget = self._widget(index)
         if event.type() == QEvent.Type.MouseButtonPress:
             self._pressed = (index.row(), index.column())
@@ -612,6 +638,105 @@ class QCheckHeader(QHeaderView):
             self.check_clicked.emit(column)
 
 
+class QDetailHeader(QHeaderView):
+    """The rows' header: each row's header text, after its detail's button if it has one.
+
+    The button is an arrow, right while the detail is collapsed, down while expanded, at
+    the top of its row, whose detail makes it taller. A press on it emits `detail_clicked`
+    instead of selecting the row, as a tree's arrow expands on the press; its tooltip says
+    what it does. Shown only while a row has a header or a detail.
+    """
+
+    detail_clicked = Signal(int)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(Qt.Orientation.Vertical, parent)
+        # as QTableView's own header: a click on a row's header selects the row
+        self.setSectionsClickable(True)
+        self.setHighlightSections(True)
+        #: the rows with a detail, and those whose detail shows
+        self.detail_rows: frozenset[int] = frozenset()
+        self.expanded: frozenset[int] = frozenset()
+        #: the button's tooltip while collapsed, and while expanded
+        self.texts = ("", "")
+
+    def button_width(self) -> int:
+        return self.defaultSectionSize() if len(self.detail_rows) > 0 else 0
+
+    @override
+    def sizeHint(self) -> QSize:
+        size = super().sizeHint()
+        size.setWidth(size.width() + self.button_width())
+        return size
+
+    def _button_rect(self, row: int) -> QRect:
+        top = self.sectionViewportPosition(row)
+        side = self.button_width()
+        return QRect(0, top, side, min(side, self.sectionSize(row)))
+
+    @override
+    def paintSection(self, painter: QPainter, rect: QRect, logicalIndex: int) -> None:
+        if len(self.detail_rows) == 0:
+            super().paintSection(painter, rect, logicalIndex)
+            return
+        # the section over its cells' height, and under them its detail's band, as in the table
+        side = self.button_width()
+        option = QStyleOptionHeader()
+        self.initStyleOption(option)
+        option.rect = QRect(rect.left(), rect.top(), rect.width(), min(side, rect.height()))
+        option.section = logicalIndex
+        painter.save()
+        self.style().drawControl(QStyle.ControlElement.CE_HeaderSection, option, painter, self)
+        if logicalIndex in self.expanded:
+            band = QRect(rect.left(), option.rect.bottom() + 1, rect.width(), rect.height() - side)
+            painter.fillRect(band, self.palette().color(QPalette.ColorRole.Window))
+            painter.setPen(self.palette().color(QPalette.ColorRole.Mid))
+            painter.drawLine(band.bottomLeft(), band.bottomRight())
+        if logicalIndex in self.detail_rows:
+            arrow = QStyleOptionHeader()
+            arrow.palette = self.palette()
+            arrow.rect = QRect(rect.left(), rect.top(), side, side).adjusted(5, 5, -5, -5)
+            arrow.state = (
+                QStyle.StateFlag.State_Enabled if self.isEnabled() else QStyle.StateFlag.State_None
+            )
+            primitive = (
+                QStyle.PrimitiveElement.PE_IndicatorArrowDown
+                if logicalIndex in self.expanded
+                else QStyle.PrimitiveElement.PE_IndicatorArrowRight
+            )
+            self.style().drawPrimitive(primitive, arrow, painter, self)
+        text = self.model().headerData(logicalIndex, self.orientation())
+        option.rect = QRect(rect.left() + side, rect.top(), rect.width() - side, side)
+        option.text = "" if text is None else str(text)
+        self.style().drawControl(QStyle.ControlElement.CE_HeaderLabel, option, painter, self)
+        painter.restore()
+
+    def _button_at(self, point: QPoint) -> int:
+        """Get the row whose button is at `point`, or -1."""
+        row = self.logicalIndexAt(point.y())
+        is_on = row in self.detail_rows and self._button_rect(row).contains(point)
+        return row if is_on else -1
+
+    @override
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        row = self._button_at(event.position().toPoint())
+        if row < 0 or event.button() != Qt.MouseButton.LeftButton:
+            super().mousePressEvent(event)
+        else:
+            self.detail_clicked.emit(row)
+
+    @override
+    def viewportEvent(self, event: QEvent) -> bool:
+        if (
+            event.type() == QEvent.Type.ToolTip
+            and isinstance(event, QHelpEvent)
+            and (row := self._button_at(event.pos())) >= 0
+        ):
+            QToolTip.showText(event.globalPos(), self.texts[row in self.expanded], self)
+            return True
+        return super().viewportEvent(event)
+
+
 class QTextTableView(QTableView):
     """A table of text, with no row numbers, where the user selects rows.
 
@@ -639,6 +764,10 @@ class QTextTableView(QTableView):
     cell the path picked, as the user's edit. A check-all column's
     header starts with the box `set_checked_columns` shows, whose click emits
     `check_all_clicked`.
+
+    The rows of `set_details` start with a button (see `QDetailHeader`), whose click, or
+    + and - on the row, emits `detail_toggled`. An expanded row is taller: its detail's
+    widget shows under its cells, across the table, as tall as the widget asks.
     """
 
     selected_rows_changed = Signal(list)
@@ -650,11 +779,21 @@ class QTextTableView(QTableView):
     cell_clicked = Signal(int, int)
     browse_clicked = Signal(int, int)
     check_all_clicked = Signal(int)
+    detail_toggled = Signal(int)
 
     def __init__(self) -> None:
         super().__init__()
         self._model = QTextTableModel(self)
         self.setModel(self._model)
+        rows_header = QDetailHeader(self)
+        self.setVerticalHeader(rows_header)
+        rows_header.detail_clicked.connect(self.detail_toggled)
+        #: the details shown, by row, and the rows made taller for them
+        self._details: dict[int, QWidget] = {}
+        #: the widgets of the details built, shown or not
+        self._held: list[QWidget] = []
+        self._tall: set[int] = set()
+        self._has_row_headers = False
         header = QCheckHeader(self)
         self.setHorizontalHeader(header)
         header.check_clicked.connect(self.check_all_clicked)
@@ -706,7 +845,25 @@ class QTextTableView(QTableView):
     @override
     def paintEvent(self, event: QPaintEvent) -> None:
         super().paintEvent(event)
+        self._paint_detail_bands()
         self._hover.paint()
+
+    def _paint_detail_bands(self) -> None:
+        """Tint the band under each expanded row's cells, where its detail shows."""
+        if len(self._details) == 0:
+            return
+        viewport = self.viewport()
+        assert viewport is not None
+        cells = self.verticalHeader().defaultSectionSize()
+        painter = QPainter(viewport)
+        palette = self.palette()
+        for row in self._details:
+            top = self.rowViewportPosition(row) + cells
+            band = QRect(0, top, viewport.width(), self._model.detail_heights.get(row, 0))
+            painter.fillRect(band, palette.color(QPalette.ColorRole.Window))
+            painter.setPen(palette.color(QPalette.ColorRole.Mid))
+            painter.drawLine(band.bottomLeft(), band.bottomRight())
+        painter.end()
 
     def _activate(self, index: QModelIndex) -> None:
         if not (self._activates_on_click and self._is_double_click):
@@ -775,6 +932,16 @@ class QTextTableView(QTableView):
     @override
     def keyPressEvent(self, event: QKeyEvent) -> None:
         index = self.currentIndex()
+        header = self.verticalHeader()
+        assert isinstance(header, QDetailHeader)
+        if (
+            event.key() in (Qt.Key.Key_Plus, Qt.Key.Key_Minus)
+            and index.isValid()
+            and index.row() in header.detail_rows
+            and (index.row() in header.expanded) == (event.key() == Qt.Key.Key_Minus)
+        ):
+            self.detail_toggled.emit(index.row())
+            return
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and index.isValid():
             # as Qt does on the other platforms: activated, then passed on (e.g. to a dialog)
             self.activated.emit(index)
@@ -893,7 +1060,8 @@ class QTextTableView(QTableView):
                     self.setSpan(row, column, style.row_span, 1)
         finally:
             self._is_setting = False
-        self.verticalHeader().setVisible(len(row_headers) > 0)
+        self._has_row_headers = len(row_headers) > 0
+        self._show_rows_header()
         self._running_marks = [
             position for position, style in styles.items() if style.mark is NodeMark.RUNNING
         ]
@@ -908,6 +1076,104 @@ class QTextTableView(QTableView):
         assert viewport is not None
         for row, column in self._running_marks:
             viewport.update(self.visualRect(self._model.index(row, column)))
+
+    def _show_rows_header(self) -> None:
+        header = self.verticalHeader()
+        assert isinstance(header, QDetailHeader)
+        header.setVisible(self._has_row_headers or len(header.detail_rows) > 0)
+
+    def set_details(
+        self,
+        rows: frozenset[int],
+        details: dict[int, QWidget],
+        texts: tuple[str, str],
+        built: list[QWidget],
+    ) -> None:
+        """Give `rows` a detail's button, and show each widget of `details` under its row.
+
+        `texts` are the button's tooltips, while collapsed and while expanded. A widget
+        no longer shown is hidden, its parent kept: its row may expand again, unless it
+        isn't one of the details `built` since, which is deleted.
+        """
+        header = self.verticalHeader()
+        assert isinstance(header, QDetailHeader)
+        header.detail_rows, header.expanded, header.texts = rows, frozenset(details), texts
+        viewport = self.viewport()
+        assert viewport is not None
+        for widget in self._details.values():
+            if widget not in details.values():
+                widget.removeEventFilter(self)
+                widget.hide()
+        for widget in self._held:
+            if widget not in built:  # its record is gone
+                widget.setParent(None)
+                widget.deleteLater()
+        self._held = [*built]
+        self._details = details
+        for widget in details.values():
+            if widget.parentWidget() is not viewport:
+                widget.setParent(viewport)
+            # it asks for another height as its content changes
+            widget.installEventFilter(self)
+            widget.setAutoFillBackground(True)
+            widget.show()
+        # a row as tall as its detail scrolls by pixels, not past the detail at once
+        self.setVerticalScrollMode(
+            QAbstractItemView.ScrollMode.ScrollPerPixel
+            if len(rows) > 0
+            else QAbstractItemView.ScrollMode.ScrollPerItem
+        )
+        self._show_rows_header()
+        header.updateGeometry()
+        header.viewport().update()
+        self._place_details()
+
+    def _place_details(self) -> None:
+        """Make each expanded row as tall as its cells and its detail, and lay the detail out."""
+        cells = self.verticalHeader().defaultSectionSize()
+        # each band: its detail, inset as a card
+        heights = {
+            row: max(widget.sizeHint().height(), widget.minimumSizeHint().height(), 0)
+            + DETAIL_MARGIN * 2
+            for row, widget in self._details.items()
+        }
+        self._model.detail_heights = heights
+        for row in self._tall - set(heights):
+            self.setRowHeight(row, cells)  # Qt ignores a row gone
+        for row, height in heights.items():
+            self.setRowHeight(row, cells + height)
+        self._tall = set(heights)
+        self._move_details()
+        self.updateGeometry()
+
+    def _move_details(self) -> None:
+        cells = self.verticalHeader().defaultSectionSize()
+        viewport = self.viewport()
+        assert viewport is not None
+        for row, widget in self._details.items():
+            top = self.rowViewportPosition(row) + cells + DETAIL_MARGIN
+            widget.setGeometry(
+                DETAIL_INDENT,
+                top,
+                max(viewport.width() - DETAIL_INDENT - DETAIL_MARGIN, 0),
+                max(self._model.detail_heights.get(row, 0) - DETAIL_MARGIN * 2, 0),
+            )
+
+    @override
+    def updateGeometries(self) -> None:
+        super().updateGeometries()
+        self._move_details()
+
+    @override
+    def scrollContentsBy(self, dx: int, dy: int) -> None:
+        super().scrollContentsBy(dx, dy)
+        self._move_details()
+
+    @override
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.LayoutRequest and obj in self._details.values():
+            self._place_details()
+        return super().eventFilter(obj, event)
 
     def set_header_groups(self, groups: list[HeaderGroup]) -> None:
         header = self.horizontalHeader()

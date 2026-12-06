@@ -37,11 +37,14 @@ from composeui.webcore.webrenderer import (
 from examples.studyinputs import INPUT_FOLDER, OUTPUT_FILE, PATH, StudyInputsMainView
 from tests.studyfiles import StudyFilesTableMainView, StudyPathsMainView
 from tests.tables import (
+    ORDERS,
     CellWidgetsMainView,
     DataFilesTableMainView,
     EditableTableMainView,
     MillionRowsMainView,
     MillionSource,
+    OrdersMainView,
+    PartsTableView,
     Room,
     RoomsDataMainView,
     RoomsMainView,
@@ -1767,3 +1770,74 @@ def test_a_large_table_with_no_row_shown_says_so() -> None:
     body = _element(table.to_html(), f"{table.widget_id}-rows")
 
     assert body.text == "No rows match the filters"
+
+
+def test_a_row_s_button_shows_its_detail_in_a_row_under_it() -> None:
+    views: list[OrdersMainView] = []
+
+    class OrdersApp(WebApplication[OrdersMainView]):
+        @override
+        def setup_session(self, main_view: OrdersMainView) -> None:
+            views.append(main_view)
+
+    app = OrdersApp(build_main_view=OrdersMainView)
+    with _Browser(app.create_starlette_app()) as client:
+        page = client.get("/").text
+        (view,) = views
+        orders = view.orders
+        table_id = _widget_id(orders.renderer)
+        emitted: list[list[int]] = []
+        orders.expanded_changed.connect(emitted.append)
+
+        def buttons(markup: str) -> dict[str, str | None]:
+            body = _element(markup, f"{table_id}-body")
+            return {
+                json.loads(attributes["hx-vals"] or "")["row"]: attributes["aria-expanded"]
+                for tag, attributes in body.descendants
+                if tag == "button" and "toggle_detail" in (attributes.get("hx-vals") or "")
+            }
+
+        def toggle(row: str) -> str:
+            response: httpx.Response = client.post(
+                f"/_composeui/widget/{table_id}", data={"event": "toggle_detail", "row": row}
+            )
+            return response.text
+
+        assert buttons(page) == {"0": "false", "2": "false"}
+        body = toggle("0")
+        assert (orders.expanded_rows, emitted) == ([0], [[0]])
+        assert buttons(body) == {"0": "true", "2": "false"}
+        detail_row = _element(body, f"{table_id}-detail-0")
+        assert "Pump" in detail_row.text
+        assert detail_row.descendants[0][1]["colspan"] == "4"  # its button's column too
+
+        # the detail's table takes its own events
+        detail = orders.detail_view(0)
+        assert isinstance(detail, PartsTableView)
+        detail_id = _widget_id(detail.renderer)
+        client.post(f"/_composeui/widget/{detail_id}", data={"event": "select", "row": "1"})
+        assert (detail.selected_rows, orders.selected_rows) == ([1], [])
+
+        toggle("1")  # a row without a detail
+        toggle("7")  # a row a stale page still shows
+        assert (orders.expanded_rows, emitted) == ([0], [[0]])
+        orders.search = "Bernard"  # its row hidden, with its detail
+        assert _find(client.get("/").text, f"{table_id}-detail-0") is None
+        toggle("0")  # from a page that still showed it
+        assert orders.expanded_rows == [0]
+        orders.search = ""
+
+        # its record gone, its detail's renderer goes too
+        orders.records = list(ORDERS[1:])
+        answer = client.post(
+            f"/_composeui/widget/{detail_id}", data={"event": "select", "row": "0"}
+        )
+        assert answer.status_code == 404
+        orders.is_enabled = False
+        assert (
+            client.post(
+                f"/_composeui/widget/{table_id}", data={"event": "toggle_detail", "row": "1"}
+            ).status_code
+            == 400
+        )
+        assert emitted == [[0]]

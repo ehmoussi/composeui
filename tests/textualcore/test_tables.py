@@ -61,6 +61,7 @@ from examples.studyinputs import KIND, PATH, StudyInputsMainView
 from tests.horizontal import HorizontalMainView
 from tests.studyfiles import StudyFilesTableMainView, StudyPathsMainView
 from tests.tables import (
+    ORDERS,
     CellWidgetsMainView,
     DataFilesTableMainView,
     EditableTableMainView,
@@ -68,6 +69,8 @@ from tests.tables import (
     GatedSource,
     MillionRowsMainView,
     MillionSource,
+    OrdersMainView,
+    PartsTableView,
     RequiredOptionsMainView,
     Room,
     RoomsDataMainView,
@@ -1680,3 +1683,96 @@ async def test_f2_on_a_row_whose_editable_cells_are_disabled_opens_nothing() -> 
         await pilot.pause()
 
         assert not isinstance(app.screen, (ComposeOptionPicker, ComposeRowEditor))
+
+
+def _detail_titles(box: ComposeFilterTable) -> list[str]:
+    """Get the titles of the details shown under `box`'s table, in order."""
+    return [
+        str(title.render())
+        for title in box.details.query(".detail-title")
+        if title.parent is not None and title.parent.display
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_row_s_arrow_shows_its_detail_under_the_table_without_selecting_the_row() -> None:
+    view = OrdersMainView()
+    app = _app_of(view)
+    orders = view.orders
+    events: list[tuple[str, list[int]]] = []
+    orders.expanded_changed.connect(lambda rows: events.append(("expanded", rows)))
+    orders.selection_changed.connect(lambda rows: events.append(("selected", rows)))
+
+    async with app.run_test(size=(80, 40)) as pilot:
+        await pilot.pause()
+        box = _widget(orders)
+        assert isinstance(box, ComposeFilterTable)
+        table = box.table
+
+        def arrows() -> list[str]:
+            return [table.render_line(y).text.split()[0] for y in range(1, 4)]
+
+        assert arrows() == ["▸", "102", "▸"]
+        await pilot.click(table, offset=(1, 1))  # the first row's arrow
+        await pilot.pause()
+        assert events == [("expanded", [0])]
+        assert arrows() == ["▾", "102", "▸"]
+        detail = orders.detail_view(0)
+        assert isinstance(detail, PartsTableView)
+        parts = _widget(detail)
+        assert isinstance(parts, ComposeFilterTable)
+        await _wait_until(pilot, lambda: parts.table.row_count == 2)
+        assert _detail_titles(box) == ["▾ 101  Martin  Martin"]
+
+        # + and - on the cursor's row; the details in the rows' order
+        orders.selected_rows = [2]
+        table.focus()
+        await pilot.press("plus")
+        await pilot.pause()
+        assert _detail_titles(box) == ["▾ 101  Martin  Martin", "▾ 103  Bernard  Bernard"]
+        await pilot.press("plus")  # already expanded
+        assert orders.expanded_rows == [0, 2]
+        await pilot.press("minus")
+        await pilot.pause()
+        assert orders.expanded_rows == [0]
+        # the cursor shown on another row, which the arrow's click leaves selected
+        await pilot.click(table, offset=(1, 1))
+        await pilot.pause()
+        assert orders.selected_rows == [2]
+        # from code: shown, not the user's doing
+        orders.expanded_rows = [2, 0]
+        await pilot.pause()
+        assert _detail_titles(box) == ["▾ 101  Martin  Martin", "▾ 103  Bernard  Bernard"]
+        assert events == [
+            ("expanded", [0]),
+            ("expanded", [0, 2]),
+            ("expanded", [0]),
+            ("expanded", []),
+        ]
+
+        orders.search = "Bernard"  # the first row hidden, with its detail
+        await pilot.pause()
+        assert _detail_titles(box) == ["▾ 103  Bernard  Bernard"]
+        orders.search = ""
+        orders.records = [ORDERS[2], ORDERS[0]]  # their details follow their rows
+        await pilot.pause()
+        assert _detail_titles(box) == ["▾ 103  Bernard  Bernard", "▾ 101  Martin  Martin"]
+        orders.records = list(ORDERS[1:])  # its record gone, its widget goes too
+        await _wait_until(pilot, lambda: not parts.is_attached)
+        assert _detail_titles(box) == ["▾ 103  Bernard  Bernard"]
+
+
+@pytest.mark.asyncio
+async def test_a_row_expanded_before_the_app_starts_shows_its_detail() -> None:
+    view = OrdersMainView()
+    view.orders.expanded_rows = [0, 2]
+    app = _app_of(view)
+    async with app.run_test(size=(80, 40)) as pilot:
+        box = _widget(view.orders)
+        assert isinstance(box, ComposeFilterTable)
+        shown = view.orders.detail_view(2)
+        assert shown is not None
+        detail = _widget(shown)
+        assert isinstance(detail, ComposeFilterTable)
+        await _wait_until(pilot, lambda: detail.table.row_count == 1)
+        assert _detail_titles(box) == ["▾ 101  Martin  Martin", "▾ 103  Bernard  Bernard"]

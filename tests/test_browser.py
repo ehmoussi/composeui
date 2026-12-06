@@ -109,6 +109,7 @@ from tests.tables import (
     DataFilesTableMainView,
     EditableTableMainView,
     MillionRowsMainView,
+    OrdersMainView,
     SortedRoomsMainView,
     StyledTablesMainView,
 )
@@ -6236,3 +6237,51 @@ def _heatmap_ranges(figure: Locator) -> list[float]:
         " return [scales.x.min, scales.x.max, scales.y.min, scales.y.max]; }"
     )
     return ranges
+
+
+class _OrdersApp(WebApplication[OrdersMainView]):
+    """Orders whose rows open at a click: the status bar says which opened."""
+
+    def __init__(self) -> None:
+        super().__init__(build_main_view=OrdersMainView)
+
+    @override
+    def setup_session(self, main_view: OrdersMainView) -> None:
+        main_view.status_bar.timeout = 0
+        main_view.orders.activates_on_click = True
+
+        def opened(row: int) -> None:
+            main_view.status_bar.message = f"Opened {main_view.orders.records[row].number}"
+
+        main_view.orders.row_activated.connect(opened)
+
+
+def test_a_row_s_button_shows_its_detail_whose_clicks_stay_in_it(browser: Browser) -> None:
+    with (
+        _serve(_OrdersApp().create_starlette_app()) as url,
+        browser.new_context(base_url=url) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        martin = page.get_by_role("row").filter(has_text="Martin").first
+        status_bar = page.locator("footer")
+
+        with _posted(page):
+            martin.get_by_role("button", name="Show the details").click()
+        button = martin.get_by_role("button", name="Hide the details")
+        expect(button).to_have_attribute("aria-expanded", "true")
+        expect(button).to_be_focused()  # htmx gives it the focus back after the swap
+        pump = page.get_by_role("row", name="Pump 2", exact=True)
+        expect(pump).to_be_visible()
+        # neither the button's click nor the detail's opens or selects the order
+        with _posted(page):
+            pump.get_by_text("Pump").click()
+        expect(pump).to_have_attribute("aria-current", "true")
+        expect(martin).not_to_have_attribute("aria-current", "true")
+        expect(status_bar).to_have_text("")
+
+        button.focus()  # Enter on it toggles the detail, opening no row
+        with _posted(page):
+            page.keyboard.press("Enter")
+        expect(pump).to_have_count(0)
+        expect(status_bar).to_have_text("")

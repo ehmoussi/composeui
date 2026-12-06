@@ -47,6 +47,8 @@ from composeui.core._views.base import (
     LogType,
     View,
     _editing_cell,
+    _release_tasks,
+    _set_up_built,
     define_view,
     emit_if_made,
     notify_renderer,
@@ -61,6 +63,7 @@ from composeui.core._views.files import (
     text_of_path,
 )
 from composeui.core.colorscale import ColorScale, text_color
+from composeui.core.model import Model
 from composeui.core.reactivity import (
     set_value,
 )
@@ -1182,6 +1185,10 @@ class TableMixin:
     error_text: str = attrs.field(default=T("Error"), metadata={UI_TEXT: True})
     running_text: str = attrs.field(default=T("Running"), metadata={UI_TEXT: True})
     queued_text: str = attrs.field(default=T("Queued"), metadata={UI_TEXT: True})
+    #: the names of the button expanding a row's detail, and collapsing it, for screen
+    #: readers (see `RecordTableView.build_detail`)
+    expand_text: str = attrs.field(default=T("Show the details"), metadata={UI_TEXT: True})
+    collapse_text: str = attrs.field(default=T("Hide the details"), metadata={UI_TEXT: True})
     #: `rows` as the edit being emitted leaves them, while its callbacks run
     _edited_rows: Optional[list[list[str]]] = attrs.field(
         default=None, init=False, repr=False, metadata={OMIT: True}
@@ -1267,9 +1274,11 @@ class TableMixin:
         """Get how the shown cells look, by position in `shown_rows` and column.
 
         A cell spans the shown rows right under it that follow it in `rows`, up to its
-        `row_span`. Its style here says how many rows it spans as shown.
+        `row_span`, and up to a row whose detail shows under it. Its style here says how
+        many rows it spans as shown.
         """
         positions = {row: position for position, row in enumerate(self.shown_rows)}
+        expanded = self.expanded_details()
         styles: dict[tuple[int, int], CellStyle] = {}
         for (row, column), style in self.cell_styles.items():
             position = positions.get(row)
@@ -1280,6 +1289,7 @@ class TableMixin:
                 span < style.row_span
                 and position + span < len(self.shown_rows)
                 and self.shown_rows[position + span] == row + span
+                and row + span - 1 not in expanded
             ):
                 span += 1
             styles[position, column] = attrs.evolve(style, row_span=span)
@@ -1422,6 +1432,21 @@ class TableMixin:
         """Get the value a cell sorts and filters by: its text, in a table of text."""
         return self._cell_text(row, column)
 
+    def _searched_text(self, _row: int) -> str:
+        """Get the text the search finds a row by, beside its cells: none, in a table of text."""
+        return ""
+
+    def row_has_detail(self, _row: int) -> bool:
+        """Tell whether a row, by its index in `rows`, expands to show a detail: none here."""
+        return False
+
+    def expanded_details(self) -> dict[int, View]:
+        """Get the details shown, by the index in `rows` of their rows: none here."""
+        return {}
+
+    def toggle_detail(self, row: int) -> None:
+        """Expand or collapse a row's detail, as the user's click does: no row has one here."""
+
     def _cell_text(self, row: int, column: int) -> str:
         cells = self.rows[row]
         return cells[column] if column < len(cells) else ""
@@ -1441,6 +1466,7 @@ class TableMixin:
             if (
                 needle == ""
                 or any(needle in self._cell_text(row, column).casefold() for column in searched)
+                or needle in self._searched_text(row).casefold()
             )
             and all(
                 row_filter.matches(self._cell_value(row, column), self._cell_text(row, column))
@@ -1575,6 +1601,21 @@ class RecordTableView(TableView, Generic[RecordT]):
     column, in all the records, whatever the search and the filters show. A cell of
     `cell_styles` with a background keeps its own. `fill_legend` shows the scale in a
     `ColorLegendView`.
+
+    A row can expand to show a detail under it, a view of its own, e.g. a table of the
+    record's parts. A subclass builds a record's detail (`build_detail`), and `has_detail`
+    says which records have one: all of them by default. Such a row starts with a button,
+    whose click expands or collapses it without selecting or opening it, and
+    `expanded_changed` emits the rows expanded. `expanded_rows` holds them, and the app sets
+    them too. A detail is built when its row first expands, and kept while collapsed, so
+    it keeps what the user did in it. New records keep each record's detail and expansion,
+    told by its key (`detail_key`), as `ListView` keeps its views: a changed record keeps
+    its detail if `update_detail` shows the change in it, else it gets a new one. A record
+    the user edited in the table keeps both under its new key, and an edit giving it another
+    record's key is refused. The search finds a row by its detail's text too (`detail_text`).
+    The details and the expansion are the app's, not study data: never saved, loaded or
+    reset. On Textual, whose tables show only text, the details show under the table, each
+    with its row's text as its title.
     """
 
     def _reconcile_columns(
@@ -1619,14 +1660,105 @@ class RecordTableView(TableView, Generic[RecordT]):
     def _reconcile_records(
         self, _attribute: attrs.Attribute[Any], records: list[RecordT]
     ) -> list[RecordT]:
+        expanded = self._carry_details(records)
         # first: the rows sort and filter by the records' values
         set_value(self, "records", records)
+        # before the rows: the renderer shows the details with them
+        set_value(self, "expanded_rows", expanded)
         # the records' type may be known only since: ``RecordTableView[Room](...)`` sets it
         # once built
         self.cell_widgets = self._cell_widgets()
         self._color_cells()  # first: the rows show with their colors, even the same rows
         self.rows = [self._cells(record, self.columns) for record in records]
         return records
+
+    def _check_expanded_rows(self, _attribute: attrs.Attribute[Any], rows: list[int]) -> None:
+        name = type(self).__name__
+        if len(set(rows)) != len(rows):
+            msg = f"Cannot set {name}.expanded_rows to {rows}: a row is expanded twice."
+            raise ValueError(msg)
+        lacking = [row for row in rows if row not in self._detailed]
+        if len(lacking) > 0:
+            msg = f"Cannot set {name}.expanded_rows to {rows}: rows {lacking} have no detail."
+            raise ValueError(msg)
+
+    def _reconcile_expanded(self, attribute: attrs.Attribute[Any], rows: list[int]) -> list[int]:
+        """Build the details expanded for the first time, then show them."""
+        rows = sorted(rows)
+        for row in rows:
+            key = self.detail_key(self.records[row])
+            if key not in self._details:
+                self._details[key] = self._new_detail(self.records[row])
+        set_value(self, attribute.name, rows)
+        # the renderer shows the details with the rows
+        self._show_rows(self.selected_rows, force=True)
+        return rows
+
+    def _carry_details(self, records: list[RecordT]) -> list[int]:
+        """Keep the details of `records`, the new records, by key; get the rows expanded.
+
+        A detail whose record is gone, or changed and not updated, is released.
+        """
+        renamed, self._renamed = self._renamed, None
+        if not self._has_details():
+            self._detailed = frozenset()
+            return []
+        keys = self._detail_keys(records)
+        old = {self.detail_key(record): record for record in self.records}
+        expanded = {self.detail_key(self.records[row]) for row in self.expanded_rows}
+        details = dict(self._details)
+        if renamed is not None and renamed[0] in old:
+            # the record the user edited, under its new key
+            gone, kept = renamed
+            old[kept] = old.pop(gone)
+            details = {kept if key == gone else key: view for key, view in details.items()}
+            expanded = {kept if key == gone else key for key in expanded}
+        self._details = self._kept_details(keys, records, old, details)
+        self._detailed = frozenset(
+            row for row, record in enumerate(records) if self.has_detail(record)
+        )
+        rows = [row for row, key in enumerate(keys) if key in expanded and row in self._detailed]
+        for row in rows:
+            if keys[row] not in self._details:
+                self._details[keys[row]] = self._new_detail(records[row])
+        return rows
+
+    def _kept_details(
+        self,
+        keys: list[Hashable],
+        records: list[RecordT],
+        old: dict[Hashable, RecordT],
+        details: dict[Hashable, View],
+    ) -> dict[Hashable, View]:
+        """Get the details that `records` keep, by key; release the others."""
+        kept: dict[Hashable, View] = {}
+        for key, record in zip(keys, records):
+            view = details.pop(key, None)
+            if view is not None and (old[key] == record or self.update_detail(view, record)):
+                kept[key] = view
+            elif view is not None:
+                _release_tasks(view)
+        for view in details.values():  # their records are gone
+            _release_tasks(view)
+        return kept
+
+    def _detail_keys(self, records: list[RecordT]) -> list[Hashable]:
+        """Get the records' keys; raise `ValueError` when two records have the same."""
+        keys = [self.detail_key(record) for record in records]
+        seen: set[Hashable] = set()
+        for key in keys:
+            if key in seen:
+                msg = f"Two records of {type(self).__name__} have the key {key!r}."
+                raise ValueError(msg)
+            seen.add(key)
+        return keys
+
+    def _has_details(self) -> bool:
+        return type(self).build_detail is not RecordTableView.build_detail
+
+    def _new_detail(self, record: RecordT) -> View:
+        model = None if self._model is None else self._model()
+        return _set_up_built(cast("View", self), self.build_detail(record), model)
 
     def _color_cells(self) -> None:
         """Color the cells of the columns with a scale, and fill their legends."""
@@ -1659,6 +1791,31 @@ class RecordTableView(TableView, Generic[RecordT]):
     records: list[RecordT] = attrs.field(factory=list, on_setattr=_reconcile_records)
     #: the user edited a record: the old one, then the new one
     record_edited: Signal[RecordT, RecordT] = attrs.Factory(Signal[RecordT, RecordT])
+    #: the rows whose detail shows, by index in `records` (see `build_detail`): the app's
+    expanded_rows: list[int] = attrs.field(
+        factory=list[int],
+        validator=[_check_expanded_rows],
+        on_setattr=[attrs.setters.validate, _reconcile_expanded],
+        metadata={OMIT: True},
+    )
+    #: the user expanded or collapsed a row: the rows now expanded, by index in `records`
+    expanded_changed: Signal[list[int]] = attrs.Factory(Signal[list[int]])
+    #: the details built, by their records' keys
+    _details: dict[Hashable, View] = attrs.field(
+        factory=dict, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+    #: the rows that have a detail, by index in `records`
+    _detailed: frozenset[int] = attrs.field(
+        default=frozenset(), init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+    #: the key of the record the user edited, then of the new one, while it replaces it
+    _renamed: Optional[tuple[Hashable, Hashable]] = attrs.field(
+        default=None, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+    #: the model the signals of the details pass on (see `set_references`)
+    _model: Optional[Callable[[], Optional[Model]]] = attrs.field(
+        default=None, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
     #: the range each colored column colors by, by index; None: no number to color
     _color_ranges: dict[int, Optional[tuple[float, float]]] = attrs.field(
         factory=dict, init=False, repr=False, eq=False, metadata={OMIT: True}
@@ -1677,6 +1834,70 @@ class RecordTableView(TableView, Generic[RecordT]):
         super().__attrs_post_init__()
         self.columns = self.columns
         self.records = self.records
+
+    @override
+    def _keep_model(self, model: Optional[Model]) -> None:
+        self._model = None if model is None else weakref.ref(model)
+
+    @property
+    @override
+    def children_views(self) -> list[View]:
+        return [*super().children_views, *self._details.values()]
+
+    def build_detail(self, record: RecordT) -> View:
+        """Get a new view showing the detail of `record`; a subclass builds it."""
+        raise NotImplementedError(self.build_detail)
+
+    def has_detail(self, record: RecordT) -> bool:
+        """Tell whether `record`'s row expands: every row, once a subclass builds details."""
+        return self._has_details()
+
+    def detail_key(self, record: RecordT) -> Hashable:
+        """Get what tells `record` apart from the other records: the record itself by default.
+
+        A record changed, with the same key, keeps its detail, and stays expanded; e.g. a
+        key of its name or id.
+        """
+        return cast("Hashable", record)
+
+    def update_detail(self, view: View, record: RecordT) -> bool:
+        """Show `record`, changed, in `view`, its detail; return False to get a new detail.
+
+        The default, so a subclass only shows a change in place where it's worth it.
+        """
+        return False
+
+    def detail_text(self, record: RecordT) -> str:
+        """Get the text of `record`'s detail that the search finds its row by: none by default."""
+        return ""
+
+    def detail_view(self, row: int) -> Optional[View]:
+        """Get the detail of a row, by its index in `records`: None until it first expands."""
+        return self._details.get(self.detail_key(self.records[row]))
+
+    @override
+    def row_has_detail(self, row: int) -> bool:
+        return row in self._detailed
+
+    @override
+    def expanded_details(self) -> dict[int, View]:
+        return {
+            row: self._details[self.detail_key(self.records[row])] for row in self.expanded_rows
+        }
+
+    @override
+    def toggle_detail(self, row: int) -> None:
+        if row not in self._detailed:
+            return
+        expanded = self.expanded_rows
+        self.expanded_rows = (
+            [shown for shown in expanded if shown != row] if row in expanded else [*expanded, row]
+        )
+        self.expanded_changed.emit(self.expanded_rows)
+
+    @override
+    def _searched_text(self, row: int) -> str:
+        return self.detail_text(self.records[row]) if row in self._detailed else ""
 
     @property
     def record_type(self) -> type:
@@ -1777,6 +1998,12 @@ class RecordTableView(TableView, Generic[RecordT]):
         assert column < len(self.columns)
         return _sort_value(getattr(self.records[row], self.columns[column].field))
 
+    def _refuse_edit(self, message: str, column: int, text: str) -> None:
+        """Tell the user why the table refuses their edit of `column` to `text`."""
+        main_view = None if self._main_view is None else self._main_view()
+        if main_view is not None:
+            main_view.notify(message.format(header=self.headers[column], text=text), LogType.ERROR)
+
     @override
     def _emit_edit(self, row: int, column: int, text: str) -> bool:
         old = self.records[row]
@@ -1785,15 +2012,18 @@ class RecordTableView(TableView, Generic[RecordT]):
         try:
             value = _parse_cell(text, field_type)
         except _BAD_STATE_ERRORS as error:
-            main_view = None if self._main_view is None else self._main_view()
-            if main_view is not None:
-                message = self.tr('{header}: "{text}" isn\'t a valid value')
-                main_view.notify(
-                    message.format(header=self.headers[column], text=text), LogType.ERROR
-                )
+            self._refuse_edit(self.tr('{header}: "{text}" isn\'t a valid value'), column, text)
             raise EditRefusedError from error
         # `old` as `Any`: mypy's attrs plugin doesn't take a bound type variable
         new: RecordT = attrs.evolve(cast("Any", old), **{name: value})
+        if self._has_details() and any(
+            self.detail_key(record) == self.detail_key(new)
+            for position, record in enumerate(self.records)
+            if position != row
+        ):
+            # the records then have two details with one key
+            self._refuse_edit(self.tr('{header}: another row has "{text}"'), column, text)
+            raise EditRefusedError
         assert self._edited_rows is not None  # set by `emit_cell_edited`, its only caller
         # as the table will show it, to keep it selected once the records come back
         self._edited_rows[row] = self._cells(new, self.columns)
@@ -1802,6 +2032,9 @@ class RecordTableView(TableView, Generic[RecordT]):
         self.record_edited.emit(old, new)
         if self.records is not records or self.rows is not rows:
             return False
+        if self._has_details():
+            # the edited row keeps its detail and its expansion, if its key changed
+            self._renamed = (self.detail_key(old), self.detail_key(new))
         self.records = [*records[:row], new, *records[row + 1 :]]
         return True
 

@@ -22,6 +22,7 @@ from composeui.core._views.tables import (
 )
 from composeui.core.colorscale import text_color
 from composeui.core.model import RefusedError
+from composeui.core.registry import RendererType
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
     CHECKED_TEXTS,
@@ -42,6 +43,7 @@ from composeui.webcore.webrenderer import (
     WebRenderer,
     _file_types,
     _icon,
+    _view_html,
 )
 
 if TYPE_CHECKING:
@@ -49,7 +51,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from composeui.core.signal import Signal
-    from composeui.core.view import CellStyle, CellWidget, HeaderGroup
+    from composeui.core.view import CellStyle, CellWidget, HeaderGroup, View
 
 
 #: the rows of a large table the page draws at once, around those scrolled to
@@ -95,8 +97,15 @@ class TableViewLike(ViewLike, Protocol):
     cell_styles: dict[tuple[int, int], CellStyle]
     header_groups: list[HeaderGroup]
     row_headers: list[str]
+    expand_text: str
+    collapse_text: str
 
+    @property
+    def children_views(self) -> list[View]: ...
     def activate_selected(self) -> None: ...
+    def row_has_detail(self, row: int) -> bool: ...
+    def expanded_details(self) -> dict[int, View]: ...
+    def toggle_detail(self, row: int) -> None: ...
 
     def refusing(self, message: str) -> contextlib.AbstractContextManager[None]: ...
     def edit_cell(
@@ -550,6 +559,12 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
     it (`rowspan`). The rows' headers start each row (`<th scope="row">`), and
     `header_groups` add a row of headers above the columns', each over its columns.
 
+    A row with a detail (`RecordTableView.build_detail`) starts with a button expanding or
+    collapsing it (`aria-expanded`), posting its row. An expanded row has its detail's view in
+    a row of its own under it, across the columns. Each detail is rendered into the session
+    once built, and dropped from it once its record is gone. The page holds only the details
+    of the rows shown.
+
     The table shows `shown_rows`, each row keeping the id of its index in `rows`. A
     sortable column's header is a button sorting by it. While a column filters, the bar
     above the table has a search, posted as the user types, and "+ Filter", opening an
@@ -588,7 +603,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 "search": self._part_marker("bar"),
                 "filters": self._part_marker("bar"),
                 "selected_rows": self._mark_dirty,
-                "shown_rows": self._part_marker("body", "count"),
+                "shown_rows": self._refresh_shown_rows,
                 "editable_columns": self._mark_dirty,
                 "cell_widgets": self._mark_dirty,
                 "cell_styles": self._part_marker("body"),
@@ -599,13 +614,61 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 "error_text": self._part_marker("body"),
                 "running_text": self._part_marker("body"),
                 "queued_text": self._part_marker("body"),
+                "expand_text": self._part_marker("body"),
+                "collapse_text": self._part_marker("body"),
             }
         )
+        #: the details built, whose renderers are in the session
+        self._details: list[View] = []
+        #: whether a row has a detail, as `rows` were at a version
+        self._details_found = (-1, False)
+
+    @override
+    def render(self) -> None:
+        super().render()
+        self._render_details()
+
+    def _render_details(self) -> None:
+        """Render the details expanded since into the session, and drop those gone."""
+        views = self._view.expanded_details().values()
+        with self._in_session():
+            for view in views:
+                if view.renderer is None:
+                    view.render(RendererType.WEB)
+        self._adopt(views)
+        built = self._view.children_views
+        self._forget([view for view in self._details if view not in built])
+        self._details = built
 
     def _refresh_rows(self, view: TableViewLike, rendered_object: str, value: Any) -> None:
         self._editing = None  # its row may have moved, or be gone
         self._version += 1
         self._mark_dirty(view, rendered_object, value)
+
+    def _refresh_shown_rows(self, _view: TableViewLike, _rendered_object: str, _value: Any) -> None:
+        self._render_details()  # with the rows, the details expanded or collapsed
+        self._mark_parts("body", "count")
+
+    @override
+    def shows(self, child: WebRenderer[Any]) -> bool:
+        shown = set(self._view.shown_rows)
+        return any(
+            child._view is view  # noqa: SLF001 (a renderer of this backend)
+            for row, view in self._view.expanded_details().items()
+            if row in shown
+        )
+
+    def _has_details(self) -> bool:
+        """Tell whether a row has a detail: the rows then start with its button's column.
+
+        Once per change of `rows`, which the records' details follow, not once per row.
+        """
+        version, has_details = self._details_found
+        if version != self._version:
+            rows = range(len(self._view.rows))
+            has_details = any(self._view.row_has_detail(row) for row in rows)
+            self._details_found = (self._version, has_details)
+        return has_details
 
     @property
     @override
@@ -739,8 +802,10 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         headers = self._view.headers
         groups = [group for group in self._view.header_groups if group.column < len(headers)]
         span = Markup(' rowspan="2"') if len(groups) > 0 else ""
-        # the corner over the rows' headers
+        # the corner over the rows' headers, and over the details' buttons
         top = [Markup("<td{}></td>").format(span)] if len(self._view.row_headers) > 0 else []
+        if self._has_details():
+            top.insert(0, Markup("<td{}></td>").format(span))
         bottom = []
         for column in range(len(headers)):
             group = self._view.header_group(column)
@@ -803,13 +868,20 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             for (position, column), style in styles.items()
             for offset in range(1, style.row_span)
         }
+        has_details = self._has_details()
+        details = self._view.expanded_details() if has_details else {}
+        columns = (
+            max(len(self._view.headers), 1)
+            + (1 if self._view.row_headers else 0)
+            + (1 if has_details else 0)
+        )
         rows = Markup("").join(
             self._row_html(index, self._view.rows[index], position, styles, covered)
+            + self._detail_html(index, details.get(index), columns)
             for position, index in enumerate(shown)
         )
         if len(shown) == 0 and len(self._view.rows) > 0:
             no_match = self._view.filter_texts.get("no_match", "")
-            columns = max(len(self._view.headers), 1) + (1 if self._view.row_headers else 0)
             rows = Markup(
                 '<tr><td colspan="{}" class="text-center opacity-70">{}</td></tr>'
             ).format(columns, no_match)
@@ -863,7 +935,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
     ) -> Markup:
         """Render a row, at `position` among those shown, as `styles` say its cells look.
 
-        The cells `covered` by a cell spanning rows above aren't rendered.
+        The cells `covered` by a cell spanning rows above aren't rendered. When a row has a
+        detail, every row starts with its detail's button, or an empty cell.
         """
         # a row short of an editable cell, a widget's or a styled one's still gets the
         # cell, empty
@@ -890,6 +963,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         if len(self._view.row_headers) > 0:
             header = self._view.row_headers[index] if index < len(self._view.row_headers) else ""
             cells = Markup('<th scope="row">{}</th>{}').format(header, cells)
+        if self._has_details():
+            cells = self._expander_html(index) + cells
 
         is_selected = index in self._view.selected_rows
         if self._is_multiple():
@@ -915,6 +990,45 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             on_click=_on_click(self._view.activates_on_click),
             cells=cells,
         )
+
+    def _expander_html(self, row: int) -> Markup:
+        """Render the cell of a row's detail's button, empty for a row without a detail."""
+        if not self._view.row_has_detail(row):
+            return Markup('<td class="w-0"></td>')
+        is_expanded = row in self._view.expanded_details()
+        text = self._view.collapse_text if is_expanded else self._view.expand_text
+        controls = (
+            Markup(' aria-controls="{}-detail-{}"').format(self.widget_id, row)
+            if is_expanded
+            else Markup()
+        )
+        # its own id, so htmx gives it the focus back when the body is swapped
+        return Markup(
+            '<td class="w-0 px-1"><button id="{widget_id}-expand-{row}" type="button"'
+            ' class="btn btn-ghost btn-xs btn-square"'
+            ' aria-expanded="{expanded}" aria-label="{text}" title="{text}"{controls}'
+            ' hx-post="/_composeui/widget/{widget_id}" hx-swap="none"'
+            """ hx-vals='{{"event": "toggle_detail", "row": "{row}"}}'{disabled}>"""
+            '<span class="transition-transform{turn}">{icon}</span></button></td>'
+        ).format(
+            expanded="true" if is_expanded else "false",
+            text=text,
+            controls=controls,
+            widget_id=self.widget_id,
+            row=row,
+            disabled="" if self.is_enabled else Markup(" disabled"),
+            turn="" if is_expanded else " -rotate-90",
+            icon=_icon("chevron"),
+        )
+
+    def _detail_html(self, row: int, detail: View | None, columns: int) -> Markup:
+        """Render the row of an expanded row's detail, across the columns; "" for another row."""
+        if detail is None:
+            return Markup()
+        return Markup(
+            '<tr id="{widget_id}-detail-{row}" data-cui="detail">'
+            '<td colspan="{columns}" class="bg-base-200 p-3">{content}</td></tr>'
+        ).format(widget_id=self.widget_id, row=row, columns=columns, content=_view_html(detail))
 
     def _cell_html(self, row: int, column: int, text: str, style: CellStyle) -> Markup:
         """Render a cell: its mark, then its text, widget or field, as `style` says."""
@@ -1192,6 +1306,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             "clear_filters": self._clear_filters,
             "select": self._select,
             "activate_row": self._activate_row,
+            "toggle_detail": self._toggle_detail,
         }
         if event in handlers:
             handlers[event](form)
@@ -1230,6 +1345,11 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         if row is not None:
             # the click or Enter before it has selected the row
             self._view.row_activated.emit(row)
+
+    def _toggle_detail(self, form: Mapping[str, str]) -> None:
+        row = self._posted_row(form)
+        if row is not None:
+            self._view.toggle_detail(row)
 
     def _sort(self, form: Mapping[str, str]) -> None:
         column = self._column(form, self._view.sortable_columns)
