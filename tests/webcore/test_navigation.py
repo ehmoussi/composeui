@@ -19,6 +19,7 @@ from composeui.core.application import WebSettings
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     CellStyle,
+    CellWidget,
     Crumb,
     MainView,
     PageView,
@@ -54,6 +55,7 @@ if TYPE_CHECKING:
 
 from tests.webcore.support import (
     _Browser,
+    _cells,
     _disable_on_submit,
     _element,
     _NoteMainView,
@@ -443,7 +445,13 @@ def test_a_link_puts_its_page_s_address_with_its_query_in_the_history(
     table = router.runs.runs
     response = client.post(
         f"/_composeui/widget/{_widget_id(table.renderer)}",
-        data={"event": "click_cell", "row": "1", "column": "1", "address": "/run?run=8"},
+        data={
+            "event": "click_cell",
+            "row": "1",
+            "column": "1",
+            "cells": _cells(table.renderer, 1),
+            "address": "/run?run=8",
+        },
     )
     assert response.headers["HX-Push-Url"] == "/run?run=8"
 
@@ -487,8 +495,10 @@ def test_a_link_or_a_link_cell_a_stale_page_shows_shows_no_page_but_itself_as_it
     client, main_view = links
     runs = main_view.router.runs
     link_id, table_id = _widget_id(runs.latest.renderer), _widget_id(runs.runs.renderer)
-    runs.latest.query = {"run": "41"}  # e.g. by a job, after the page showed Run 42
-    runs.runs.rows = [["7", "Results of 7"], ["9", "Results of 9"]]
+    shown = _cells(runs.runs.renderer, 1)
+    # e.g. by a job, after the page showed Run 42 and the results of 8 linking to its run
+    runs.latest.query = {"run": "41"}
+    runs.runs.cell_widgets = {1: CellWidget.link("run", {"run": 0, "from": 1})}
 
     response = client.post(
         f"/_composeui/widget/{link_id}",
@@ -498,10 +508,18 @@ def test_a_link_or_a_link_cell_a_stale_page_shows_shows_no_page_but_itself_as_it
     assert _swapped(response.text, link_id).attributes["href"] == "/run?run=41"
     response = client.post(
         f"/_composeui/widget/{table_id}",
-        data={"event": "click_cell", "row": "1", "column": "1", "address": "/run?run=8"},
+        data={
+            "event": "click_cell",
+            "row": "1",
+            "column": "1",
+            "cells": shown,  # the same row, now linking elsewhere
+            "address": "/run?run=8",
+        },
     )
     assert main_view.router.current_route == "runs"
-    assert "Results of 9" in _swapped(response.text, table_id).text
+    _swapped(response.text, table_id)  # the table as it now is
+    cell = _element(response.text, f"{table_id}-cell-1-1")
+    assert cell.attributes["href"] == "/run?run=8&from=Results+of+8"
 
 
 def test_a_crumb_a_stale_page_shows_shows_no_page_but_the_crumbs_as_they_now_are(

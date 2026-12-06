@@ -60,7 +60,6 @@ from tests.webcore.support import (
     _pick_cell_file,
     _pick_file,
     _type_name,
-    _widget_id,
 )
 
 if TYPE_CHECKING:
@@ -595,7 +594,7 @@ def _cell_uploaded(store: SessionStore) -> tuple[str, Path]:
     session_id, session = _created(store)
     assert isinstance(session.main_view, DataFilesTableMainView)
     table = session.main_view.inputs
-    _pick_cell_file(session, _widget_id(table.renderer), 0, "flows.csv", b"1,2")
+    _pick_cell_file(session, table, 0, "flows.csv", b"1,2")
     return session_id, Path(table.rows[0][1])
 
 
@@ -832,7 +831,7 @@ def _upload_dataset(session: WebSession) -> Path:
 def _upload_to_a_cell(session: WebSession) -> Path:
     assert isinstance(session.main_view, _CopiedPathMainView)
     table = session.main_view.inputs
-    _pick_cell_file(session, _widget_id(table.renderer), 0, "flows.csv", b"1,2")
+    _pick_cell_file(session, table, 0, "flows.csv", b"1,2")
     return Path(table.rows[0][1])
 
 

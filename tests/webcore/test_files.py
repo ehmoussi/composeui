@@ -740,7 +740,7 @@ def test_a_path_that_lists_the_server_s_files_refuses_an_upload_its_page_never_s
     table = table_view.inputs
     table.cell_widgets = {1: CellWidget.file_path(server_roots=(tmp_path,), upload_folder=tmp_path)}
     session = WebSession(table_view)
-    _pick_cell_file(session, _widget_id(table.renderer), 0, "flows.csv", b"1,2")
+    _pick_cell_file(session, table, 0, "flows.csv", b"1,2")
     assert (table.rows[0][1], list(tmp_path.iterdir())) == ("", [])
 
 

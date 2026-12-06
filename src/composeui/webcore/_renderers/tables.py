@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import itertools
 import json
 import math
@@ -1260,7 +1261,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         """Render a cell's widget, named by its column's header; disabled with its cell."""
         header = self._view.headers[column]
         is_editable = self.is_enabled and column in self._view.editable_columns and not is_disabled
-        values = {"row": row, "column": column}
+        values = self._cell_values(row, column)
         # its own id, so htmx gives it the focus back when the table is swapped
         widget_id = f"{self.widget_id}-cell-{row}-{column}"
         if widget.kind is CellKind.CHECK_BOX:
@@ -1352,7 +1353,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 text=text,
                 widget_id=widget_id,
                 label=label,
-                browse=self._post({"event": "browse", "row": str(row), "column": str(column)}),
+                browse=self._post({"event": "browse", **self._cell_values(row, column)}),
                 disabled=disabled,
             )
         if widget.kind is not CellKind.FILE_PATH:
@@ -1373,7 +1374,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             disabled=disabled,
             accept=Markup(' accept="{}"').format(types) if types else "",
             table_id=self.widget_id,
-            values=json.dumps({"row": str(row), "column": str(column)}),
+            values=json.dumps(self._cell_values(row, column)),
         )
 
     def file_path_cell(self, form: Mapping[str, str]) -> tuple[int, int] | None:
@@ -1620,15 +1621,31 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             # unlike a check box's, the cell doesn't show it yet
             self._mark_parts("body")
 
+    def _cell_values(self, row: int, column: int) -> dict[str, str | int]:
+        """Get the values naming a cell in a widget's post: its row, column and row's cells."""
+        return {"row": row, "column": column, "cells": self._row_digest(row)}
+
+    def _row_digest(self, row: int) -> str:
+        """Get a digest of a row's cells: a stale page's row at the same index may be another.
+
+        The row's own, not a count of the changes of `rows`: a job that changes other rows,
+        such as a progress column, leaves the user's clicks on this one alone.
+        """
+        cells = self._view.rows[row] if row < len(self._view.rows) else []
+        return hashlib.blake2b(json.dumps(cells).encode(), digest_size=8).hexdigest()
+
     def _widget_cell(
         self, form: Mapping[str, str], kinds: Iterable[CellKind]
     ) -> tuple[int, int] | None:
         """Get the cell posted, if a shown one of a widget of `kinds` the user can use.
 
-        A stale page may post another. A `CellWidget.path_by`'s cell is of its row's kind.
+        A stale page may post another, or the same index of another row. A
+        `CellWidget.path_by`'s cell is of its row's kind.
         """
         row, column = form.get("row", ""), form.get("column", "")
         if not row.isdigit() or int(row) not in self._view.shown_rows or not column.isdigit():
+            return None
+        if form.get("cells") != self._row_digest(int(row)):
             return None
         widget = self._view.cell_widget(int(row), int(column))
         if (

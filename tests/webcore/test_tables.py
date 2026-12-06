@@ -68,6 +68,7 @@ if TYPE_CHECKING:
 
 from tests.webcore.support import (
     _Browser,
+    _cells,
     _element,
     _field_id,
     _find,
@@ -117,7 +118,12 @@ def test_a_table_s_file_path_with_server_roots_is_picked_among_their_files(
     edits: list[tuple[int, int, str]] = []
     table.cell_edited.connect(lambda row, column, text: edits.append((row, column, text)))
     button = _element(renderer.to_html(), f"{renderer.widget_id}-cell-1-1").attributes
-    assert json.loads(button["hx-vals"] or "") == {"event": "browse", "row": "1", "column": "1"}
+    assert json.loads(button["hx-vals"] or "") == {
+        "event": "browse",
+        "row": 1,
+        "column": 1,
+        "cells": _cells(renderer, 1),
+    }
 
     def post(event: str, **values: str) -> str:
         response: httpx.Response = client.post(
@@ -125,7 +131,7 @@ def test_a_table_s_file_path_with_server_roots_is_picked_among_their_files(
         )
         return response.text
 
-    body = post("browse", row="1", column="1")
+    body = post("browse", row="1", cells=_cells(renderer, 1), column="1")
     assert "hidden" not in _swapped(body, f"{renderer.widget_id}-files").attributes
     assert _listed(body, renderer) == [("browse-folder", "beam")]
     body = post("browse-folder", name="beam")
@@ -141,7 +147,9 @@ def test_a_table_s_file_path_with_server_roots_is_picked_among_their_files(
     assert path in _swapped(body, f"{renderer.widget_id}-body").text  # the cell shows it
     assert "hidden" in _swapped(body, f"{renderer.widget_id}-files").attributes
     # opened again: in the folder of the cell's file
-    assert _listed(post("browse", row="1", column="1"), renderer)[-1] == (
+    assert _listed(post("browse", row="1", cells=_cells(renderer, 1), column="1"), renderer)[
+        -1
+    ] == (
         "browse-file",
         "beam.export",
     )
@@ -184,22 +192,22 @@ def test_a_table_s_path_by_kind_lists_the_study_as_each_row_s_kind_picks(
             return table.rows[row][PATH]
 
         # a folder: its list of folders, from the cell's own, picking the folder shown
-        body = post("browse", row="1", column=str(PATH))
+        body = post("browse", row="1", cells=_cells(renderer, 1), column=str(PATH))
         assert _listed(body, renderer) == [("browse-parent", "")]
         post("browse-file", name="materials")  # a file's event: not this list's
         post("browse-parent")
         post("browse-choose")
         assert path(1) == "inputs"
         # a file to save: in the study, the name typed, a file that exists replaced once agreed
-        post("browse", row="2", column=str(PATH))
+        post("browse", row="2", cells=_cells(renderer, 2), column=str(PATH))
         post("browse-save", name="summary")
         assert path(2) == "report.txt"
         post("browse-replace")
         assert path(2) == "summary.txt"
         # the kind picked: the path cell's widget follows, and the body swaps to show it
-        body = post("pick", row="3", column="1", text=OUTPUT_FILE)
+        body = post("pick", row="3", cells=_cells(renderer, 3), column="1", text=OUTPUT_FILE)
         assert _find(body, f"{renderer.widget_id}-body") is not None
-        post("browse", row="3", column=str(PATH))
+        post("browse", row="3", cells=_cells(renderer, 3), column=str(PATH))
         post("browse-save", name="totals")
         assert path(3) == "totals.txt"
         # typed: from the study, and refused out of it, `..` followed
@@ -258,7 +266,7 @@ def test_a_table_s_cell_widget_of_each_row_lists_its_own_server_files(
     # roots given, the rows as they were: the page, not drawn again, lacks the list, so the
     # whole table brings it
     view.inputs.show_paths(view.inputs.rows, folders=[1], roots=[root])
-    body = post("browse", row="0", column="1")
+    body = post("browse", row="0", cells=_cells(renderer, 0), column="1")
     table = _swapped(body, renderer.widget_id)
     assert any(a.get("id") == files_id for _tag, a in table.descendants)
     assert _listed(body, renderer) == [("browse-folder", "beam"), ("browse-file", "beam.med")]
@@ -266,7 +274,7 @@ def test_a_table_s_cell_widget_of_each_row_lists_its_own_server_files(
     # a page drawn since has it, closed, as for a column's widget
     assert _find(client.get("/").text, files_id) is not None
     # the rows are named alike: only the table's `cell_widget` tells them apart
-    body = post("browse", row="1", column="1")
+    body = post("browse", row="1", cells=_cells(renderer, 1), column="1")
     assert _listed(body, renderer) == [("browse-folder", "beam")]
     post("browse-choose")
     assert view.inputs.rows == [["Mesh", str(root / "beam.med")], ["Mesh", str(root)]]
@@ -283,7 +291,7 @@ def test_a_table_s_cell_widget_s_uploads_are_kept_while_their_cells_hold_them(
     for row in ("0", "1"):
         response = client.post(
             f"/_composeui/widget/{table_id}/file",
-            data={"row": row, "column": "1"},
+            data={"row": row, "column": "1", "cells": _cells(table.renderer, int(row))},
             files={"file": (f"mesh{row}.med", b"1", "application/octet-stream")},
         )
         assert response.status_code == 200
@@ -337,12 +345,12 @@ def test_a_table_s_server_files_open_only_for_a_cell_the_user_can_edit(
     for row, column in (("0", "0"), ("9", "1"), ("x", "1")):  # no path, no row, no number
         post("browse", row=row, column=column)
     table.editable_columns = []
-    post("browse", row="0", column="1")
+    post("browse", row="0", cells=_cells(renderer, 0), column="1")
     assert not _shows_files(renderer)
     assert post("browse-close") == 400  # closed: nothing to move in
 
     table.editable_columns = [1]
-    post("browse", row="0", column="1")
+    post("browse", row="0", cells=_cells(renderer, 0), column="1")
     assert _shows_files(renderer)
     # its column no longer lists the server's files: it closes, picking nothing
     table.cell_widgets = {1: CellWidget.file_path({"Code_Aster": (".export",)})}
@@ -350,7 +358,7 @@ def test_a_table_s_server_files_open_only_for_a_cell_the_user_can_edit(
     assert not _shows_files(renderer)
     assert table.rows[0] == ["Mesh", ""]
     table.cell_widgets = {1: CellWidget.file_path(server_roots=(_root,))}
-    post("browse", row="0", column="1")
+    post("browse", row="0", cells=_cells(renderer, 0), column="1")
     table.is_enabled = False
     assert not _shows_files(renderer)  # nothing to pick in a disabled table
 
@@ -730,7 +738,7 @@ def test_a_table_s_cells_and_headers_look_as_the_view_says() -> None:
             )
 
         assert _find(post("start_edit", row="1", column="1"), f"{table_id}-cell-1-1") is None
-        post("check", row="1", column="4", checked="on")
+        post("check", row="1", cells=_cells(view.points.renderer, 1), column="4", checked="on")
         assert view.points.rows[1][4] == "False"
 
         # the key/value table's keys head its rows
@@ -806,7 +814,7 @@ def test_a_table_s_cell_widgets_post_their_edits_and_clicks() -> None:
         assert "data-indeterminate" in _element(page, f"{table_id}-check-all-0").attributes
 
         # a check box's change: only the check-all box follows, the box itself not swapped
-        body = post("check", row="1", column="0", checked="on")
+        body = post("check", row="1", cells=_cells(table.renderer, 1), column="0", checked="on")
         assert applied == [(1, 0, "True")]
         _swapped(body, f"{table_id}-head")
         assert "checked" in _element(body, f"{table_id}-check-all-0").attributes
@@ -822,22 +830,22 @@ def test_a_table_s_cell_widgets_post_their_edits_and_clicks() -> None:
         table.rows = [["True", *row[1:]] for row in table.rows]
         post("check_all", column="0", checked="on")  # checks them, as the page showed
         assert [row[0] for row in table.rows] == ["True", "True"]
-        post("pick", row="0", column="2", text="Output")
+        post("pick", row="0", cells=_cells(table.renderer, 0), column="2", text="Output")
         assert table.rows[0][2] == "Output"
 
         # a button and a link post their clicks, the button named by its column
         button = _element(page, f"{table_id}-cell-1-3")
         assert button.attributes["aria-label"] == "Distribution: \u2026"
         assert _element(page, f"{table_id}-cell-0-4").text == "doc"
-        post("click_cell", row="1", column="3")
-        post("click_cell", row="0", column="4")
+        post("click_cell", row="1", cells=_cells(table.renderer, 1), column="3")
+        post("click_cell", row="0", cells=_cells(table.renderer, 0), column="4")
         # a stale page's posts: text typed in a check box, a role no longer editable, a
         # click on a text cell
         for event in ("start_edit", "edit"):
             post(event, row="0", column="0", text="maybe")
         table.editable_columns = [0]
-        post("pick", row="1", column="2", text="Input")
-        post("click_cell", row="0", column="1")
+        post("pick", row="1", cells=_cells(table.renderer, 1), column="2", text="Input")
+        post("click_cell", row="0", cells=_cells(table.renderer, 0), column="1")
         assert table.rows[1][2] == "Output"
         assert "disabled" in _element(client.get("/").text, f"{table_id}-cell-1-2").attributes
         assert events == [
@@ -871,7 +879,7 @@ def test_a_table_s_file_path_is_uploaded_or_typed_its_copy_kept_while_a_cell_hol
         def upload(row: str, name: str) -> str:
             response = client.post(
                 f"/_composeui/widget/{table_id}/file",
-                data={"row": row, "column": "1"},
+                data={"row": row, "column": "1", "cells": _cells(table.renderer, int(row))},
                 files={"file": (name, b"1,2", "text/csv")},
             )
             assert response.status_code == 200
@@ -884,7 +892,11 @@ def test_a_table_s_file_path_is_uploaded_or_typed_its_copy_kept_while_a_cell_hol
         ]
         assert (picker["type"], picker["accept"]) == ("file", ".csv")
         assert picker["hx-post"] == f"/_composeui/widget/{table_id}/file"
-        assert picker["hx-vals"] == '{"row": "0", "column": "1"}'
+        assert json.loads(picker["hx-vals"] or "") == {
+            "row": 0,
+            "column": 1,
+            "cells": _cells(table.renderer, 0),
+        }
 
         # the cell shows the copy's path once swapped back
         body = upload("0", "flows.csv")
@@ -938,11 +950,10 @@ def test_a_table_s_file_path_upload_stays_in_the_app_s_folder_under_a_free_name(
         1: CellWidget.file_path({"CSV": (".csv",)}, base_folder=tmp_path, upload_folder=tmp_path)
     }
     session = WebSession(main_view)
-    table_id = _widget_id(table.renderer)
     edits: list[str] = []
     table.cell_edited.connect(lambda _row, _column, text: edits.append(text))
     (tmp_path / "flows.csv").write_bytes(b"theirs")
-    _pick_cell_file(session, table_id, 0, "flows.csv", b"1,2")
+    _pick_cell_file(session, table, 0, "flows.csv", b"1,2")
     # a name taken gets a number: the file that has it stays as it was
     assert (edits, table.rows[0][1]) == (["flows-1.csv"], "flows-1.csv")
     assert (tmp_path / "flows.csv").read_bytes() == b"theirs"
@@ -950,12 +961,12 @@ def test_a_table_s_file_path_upload_stays_in_the_app_s_folder_under_a_free_name(
     # a name that a cell holds is taken, even once its file is gone: the edit says the file
     # changed
     (tmp_path / "flows-1.csv").unlink()
-    _pick_cell_file(session, table_id, 0, "flows.csv", b"3")
+    _pick_cell_file(session, table, 0, "flows.csv", b"3")
     assert (edits[-1], (tmp_path / "flows-2.csv").read_bytes()) == ("flows-2.csv", b"3")
     # the app's file: neither a cell letting it go, the next upload, nor the session's end
     # removes it
     table.rows = [["Flows", ""], ["Levels", ""]]
-    _pick_cell_file(session, table_id, 1, "levels.csv", b"4")
+    _pick_cell_file(session, table, 1, "levels.csv", b"4")
     session.close()
     assert sorted(path.name for path in tmp_path.iterdir()) == [
         "flows-2.csv",
@@ -975,9 +986,8 @@ def test_a_table_s_upload_that_no_cell_takes_leaves_nothing_in_the_app_s_folder(
     editors = {"Flows": CellWidget.file_path({"CSV": (".csv",)})}
     table.cell_widgets = {1: CellWidget.path_by(0, editors, upload_folder=folder)}
     session = WebSession(main_view)
-    table_id = _widget_id(table.renderer)
     # a folder that can't take the file: the cell keeps its text, the status bar says why
-    result = _pick_cell_file(session, table_id, 0, "flows.csv", b"1,2")
+    result = _pick_cell_file(session, table, 0, "flows.csv", b"1,2")
     assert result is not None
     status = _swapped(result[0], _widget_id(main_view.notification.renderer))
     assert status.text == "Can't open 'flows.csv': no such file or directory."
@@ -991,7 +1001,7 @@ def test_a_table_s_upload_that_no_cell_takes_leaves_nothing_in_the_app_s_folder(
             raise OSError(errno.ENOSPC, "No space left on device")
 
         patch.setattr("composeui.webcore.session._publish", fill_the_disk)
-        result = _pick_cell_file(session, table_id, 0, "flows.csv", b"1,2")
+        result = _pick_cell_file(session, table, 0, "flows.csv", b"1,2")
     assert result is not None
     status = _swapped(result[0], _widget_id(main_view.notification.renderer))
     assert status.text == "Can't open 'flows.csv': no space left on device."
@@ -1001,7 +1011,7 @@ def test_a_table_s_upload_that_no_cell_takes_leaves_nothing_in_the_app_s_folder(
         raise EditRefusedError
 
     table.cell_edited.connect(refuse)
-    _pick_cell_file(session, table_id, 0, "flows.csv", b"1,2")
+    _pick_cell_file(session, table, 0, "flows.csv", b"1,2")
     assert (table.rows[0][1], list(folder.iterdir())) == ("", [])
 
 
@@ -1686,7 +1696,7 @@ def test_a_table_answers_a_stale_page_s_posts_with_itself_as_it_now_is() -> None
 
         # e.g. sent by hand, or by a page showing rows, columns or a sort no longer there
         unknown_row = post("check", row="x", column="0", checked="on")
-        same_role = post("pick", row="0", column="2", text="Input")
+        same_role = post("pick", row="0", cells=_cells(table.renderer, 0), column="2", text="Input")
         unsorted = post("sort", column="1")
         table.editable_columns = [2]
         read_only_check_all = post("check_all", column="0")
@@ -1698,6 +1708,17 @@ def test_a_table_answers_a_stale_page_s_posts_with_itself_as_it_now_is() -> None
         assert _find(same_role, table_id) is None  # nothing to show again
         assert _find(unsorted, f"{table_id}-body") is not None
         assert _find(read_only_check_all, f"{table_id}-head") is not None
+
+        # the same index of another row: the click and the check were on the row replaced
+        clicks: list[tuple[int, int]] = []
+        table.cell_clicked.connect(lambda row, column: clicks.append((row, column)))
+        shown = _cells(table.renderer, 1)
+        table.rows = [table.rows[0], ["false", "Strain", "Output", "", "doc"]]  # e.g. by a job
+        clicked = post("click_cell", row="1", cells=shown, column="3")
+        post("check", row="1", cells=shown, column="0", checked="on")
+        assert (clicks, events) == ([], [])
+        assert table.rows[1][0] == "false"
+        assert _find(clicked, table_id) is not None  # the table as it now is
 
 
 def test_a_table_cell_picked_keeps_the_rows_the_app_answers_with() -> None:
@@ -1726,6 +1747,7 @@ def test_a_table_cell_picked_keeps_the_rows_the_app_answers_with() -> None:
 
         def pick(text: str) -> str:
             data = {"event": "pick", "row": "0", "column": "2", "text": text}
+            data["cells"] = _cells(table.renderer, 0)
             return str(client.post(f"/_composeui/widget/{table_id}", data=data).text)
 
         answered = pick("Output")

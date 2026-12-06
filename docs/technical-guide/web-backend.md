@@ -488,6 +488,11 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   only the table's checks apply.
 - **A check-all box posts its state.** A click does what the page showed, partly checked to
   checked, not what the server would decide from its own rows, which a stale page may not show.
+- **A cell's widget posts a digest of its row.** A button, a link, a check box, a
+  drop-down list or a file path names its row by its index, and a digest of the row's cells
+  (`_row_digest`). At the same index, a stale page may show another row: the server refuses the
+  post, and swaps the table back. The digest is of the row itself, not a count of the changes of
+  `rows`: a job that changes other rows, such as a progress column, refuses no click on this one.
 
 ## Order and sessions
 
