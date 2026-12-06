@@ -111,6 +111,18 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   A text field handles a user edit inside `stop_refresh()` to avoid replacing the field while
   the user types. If the user leaves a numeric field with text that does not parse, the
   renderer marks the field dirty so the response restores the view's value.
+- **htmx patched for many out-of-band swaps.** htmx 2, up to 2.0.11 at least, fires
+  `htmx:oobAfterSwap` after each out-of-band swap on every element that the answer swapped so
+  far: an answer of K fragments fires K²/2 events. An answer that changes 1,000 labels took
+  4.7 s in the browser, and a page whose labels changed 5 times a second fell to one update
+  every 3 s: each late answer carried more labels. `make web-deps` patches `htmx.min.js` so that
+  a swap fires the event only on the elements that it adds: the 1,000 labels take 0.15 s. The
+  patch changes the event. An element gets it once, with the details of its own swap. A swap
+  that adds no element, such as `innerHTML`, `beforeend` or `delete`, fires none: htmx fired it
+  on the elements swapped before, and on the element of the request. No script of the page
+  listens to it. A script that must know of each out-of-band swap listens to
+  `htmx:oobBeforeSwap`, which htmx fires once per swap. htmx 4 has no such event: drop the
+  patch with it.
 - **Changes from threads.** `call_on_main_thread` runs its callback under the session's lock,
   and keeps what it changed in the session's `pending`. They are sent with the next event's
   response or fetch (a full page drops them). While the main view's jobs run, the page's

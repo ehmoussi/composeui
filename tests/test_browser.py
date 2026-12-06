@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import functools
 import io
+import itertools
 import json
 import math
 import re
@@ -50,6 +52,7 @@ from composeui.core.view import (
     HeatmapGrid,
     HeatmapView,
     LabelView,
+    ListView,
     MainView,
     MapView,
     Mesh,
@@ -60,6 +63,7 @@ from composeui.core.view import (
     SidebarView,
     StreamContent,
     TableView,
+    View,
     child,
     define_view,
 )
@@ -86,6 +90,7 @@ from tests.expander import RecordMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.frames import FramedMainView
 from tests.grid import GridMainView
+from tests.growth import growth
 from tests.heatmaps import PICKUPS, SWEEP, HeatmapsMainView
 from tests.horizontal import (
     AlignedMainView,
@@ -588,6 +593,52 @@ class _PipesApp(WebApplication[PipesMainView]):
 def pipes_base_url() -> Iterator[str]:
     """Serve an app listing pipes, an expander each, for the whole module."""
     with _serve(_PipesApp().create_starlette_app()) as url:
+        yield url
+
+
+#: how many sensors' labels the smaller update changes: 4 times as many show
+_FEW_SENSORS = 250
+
+
+@define_view
+class _Readings(ListView[int]):
+    """A label per sensor, with its reading."""
+
+    @override
+    def build_item(self, item: int) -> View:
+        return LabelView(text=f"Sensor {item}: 0")
+
+
+@define_view
+class _ReadingsMainView(MainView):
+    """Readings of many sensors, of which a button updates the first few or all."""
+
+    app_title = "Readings"
+    extension = ".readings"
+
+    update_few: ButtonView = child(ButtonView, text=f"Update {_FEW_SENSORS}")
+    update_all: ButtonView = child(ButtonView, text=f"Update {4 * _FEW_SENSORS}")
+    readings: _Readings = attrs.Factory(_Readings)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.readings.items = range(4 * _FEW_SENSORS)
+        rounds = itertools.count(1)  # one count for both buttons, as the test counts its clicks
+        self.update_few.clicked.connect(functools.partial(self._update, _FEW_SENSORS, rounds))
+        self.update_all.clicked.connect(functools.partial(self._update, 4 * _FEW_SENSORS, rounds))
+
+    def _update(self, count: int, rounds: Iterator[int]) -> None:
+        """Give the first `count` sensors the next round's reading."""
+        reading = next(rounds)
+        for sensor, view in enumerate(self.readings.item_views[:count]):
+            cast("LabelView", view).text = f"Sensor {sensor}: {reading}"
+
+
+@pytest.fixture(scope="module")
+def readings_base_url() -> Iterator[str]:
+    """Serve an app of many sensors' readings, for the whole module."""
+    with _serve(WebApplication(build_main_view=_ReadingsMainView).create_starlette_app()) as url:
         yield url
 
 
@@ -3179,6 +3230,34 @@ def test_a_list_view_adds_and_deletes_items_leaving_the_others_alone(
         feed.get_by_role("button", name="Delete").click()  # the new item's own
     expect(titles).to_have_text(["Main line", "Return"])
     expect(page.locator("footer")).to_have_text("Deleted Feed")
+    context.close()
+
+
+def test_an_answer_swaps_its_labels_in_a_time_that_grows_as_their_count(
+    browser: Browser, readings_base_url: str
+) -> None:
+    """The page swaps the labels of an answer, each out of band, in a time in proportion.
+
+    htmx 2 fires `htmx:oobAfterSwap`, after each out-of-band swap, on every element that the
+    answer swapped so far: 4 times the labels took 11 times as long, 3 times once patched
+    (see `make web-deps`).
+    """
+    context = browser.new_context(base_url=readings_base_url)
+    page = context.new_page()
+    page.goto("/")
+    rounds = itertools.count(1)
+
+    def make_update(count: int) -> Callable[[], object]:
+        button = page.get_by_role("button", name=f"Update {count}")
+
+        def update() -> None:
+            button.click()
+            # the last label of the answer, once swapped
+            page.get_by_text(f"Sensor {count - 1}: {next(rounds)}", exact=True).wait_for()
+
+        return update
+
+    assert growth(make_update, _FEW_SENSORS) < 6
     context.close()
 
 
