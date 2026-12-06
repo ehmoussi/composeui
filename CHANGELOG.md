@@ -537,6 +537,11 @@ backends' modules included, can change in any release without an entry here.
   come since, such as from a job, it acted on the row now at the same index. The table shows
   its rows again.
 
+- On the web, an update no longer lays out all of the page's text again. The page's script
+  set the page's language after each change, even to the same value, and the browser then laid
+  out the whole page: on a page of 1,000 labels, an update of 200 of them spent 12 ms on the
+  layout rather than 5 ms.
+
 - On the web, an update that changes many views at once shows in a time that grows as their
   number. Before, it grew as its square: 1,000 labels changed by a job took 4.7 s to show, and a
   page whose labels changed several times a second fell behind, to one update every 3 s. htmx
