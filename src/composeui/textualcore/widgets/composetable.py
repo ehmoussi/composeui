@@ -195,6 +195,14 @@ class ComposeTable(DataTable[Text]):
     screen, under which a menu shows.
     """
 
+    # a link cell as `ComposeLink` shows a link: the theme's own color, underlined
+    COMPONENT_CLASSES: ClassVar[set[str]] = {*DataTable.COMPONENT_CLASSES, "compose-table--link"}
+    DEFAULT_CSS: ClassVar[str] = """
+    ComposeTable > .compose-table--link {
+        color: $text-primary;
+        text-style: underline;
+    }
+    """
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("f2", "edit_row", "Edit"),
         Binding("space", "toggle_check", "Check", show=False),
@@ -238,6 +246,8 @@ class ComposeTable(DataTable[Text]):
         self._click_version = 0
         self._styles: dict[tuple[int, int], CellStyle] = {}
         self._row_headers: list[str] = []
+        #: the style of the link cells drawn, None while none is: a new theme draws them again
+        self._drawn_link_style: Style | None = None
         self._groups: list[HeaderGroup] = []
 
     def fill(
@@ -263,6 +273,7 @@ class ComposeTable(DataTable[Text]):
             self._styles = styles
         if row_headers is not None:
             self._row_headers = row_headers
+        self._drawn_link_style = None
         self.clear(columns=True)
         self.header_height = 2 if len(self._groups) > 0 else 1
         check = [Text("")] if self._is_multiple else []
@@ -361,7 +372,37 @@ class ComposeTable(DataTable[Text]):
             return Text.assemble(text, " ", (f"[{widget.text}]", "bold"))
         if widget.kind.is_path:
             return Text.assemble(text, " ", ("[\u2026]", "bold"))
-        return Text(text, style="underline")
+        self._drawn_link_style = self._link_style()
+        return Text(text, style=self._drawn_link_style)
+
+    def _link_style(self) -> Style:
+        """Get the theme's style of a link cell; underlined alone before the table is styled."""
+        return self.get_component_rich_style(
+            "compose-table--link", partial=True, default=Style(underline=True)
+        )
+
+    @override
+    def notify_style_update(self) -> None:
+        super().notify_style_update()
+        # the cells hold their style: link cells drawn before the table was styled, or in
+        # another theme, are drawn again. Textual styles the component classes after this
+        # call, so the check waits for it
+        if self._drawn_link_style is not None:
+            self.call_later(self._draw_links_again)
+
+    def _draw_links_again(self) -> None:
+        """Restyle the link cells when their style changed: not on the focus, rare."""
+        drawn, style = self._drawn_link_style, self._link_style()
+        if drawn is None or drawn == style:
+            return
+        # in place: rebuilding the table would move its cursor and scroll it back
+        self._drawn_link_style = style
+        for row in self.rows:
+            for cell in self.get_row(row):
+                if cell.style == drawn:
+                    cell.style = style
+        self._clear_caches()
+        self.refresh()
 
     def set_sort(self, sort: tuple[int, bool] | None) -> None:
         """Show the order: by a column, descending or not; None for the rows' own."""

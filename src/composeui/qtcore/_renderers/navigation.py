@@ -1,8 +1,9 @@
-"""Qt main window, router and sidebar renderers."""
+"""Qt main window, router, sidebar, link and breadcrumb renderers."""
 
 from __future__ import annotations
 
 import functools
+import html
 import weakref
 from collections import deque
 from pathlib import Path
@@ -13,6 +14,7 @@ from qtpy.QtGui import QIcon
 from qtpy.QtWidgets import (
     QDockWidget,
     QFileDialog,
+    QLabel,
     QMainWindow,
     QMenu,
     QMenuBar,
@@ -27,7 +29,7 @@ from typing_extensions import override
 from composeui.core._views.files import save_download
 from composeui.core.registry import RendererType
 from composeui.core.renderer import MainRenderer
-from composeui.core.view import MainView, Router, SidebarView, View
+from composeui.core.view import BreadcrumbView, LinkView, MainView, Router, SidebarView, View
 from composeui.qtcore._renderers.actions import QtActionRenderer, QtMenuRenderer, QtToolBarRenderer
 from composeui.qtcore._renderers.containers import (
     QtPageRenderer,
@@ -46,7 +48,7 @@ if TYPE_CHECKING:
 
     from qtpy.QtGui import QCloseEvent
 
-    from composeui.core.view import DownloadedFile
+    from composeui.core.view import Crumb, DownloadedFile
 
 
 class QtSidebarRenderer(QtWidgetRenderer[SidebarView, QSidebar]):
@@ -111,7 +113,10 @@ class QtRouterRenderer(QtWidgetRenderer[Router, QStackedWidget]):
         #: the toolbar of the pages' actions, docked by the main window
         self.toolbar: QToolBar | None = None
         self._slots: dict[str, QWidget] = {}
-        self._refresh_dispatcher.update({"current_route": self._refresh_current_route})
+        # the query is the pages' to read: the window shows no address
+        self._refresh_dispatcher.update(
+            {"current_route": self._refresh_current_route, "current_query": self._no_address}
+        )
 
     @override
     def render(self) -> None:
@@ -134,6 +139,10 @@ class QtRouterRenderer(QtWidgetRenderer[Router, QStackedWidget]):
                     # its dialogs, rendered already, open over the window before it's built
                     _adopt_dialogs(page, self._rendered_object)
             self.refresh()
+
+    @staticmethod
+    def _no_address(_view: Router, _rendered_object: QStackedWidget, _value: object) -> None:
+        pass
 
     def _refresh_current_route(
         self, _view: Router, rendered_object: QStackedWidget, value: str
@@ -158,6 +167,82 @@ class QtRouterRenderer(QtWidgetRenderer[Router, QStackedWidget]):
         layout.addWidget(page.renderer.qt_object)
         # its visibility once in the slot: reparenting the widget hid it
         page.renderer.qt_object.setVisible(page.is_visible)
+
+
+def _link_label() -> QLabel:
+    """Get a label of rich text whose links the mouse and the keyboard (Tab, Enter) follow."""
+    label = QLabel()
+    label.setTextFormat(Qt.TextFormat.RichText)
+    label.setTextInteractionFlags(
+        Qt.TextInteractionFlag.LinksAccessibleByMouse
+        | Qt.TextInteractionFlag.LinksAccessibleByKeyboard
+    )
+    label.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+    return label
+
+
+class QtLinkRenderer(QtWidgetRenderer[LinkView, QLabel]):
+    """A label of one link: a click, or Enter, shows its page in the window."""
+
+    def __init__(self, view: LinkView) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(
+            {"text": self._refresh_text, "route": self._noop, "query": self._noop}
+        )
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = _link_label()
+            self._connect(self._rendered_object.linkActivated, self._click)
+            self.refresh()
+
+    @staticmethod
+    def _refresh_text(_view: LinkView, rendered_object: QLabel, value: str) -> None:
+        rendered_object.setText(f'<a href="link">{html.escape(value)}</a>')
+
+    @staticmethod
+    def _noop(_view: LinkView, _rendered_object: QLabel, _value: object) -> None:
+        pass  # each click reads them
+
+    def _click(self, _href: str) -> None:
+        self._view.click()
+
+
+class QtBreadcrumbRenderer(QtWidgetRenderer[BreadcrumbView, QLabel]):
+    """A label of the crumbs, a link each but the last, separated by angle quotes."""
+
+    def __init__(self, view: BreadcrumbView) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(
+            {"crumbs": self._refresh_crumbs, "label": self._refresh_label}
+        )
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = _link_label()
+            self._connect(self._rendered_object.linkActivated, self._click)
+            self.refresh()
+
+    @staticmethod
+    def _refresh_crumbs(
+        _view: BreadcrumbView, rendered_object: QLabel, value: tuple[Crumb, ...]
+    ) -> None:
+        parts = [
+            html.escape(crumb.text)
+            if index == len(value) - 1
+            else f'<a href="{index}">{html.escape(crumb.text)}</a>'
+            for index, crumb in enumerate(value)
+        ]
+        rendered_object.setText(" \u203a ".join(parts))
+
+    @staticmethod
+    def _refresh_label(_view: BreadcrumbView, rendered_object: QLabel, value: str) -> None:
+        rendered_object.setAccessibleName(value)
+
+    def _click(self, href: str) -> None:
+        self._view.click(int(href))
 
 
 class QtMainWindow(QMainWindow):

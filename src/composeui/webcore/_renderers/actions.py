@@ -38,6 +38,7 @@ from composeui.webcore.webrenderer import (
     _file_icon,
     _file_types,
     _icon,
+    link_attributes,
 )
 
 #: closes an open daisyUI dropdown (it stays open while something in it has focus)
@@ -337,15 +338,15 @@ class WebActionRenderer(WebRenderer[ActionView]):
                 label=label,
             )
         key = Markup(' data-shortcut="{}"').format(shortcut[1]) if shortcut else ""
-        href = self.href or ""
+        # a link a click with Ctrl opens in a new tab (`link_attributes`)
         return Markup(
-            '<a {root_attributes} class="{classes}" href="{href}"{current}'
+            '<a {root_attributes} class="{classes}"{link}{current}'
             '{tooltip} hx-post="/_composeui/widget/{widget_id}"'
             """ hx-vals='{{"event": "triggered"}}' hx-swap="none"{key}>{label}</a>"""
         ).format(
             root_attributes=self._root_attributes(oob=oob),
             classes=classes,
-            href=href,
+            link=link_attributes(self.href or ""),
             current=current,
             tooltip=tooltip,
             widget_id=self.widget_id,

@@ -11,6 +11,14 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- Links between the pages of a router. `Router.navigate(route, query)` shows a page with a query
+  that says what it shows, such as `{"run": "42"}`, in `Router.current_query`. A `LinkView`, a
+  `BreadcrumbView` of `Crumb` items, and a link cell with a route
+  (`CellWidget.link(route, query_columns)`) show their page on a click. On the web, they are
+  real links to the page's address, such as `/run?run=42`: a middle click, or a click with Ctrl,
+  opens the page in a new tab, and so does one on a toolbar entry. The query is in the address
+  that the browser's history keeps.
+
 - The Kelmarsh wind farm study extends the dashboard with pages for anomaly review and
   reporting. It saves filters and SQLite annotations in a study file and includes a
   French translation.

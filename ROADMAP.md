@@ -208,8 +208,8 @@ Not on Textual.
 
 - **Check the HTML** (Now, with the charts). The rendered HTML checked against the scripts and
   the page's policy, as `make js-check` checks the scripts' types.
-- **Links that keep the state** (Now). The fields that an app names go in the page's address, so
-  a copied link opens the same view.
+- **Links that keep the state** (Now). Other fields than the router's query, such as a table's
+  filters, go in the page's address, so a copied link opens the same view.
 - **A warning when the tab closes** (Next). The browser's "Leave site?" prompt while the study
   has unsaved changes, but not on Save or the app's own reloads, nor when one of two tabs that
   share a session closes. First measure what the flag costs per request.

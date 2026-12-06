@@ -17,6 +17,8 @@ from typing_extensions import override
 from composeui.core._views.files import save_download
 from composeui.core.renderer import MainRenderer
 from composeui.core.view import (
+    BreadcrumbView,
+    LinkView,
     MainView,
     NotificationBar,
     Router,
@@ -35,6 +37,7 @@ from composeui.textualcore.textualrenderer import (
     _call_on_app_thread,
     _ensure_event_loop,
 )
+from composeui.textualcore.widgets.composelink import ComposeBreadcrumb, ComposeLink
 from composeui.textualcore.widgets.composesidebar import ComposeSidebar
 from composeui.textualcore.widgets.composetoolbar import (
     ComposeToolbar,
@@ -48,7 +51,7 @@ if TYPE_CHECKING:
 
     from textual.widget import Widget
 
-    from composeui.core.view import DownloadedFile, StreamContent
+    from composeui.core.view import Crumb, DownloadedFile, StreamContent
 
 
 LOGGER = logging.getLogger("COMPOSEUI")
@@ -63,6 +66,57 @@ def _logging_errors(callback: Callable[[], None]) -> None:
         callback()
     except Exception:
         LOGGER.exception("A job's callback failed")
+
+
+class TextualLinkRenderer(TextualWidgetRenderer[LinkView, ComposeLink]):
+    """An underlined text: a click, or Enter, shows its page in the app."""
+
+    def __init__(self, view: LinkView) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(
+            {"text": self._refresh_text, "route": self._noop, "query": self._noop}
+        )
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = ComposeLink()
+            self._rendered_object.clicked.connect(self._view.click)
+
+    @staticmethod
+    def _refresh_text(_view: LinkView, rendered_object: ComposeLink, value: str) -> None:
+        rendered_object.update(Content(value))
+
+    @staticmethod
+    def _noop(_view: LinkView, _rendered_object: ComposeLink, _value: object) -> None:
+        pass  # each click reads them
+
+
+class TextualBreadcrumbRenderer(TextualWidgetRenderer[BreadcrumbView, ComposeBreadcrumb]):
+    """A row of the crumbs, a link each but the last."""
+
+    def __init__(self, view: BreadcrumbView) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(
+            # a terminal's widgets have no name for a screen reader
+            {"crumbs": self._refresh_crumbs, "label": self._noop}
+        )
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = ComposeBreadcrumb()
+            self._rendered_object.clicked.connect(self._view.click)
+
+    @staticmethod
+    def _refresh_crumbs(
+        _view: BreadcrumbView, rendered_object: ComposeBreadcrumb, value: tuple[Crumb, ...]
+    ) -> None:
+        rendered_object.show_crumbs([crumb.text for crumb in value])
+
+    @staticmethod
+    def _noop(_view: BreadcrumbView, _rendered_object: ComposeBreadcrumb, _value: object) -> None:
+        pass
 
 
 class TextualSidebarRenderer(TextualWidgetRenderer[SidebarView, ComposeSidebar]):
@@ -122,7 +176,10 @@ class TextualRouterRenderer(TextualWidgetRenderer[Router, ContentSwitcher]):
         super().__init__(view)
         #: the toolbar of the pages' actions, docked by the main renderer
         self.toolbar: ComposeToolbar | None = None
-        self._refresh_dispatcher.update({"current_route": self._refresh_current_route})
+        # the query is the pages' to read: the window shows no address
+        self._refresh_dispatcher.update(
+            {"current_route": self._refresh_current_route, "current_query": self._no_address}
+        )
 
     @override
     def render(self) -> None:
@@ -148,6 +205,10 @@ class TextualRouterRenderer(TextualWidgetRenderer[Router, ContentSwitcher]):
             self._rendered_object = ContentSwitcher(
                 *slots, initial=_slot_id(self._view.current_route)
             )
+
+    @staticmethod
+    def _no_address(_view: Router, _rendered_object: ContentSwitcher, _value: object) -> None:
+        pass
 
     @staticmethod
     def _refresh_current_route(_view: Router, rendered_object: ContentSwitcher, value: str) -> None:

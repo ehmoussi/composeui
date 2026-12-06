@@ -18,9 +18,12 @@ from attrs import Factory
 from composeui.core.application import WebSettings
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    CellStyle,
+    Crumb,
     MainView,
     PageView,
     Router,
+    View,
     define_view,
 )
 from composeui.webcore._renderers.actions import WebActionRenderer
@@ -34,6 +37,7 @@ from composeui.webcore.webrenderer import (
     handle_event,
 )
 from examples.webhello import HelloMainView
+from tests.links import LinksMainView
 from tests.pages import InputsPage, PagesMainView
 from tests.sidebar import SidebarMainView
 
@@ -41,6 +45,10 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+    if sys.version_info >= (3, 11):
+        import httpx2 as httpx
+    else:
+        import httpx
     from starlette.testclient import TestClient
 
 
@@ -375,4 +383,161 @@ def test_a_header_button_shows_its_own_icon_and_a_disabled_page_tab_no_link(
         "a",
         "true",
         False,
+    )
+
+
+@pytest.fixture
+def links() -> Iterator[tuple[TestClient, LinksMainView]]:
+    """Serve the runs and a page per run; yield a client on the runs, and its main view."""
+    views: list[LinksMainView] = []
+
+    class LinksApp(WebApplication[LinksMainView]):
+        @override
+        def setup_session(self, main_view: LinksMainView) -> None:
+            views.append(main_view)
+
+    with _Browser(LinksApp(build_main_view=LinksMainView).create_starlette_app()) as client:
+        client.get("/runs")
+        (view,) = views
+        yield client, view
+
+
+def test_an_address_s_query_says_what_its_page_shows_and_a_tab_s_address_keeps_it() -> None:
+    views: list[LinksMainView] = []
+
+    class LinksApp(WebApplication[LinksMainView]):
+        @override
+        def setup_session(self, main_view: LinksMainView) -> None:
+            views.append(main_view)
+
+    app = LinksApp(build_main_view=LinksMainView, settings=WebSettings(session_per_tab=True))
+    with _Browser(app.create_starlette_app()) as client:
+        # e.g. a link opened in a new tab
+        landed, tab = _open_tab(client, "/run?run=42&note=a%26b")
+
+    (main_view,) = views
+    assert landed.endswith(f"/run?run=42&note=a%26b&{TAB_QUERY}={tab}")
+    assert main_view.router.current_query == {"run": "42", "note": "a&b"}  # not the tab
+    assert main_view.router.run.shown.text == "Run 42"
+
+
+def test_a_link_puts_its_page_s_address_with_its_query_in_the_history(
+    links: tuple[TestClient, LinksMainView],
+) -> None:
+    client, main_view = links
+    router = main_view.router
+
+    def click(view: View, **values: str) -> httpx.Response:
+        response: httpx.Response = client.post(
+            f"/_composeui/widget/{_widget_id(view.renderer)}", data={"event": "click", **values}
+        )
+        return response
+
+    response = click(router.runs.latest, text="Run 42", address="/run?run=42")
+    assert response.headers["HX-Push-Url"] == "/run?run=42"
+    # the same page, another query: another address
+    response = click(router.run.next_run, text="Next run", address="/run?run=43")
+    assert response.headers["HX-Push-Url"] == "/run?run=43"
+    response = click(router.run.crumbs, index="0", text="Runs", address="/runs")
+    assert response.headers["HX-Push-Url"] == "/runs"
+    table = router.runs.runs
+    response = client.post(
+        f"/_composeui/widget/{_widget_id(table.renderer)}",
+        data={"event": "click_cell", "row": "1", "column": "1", "address": "/run?run=8"},
+    )
+    assert response.headers["HX-Push-Url"] == "/run?run=8"
+
+
+def test_a_link_is_a_link_to_its_page_s_address_unless_it_can_t_be_followed(
+    links: tuple[TestClient, LinksMainView],
+) -> None:
+    client, main_view = links
+    runs = main_view.router.runs
+    link_id, table_id = _widget_id(runs.latest.renderer), _widget_id(runs.runs.renderer)
+
+    runs.latest.query = {"file": 'a b&"c'}
+    page = client.get("/runs").text
+    link = _element(page, link_id)
+    assert (link.tag, link.attributes["href"]) == ("a", "/run?file=a+b%26%22c")
+    # a plain click posts it (`page.js`), a click with Ctrl opens its address
+    assert link.attributes["hx-trigger"] == "cui-follow"
+    assert "data-cui-link" in link.attributes
+    cell = _element(page, f"{table_id}-cell-1-1")
+    assert (cell.tag, cell.attributes["href"]) == ("a", "/run?run=8")
+    toolbar = _element(page, _widget_id(main_view.router.run.action.renderer))
+    assert (toolbar.attributes["href"], toolbar.attributes["hx-trigger"]) == ("/run", "cui-follow")
+
+    # without a route, or disabled: a button, which has no address to open
+    runs.latest.route = ""
+    assert _element(client.get("/runs").text, link_id).tag == "button"
+    runs.latest.route = "run"
+    runs.latest.is_enabled = False
+    runs.runs.cell_styles = {(1, 1): CellStyle(is_enabled=False)}
+    page = client.get("/runs").text
+    assert ("href" in _element(page, link_id).attributes) is False
+    assert _element(page, f"{table_id}-cell-1-1").tag == "button"
+    refused = client.post(f"/_composeui/widget/{link_id}", data={"event": "click"})
+    assert refused.status_code == 400
+    assert main_view.router.current_route == "runs"
+
+
+def test_a_link_or_a_link_cell_a_stale_page_shows_shows_no_page_but_itself_as_it_now_is(
+    links: tuple[TestClient, LinksMainView],
+) -> None:
+    client, main_view = links
+    runs = main_view.router.runs
+    link_id, table_id = _widget_id(runs.latest.renderer), _widget_id(runs.runs.renderer)
+    runs.latest.query = {"run": "41"}  # e.g. by a job, after the page showed Run 42
+    runs.runs.rows = [["7", "Results of 7"], ["9", "Results of 9"]]
+
+    response = client.post(
+        f"/_composeui/widget/{link_id}",
+        data={"event": "click", "text": "Run 42", "address": "/run?run=42"},
+    )
+    assert main_view.router.current_route == "runs"
+    assert _swapped(response.text, link_id).attributes["href"] == "/run?run=41"
+    response = client.post(
+        f"/_composeui/widget/{table_id}",
+        data={"event": "click_cell", "row": "1", "column": "1", "address": "/run?run=8"},
+    )
+    assert main_view.router.current_route == "runs"
+    assert "Results of 9" in _swapped(response.text, table_id).text
+
+
+def test_a_crumb_a_stale_page_shows_shows_no_page_but_the_crumbs_as_they_now_are(
+    links: tuple[TestClient, LinksMainView],
+) -> None:
+    client, main_view = links
+    page = client.get("/run?run=42").text
+    crumbs = main_view.router.run.crumbs
+    crumbs_id = _widget_id(crumbs.renderer)
+    trail = _element(page, crumbs_id)
+    assert (trail.tag, trail.attributes["aria-label"]) == ("nav", "Breadcrumb")
+    shown = [attributes for tag, attributes in trail.descendants if tag == "span"]
+    assert [attributes.get("aria-current") for attributes in shown] == ["page"]
+
+    crumbs.crumbs = (Crumb("Study", route="runs"), Crumb("Run 42"))  # e.g. by a job
+    for index in ("0", "1", "x"):  # the old first crumb, the page shown, no crumb
+        response = client.post(
+            f"/_composeui/widget/{crumbs_id}",
+            data={"event": "click", "index": index, "text": "Runs", "address": "/runs"},
+        )
+        assert main_view.router.current_route == "run"
+        assert "Study" in _swapped(response.text, crumbs_id).text
+
+    # without a route, or disabled: a button, which has no address to open
+    crumbs.crumbs = (Crumb("Home"), Crumb("Run 42"))
+    assert [tag for tag, _ in _element(client.get("/run?run=42").text, crumbs_id).descendants] == [
+        "ul",
+        "li",
+        "button",
+        "li",
+        "span",
+    ]
+    crumbs.crumbs = (Crumb("Runs", route="runs"), Crumb("Run 42"))
+    crumbs.is_enabled = False
+    trail = _element(client.get("/run?run=42").text, crumbs_id)
+    assert [(tag, "disabled" in attributes) for tag, attributes in trail.descendants][2] == (
+        "button",
+        True,
     )

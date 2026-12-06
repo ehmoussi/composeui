@@ -52,6 +52,7 @@ from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.grid import GridMainView
 from tests.heatmaps import HeatmapsMainView
 from tests.hours import HoursMainView
+from tests.links import LinksMainView
 from tests.listview import PIPES, PipeExpander, PipesMainView
 from tests.markdown import HelpMainView
 from tests.markup import MARKUP, MarkupMainView
@@ -311,6 +312,7 @@ def _widgets_of(view: View) -> list[object]:
         ChoicesMainView,
         RangesMainView,
         DeckMainView,
+        LinksMainView,
         HeatmapsMainView,
     ],
 )

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import html
+import re
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Literal, Optional, TypeVar
 
@@ -11,6 +13,7 @@ from qtpy.QtWidgets import (
     QAbstractButton,
     QApplication,
     QComboBox,
+    QLabel,
     QLineEdit,
     QMenu,
     QPlainTextEdit,
@@ -21,6 +24,7 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from composeui.core.application import _add_reference_to_signals
 from composeui.core.registry import RendererType
 from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
 from composeui.qtcore.widgets.qconsole import QSearchField
@@ -51,6 +55,7 @@ class QtDriver:
         machine = QLocale()
         QLocale.setDefault(QLocale.c())
         try:
+            _add_reference_to_signals(main_view, None)  # as an app does
             main_view.render(RendererType.QT)
             window = _widget(main_view)
             self._qtbot.addWidget(window)
@@ -244,6 +249,33 @@ class QtDriver:
         self._qtbot.mouseClick(menu, Qt.MouseButton.LeftButton, pos=place)
         self._qtbot.waitUntil(lambda: not menu.isVisible())
 
+    async def click_cell(self, view: View, position: int, column: int) -> None:
+        table = _widget(view).findChild(QTableView)
+        assert isinstance(table, QTableView)
+        place = table.visualRect(table.model().index(position, column)).center()
+        self._qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=place)
+
+    async def click_link(self, view: View) -> None:
+        label = _label(view)
+        # on its text, the link: the label's start
+        self._qtbot.mouseClick(label, Qt.MouseButton.LeftButton, pos=QPoint(2, label.height() // 2))
+
+    def crumbs(self, view: View) -> list[tuple[str, bool]]:
+        parts = _label(view).text().split(" \u203a ")
+        links = [re.fullmatch(r'<a href="\d+">(.*)</a>', part) for part in parts]
+        return [
+            (html.unescape(part if link is None else link.group(1)), link is not None)
+            for part, link in zip(parts, links)
+        ]
+
+    async def click_crumb(self, view: View, text: str) -> None:
+        links = [crumb for crumb, is_link in self.crumbs(view) if is_link]
+        label = self._focus(_label(view))
+        # Tab moves from link to link in the label, Enter follows the one it's on
+        for _ in range(links.index(text) + 1):
+            self._qtbot.keyClick(label, Qt.Key.Key_Tab)
+        self._qtbot.keyClick(label, Qt.Key.Key_Return)
+
     def _open_search(self, field: QValueComboBox[object]) -> _SearchPopup:
         """Open the list with a search of `field` by a click, unless it's open."""
         popup = field.search_popup
@@ -288,6 +320,12 @@ def _boxes_in(widget: QWidget) -> list[QLineEdit | QPlainTextEdit]:
     children = widget.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly)
     # not a popup's, such as a calendar's year
     return [box for child in children if not child.isWindow() for box in _boxes_in(child)]
+
+
+def _label(view: View) -> QLabel:
+    label = _widget(view)
+    assert isinstance(label, QLabel)
+    return label
 
 
 def _button(view: View) -> QAbstractButton:

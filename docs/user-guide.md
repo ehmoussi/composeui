@@ -102,6 +102,7 @@ not in the package: run them from a clone of the repository (see
   - [The File menu and picking a file](user-guide/widgets.md#the-file-menu-and-picking-a-file)
 - [Organizing the window](user-guide/organizing-the-window.md)
   - [Pages](user-guide/organizing-the-window.md#pages)
+    - [Links between pages](user-guide/organizing-the-window.md#links-between-pages)
     - [Page width](user-guide/organizing-the-window.md#page-width)
   - [Tabs](user-guide/organizing-the-window.md#tabs)
   - [Resizable panes](user-guide/organizing-the-window.md#resizable-panes)

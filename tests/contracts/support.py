@@ -158,3 +158,22 @@ class Driver(Protocol):
     async def pick_menu_entry(self, view: View, text: str) -> None:
         """Pick the entry `text` of the row menu that `view`'s table shows."""
         ...
+
+    async def click_cell(self, view: View, position: int, column: int) -> None:
+        """Click the widget of a cell of `view`'s table, such as a link.
+
+        The cell at `position` among the rows shown, in `column`.
+        """
+        ...
+
+    async def click_link(self, view: View) -> None:
+        """Click `view`'s link, as a plain click: no key held."""
+        ...
+
+    def crumbs(self, view: View) -> list[tuple[str, bool]]:
+        """Read the crumbs that `view`'s breadcrumb shows: each one's text, and if it's a link."""
+        ...
+
+    async def click_crumb(self, view: View, text: str) -> None:
+        """Click the link of the crumb `text` of `view`'s breadcrumb."""
+        ...

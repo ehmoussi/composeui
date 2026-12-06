@@ -137,7 +137,10 @@ row its own, see [A widget per row](#a-widget-per-row).
   Without options, on an enum field of a `RecordTableView`, it offers the enum's members.
 - **`CellWidget.button(text)`** shows the cell's text, then a button ("…" by default).
   A text such as `T("Retry")` follows the app's language.
-- **`CellWidget.link()`** shows the cell's text as a link.
+- **`CellWidget.link()`** shows the cell's text as a link. With a route, such as
+  `CellWidget.link("run", {"run": 0})`, the link shows that page of the router, with a query of
+  the row's cells: here, the `run` of each row is the text of its first column (see
+  [Links between pages](organizing-the-window.md#links-between-pages)).
 - **`CellWidget.file_path(extensions)`** shows a file's path, then a "…" button that picks a
   file, as a [file path input](widgets.md#file-path-input) does. The dialog offers the file
   types of `extensions`, such as `{"CSV": (".csv",)}`; the web refuses a file of another type. Its
@@ -169,7 +172,8 @@ outside the column's `server_roots`: the cell keeps its text, and a notification
 for.
 
 A click on a button or a link emits `cell_clicked` with the row and the column. The row
-is an index into `rows`, whatever the order.
+is an index into `rows`, whatever the order. A link with a route shows its page first.
+`click_cell(row, column)` does the same from code.
 
 With `check_all=True`, the column's header starts with a check box. The box is checked when
 all the shown rows are, and partly checked when only some are. A click checks every shown
@@ -200,8 +204,9 @@ What each backend shows:
     `base_folder`, else in the first of its `server_roots`. F2's editor types the path.
   - A check-all header shows its box (▣ when partly checked), and a click on the header
     toggles it instead of sorting.
-- **The web** shows a check box, a `<select>`, a button, or a link-like button. A click on
-  a widget does not select its row.
+- **The web** shows a check box, a `<select>`, a button, or a link-like button. A link with
+  a route is a real link to its page's address: a middle click, or a click with Ctrl, opens it
+  in a new tab. A click on a widget does not select its row.
   - A file path's "…" button uploads the file that the user picks in the browser. The session
     keeps a copy of the file, and the cell shows the copy's path.
   - At the table's next upload, the session removes each copy whose path no cell of the table

@@ -98,6 +98,7 @@ from tests.horizontal import (
     HorizontalMainView,
     ManyButtonsMainView,
 )
+from tests.links import LinksMainView
 from tests.listview import PIPES, PipesMainView
 from tests.maps import AutoMapMainView, MapMainView
 from tests.markdown import HelpMainView
@@ -5466,6 +5467,77 @@ def test_a_tab_whose_address_a_copy_opened_on_another_page_keeps_its_own_page(
         with _posted(page):
             page.get_by_role("link", name="Inputs").click()
         expect(page.get_by_role("textbox")).to_be_visible()  # the session shows its page
+        context.close()
+
+
+def test_a_link_shows_its_page_in_the_tab_and_a_click_with_ctrl_opens_it_in_a_new_one(
+    browser: Browser,
+) -> None:
+    app = WebApplication(
+        build_main_view=LinksMainView, settings=WebSettings(session_per_tab=True)
+    ).create_starlette_app()
+    # the queries of the run's page loaded: Playwright 1.63 misses the `page` event of some
+    # tabs that a click with Ctrl or by the middle button opens, which Chromium still loads
+    loads: list[dict[str, list[str]]] = []
+    loaded = threading.Condition()
+
+    async def recording_loads(scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["method"] == "GET" and scope["path"] == "/run":
+            with loaded:
+                loads.append(parse_qs(scope["query_string"].decode()))
+                loaded.notify_all()
+        await app(scope, receive, send)
+
+    def loaded_in_another_session(run: str, tab: str) -> bool:
+        """Wait until a tab of another session than `tab` loads the page of `run`."""
+        with loaded:
+            return loaded.wait_for(
+                lambda: any(
+                    query.get("run") == [run] and query.get("tab", [tab]) != [tab]
+                    for query in loads
+                ),
+                timeout=10,
+            )
+
+    with _serve(cast("Starlette", recording_loads)) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/runs")
+        tab = _tab_of(page)
+        trail = page.get_by_role("navigation", name="Breadcrumb")
+
+        # with Ctrl, or by the middle button: a new tab, of a session of its own
+        page.get_by_role("link", name="Results of 8").click(modifiers=["ControlOrMeta"])
+        assert loaded_in_another_session("8", tab)
+        page.get_by_role("link", name="Run 42").click(button="middle")
+        assert loaded_in_another_session("42", tab)
+        expect(page).to_have_url(re.compile(rf"/runs\?tab={re.escape(tab)}$"))  # left alone
+
+        # a plain click: the page in this tab, its address in the history
+        with _posted(page):
+            page.get_by_role("link", name="Run 42").click()
+        expect(page).to_have_url(re.compile(rf"/run\?run=42&tab={re.escape(tab)}$"))
+        with _posted(page):
+            page.get_by_role("link", name="Next run").click()
+        expect(trail).to_contain_text("Run 43")
+        page.go_back()
+        expect(page).to_have_url(re.compile(rf"/run\?run=42&tab={re.escape(tab)}$"))
+        expect(trail).to_contain_text("Run 42")
+
+        # a copy of the tab moves to a session of its own, on the same page
+        copy = context.new_page()
+        with page.expect_event("load"):
+            copy.goto(page.url)
+        expect(copy).to_have_url(re.compile(r"/run\?run=42&tab="))
+        expect(copy).not_to_have_url(re.compile(re.escape(tab)))
+
+        with _posted(page):
+            trail.get_by_role("link", name="Runs").click()
+        expect(page).to_have_url(re.compile(rf"/runs\?tab={re.escape(tab)}$"))
+        # the click with Ctrl on a cell's link selected no row: the server takes the posts in
+        # order, so any select it posted came before
+        expect(page.get_by_role("link", name="Results of 8")).to_be_visible()
+        expect(page.locator("tr[aria-current=true]")).to_have_count(0)
         context.close()
 
 

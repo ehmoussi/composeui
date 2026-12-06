@@ -4,7 +4,7 @@ import functools
 import hashlib
 import secrets
 from typing import TYPE_CHECKING
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
@@ -239,7 +239,13 @@ def _tab_path(request: Request, session_id: str, path: str) -> str | None:
     """
     if not _store(request).per_tab or request.query_params.get(TAB_QUERY) == session_id:
         return None
-    return f"{path}?{TAB_QUERY}={session_id}"
+    # the page's own query, as `LinkView.address` makes it, then the tab's
+    return path + "?" + urlencode({**_page_query(request), TAB_QUERY: session_id})
+
+
+def _page_query(request: Request) -> dict[str, str]:
+    """Get the query of the page's address, which says what the page shows, without its tab's."""
+    return {key: value for key, value in request.query_params.items() if key != TAB_QUERY}
 
 
 def _reload_instance(request: Request) -> str | None:
@@ -291,7 +297,7 @@ def page(request: Request) -> Response:
     if found is None:
         return _too_many_sessions()
     session_id, session, is_new = found
-    if not session.open_route(route):
+    if not session.open_route(route, _page_query(request)):
         if is_new and _store(request).per_tab:
             _store(request).drop(session_id)
         return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)

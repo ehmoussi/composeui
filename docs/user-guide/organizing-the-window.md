@@ -48,7 +48,9 @@ same with `pages.navigate("results")`, and reacts to it through `pages.route_cha
 The page shown is navigation, not study data: saving, opening, and New leave it alone.
 
 Qt docks the toolbar as a `QToolBar`. Textual shows a row of buttons at the top. The web puts the
-toolbar in the page header, with a web address per page.
+toolbar in the page header, with a web address per page. Each page shown goes in the browser's
+history: Back and Forward show the page again. A middle click, or a click with Ctrl, on a toolbar
+entry opens its page in a new tab of the browser.
 
 A page taller than the window scrolls on every backend, and its views keep their height. On
 Qt, a page wider than the window also scrolls sideways.
@@ -59,6 +61,73 @@ the pages that its user opens. A page shows every change that code made to its v
 was built. Its dialogs open from any page.
 [`src/examples/pipeform.py`](../../src/examples/pipeform.py) is an app with three pages: Inputs,
 Results, and Help.
+
+### Links between pages
+
+A page can show one record of many, such as one run among the runs. A query says which one:
+`navigate("run", {"run": "42"})` shows the page on the route `run`, and the page reads the
+query in `current_query`. A new query on the same page is a change too: `route_changed` emits
+the route again. The toolbar's entries show their pages without a query.
+
+A `LinkView` is a link to a page, with its `text`, its `route`, and its `query`. A click shows
+the page, then emits `clicked`. A link without a route only emits `clicked`, as a button does.
+
+```python
+from composeui.core.view import LabelView, LinkView, PageView, child, define_view
+
+
+@define_view
+class RunsPage(PageView):
+    route = "runs"
+    page_title = "Runs"
+
+    latest: LinkView = child(LinkView, text="Run 42", route="run", query={"run": "42"})
+
+
+@define_view
+class RunPage(PageView):
+    route = "run"
+    page_title = "Run"
+
+    shown: LabelView = child(LabelView)
+
+
+def show_run(main_view: AppMainView) -> None:  # connected to `pages.route_changed`
+    run = main_view.pages.current_query.get("run", "")
+    main_view.pages.run.shown.text = f"Run {run}"
+```
+
+A route of a link must be a route that a page can have. A query holds text only, and never the
+key `tab`, which the web's addresses take. The query is navigation, as the page shown is: saving,
+opening, and New leave it alone. A table's cell can be a link too (see
+[Widgets in cells](tables.md#widgets-in-cells)).
+
+On the web, a link has its page's address, such as `/run?run=42`. A click shows the page in the
+tab, and puts the address in the browser's history. A middle click, or a click with Ctrl, opens
+the address in a new tab. The address shows the page with its query in the new tab. Give each tab
+a session of its own with `WebSettings(session_per_tab=True)` (see
+[A session per tab](running-the-app.md#a-session-per-tab)): without it, the new tab shares the
+first tab's session, and the first tab no longer shows what its session shows. Qt shows a
+`QLabel` with a link, and Textual underlined text: a click, or Enter, shows the page in the
+window.
+
+Any site can link to an address of the app, with any query. Check each value of the query that
+the page reads, such as a run that does not exist, and only show what it names. Never delete
+data or start work because of a query.
+
+A `BreadcrumbView` shows where the page is, such as "Runs › Run 42 › resu.med". Its `crumbs`
+are `Crumb` items, each with its `text`, and the `route` and `query` of its page, as a link's.
+Each crumb but the last is a link: a click shows its page, then `crumb_clicked` emits the
+crumb's index. The last crumb is the page shown, and is never a link.
+
+```python
+from composeui.core.view import BreadcrumbView, Crumb
+
+trail.crumbs = (Crumb("Runs", route="runs"), Crumb("Run 42"))  # `trail` is a BreadcrumbView
+```
+
+Qt shows the crumbs in a `QLabel`, Textual in a row, and the web in a `<nav>` that a screen reader
+names with `label` ("Breadcrumb" by default).
 
 ### Page width
 

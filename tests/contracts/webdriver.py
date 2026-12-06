@@ -16,10 +16,12 @@ import json
 import time
 from contextlib import asynccontextmanager
 from html.parser import HTMLParser
-from typing import TYPE_CHECKING, Literal, NamedTuple, Optional
+from typing import TYPE_CHECKING, Literal, NamedTuple, Optional, cast
 
 from typing_extensions import override
 
+from composeui.core._views.navigation import address_of
+from composeui.core.view import Router
 from composeui.webcore.webapplication import WebApplication
 from tests.webcore.support import _Browser, _element, _find, _widget_id
 
@@ -28,12 +30,13 @@ if TYPE_CHECKING:
 
     from starlette.testclient import TestClient
 
-    from composeui.core.view import MainView, View
+    from composeui.core.view import MainView, TableMixin, View
 
 
 class WebDriver:
     def __init__(self) -> None:
         self._client: Optional[TestClient] = None
+        self._main_view: Optional[MainView] = None
         self._part = 0  # the text box typed in, which posts `change` once left
         #: whether a row's menu is open: its list, while the focus is in it; its entry's
         #: click takes the focus away
@@ -45,6 +48,7 @@ class WebDriver:
         with _Browser(app.create_starlette_app()) as client:
             client.get("/")  # starts the session, which renders the view
             self._client = client
+            self._main_view = main_view
             yield
 
     @asynccontextmanager
@@ -98,7 +102,7 @@ class WebDriver:
 
     def slider_text(self, view: View) -> str:
         assert self._client is not None
-        return _element(self._client.get("/").text, _widget_id(view.renderer)).text
+        return _element(self._page(), _widget_id(view.renderer)).text
 
     async def pick(self, view: View, label: str) -> None:
         (control,) = [c for c in self._choices(view) if c.text == label]
@@ -135,7 +139,7 @@ class WebDriver:
     def listed(self, view: View) -> list[str]:
         assert self._client is not None
         finder = _LineFinder(f"{_widget_id(view.renderer)}-list")
-        finder.feed(self._client.get("/").text)
+        finder.feed(self._page())
         return finder.lines
 
     def checks(self, view: View) -> list[tuple[str, bool]]:
@@ -223,7 +227,7 @@ class WebDriver:
     def _controls(self, view: View) -> list[_Control]:
         assert self._client is not None
         finder = _ControlFinder(_widget_id(view.renderer))
-        finder.feed(self._client.get("/").text)
+        finder.feed(self._page())
         return finder.controls
 
     def _choices(self, view: View) -> list[_Control]:
@@ -239,7 +243,7 @@ class WebDriver:
     def _summary(self, view: View) -> Optional[str]:
         """Read what a drop-down list with a search shows closed; None for another view."""
         assert self._client is not None
-        summary = _find(self._client.get("/").text, f"{_widget_id(view.renderer)}-summary")
+        summary = _find(self._page(), f"{_widget_id(view.renderer)}-summary")
         return None if summary is None else summary.text.strip()
 
     def _boxes(self, view: View) -> list[_Control]:
@@ -271,9 +275,49 @@ class WebDriver:
                 buttons[labels] = control.attributes
         return buttons
 
+    async def click_cell(self, view: View, position: int, column: int) -> None:
+        assert self._client is not None
+        row = cast("TableMixin", view).shown_rows[position]
+        page = self._page()
+        cell = _element(page, f"{_widget_id(view.renderer)}-cell-{row}-{column}")
+        self._send(view, json.loads(cell.attributes["hx-vals"] or "{}"))
+
+    async def click_link(self, view: View) -> None:
+        assert self._client is not None
+        link = _element(self._page(), _widget_id(view.renderer))
+        self._send(view, json.loads(link.attributes["hx-vals"] or "{}"))
+
+    def crumbs(self, view: View) -> list[tuple[str, bool]]:
+        return [(text, values is not None) for text, values in self._crumbs(view)]
+
+    async def click_crumb(self, view: View, text: str) -> None:
+        (values,) = [values for crumb, values in self._crumbs(view) if crumb == text]
+        assert values is not None
+        self._send(view, values)
+
+    def _crumbs(self, view: View) -> list[tuple[str, Optional[dict[str, str]]]]:
+        """Find the crumbs of `view`'s breadcrumb: each one's text, and its link's post."""
+        assert self._client is not None
+        finder = _CrumbFinder(_widget_id(view.renderer))
+        finder.feed(self._page())
+        return finder.crumbs
+
+    def _page(self) -> str:
+        """Get the page at the address of the page it shows, as a reload does.
+
+        An app with pages: at `/`, it would show the first page.
+        """
+        assert self._client is not None
+        assert self._main_view is not None
+        router = next(
+            (view for view in self._main_view.children_views if isinstance(view, Router)), None
+        )
+        address = "/" if router is None else address_of(router.current_route, router.current_query)
+        return str(self._client.get(address).text)
+
     def _inputs(self, view: View) -> list[Mapping[str, Optional[str]]]:
         assert self._client is not None
-        field = _element(self._client.get("/").text, _widget_id(view.renderer))
+        field = _element(self._page(), _widget_id(view.renderer))
         return [attributes for tag, attributes in field.descendants if tag == "input"]
 
     def _text_boxes(self, view: View) -> list[tuple[str, dict[str, Optional[str]], str]]:
@@ -283,7 +327,7 @@ class WebDriver:
         text area.
         """
         assert self._client is not None
-        page = self._client.get("/").text
+        page = self._page()
         field = _element(page, _widget_id(view.renderer))
         if any(tag == "textarea" for tag, _ in field.descendants):
             field = _element(page, f"{_widget_id(view.renderer)}-text")
@@ -372,6 +416,39 @@ class _ControlFinder(HTMLParser):
             control = self.controls[self._labeled]
             self.controls[self._labeled] = control._replace(text="".join(self._text).strip())
         self._labeled, self._text = None, []
+
+
+class _CrumbFinder(HTMLParser):
+    """Find the crumbs of a breadcrumb, by its id: each one's text, and its link's post."""
+
+    def __init__(self, element_id: str) -> None:
+        super().__init__()
+        self._element_id = element_id
+        self._depth = 0  # the tags open in the breadcrumb, from it
+        self.crumbs: list[tuple[str, Optional[dict[str, str]]]] = []
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+        attributes = dict(attrs)
+        if self._depth == 0 and attributes.get("id") != self._element_id:
+            return
+        self._depth += 1
+        if tag == "li":
+            self.crumbs.append(("", None))
+        elif tag in ("a", "button"):
+            text, _ = self.crumbs[-1]
+            self.crumbs[-1] = (text, json.loads(attributes.get("hx-vals") or "{}"))
+
+    @override
+    def handle_endtag(self, tag: str) -> None:
+        if self._depth > 0:
+            self._depth -= 1
+
+    @override
+    def handle_data(self, data: str) -> None:
+        if self._depth > 2 and self.crumbs:
+            text, values = self.crumbs[-1]
+            self.crumbs[-1] = (text + data, values)
 
 
 class _LineFinder(HTMLParser):

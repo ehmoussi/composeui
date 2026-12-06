@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any, Callable, Final
 
 from markupsafe import Markup
@@ -9,10 +10,13 @@ from typing_extensions import override
 
 from composeui.core._views.actions import OpenFileAction
 from composeui.core._views.main import LOG_OUT_TEXT
+from composeui.core._views.navigation import address_of
 from composeui.core.renderer import MainRenderer
 from composeui.core.view import (
+    BreadcrumbView,
     DialogView,
     FormRowView,
+    LinkView,
     MainView,
     Menu,
     PageWidth,
@@ -40,7 +44,13 @@ if TYPE_CHECKING:
 from composeui.webcore._renderers.actions import Placement, WebActionRenderer
 from composeui.webcore._renderers.containers import WebPageRenderer
 from composeui.webcore._renderers.dialogs import WebDialogRenderer
-from composeui.webcore.webrenderer import WebRenderer, _icon, _is_shown, _view_html
+from composeui.webcore.webrenderer import (
+    WebRenderer,
+    _icon,
+    _is_shown,
+    _view_html,
+    link_attributes,
+)
 
 
 class WebSidebarRenderer(WebRenderer[SidebarView]):
@@ -164,9 +174,9 @@ _MAIN_WIDTHS = (
 )
 
 
-def page_path(route: str) -> str:
-    """Get the address of the page on `route` (routes are made to fit in one)."""
-    return f"/{route}"
+def page_path(route: str, query: Mapping[str, str] | None = None) -> str:
+    """Get the address of the page on `route` with `query` (routes are made to fit in one)."""
+    return address_of(route, query or {})
 
 
 class WebRouterRenderer(WebRenderer[Router]):
@@ -186,6 +196,8 @@ class WebRouterRenderer(WebRenderer[Router]):
     def __init__(self, view: Router) -> None:
         super().__init__(view)
         self._refresh_dispatcher["current_route"] = self._refresh_current_route
+        # the page's to read, which shows it: the router shows the same slot
+        self._refresh_dispatcher["current_query"] = self._no_change
 
     @override
     def render(self) -> None:
@@ -203,6 +215,10 @@ class WebRouterRenderer(WebRenderer[Router]):
             assert isinstance(page.action.renderer, WebActionRenderer)
             page.action.renderer.placement = Placement.PAGE
             page.action.renderer.href = page_path(page.route)
+
+    @staticmethod
+    def _no_change(_view: Router, _rendered_object: str, _value: object) -> None:
+        pass
 
     def _refresh_current_route(self, view: Router, rendered_object: str, value: str) -> None:
         page = self._view.page(value)
@@ -248,6 +264,129 @@ class WebRouterRenderer(WebRenderer[Router]):
             '<nav aria-label="Pages" data-cui="page_tabs" class="tabs tabs-box tabs-sm order-last'
             ' w-full flex-nowrap overflow-x-auto sm:order-none sm:w-auto">{}</nav>'
         ).format(links)
+
+
+class WebLinkRenderer(WebRenderer[LinkView]):
+    """A link `<a>` to its page's address, which a plain click shows in the tab (`page.js`).
+
+    A disabled link, or one without a route, is a button that looks like a link: it has
+    no address to open in a new tab.
+    """
+
+    _role = "link"
+
+    def __init__(self, view: LinkView) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(dict.fromkeys(("text", "route", "query"), self._mark_dirty))
+
+    @override
+    def to_html(self, *, oob: bool = False) -> Markup:
+        view = self._view
+        # its text and address too: a stale page's link may no longer be the same
+        values = {"event": "click", "text": view.text, "address": view.address}
+        post = Markup(
+            """ hx-post="/_composeui/widget/{}" hx-vals='{}'"""
+            ' hx-swap="none"'
+        ).format(self.widget_id, json.dumps(values))
+        if view.address and self.is_enabled:
+            return Markup(
+                '<a {root_attributes} class="link link-primary self-start"{link}{post}>{text}</a>'
+            ).format(
+                root_attributes=self._root_attributes(oob=oob),
+                link=link_attributes(view.address),
+                post=post,
+                text=view.text,
+            )
+        disabled = "" if self.is_enabled else " disabled"
+        return Markup(
+            '<button {root_attributes} type="button" class="link link-primary self-start"'
+            "{post}{disabled}>{text}</button>"
+        ).format(
+            root_attributes=self._root_attributes(oob=oob),
+            post=post,
+            disabled=disabled,
+            text=view.text,
+        )
+
+    @override
+    def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        # a disabled link can't be clicked: a post saying otherwise is refused
+        if event != "click" or not self.is_enabled:
+            super().dispatch(event, form)
+        view = self._view
+        if (view.text, view.address) != (form.get("text"), form.get("address")):
+            self._mark_dirty(view, self.widget_id, view.text)  # a stale page: as it now is
+            return
+        view.click()
+
+
+class WebBreadcrumbRenderer(WebRenderer[BreadcrumbView]):
+    """A `<nav>` of an ordered list: a link per crumb but the last, the page shown."""
+
+    _role = "breadcrumb"
+
+    def __init__(self, view: BreadcrumbView) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(dict.fromkeys(("crumbs", "label"), self._mark_dirty))
+
+    @override
+    def to_html(self, *, oob: bool = False) -> Markup:
+        crumbs = self._view.crumbs
+        items: list[Markup] = []
+        for index, crumb in enumerate(crumbs):
+            if index == len(crumbs) - 1:
+                last = Markup('<li><span aria-current="page">{}</span></li>')
+                items.append(last.format(crumb.text))
+                continue
+            # the crumb's text and address too: a stale page's crumb may no longer be there
+            values = {
+                "event": "click",
+                "index": index,
+                "text": crumb.text,
+                "address": crumb.address,
+            }
+            post = Markup(
+                """ hx-post="/_composeui/widget/{}" hx-vals='{}'"""
+                ' hx-swap="none"'
+            ).format(self.widget_id, json.dumps(values))
+            if crumb.address and self.is_enabled:
+                items.append(
+                    Markup('<li><a class="link link-primary"{}{}>{}</a></li>').format(
+                        link_attributes(crumb.address), post, crumb.text
+                    )
+                )
+            else:
+                disabled = "" if self.is_enabled else " disabled"
+                items.append(
+                    Markup(
+                        '<li><button type="button" class="link link-primary"{}{}>{}</button></li>'
+                    ).format(post, disabled, crumb.text)
+                )
+        # daisyUI's breadcrumbs draw a separator between the items
+        return Markup(
+            '<nav {root_attributes} aria-label="{label}" class="breadcrumbs text-sm">'
+            "<ul>{items}</ul></nav>"
+        ).format(
+            root_attributes=self._root_attributes(oob=oob),
+            label=self._view.label,
+            items=Markup("").join(items),
+        )
+
+    @override
+    def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        if event != "click" or not self.is_enabled:
+            super().dispatch(event, form)
+        index = form.get("index", "")
+        crumbs = self._view.crumbs
+        # ASCII: `int` refuses other digits, such as "²", which `isdigit` takes
+        position = int(index) if index.isascii() and index.isdigit() else -1
+        if not 0 <= position < len(crumbs) - 1 or (
+            crumbs[position].text,
+            crumbs[position].address,
+        ) != (form.get("text"), form.get("address")):
+            self._mark_dirty(self._view, self.widget_id, crumbs)  # a stale page: as they now are
+            return
+        self._view.click(position)
 
 
 #: first segment of the backend's own addresses, which no page's address can take

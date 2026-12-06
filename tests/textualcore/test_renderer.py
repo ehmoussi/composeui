@@ -53,6 +53,7 @@ from tests.expander import RecordMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.grid import GridMainView
 from tests.hours import HoursMainView
+from tests.links import LinksMainView
 from tests.listview import PipesMainView
 from tests.markdown import HelpMainView
 from tests.markup import MARKUP, MarkupMainView
@@ -350,6 +351,7 @@ def _textual_widgets_of(view: View) -> list[object]:
         ChoicesMainView,
         RangesMainView,
         DeckMainView,
+        LinksMainView,
     ],
 )
 def test_a_main_view_rendered_again_keeps_every_widget(main_view_type: type[MainView]) -> None:

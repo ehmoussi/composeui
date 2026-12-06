@@ -7,10 +7,22 @@ from typing import TYPE_CHECKING
 import pytest
 from attrs import Factory
 
-from composeui.core.view import CONVERTER, PageView, Router, define_view
+from composeui.core.application import _add_reference_to_signals
+from composeui.core.view import (
+    CONVERTER,
+    CellWidget,
+    Crumb,
+    LinkView,
+    MainView,
+    PageView,
+    Router,
+    define_view,
+)
+from tests.links import LinksMainView
 from tests.pages import InputsPage, PagesMainView, PagesRouter
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -86,14 +98,16 @@ def test_a_router_rejects_a_missing_invalid_or_repeated_route(
 def test_the_shown_page_is_never_saved_loaded_or_reset(tmp_path: Path) -> None:
     main_view = PagesMainView()
     main_view.router.inputs.name.text = "pipe"
-    main_view.router.navigate("results")
+    main_view.router.navigate("results", {"run": "42"})
     filepath = tmp_path / "study.pages"
     main_view.save_state(filepath)
     assert "current_route" not in filepath.read_text()
+    assert "current_query" not in filepath.read_text()
 
     main_view.reset_state()
     assert main_view.router.inputs.name.text == ""
     assert main_view.router.current_route == "results"
+    assert main_view.router.current_query == {"run": "42"}
     assert _checked_routes(main_view.router) == ["results"]
 
     other = PagesMainView()
@@ -102,3 +116,112 @@ def test_the_shown_page_is_never_saved_loaded_or_reset(tmp_path: Path) -> None:
     assert other.router.current_route == "inputs"
     assert _checked_routes(other.router) == ["inputs"]
     assert "action" not in CONVERTER.unstructure(other)["router"]["inputs"]
+
+
+def test_a_query_says_what_a_page_shows_and_a_new_query_alone_is_a_change() -> None:
+    router = PagesRouter()
+    shown: list[tuple[str, dict[str, str]]] = []
+    router.route_changed.connect(lambda route: shown.append((route, dict(router.current_query))))
+
+    router.navigate("results", {"run": "42"})
+    router.navigate("results", {"run": "42"})  # as it is: not a change
+    router.navigate("results", {"run": "7"})
+    router.results.action.triggered.emit()  # the page's own entry: the page alone
+    assert shown == [
+        ("results", {"run": "42"}),
+        ("results", {"run": "7"}),
+        ("results", {}),
+    ]
+
+
+def test_a_query_never_holds_the_web_s_tab() -> None:
+    router = PagesRouter()
+    with pytest.raises(ValueError, match="'tab'"):
+        router.navigate("results", {"tab": "1"})
+    assert (router.current_route, router.current_query) == ("inputs", {})
+
+
+@pytest.mark.parametrize(
+    ("make", "message"),
+    [
+        (lambda: LinkView(route="results", query={"tab": "1"}), "'tab'"),
+        (lambda: Crumb("Results", route="results", query={"tab": "1"}), "'tab'"),
+        (lambda: CellWidget.link("results", {"tab": 0}), "'tab'"),
+        (lambda: LinkView(route="a/b"), "route is 'a/b'"),
+        (lambda: Crumb("Results", route="a b"), "route is 'a b'"),
+        (lambda: CellWidget.link("results?run=1"), "route is 'results\\?run=1'"),
+    ],
+)
+def test_a_link_refuses_an_address_no_page_has(make: Callable[[], object], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        make()
+
+
+def _shown(main_view: LinksMainView) -> LinksMainView:
+    """Get `main_view` as an application shows it: its views know it."""
+    _add_reference_to_signals(main_view, None)
+    return main_view
+
+
+def test_a_link_shows_its_page_with_its_query_then_reports_the_click() -> None:
+    main_view = _shown(LinksMainView())
+    link = main_view.router.runs.latest
+    clicks: list[str] = []
+    link.clicked.connect(lambda: clicks.append(main_view.router.current_route))
+
+    link.click()
+    assert (main_view.router.current_route, main_view.router.run.shown.text) == ("run", "Run 42")
+    assert clicks == ["run"]  # after its page shows
+
+    # a link without a route only reports its click
+    link.route = ""
+    main_view.router.navigate("runs")
+    link.click()
+    assert (main_view.router.current_route, clicks) == ("runs", ["run", "runs"])
+
+
+def test_a_link_cell_shows_the_page_of_its_row_s_cells() -> None:
+    main_view = _shown(LinksMainView())
+    table = main_view.router.runs.runs
+    clicks: list[tuple[int, int]] = []
+    table.cell_clicked.connect(lambda row, column: clicks.append((row, column)))
+
+    table.click_cell(1, 1)
+    assert main_view.router.current_query == {"run": "8"}
+    assert clicks == [(1, 1)]
+    # a column the row lacks gives an empty value
+    table.cell_widgets = {1: CellWidget.link("run", {"run": 5})}
+    table.click_cell(0, 1)
+    assert main_view.router.current_query == {"run": ""}
+
+
+def test_a_breadcrumb_s_crumbs_but_the_last_show_their_pages() -> None:
+    main_view = _shown(LinksMainView())
+    router = main_view.router
+    router.navigate("run", {"run": "42"})
+    crumbs = router.run.crumbs
+    clicked: list[int] = []
+    crumbs.crumb_clicked.connect(clicked.append)
+
+    crumbs.click(1)  # the page shown: not a link
+    crumbs.click(2)  # no such crumb, e.g. a stale page's
+    assert (router.current_route, clicked) == ("run", [])
+    crumbs.click(0)
+    assert (router.current_route, clicked) == ("runs", [0])
+    # a crumb without a route only reports its click
+    crumbs.crumbs = (Crumb("Home"), Crumb("Here"))
+    crumbs.click(0)
+    assert (router.current_route, clicked) == ("runs", [0, 0])
+
+
+@define_view
+class _NoRouterMainView(MainView):
+    latest: LinkView = Factory(lambda: LinkView(text="Run 42", route="run"))
+
+
+def test_a_link_needs_a_router_but_does_nothing_outside_an_app() -> None:
+    LinksMainView().router.runs.latest.click()  # no application shows it: nothing to show
+    main_view = _NoRouterMainView()
+    _add_reference_to_signals(main_view, None)
+    with pytest.raises(ValueError, match="no router"):
+        main_view.latest.click()

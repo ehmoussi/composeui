@@ -302,6 +302,16 @@ class WebRenderer(Renderer[TView, str]):
             dirty[self.widget_id] = self
 
 
+def link_attributes(address: str) -> Markup:
+    """Get the attributes of a link of the app to `address`, a page's (`LinkView.address`).
+
+    A plain click shows the page in the tab: `page.js` triggers the link's htmx post
+    (``cui-follow``). With a key held, or a middle click, the browser opens the address,
+    in a new tab or window.
+    """
+    return Markup(' href="{}" data-cui-link hx-trigger="cui-follow"').format(address)
+
+
 def _file_types(extensions: dict[str, tuple[str, ...]]) -> list[str]:
     """Get the file types a picker offers, e.g. [".md", ".markdown"]; empty for any."""
     return list(dict.fromkeys(t.lower() for ts in extensions.values() for t in ts))

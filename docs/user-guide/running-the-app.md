@@ -661,13 +661,15 @@ if __name__ == "__main__":
     run(HelloMainView, web_settings=WebSettings(session_per_tab=True))
 ```
 
-- **The tab's address names its session.** The address ends with `?tab=` and the session's id,
-  such as `/results?tab=…`. A reload, Back and Forward keep the session.
+- **The tab's address names its session.** The address ends with `tab=` and the session's id,
+  such as `/results?tab=…`, after the page's query, if any. A reload, Back and Forward keep the
+  session.
 - **A new tab starts a new session.** So does a tab opened at the app's address, or from a link
   to a page without `?tab=`.
 - **A copy of the address starts a new session too.** A duplicated tab, or the address pasted
   or opened from a bookmark, names the session of a tab that is still open. As its page loads,
-  it asks the other tabs, and moves to a new session if one of them shows the session. That tab
+  it asks the other tabs, and moves to a new session if one of them shows the session, on the
+  same page with the same query. That tab
   then reloads its page, as the copy's load can change the session, such as the page it shows.
   A tab that the browser froze in the background doesn't answer: the two tabs then share the
   session.

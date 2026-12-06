@@ -710,6 +710,17 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   sent: the page brings it once shown, as navigating swaps the router. Tabs send only the shown
   tab's views, and the other panels stay empty. The browser shows the tab picked at once. Then
   the answer to its post fills the tab picked and empties the tab left.
+- **Links.** A link to a page (`LinkView`, a crumb, a link cell, a toolbar entry) is an `<a>`
+  with its page's address, whose htmx post waits for the custom event `cui-follow`
+  (`link_attributes`). htmx calls `preventDefault` on each click of an `<a>` it posts from,
+  before any filter of its trigger, so a click with Ctrl would never reach the browser.
+  `page.js` triggers `cui-follow` on a plain click only, and leaves a click with a key held to
+  the browser, as a middle click, which fires no click: a new tab at the address. The post's
+  answer pushes the address with its query (`HX-Push-Url`) when the page or the query changed.
+  A link's address has no `tab=`: the new tab gets a session of its own. A post from a link
+  names its address too, and a link's or a crumb's text: a stale page's link, crumb at the same
+  index, or link cell in the same row may no longer go to the same page. The server then swaps
+  the view back instead of following it.
 - **Pages and tabs built once shown.** As Qt does, the router and the tabs build the views of a
   page or a tab the first time it shows: by an address, a link, a tab picked, or the app's code.
   Each session of an app with many pages then takes less memory, and its first page comes

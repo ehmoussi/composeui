@@ -84,6 +84,8 @@ from composeui.webcore._renderers.inputs import (
     WebTextEditorRenderer,
 )
 from composeui.webcore._renderers.navigation import (
+    WebBreadcrumbRenderer,
+    WebLinkRenderer,
     WebMainRenderer,
     WebRouterRenderer,
     WebSidebarRenderer,
@@ -148,6 +150,8 @@ RENDERERS: Final[dict[str, Callable[[Any], Renderer[Any, Any]]]] = {
     "radio_group": WebRadioGroupRenderer,
     "range_slider": WebRangeSliderRenderer,
     "router": WebRouterRenderer,
+    "link": WebLinkRenderer,
+    "breadcrumb": WebBreadcrumbRenderer,
     "separator": WebSeparatorRenderer,
     "sidebar": WebSidebarRenderer,
     "splitter": WebSplitterRenderer,
