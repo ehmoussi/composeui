@@ -93,9 +93,12 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
         #: set by the toolbar showing the action (`TextualToolBarRenderer`, or
         #: `TextualRouterRenderer` for a page's action): its button
         self.button: ComposeToolbarButton | None = None
-        #: set by the menu button listing the action: the action's key works only while it
-        #: does, as on Qt and the web
-        self.menu_button: ComposeButton | None = None
+        #: set by the widget listing the action, a menu button or a table with a row menu:
+        #: the action's key and entry work only while it shows them, as on Qt and the web
+        self.menu_button: Widget | None = None
+        #: set by the table whose row menu lists the action: no key binding, as on Qt and
+        #: the web, else its key would act on the row of the menu opened last
+        self.is_row_entry = False
         self._refresh_dispatcher.update(
             {
                 name: functools.partial(self._refresh_label, name)
@@ -120,8 +123,8 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
     def takes_input(self) -> bool:
         """Whether the user may trigger the action: as its menu button, if any, shows it.
 
-        The entry and its button shown, the button enabled. A list opened earlier can still
-        offer an entry hidden since, as its key can.
+        The entry and its button (or its table) shown, the button enabled. A list opened
+        earlier can still offer an entry hidden since, as its key can.
         """
         button = self.menu_button
         if button is None:
@@ -155,7 +158,7 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
     def _refresh_shortcut(
         self, view: ActionView, _rendered_object: ActionView, value: str | None
     ) -> None:
-        if self.app is None:
+        if self.app is None or self.is_row_entry:
             return  # not running yet: `_register_actions` binds the shortcut set by then
         app, previous = self.app, view.shortcut  # called before the view stores `value`
         _call_on_app_thread(app, functools.partial(app.rebind_action, view, previous, value))
@@ -318,10 +321,10 @@ def _register_actions(app: _ComposeUIApp, root: View) -> None:
     while views:
         current = views.popleft()
         if isinstance(current, ActionView):
-            if current.shortcut is not None:
+            assert isinstance(current.renderer, TextualActionRenderer)
+            if current.shortcut is not None and not current.renderer.is_row_entry:
                 app.bind_action(current, current.shortcut)
             # every action, a shortcut set later binding it then
-            assert isinstance(current.renderer, TextualActionRenderer)
             current.renderer.app = app
         views.extend(current.children_views)
 

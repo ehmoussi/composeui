@@ -139,3 +139,22 @@ class Driver(Protocol):
         theme's.
         """
         ...
+
+    async def open_row_menu(self, view: View, position: int) -> None:
+        """Open the menu of a row of `view`'s table, at `position` among those shown, by key.
+
+        The row is selected first, as the user's click does: the key opens the menu of the
+        row with the cursor.
+        """
+        ...
+
+    def menu_entries(self, view: View) -> list[tuple[str, bool]]:
+        """Read the entries of the row menu that `view`'s table shows; [] while none shows.
+
+        Each one's text, and whether it is enabled; the separators left out.
+        """
+        ...
+
+    async def pick_menu_entry(self, view: View, text: str) -> None:
+        """Pick the entry `text` of the row menu that `view`'s table shows."""
+        ...

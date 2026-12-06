@@ -36,6 +36,15 @@ from typing import (
 import attrs
 from typing_extensions import override
 
+from composeui.core._views.actions import (
+    ActionView,
+    Menu,
+    OpenFileAction,
+    PickFileAction,
+    SaveAction,
+    SaveAsAction,
+    SeparatorAction,
+)
 from composeui.core._views.base import (
     _BAD_STATE_ERRORS,
     _COLOR_PATTERN,
@@ -978,7 +987,28 @@ class TableMixin:
     that were at their indexes. `header_groups` put a header over several columns, on a
     row above theirs. `row_headers` put a header before each row, e.g. the keys of a small
     key/value table of results.
+
+    `row_menu` gives each row a menu of its entries, the `ActionView` and `SeparatorAction`
+    fields of a `Menu`. A right click or the keyboard's menu key opens it on Qt, Shift+F10
+    on Textual, and a "⋮" button at the end of the row on the web. `row_menu_opened` emits
+    the row before the menu shows, so that its callbacks enable or disable the entries for
+    it, and `menu_row` holds the row, for the entries' callbacks. New `rows` keep
+    `menu_row` on its row when they hold it exactly once (a `RecordTableView` finds its
+    record by `detail_key`), else they close the menu, and `menu_row` becomes None.
     """
+
+    def _check_row_menu(self, _attribute: attrs.Attribute[Any], menu: Optional[Menu]) -> None:
+        # what every backend shows in a row's list: no submenu, nor a file action, which
+        # the web runs through a form of its own
+        for entry in [] if menu is None else menu.children_views:
+            if not isinstance(entry, (ActionView, SeparatorAction)) or isinstance(
+                entry, (OpenFileAction, PickFileAction, SaveAction, SaveAsAction)
+            ):
+                msg = (
+                    f"Cannot set {type(self).__name__}.row_menu: a row's menu holds ActionView"
+                    f" and SeparatorAction entries, not a {type(entry).__name__}."
+                )
+                raise TypeError(msg)
 
     def _check_selected_rows(self, _attribute: attrs.Attribute[Any], rows: list[int]) -> None:
         name = type(self).__name__
@@ -1042,20 +1072,22 @@ class TableMixin:
         renderer = cast("View", self).renderer
         if isinstance(renderer, (Renderer, RendererContainer)) and renderer.is_updating_state():
             # the user edited a cell: the selection stays on its rows, which may still move
-            # or hide, as their cells sort or filter
+            # or hide, as their cells sort or filter, and so does the menu's row
             set_value(self, "rows", rows)
             self._show_rows(self.selected_rows, force=False)
             return rows
         edited = self._edited_rows if self._edited_rows is not None else self.rows
-        # each selected row as edited, then as it was
+        # each selected row as edited, then as it was, and the menu's row the same way
         selected = [(edited[row], self.rows[row]) for row in self.selected_rows]
+        menu = self.menu_row
+        menu_cells = [] if menu is None else [(edited[menu], self.rows[menu])]
         # unshown until the rows are: the renderer shows the selection with them
         set_value(self, "selected_rows", [])
         rows = notify_renderer(cast("View", self), attribute, rows)
         set_value(self, "rows", rows)
         # where each selected row's cells are in `rows`, -1 when there are several: one pass
         # over the rows, rather than a search of every selected row
-        wanted = {tuple(cells) for candidates in selected for cells in candidates}
+        wanted = {tuple(cells) for candidates in [*selected, *menu_cells] for cells in candidates}
         places: dict[tuple[str, ...], int] = {}
         if wanted:
             for index, cells in enumerate(rows):
@@ -1066,6 +1098,11 @@ class TableMixin:
         for candidates in selected:
             held = [places.get(tuple(cells), -1) for cells in candidates]
             found.update([place for place in held if place >= 0][:1])
+        if menu is not None:
+            held = [places.get(tuple(cells), -1) for cells in menu_cells[0]]
+            moved = next((place for place in held if place >= 0), None)
+            # before the rows show: the renderer closes the menu of a row gone
+            self._set_menu_row(self._moved_menu_row(moved))
         self._show_rows(sorted(found), force=True)
         return rows
 
@@ -1189,10 +1226,50 @@ class TableMixin:
     #: readers (see `RecordTableView.build_detail`)
     expand_text: str = attrs.field(default=T("Show the details"), metadata={UI_TEXT: True})
     collapse_text: str = attrs.field(default=T("Hide the details"), metadata={UI_TEXT: True})
+    #: the menu of each row (see `open_row_menu`): the app's setup, not study data
+    row_menu: Optional[Menu] = attrs.field(
+        default=None,
+        validator=[_check_row_menu],
+        on_setattr=attrs.setters.frozen,
+        metadata={OMIT: True},
+    )
+    #: the name of the web's "⋮" button opening a row's menu, for screen readers
+    menu_text: str = attrs.field(default=T("Actions"), metadata={UI_TEXT: True})
+    #: the row whose menu the user opened last, by its index in `rows`; None before, or
+    #: once its row is gone: computed, never set
+    menu_row: Optional[int] = attrs.field(
+        default=None, init=False, on_setattr=attrs.setters.frozen, metadata={OMIT: True}
+    )
+    #: the user opens a row's menu: its index in `rows`, before the menu shows
+    row_menu_opened: Signal[int] = attrs.Factory(Signal[int])
     #: `rows` as the edit being emitted leaves them, while its callbacks run
     _edited_rows: Optional[list[list[str]]] = attrs.field(
         default=None, init=False, repr=False, metadata={OMIT: True}
     )
+
+    def open_row_menu(self, row: int) -> bool:
+        """Open a row's menu as the user does; tell whether to show it.
+
+        `menu_row` becomes the row, then `row_menu_opened` emits it. False without a menu,
+        for a row not shown, or when the callbacks removed the row.
+        """
+        if self.row_menu is None or row not in self.shown_rows:
+            return False
+        self._set_menu_row(row)
+        self.row_menu_opened.emit(row)
+        return self.menu_row is not None
+
+    def _set_menu_row(self, row: Optional[int]) -> None:
+        if row == self.menu_row:
+            return
+        set_value(self, "menu_row", row)
+        renderer = cast("View", self).renderer
+        if isinstance(renderer, (Renderer, RendererContainer)):
+            renderer.refresh_attribute("menu_row", row)
+
+    def _moved_menu_row(self, place: Optional[int]) -> Optional[int]:
+        """Get the menu's row in new `rows`: `place`, where its cells are, if only once."""
+        return place
 
     def activate_selected(self) -> None:
         """Emit `row_activated` with the row selected, the only one, as the user's gesture did.
@@ -1631,7 +1708,11 @@ class RecordTableView(TableView, Generic[RecordT]):
         ]
         self.cell_widgets = self._cell_widgets()
         self._color_cells()  # first: the rows show with their colors
-        self.rows = [self._cells(record, columns) for record in self.records]
+        self._menu_found = (self.menu_row,)  # the same records
+        try:
+            self.rows = [self._cells(record, columns) for record in self.records]
+        finally:
+            self._menu_found = None
         return columns
 
     def _cell_widgets(self) -> dict[int, CellWidget]:
@@ -1660,6 +1741,7 @@ class RecordTableView(TableView, Generic[RecordT]):
     def _reconcile_records(
         self, _attribute: attrs.Attribute[Any], records: list[RecordT]
     ) -> list[RecordT]:
+        menu = self._menu_record_row(records)  # first: `_carry_details` drops `_renamed`
         expanded = self._carry_details(records)
         # first: the rows sort and filter by the records' values
         set_value(self, "records", records)
@@ -1669,8 +1751,30 @@ class RecordTableView(TableView, Generic[RecordT]):
         # once built
         self.cell_widgets = self._cell_widgets()
         self._color_cells()  # first: the rows show with their colors, even the same rows
-        self.rows = [self._cells(record, self.columns) for record in records]
+        self._menu_found = (menu,)
+        try:
+            self.rows = [self._cells(record, self.columns) for record in records]
+        finally:
+            self._menu_found = None
         return records
+
+    def _menu_record_row(self, records: list[RecordT]) -> Optional[int]:
+        """Find the record of the menu's row in `records`, by its key (`detail_key`).
+
+        A record that the user edited, under its new key.
+        """
+        if self.menu_row is None:
+            return None
+        key = self.detail_key(self.records[self.menu_row])
+        if self._renamed is not None and self._renamed[0] == key:
+            key = self._renamed[1]
+        return next(
+            (row for row, record in enumerate(records) if self.detail_key(record) == key), None
+        )
+
+    @override
+    def _moved_menu_row(self, place: Optional[int]) -> Optional[int]:
+        return place if self._menu_found is None else self._menu_found[0]
 
     def _check_expanded_rows(self, _attribute: attrs.Attribute[Any], rows: list[int]) -> None:
         name = type(self).__name__
@@ -1827,6 +1931,10 @@ class RecordTableView(TableView, Generic[RecordT]):
     #: the legend of each colored column, by field (see `fill_legend`)
     _legends: dict[str, ColorLegendView] = attrs.field(
         factory=dict, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+    #: the menu's row in the records being assigned, found by key, while they are
+    _menu_found: Optional[tuple[Optional[int]]] = attrs.field(
+        default=None, init=False, repr=False, eq=False, metadata={OMIT: True}
     )
 
     @override
@@ -2032,9 +2140,8 @@ class RecordTableView(TableView, Generic[RecordT]):
         self.record_edited.emit(old, new)
         if self.records is not records or self.rows is not rows:
             return False
-        if self._has_details():
-            # the edited row keeps its detail and its expansion, if its key changed
-            self._renamed = (self.detail_key(old), self.detail_key(new))
+        # the edited row keeps its detail, its expansion and its menu, if its key changed
+        self._renamed = (self.detail_key(old), self.detail_key(new))
         self.records = [*records[:row], new, *records[row + 1 :]]
         return True
 

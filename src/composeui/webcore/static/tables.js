@@ -74,6 +74,87 @@
       htmx.trigger(cell, "dblclick");
     }
   });
+  /* a row's menu (see `WebTableRenderer`): its list, a popover, arrives in the answer to its
+     "⋮" button's click, and shows if the button still has the focus. The keyboard's menu
+     key, or Shift+F10, on a row clicks its button. The button takes the focus on its click,
+     which Safari doesn't give a button. In the list, the arrow keys move through the
+     entries. Escape, or an entry's click, closes the list and gives the focus back to the
+     row; the focus moving out of the menu closes it too. The server sends the list of the
+     row opened last with each swap of the body: it shows again only if it was open, or its
+     button was clicked, not when the focus is on its button by chance. */
+  /** @type {string | null} the id of the button whose list is open, or asked for */
+  var openRowMenu = null;
+  document.addEventListener("htmx:load", function (event) {
+    var swapped = /** @type {HTMLElement} */ (event.target);
+    swapped.querySelectorAll("[data-row-menu] > [popover]").forEach(function (list) {
+      var button = /** @type {Element} */ (list.previousElementSibling);
+      if (button.id !== openRowMenu) return;
+      if (button === document.activeElement) {
+        /** @type {HTMLElement} */ (list).showPopover();
+      } else {
+        openRowMenu = null;  /* the focus lost in the swap: closed */
+      }
+    });
+  });
+  /** @param {Element} target */
+  function closeRowMenu(target) {
+    var list = target.closest("[data-row-menu]")?.querySelector(":popover-open");
+    if (list) /** @type {HTMLElement} */ (list).hidePopover();
+    openRowMenu = null;
+    /** @type {HTMLElement} */ (target.closest("tr")).focus();
+  }
+  document.addEventListener("keydown", function (event) {
+    var target = /** @type {HTMLElement} */ (event.target);
+    var isMenuKey = event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey);
+    if (isMenuKey && target.tagName === "TR") {
+      var button = /** @type {HTMLButtonElement | null} */ (
+        target.querySelector("[data-row-menu] > button:not([disabled])")
+      );
+      if (button === null) return;
+      event.preventDefault();
+      button.focus();
+      button.click();
+      return;
+    }
+    var menu = target.closest("[data-row-menu]");
+    if (menu === null) return;
+    var entries = /** @type {HTMLButtonElement[]} */ (
+      Array.from(menu.querySelectorAll('[role="menuitem"]:not([disabled])'))
+    );
+    var at = entries.indexOf(/** @type {HTMLButtonElement} */ (target));
+    if (event.key === "Escape") {
+      closeRowMenu(target);
+    } else if (event.key === "ArrowDown") {
+      var next = entries[at + 1];
+      if (next !== undefined) next.focus();
+    } else if (event.key === "ArrowUp" && at > 0) {
+      /** @type {HTMLButtonElement} */ (entries[at - 1]).focus();
+    } else {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();  /* not `page.js`'s Escape, which hides the sidebar's drawer */
+  }, true);
+  document.addEventListener("click", function (event) {
+    var target = /** @type {Element} */ (event.target);
+    var button = target.closest("[data-row-menu] > button");
+    if (button !== null) {
+      /** @type {HTMLButtonElement} */ (button).focus();
+      openRowMenu = button.id;
+    }
+    if (target.closest('[data-row-menu] [role="menuitem"]') !== null) closeRowMenu(target);
+  });
+  document.addEventListener("focusout", function (event) {
+    var menu = /** @type {Element} */ (event.target).closest("[data-row-menu]");
+    var to = /** @type {Node | null} */ (event.relatedTarget);
+    if (menu === null || (to !== null && menu.contains(to))) return;
+    var list = menu.querySelector(":popover-open");
+    if (list) /** @type {HTMLElement} */ (list).hidePopover();
+    /* a swap that removes the focused button gives the new one the focus: still open */
+    setTimeout(function () {
+      if (document.activeElement?.id !== openRowMenu) openRowMenu = null;
+    });
+  });
   /* captured, so before `page.js`'s Escape hiding the sidebar's drawer, which this script's
      listeners would else follow: its focus would leave the field first, posting its text */
   document.addEventListener("keydown", function (event) {

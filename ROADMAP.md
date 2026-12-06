@@ -118,8 +118,8 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
   column's values in the filter bar, on `MultiValuesMixin`.
 - **Highlighted code in Markdown** (Now). Code blocks of a `MarkdownView` highlighted by
   Pygments, on the web and Qt.
-- **Context menus** (Next). On tree nodes and table rows, built from `Menu`, with keyboard
-  access, and a "⋮" button on the web.
+- **Context menus** (Next). On tree nodes and the rows of a large table, built from `Menu`,
+  with keyboard access, as a table's `row_menu` does.
 - **Commands** (Next). One action, with its text, shortcut and enabled state, shared by a
   button, a menu entry and a toolbar entry.
 - **A wizard** (Next). Steps with Back, Continue, Finish, Cancel and Help, each step checked

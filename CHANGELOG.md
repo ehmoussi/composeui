@@ -20,6 +20,11 @@ backends' modules included, can change in any release without an entry here.
   A group is an array of the cell data that holds booleans, or the 0s and 1s that VTK keeps
   booleans as. `Mesh.from_pyvista` now also takes such a group of 0s and 1s.
 
+- A table's rows can each have a menu of actions: set `row_menu` to a `Menu`. Qt opens it on a
+  right click or the keyboard's menu key, Textual on Shift+F10, and the web on a "⋮" button at
+  the row's end. `row_menu_opened` emits the row before the menu shows, so that the app enables
+  the entries for it, and the entries' callbacks read the row in `menu_row`.
+
 - A `RecordTableView`'s rows can expand to show a detail under them, a view of their own,
   such as a table of an order's parts: override `build_detail`. A click on the row's arrow
   expands it without selecting it. `expanded_rows` and `expanded_changed` hold and report the

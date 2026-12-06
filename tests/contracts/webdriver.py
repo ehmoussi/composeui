@@ -35,6 +35,9 @@ class WebDriver:
     def __init__(self) -> None:
         self._client: Optional[TestClient] = None
         self._part = 0  # the text box typed in, which posts `change` once left
+        #: whether a row's menu is open: its list, while the focus is in it; its entry's
+        #: click takes the focus away
+        self._is_menu_open = False
 
     @asynccontextmanager
     async def open(self, main_view: MainView) -> AsyncGenerator[None, None]:
@@ -181,6 +184,41 @@ class WebDriver:
             return None, None
         looks = dict(part.split(": ") for part in style.split("; "))
         return looks["background-color"], looks["color"]
+
+    async def open_row_menu(self, view: View, position: int) -> None:
+        assert self._client is not None
+        widget_id = _widget_id(view.renderer)
+        finder = _ControlFinder(f"{widget_id}-body")
+        finder.feed(self._client.get(f"/_composeui/widget/{widget_id}").text)
+        buttons = [
+            control.attributes
+            for control in finder.controls
+            if '"open_menu"' in str(control.attributes.get("hx-vals"))
+        ]
+        self._send(view, json.loads(buttons[position]["hx-vals"] or ""))
+        self._is_menu_open = True
+
+    def menu_entries(self, view: View) -> list[tuple[str, bool]]:
+        if not self._is_menu_open:
+            return []
+        return [
+            (control.text, "disabled" not in control.attributes)
+            for control in self._menu_buttons(view)
+        ]
+
+    async def pick_menu_entry(self, view: View, text: str) -> None:
+        (entry,) = [control for control in self._menu_buttons(view) if control.text == text]
+        self._send(view, json.loads(entry.attributes.get("hx-vals") or ""))
+        self._is_menu_open = False
+
+    def _menu_buttons(self, view: View) -> list[_Control]:
+        """Find the entries of the row's list that holds them: the menu's row's."""
+        assert self._client is not None
+        finder = _ControlFinder(f"{_widget_id(view.renderer)}-body")
+        finder.feed(self._client.get(f"/_composeui/widget/{_widget_id(view.renderer)}").text)
+        return [
+            control for control in finder.controls if control.attributes.get("role") == "menuitem"
+        ]
 
     def _controls(self, view: View) -> list[_Control]:
         assert self._client is not None

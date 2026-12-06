@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Literal, Optional, cast
 
 from rich.style import Style
 from rich.text import Text
-from textual.widgets import Checkbox, Input, RadioButton, Select, TextArea
+from textual.widgets import Checkbox, Input, OptionList, RadioButton, Select, TextArea
 from textual.widgets._select import SelectCurrent, SelectOverlay
 from textual.widgets.collapsible import CollapsibleTitle
 from textual.widgets.selection_list import Selection
@@ -17,6 +17,7 @@ from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.widgets.composechecklist import ComposeCheckList, ComposeMultiComboBox
 from composeui.textualcore.widgets.composecombobox import ComposeComboBox
 from composeui.textualcore.widgets.composefiltertable import ComposeFilterTable
+from composeui.textualcore.widgets.composemenubutton import ComposeMenuPopup
 from composeui.textualcore.widgets.composeradioset import ComposeRadioSet
 from composeui.textualcore.widgets.composerange import ComposeRangeSlider
 from composeui.textualcore.widgets.composeslider import ComposeSlider
@@ -32,7 +33,7 @@ if TYPE_CHECKING:
     from textual.widget import Widget
     from textual.widgets.tree import TreeNode
 
-    from composeui.core.view import ComboBoxView, MainView, View
+    from composeui.core.view import ComboBoxView, MainView, TableMixin, View
 
 
 class TextualDriver:
@@ -228,6 +229,35 @@ class TextualDriver:
         assert style.bgcolor is not None
         assert style.color is not None
         return style.bgcolor.get_truecolor().hex, style.color.get_truecolor().hex
+
+    async def open_row_menu(self, view: View, position: int) -> None:
+        assert self._pilot is not None
+        table = cast("TableMixin", view)
+        async with self.by_code():
+            table.selected_rows = [table.shown_rows[position]]
+        widget = _widget(view)
+        assert isinstance(widget, ComposeFilterTable)
+        await self._focus(widget.table)
+        await self._press("shift+f10")
+
+    def menu_entries(self, view: View) -> list[tuple[str, bool]]:
+        assert self._pilot is not None
+        popup = self._pilot.app.screen
+        if not isinstance(popup, ComposeMenuPopup):
+            return []
+        options = popup.query_one(OptionList).options
+        return [(str(option.prompt), not option.disabled) for option in options]
+
+    async def pick_menu_entry(self, view: View, text: str) -> None:
+        assert self._pilot is not None
+        listed = self._pilot.app.screen.query_one(OptionList)
+        (place,) = [i for i, option in enumerate(listed.options) if str(option.prompt) == text]
+        for _ in listed.options:  # down from the first entry, past the disabled ones
+            if listed.highlighted == place:
+                break
+            await self._press("down")
+        assert listed.highlighted == place
+        await self._press("enter")
 
     async def _to_node(self, view: View, labels: tuple[str, ...]) -> None:
         """Move the tree's cursor onto the node down `labels`, by key."""

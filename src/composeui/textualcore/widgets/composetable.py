@@ -7,6 +7,7 @@ from rich.text import Text
 from textual.binding import Binding
 from textual.containers import Vertical
 from textual.coordinate import Coordinate
+from textual.geometry import Region
 from textual.screen import ModalScreen
 from textual.widgets import DataTable, Input, Label, OptionList
 from typing_extensions import override
@@ -189,6 +190,9 @@ class ComposeTable(DataTable[Text]):
     The rows of `detail_rows` start their header with an arrow, ▸ while collapsed and ▾
     while in `expanded_rows`, whose click, or + and - on the cursor's row, emits
     `detail_toggled` instead of selecting the row. `fill` shows them.
+
+    Shift+F10 emits `row_menu_requested` with the cursor's row and its region on the
+    screen, under which a menu shows.
     """
 
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -196,6 +200,7 @@ class ComposeTable(DataTable[Text]):
         Binding("space", "toggle_check", "Check", show=False),
         Binding("plus", "toggle_detail(True)", "Expand", show=False),
         Binding("minus", "toggle_detail(False)", "Collapse", show=False),
+        Binding("shift+f10", "open_menu", "Menu", show=False),
     ]
 
     def __init__(self) -> None:
@@ -209,6 +214,7 @@ class ComposeTable(DataTable[Text]):
         self.cell_clicked: Signal[int, int] = Signal()
         self.check_all_clicked: Signal[int] = Signal()
         self.detail_toggled: Signal[int] = Signal()
+        self.row_menu_requested: Signal[int, Region] = Signal()
         #: the rows with a detail, and those expanded
         self.detail_rows: frozenset[int] = frozenset()
         self.expanded_rows: frozenset[int] = frozenset()
@@ -495,6 +501,17 @@ class ComposeTable(DataTable[Text]):
         row = self.cursor_row
         if self.show_cursor and row in self.detail_rows and (row in self.expanded_rows) != expand:
             self.detail_toggled.emit(row)
+
+    def action_open_menu(self) -> None:
+        if not self.show_cursor:  # no row selected yet: the cursor shows none
+            return
+        row = self.cursor_row
+        region = self.content_region
+        header = self.header_height if self.show_header else 0
+        top = region.y + header + row - round(self.scroll_y)
+        # within the table, the row scrolled out of it or not
+        top = min(max(top, region.y), region.bottom - 1)
+        self.row_menu_requested.emit(row, Region(region.x, top, region.width, 1))
 
     def action_edit_row(self) -> None:
         row = self.cursor_row

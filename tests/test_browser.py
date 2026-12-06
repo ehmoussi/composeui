@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import parse_qs, urlsplit
 
+import attrs
 import pytest
 from typing_extensions import override
 
@@ -109,6 +110,7 @@ from tests.tables import (
     DataFilesTableMainView,
     EditableTableMainView,
     MillionRowsMainView,
+    OrderMenusMainView,
     OrdersMainView,
     SortedRoomsMainView,
     StyledTablesMainView,
@@ -6285,3 +6287,136 @@ def test_a_row_s_button_shows_its_detail_whose_clicks_stay_in_it(browser: Browse
             page.keyboard.press("Enter")
         expect(pump).to_have_count(0)
         expect(status_bar).to_have_text("")
+
+
+def test_a_row_s_menu_opens_by_its_button_or_the_menu_key_and_moves_by_arrows(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=OrderMenusMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        martin = page.get_by_role("row").filter(has_text="Martin")
+        dupont = page.get_by_role("row").filter(has_text="Dupont")
+        open_entry = page.get_by_role("menuitem", name="Open")
+        clear = page.get_by_role("menuitem", name="Clear the parts")
+        expect(page.get_by_role("menu")).to_have_count(0)  # no list before a menu opens
+
+        with _posted(page):
+            dupont.get_by_role("button", name="Actions").click()
+        expect(clear).to_be_disabled()  # Dupont's order has no parts
+        expect(dupont).not_to_have_attribute("aria-current", "true")  # nor selected
+        page.keyboard.press("ArrowDown")
+        expect(open_entry).to_be_focused()
+        page.keyboard.press("ArrowDown")  # past the last entry enabled: stays
+        expect(open_entry).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(dupont).to_be_focused()
+        expect(open_entry).to_be_hidden()
+
+        martin.focus()
+        with _posted(page):
+            page.keyboard.press("ContextMenu")
+        expect(clear).to_be_enabled()
+        # htmx binds the swapped list's entries once the swap has settled
+        expect(page.locator(".htmx-added")).to_have_count(0)
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("ArrowUp")
+        page.keyboard.press("ArrowDown")
+        expect(clear).to_be_focused()
+        with _posted(page):
+            page.keyboard.press("Enter")
+        expect(clear).to_be_hidden()  # closed on the entry picked
+        expect(martin).to_be_focused()
+        expect(page.locator(".htmx-added")).to_have_count(0)  # the table swapped, settled
+        with _posted(page):
+            page.keyboard.press("Shift+F10")  # on the row, which has the focus back
+        expect(clear).to_be_disabled()  # its parts cleared
+
+
+def test_a_row_s_menu_shows_whole_past_the_table_s_frame_and_closes_as_the_focus_leaves(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=OrderMenusMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        clear = page.get_by_role("menuitem", name="Clear the parts")
+        # the last row's list, past the table's frame, which cuts what overflows it: whole,
+        # over the page, where the pointer finds its last entry without a scroll
+        bernard = page.get_by_role("row").filter(has_text="Bernard")
+        with _posted(page):
+            bernard.get_by_role("button", name="Actions").click()
+        expect(page.locator(".htmx-added")).to_have_count(0)
+        expect(clear).to_be_enabled()  # Bernard's order has parts
+        on_top = "e => { const r = e.getBoundingClientRect();"
+        on_top += " return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === e }"
+        assert clear.evaluate(on_top)
+        with _posted(page):
+            clear.click()
+        expect(clear).to_be_hidden()
+        expect(bernard).to_be_focused()
+        expect(page.locator(".htmx-added")).to_have_count(0)
+        with _posted(page):
+            page.keyboard.press("Shift+F10")
+        expect(clear).to_be_disabled()  # picked: its parts cleared
+        page.keyboard.press("Shift+Tab")  # the focus out of the menu, back to the row
+        expect(bernard).to_be_focused()
+        expect(clear).to_be_hidden()
+
+
+class _RefreshingOrdersApp(WebApplication[OrderMenusMainView]):
+    """Orders whose Open starts a job, held by `release`, that renames their clients."""
+
+    def __init__(self, release: threading.Event) -> None:
+        super().__init__(build_main_view=OrderMenusMainView)
+        self._release = release
+
+    @override
+    def setup_session(self, main_view: OrderMenusMainView) -> None:
+        orders = main_view.orders
+        task = main_view.jobs.task(lambda _job: self._release.wait(10))
+
+        def rename(_released: bool) -> None:
+            orders.records = [
+                attrs.evolve(order, client=f"{order.client} SA") for order in orders.records
+            ]
+
+        def start() -> None:
+            task.start()
+
+        task.finished.connect(rename)
+        orders.order_menu.open_order.triggered.connect(start)
+
+
+def test_a_row_s_menu_closed_stays_closed_as_a_job_s_result_swaps_its_table(
+    browser: Browser,
+) -> None:
+    release = threading.Event()
+    app = _RefreshingOrdersApp(release).create_starlette_app()
+    try:
+        with _serve(app) as url, browser.new_context(base_url=url) as context:
+            page = context.new_page()
+            page.goto("/")
+            dupont = page.get_by_role("row").filter(has_text="Dupont")
+            button = dupont.get_by_role("button", name="Actions")
+            open_entry = page.get_by_role("menuitem", name="Open")
+            with _posted(page):
+                button.click()
+            with _posted(page):
+                open_entry.click()  # the job starts, held
+            expect(dupont).to_be_focused()
+            page.keyboard.press("Tab")  # onto the "⋮" button, without a click
+            expect(button).to_be_focused()
+            release.set()
+            # the page asks for the job's result: the table's body swapped, with the list of
+            # the row whose menu opened last, and its button given the focus back
+            expect(page.get_by_role("cell", name="Dupont SA")).to_be_visible()
+            expect(page.locator(".htmx-added")).to_have_count(0)
+            expect(button).to_be_focused()
+            listed = page.get_by_role("menuitem", name="Open", include_hidden=True)
+            expect(listed).to_have_count(1)
+            expect(listed).to_be_hidden()  # closed, as the user left it
+    finally:
+        release.set()
