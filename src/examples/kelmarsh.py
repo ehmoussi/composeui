@@ -40,6 +40,7 @@ from composeui.core.dashboard import (
 from composeui.core.jobs import JobCanceledError
 from composeui.core.reactivity import reactive
 from composeui.core.shared import shared_data
+from composeui.core.translation import T
 from composeui.core.view import (
     Axis,
     ChartView,
@@ -92,21 +93,21 @@ SCATTER_LIMIT = 3000
 @define_view
 class Filters(SidebarView):
     turbines: LabelRowMultiComboBoxView[str] = column_filter(
-        LabelRowMultiComboBoxView[str], TURBINE, label="Turbines"
+        LabelRowMultiComboBoxView[str], TURBINE, label=T("Turbines")
     )
     dates: LabelRowDateRangeInputView = column_filter(
-        LabelRowDateRangeInputView, TIME, label="Dates"
+        LabelRowDateRangeInputView, TIME, label=T("Dates")
     )
     wind: LabelRowFloatRangeSliderView = column_filter(
-        LabelRowFloatRangeSliderView, WIND, label="Wind speed (m/s)"
+        LabelRowFloatRangeSliderView, WIND, label=T("Wind speed (m/s)")
     )
 
 
 @define_view
 class Metrics(HorizontalView):
-    energy: MetricView = child(MetricView, label="Energy produced (MWh)")
-    capacity: MetricView = child(MetricView, label="Capacity factor (%)")
-    availability: MetricView = child(MetricView, label="System availability (%)")
+    energy: MetricView = child(MetricView, label=T("Energy produced (MWh)"))
+    capacity: MetricView = child(MetricView, label=T("Capacity factor (%)"))
+    availability: MetricView = child(MetricView, label=T("System availability (%)"))
 
 
 @define_view
@@ -178,25 +179,43 @@ class KelmarshDashboard(DashboardView):
         if (frame := self.loader.result) is None:
             return
         rows: pl.DataFrame = filtered(frame, self.filters)
-        power = pl.col(POWER).clip(lower_bound=0)
-        # Six ten-minute averages give one hour of production.
-        mwh = (power.sum() / (6 * 1000)).alias("MWh")
-        energy, capacity, availability = rows.select(
-            mwh, (power.mean() / RATED_KW).alias("Capacity factor"), pl.col(AVAILABILITY).mean()
-        ).row(0)
-        self.metrics.energy.value = f"{energy:,.2f}" if capacity is not None else "—"
-        self.metrics.capacity.value = percentage(capacity)
-        self.metrics.availability.value = percentage(availability)
+        show_production(rows, self.metrics, self.daily, self.wind)
+        show_power_curve(rows, self.curve)
+        show_measurement_rows(rows, self.table, self.download_rows)
 
-        measured = rows.select(WIND, POWER).drop_nulls()
-        sample = measured.sample(min(measured.height, SCATTER_LIMIT), seed=0)
-        self.curve.series = [Series.scatter("Measurements", sample[WIND], sample[POWER])]
-        daily = rows.drop_nulls(POWER).group_by(pl.col(TIME).dt.date()).agg(mwh).sort(TIME)
-        self.daily.series = [Series.line("Energy", daily[TIME], daily["MWh"])]
-        bins = rows.select(Bin=(pl.col(WIND) / 2).clip(upper_bound=15).cast(pl.Int32))
-        self.wind.series = [Series.bars("Measurements", counts_of(bins, "Bin", range(16)))]
-        show_frame(self.table, rows, filterable=False)
-        self.download_rows.content = partial(frame_content, rows)
+
+def show_production(
+    rows: pl.DataFrame, metrics: Metrics, daily_chart: ChartView, wind_chart: ChartView
+) -> None:
+    power = pl.col(POWER).clip(lower_bound=0)
+    # Six ten-minute averages give one hour of production.
+    mwh = (power.sum() / (6 * 1000)).alias("MWh")
+    energy, capacity, availability = rows.select(
+        mwh, (power.mean() / RATED_KW).alias("Capacity factor"), pl.col(AVAILABILITY).mean()
+    ).row(0)
+    metrics.energy.value = f"{energy:,.2f}" if capacity is not None else "—"
+    metrics.capacity.value = percentage(capacity)
+    metrics.availability.value = percentage(availability)
+
+    daily = rows.drop_nulls(POWER).group_by(pl.col(TIME).dt.date()).agg(mwh).sort(TIME)
+    daily_chart.series = [Series.line(daily_chart.tr("Energy"), daily[TIME], daily["MWh"])]
+    bins = rows.select(Bin=(pl.col(WIND) / 2).clip(upper_bound=15).cast(pl.Int32))
+    wind_chart.series = [
+        Series.bars(wind_chart.tr("Measurements"), counts_of(bins, "Bin", range(16)))
+    ]
+
+
+def show_power_curve(rows: pl.DataFrame, chart: ChartView) -> None:
+    measured = rows.select(WIND, POWER).drop_nulls()
+    sample = measured.sample(min(measured.height, SCATTER_LIMIT), seed=0)
+    chart.series = [Series.scatter(chart.tr("Measurements"), sample[WIND], sample[POWER])]
+
+
+def show_measurement_rows(
+    rows: pl.DataFrame, table: SourceTableView, download: DownloadView
+) -> None:
+    show_frame(table, rows, filterable=False)
+    download.content = partial(frame_content, rows)
 
 
 def percentage(fraction: float | None) -> str:

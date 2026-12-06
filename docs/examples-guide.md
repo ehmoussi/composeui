@@ -4,7 +4,8 @@ The example apps in [`src/examples/`](../src/examples/) show ComposeUI's feature
 complete apps. This guide says what each example shows, and how to run it. Each section
 has a screenshot of the example on each backend that shows it. The
 [user guide](user-guide.md) explains each feature. The examples live in the repository.
-The [Kelmarsh dashboard](#kelmarsh-wind-farm) also runs as a standalone script.
+The [Kelmarsh dashboard](#kelmarsh-wind-farm) and [study](#kelmarsh-wind-farm-study) also run
+as standalone scripts.
 
 ## Contents
 
@@ -12,6 +13,7 @@ The [Kelmarsh dashboard](#kelmarsh-wind-farm) also runs as a standalone script.
 - [Overview](#overview)
 - [Where to start](#where-to-start)
 - [Kelmarsh wind farm](#kelmarsh-wind-farm)
+- [Kelmarsh wind farm study](#kelmarsh-wind-farm-study)
 - [Pipe form](#pipe-form)
 - [Markdown viewer](#markdown-viewer)
 - [Study inputs](#study-inputs)
@@ -49,6 +51,7 @@ options, such as `--language` and `-f FILE`.
 | Example | Default backend | Shows |
 | --- | --- | --- |
 | [`kelmarsh.py`](../src/examples/kelmarsh.py) | web | Wind and power measurements, dashboard filters, metrics, three charts, a turbine map, a table, and a CSV download |
+| [`kelmarsh_study.py`](../src/examples/kelmarsh_study.py) | web | Dashboard pages, anomaly review, a record table with details and actions, a form dialog, SQLite studies, and a French translation |
 | [`pipeform.py`](../src/examples/pipeform.py) | web | Forms and their checks, pages, a menu, a confirm dialog, Markdown help, a French translation |
 | [`markdownviewer.py`](../src/examples/markdownviewer.py) | web | A Markdown view, a file path input, a notification, an option of the app's own, no File menu |
 | [`studyinputs.py`](../src/examples/studyinputs.py) | web | A table of a study's files: paths picked by each row's kind, relative to the study's folder; a summary saved after asking before replacing a file |
@@ -73,7 +76,8 @@ The tests in [`tests/`](../tests/) also run these examples, as
 ## Where to start
 
 Start with the [Kelmarsh wind farm](#kelmarsh-wind-farm) to see how to turn a dataframe into a
-dashboard.
+dashboard. Continue with the [Kelmarsh wind farm study](#kelmarsh-wind-farm-study) to add
+pages and save the user's work.
 
 Read the examples in this order. Each one adds a few features to the ones before it:
 
@@ -118,7 +122,7 @@ uv run --extra tui python -m examples.kelmarsh --backend textual
 ```
 
 From a directory with a copy of the script, run one of these commands. uv installs the
-dependencies declared in the script. The script has 305 lines, including data loading,
+dependencies declared in the script. The script has 324 lines, including data loading,
 archive extraction, and caching.
 
 ```bash
@@ -153,6 +157,59 @@ under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 It shows [dashboard filters and exports](user-guide/dashboards.md), a
 [large table](user-guide/tables.md#a-large-table), and [charts](user-guide/charts.md).
+
+## Kelmarsh wind farm study
+
+[`kelmarsh_study.py`](../src/examples/kelmarsh_study.py) extends the Kelmarsh dashboard with
+anomaly review. Open **Anomalies** and expand a row to see its measurements. Open the row's
+menu to annotate or dismiss it. On Qt, right-click the row. On Textual, select it and press
+**Shift+F10**. On the web, use the button at the end of the row. An annotation records a cause,
+a severity, and an optional comment. **Report** counts the periods to review, annotated periods,
+and dismissed periods for the current filters.
+
+```bash
+uv run --extra web python -m examples.kelmarsh_study
+uv run --extra pyside6 python -m examples.kelmarsh_study --backend qt
+uv run --extra tui python -m examples.kelmarsh_study --backend textual
+```
+
+For standalone use, put `kelmarsh_study.py` beside `kelmarsh.py` and the sample CSV.
+Keep `locales/kelmarsh_study/fr.json` in the same relative location for French. uv installs
+the ComposeUI revision in the script's metadata. The study script has 598 lines.
+
+```bash
+uv run kelmarsh_study.py --language fr
+```
+
+The study starts with the same offline sample as the dashboard. Add `--full` to start with the
+2016 to 2022 archives. The study remembers which data to load when you reopen it.
+For each turbine and 1 m/s wind speed band, the app takes the median power from readings
+with at least 95% availability. It uses reference values of at least 100 kW. An anomaly
+starts when at least three consecutive ten-minute readings fall below 60% of their reference
+power. Filters match an anomaly by turbine, start date, and mean wind speed.
+
+**File** saves the filters and the SQLite annotations in one `.kelmarsh` file. **New** and
+**Open** ask before they discard unsaved changes. Qt and Textual also save a recovery copy
+of unsaved work. The web opens and saves studies through the browser. Textual places the
+expanded details below the table and shows the overview without a map.
+
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![Anomalies on the web](images/kelmarsh_study-web.png) | ![Anomalies on Qt](images/kelmarsh_study-qt.png) | ![Anomalies on Textual](images/kelmarsh_study-textual.png) |
+
+1. Reuse the dashboard's loader, filters, and chart updates. Put the metrics and overview
+   charts on one [page](user-guide/organizing-the-window.md#pages), and the power curve and
+   measurements on another. Keep the filters in the sidebar for both pages.
+2. Find periods in a loading job. Show them in a record table with
+   [row details](user-guide/tables.md#details-under-a-row) and a
+   [row menu](user-guide/tables.md#a-menu-on-each-row). Use a
+   [form dialog](user-guide/organizing-the-window.md#form-dialogs) to check annotation input.
+3. Use a per-session SQLite model for annotations. Let the model's change signal update the
+   review list and report. Use [study files](user-guide/building-views.md#saving-and-loading-state)
+   to save and open the model and filters together.
+
+The [study tests](../tests/test_kelmarsh_study.py) drive the views and reopen a saved study
+without a browser.
 
 ## Pipe form
 

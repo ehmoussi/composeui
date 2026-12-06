@@ -44,6 +44,7 @@ Set-Location $PSScriptRoot
 
 # the main views of the apps with catalogs, as module:Class
 $TranslatedMainViews = @(
+    'examples.kelmarsh_study:KelmarshStudy'
     'examples.pipeform:PipeMainView'
     'examples.pipesweep:PipeSweepMainView'
     'examples.taskview:TaskMainView'
