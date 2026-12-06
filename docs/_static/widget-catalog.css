@@ -1,0 +1,14 @@
+table.widget-catalog {
+    width: 100%;
+    min-width: 39rem;
+    table-layout: fixed;
+}
+
+.widget-catalog th:first-child {
+    width: 32%;
+}
+
+.widget-catalog td:first-child code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}

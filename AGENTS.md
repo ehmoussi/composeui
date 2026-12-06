@@ -44,6 +44,7 @@ make css     # rebuild webcore/static/app.css after changing classes in webcore 
 make web-deps  # htmx, uPlot, Cally, deck.gl and vtk.js from npm at pinned versions and SHA-256 (commit them)
 make docs    # Sphinx + MyST site in docs/_build/html, warnings as errors (needs `--group docs`)
 make screenshots   # docs/images/<example>-<backend>.png for the docs and README (Chromium)
+make widget-screenshots  # docs/images/widgets/<class>-<backend>.png for the widget catalog
 ```
 
 On Windows without `make`, the matching targets are in `make.ps1`. Run

@@ -117,6 +117,11 @@ docs:
 screenshots:
 	QT_QPA_PLATFORM=offscreen uv run --group browser python docs/screenshots.py $(EXAMPLES)
 
+# make widget-screenshots WIDGETS="ButtonView RowInputView"
+.PHONY: widget-screenshots
+widget-screenshots:
+	QT_QPA_PLATFORM=offscreen uv run --group browser python docs/screenshots.py --widgets $(WIDGETS)
+
 # Tailwind's standalone CLI and daisyUI's plugin files: no Node/npm needed. Downloaded
 # once into css/vendor/ (not committed); the built static/app.css is committed.
 TAILWIND_VERSION := 4.3.3

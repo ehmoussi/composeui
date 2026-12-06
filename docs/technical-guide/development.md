@@ -40,6 +40,7 @@ make css           # rebuild webcore/static/app.css after changing classes in we
 make web-deps      # download htmx, uPlot, Cally, deck.gl and vtk.js at pinned versions (commit them)
 make docs          # build the documentation site into docs/_build/html
 make screenshots   # the screenshots of the examples guide, on every backend
+make widget-screenshots  # the screenshots of the widget catalog, on each supported backend
 ```
 
 On Windows without `make`, use the matching targets in `make.ps1`. To run the same checks as
@@ -336,6 +337,13 @@ uv sync --group dev --group docs --all-extras
   `make screenshots EXAMPLES=<example>`, and commit the images. The script also takes
   `docs/images/quickstart-web.png` for the README. It runs the code of the README's
   quickstart, so run `make screenshots EXAMPLES=quickstart` when the quickstart changes.
+
+- **The widget catalog uses the same script.** Run `make widget-screenshots` to generate the
+  images in `docs/images/widgets/`. To capture specific views or form rows, pass their class
+  names, for example `make widget-screenshots WIDGETS="ButtonView RowInputView"`. On Windows,
+  use `.\make.ps1 widget-screenshots -Widgets ButtonView, RowInputView`. The Qt `MeshView`
+  capture needs a display with OpenGL. Add sample data to `docs/widget_previews.py` when a
+  new widget needs it. Commit the generated images with the catalog change.
 
 ## Continuous integration
 

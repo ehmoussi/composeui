@@ -1,10 +1,12 @@
-"""Take the screenshots of the examples guide on every backend (`make screenshots`).
+"""Take screenshots of the examples guide and widget catalog on each backend.
 
 It also takes the screenshot of the README's quickstart, from the code in the README.
 
 Each example is set up as a reader would leave it (a form filled in, records added, a job
 run to its end) before it is rendered, so that the three backends show the same state.
 The images go to `docs/images/`, as `<example>-<backend>.png`, in the light theme.
+Run `make widget-screenshots` to capture the sample views from `widget_previews.py`.
+Their images go to `docs/images/widgets/` as `<class>-<backend>.png`.
 
 Qt renders offscreen and grabs its window, or in a window of the display for an example that
 VTK draws in, Textual exports its screen as an SVG, and
@@ -19,6 +21,7 @@ import argparse
 import asyncio
 import contextlib
 import datetime
+import importlib
 import os
 import random
 import re
@@ -35,13 +38,14 @@ from typing import TYPE_CHECKING, Any, Callable, Optional, cast
 import attrs
 import uvicorn
 from playwright.sync_api import sync_playwright
-from qtpy.QtCore import QEvent, QObject
-from qtpy.QtWidgets import QApplication
+from qtpy.QtCore import QEvent, QObject, QPoint
+from qtpy.QtWidgets import QApplication, QToolBar
 from typing_extensions import override
 
+from composeui.core import view as view_module
 from composeui.core.model import Model
 from composeui.core.registry import RendererType
-from composeui.core.view import MainView, UploadedFile
+from composeui.core.view import MainView, UploadedFile, View
 from composeui.qtcore.qtapplication import QtApplication, QtModelApplication
 from composeui.textualcore.textualapplication import TextualApplication, TextualModelApplication
 from composeui.webcore.webapplication import WebApplication, WebModelApplication
@@ -69,6 +73,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from playwright.sync_api import Browser
+    from qtpy.QtWidgets import QMainWindow, QWidget
     from starlette.applications import Starlette
 
     from composeui.core.application import Application
@@ -88,7 +93,7 @@ Prepare = Callable[["Any", "Optional[Model]"], None]
 
 @attrs.frozen
 class Example:
-    """An example of `src/examples/`, and how to set it up for its screenshots."""
+    """An app to set up and render for screenshots."""
 
     name: str
     build_main_view: Callable[[], MainView]
@@ -106,6 +111,13 @@ class Example:
     #: VTK draws a view of it in Qt's OpenGL widget, which Qt's offscreen platform lacks: Qt
     #: takes it in a window of the display, in a process of its own
     on_display: bool = False
+    terminal: tuple[int, int] = TERMINAL
+    web_window: tuple[int, int] | None = None
+    web_target: str = ""
+    web_ready: str = ""
+    menu_label: str = ""
+    dialog: bool = False
+    toolbar: bool = False
 
 
 def _quiet(main_view: MainView) -> None:
@@ -452,6 +464,24 @@ class _IgnoreUserInput(QObject):
         return event.type() in _USER_INPUT
 
 
+def _qt_target(example: Example, window: QMainWindow) -> QWidget:
+    if example.menu_label and example.name != "MenuButtonView":
+        menu = window.menuBar().actions()[0].menu()
+        menu.popup(window.mapToGlobal(QPoint(0, 0)))
+        QApplication.processEvents()
+        return menu
+    if example.dialog:
+        target = QApplication.activeModalWidget()
+    elif example.toolbar:
+        target = window.findChild(QToolBar)
+    else:
+        return window
+    if target is None:
+        msg = f"{example.name} has no visible Qt widget"
+        raise RuntimeError(msg)
+    return target
+
+
 def qt_screenshot(example: Example, path: Path) -> None:
     qt_app = QApplication.instance() or QApplication(sys.argv[:1])
     ignore_user_input = _IgnoreUserInput()
@@ -472,21 +502,31 @@ def qt_screenshot(example: Example, path: Path) -> None:
             for _ in range(10):
                 qt_app.processEvents()
                 time.sleep(0.05)
-        window.grab().save(str(path))
-        window.close()
+        try:
+            target = _qt_target(example, window)
+            try:
+                if not target.grab().save(str(path)):
+                    msg = f"Could not save {path}"
+                    raise OSError(msg)
+            finally:
+                if target is not window and target.isWindow():
+                    target.close()
+        finally:
+            window.close()
     finally:
         qt_app.removeEventFilter(ignore_user_input)
     _close(app)
 
 
-def _qt_on_display(example: Example) -> None:
+def _qt_on_display(example: Example, *, widgets: bool) -> None:
     """Take the Qt screenshot of `example` in a window, in a process of its own."""
     environment = dict(os.environ)
     environment.pop("QT_QPA_PLATFORM", None)  # the platform's own windows, not offscreen
     # the script's own command, from the repository: no input of a user
-    subprocess.run(  # noqa: S603
-        [sys.executable, __file__, "--qt-on-display", example.name], check=True, env=environment
-    )
+    args = [sys.executable, __file__, "--qt-on-display", example.name]
+    if widgets:
+        args.append("--widgets")
+    subprocess.run(args, check=True, env=environment)  # noqa: S603 (this script's own command)
 
 
 def _content_rows(screen: Any) -> int:
@@ -510,7 +550,7 @@ def textual_svg(example: Example) -> str:
         # rendered in the event loop: on Python 3.9, a widget's lock takes the running one
         app.render(RendererType.TEXTUAL)
         textual_app = app.main_view.renderer.app
-        async with textual_app.run_test(size=TERMINAL) as pilot:
+        async with textual_app.run_test(size=example.terminal) as pilot:
             textual_app.theme = "textual-light"
             await pilot.pause(0.5)
             # the focus may have scrolled the screen: show it from the top, as it opens
@@ -520,7 +560,7 @@ def textual_svg(example: Example) -> str:
             await pilot.pause(0.2)
             if "textual" in example.fits_height:
                 rows = _content_rows(textual_app.screen)
-                await pilot.resize_terminal(TERMINAL[0], rows)
+                await pilot.resize_terminal(example.terminal[0], rows)
                 await pilot.pause(0.2)
                 # the rows that a container's own border and padding still push out of view
                 screen = textual_app.screen
@@ -533,7 +573,7 @@ def textual_svg(example: Example) -> str:
                     ),
                     default=0,
                 )
-                await pilot.resize_terminal(TERMINAL[0], rows + hidden)
+                await pilot.resize_terminal(example.terminal[0], rows + hidden)
                 await pilot.pause(0.2)
             return str(textual_app.export_screenshot())
 
@@ -603,8 +643,9 @@ def _serve(app: Starlette) -> Iterator[str]:
 
 def web_screenshot(browser: Browser, example: Example, path: Path) -> None:
     with _serve(_web_starlette_app(example)) as url:
+        width, height = example.web_window or example.window
         context = browser.new_context(
-            viewport={"width": example.window[0], "height": example.window[1]},
+            viewport={"width": width, "height": height},
             color_scheme="light",
         )
         page = context.new_page()
@@ -614,50 +655,164 @@ def web_screenshot(browser: Browser, example: Example, path: Path) -> None:
             page.locator('[data-map][aria-busy="false"]').wait_for()
         if example.name == "beam":
             page.locator('[data-mesh][aria-busy="false"]').wait_for()
+        if example.web_ready:
+            page.locator(example.web_ready).wait_for()
+        if example.menu_label and example.name != "FileMenu":
+            page.get_by_role("button", name=example.menu_label, exact=True).click()
         page.wait_for_timeout(500)
         if "web" in example.fits_height:
             # the page's own height, under a smaller window than its views: `min-h-screen` is out
-            page.set_viewport_size({"width": example.window[0], "height": 100})
+            page.set_viewport_size({"width": width, "height": 100})
             height = page.evaluate("document.documentElement.scrollHeight")
-            page.set_viewport_size({"width": example.window[0], "height": height})
+            page.set_viewport_size({"width": width, "height": height})
             page.wait_for_timeout(500)
-        page.screenshot(path=str(path), full_page=True)
+        if example.web_target:
+            page.locator(example.web_target).screenshot(path=str(path))
+        else:
+            page.screenshot(path=str(path), full_page=True)
         context.close()
 
 
-def main() -> None:
-    if sys.argv[1:2] == ["--qt-on-display"]:
-        (example,) = [example for example in _examples() if example.name == sys.argv[2]]
-        qt_screenshot(example, IMAGES / f"{example.name}-qt.png")
-        return
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    names = set(sys.argv[1:])
-    examples = [example for example in _examples() if not names or example.name in names]
-    IMAGES.mkdir(parents=True, exist_ok=True)
+def _widget_examples() -> list[Example]:
+    from widget_previews import open_dialog, preview_factory  # noqa: PLC0415 (widget mode only)
+
+    renderers = {
+        backend.name.lower(): importlib.import_module(backend.value.renderers).RENDERERS
+        for backend in RendererType
+    }
+    return [
+        Example(
+            name,
+            preview_factory(name, view_type, key),
+            open_dialog,
+            backends=tuple(backend for backend, keys in renderers.items() if key in keys),
+            window=(550, 330),
+            terminal=(52, 10 if key in _COMPACT_KEYS else 23),
+            fits_height=("qt", "textual") if key not in _WINDOW_KEYS else (),
+            on_display=key == "mesh",
+            web_window=_web_preview_window(key),
+            web_target=_web_preview_target(key),
+            web_ready=_WEB_READY.get(key, ""),
+            menu_label=_MENU_LABELS.get(name, ""),
+            dialog=key in _DIALOG_KEYS,
+            toolbar=key in _TOOLBAR_KEYS,
+        )
+        for name in view_module.__all__
+        if isinstance(view_type := getattr(view_module, name), type) and issubclass(view_type, View)
+        if (
+            key := getattr(view_type, "_field_renderer_key", None)
+            or getattr(view_type, "_renderer_key", None)
+        )
+    ]
+
+
+_WINDOW_KEYS = {
+    "action",
+    "content_dialog",
+    "dialog",
+    "dialog_button",
+    "form_dialog",
+    "main",
+    "menu",
+    "notification_bar",
+    "router",
+    "separator",
+    "sidebar",
+    "status_bar",
+    "toolbar",
+    "splitter",
+    "source_table",
+    "table",
+    "tree",
+}
+_WEB_READY = {"map": '[data-map][aria-busy="false"]', "mesh": '[data-mesh][aria-busy="false"]'}
+_DIALOG_KEYS = {"content_dialog", "dialog", "dialog_button", "form_dialog"}
+_TOOLBAR_KEYS = {"action", "separator", "toolbar"}
+_COMPACT_KEYS = _TOOLBAR_KEYS | {"menu", "notification_bar", "router", "status_bar"}
+_MENU_LABELS = {
+    "Menu": "Rooms",
+    "FileMenu": "File",
+    "LanguageMenu": "Language",
+    "MenuButtonView": "More",
+}
+
+
+def _web_preview_target(key: str) -> str:
+    if key in _DIALOG_KEYS:
+        return "dialog[open] .modal-box"
+    if key in _TOOLBAR_KEYS:
+        return '[role="toolbar"]'
+    if key in {"notification_bar", "status_bar"}:
+        return f'[data-cui="{key}"]'
+    if key == "splitter":
+        return '[data-cui="card"]'
+    if key in {"menu", "menu_button"}:
+        return ""
+    return '[data-cui="card"]' if key not in _WINDOW_KEYS else ""
+
+
+def _web_preview_window(key: str) -> tuple[int, int]:
+    if key == "sidebar":
+        return (1060, 245)
+    if key in {"grid", "splitter"}:
+        return (820, 690)
+    if key in _COMPACT_KEYS:
+        return (550, 230)
+    return (550, 690 if key not in _WINDOW_KEYS and key != "menu_button" else 330)
+
+
+def _capture(examples: list[Example], images: Path, *, widgets: bool, backend: str | None) -> None:
     # Qt and Textual first: Playwright's sync API keeps an event loop running, which
     # Textual's own can't run beside
     svgs: dict[Path, str] = {}
     for example in examples:
-        if "qt" in example.backends:
-            path = IMAGES / f"{example.name}-qt.png"
+        if "qt" in example.backends and backend in (None, "qt"):
+            path = images / f"{example.name}-qt.png"
             if example.on_display:
-                _qt_on_display(example)
+                _qt_on_display(example, widgets=widgets)
             else:
                 qt_screenshot(example, path)
             print(path.relative_to(ROOT))  # noqa: T201 (the command's output)
-        if "textual" in example.backends:
-            svgs[IMAGES / f"{example.name}-textual.png"] = textual_svg(example)
+        if "textual" in example.backends and backend in (None, "textual"):
+            svgs[images / f"{example.name}-textual.png"] = textual_svg(example)
+    if backend == "qt":
+        return
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         for path, svg in svgs.items():
             svg_to_png(browser, svg, path)
             print(path.relative_to(ROOT))  # noqa: T201 (the command's output)
         for example in examples:
-            if "web" in example.backends:
-                path = IMAGES / f"{example.name}-web.png"
+            if "web" in example.backends and backend in (None, "web"):
+                path = images / f"{example.name}-web.png"
                 web_screenshot(browser, example, path)
                 print(path.relative_to(ROOT))  # noqa: T201 (the command's output)
         browser.close()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("names", nargs="*", help="examples or widget classes to capture")
+    parser.add_argument("--widgets", action="store_true", help="capture the widget catalog")
+    parser.add_argument("--backend", choices=BACKENDS, help="capture only this backend")
+    parser.add_argument("--qt-on-display", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    images = IMAGES / "widgets" if args.widgets else IMAGES
+    available = _widget_examples() if args.widgets else _examples()
+    names = set(args.names)
+    if unknown := names.difference(example.name for example in available):
+        parser.error(f"unknown names: {', '.join(sorted(unknown))}")
+    examples = [example for example in available if not names or example.name in names]
+    images.mkdir(parents=True, exist_ok=True)
+    if args.qt_on_display:
+        (example,) = examples
+        qt_screenshot(example, images / f"{example.name}-qt.png")
+        return
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    if os.name == "nt" and os.environ["QT_QPA_PLATFORM"] == "offscreen":
+        # Windows' offscreen Qt plugin needs a font directory to render text.
+        os.environ.setdefault("QT_QPA_FONTDIR", str(Path(os.environ["SYSTEMROOT"]) / "Fonts"))
+    _capture(examples, images, widgets=args.widgets, backend=args.backend)
 
 
 if __name__ == "__main__":
