@@ -371,6 +371,18 @@ the same implementation, and do not convert uncertain candidates into cleanup
 to increase deletion counts. Keep `ruff` (`select = ["ALL"]`) and `mypy` clean
 without new `noqa`; tests stay fully annotated.
 
+The lock gives each Python version its own packages, and CI runs `mypy` on each: a test
+that `make mypy` passes on 3.9 can fail on 3.10. The web tests' client runs on `httpx2` from
+Python 3.11 and on `httpx` before, whose types differ: on 3.10, a helper that returns
+`client.post(...).text` returns `Any` (`no-any-return`). Type the response, as
+`tests/webcore/test_actions.py` does: `response: httpx.Response = client.post(...)`, with
+`httpx` imported under `TYPE_CHECKING` as that module imports it. To see what CI sees, run
+`mypy` in a scratch environment of that version, with the arguments of `make mypy`:
+
+```bash
+UV_PROJECT_ENVIRONMENT=<scratch>/venv310 uv run --python 3.10 --locked --group browser --all-extras mypy ...
+```
+
 ## Campaign mode
 
 Campaign mode sweeps every test owned by one backend or core area in a single
