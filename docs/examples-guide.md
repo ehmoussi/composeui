@@ -3,14 +3,15 @@
 The example apps in [`src/examples/`](../src/examples/) show ComposeUI's features in
 complete apps. This guide says what each example shows, and how to run it. Each section
 has a screenshot of the example on each backend that shows it. The
-[user guide](user-guide.md) explains each feature. The examples are not in the wheel:
-run them from a clone of the repository.
+[user guide](user-guide.md) explains each feature. The examples live in the repository.
+The [Kelmarsh dashboard](#kelmarsh-wind-farm) also runs as a standalone script.
 
 ## Contents
 
 - [Run an example](#run-an-example)
 - [Overview](#overview)
 - [Where to start](#where-to-start)
+- [Kelmarsh wind farm](#kelmarsh-wind-farm)
 - [Pipe form](#pipe-form)
 - [Markdown viewer](#markdown-viewer)
 - [Study inputs](#study-inputs)
@@ -47,6 +48,7 @@ options, such as `--language` and `-f FILE`.
 
 | Example | Default backend | Shows |
 | --- | --- | --- |
+| [`kelmarsh.py`](../src/examples/kelmarsh.py) | web | Wind and power measurements, dashboard filters, metrics, three charts, a turbine map, a table, and a CSV download |
 | [`pipeform.py`](../src/examples/pipeform.py) | web | Forms and their checks, pages, a menu, a confirm dialog, Markdown help, a French translation |
 | [`markdownviewer.py`](../src/examples/markdownviewer.py) | web | A Markdown view, a file path input, a notification, an option of the app's own, no File menu |
 | [`studyinputs.py`](../src/examples/studyinputs.py) | web | A table of a study's files: paths picked by each row's kind, relative to the study's folder; a summary saved after asking before replacing a file |
@@ -69,6 +71,9 @@ The tests in [`tests/`](../tests/) also run these examples, as
 [Testing your app](user-guide/testing.md) shows. When you change an example, run its tests.
 
 ## Where to start
+
+Start with the [Kelmarsh wind farm](#kelmarsh-wind-farm) to see how to turn a dataframe into a
+dashboard.
 
 Read the examples in this order. Each one adds a few features to the ones before it:
 
@@ -98,6 +103,56 @@ The other examples each show one topic:
 - [Cantilever beam](#cantilever-beam): a 3D mesh, its groups, its fields, and its camera.
 - [Web hello](#web-hello): an app that only the web shows.
 - [Textual demo](#textual-demo): an app in a terminal.
+
+## Kelmarsh wind farm
+
+[`kelmarsh.py`](../src/examples/kelmarsh.py) shows wind speed, power, and system availability at
+the six Kelmarsh turbines. Select turbines, dates, and a wind speed range in the sidebar.
+
+From the repository root, select the extra for the backend you want to run.
+
+```bash
+uv run --extra web python -m examples.kelmarsh
+uv run --extra pyside6 python -m examples.kelmarsh --backend qt
+uv run --extra tui python -m examples.kelmarsh --backend textual
+```
+
+From a directory with a copy of the script, run one of these commands. uv installs the
+dependencies declared in the script. The script has 305 lines, including data loading,
+archive extraction, and caching.
+
+```bash
+uv run kelmarsh.py
+uv run --with "composeui[pyside6]" kelmarsh.py --backend qt
+uv run --with "composeui[tui]" kelmarsh.py --backend textual
+```
+
+The [sample CSV](../src/examples/kelmarsh-sample.csv.gz) has 12,096 ten-minute records from
+1 to 14 November 2016. Keep it beside the script to run offline after uv installs the
+dependencies. If the sample is absent, the script downloads the 2016 archive and extracts the
+same dates. Add `--full` to download all seven annual SCADA archives from 2016 to 2022
+(about 2.3 GB in total). The script keeps the columns it uses in Parquet files under
+`~/.cache/composeui/kelmarsh-8252025/`.
+
+The dashboard measures energy from positive power readings at ten-minute intervals.
+Capacity factor compares this production with the rated power of 2,050 kW per turbine over
+the intervals with a power reading. System availability is the mean of the reported system
+availability. The scatter chart shows up to 3,000 measurements. The table and download include
+all rows that match the sidebar filters. Textual shows the dashboard without the map.
+On the web and Qt, the map's street tiles use an internet connection.
+
+The sample keeps the timestamps and three SCADA measurements. It adds the turbine name from
+each filename and leaves invalid values blank. The rated power and turbine positions come
+from the static data. Cubico Sustainable
+Investments Ltd published the [Kelmarsh wind farm data](https://doi.org/10.5281/zenodo.8252025)
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![Kelmarsh on the web](images/kelmarsh-web.png) | ![Kelmarsh on Qt](images/kelmarsh-qt.png) | ![Kelmarsh on Textual](images/kelmarsh-textual.png) |
+
+It shows [dashboard filters and exports](user-guide/dashboards.md), a
+[large table](user-guide/tables.md#a-large-table), and [charts](user-guide/charts.md).
 
 ## Pipe form
 

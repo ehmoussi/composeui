@@ -54,6 +54,7 @@ from examples import (
     beam,
     dataexplorer,
     figureviewer,
+    kelmarsh,
     largetable,
     markdownviewer,
     pipecatalogue,
@@ -281,6 +282,13 @@ def _uberdashboard(main_view: Any, _model: Optional[Model]) -> None:
     main_view.filters.hours.value = (6, 22)
 
 
+def _kelmarsh(main_view: kelmarsh.KelmarshDashboard, _model: Optional[Model]) -> None:
+    main_view.locations.tiles = False
+    main_view.apply_arguments(argparse.Namespace(full=False))
+    main_view.jobs.wait()
+    main_view.filters.dates.value = (datetime.date(2016, 11, 2), None)
+
+
 def _uberpickups(main_view: Any, _model: Optional[Model]) -> None:
     main_view.jobs.wait()
 
@@ -345,6 +353,14 @@ def _examples() -> list[Example]:
             fits_height=TALL,
         ),
         Example("taskview", taskview.TaskMainView, _taskview, fits_height=TALL),
+        Example(
+            "kelmarsh",
+            kelmarsh.KelmarshDashboard,
+            _kelmarsh,
+            window=(1200, 1540),
+            terminal=(120, 75),
+            fits_height=("web",),
+        ),
         Example(
             "uberdashboard",
             _uberdashboard_main_view,

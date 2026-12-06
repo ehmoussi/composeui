@@ -11,6 +11,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- The Kelmarsh wind farm example filters real SCADA measurements and shows energy, capacity
+  factor, availability, charts, a turbine map, and a table with a CSV download. It includes
+  a sample for offline use and runs with uv as a standalone script.
+
 - `Mesh.from_vtk(dataset, groups=())` makes a mesh of a VTK dataset, such as a
   `vtkUnstructuredGrid`, with its fields, without PyVista: the `vtk` extra installs all it needs.
   A group is an array of the cell data that holds booleans, or the 0s and 1s that VTK keeps
