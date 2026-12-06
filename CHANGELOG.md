@@ -532,6 +532,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, a click on a cell's button or link, a check box, a drop-down list or a file path
+  of a page that no longer shows the table's rows acts on no row. Before, when new rows had
+  come since, such as from a job, it acted on the row now at the same index. The table shows
+  its rows again.
+
 - On the web, an update that changes many views at once shows in a time that grows as their
   number. Before, it grew as its square: 1,000 labels changed by a job took 4.7 s to show, and a
   page whose labels changed several times a second fell behind, to one update every 3 s. htmx

@@ -46,6 +46,7 @@ from composeui.core.view import (
     child,
     define_view,
 )
+from composeui.webcore._renderers.tables import WebTableRenderer
 from composeui.webcore.page import TAB_HEADER
 from composeui.webcore.rendertarget import TAB_QUERY
 from composeui.webcore.routes import SESSION_KEY
@@ -141,6 +142,12 @@ class _HelloApp(WebApplication[HelloMainView]):
 def _widget_id(renderer: Any) -> str:
     assert isinstance(renderer, WebRenderer)
     return renderer.widget_id
+
+
+def _cells(renderer: Any, row: int) -> str:
+    """Get the digest of a table's row that its widgets' posts name, as the page shows it."""
+    assert isinstance(renderer, WebTableRenderer)
+    return renderer._row_digest(row)  # noqa: SLF001 (what the rendered cells post)
 
 
 def _part(row: Any, name: str) -> WebRenderer[Any]:
@@ -487,13 +494,14 @@ def _pick_file(
 
 
 def _pick_cell_file(
-    session: WebSession, table_id: str, row: int, name: str, content: bytes
+    session: WebSession, table: View, row: int, name: str, content: bytes
 ) -> tuple[str, str | None] | None:
     """Hand the session a file for a table's cell, of the row and column 1, as the route does."""
+    values = {"row": str(row), "column": "1", "cells": _cells(table.renderer, row)}
     with tempfile.TemporaryDirectory() as directory:
         received = Path(directory, "upload")
         received.write_bytes(content)
-        return session.pick_file(table_id, name, received, {"row": str(row), "column": "1"})
+        return session.pick_file(_widget_id(table.renderer), name, received, values)
 
 
 def _listed(markup: str, field: WebRenderer[Any]) -> list[tuple[str, str]]:
