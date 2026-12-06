@@ -119,7 +119,10 @@ Ask of each piece of code: how many times does it run, and on how much data?
    same output.
 3. **At the sizes that apps reach,** and at 4 times that size, to see how the cost grows. The
    example [`largetable.py`](../../../src/examples/largetable.py) has a million rows.
-4. **The whole operation that the user waits for,** not only the function that changed.
+4. **The whole operation that the user waits for,** not only the function that changed. For a
+   page that updates all the time, count the updates a second that the page shows, not only
+   the server's response time: the browser's work, such as drawing a chart again, can cost
+   more.
 5. **For an app's speed,** use `benchmarks/` (see its README). The roadmap's budgets are
    measured there, and each result names its commit in `benchmarks/results/`.
 6. **Report the numbers** in the pull request: before, after, the size, the machine.
