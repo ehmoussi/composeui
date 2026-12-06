@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `Mesh.from_vtk(dataset, groups=())` makes a mesh of a VTK dataset, such as a
+  `vtkUnstructuredGrid`, with its fields, without PyVista: the `vtk` extra installs all it needs.
+  A group is an array of the cell data that holds booleans, or the 0s and 1s that VTK keeps
+  booleans as. `Mesh.from_pyvista` now also takes such a group of 0s and 1s.
+
 - A `RecordTableView`'s rows can expand to show a detail under them, a view of their own,
   such as a table of an order's parts: override `build_detail`. A click on the row's arrow
   expands it without selecting it. `expanded_rows` and `expanded_changed` hold and report the

@@ -191,6 +191,9 @@ Not on Textual.
 
 - **Picking cells and groups** (Now). A click on the 3D view emits the cell or the group under
   it.
+- **Groups of a dataset of blocks** (Next). `Mesh.from_vtk` of a `vtkMultiBlockDataSet` or a
+  `vtkPartitionedDataSetCollection`, as ParaView's readers of MED and Exodus files make one: each
+  block, a group of the file, becomes a group of the mesh, and the blocks share their points.
 - **Values at the corners of each cell** (Next). A field with a value per corner of each cell,
   such as a MED file's ELNO stress, kept as one array with an offset per cell, as VTK's
   quadrature data is. The drawn surface gives each face its own corners, so the jumps between

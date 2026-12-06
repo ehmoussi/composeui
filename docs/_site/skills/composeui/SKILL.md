@@ -386,8 +386,9 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
 - **Use `MeshView` for a 3D mesh,** with the `mesh` extra: assign a new `Mesh(points, cells,
   groups)` to change it; its arrays are read-only. `Mesh.from_meshlane` makes one of a meshlane
   or meshio mesh, such as a MED file that it reads, `Mesh.from_medcoupling` one of a
-  MEDCoupling mesh, `Mesh.from_mefikit` one of a mefikit mesh, and `Mesh.from_pyvista` one of
-  a PyVista dataset, each with the other library's fields (`fields=` names those to keep;
+  MEDCoupling mesh, `Mesh.from_mefikit` one of a mefikit mesh, `Mesh.from_pyvista` one of
+  a PyVista dataset, and `Mesh.from_vtk` one of a VTK dataset, each with the other library's
+  fields (`fields=` names those to keep;
   `from_medcoupling(mesh, fields=[...])` takes `MEDCouplingFieldDouble`s). `camera=None` fits
   the mesh. `other_cells` draws the cells outside
   `shown_groups`. `Mesh(..., fields={name: MeshField(values, on=FieldLocation.POINTS)})` holds

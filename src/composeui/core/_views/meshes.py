@@ -200,8 +200,8 @@ class Mesh:
     `cells`. A group maps its name to the numbers of its cells, e.g. the faces where a load
     applies. `fields` maps a name to a `MeshField`, values on the points or the cells, which a
     `MeshView` colors the mesh by. The mesh copies the arrays and makes them read-only: assign a
-    new mesh to change it. `from_meshlane`, `from_medcoupling`, `from_mefikit` and
-    `from_pyvista` make a mesh of the mesh of another library.
+    new mesh to change it. `from_meshlane`, `from_medcoupling`, `from_mefikit`,
+    `from_pyvista` and `from_vtk` make a mesh of the mesh of another library.
 
     It needs NumPy, which the `mesh` extra installs.
     """
@@ -584,12 +584,12 @@ class Mesh:
         """Make a mesh of a PyVista dataset, such as an `UnstructuredGrid`.
 
         Another dataset, such as a `PolyData` or an `ImageData`, becomes an `UnstructuredGrid`
-        first. Each name of `groups` names a boolean array of the grid's `cell_data`: the group
-        of the cells where it is true. `fields` names the arrays of the grid's `point_data` and
-        `cell_data` to keep as fields. None keeps each one that holds numbers, so not the
-        groups' booleans. It also leaves out VTK's own arrays, whose names start with ``vtk``,
-        such as ``vtkOriginalCellIds``. When the point data and the cell data have the same
-        name, the field is the point data.
+        first. Each name of `groups` names an array of the grid's `cell_data` that holds
+        booleans, or 0s and 1s: the group of the cells where it is true, or 1. `fields` names
+        the arrays of the grid's `point_data` and `cell_data` to keep as fields. None keeps each
+        one that holds numbers, but not the groups' arrays. It also leaves out VTK's own
+        arrays, whose names start with ``vtk``, such as ``vtkOriginalCellIds``. When the point
+        data and the cell data have the same name, the field is the point data.
 
         A cell of higher order keeps its corners, and a vertex cell is left out. A polygon, a
         polyhedron or another kind of cell raises a `ValueError`: split them into triangles and
@@ -598,54 +598,119 @@ class Mesh:
         """
         import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 
-        if isinstance(groups, str):
-            msg = f"Cannot take groups={groups!r}, a name: give a list of names, [{groups!r}]."
-            raise TypeError(msg)
+        _check_group_names(groups)
         unstructured = grid if _is_unstructured_grid(grid) else grid.cast_to_unstructured_grid()
-        points = np.asarray(unstructured.points)
-        types = np.asarray(unstructured.celltypes)
-        connectivity = np.asarray(unstructured.cell_connectivity)
         # cell_offsets: PyVista 0.48 and later, which deprecates offset
         offsets = getattr(unstructured, "cell_offsets", None)
-        starts = np.asarray(unstructured.offset if offsets is None else offsets)[:-1]
-        parts: list[_Part] = []
-        for code in np.unique(types).tolist():
-            if code not in _VTK_KINDS:
-                cells = f"VTK's {_VTK_NAMES.get(code, f'type {code}')}"
-                raise _unknown_cells(cells, "Split them first, with grid.triangulate().")
-            kind, corners = _VTK_KINDS[code]
-            if kind is not None:
-                numbers = np.flatnonzero(types == code)
-                # the cells of a type may differ in size, as Lagrange cells of two orders
-                indices = connectivity[starts[numbers, None] + np.array(corners)]
-                if kind is CellType.WEDGE:
-                    indices = _outward_wedges(points, indices)
-                parts.append((kind, indices, numbers))
-        mesh_groups: dict[str, list[NDArray[Any]]] = {}
-        for name in groups:
-            chosen = np.asarray(unstructured.cell_data[name])
-            if chosen.dtype != np.bool_:
-                msg = f"Cannot make the group {name!r} of {chosen.dtype} cell data: give booleans."
-                raise ValueError(msg)
-            mesh_groups[name] = [np.flatnonzero(chosen)]
-        point_data, cell_data = unstructured.point_data, unstructured.cell_data
-        available = [*point_data, *(name for name in cell_data if name not in point_data)]
+        cells = _VtkCells(
+            np.asarray(unstructured.points),
+            np.asarray(unstructured.celltypes),
+            np.asarray(unstructured.cell_connectivity),
+            np.asarray(unstructured.offset if offsets is None else offsets)[:-1],
+        )
+        return _vtk_mesh(
+            cells,
+            unstructured.point_data,
+            unstructured.cell_data,
+            groups,
+            fields,
+            "grid.triangulate()",
+        )
 
-        def by_default(name: str) -> bool:
-            # a group's booleans aren't numbers
-            if name.startswith("vtk"):
-                return False
-            return _colorable([point_data[name] if name in point_data else cell_data[name]])
+    @classmethod
+    def from_vtk(
+        cls,
+        dataset: VtkDataSetLike,
+        groups: Iterable[str] = (),
+        fields: Optional[Iterable[str]] = None,
+    ) -> Mesh:
+        """Make a mesh of a VTK dataset, such as a `vtkUnstructuredGrid`.
 
-        source_fields = {
-            name: (
-                _SourceField(FieldLocation.POINTS, np.asarray(point_data[name]), None)
-                if name in point_data
-                else _SourceField(FieldLocation.CELLS, np.asarray(cell_data[name]), None)
+        Another dataset, such as a `vtkPolyData` or a `vtkImageData`, becomes a
+        `vtkUnstructuredGrid` first. A PyVista dataset is a VTK dataset too. Each name of
+        `groups` names an array of the dataset's cell data that holds booleans, or the 0s and
+        1s that VTK keeps booleans as: the group of the cells where it is true, or 1. `fields`
+        names the arrays of the point data and the cell data to keep as fields. None keeps
+        each one that holds numbers, but not the groups' arrays. It also leaves out VTK's own
+        arrays, whose names start with ``vtk``, such as ``vtkOriginalCellIds``. When the point
+        data and the cell data have the same name, the field is the point data.
+
+        A cell of higher order keeps its corners, and a vertex cell is left out. A polygon, a
+        polyhedron or another kind of cell raises a `ValueError`: split them into triangles and
+        tetrahedra first, with a `vtkDataSetTriangleFilter`. A wedge whose first triangle turns
+        away from its other triangle, as VTK 9.6 turns them, is turned over. A dataset of
+        blocks, such as a `vtkMultiBlockDataSet`, raises a `TypeError`.
+
+        It needs VTK, which the `vtk` extra installs.
+        """
+        import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+        from vtkmodules.util.numpy_support import vtk_to_numpy  # noqa: PLC0415 (the vtk extra's)
+        from vtkmodules.vtkCommonCore import (  # noqa: PLC0415 (the vtk extra's)
+            VTK_BIT,
+            vtkDataArray,
+            vtkUnsignedCharArray,
+            vtkVersion,
+        )
+        from vtkmodules.vtkCommonDataModel import (  # noqa: PLC0415 (the vtk extra's)
+            vtkDataSet,
+            vtkDataSetAttributes,
+            vtkUnstructuredGrid,
+        )
+        from vtkmodules.vtkFiltersCore import vtkAppendFilter  # noqa: PLC0415 (the vtk extra's)
+
+        _check_group_names(groups)
+        if not isinstance(dataset, vtkDataSet):
+            msg = (
+                f"Cannot make a mesh of a {dataset.GetClassName()}: give a vtkDataSet, such as a"
+                " vtkUnstructuredGrid. Join a dataset's blocks first, with vtkMergeBlocks."
             )
-            for name in _picked(fields, available, by_default)
-        }
-        return _gathered(points, parts, len(types), mesh_groups, source_fields)
+            raise TypeError(msg)
+        grid = dataset
+        if not isinstance(grid, vtkUnstructuredGrid):
+            # copies the points, the cells and their data into a vtkUnstructuredGrid
+            append = vtkAppendFilter()
+            append.AddInputData(dataset)
+            append.Update()
+            grid = append.GetOutput()
+        point_count, links = grid.GetNumberOfPoints(), grid.GetCells()
+        # GetCellTypes() gives the array from VTK 9.6, which deprecates GetCellTypesArray(); an
+        # older VTK, such as ParaView's, has only GetCellTypesArray()
+        version = (vtkVersion.GetVTKMajorVersion(), vtkVersion.GetVTKMinorVersion())
+        types = grid.GetCellTypes() if version >= (9, 6) else grid.GetCellTypesArray()
+        cells = _VtkCells(
+            # a grid without points has no array of coordinates
+            vtk_to_numpy(grid.GetPoints().GetData()) if point_count else np.zeros((0, _SPACE)),
+            vtk_to_numpy(types),
+            vtk_to_numpy(links.GetConnectivityArray()),
+            vtk_to_numpy(links.GetOffsetsArray())[:-1],
+        )
+
+        def numbers(array: vtkDataArray) -> NDArray[Any]:
+            # a VTK before 9.6 makes no NumPy array of bits, such as a mask's: bytes first
+            if array.GetDataType() == VTK_BIT:
+                as_bytes = vtkUnsignedCharArray()
+                as_bytes.DeepCopy(array)
+                array = as_bytes
+            values: NDArray[Any] = vtk_to_numpy(array)
+            return values
+
+        def arrays(data: vtkDataSetAttributes) -> dict[str, NDArray[Any]]:
+            # the arrays of numbers: GetArray gives None for another array, of strings say
+            found = (data.GetArray(index) for index in range(data.GetNumberOfArrays()))
+            return {
+                array.GetName(): numbers(array)
+                for array in found
+                if array is not None and array.GetName()
+            }
+
+        return _vtk_mesh(
+            cells,
+            arrays(grid.GetPointData()),
+            arrays(grid.GetCellData()),
+            groups,
+            fields,
+            "a vtkDataSetTriangleFilter",
+        )
 
 
 class MeshioCellBlockLike(Protocol):
@@ -779,6 +844,12 @@ class PyvistaDataSetLike(Protocol):
     """Another PyVista dataset, such as a `PolyData` or an `ImageData`."""
 
     def cast_to_unstructured_grid(self, /) -> PyvistaGridLike: ...
+
+
+class VtkDataSetLike(Protocol):
+    """A VTK dataset, such as a `vtkUnstructuredGrid`, or another VTK data object."""
+
+    def GetClassName(self, /) -> str: ...  # noqa: N802 (VTK's name)
 
 
 #: cells of one kind from another library: their corners in VTK's order, and their numbers there
@@ -925,6 +996,99 @@ def _is_unstructured_grid(
     grid: Union[PyvistaGridLike, PyvistaDataSetLike],
 ) -> TypeIs[PyvistaGridLike]:
     return hasattr(grid, "celltypes")
+
+
+class _VtkCells(NamedTuple):
+    """The points and the cells of a VTK grid, as arrays."""
+
+    #: the coordinates of each point
+    points: NDArray[Any]
+    #: the VTK type of each cell
+    types: NDArray[Any]
+    #: the points of the cells, one cell after the other
+    connectivity: NDArray[Any]
+    #: the place of each cell's first point in `connectivity`
+    starts: NDArray[Any]
+
+
+def _check_group_names(groups: Iterable[str]) -> None:
+    if isinstance(groups, str):
+        msg = f"Cannot take groups={groups!r}, a name: give a list of names, [{groups!r}]."
+        raise TypeError(msg)
+
+
+def _vtk_mesh(  # noqa: PLR0913 (the grid's parts, and the arguments of from_vtk)
+    cells: _VtkCells,
+    point_data: Mapping[str, ArrayLike],
+    cell_data: Mapping[str, ArrayLike],
+    groups: Iterable[str],
+    fields: Optional[Iterable[str]],
+    splitter: str,
+) -> Mesh:
+    """Make a mesh of the arrays of a VTK grid; `splitter` splits the cells a mesh can't hold."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    points, types = cells.points, cells.types
+    parts: list[_Part] = []
+    for code in np.unique(types).tolist():
+        if code not in _VTK_KINDS:
+            name = f"VTK's {_VTK_NAMES.get(code, f'type {code}')}"
+            raise _unknown_cells(name, f"Split them first, with {splitter}.")
+        kind, corners = _VTK_KINDS[code]
+        if kind is not None:
+            numbers = np.flatnonzero(types == code)
+            # the cells of a type may differ in size, as Lagrange cells of two orders
+            indices = cells.connectivity[cells.starts[numbers, None] + np.array(corners)]
+            if kind is CellType.WEDGE:
+                indices = _outward_wedges(points, indices)
+            parts.append((kind, indices, numbers))
+    mesh_groups = {name: [_vtk_group(name, cell_data, types.shape)] for name in groups}
+    available = [*point_data, *(name for name in cell_data if name not in point_data)]
+
+    def by_default(name: str) -> bool:
+        # a group's array is no field, but a point array of the same name is
+        if name.startswith("vtk") or (name in mesh_groups and name not in point_data):
+            return False
+        return _colorable([point_data[name] if name in point_data else cell_data[name]])
+
+    source_fields = {
+        name: (
+            _SourceField(FieldLocation.POINTS, np.asarray(point_data[name]), None)
+            if name in point_data
+            else _SourceField(FieldLocation.CELLS, np.asarray(cell_data[name]), None)
+        )
+        for name in _picked(fields, available, by_default)
+    }
+    return _gathered(points, parts, len(types), mesh_groups, source_fields)
+
+
+def _vtk_group(
+    name: str, cell_data: Mapping[str, ArrayLike], shape: tuple[int, ...]
+) -> NDArray[Any]:
+    """Get the numbers of the cells of the group `name`: where its array of `cell_data` is 1."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    if name not in cell_data:
+        found = ", ".join(map(repr, cell_data)) or "none"
+        msg = f"Cannot find the group {name!r}: the arrays of the cell data are {found}."
+        raise ValueError(msg)
+    chosen = np.asarray(cell_data[name])
+    if chosen.shape != shape:
+        msg = (
+            f"Cannot make the group {name!r} of cell data of shape {chosen.shape}: give a"
+            f" value per cell, of shape {shape}."
+        )
+        raise ValueError(msg)
+    # VTK keeps booleans as 0s and 1s, PyVista's too
+    if chosen.dtype != np.bool_ and (
+        chosen.dtype.kind not in "iu" or not np.isin(chosen, (0, 1)).all()
+    ):
+        msg = (
+            f"Cannot make the group {name!r} of {chosen.dtype} cell data: give booleans,"
+            " or 0s and 1s."
+        )
+        raise ValueError(msg)
+    return np.flatnonzero(chosen)
 
 
 #: a wedge's corners with each triangle turned the other way: the wedge turned over
