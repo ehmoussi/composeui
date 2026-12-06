@@ -5,6 +5,7 @@
 .EXAMPLE
     .\make.ps1 check test
     .\make.ps1 screenshots -Examples pipeform, batman
+    .\make.ps1 widget-screenshots -Widgets ButtonView, RowInputView
     .\make.ps1 css -TailwindPlatform windows-x64
     .\make.ps1 js-check -TscPlatform win32-x64
     .\make.ps1 specs -EverystatePlatform win32-x64
@@ -17,11 +18,13 @@ param(
     [ValidateSet('format', 'check', 'check_fix', 'lint', 'mypy', 'typecheck',
         'pyright', 'pyrefly', 'ty', 'type-coverage', 'translations', 'test', 'slow-test',
         'mesh-test', 'browser-test', 'docs', 'screenshots', 'css', 'js-check', 'specs',
-        'web-deps', 'hooks', 'clean',
+        'web-deps', 'widget-screenshots', 'hooks', 'clean',
         'all')]
     [string[]] $Targets = @('all'),
     # the examples to take screenshots of (all of them when empty)
     [string[]] $Examples = @(),
+    # the widget classes to capture (all of them when empty)
+    [string[]] $Widgets = @(),
     # Tailwind's release name for this machine, detected when empty
     [string] $TailwindPlatform = '',
     # TypeScript's release name for this machine, detected when empty
@@ -370,6 +373,13 @@ function Invoke-Screenshots {
     }
 }
 
+function Invoke-WidgetScreenshots {
+    Invoke-Offscreen {
+        Invoke-Native uv (@('run', '--group', 'browser', 'python', 'docs/screenshots.py',
+            '--widgets') + $Widgets)
+    }
+}
+
 # Tailwind's standalone CLI and daisyUI's plugin files, downloaded once into css/vendor/
 function Invoke-Css {
     $platform = Get-TailwindPlatform
@@ -515,6 +525,7 @@ $actions = @{
     'browser-test' = { Invoke-BrowserTest }
     'docs'         = { Invoke-Docs }
     'screenshots'  = { Invoke-Screenshots }
+    'widget-screenshots' = { Invoke-WidgetScreenshots }
     'css'          = { Invoke-Css }
     'js-check'     = { Invoke-JsCheck }
     'specs'        = { Invoke-Specs }

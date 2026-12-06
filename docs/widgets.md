@@ -2,12 +2,14 @@
 
 This catalog lists each view that a backend renders, grouped by family.
 Each name links to its [API reference](api/view.md). The
-[user guide](user-guide/widgets.md) shows how to use them. A column per backend says whether
-the backend renders the view (✓) or not (—).
+[user guide](user-guide/widgets.md) shows how to use them. Select a screenshot to see it at
+full size. A check mark (✓) means the backend supports the view and a screenshot is pending.
+A dash (—) means the backend has no renderer for the view.
+Textual shows window menu shortcuts in the footer.
 
 ## Views
 
-These views have a renderer of their own (their `_renderer_key`).
+The key under each name identifies the view's renderer (its `_renderer_key`).
 
 ```{widget-catalog}
 :kind: views
@@ -15,9 +17,8 @@ These views have a renderer of their own (their `_renderer_key`).
 
 ## Form rows
 
-A form row is a field with its label, in a `FormView`. The form renders the row, and the
-field of the row has the renderer of the view in the second column (its
-`_field_renderer_key`).
+A form row is a field with its label, in a `FormView`. The form renders the row. The key
+under each name identifies the field's renderer (its `_field_renderer_key`).
 
 ```{widget-catalog}
 :kind: form-rows

@@ -9,8 +9,10 @@ from __future__ import annotations
 import importlib
 import inspect
 import pkgutil
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from docutils import nodes
 from docutils.parsers.rst import directives
 from sphinx.util.docutils import SphinxDirective
 
@@ -21,7 +23,6 @@ from composeui.core.registry import RendererType
 if TYPE_CHECKING:
     from types import ModuleType
 
-    from docutils import nodes
     from sphinx.application import Sphinx
 
 _KEY_ATTRIBUTES = {"views": "_renderer_key", "form-rows": "_field_renderer_key"}
@@ -40,12 +41,13 @@ def _catalog(key_attribute: str) -> list[tuple[str, str, str]]:
 
     By family, the module that defines them, then in their order there.
     """
+    public = set(view_module.__all__)
     views = [
         cls
         for module in _family_modules()
         for name, cls in vars(module).items()
         if inspect.isclass(cls)
-        and not name.startswith("_")
+        and name in public
         and cls.__module__ == module.__name__
         and issubclass(cls, view_module.View)
         and getattr(cls, key_attribute, None) is not None
@@ -73,22 +75,44 @@ class WidgetCatalog(SphinxDirective):
         "kind": lambda argument: directives.choice(argument, list(_KEY_ATTRIBUTES)),
     }
 
+    def _preview(self, name: str, backend: RendererType, *, supported: bool) -> str:
+        if not supported:
+            return "—"
+        label = f"{name} on {backend.name.title()}"
+        path = f"images/widgets/{name}-{backend.name.lower()}.png"
+        self.env.note_dependency(path)
+        if not (Path(self.env.srcdir) / path).is_file():
+            return "✓"
+        return f"![{label}]({path})"
+
     def run(self) -> list[nodes.Node]:
-        key_column = "Field renderer" if self.options["kind"] == "form-rows" else "Renderer"
         registered = _registered_keys()
         backends = "".join(f" {renderer_type.name.title()} |" for renderer_type in registered)
         # the directive is used in MyST pages, which parse nested text as Markdown
         lines = [
-            f"| View | {key_column} |{backends} What it shows |",
-            "| --- | --- |" + " :-: |" * len(registered) + " --- |",
+            f"| View |{backends}",
+            "| --- |" + " :-: |" * len(registered),
         ]
         for name, key, summary in _catalog(_KEY_ATTRIBUTES[self.options["kind"]]):
             text = " ".join(summary.split()).replace("|", "\\|")
-            shown = "".join(f" {'✓' if key in keys else '—'} |" for keys in registered.values())
-            lines.append(f"| {{py:class}}`~composeui.core.view.{name}` | `{key}` |{shown} {text} |")
-        return self.parse_text_to_nodes("\n".join(lines))  # type: ignore[no-any-return]
+            shown = "".join(
+                f" {self._preview(name, backend, supported=key in keys)} |"
+                for backend, keys in registered.items()
+            )
+            details = f"{{py:class}}`~composeui.core.view.{name}`<br>`{key}`<br>{text}"
+            lines.append(f"| {details} |{shown}")
+        content = self.parse_text_to_nodes("\n".join(lines))
+        for root in content:
+            for table in root.findall(nodes.table):
+                table["classes"].append("widget-catalog")
+            for image in root.findall(nodes.image):
+                # Sphinx links images with a display size to their original file.
+                image["width"] = "160px"
+                image["loading"] = "lazy"
+        return content  # type: ignore[no-any-return]
 
 
 def setup(app: Sphinx) -> dict[str, Any]:
     app.add_directive("widget-catalog", WidgetCatalog)
+    app.add_css_file("widget-catalog.css")
     return {"parallel_read_safe": True, "parallel_write_safe": True}
