@@ -18,6 +18,10 @@ runs: RecordTableView[Run] = child(
 )
 ```
 
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![Run names and radii appear in two table columns](../images/guide/table-records-qt.png) | ![The terminal shows the Run and Radius columns](../images/guide/table-records-textual.png) | ![The browser shows the same runs and radii](../images/guide/table-records-web.png) |
+
 - **Update.** Set `records` to update the table (`table.records = model.study.runs.above(0.1)`).
   A record changed in place, such as `table.records[0].name = "B"`, does not reach the table:
   the records are your own classes, which ComposeUI can't watch. Set new `records`, with a new
@@ -55,6 +59,8 @@ The study saves and loads the records by their type. So build the table as
 Mark a column that the user sorts and filters:
 `Column("radius", T("Radius"), sortable=True, filterable=True)`. On a `TableView`,
 `sortable_columns` and `filterable_columns` list these columns.
+
+![The active Radius filter keeps the values from 18 to 24](../images/guide/table-filters-web.png)
 
 A click on a sortable header sorts by its column: ascending, then descending, then back in
 the app's order.
@@ -119,6 +125,8 @@ variables: RecordTableView[Variable] = child(
     ],
 )
 ```
+
+![The table shows editable check boxes and choices inside its cells](../images/guide/table-cell-widgets-web.png)
 
 On a `TableView`, `cell_widgets` maps each column's index to its `CellWidget`. To give each
 row its own, see [A widget per row](#a-widget-per-row).
@@ -249,6 +257,8 @@ class StudyFilesMainView(MainView):
     )
 ```
 
+![The Mesh input file and Results output folder share one path column](../images/guide/paths-by-kind-web.png)
+
 - **The row's kind picks the widget.** The "Input file" row's "…" button picks a file, and
   the "Output folder" row's a folder. When the user changes the kind, the path cell's
   widget follows: the app does nothing. The path's text stays as it is.
@@ -301,6 +311,8 @@ class StudyInputsMainView(MainView):
         self.inputs.show_inputs([["Mesh", "mesh.med"], ["Mesh", "materials"]], folders=(1,))
 ```
 
+![The two Mesh rows show mesh.med and the materials folder in their Path cells](../images/guide/widget-per-row-web.png)
+
 - **Every backend uses it.** Qt, Textual, and the web draw each cell with the widget that
   `cell_widget` gives, and its "…" button picks a path of that kind. On the web, the list of the
   server's files opens for it, and an upload stays while a cell holds its path.
@@ -320,7 +332,7 @@ from collections.abc import Hashable
 
 import attrs
 
-from composeui.core.view import Column, MainView, RecordTableView, child, define_view
+from composeui.core.view import Column, Frame, MainView, RecordTableView, VerticalView, child, define_view
 
 
 @attrs.frozen
@@ -342,11 +354,19 @@ class PartsTableView(RecordTableView[Part]):
 
 
 @define_view
+class OrderDetail(VerticalView):
+    parts: PartsTableView
+
+
+@define_view
 class OrdersTableView(RecordTableView[Order]):
-    def build_detail(self, record: Order) -> PartsTableView:
-        return PartsTableView(
-            columns=[Column("name", "Part"), Column("quantity", "Quantity")],
-            records=list(record.parts),
+    def build_detail(self, record: Order) -> OrderDetail:
+        return OrderDetail(
+            frame=Frame(title=f"Order {record.number} items"),
+            parts=PartsTableView(
+                columns=[Column("name", "Part"), Column("quantity", "Quantity")],
+                records=list(record.parts),
+            ),
         )
 
     def has_detail(self, record: Order) -> bool:
@@ -373,6 +393,8 @@ class OrdersMainView(MainView):
             Order(102, "Dupont"),
         ]
 ```
+
+![The expanded row contains a framed Order 101 items table with Pump and Sensor](../images/guide/table-details-web.png)
 
 - **Which rows expand.** `has_detail` says which records have a detail: all of them by
   default. A row with a detail starts with an arrow. A click on the arrow expands or collapses
@@ -421,6 +443,8 @@ table.cell_styles = {
     (1, 1): CellStyle(is_enabled=False),
 }
 ```
+
+![A shared header spans two columns and colors distinguish the cell states](../images/guide/table-header-styles-web.png)
 
 - **`background`** is a color as `#rrggbb`, the same in every theme. The text on it is black
   or white, whichever reads better (`text_color`).
@@ -496,6 +520,8 @@ runs.cell_styles = {
 }
 ```
 
+![Mesh shows its start time and Load shows its queue position](../images/guide/table-job-states-web.png)
+
 The badges are optional. Each one shows the cell's text in a pill of its role's color. The
 web puts the mark inside the pill, and Qt and Textual put it before the pill.
 
@@ -516,6 +542,8 @@ screen reader support: let the cell's text say the state when it matters.
 A `SourceTableView` shows the rows of a source, such as a million results of a study. It
 never reads all the rows. It reads only the rows that it shows, a window at a time. A
 `TableView` keeps every row as text, which suits a small table that the user edits.
+
+![The source table shows sensor readings formatted to two decimal places](../images/guide/source-readings-web.png)
 
 ```python
 from composeui.core.view import ListSource, SourceTableView, T, child
@@ -569,6 +597,8 @@ These settings of the view name the columns of the source:
 - `search` finds a text in the text columns.
 - `filters` hold the filters, written as the user types them (see
   [Sorting and filtering](#sorting-and-filtering)).
+
+![The large readings table shows an active status filter and the remaining rows](../images/largetable-web.png)
 
 A click on a column's header sorts by it: ascending, descending, then in the source's
 order. The app does the same with `sort_by(column)`.
@@ -979,6 +1009,8 @@ class SamplesView(VerticalView):
     )
 ```
 
+![Temperature cells follow a color scale in both tables](../images/guide/table-colors-web.png)
+
 - **A scale without a range takes the column's.** The range goes from the lowest to the
   highest number of the column, in all the rows, also the rows that the search and the
   filters hide. So a cell keeps its color while the user filters. NaN and the infinities
@@ -1020,6 +1052,10 @@ class ResultsView(VerticalView):
         ColorLegendView, scale=ColorScale.diverging(), title="Stress (MPa)"
     )
 ```
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![The legend labels the stress scale in MPa](../images/guide/color-legend-qt.png) | ![The terminal labels the same stress scale](../images/guide/color-legend-textual.png) | ![The browser shows the same stress scale in MPa](../images/guide/color-legend-web.png) |
 
 The bar runs from the color of `low` to the color of `high`: the scale's own, else the
 legend's `low` and `high` fields. Without a range, the legend shows no values. Set `low`

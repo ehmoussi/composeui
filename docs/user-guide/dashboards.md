@@ -35,6 +35,8 @@ filters the pickups by base, by day, and by hour. A row of metrics, a bar chart,
 table show the pickups that the filters keep, and a button downloads them. The complete app is
 the [first dashboard example](../../src/examples/uberdashboard.py).
 
+![The dashboard combines filters, metrics, a chart, a map, and a table](../images/uberdashboard-web.png)
+
 ### Read the data in a task
 
 A task reads the file in a thread, so that the window shows while it reads. It returns a frame,
@@ -248,6 +250,8 @@ table keeps its own `filterable_columns`. A lazy frame needs a `DataFrameSource`
 `read_frame(path, backend=...)` reads a CSV or Parquet file that a user gave, for example the
 `path` of an [uploaded file](widgets.md#file-upload). `backend` is the library that reads it, such
 as `"polars"` or `"pandas"`. It gives a Narwhals frame: `to_native()` gives the library's own.
+
+![A file chooser, metrics, and the uploaded table share a page](../images/dataexplorer-web.png)
 
 - **A file ending in `.parquet`** reads as Parquet. `read_frame` refuses a file that isn't Parquet,
   or whose description of its columns is damaged or larger than `MAX_PARQUET_METADATA_SIZE`

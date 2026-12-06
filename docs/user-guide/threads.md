@@ -95,6 +95,8 @@ them.
     where the function can stop without a result, also in the helpers it calls. The job then
     fails with `JobCanceledError`, which is logged as information only.
 
+![The task view groups progress, the Cancel action, metrics, and task rows](../images/taskview-web.png)
+
 To report rows processed, connect a callback right after starting the job:
 
 ```python

@@ -11,6 +11,10 @@ a `PageView` with:
 - a `route`: a unique name made of letters, digits, `_`, and `-`;
 - a `page_title`: its entry in the toolbar.
 
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![The Results page shows two pipes and their radii on Qt](../images/guide/pages-qt.png) | ![The terminal shows the same results table](../images/guide/pages-textual.png) | ![The Results link is selected above the browser table](../images/guide/pages-web.png) |
+
 The view fields of a page are its content, laid out in a column:
 
 ```python
@@ -65,6 +69,10 @@ On the web, the page shown sets how wide the content grows. A subclass sets its 
 - **`WIDE`** gives room for views side by side, such as tables (at most 72rem).
 - **`FULL`** takes the whole window.
 
+| Narrow page | Wide page | Full-width page |
+| --- | --- | --- |
+| ![A narrow page leaves space on both sides of its card](../images/guide/narrow-page-web.png) | ![A wide page gives the card more room](../images/guide/wide-page-web.png) | ![A full-width page extends the card to the sides of the window](../images/guide/full-page-web.png) |
+
 ```python
 from composeui.core.view import PageWidth
 
@@ -113,6 +121,10 @@ class PipeTabs(TabView):
     history: HistoryTab = child(HistoryTab, title="History")  # another TabPage
 ```
 
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![The Details tab shows Length: 12 m beside the History tab](../images/guide/tabs-qt.png) | ![The terminal Details tab shows Length: 12 m](../images/guide/tabs-textual.png) | ![The browser Details tab shows Length: 12 m](../images/guide/tabs-web.png) |
+
 The view starts on the first tab. Code shows another tab with `current_index`, counted from
 0. `current_tab` is the tab shown. `current_changed` reports the user's picks.
 
@@ -146,6 +158,10 @@ class StudySplitter(SplitterView):
     study: StudyTree = attrs.Factory(StudyTree)  # a TreeView
     result: ResultTabs = attrs.field(factory=ResultTabs, metadata={STRETCH: 3})
 ```
+
+| Qt | Desktop web | Narrow web |
+| --- | --- | --- |
+| ![Room and detail panes sit beside each other](../images/widgets/SplitterView-qt.png) | ![A divider separates the panes at desktop width](../images/widgets/SplitterView-web.png) | ![A narrow page stacks the same panes](../images/guide/narrow-splitter-web.png) |
 
 `sizes` holds the shares of the panes (here `[1, 3]`). To share the width differently, code
 sets `sizes`.
@@ -190,6 +206,8 @@ with the up and down keys.
 
 On a narrow screen, the web keeps the borders of the panes of a vertical splitter.
 
+![A focused horizontal handle separates the pressure drop chart from the measurements table](../images/guide/vertical-splitter-web.png)
+
 ## A list of views
 
 A `ListView` shows a view per record, one above the other. For example, it shows an
@@ -220,6 +238,8 @@ class PipeList(ListView[Pipe]):  # Pipe: an attrs record
         view.length.text = f"Length: {item.length:g} m"
         return True
 ```
+
+![The Feed expander shows its length above the Drain expander](../images/guide/pipe-list-web.png)
 
 `item_key` tells the records apart. By default, the key is the record itself.
 
@@ -278,6 +298,10 @@ class AppMainView(MainView):
         self.pipe_menu.reset_dimensions.triggered.connect(self.reset_state)
 ```
 
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![The Pipe menu has a Reset Dimensions action](../images/guide/pipe-menu-qt.png) | ![The terminal shows the Reset Dimensions shortcut](../images/guide/pipe-menu-textual.png) | ![The open Pipe menu shows Reset Dimensions](../images/guide/pipe-menu-web.png) |
+
 - `triggered` emits when the user picks the entry, or presses its `shortcut`.
 - A checkable entry (`is_checkable`) changes `is_checked` before `triggered` emits, so the
   callbacks see the new state.
@@ -334,6 +358,8 @@ class StudyActions(HorizontalView):
     more: MoreButton = Factory(MoreButton)
 ```
 
+![More opens Reload original study and Save or load profiles](../images/guide/menu-button-web.png)
+
 - An entry's `triggered` emits when the user picks it, or presses its `shortcut`, as in a
   menu.
 - `variant` sets how much the button stands out, as for a `ButtonView`. It is
@@ -375,6 +401,10 @@ class AppMainView(MainView):
     toolbar: RunToolBar = Factory(RunToolBar)
 ```
 
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![The Qt toolbar has a Run action](../images/guide/toolbar-qt.png) | ![The terminal toolbar shows Run](../images/guide/toolbar-textual.png) | ![The browser header has a Run button](../images/guide/toolbar-web.png) |
+
 - A click on an entry triggers its action.
 - A checkable entry shows as pressed while it is checked.
 - When code disables the toolbar, its entries are disabled too.
@@ -411,6 +441,10 @@ class AppMainView(MainView):
     pages: Pages = Factory(Pages)
 ```
 
+| Qt | Textual | Desktop web |
+| --- | --- | --- |
+| ![The New record sidebar is docked to the window](../images/guide/sidebar-qt.png) | ![New record and Create appear in the terminal sidebar](../images/guide/sidebar-textual.png) | ![New record and Create appear beside the page](../images/guide/sidebar-web.png) |
+
 Qt docks the sidebar on the left of the window, where the user cannot close or move it.
 Textual shows it on the left of the content, and the web as a column on the left of the
 pages.
@@ -427,6 +461,8 @@ Whether the sidebar is retracted is layout, not study data.
 On a phone, the web shows the sidebar as a drawer over the page. The button in the header
 opens it. A tap beside it, or Escape, closes it.
 
+![The New record drawer opens over the narrow page](../images/guide/mobile-sidebar-web.png)
+
 In [`src/examples/pipecatalogue.py`](../../src/examples/pipecatalogue.py), the form of the
 sidebar adds pipes to the catalog beside it.
 
@@ -434,6 +470,10 @@ sidebar adds pipes to the catalog beside it.
 
 A `DialogView` is a modal message, or a confirmation with an accept button and a reject
 button (`kind=DialogKind.CONFIRM`). It starts closed, and `open()` shows it.
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![A confirmation asks to clear the form](../images/guide/dialog-qt.png) | ![A terminal modal asks to clear the form](../images/guide/dialog-textual.png) | ![The browser highlights the destructive Clear action](../images/guide/dialog-web.png) |
 
 Nothing waits for the answer, because a web request cannot wait. Connect to `accepted` and
 `rejected` instead. They emit once the dialog is closed.
@@ -518,6 +558,8 @@ dialog = EditPipeDialog()
 dialog.form.name.text = "Main pipe"
 ```
 
+![The Name field contains Main pipe](../images/guide/form-dialog-web.png)
+
 - **The form's type.** A `TypedFormDialogView` needs `form=...`, unless its subclass gives
   a default, as above. A type checker then refuses a form of another type, in the
   constructor or in an assignment. A subclass of `FormDialogView` with its own `form`
@@ -580,6 +622,8 @@ class OpenStudyDialog(ContentDialogView[FolderView]):
         super().accept()  # closes the dialog, then `accepted` emits
 ```
 
+![Open a study shows Parent folder and a list of entries](../images/guide/content-dialog-web.png)
+
 - **The content.** Any view: a `VerticalView` of a table and buttons, tabs, or a chart.
   The dialog's `text` shows above it. A `ContentDialogView` needs `content=...`, unless its
   subclass gives a default, as above. A type checker then reads `content` as a `FolderView`.
@@ -637,6 +681,8 @@ dialog = SettingsDialog()
 dialog.apply.clicked.connect(lambda: print("Applied"))  # the app's own work
 dialog.accepted.connect(lambda: print("Saved"))
 ```
+
+![The settings dialog shows the results folder and offers Apply and Save](../images/guide/dialog-buttons-web.png)
 
 - **The buttons.** Each `DialogButtonView` field shows between Cancel and OK, in the order
   of the fields (`buttons`). A click emits its `clicked`, and the dialog stays open.
@@ -719,6 +765,8 @@ class ReportMainView(MainView):
         text = "..."  # what the user sees now, e.g. built from the views
         self.write_file(self.report, functools.partial(write_report, text=text))
 ```
+
+![The confirmation highlights Replace and focuses Cancel](../images/guide/replace-file-web.png)
 
 - **`write_file(field, write)`** calls `write(path)` at once when no file is at the field's
   path. Otherwise it asks "report.txt already exists. Replace it?", and calls `write` only on

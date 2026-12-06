@@ -12,6 +12,8 @@ from os import environ
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from docutils import nodes
+
 if TYPE_CHECKING:
     from sphinx.application import Sphinx
 
@@ -73,7 +75,7 @@ sitemap_excludes = ["search.html"]
 html_title = f"ComposeUI: Python apps for desktop, terminal, and web ({_DOCS_REF})"
 html_static_path = ["_static"]
 templates_path = ["_templates"]
-html_css_files = ["versions.css", "github.css"]
+html_css_files = ["versions.css", "github.css", "guide-illustrations.css"]
 html_js_files = ["versions.js"]
 html_sidebars = {
     "**": [
@@ -134,6 +136,18 @@ def _add_site_verification(
         context["metatags"] = context.get("metatags", "") + _GOOGLE_SITE_VERIFICATION + "\n"
 
 
+def _style_guide_comparisons(app: Sphinx, doctree: nodes.document) -> None:
+    if not app.env.docname.startswith("user-guide/"):
+        return
+    for table in doctree.findall(nodes.table):
+        entries = [
+            entry for body in table.findall(nodes.tbody) for entry in body.findall(nodes.entry)
+        ]
+        if entries and all(next(entry.findall(nodes.image), None) is not None for entry in entries):
+            table["classes"].append("guide-comparison")
+
+
 def setup(app: Sphinx) -> None:
     app.connect("source-read", _link_repository_files)
     app.connect("html-page-context", _add_site_verification)
+    app.connect("doctree-read", _style_guide_comparisons)

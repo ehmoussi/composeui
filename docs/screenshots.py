@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any, Callable, Optional, cast
 
 import attrs
 import uvicorn
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Page, sync_playwright
 from qtpy.QtCore import QEvent, QObject, QPoint
 from qtpy.QtWidgets import QApplication, QToolBar
 from typing_extensions import override
@@ -115,6 +115,7 @@ class Example:
     web_window: tuple[int, int] | None = None
     web_target: str = ""
     web_ready: str = ""
+    web_action: Callable[[Page], None] | None = None
     menu_label: str = ""
     dialog: bool = False
     toolbar: bool = False
@@ -659,6 +660,8 @@ def web_screenshot(browser: Browser, example: Example, path: Path) -> None:
             page.locator(example.web_ready).wait_for()
         if example.menu_label and example.name != "FileMenu":
             page.get_by_role("button", name=example.menu_label, exact=True).click()
+        if example.web_action is not None:
+            example.web_action(page)
         page.wait_for_timeout(500)
         if "web" in example.fits_height:
             # the page's own height, under a smaller window than its views: `min-h-screen` is out
@@ -688,7 +691,7 @@ def _widget_examples() -> list[Example]:
             backends=tuple(backend for backend, keys in renderers.items() if key in keys),
             window=(550, 330),
             terminal=(52, 10 if key in _COMPACT_KEYS else 23),
-            fits_height=("qt", "textual") if key not in _WINDOW_KEYS else (),
+            fits_height=_preview_fit(key),
             on_display=key == "mesh",
             web_window=_web_preview_window(key),
             web_target=_web_preview_target(key),
@@ -730,11 +733,18 @@ _DIALOG_KEYS = {"content_dialog", "dialog", "dialog_button", "form_dialog"}
 _TOOLBAR_KEYS = {"action", "separator", "toolbar"}
 _COMPACT_KEYS = _TOOLBAR_KEYS | {"menu", "notification_bar", "router", "status_bar"}
 _MENU_LABELS = {
-    "Menu": "Rooms",
+    "Menu": "Pipe",
     "FileMenu": "File",
     "LanguageMenu": "Language",
     "MenuButtonView": "More",
 }
+
+
+def _preview_fit(key: str) -> tuple[str, ...]:
+    if key in {"main", "router", "menu"}:
+        # Keep the fixed footer below the content in the captured viewport.
+        return ("web",)
+    return ("qt", "textual") if key not in _WINDOW_KEYS else ()
 
 
 def _web_preview_target(key: str) -> str:
@@ -761,7 +771,7 @@ def _web_preview_window(key: str) -> tuple[int, int]:
     return (550, 690 if key not in _WINDOW_KEYS and key != "menu_button" else 330)
 
 
-def _capture(examples: list[Example], images: Path, *, widgets: bool, backend: str | None) -> None:
+def capture(examples: list[Example], images: Path, *, widgets: bool, backend: str | None) -> None:
     # Qt and Textual first: Playwright's sync API keeps an event loop running, which
     # Textual's own can't run beside
     svgs: dict[Path, str] = {}
@@ -790,6 +800,13 @@ def _capture(examples: list[Example], images: Path, *, widgets: bool, backend: s
         browser.close()
 
 
+def configure_offscreen() -> None:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    if os.name == "nt" and os.environ["QT_QPA_PLATFORM"] == "offscreen":
+        # Windows' offscreen Qt plugin needs a font directory to render text.
+        os.environ.setdefault("QT_QPA_FONTDIR", str(Path(os.environ["SYSTEMROOT"]) / "Fonts"))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("names", nargs="*", help="examples or widget classes to capture")
@@ -808,11 +825,8 @@ def main() -> None:
         (example,) = examples
         qt_screenshot(example, images / f"{example.name}-qt.png")
         return
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    if os.name == "nt" and os.environ["QT_QPA_PLATFORM"] == "offscreen":
-        # Windows' offscreen Qt plugin needs a font directory to render text.
-        os.environ.setdefault("QT_QPA_FONTDIR", str(Path(os.environ["SYSTEMROOT"]) / "Fonts"))
-    _capture(examples, images, widgets=args.widgets, backend=args.backend)
+    configure_offscreen()
+    capture(examples, images, widgets=args.widgets, backend=args.backend)
 
 
 if __name__ == "__main__":

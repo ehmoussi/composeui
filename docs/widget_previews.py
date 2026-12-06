@@ -42,9 +42,9 @@ class SampleGroup(v.GroupFormView):
 
 @v.define_view
 class SampleMenu(v.Menu):
-    first: v.ActionView
-    separator: v.SeparatorAction = attrs.Factory(v.SeparatorAction)
-    last: v.ActionView = v.child(v.ActionView, text="Reset", shortcut="Ctrl+R")
+    reset_dimensions: v.ActionView = v.child(
+        v.ActionView, text="Reset Dimensions", shortcut="Ctrl+R"
+    )
 
 
 @v.define_view
@@ -223,9 +223,7 @@ def _samples() -> dict[str, Callable[[], v.View]]:
         "ActionView": lambda: SampleToolbar(first=v.ActionView(text="Export", shortcut="Ctrl+E")),
         "PickFileAction": lambda: SampleToolbar(first=v.PickFileAction(text="Import rooms")),
         "SeparatorAction": lambda: SampleToolbar(first=v.ActionView(text="Export")),
-        "Menu": lambda: SampleMenu(
-            title="Rooms", first=v.ActionView(text="Export", shortcut="Ctrl+E")
-        ),
+        "Menu": lambda: SampleMenu(title="Pipe"),
         "FileMenu": v.FileMenu,
         "LanguageMenu": v.LanguageMenu,
         "MenuButtonView": lambda: SampleMenuButton(text="More"),

@@ -132,6 +132,10 @@ or text built from other fields.
   `grid_cell(GridPosition(1, 0, column_span=2), TableView, headers=["Name"])`. A field that
   needs other metadata sets its cell itself: `metadata={GRID_POSITION: (1, 0)}`.
 
+| Row | Column | Grid |
+| --- | --- | --- |
+| ![Apply and Reset sit in one row](../images/widgets/HorizontalView-web.png) | ![A room name and its Inspect button sit in one column](../images/widgets/VerticalView-qt.png) | ![Room and capacity labels align with their input fields](../images/widgets/GridView-web.png) |
+
 For panes that the user resizes, see [Resizable panes](organizing-the-window.md#resizable-panes).
 
 ### Frame a layout
@@ -139,6 +143,10 @@ For panes that the user resizes, see [Resizable panes](organizing-the-window.md#
 Set `frame=Frame(title=...)` on a `VerticalView`, `HorizontalView`, or `GridView` to draw a
 border around its content. Use `Frame()` for a border without a title, or leave out `frame`
 for no border.
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![The Results frame contains the No results yet label](../images/guide/frame-qt.png) | ![The terminal border labels the Results group](../images/guide/frame-textual.png) | ![The Results legend labels the No results yet content](../images/guide/frame-web.png) |
 
 ```python
 from composeui.core.view import T, Frame, LabelView, MainView, VerticalView, child, define_view
@@ -168,13 +176,17 @@ A `FormView` shows its rows one above the other, with their labels aligned. A
 `GroupFormView` is a form in a box with a `title`. It can be a row of another form, as the
 main pipe and the incident pipe are in `pipeform.py`.
 
+| Form | Group form |
+| --- | --- |
+| ![The pipe form has Name, Radius, Material, and Insulated fields](../images/guide/form-feedback-web.png) | ![The pipe form example groups the main and incident pipe dimensions](../images/pipeform-web.png) |
+
 Each field has three views:
 
-| View | Shows | Example |
-| --- | --- | --- |
-| `InputView` | Only the field, anywhere | A search field in a toolbar |
-| `RowInputView` | A row of a form, without a label | A field under a heading |
-| `LabelRowInputView` | A row of a form, with a `label` and an optional `help` | Most form fields |
+| View | Shows | Example | On the web |
+| --- | --- | --- | --- |
+| `InputView` | Only the field, anywhere | A search field in a toolbar | ![A standalone text field](../images/widgets/InputView-web.png) |
+| `RowInputView` | A row of a form, without a label | A field under a heading | ![A text field inside a form](../images/widgets/RowInputView-web.png) |
+| `LabelRowInputView` | A row of a form, with a `label` and an optional `help` | Most form fields | ![A text field with a Room details label](../images/widgets/LabelRowInputView-web.png) |
 
 The fields:
 
@@ -267,6 +279,8 @@ value is good:
   To refuse the value on every backend, add a check with `set_validator`, as `NameRow`
   does.
 
+![The Name field in the pipe form shows A name is required](../images/guide/form-feedback-web.png)
+
 In a [form dialog](organizing-the-window.md#form-dialogs), OK stays disabled while a check fails.
 [`src/examples/pipeform.py`](../../src/examples/pipeform.py) checks its name field, and has two
 checks of several rows.
@@ -326,6 +340,10 @@ a short message to the user, for example "Saved":
 main_view.status_bar.show_message("Saved")
 ```
 
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![Saved appears at the bottom of the window](../images/guide/status-qt.png) | ![The terminal status bar shows Saved](../images/guide/status-textual.png) | ![The web status bar shows Saved](../images/guide/status-web.png) |
+
 - **The message goes after `timeout` seconds,** 3 by default. With a `timeout` of 0, it
   stays until the next message, or until `clear_message()`.
 - **A new message replaces the previous one,** and its timeout starts again.
@@ -347,6 +365,8 @@ from composeui.core.view import LogType
 
 main_view.notify("Can't save to study.pipe: the disk is full.", LogType.ERROR)
 ```
+
+![An error notification says the disk is full](../images/guide/notification-web.png)
 
 - **A warning or an error stays** until the user closes it, the next message replaces it, or
   the app calls `main_view.clear_notification()`.
@@ -451,6 +471,8 @@ class PipeMainView(MainView):
 - **The web** shows it in the browser tab and in the page's header, before the title.
   Without an icon, the header shows the first letter of the title in a badge.
 - **Textual** shows no icon.
+
+![The default ComposeUI icon appears beside the title in the browser header](../images/widgets/MainView-web.png)
 
 ### Command-line options of your own
 

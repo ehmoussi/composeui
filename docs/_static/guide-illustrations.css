@@ -1,0 +1,11 @@
+table.guide-comparison {
+    width: 100%;
+    min-width: 28rem;
+    table-layout: fixed;
+}
+
+.guide-comparison th,
+.guide-comparison td {
+    text-align: center;
+    vertical-align: middle;
+}

@@ -94,6 +94,10 @@ ComposeUI has no offline street map yet, and no other tile server.
   it fits the points, or keeps the viewport of the user.
 - **Textual** does not show a `MapView`. The other views of the app still show.
 
+| Qt | Web |
+| --- | --- |
+| ![Three site markers appear on a tile-free Qt map](../images/widgets/MapView-qt.png) | ![The same three markers appear on a tile-free browser map](../images/widgets/MapView-web.png) |
+
 The [Uber pickups example](../../src/examples/uberpickups.py) shows up to 10,000 pickups
 for the hour that a slider picks (`uv run python -m examples.uberpickups --backend qt`, or
 `web`).
