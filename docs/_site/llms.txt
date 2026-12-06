@@ -32,7 +32,7 @@
 
 ## Examples
 
-- [Examples guide](https://ehmoussi.github.io/composeui/examples-guide.html): the example apps (pipe form, Markdown viewer, study inputs, task view, chart, catalogue, sweep, large table, first dashboard, Uber pickups, Uber pickups on a dataframe, data explorer, figure viewer, Batman, cantilever beam, web hello, Textual demo) and how to run them
+- [Examples guide](https://ehmoussi.github.io/composeui/examples-guide.html): the example apps (Kelmarsh wind farm, pipe form, Markdown viewer, study inputs, task view, chart, catalogue, sweep, large table, first dashboard, Uber pickups, Uber pickups on a dataframe, data explorer, figure viewer, Batman, cantilever beam, web hello, Textual demo) and how to run them
 
 ## Reference
 

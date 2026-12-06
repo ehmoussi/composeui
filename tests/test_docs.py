@@ -264,11 +264,20 @@ def test_each_example_has_its_row_section_and_screenshots_in_the_examples_guide(
     (section,) = [
         section for section in _sections(text).values() if section.lstrip().startswith(link)
     ]
-    # the command that runs it names the backend it starts, before the others it can take
-    commands = re.findall(rf"^uv run python -m examples\.{example}\b.*$", section, re.MULTILINE)
+    commands = re.findall(
+        rf"^uv run (?:--extra [\w-]+ )?python -m examples\.{example}\b.*$", section, re.MULTILINE
+    )
     assert commands != []
-    named = [command.partition("#")[2].strip() for command in commands if "--backend" in command]
-    assert [comment for comment in named if not comment.startswith(f"{backend};")] == []
+    # A command without an extra follows the guide's shared installation instructions.
+    extras = {"web": "web", "qt": "pyside6", "textual": "tui"}
+    for command in commands:
+        extra = re.match(r"uv run --extra ([\w-]+) ", command)
+        if extra is None:
+            if "--backend" in command:
+                assert command.partition("#")[2].strip().startswith(f"{backend};")
+        else:
+            selected = re.search(r"--backend (\w+)", command.partition("#")[0])
+            assert extra[1] == extras[backend if selected is None else selected[1]]
     screenshots = re.findall(rf"\]\((images/{example}-\w+\.png)\)", section)
     assert screenshots != []
     assert [image for image in screenshots if not (DOCS / image).is_file()] == []
