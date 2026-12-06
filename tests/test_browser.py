@@ -4467,6 +4467,18 @@ def test_the_language_menu_sets_the_page_s_language_and_title(pipe_page: Page) -
     pipe_page.goto("/")
     html = pipe_page.locator("html")
     expect(html).to_have_attribute("lang", "en")
+    # each write of `lang`, even of the same value, lays out the page's whole text again
+    pipe_page.evaluate(
+        """() => {
+          window.langWrites = 0;
+          new MutationObserver((records) => { window.langWrites += records.length; })
+            .observe(document.documentElement, {attributeFilter: ["lang"]});
+        }"""
+    )
+    with _posted(pipe_page):
+        pipe_page.get_by_role("checkbox", name="Insulated pipe").check()
+    expect(pipe_page.get_by_label("Insulation Thickness")).to_be_enabled()
+    assert pipe_page.evaluate("() => window.langWrites") == 0
 
     pipe_page.get_by_text("Language", exact=True).click()
     with _posted(pipe_page):

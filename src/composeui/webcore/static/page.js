@@ -1257,7 +1257,10 @@
   function syncPage() {
     var marker = document.getElementById("cui-page");
     if (marker === null) return;
-    document.documentElement.lang = /** @type {string} */ (marker.dataset.language);
+    var language = /** @type {string} */ (marker.dataset.language);
+    /* the page's every change calls this: a write of `lang`, even of the same value, has the
+       browser lay out all of the page's text again */
+    if (document.documentElement.lang !== language) document.documentElement.lang = language;
     var title = /** @type {string} */ (marker.dataset.title);
     if (document.title !== title) document.title = title;
   }
