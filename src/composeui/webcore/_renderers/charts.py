@@ -26,6 +26,7 @@ from composeui.core.view import (
     HeatmapView,
     PieChartView,
 )
+from composeui.webcore.rendertarget import TAB_QUERY
 from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer
 
 if TYPE_CHECKING:
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
     from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal
     from composeui.core.view import Axis, DrawnSlice, ReferenceLine, Series, Slice
+    from composeui.webcore.rendertarget import RenderTarget
 
 
 class ChartViewLike(ViewLike, Protocol):
@@ -392,7 +394,7 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
                 '<button type="button" class="btn btn-ghost btn-xs" data-chart-png="{}">'
                 "{} (PNG)</button>"
             ).format(name, text)
-        return _image_download_html(self.widget_id, text)
+        return _image_download_html(self._url(_image_path(self.widget_id)), text)
 
 
 def _figure_caption(title: str) -> Markup:
@@ -404,8 +406,17 @@ def _figure_caption(title: str) -> Markup:
     ).format(title)
 
 
-def _image_download_html(widget_id: str, text: str) -> Markup:
-    """Get the download of a figure's image that matplotlib draws, in a format picked beside it."""
+def _image_path(widget_id: str) -> str:
+    """Get the address of a figure's image in its first format, PDF."""
+    return f"/_composeui/widget/{widget_id}/image?format=pdf"
+
+
+def _image_download_html(url: str, text: str) -> Markup:
+    """Get the download of a figure's image that matplotlib draws, in a format picked beside it.
+
+    `url` is its address in its first format (`_image_path`), which the page's script
+    changes with the format and the zoom.
+    """
     options = Markup("").join(
         Markup('<option value="{}">{}</option>').format(image_format, image_format.upper())
         for image_format in ("pdf", "svg", "png")
@@ -416,8 +427,8 @@ def _image_download_html(widget_id: str, text: str) -> Markup:
         '<select class="select select-xs join-item w-auto" aria-label="Image format"'
         " data-chart-format>{options}</select>"
         '<a class="btn btn-ghost btn-xs join-item" data-chart-image download'
-        ' href="/_composeui/widget/{widget_id}/image?format=pdf">{text}</a></div>'
-    ).format(options=options, widget_id=widget_id, text=text)
+        ' href="{url}">{text}</a></div>'
+    ).format(options=options, url=url, text=text)
 
 
 def _figure_html(  # noqa: PLR0913 (the parts of a figure, each by its name)
@@ -521,7 +532,7 @@ class WebPieChartRenderer(WebRenderer[PieChartViewLike]):
         drawn = self._drawn()
         side = _PIE_SIDE if view.height is None else f"{int(view.height)}px"
         save_image_html = (
-            _image_form_html(self.widget_id, view.save_image_text)
+            _image_form_html(self.widget_id, view.save_image_text, self._target)
             if chartimage.is_available()
             else Markup()
         )
@@ -574,7 +585,7 @@ class WebPieChartRenderer(WebRenderer[PieChartViewLike]):
         return chartimage.image_name(view.title, image_format.lower()), content
 
 
-def _image_form_html(widget_id: str, text: str) -> Markup:
+def _image_form_html(widget_id: str, text: str, target: RenderTarget | None) -> Markup:
     """Get the form downloading a pie's image, in the format picked in it.
 
     A form that gets the image's address: the browser downloads it with no script, which
@@ -588,8 +599,17 @@ def _image_form_html(widget_id: str, text: str) -> Markup:
         '<form class="join" method="get" action="/_composeui/widget/{widget_id}/image">'
         '<select class="select select-xs join-item w-auto" name="format"'
         ' aria-label="Image format">{options}</select>'
+        "{tab}"
         '<button type="submit" class="btn btn-ghost btn-xs join-item">{text}</button></form>'
-    ).format(widget_id=widget_id, options=options, text=text)
+    ).format(
+        widget_id=widget_id,
+        options=options,
+        # a form's get takes its fields, not its action's query
+        tab=Markup("")
+        if target is None or target.tab is None
+        else Markup('<input type="hidden" name="{}" value="{}">').format(TAB_QUERY, target.tab),
+        text=text,
+    )
 
 
 def _slice_fill(part: DrawnSlice) -> str:
@@ -767,7 +787,7 @@ class WebHeatmapRenderer(WebRenderer[HeatmapViewLike]):
         )
         # matplotlib draws the image: no download without it
         corner = (
-            _image_download_html(self.widget_id, view.save_image_text)
+            _image_download_html(self._url(_image_path(self.widget_id)), view.save_image_text)
             if chartimage.is_available()
             else Markup()
         )

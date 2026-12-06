@@ -210,11 +210,9 @@ Not on Textual.
   the page's policy, as `make js-check` checks the scripts' types.
 - **Links that keep the state** (Now). The fields that an app names go in the page's address, so
   a copied link opens the same view.
-- **A session per tab** (Now). An option, so that two tabs of a browser do not share their
-  state. Links that keep the state need it.
 - **A warning when the tab closes** (Next). The browser's "Leave site?" prompt while the study
-  has unsaved changes, but not on Save or the app's own reloads. After a session per tab, so that
-  closing one of two tabs doesn't warn. First measure what the flag costs per request.
+  has unsaved changes, but not on Save or the app's own reloads, nor when one of two tabs that
+  share a session closes. First measure what the flag costs per request.
 - **A display delay per task** (Now). A job or a task says how often the page shows its
   changes, below the 300 ms of the jobs' poll, down to a lower limit. The page polls at the
   shortest delay of the running jobs. Only the web uses it: Qt and Textual show a result at

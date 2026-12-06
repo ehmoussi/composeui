@@ -533,6 +533,33 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   when one is built, so a request that builds none, such as a poll, sets no cookie. New and the
   check of a study build their initial view for the same id (`MainView._initial_view`): an app
   that reads it as its view is built would read the server's account instead.
+- **A session per tab** (`WebSettings.session_per_tab`, `SessionStore.per_tab`). The cookie
+  keeps only the browser's id, and the tab's address names its session (`TAB_QUERY`, `?tab=`).
+  The address goes with each request that a reload, Back or Forward makes, which the page's
+  script can't give a header. `_session_id` in `routes.py` reads the id: from the page's
+  `X-ComposeUI-Tab` header (`TAB_HEADER`, which `page.js` sends with htmx's requests and
+  `ComposeUI.fetch`), from Save's form field, or from the address of a request without
+  headers. The renderers write that address with `RenderTarget.url`: an image's, a link's
+  (a table's CSV, a console's text, a chart's image, a download's ticket), and a hidden field
+  in a form that gets its fields (a pie's image). `charts.js` keeps the field as it writes a
+  chart's image address. A page's load without the id, or with an id that names no session of
+  this browser, gets a new session and a 303 to its address. An address that no route can be
+  (`_ROUTE_PATTERN`), such as `/favicon.ico`, gets a 404 before any session is built: the
+  browser asks for its icon at each page's load. Another address of no page drops the session
+  that it made, which no tab holds. The id alone opens nothing: each store entry keeps its
+  browser (`_Entry.browser`, saved beside the session as `BROWSER_NAME`), and `_entry` compares
+  it as it compares the user. A request that builds no session, such as a poll, makes no
+  browser's id (`_owner`), so it sets no cookie. A copy of a tab's address in another tab of the
+  browser would share the session: as its page loads, `page.js` asks the other tabs on a
+  `BroadcastChannel`, and moves to the page's address without the id if one shows the session.
+  The session served the copy's load first: the page of its address opened,
+  the fragments kept for the next answer went with the page, and so could a log out that the
+  app asked for. So the tab that answers reloads, unless a Save may still answer, and the copy
+  starts no download (`askingTabs`) until no tab answered in `TAB_ANSWER_MS`: the files are the
+  other tab's. A reload asks nobody, as the page it replaces is gone. Web Locks would need no
+  answer from the other tab, but the page that a reload replaces can still hold its lock as the
+  new page asks: a reload would then lose its session. A tab that doesn't answer leaves two tabs
+  sharing a session, as without the option.
 - **The user** (`MainView.user`, `WebSettings.user_header`). `UserHeaderMiddleware` refuses a
   request whose header doesn't name one UTF-8 user, after the origin check: a request of no
   user would share another's sessions. It also refuses two of the name's or the email's header

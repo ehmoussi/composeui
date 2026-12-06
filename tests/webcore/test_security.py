@@ -13,12 +13,14 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 from starlette.testclient import TestClient
 
+from composeui.core.application import WebSettings
 from composeui.core.view import (
     StreamContent,
 )
 from composeui.webcore.headers import POLICY
 from composeui.webcore.icons import icon_url
-from composeui.webcore.page import SESSION_TAG_FIELD, SESSION_TAG_HEADER
+from composeui.webcore.page import SESSION_TAG_FIELD, SESSION_TAG_HEADER, TAB_HEADER
+from composeui.webcore.rendertarget import TAB_QUERY
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -32,6 +34,7 @@ from tests.webcore.support import (
     _element,
     _field_id,
     _HelloApp,
+    _open_tab,
     _type_name,
 )
 
@@ -54,6 +57,41 @@ def test_a_browser_cannot_reach_another_sessions_widgets(app: _HelloApp) -> None
         # while the very same id still works for its own session
         _type_name(alice, alice_view, "Alice")
         assert alice_view.form.name.text == "Alice"
+
+
+def test_a_tab_s_address_opens_its_session_in_its_own_browser_only() -> None:
+    """With a session per tab, the session's id is in the address, which may be seen.
+
+    E.g. copied to a colleague, or in a proxy's log: it opens nothing without the cookie.
+    """
+    app = _HelloApp(WebSettings(session_per_tab=True))
+    web = app.create_starlette_app()
+    with _Browser(web) as alice, _Browser(web) as mallory, _Browser(web) as stranger:
+        address, tab = _open_tab(alice)
+        alice_view = app.session_views[0]
+        _type_name(alice, alice_view, "Alice", tab)
+
+        page = mallory.get(address)
+        posted = mallory.post(
+            f"/_composeui/widget/{_field_id(alice_view.form.name)}",
+            data={"value": "x", "event": "input"},
+            headers={TAB_HEADER: tab},
+        )
+        state = mallory.get(f"/_composeui/state?{TAB_QUERY}={tab}", follow_redirects=False)
+        # not entered: a browser without a cookie, whose request builds no session
+        stranger_posted = stranger.post(
+            f"/_composeui/widget/{_field_id(alice_view.form.name)}",
+            data={"value": "x", "event": "input"},
+            headers={TAB_HEADER: tab},
+        )
+
+    assert page.url.params[TAB_QUERY] != tab  # a session of its own
+    assert 'value="Alice"' not in page.text
+    assert posted.headers["hx-refresh"] == "true"
+    assert state.status_code == 303  # no study to download: sent to a page of its own
+    assert stranger_posted.headers["hx-refresh"] == "true"
+    assert "set-cookie" not in stranger_posted.headers  # a page's load makes the browser's id
+    assert alice_view.form.name.text == "Alice"
 
 
 @pytest.mark.parametrize(

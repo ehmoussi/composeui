@@ -58,6 +58,7 @@ from composeui.webcore.order import PostOrder
 from composeui.webcore.page import NO_LINKS, jobs_poller, page_marker
 from composeui.webcore.rendertarget import RenderTarget, rendering_into
 from composeui.webcore.sessionfolder import (
+    BROWSER_NAME,
     SEEN_NAME,
     UPLOADS_FOLDER_NAME,
     USER_NAME,
@@ -1160,7 +1161,7 @@ class WebSession(RenderTarget):
     def _downloads_marker(self) -> str:
         """Name the files the page hasn't fetched yet, swapped in its own; none without any."""
         tickets = self._downloads.tickets()
-        return downloads_marker(tickets, oob=True) if tickets else ""
+        return downloads_marker(tickets, oob=True, url=self.url) if tickets else ""
 
     def take_download(self, ticket: str, *, claim: bool = True) -> DownloadedFile | None:
         """Get the file of one of this session's tickets; None if it has none.
@@ -1246,12 +1247,30 @@ class _Place(enum.Enum):
 class _Entry:
     """A session of the store, wherever it is."""
 
-    __slots__ = ("last_seen", "place", "session", "settled", "touched", "unsaveable", "user")
+    __slots__ = (
+        "browser",
+        "last_seen",
+        "place",
+        "session",
+        "settled",
+        "touched",
+        "unsaveable",
+        "user",
+    )
 
-    def __init__(self, session: WebSession | None, place: _Place, user: str | None) -> None:
+    def __init__(
+        self,
+        session: WebSession | None,
+        place: _Place,
+        user: str | None,
+        browser: str | None = None,
+    ) -> None:
         self.place = place
         #: the id of the user it belongs to (`User.id`): no other user's request gets it
         self.user = user
+        #: the id of the browser it belongs to, with a session per tab (`per_tab`): its id
+        #: is in the tab's address, which another browser's request may name too
+        self.browser = browser
         #: None while on disk
         self.session = session
         self.last_seen = time.monotonic()
@@ -1300,6 +1319,10 @@ class SessionStore:
     while it serves (`open_folder`, `FolderLock`), and which holds the cookies' key
     (`secret_key`). Hibernation saves there, and `keep_all` saves the live sessions as the
     server stops. The next server opens them. A crash loses the sessions in memory only.
+
+    With `per_tab`, each tab of a browser has a session of its own, whose id its address
+    holds (`WebSession.tab`). The id alone opens nothing: each session belongs to the
+    browser that the cookie names, which every request gives as `browser`.
     """
 
     def __init__(  # noqa: PLR0913 (each sets how the sessions live, by its name)
@@ -1311,8 +1334,11 @@ class SessionStore:
         saved: Path | SessionFolder | None = None,
         hibernation: Hibernation | None = None,
         logout_url: str | None = None,
+        per_tab: bool = False,
     ) -> None:
         self._build_session = build_session
+        #: a session per tab of a browser, named by its address, rather than per browser
+        self.per_tab = per_tab
         #: where each session's page logs the user out (`WebSettings.logout_url`)
         self._logout_url = logout_url
         self._ttl = ttl
@@ -1406,7 +1432,12 @@ class SessionStore:
             if _is_session_name(path.name, _PARTIAL_SUFFIX):
                 shutil.rmtree(path, ignore_errors=True)
             elif _SESSION_ID.fullmatch(path.name) is not None and path.is_dir():
-                entry = _Entry(None, _Place.ON_DISK, read_user(path / USER_NAME))
+                entry = _Entry(
+                    None,
+                    _Place.ON_DISK,
+                    read_user(path / USER_NAME),
+                    read_user(path / BROWSER_NAME),
+                )
                 if self._folder is not None:
                     seen = read_seen(path / SEEN_NAME)
                     # unreadable: the save's own time, never later than its last use
@@ -1433,17 +1464,22 @@ class SessionStore:
             if path.name.startswith("composeui-") and path not in named:
                 shutil.rmtree(path, ignore_errors=True)
 
-    def get(self, session_id: Any, user: str | None = None) -> WebSession | None:
+    def get(
+        self, session_id: Any, user: str | None = None, browser: str | None = None
+    ) -> WebSession | None:
         """Return the session with this id (from a cookie, so of any type), or None.
 
         Only `user`'s session: another user's is no session for this request, even with its
-        cookie. One on disk is woken. One being saved or woken is waited for: the caller is
-        never a route's coroutine, which would hold up the event loop.
+        cookie. With `per_tab`, only `browser`'s too. One on disk is woken. One being saved
+        or woken is waited for: the caller is never a route's coroutine, which would hold up
+        the event loop.
         """
-        found = self._find(session_id, user, may_create=False)
+        found = self._find(session_id, user, browser, may_create=False)
         return None if found is None else found[1]
 
-    def peek(self, session_id: Any, user: str | None = None) -> WebSession | None:
+    def peek(
+        self, session_id: Any, user: str | None = None, browser: str | None = None
+    ) -> WebSession | None:
         """Return `user`'s session with this id if in memory, as it is, else None.
 
         Never wakes, waits for, nor counts as a use of the session, which can go idle: for a
@@ -1451,18 +1487,18 @@ class SessionStore:
         """
         with self._lock:
             self._drop_expired_soon(session_id, time.monotonic())
-            entry = self._entry(session_id, user)
+            entry = self._entry(session_id, user, browser)
             return None if entry is None or entry.place is not _Place.LIVE else entry.session
 
-    def visit(self, session_id: Any, user: str | None = None) -> None:
+    def visit(self, session_id: Any, user: str | None = None, browser: str | None = None) -> None:
         """Count a use of `user`'s session with this id now, if still in memory (`peek`)."""
         with self._lock:
-            entry = self._entry(session_id, user)
+            entry = self._entry(session_id, user, browser)
             if entry is not None and entry.place is _Place.LIVE:
                 entry.last_seen = time.monotonic()
 
     def get_or_create(
-        self, session_id: Any, user: str | None = None
+        self, session_id: Any, user: str | None = None, browser: str | None = None
     ) -> tuple[str, WebSession] | None:
         """Return `user`'s session with this id as `get` does, else a new one with its own id.
 
@@ -1472,10 +1508,10 @@ class SessionStore:
         without room to wake is refused too, never replaced by a new one, which would take
         its cookie: the decision is one, under the lock, as a slot can free at any time.
         """
-        return self._find(session_id, user, may_create=True)
+        return self._find(session_id, user, browser, may_create=True)
 
     def _find(
-        self, session_id: Any, user: str | None, *, may_create: bool
+        self, session_id: Any, user: str | None, browser: str | None, *, may_create: bool
     ) -> tuple[str, WebSession] | None:
         """Find, wake or build `user`'s session, each step decided with the lock held."""
         while True:
@@ -1484,7 +1520,7 @@ class SessionStore:
                 # expire in a later check, which would drop the entry that this one then wakes
                 now = time.monotonic()
                 self._drop_expired_soon(session_id, now)
-                entry = self._entry(session_id, user)
+                entry = self._entry(session_id, user, browser)
                 if entry is None:
                     if not may_create or not self._has_room(now):
                         return None
@@ -1505,21 +1541,27 @@ class SessionStore:
             assert settled is not None  # saving or waking
             settled.wait()
         if entry is None:
-            return self._create(user)
+            return self._create(user, browser)
         return session_id, self._wake(session_id, entry)
 
-    def _entry(self, session_id: Any, user: str | None) -> _Entry | None:
-        """Get `user`'s entry with this id, None if it's another user's. With the lock held.
+    def _entry(self, session_id: Any, user: str | None, browser: str | None) -> _Entry | None:
+        """Get the entry of `user` and `browser` with this id, else None. With the lock held.
 
-        Another user's is left as it is, not woken nor waited for: their cookie may come back.
+        Another user's or browser's is left as it is, not woken nor waited for: their cookie
+        may come back. Without `per_tab`, the cookie names the session, and no entry a
+        browser.
         """
         entry = self._entries.get(session_id) if isinstance(session_id, str) else None
-        return entry if entry is not None and entry.user == user else None
+        if entry is None or entry.user != user or entry.browser != browser:
+            return None
+        return entry
 
-    def is_at_hand(self, session_id: Any, user: str | None = None) -> bool:
+    def is_at_hand(
+        self, session_id: Any, user: str | None = None, browser: str | None = None
+    ) -> bool:
         """Tell whether `get` answers at once: the session is in memory, or there is none."""
         with self._lock:
-            entry = self._entry(session_id, user)
+            entry = self._entry(session_id, user, browser)
             return entry is None or entry.place is _Place.LIVE
 
     def _drop_expired_soon(self, session_id: Any, now: float) -> None:
@@ -1582,6 +1624,8 @@ class SessionStore:
             _remove_saved(directory, self._uploads_folder)
             settled.set()
             raise
+        if self.per_tab:
+            session.tab = session_id
         # not its uploads, which the session now holds
         shutil.rmtree(directory, ignore_errors=True)
         with self._lock:
@@ -1604,14 +1648,16 @@ class SessionStore:
         entry.settled = None
         return settled
 
-    def _create(self, user: str | None) -> tuple[str, WebSession]:
+    def _create(self, user: str | None, browser: str | None) -> tuple[str, WebSession]:
         """Build a new session of `user`, which `_find` made room for (`_building`)."""
         try:
             # built outside the store's lock: building runs app code, which may be slow
             session = self._built_session()
             session_id = secrets.token_urlsafe(32)
+            if self.per_tab:
+                session.tab = session_id
             with self._lock:
-                self._entries[session_id] = _Entry(session, _Place.LIVE, user)
+                self._entries[session_id] = _Entry(session, _Place.LIVE, user, browser)
         finally:
             with self._lock:
                 self._building -= 1
@@ -1692,6 +1738,7 @@ class SessionStore:
                 # taken for an edit of the code
                 session.save_to(partial, code_edits=self._code_may_change)
                 write_user(partial / USER_NAME, entry.user)
+                write_user(partial / BROWSER_NAME, entry.browser)
                 if self._folder is not None:
                     seen = time.time() - (time.monotonic() - entry.idle_since())
                     write_seen(partial / SEEN_NAME, seen)
@@ -1746,15 +1793,16 @@ class SessionStore:
         assert self._directory is not None  # only such a server's lifespan calls it
         with self._lock:
             sessions = [
-                (session_id, entry.session, entry.user)
+                (session_id, entry.session, entry.user, entry.browser)
                 for session_id, entry in self._entries.items()
                 if entry.place is _Place.LIVE and entry.session is not None
             ]
-        for session_id, session, user in sessions:
+        for session_id, session, user, browser in sessions:
             directory = self._directory / session_id
             directory.mkdir(exist_ok=True)
             session.save_to(directory)
             write_user(directory / USER_NAME, user)
+            write_user(directory / BROWSER_NAME, browser)
 
     def drop(self, session_id: Any) -> None:
         """Close the live session with this id, as its app asked (e.g. Exit)."""

@@ -53,7 +53,12 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.webcore import session as session_module
-from composeui.webcore.page import FOLLOW_POLL_MS, SESSION_TAG_FIELD, SESSION_TAG_HEADER
+from composeui.webcore.page import (
+    FOLLOW_POLL_MS,
+    SESSION_TAG_FIELD,
+    SESSION_TAG_HEADER,
+    TAB_HEADER,
+)
 from composeui.webcore.session import Hibernation, SessionStore, WebSession
 from composeui.webcore.webapplication import (
     MAX_COOKIE_AGE,
@@ -80,6 +85,7 @@ from tests.webcore.support import (
     _field_id,
     _HelloApp,
     _Note,
+    _open_tab,
     _part,
     _pick_file,
     _session_of,
@@ -1918,3 +1924,86 @@ def test_a_session_makes_only_the_signals_something_connects(
     ]
     assert unconnected == []
     session.close()
+
+
+#: each tab of a browser has a session of its own, which its address names
+_PER_TAB = WebSettings(session_per_tab=True)
+
+
+def test_each_tab_of_a_browser_has_a_session_of_its_own_that_its_reload_and_save_keep() -> None:
+    app = _HelloApp(_PER_TAB)
+    with _Browser(app.create_starlette_app()) as browser:
+        first_address, first_tab = _open_tab(browser)
+        _type_name(browser, app.session_views[0], "Bob", first_tab)
+        second_address, second_tab = _open_tab(browser)  # the same cookie
+        reloaded = browser.get(first_address).text
+        second = browser.get(second_address).text
+        # Save's form, which carries no header: its fields as the page wrote them
+        save_form = _element(reloaded, "cui-save").descendants
+        saved = browser.post(
+            "/_composeui/state/download",
+            data={field["name"] or "": field.get("value") or "" for _, field in save_form},
+        )
+
+    assert first_tab != second_tab
+    assert len(app.session_views) == 2
+    assert 'value="Bob"' in reloaded
+    assert 'value="Bob"' not in second
+    assert saved.status_code == 200
+    assert "attachment" in saved.headers["content-disposition"]
+
+
+def test_with_a_session_per_tab_an_address_of_no_page_keeps_no_session() -> None:
+    """A browser asks for addresses of its own, such as its icon's, which no tab shows."""
+    app = _HelloApp(WebSettings(session_per_tab=True, max_sessions=1))
+    with _Browser(app.create_starlette_app()) as browser:
+        icon = browser.get("/favicon.ico")
+        built_for_icon = len(app.session_views)
+        nowhere = browser.get("/nowhere")
+        page = browser.get("/")
+
+    assert (icon.status_code, nowhere.status_code) == (404, 404)
+    assert built_for_icon == 0  # no route has a dot: the icon's costs no session
+    assert page.status_code == 200  # the session built for /nowhere left its place
+
+
+def test_with_a_session_per_tab_exit_ends_its_tab_s_session_only() -> None:
+    app = _HelloApp(_PER_TAB)
+    with _Browser(app.create_starlette_app()) as browser:
+        _, first_tab = _open_tab(browser)
+        _, second_tab = _open_tab(browser)
+        first, second = app.session_views
+        exited = browser.post(
+            f"/_composeui/widget/{_action_id(first.file_menu.exit_app)}",
+            data={"event": "triggered"},
+            headers={TAB_HEADER: first_tab},
+        )
+        stale = browser.post(
+            f"/_composeui/widget/{_field_id(first.form.name)}",
+            data={"value": "x", "event": "input"},
+            headers={TAB_HEADER: first_tab},
+        )
+        _type_name(browser, second, "Bob", second_tab)
+
+    assert exited.headers["hx-redirect"] == "/"
+    assert stale.headers["hx-refresh"] == "true"  # ended
+    assert second.form.name.text == "Bob"
+
+
+def test_with_a_session_per_tab_an_idle_session_wakes_at_its_tab_s_address() -> None:
+    app = _IdleGuestbookApp(settings=WebSettings(session_idle=0.05, session_per_tab=True))
+    clock = _Clock()
+    with (
+        mock.patch.object(session_module, "time", clock),
+        _Browser(app.create_starlette_app()) as browser,
+    ):
+        address, tab = _open_tab(browser)
+        _type_name(browser, app.session_views[0], "Bob", tab)
+        clock.now += 1.0
+        _wait_until_saved(app)
+        woken = browser.get(address)
+
+    assert str(woken.url) == address
+    assert 'value="Bob"' in woken.text
+    assert f'data-session-tab="{tab}"' in woken.text  # its requests still name it
+    assert len(app.session_views) == 2  # built again, and opened

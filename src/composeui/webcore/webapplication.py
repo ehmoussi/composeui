@@ -646,6 +646,7 @@ class WebApplication(Application[MainViewT]):
             if settings.session_idle is None
             else Hibernation(settings.session_idle, settings.max_saved_sessions),
             logout_url=settings.logout_url,
+            per_tab=settings.session_per_tab,
         )
         try:
             return create_starlette_app(

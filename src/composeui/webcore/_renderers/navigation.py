@@ -401,6 +401,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
         wrap = " flex-wrap" if toolbar else ""
         bar = self._view.notification.renderer
         notification = bar.to_html() if isinstance(bar, WebRenderer) else Markup()
+        target = self._target
         # bottom padding keeps the last row clear of the fixed status bar; the notification
         # goes above the card, outside it: it isn't the page's content
         main = Markup(
@@ -451,8 +452,11 @@ class WebMainRenderer(MainRenderer[MainView, str]):
             pollers=jobs_poller(self._view.jobs) + reload_poller(reload_instance),
             max_upload_size=self._view.max_upload_size,
             session_tag=session_tag,
+            tab=None if target is None else target.tab,
             icon=self._app_icon_url(),
-            downloads=downloads_marker(self.downloads.tickets()),
+            downloads=downloads_marker(
+                self.downloads.tickets(), url=str if target is None else target.url
+            ),
             style_links=style_links,
         )
 

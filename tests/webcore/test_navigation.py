@@ -15,6 +15,7 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 from attrs import Factory
 
+from composeui.core.application import WebSettings
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     MainView,
@@ -25,6 +26,8 @@ from composeui.core.view import (
 from composeui.webcore._renderers.actions import WebActionRenderer
 from composeui.webcore._renderers.navigation import INTERNAL_ROUTE, WebMainRenderer
 from composeui.webcore.changes import collect_dirty
+from composeui.webcore.page import TAB_HEADER
+from composeui.webcore.rendertarget import TAB_QUERY
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import (
     WebRenderer,
@@ -46,6 +49,7 @@ from tests.webcore.support import (
     _disable_on_submit,
     _element,
     _NoteMainView,
+    _open_tab,
     _swapped,
     _widget_id,
 )
@@ -156,6 +160,39 @@ def test_a_toolbar_link_shows_its_page_and_puts_its_address_in_the_history(
     # the shown page's link again: no navigation, so nothing new in the history
     again = pages_client.post(f"/_composeui/widget/{results}", data={"event": "triggered"})
     assert "HX-Push-Url" not in again.headers
+
+
+def test_with_a_session_per_tab_the_pages_addresses_name_the_tab_s_session() -> None:
+    """A reload, or Back and Forward, at a page's address comes back to the tab's session."""
+    views: list[PagesMainView] = []
+
+    class PagesApp(WebApplication[PagesMainView]):
+        @override
+        def setup_session(self, main_view: PagesMainView) -> None:
+            views.append(main_view)
+
+    app = PagesApp(build_main_view=PagesMainView, settings=WebSettings(session_per_tab=True))
+    with _Browser(app.create_starlette_app()) as client:
+        home, tab = _open_tab(client)
+        (main_view,) = views
+        results = _widget_id(main_view.router.results.action.renderer)
+        response = client.post(
+            f"/_composeui/widget/{results}", data={"event": "triggered"}, headers={TAB_HEADER: tab}
+        )
+        pushed = response.headers["HX-Push-Url"]
+        main_view.router.navigate("inputs")  # e.g. the user went on, then back
+        back = client.get(pushed)
+        assert views == [main_view]  # no new session
+        # e.g. a link to the page, opened in a new tab
+        linked, linked_tab = _open_tab(client, "/results")
+
+    assert home.endswith(f"/inputs?{TAB_QUERY}={tab}")
+    assert pushed == f"/results?{TAB_QUERY}={tab}"
+    assert str(back.url).endswith(pushed)
+    assert main_view.router.current_route == "results"
+    assert linked_tab != tab
+    assert linked.endswith(f"/results?{TAB_QUERY}={linked_tab}")
+    assert views[1].router.current_route == "results"
 
 
 @pytest.fixture

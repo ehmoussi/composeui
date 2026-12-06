@@ -413,7 +413,8 @@ For a fuller example, see [`src/examples/webhello.py`](../../src/examples/webhel
 ### How the web differs from a window
 
 - **One app state per browser.** A signed session cookie gives each browser its own main
-  view. The tabs of one browser share it. A tab still on a page of an ended session, such as
+  view. The tabs of one browser share it, unless each tab has a session of its own (see
+  [A session per tab](#a-session-per-tab)). A tab still on a page of an ended session, such as
   one from before the server restarted, reloads when the user acts on it.
 - **Each session wires its own views.** Connect the signals in the views'
   `__attrs_post_init__`, as the quickstart does: each session builds its views, so each gets
@@ -639,6 +640,51 @@ if __name__ == "__main__":
 
 The API reference of [`WebSettings`](../api/application.md) describes each field, and when to
 change it. A `WebApplication` or a `WebModelApplication` takes them as `settings=`.
+
+### A session per tab
+
+By default, the tabs of a browser share one session: what the user changes in one tab, the
+other tabs show at their next request. Set `session_per_tab` to give each tab a session of its
+own, for users who work on two studies side by side.
+
+```python
+from composeui.core.application import WebSettings, run
+from composeui.core.view import MainView, define_view
+
+
+@define_view
+class HelloMainView(MainView):
+    pass
+
+
+if __name__ == "__main__":
+    run(HelloMainView, web_settings=WebSettings(session_per_tab=True))
+```
+
+- **The tab's address names its session.** The address ends with `?tab=` and the session's id,
+  such as `/results?tab=…`. A reload, Back and Forward keep the session.
+- **A new tab starts a new session.** So does a tab opened at the app's address, or from a link
+  to a page without `?tab=`.
+- **A copy of the address starts a new session too.** A duplicated tab, or the address pasted
+  or opened from a bookmark, names the session of a tab that is still open. As its page loads,
+  it asks the other tabs, and moves to a new session if one of them shows the session. That tab
+  then reloads its page, as the copy's load can change the session, such as the page it shows.
+  A tab that the browser froze in the background doesn't answer: the two tabs then share the
+  session.
+- **The address alone opens nothing.** A session belongs to the browser whose cookie made it.
+  Another browser at the same address, such as a colleague's, gets a new session. So does
+  another user (see [Know the user behind a login proxy](#know-the-user-behind-a-login-proxy)).
+- **Each tab holds its main view in memory** until its session ends, `session_ttl` after its
+  last request, also once the user closed the tab. Each tab counts in `max_sessions`. Set
+  `session_idle` to free the memory of the tabs left idle (see
+  [Change the server's limits](#change-the-servers-limits)).
+- **A closed tab's work stays at its address only.** The app's address opens a new session, not
+  the session of a tab that the user closed. Until that session ends, the browser's history
+  opens it again, and so does a bookmark of its address.
+- **The tabs of a browser have the same `browser_id`.** Label with it the work of each browser,
+  as without a session per tab (see [Show a browser its own work](#show-a-browser-its-own-work)).
+
+Qt and Textual ignore the setting: each run of the app has one window.
 
 ### Change the look of the web app
 

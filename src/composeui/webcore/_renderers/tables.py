@@ -1862,9 +1862,11 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             return Markup()
         return Markup(
             # a plain link: htmx can't start a download
-            '<a class="btn btn-ghost btn-xs self-end" href="/_composeui/widget/{widget_id}/csv"'
-            " download>{export}</a>"
-        ).format(widget_id=self.widget_id, export=self._view.texts.get("export", ""))
+            '<a class="btn btn-ghost btn-xs self-end" href="{url}" download>{export}</a>'
+        ).format(
+            url=self._url(f"/_composeui/widget/{self.widget_id}/csv"),
+            export=self._view.texts.get("export", ""),
+        )
 
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:

@@ -19,6 +19,7 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 import attrs
 
+from composeui.core.application import WebSettings
 from composeui.core.registry import RendererType
 from composeui.core.renderer import NoRenderedObjectError, RendererContainer
 from composeui.core.view import (
@@ -54,6 +55,7 @@ from composeui.webcore._renderers.navigation import WebMainRenderer
 from composeui.webcore._renderers.tables import WebTableRenderer
 from composeui.webcore.renderers import RENDERERS
 from composeui.webcore.session import WebSession
+from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import (
     UnsupportedEventError,
     WebRenderer,
@@ -67,6 +69,7 @@ if TYPE_CHECKING:
 from tests.webcore.support import (
     _HOSTILE,
     _MAIN_VIEW_TYPES,
+    _Browser,
     _element,
     _HostileFinder,
     _part,
@@ -126,6 +129,63 @@ def test_the_listed_main_views_show_every_web_renderer() -> None:
 
     roles = {key: getattr(renderer, "_role", None) for key, renderer in RENDERERS.items()}
     assert sorted(key for key, role in roles.items() if role and role not in shown) == []
+
+
+class _HeaderlessAddresses(HTMLParser):
+    """The addresses of the backend that a page asks without its script's headers.
+
+    An image's, a link's and a form's that gets its fields: each with its query.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.addresses: list[str] = []
+        self._form: list[str] | None = None
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if tag == "form" and attributes.get("method") == "get":
+            self._form = [attributes["action"] or ""]
+        elif tag == "input" and self._form is not None and attributes.get("type") == "hidden":
+            self._form.append(f"{attributes['name']}={attributes['value']}")
+        for name in ("src", "href"):
+            address = attributes.get(name) or ""
+            # ComposeUI's own files, which every session shares
+            shared = ("/_composeui/static/", "/_composeui/icon/", "/_composeui/style/")
+            if address.startswith("/_composeui/") and not address.startswith(shared):
+                self.addresses.append(address)
+
+    @override
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "form" and self._form is not None:
+            action, *fields = self._form
+            self.addresses.append(f"{action}?{'&'.join(fields)}")
+            self._form = None
+
+
+def test_with_a_session_per_tab_every_address_a_page_asks_without_headers_names_its_tab() -> None:
+    """Its request reaches the tab's session, which only its address names."""
+    kinds: set[str] = set()
+    refused: list[tuple[str, int]] = []
+    for main_view_type in _MAIN_VIEW_TYPES:
+        app = WebApplication(
+            build_main_view=main_view_type, settings=WebSettings(session_per_tab=True)
+        )
+        with _Browser(app.create_starlette_app()) as browser:
+            finder = _HeaderlessAddresses()
+            finder.feed(browser.get("/").text)
+            for address in finder.addresses:
+                path, _, query = address.partition("?")
+                kinds.add(f"{path.rsplit('/', 1)[-1]}{'?format' if 'format=' in query else ''}")
+                status = browser.get(address, follow_redirects=False).status_code
+                if status != 200:
+                    refused.append((address, status))
+
+    # a large table's rows, a console's text, an image, and a chart's image as a link that
+    # names its format, and as a form whose select gives it
+    assert {"csv", "text", "picture", "image?format", "image"} <= kinds
+    assert refused == []
 
 
 def _poison(main_view: MainView) -> None:

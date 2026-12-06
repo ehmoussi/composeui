@@ -543,6 +543,13 @@ class WebSettings:
     #: session ends, and the open sessions keep working. Each session holds its main view,
     #: and its model if the app has one. Sessions on disk don't count.
     max_sessions: int = 1000
+    #: Whether each tab of a browser gets a session of its own, rather than every tab of
+    #: the browser sharing one. The tab's address then names its session (``?tab=``), so
+    #: that a reload keeps it. A new tab starts a new session, and so does a copy of the
+    #: address while its tab is open. Set it when users open the app in several tabs to
+    #: work on different things. Each tab then holds its main view in memory until its
+    #: session ends, also once closed (see `session_ttl` and `session_idle`).
+    session_per_tab: bool = False
     #: Seconds without a request before a session is saved to disk and its memory freed.
     #: Its next request opens it again and reloads its page. None keeps every session in
     #: memory. Set it when dozens of sessions stay open but idle. A session that holds what
