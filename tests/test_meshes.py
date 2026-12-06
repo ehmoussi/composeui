@@ -1557,6 +1557,8 @@ def test_pyvista_s_grid_image_and_polygons_give_their_cells_in_vtk_s_order_or_ra
     with pytest.raises(ValueError, match="VTK's polygon cells"):
         Mesh.from_pyvista(pentagon)
     assert len(Mesh.from_pyvista(pentagon.triangulate()).cells[CellType.TRIANGLE]) == 3
+    # a PyVista grid is a VTK grid, its booleans VTK's 0s and 1s
+    assert Mesh.from_vtk(grid, groups=["bottom"]).digest == mesh.digest
 
 
 def test_pyvista_s_cells_of_higher_order_keep_their_corners_in_vtk_s_order() -> None:
@@ -1584,3 +1586,105 @@ def test_pyvista_s_cells_of_higher_order_keep_their_corners_in_vtk_s_order() -> 
     assert mesh.cell_count == grid.n_cells
     assert _vtk_valid(_vtk_grid(mesh))
     assert _normals_point_out(_solids(mesh))
+
+
+def _vtk_array(values: Any, name: str) -> Any:
+    """Get VTK's array of `values`, named `name`."""
+    from vtkmodules.util.numpy_support import numpy_to_vtk  # noqa: PLC0415 (VTK: skipped without)
+
+    array = numpy_to_vtk(np.asarray(values), deep=True)
+    array.SetName(name)
+    return array
+
+
+def test_a_vtk_grid_gives_its_cells_its_groups_of_0s_and_1s_and_its_arrays_of_numbers() -> None:
+    pytest.importorskip("vtkmodules.vtkCommonDataModel")
+    from vtkmodules.util.numpy_support import numpy_to_vtk  # noqa: PLC0415 (VTK's)
+    from vtkmodules.vtkCommonCore import vtkBitArray, vtkStringArray  # noqa: PLC0415 (VTK's)
+
+    points, cells = _mixed_block()
+    # cells of 8, 4, 6, 5 and 4 points: each starts where the one before ends
+    source = Mesh(points, {**cells, CellType.QUAD: _bottom()})
+    grid = _vtk_grid(source)
+    count = grid.GetNumberOfCells()
+    quads = len(_bottom())
+    bottom = np.array([0] * (count - quads) + [1] * quads, dtype=np.uint8)
+    names = vtkStringArray()
+    names.SetName("name")
+    # a mask of bits, true on the first cell
+    first = vtkBitArray()
+    first.SetName("first")
+    for number in range(count):
+        names.InsertNextValue("cell")
+        first.InsertNextValue(number == 0)
+    cell_data = grid.GetCellData()
+    for array in (
+        _vtk_array(bottom, "bottom"),
+        _vtk_array(np.arange(count) % 3, "kind"),
+        _vtk_array(np.arange(count, dtype=float), "level"),
+        names,
+        first,
+        numpy_to_vtk(np.zeros(count), deep=True),  # without a name
+    ):
+        cell_data.AddArray(array)
+    grid.GetPointData().AddArray(_vtk_array(points[:, 2], "T"))
+    grid.GetPointData().AddArray(_vtk_array(points[:, 0], "bottom"))
+
+    mesh = Mesh.from_vtk(grid, groups=["bottom", "first"])
+    assert _same_cells(mesh, {**cells, CellType.QUAD: _bottom()})
+    assert _rows(mesh, mesh.groups["bottom"]) == {tuple(face) for face in _bottom().tolist()}
+    assert _rows(mesh, mesh.groups["first"]) == {
+        tuple(next(iter(source.cells.values()))[0].tolist())
+    }
+    # the named numbers, not the group's 0s and 1s nor the names; a point array of the group's
+    # name is a field
+    assert list(mesh.fields) == ["T", "bottom", "kind", "level"]
+    assert mesh.fields["T"].values.tolist() == points[:, 2].tolist()
+    assert mesh.fields["bottom"].values.tolist() == points[:, 0].tolist()
+    # each cell's value: its number in the grid
+    rows = [cell for indices in source.cells.values() for cell in indices.tolist()]
+    shown = [cell for indices in mesh.cells.values() for cell in indices.tolist()]
+    assert [rows[int(level)] for level in mesh.fields["level"].values] == shown
+    with pytest.raises(ValueError, match="'kind' of int64 cell data: give booleans, or 0s and 1s"):
+        Mesh.from_vtk(grid, groups=["kind"])
+    with pytest.raises(
+        ValueError, match="group 'T': the arrays of the cell data are 'bottom', 'kind'"
+    ):
+        Mesh.from_vtk(grid, groups=["T"])
+    cell_data.AddArray(_vtk_array(np.zeros((count, 2), dtype=np.uint8), "pairs"))
+    with pytest.raises(ValueError, match=rf"'pairs' of cell data of shape \({count}, 2\)"):
+        Mesh.from_vtk(grid, groups=["pairs"])
+
+
+def test_vtk_s_other_datasets_become_grids_and_its_polygons_and_blocks_raise() -> None:
+    pytest.importorskip("vtkmodules.vtkCommonDataModel")
+    from vtkmodules.vtkCommonCore import vtkPoints  # noqa: PLC0415 (VTK's)
+    from vtkmodules.vtkCommonDataModel import (  # noqa: PLC0415 (VTK's)
+        vtkCellArray,
+        vtkImageData,
+        vtkMultiBlockDataSet,
+        vtkPolyData,
+        vtkUnstructuredGrid,
+    )
+
+    image = vtkImageData()
+    image.SetDimensions(3, 2, 2)
+    image.GetPointData().AddArray(_vtk_array(np.arange(12.0), "T"))
+    voxels = Mesh.from_vtk(image)
+    assert len(voxels.cells[CellType.HEXAHEDRON]) == 2
+    assert _normals_point_out(voxels)
+    assert voxels.fields["T"].values.tolist() == list(range(12))
+    empty = Mesh.from_vtk(vtkUnstructuredGrid())
+    assert (empty.points.shape, empty.cell_count) == ((0, 3), 0)
+    corners = vtkPoints()
+    for corner in [(0, 0, 0), (1, 0, 0), (1.5, 1, 0), (0.5, 1.5, 0), (-0.5, 1, 0)]:
+        corners.InsertNextPoint(corner)
+    faces = vtkCellArray()
+    faces.InsertNextCell(5, range(5))
+    pentagon = vtkPolyData()
+    pentagon.SetPoints(corners)
+    pentagon.SetPolys(faces)
+    with pytest.raises(ValueError, match=r"VTK's polygon cells: .* vtkDataSetTriangleFilter\."):
+        Mesh.from_vtk(pentagon)
+    with pytest.raises(TypeError, match="of a vtkMultiBlockDataSet: give a vtkDataSet"):
+        Mesh.from_vtk(vtkMultiBlockDataSet())

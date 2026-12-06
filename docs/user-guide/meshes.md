@@ -118,11 +118,19 @@ def read_part(path: str) -> Mesh:
   `grid.cell_data["fixed"] = grid.cell_centers().points[:, 0] < 1.0` and
   `Mesh.from_pyvista(grid, groups=["fixed"])` (`pip install pyvista`). A grid's wedges can
   follow VTK 9.6 or VTK 9.7: a wedge turned the way of VTK 9.6 is turned over.
+- **VTK.** `Mesh.from_vtk(dataset, groups=())` takes a `vtkUnstructuredGrid`, or another
+  `vtkDataSet`, such as a `vtkPolyData` or a `vtkImageData`, which becomes a
+  `vtkUnstructuredGrid` first. It needs VTK only, which the `vtk` extra installs, not PyVista.
+  A PyVista dataset is a VTK dataset too. VTK keeps booleans as 0s and 1s: each name of
+  `groups` names an array of the cell data that holds booleans, or 0s and 1s. The group holds
+  the cells where the array is true, or 1. A dataset of blocks, such as a
+  `vtkMultiBlockDataSet`, raises an error: join its blocks first, with a `vtkMergeBlocks`.
 - **Cells of higher order.** A cell of higher order, such as a quadratic tetrahedron or a
   Lagrange hexahedron, keeps its corners: the mesh view draws its straight edges.
 - **Cells left out.** A vertex cell is left out, as it has nothing to draw. A polygon, a
   polyhedron or another kind of cell raises a `ValueError`. With PyVista, split them into
-  triangles and tetrahedra first, with `grid.triangulate()`.
+  triangles and tetrahedra first, with `grid.triangulate()`. With VTK, use a
+  `vtkDataSetTriangleFilter`.
 - **Groups of points.** A mesh has groups of cells only, so the groups of points are left out.
 
 Each method also makes the other library's fields, such as a temperature or a displacement,
