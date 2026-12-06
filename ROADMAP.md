@@ -178,8 +178,13 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
 - **Linked charts and a scatter plot matrix** (Next). Charts that zoom together, and a helper
   that builds a matrix of them.
 - **Timelines** (Next). Intervals on a time axis, one row per category.
-- **Points added to a series** (Next). New points sent alone to the backend, not the whole
-  series again, for live data such as a solver's residual.
+- **Charts updated in place** (Now). On the web, a chart whose points change keeps its uPlot
+  chart and takes the new points, with the user's zoom and selection. A change of its series,
+  axes or theme draws it again. Done when the live dashboard of "Budgets" reaches its budget.
+- **Points added to a series** (Now, after charts updated in place). The web sends the browser
+  only the points added at the end of a series, or the points that a moving window adds and
+  removes, for live data such as a solver's residual. The page gets the whole chart again when
+  it doesn't have the version that the change starts from.
 - **Full resolution on zoom** (Next). The web fetches the points of the range shown, for long
   series.
 
@@ -210,9 +215,14 @@ Not on Textual.
 - **A warning when the tab closes** (Next). The browser's "Leave site?" prompt while the study
   has unsaved changes, but not on Save or the app's own reloads. After a session per tab, so that
   closing one of two tabs doesn't warn. First measure what the flag costs per request.
+- **A display delay per task** (Now). A job or a task says how often the page shows its
+  changes, below the 300 ms of the jobs' poll, down to a lower limit. The page polls at the
+  shortest delay of the running jobs. Only the web uses it: Qt and Textual show a result at
+  once.
 - **Push from the server** (When needed). Server-Sent Events or websockets, if polling
-  `/_composeui/jobs` is not enough: changes shown sooner than its 300 ms while jobs run, or 2 s
-  while a page follows other sessions, or too many polls for the server.
+  `/_composeui/jobs` is not enough, even with a delay per task: changes shown sooner than its
+  300 ms while jobs run, or 2 s while a page follows other sessions, or too many polls for the
+  server.
 
 ## Deployment and users
 
@@ -292,6 +302,9 @@ Measured by [`benchmarks/`](benchmarks/README.md), on native Linux:
 
 - An hour move in the SQLite Uber example: less than 500 ms on the web.
 - The Uber CSV loads in less than 10 s.
+- A live dashboard of 8 charts of 1,000 points each, 20 metrics and a table of 10,000 rows:
+  at least 10 updates a second on the web, with one session. Measure 4 sessions too. The
+  benchmark is still to add.
 
 Add regression thresholds to CI only once there are real users, and only where results are
 reproducible.
