@@ -332,6 +332,55 @@ def test_an_app_s_own_options_apply_to_every_new_session(
     assert all('value="Ada"' in page for page in pages)
 
 
+def test_kelmarsh_shows_the_results_of_its_load_after_the_first_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("polars")
+    from examples import kelmarsh_study  # noqa: PLC0415 (optional example dependency)
+
+    served: list[Starlette] = []
+    views: list[kelmarsh_study.KelmarshStudy] = []
+    release, finished = threading.Event(), threading.Event()
+    load = kelmarsh_study.load_study_measurements
+
+    def load_after_render(
+        job: Job[kelmarsh_study.Measurements, str], full: bool
+    ) -> kelmarsh_study.Measurements:
+        assert release.wait(20)
+        return load(job, full)
+
+    def setup(view: kelmarsh_study.KelmarshStudy, model: kelmarsh_study.KelmarshStudyModel) -> None:
+        view.connect_model(model)
+        views.append(view)
+        view.jobs.running_changed.connect(lambda running: None if running else finished.set())
+
+    monkeypatch.setattr(kelmarsh_study, "load_study_measurements", load_after_render)
+    monkeypatch.setattr(sys, "argv", ["kelmarsh_study"])
+    monkeypatch.setattr(
+        "composeui.webcore.webapplication.uvicorn.run", lambda app, **_: served.append(app)
+    )
+    WebModelApplication(
+        build_main_view=kelmarsh_study.KelmarshStudy,
+        build_model=kelmarsh_study.KelmarshStudyModel,
+        setup_model=setup,
+    ).run()
+
+    with _Browser(served[0]) as client:
+        try:
+            assert "Loading measurements" in client.get("/").text
+        finally:
+            release.set()
+        assert finished.wait(20)
+        updates = client.get("/_composeui/jobs").text
+        assert "Energy produced (MWh)" in updates
+        page = client.get("/anomalies").text
+        (view,) = views
+        table = _element(page, _widget_id(view.pages.anomalies.table.renderer))
+        assert "2016-11-13 21:10" in table.text
+        status = _element(page, _widget_id(view.status.renderer))
+        assert "hidden" in status.attributes
+
+
 def test_a_web_server_that_stops_stops_the_programs_that_jobs_run(app: _HelloApp) -> None:
     # uvicorn ends on SIGTERM by sending it again once stopped: Python's exit can't stop them
     main_view = MainView()

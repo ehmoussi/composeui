@@ -11,6 +11,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- The Kelmarsh wind farm study extends the dashboard with pages for anomaly review and
+  reporting. It saves filters and SQLite annotations in a study file and includes a
+  French translation.
+
 - `WebSettings(session_per_tab=True)` gives each tab of a browser a session of its own, rather
   than one session for every tab. The tab's address names its session (`?tab=`), so that a
   reload keeps it, and a new tab, or a copy of the address, starts a new one. A session belongs
