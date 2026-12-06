@@ -234,6 +234,9 @@ from composeui.core._views.meshes import (
     OtherCells,
 )
 from composeui.core._views.navigation import (
+    BreadcrumbView,
+    Crumb,
+    LinkView,
     Router,
     SidebarView,
 )
@@ -285,6 +288,7 @@ __all__ = [
     "Axis",
     "BadgeRole",
     "BarMode",
+    "BreadcrumbView",
     "ButtonVariant",
     "ButtonView",
     "CameraPreset",
@@ -304,6 +308,7 @@ __all__ = [
     "ComboBoxView",
     "ConsoleView",
     "ContentDialogView",
+    "Crumb",
     "DateInputMixin",
     "DateInputView",
     "DateRange",
@@ -382,6 +387,7 @@ __all__ = [
     "LineShape",
     "LineStyle",
     "LineWeight",
+    "LinkView",
     "ListSource",
     "ListView",
     "LogMixin",

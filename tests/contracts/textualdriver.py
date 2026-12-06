@@ -7,16 +7,18 @@ from typing import TYPE_CHECKING, Any, Literal, Optional, cast
 
 from rich.style import Style
 from rich.text import Text
-from textual.widgets import Checkbox, Input, OptionList, RadioButton, Select, TextArea
+from textual.widgets import Checkbox, Input, Label, OptionList, RadioButton, Select, TextArea
 from textual.widgets._select import SelectCurrent, SelectOverlay
 from textual.widgets.collapsible import CollapsibleTitle
 from textual.widgets.selection_list import Selection
 
+from composeui.core.application import _add_reference_to_signals
 from composeui.core.registry import RendererType
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.widgets.composechecklist import ComposeCheckList, ComposeMultiComboBox
 from composeui.textualcore.widgets.composecombobox import ComposeComboBox
 from composeui.textualcore.widgets.composefiltertable import ComposeFilterTable
+from composeui.textualcore.widgets.composelink import ComposeBreadcrumb, ComposeLink
 from composeui.textualcore.widgets.composemenubutton import ComposeMenuPopup
 from composeui.textualcore.widgets.composeradioset import ComposeRadioSet
 from composeui.textualcore.widgets.composerange import ComposeRangeSlider
@@ -42,6 +44,7 @@ class TextualDriver:
 
     @asynccontextmanager
     async def open(self, main_view: MainView) -> AsyncGenerator[None, None]:
+        _add_reference_to_signals(main_view, None)  # as an app does
         main_view.render(RendererType.TEXTUAL)
         assert isinstance(main_view.renderer, TextualMainRenderer)
         app = main_view.renderer.app
@@ -258,6 +261,41 @@ class TextualDriver:
             await self._press("down")
         assert listed.highlighted == place
         await self._press("enter")
+
+    async def click_cell(self, view: View, position: int, column: int) -> None:
+        assert self._pilot is not None
+        widget = _widget(view)
+        assert isinstance(widget, ComposeFilterTable)
+        table = widget.table
+        x = sum(each.get_render_width(table) for each in list(table.columns.values())[:column])
+        # the header's line, then a line per row
+        await self._pilot.click(table, offset=(x + 1, position + 1))
+        await self._pilot.pause()
+
+    async def click_link(self, view: View) -> None:
+        link = _widget(view)
+        assert isinstance(link, ComposeLink)
+        # by key: `click_crumb` clicks with the mouse
+        await self._focus(link)
+        await self._press("enter")
+
+    def crumbs(self, view: View) -> list[tuple[str, bool]]:
+        breadcrumb = _widget(view)
+        assert isinstance(breadcrumb, ComposeBreadcrumb)
+        return [
+            (str(part.render()), isinstance(part, ComposeLink))
+            for part in breadcrumb.children
+            if isinstance(part, ComposeLink)
+            or (isinstance(part, Label) and not part.has_class("-separator"))
+        ]
+
+    async def click_crumb(self, view: View, text: str) -> None:
+        assert self._pilot is not None
+        breadcrumb = _widget(view)
+        assert isinstance(breadcrumb, ComposeBreadcrumb)
+        (link,) = [part for part in breadcrumb.query(ComposeLink) if str(part.render()) == text]
+        await self._pilot.click(link)
+        await self._pilot.pause()
 
     async def _to_node(self, view: View, labels: tuple[str, ...]) -> None:
         """Move the tree's cursor onto the node down `labels`, by key."""

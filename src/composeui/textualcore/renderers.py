@@ -83,6 +83,8 @@ from composeui.textualcore._renderers.inputs import (
     TextualTextEditorRenderer,
 )
 from composeui.textualcore._renderers.navigation import (
+    TextualBreadcrumbRenderer,
+    TextualLinkRenderer,
     TextualMainRenderer,
     TextualRouterRenderer,
     TextualSidebarRenderer,
@@ -148,6 +150,8 @@ RENDERERS: dict[str, Callable[[Any], Renderer[Any, Any]]] = {
     "radio_group": TextualRadioGroupRenderer,
     "range_slider": TextualRangeSliderRenderer,
     "router": TextualRouterRenderer,
+    "link": TextualLinkRenderer,
+    "breadcrumb": TextualBreadcrumbRenderer,
     "separator": TextualSeparatorRenderer,
     "sidebar": TextualSidebarRenderer,
     "splitter": TextualSplitterRenderer,

@@ -4,20 +4,50 @@ from __future__ import annotations
 
 import functools
 from typing import (
+    TYPE_CHECKING,
+    Final,
     Optional,
+    TypeVar,
 )
+from urllib.parse import urlencode
 
 import attrs
 from typing_extensions import override
 
-from composeui.core._views.base import OMIT, SESSION, UI_TEXT, View, define_view
+from composeui.core._views.base import (
+    OMIT,
+    SESSION,
+    UI_TEXT,
+    ItemDict,
+    View,
+    define_view,
+    emit_if_made,
+)
 from composeui.core._views.containers import _ROUTE_PATTERN, PageView
 from composeui.core._views.dialogs import dialogs_in
 from composeui.core.registry import RendererType, renders_on_demand
-from composeui.core.signal import Signal
+from composeui.core.signal import Signal, SignalNoArgs
 from composeui.core.translation import (
     T,
+    Translate,
+    translate_again,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+
+#: the query key that the web backend's addresses take for their tab's session
+TAB_QUERY: Final = "tab"
+
+_T = TypeVar("_T")
+
+
+def _checked_query(query: Mapping[str, _T], owner: str) -> dict[str, _T]:
+    """Get `query` as a dict; raise `ValueError` if it holds `TAB_QUERY`."""
+    if TAB_QUERY in query:
+        msg = f"{owner} can't hold {TAB_QUERY!r}: the web's addresses name their tab with it."
+        raise ValueError(msg)
+    return dict(query)
 
 
 @define_view
@@ -34,7 +64,10 @@ class Router(View):
     #: the shown page's route; change it with `navigate`. Navigation, not study data:
     #: never saved, loaded or reset
     current_route: str = attrs.field(default="", metadata={OMIT: True})
-    #: a different page is shown, by its route
+    #: what the shown page shows, such as ``{"run": "42"}``; change it with `navigate`. On
+    #: the web, it is the query of the page's address. Navigation too, as `current_route`
+    current_query: dict[str, str] = attrs.field(factory=dict, metadata={OMIT: True})
+    #: a different page is shown, or the same page with another `current_query`, by its route
     route_changed: Signal[str] = attrs.Factory(Signal[str])
 
     @override
@@ -72,13 +105,20 @@ class Router(View):
         """Get the page on `route`, or None if no page has it."""
         return next((page for page in self.pages if page.route == route), None)
 
-    def navigate(self, route: str) -> None:
-        """Show the page on `route`; raise `ValueError` if no page has it."""
+    def navigate(self, route: str, query: Optional[Mapping[str, str]] = None) -> None:
+        """Show the page on `route`, with `query` as `current_query` (none by default).
+
+        Raise `ValueError` if no page has the route, or if the query holds ``"tab"``, which
+        the web's addresses take.
+        """
         if self.page(route) is None:
             routes = [page.route for page in self.pages]
             msg = f"{type(self).__name__} has no page on {route!r}, only on {routes}."
             raise ValueError(msg)
-        is_changed = route != self.current_route
+        new_query = _checked_query(query or {}, "A query")
+        is_changed = route != self.current_route or new_query != self.current_query
+        # first: the route's change shows the page, which reads its query
+        self.current_query = new_query
         self._show(route)
         if is_changed:
             self.route_changed.emit(route)
@@ -134,3 +174,132 @@ class SidebarView(View):
     is_expanded: bool = attrs.field(default=True, metadata={OMIT: True, SESSION: True})
     #: the user retracted or expanded the sidebar; not emitted when `is_expanded` is set in code
     toggled: Signal[bool] = attrs.Factory(Signal[bool])
+
+
+def follow_link(view: View, route: str, query: Mapping[str, str]) -> None:
+    """Show the page on `route` of the router of `view`'s main view, with `query`.
+
+    Nothing happens for a view that no application shows. Raise `ValueError` if the main
+    view has no router, or no page on `route`.
+    """
+    main_view = None if view._main_view is None else view._main_view()  # noqa: SLF001 (set as the main view is built)
+    if main_view is None:
+        return
+    router = next((child for child in main_view.children_views if isinstance(child, Router)), None)
+    if router is None:
+        msg = (
+            f"{type(view).__name__} links to the route {route!r}, but the main view has no router."
+        )
+        raise ValueError(msg)
+    router.navigate(route, query)
+
+
+def _check_link_query(_view: LinkView, _attribute: object, query: Mapping[str, str]) -> None:
+    _checked_query(query, "LinkView.query")
+
+
+def _check_route(_owner: object, attribute: attrs.Attribute[str], route: str) -> None:
+    """Refuse a route that no page can have, which would make a wrong address."""
+    if route and _ROUTE_PATTERN.fullmatch(route) is None:
+        msg = (
+            f"{attribute.name} is {route!r}: a route is made of letters, digits, '_' and '-' only."
+        )
+        raise ValueError(msg)
+
+
+@define_view
+class LinkView(View):
+    """A link to a page of the app's router: a click shows the page on `route`, with `query`.
+
+    The query says what the page shows, such as ``{"run": "42"}``: the page reads it in
+    `Router.current_query`. On the web, the link has the page's address, such as
+    ``/runs?run=42``: a middle click, or a click with Ctrl, opens it in a new tab of the
+    browser, which `WebSettings.session_per_tab` gives a session of its own. Without a
+    route, a click only emits `clicked`, as a button's does.
+    """
+
+    _renderer_key = "link"
+    # as wide as its text in a row, as a button
+    default_stretch = 0
+
+    text: str = attrs.field(default="", metadata={UI_TEXT: True})
+    #: the route of the page it shows; none for a link that only emits `clicked`
+    route: str = attrs.field(default="", validator=[_check_route])
+    #: what the page shows, in `Router.current_query`
+    query: dict[str, str] = attrs.field(factory=dict, validator=[_check_link_query])
+    #: the user clicked the link, after the page it links to shows
+    clicked: SignalNoArgs = attrs.Factory(SignalNoArgs)
+
+    @property
+    def address(self) -> str:
+        """Get its page's address on the web, such as ``/runs?run=42``; empty without a route."""
+        return address_of(self.route, self.query)
+
+    def click(self) -> None:
+        """Show its page, then emit `clicked`, as the user's click does."""
+        if self.route:
+            follow_link(self, self.route, self.query)
+        emit_if_made(self, "clicked")
+
+
+def address_of(route: str, query: Mapping[str, str]) -> str:
+    """Get the web's address of the page on `route` with `query`; empty without a route."""
+    if not route:
+        return ""
+    return f"/{route}?{urlencode(query)}" if query else f"/{route}"
+
+
+def _to_query(query: Mapping[str, str]) -> dict[str, str]:
+    return ItemDict(_checked_query(query, "Crumb.query"), "Crumb.query")
+
+
+@attrs.frozen
+class Crumb:
+    """A step of a `BreadcrumbView`: its text, and the page it shows, as a `LinkView`'s."""
+
+    text: str
+    route: str = attrs.field(default="", validator=[_check_route])
+    query: dict[str, str] = attrs.field(factory=dict, converter=_to_query, hash=False)
+
+    @property
+    def address(self) -> str:
+        """Get its page's address on the web; empty without a route."""
+        return address_of(self.route, self.query)
+
+    def translated(self, translate: Translate) -> Crumb:
+        """Get it with its text translated again, if it's `TranslatedText`."""
+        text = translate_again(self.text, translate)
+        return self if text is self.text else attrs.evolve(self, text=text)
+
+
+def _to_crumbs(crumbs: Iterable[Crumb]) -> tuple[Crumb, ...]:
+    return tuple(crumbs)
+
+
+@define_view
+class BreadcrumbView(View):
+    """Where the page is, as links separated by an angle quote, e.g. "Study, Run 42, resu.med".
+
+    Each crumb but the last is a link, as a `LinkView`: a click shows its page, then emits
+    `crumb_clicked` with its index. The last crumb is the page shown, and is never a link.
+    """
+
+    _renderer_key = "breadcrumb"
+
+    crumbs: tuple[Crumb, ...] = attrs.field(default=(), converter=_to_crumbs)
+    #: its name, as a screen reader reads it out
+    label: str = attrs.field(default=T("Breadcrumb"), metadata={UI_TEXT: True})
+    #: the user clicked a crumb, by its index, after the page it links to shows
+    crumb_clicked: Signal[int] = attrs.Factory(Signal[int])
+
+    def click(self, index: int) -> None:
+        """Show the page of the crumb at `index`, then emit `crumb_clicked`, as a click does.
+
+        The last crumb isn't a link: nothing happens.
+        """
+        if not 0 <= index < len(self.crumbs) - 1:
+            return
+        crumb = self.crumbs[index]
+        if crumb.route:
+            follow_link(self, crumb.route, crumb.query)
+        emit_if_made(self, "crumb_clicked", index)

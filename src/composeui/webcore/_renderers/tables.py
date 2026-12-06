@@ -47,6 +47,7 @@ from composeui.webcore.webrenderer import (
     _file_types,
     _icon,
     _view_html,
+    link_attributes,
 )
 
 if TYPE_CHECKING:
@@ -129,6 +130,8 @@ class TableViewLike(ViewLike, Protocol):
     def shown_cell_styles(self) -> dict[tuple[int, int], CellStyle]: ...
     def is_checked(self, row: int, column: int) -> bool: ...
     def cell_widget(self, row: int, column: int) -> CellWidget | None: ...
+    def click_cell(self, row: int, column: int) -> None: ...
+    def link_address(self, row: int, column: int) -> str: ...
     def cell_style(self, row: int, column: int) -> CellStyle: ...
     def header_group(self, column: int) -> HeaderGroup | None: ...
     def column_checked(self, column: int) -> bool | None: ...
@@ -1295,8 +1298,17 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 choices=choices,
             )
         disabled = "" if self.is_enabled and not is_disabled else " disabled"
-        click = self._post({"event": "click_cell", **values})
-        if widget.kind is CellKind.LINK:
+        is_link = widget.kind is CellKind.LINK
+        address = self._view.link_address(row, column) if is_link else ""
+        # a link's address too: a stale page's row may now link to another page
+        click = self._post(
+            {"event": "click_cell", **values, **({"address": address} if address else {})}
+        )
+        if is_link and address and not disabled:
+            return Markup(
+                '<a id="{widget_id}" class="link link-primary"{link}{click}>{text}</a>'
+            ).format(widget_id=widget_id, link=link_attributes(address), click=click, text=text)
+        if is_link:
             return Markup(
                 '<button id="{widget_id}" type="button" class="link'
                 ' link-primary"{click}{disabled}>{text}</button>'
@@ -1679,10 +1691,10 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
 
     def _click_cell(self, form: Mapping[str, str]) -> None:
         cell = self._widget_cell(form, (CellKind.BUTTON, CellKind.LINK))
-        if cell is None:
+        if cell is None or form.get("address", "") != self._view.link_address(*cell):
             self._mark_dirty(self._view, self.widget_id, self._view.rows)  # as it now is
             return
-        self._view.cell_clicked.emit(*cell)
+        self._view.click_cell(*cell)
 
     def _editable_columns(self) -> list[int]:
         """Get the `editable_columns` the table has a header for."""

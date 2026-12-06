@@ -134,6 +134,19 @@
   document.addEventListener("DOMContentLoaded", function () {
     applyTheme(storedTheme());  // again, now that the menu exists: marks the current choice
   });
+  /* a link of the app (`link_attributes`): a plain click shows its page in this tab, through
+     the link's htmx post (`cui-follow`), which htmx would else start on any click. A click
+     with a key held is the browser's, as a middle click, which fires no click: a new tab or
+     window at the link's address. */
+  document.addEventListener("click", function (event) {
+    var link = /** @type {Element} */ (event.target).closest("a[data-cui-link]");
+    if (link === null || event.button !== 0 || event.ctrlKey || event.metaKey ||
+        event.shiftKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+    htmx.trigger(link, "cui-follow");
+  });
   /* menu shortcuts: Alt+Shift+<key> clicks the item marked with that key. Matched on the
      physical key (`code`), so it works whatever character the keyboard layout, or the
      Option key on macOS, would type. */
@@ -414,7 +427,10 @@
         }
       } else if (message.kind === "shown" && message.page === PAGE_ID) {
         moving = true;
-        location.replace(location.origin + location.pathname);
+        // the page's own query stays: it says what the page shows
+        var address = new URL(location.href);
+        address.searchParams.delete("tab");
+        location.replace(address.href);
       }
     });
     askingTabs = true;
@@ -562,7 +578,9 @@
      page opens it again, still shown on the server (neither event bubbles). */
   document.addEventListener("click", function (event) {
     var target = /** @type {Element} */ (event.target);
-    if (target.closest("input,select,button") === null) dispatch(target, "activate");
+    if (target.closest("input,select,button,[data-cui-link]") === null) {
+      dispatch(target, "activate");
+    }
     var closing = target.closest("[data-close-dialog]");
     if (closing !== null) /** @type {HTMLDialogElement} */ (closing.closest("dialog")).close();
   }, true);

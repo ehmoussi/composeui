@@ -26,6 +26,8 @@ from starlette.testclient import TestClient
 
 from composeui.core.renderer import RendererContainer
 from composeui.core.view import (
+    BreadcrumbView,
+    Crumb,
     DialogView,
     ImageView,
     LabelRowFloatInputView,
@@ -78,6 +80,7 @@ from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.grid import GridMainView
 from tests.heatmaps import HeatmapsMainView
 from tests.horizontal import HorizontalMainView
+from tests.links import LinksMainView
 from tests.listview import PipesMainView
 from tests.lonerows import LoneRowsMainView
 from tests.maps import MapMainView
@@ -344,6 +347,15 @@ class _PicturesMainView(MainView):
     no_picture: ImageView = child(ImageView, description="Nothing yet")
 
 
+@define_view
+class _TrailMainView(MainView):
+    """A breadcrumb whose crumbs are hostile text, a link and the page shown."""
+
+    trail: BreadcrumbView = child(
+        BreadcrumbView, crumbs=(Crumb(_HOSTILE, route="runs"), Crumb(_HOSTILE))
+    )
+
+
 #: main views showing every kind of view, between them
 _MAIN_VIEW_TYPES: list[type[MainView]] = [
     HelloMainView,
@@ -403,6 +415,8 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     SwitchMainView,
     HeatmapsMainView,
     OrderMenusMainView,
+    LinksMainView,
+    _TrailMainView,
 ]
 with contextlib.suppress(ImportError):  # the beam needs NumPy, of the mesh extra
     from examples.beam import BeamMainView

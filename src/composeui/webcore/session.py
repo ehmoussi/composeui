@@ -515,13 +515,13 @@ class WebSession(RenderTarget):
             return None
         return page_path(router.pages[0].route)
 
-    def open_route(self, route: str) -> bool:
-        """Show the page on `route`, as its address asks; False if no page has it."""
+    def open_route(self, route: str, query: Mapping[str, str] | None = None) -> bool:
+        """Show the page on `route` with `query`, as its address asks; False if no page has it."""
         with self.lock, collect_dirty():  # the whole page is sent: drop the fragments
             router = self._router
             if router is None or router.page(route) is None:
                 return False
-            router.navigate(route)
+            router.navigate(route, query)
             return True
 
     def page_html(self, reload_instance: str | None = None, style_links: Markup = NO_LINKS) -> str:
@@ -939,7 +939,8 @@ class WebSession(RenderTarget):
         """Run `apply` against the tree and return what changed, as `handle_event` does."""
         with self.lock:
             router = self._router
-            route = None if router is None else router.current_route
+            # the page shown: a new one goes in the browser's history
+            shown = None if router is None else (router.current_route, dict(router.current_query))
             main_view = self.main_view
             language, title = main_view.language, main_view.title
             poller = jobs_poller(main_view.jobs)
@@ -962,9 +963,9 @@ class WebSession(RenderTarget):
             if jobs_poller(main_view.jobs) != poller:
                 body += jobs_poller(main_view.jobs, oob=True)
             body += self._downloads_marker()
-            if router is None or router.current_route == route:
+            if router is None or (router.current_route, router.current_query) == shown:
                 return body, None
-            return body, page_path(router.current_route)
+            return body, page_path(router.current_route, router.current_query)
 
     def save_state(self, *, is_save: bool = False) -> tuple[str, bytes, str]:
         """Return a download name, the saved study (`save_study`'s) and its media type.

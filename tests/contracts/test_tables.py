@@ -10,6 +10,7 @@ import pytest
 from composeui.core.colorscale import ColorScale
 from composeui.core.view import ListSource
 from tests.colorscales import SAMPLES, ColoredTablesMainView
+from tests.links import LinksMainView
 from tests.tables import ORDERS, OrderMenusMainView
 
 if TYPE_CHECKING:
@@ -127,3 +128,15 @@ async def test_a_row_s_menu_shows_its_entries_as_its_callbacks_set_them_for_the_
         await driver.open_row_menu(orders, 0)
         assert (orders.records, orders.menu_row) == ([], None)
         assert driver.menu_entries(orders) == []
+
+
+@pytest.mark.asyncio
+async def test_a_link_cell_shows_the_page_of_its_row(driver: Driver) -> None:
+    main_view = LinksMainView()
+    router = main_view.router
+    async with driver.open(main_view):
+        async with driver.by_code():
+            router.runs.runs.sort_descending = True  # 8, then 7: a position isn't a row
+            router.runs.runs.sort_column = 0
+        await driver.click_cell(router.runs.runs, 1, 1)
+        assert (router.current_route, router.current_query) == ("run", {"run": "7"})

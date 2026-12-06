@@ -7,6 +7,7 @@ import threading
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Callable
 
+from composeui.core._views.navigation import TAB_QUERY as _TAB_QUERY
 from composeui.webcore.changes import collect_dirty
 
 if TYPE_CHECKING:
@@ -15,7 +16,7 @@ if TYPE_CHECKING:
     from composeui.webcore.webrenderer import WebRenderer
 
 #: The query parameter of an address that names the tab's session (`RenderTarget.tab`).
-TAB_QUERY = "tab"
+TAB_QUERY = _TAB_QUERY
 #: The session whose view tree is being rendered (see `rendering_into`).
 _RENDER_TARGET: ContextVar[RenderTarget | None] = ContextVar(
     "composeui_web_render_target", default=None

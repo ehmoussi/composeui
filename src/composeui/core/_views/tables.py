@@ -71,6 +71,12 @@ from composeui.core._views.files import (
     path_of_text,
     text_of_path,
 )
+from composeui.core._views.navigation import (
+    _check_route,
+    _checked_query,
+    address_of,
+    follow_link,
+)
 from composeui.core.colorscale import ColorScale, text_color
 from composeui.core.model import Model
 from composeui.core.reactivity import (
@@ -514,6 +520,11 @@ def _to_editors(editors: Mapping[str, CellWidget]) -> dict[str, CellWidget]:
     return ItemDict(editors, "CellWidget.editors")
 
 
+def _to_query_columns(columns: Mapping[str, int]) -> dict[str, int]:
+    owner = "CellWidget.query_columns"
+    return ItemDict(_checked_query(columns, owner), owner)
+
+
 @attrs.frozen
 class CellWidget:
     """A widget in each cell of a table's column, by `TableMixin.cell_widgets`.
@@ -521,7 +532,10 @@ class CellWidget:
     A check box and a combobox edit their cell when the column is in `editable_columns`.
     Then `cell_edited` emits the new text, as for a typed edit; a check box's text comes
     from `CHECKED_TEXTS`. Else they only show the cell's text. A button and a link emit
-    `cell_clicked`, and the user never types in their cells.
+    `cell_clicked`, and the user never types in their cells. A link with a `route` shows
+    that page of the app's router first, as a `LinkView` does, with a query of the row's
+    cells (`query_columns`): ``CellWidget.link("runs", {"run": 0})`` links each row to the
+    page of its run, by the id in its first column. On the web, it opens in a new tab too.
 
     A file path cell is typed in, and its "…" button picks a file, as `FilePathInputView`'s
     does: the toolkit's file dialog on Qt and Textual, an upload on the web, whose copy the
@@ -567,6 +581,12 @@ class CellWidget:
     kind_column: int = 0
     editors: dict[str, CellWidget] = attrs.field(
         factory=dict[str, "CellWidget"], converter=_to_editors, hash=False
+    )
+    #: the route of a link's page, as `LinkView.route`; none for a link that only clicks
+    route: str = attrs.field(default="", validator=[_check_route])
+    #: a link's query, by its keys: the column of the row's cell that holds each value
+    query_columns: dict[str, int] = attrs.field(
+        factory=dict[str, int], converter=_to_query_columns, hash=False
     )
 
     def translated(self, translate: Translate) -> CellWidget:
@@ -626,8 +646,15 @@ class CellWidget:
         return cls(CellKind.BUTTON, text=text)
 
     @classmethod
-    def link(cls) -> CellWidget:
-        return cls(CellKind.LINK)
+    def link(cls, route: str = "", query_columns: Optional[Mapping[str, int]] = None) -> CellWidget:
+        return cls(CellKind.LINK, route=route, query_columns=dict(query_columns or {}))
+
+    def query(self, cells: Sequence[str]) -> dict[str, str]:
+        """Get a link's query in the row `cells`: an empty value for a column it lacks."""
+        return {
+            key: cells[column] if column < len(cells) else ""
+            for key, column in self.query_columns.items()
+        }
 
     @classmethod
     def file_path(
@@ -1338,6 +1365,23 @@ class TableMixin:
         if widget is None:
             return None
         return widget.for_row(self.rows[row] if row < len(self.rows) else [])
+
+    def link_address(self, row: int, column: int) -> str:
+        """Get the web's address of a link cell's page; empty for a cell without a route."""
+        widget = self.cell_widget(row, column)
+        if widget is None or widget.kind is not CellKind.LINK:
+            return ""
+        return address_of(widget.route, widget.query(self.rows[row]))
+
+    def click_cell(self, row: int, column: int) -> None:
+        """Click a button or a link cell, by its index in `rows`, as the user does.
+
+        A link with a route shows its page, then `cell_clicked` emits the cell.
+        """
+        widget = self.cell_widget(row, column)
+        if widget is not None and widget.kind is CellKind.LINK and widget.route:
+            follow_link(cast("View", self), widget.route, widget.query(self.rows[row]))
+        self.cell_clicked.emit(row, column)
 
     def is_cell_editable(self, row: int, column: int) -> bool:
         """Tell whether the user edits a cell: in `editable_columns`, and not disabled."""

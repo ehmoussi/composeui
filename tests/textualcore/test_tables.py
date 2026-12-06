@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Optional
 
 from attrs import Factory
 from rich.color import Color
+from rich.style import Style
 from textual.app import App
 from textual.binding import Binding
 from textual.coordinate import Coordinate
@@ -61,6 +62,7 @@ from composeui.textualcore.widgets.composetable import (
 from examples.pipeform import PipeMainView
 from examples.studyinputs import KIND, PATH, StudyInputsMainView
 from tests.horizontal import HorizontalMainView
+from tests.links import LinksMainView
 from tests.studyfiles import StudyFilesTableMainView, StudyPathsMainView
 from tests.tables import (
     ORDERS,
@@ -1875,3 +1877,33 @@ async def test_a_row_menu_s_entry_acts_only_from_the_list_of_an_enabled_table() 
         await pilot.press("enter")  # Open, from the list of an enabled table
         await pilot.pause()
         assert picked == [2]
+
+
+@pytest.mark.asyncio
+async def test_a_link_cell_has_a_link_s_color_in_each_theme() -> None:
+    view = LinksMainView()
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+    box = _widget(view.router.runs.runs)
+    assert isinstance(box, ComposeFilterTable)
+    link = _widget(view.router.runs.latest)
+
+    def cell_and_link_colors() -> tuple[Optional[Color], Optional[Color]]:
+        cell = box.table.get_row_at(0)[1]
+        assert isinstance(cell.style, Style)
+        assert cell.style.underline
+        return cell.style.color, link.rich_style.color
+
+    async with app.run_test() as pilot:
+        # filled before the table was styled: drawn again in the theme's color
+        await _wait_until(pilot, lambda: len(set(cell_and_link_colors())) == 1)
+        dark, _ = cell_and_link_colors()
+        assert dark is not None
+        box.table.cursor_coordinate = Coordinate(1, 1)
+        app.theme = "textual-light"  # another primary color
+        await _wait_until(pilot, lambda: cell_and_link_colors() != (dark, dark))
+        light, shown = cell_and_link_colors()
+        assert light == shown
+        assert box.table.cursor_coordinate == Coordinate(1, 1)  # not drawn from scratch

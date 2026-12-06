@@ -84,6 +84,8 @@ from composeui.qtcore._renderers.inputs import (
     QtTextEditorRenderer,
 )
 from composeui.qtcore._renderers.navigation import (
+    QtBreadcrumbRenderer,
+    QtLinkRenderer,
     QtMainRenderer,
     QtRouterRenderer,
     QtSidebarRenderer,
@@ -152,6 +154,8 @@ RENDERERS: dict[str, Callable[[Any], Renderer[Any, Any]]] = {
     "radio_group": QtRadioGroupRenderer,
     "range_slider": QtRangeSliderRenderer,
     "router": QtRouterRenderer,
+    "link": QtLinkRenderer,
+    "breadcrumb": QtBreadcrumbRenderer,
     "separator": QtSeparatorRenderer,
     "sidebar": QtSidebarRenderer,
     "splitter": QtSplitterRenderer,

@@ -25,9 +25,11 @@ from composeui.core.translation import (
     translator,
 )
 from composeui.core.view import (
+    BreadcrumbView,
     ButtonView,
     CellWidget,
     Column,
+    Crumb,
     GroupFormView,
     LabelRowComboBoxView,
     LanguageMenu,
@@ -480,6 +482,29 @@ def test_a_cell_button_s_text_follows_the_language(
     assert main_view.runs.cell_widgets[0].text == "Relancer"
     main_view.set_language("en")
     assert main_view.tasks.cell_widgets[0].text == "Retry"
+
+
+@define_view
+class TrailMainView(MainView):
+    trail: BreadcrumbView = child(
+        BreadcrumbView, crumbs=(Crumb(T("Runs"), route="runs"), Crumb("resu.med"))
+    )
+
+
+def test_a_breadcrumb_s_crumbs_and_name_follow_the_language(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "fr.json").write_text(json.dumps({"Runs": "Calculs"}), encoding="utf-8")
+    monkeypatch.setattr(TrailMainView, "translations_dir", tmp_path)
+    main_view = TrailMainView()
+
+    main_view.set_language("fr")
+    trail = main_view.trail
+    assert [crumb.text for crumb in trail.crumbs] == ["Calculs", "resu.med"]
+    assert trail.crumbs[0].route == "runs"
+    assert trail.label == "Fil d'Ariane"  # ComposeUI's own text
+    main_view.set_language("en")
+    assert [crumb.text for crumb in trail.crumbs] == ["Runs", "resu.med"]
 
 
 def test_the_language_menu_offers_the_catalogs_languages(tmp_path: Path) -> None:
