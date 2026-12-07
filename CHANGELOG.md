@@ -11,6 +11,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- Qt takes a `Theme`'s corners and border: `radius_field` rounds the fields, the drop-down lists
+  and the buttons, `radius_box` the groups, and `radius_selector` the checkboxes. A theme that
+  sets none of them leaves Qt's Fusion style as it was.
+
 - `ConsoleView.line_filter` shows only the lines that it accepts, such as the errors, and keeps
   the others: they show again when the filter changes. Search and Copy all take the lines
   shown, and Save output the whole text.

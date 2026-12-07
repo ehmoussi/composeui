@@ -1,13 +1,21 @@
-"""The app's `Theme` on Qt: Fusion, a palette of the system's color scheme, and the font."""
+"""The app's `Theme` on Qt: Fusion, a palette of the system's color scheme, the font and shapes."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional, cast
 
 from qtpy.QtCore import QObject, Qt, Signal, Slot
-from qtpy.QtGui import QColor, QPalette
+from qtpy.QtGui import QColor, QFont, QFontInfo, QPalette
 
-from composeui.core.theme import MIN_CONTRAST, colors_of, contrast, font_families, hex_color
+from composeui.core._files import scratch_directory
+from composeui.core.theme import (
+    MIN_CONTRAST,
+    colors_of,
+    contrast,
+    font_families,
+    hex_color,
+    shapes_of,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -41,6 +49,9 @@ class AppTheme(QObject):
             font = app.font()
             font.setFamilies(families)
             app.setFont(font)
+        shapes = shapes_of(theme)
+        #: the corners and borders in pixels, if the theme sets any: none keeps Fusion's
+        self._shapes = _pixels_of(shapes, _font_pixels(app.font())) if shapes else {}
         hints = app.styleHints()
         hints.colorSchemeChanged.connect(self.show_scheme)
         self.show_scheme(hints.colorScheme())
@@ -55,6 +66,9 @@ class AppTheme(QObject):
         }
         self.fill_styles = {name: _fill_style(self.colors, name) for name in ("error", "success")}
         self._app.setPalette(_palette(self.colors))
+        if self._shapes:
+            images = _write_images(self.colors)
+            self._app.setStyleSheet(_shape_style(self._shapes, self.colors, images))
         self.changed.emit()
 
 
@@ -92,11 +106,17 @@ def theme_fill(name: str) -> str:
 
 
 def _fill_style(colors: dict[str, str], name: str) -> str:
+    background = colors[name]
+    return f"background-color: {background}; color: {_text_on(colors, name)};"
+
+
+def _text_on(colors: dict[str, str], name: str) -> str:
+    """Get the text color on the color `name`: its ``*_content``, if a reader can tell them."""
     background, text = colors[name], colors[f"{name}_content"]
     if contrast(background, text) < MIN_CONTRAST:
         # A default pair, or an oklch pair rounded to sRGB, may fall below the limit.
         text = max(("#000000", "#ffffff"), key=lambda color: contrast(background, color))
-    return f"background-color: {background}; color: {text};"
+    return text
 
 
 def _danger_style() -> str:
@@ -181,3 +201,150 @@ def _palette(colors: dict[str, str]) -> QPalette:
     for each in (role.WindowText, role.Text, role.ButtonText):
         palette.setColor(disabled, each, color("base_content", _DISABLED_ALPHA))
     return palette
+
+
+#: the size of a checkbox on the web, in pixels (1.5rem): a selector's corners are relative to it
+_WEB_CHECKBOX = 24
+#: the size of the web's rem, in pixels
+_WEB_REM = 16
+_DPI = 96
+_POINTS_PER_INCH = 72
+#: the size of a checkbox on Qt, in pixels; in a list or a table's row, smaller
+_CHECKBOX = 16
+_ITEM_CHECKBOX = 13
+#: how much of the text's color a field's border takes
+_LINE_ALPHA = 0.2
+_PRESSED_ALPHA = 0.15
+
+#: the stylesheet's images, as SVG of a color: Qt's stylesheet draws no arrow or check mark of
+#: its own in a widget whose border it draws
+_IMAGES = {
+    "check": '<path d="M3.5 8.5l3 3 6-7"/>',
+    "dash": '<path d="M4 8h8"/>',
+    "down": '<path d="M4 6l4 4 4-4"/>',
+    "up": '<path d="M4 10l4-4 4 4"/>',
+}
+_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="{color}"'
+    ' stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{path}</svg>'
+)
+
+
+def _font_pixels(font: QFont) -> float:
+    """Get the size of `font` in pixels."""
+    pixels = QFontInfo(font).pixelSize()
+    # with no font file to measure, such as offscreen on Windows, Qt gives -1: take the size
+    # that the font asks for, in points, at Qt's 96 dots per inch
+    return pixels if pixels > 0 else font.pointSizeF() * _DPI / _POINTS_PER_INCH
+
+
+def _pixels_of(shapes: dict[str, str], font_pixels: float) -> dict[str, int]:
+    """Get the theme's lengths in pixels: a rem or an em is the app's font size."""
+    pixels = {name: round(_pixels(value, font_pixels)) for name, value in shapes.items()}
+    # a checkbox is smaller on Qt than on the web: its corners shrink with it
+    selector = _pixels(shapes["radius_selector"], _WEB_REM) / _WEB_CHECKBOX * _CHECKBOX
+    pixels["radius_selector"] = min(round(selector), _CHECKBOX // 2)
+    return pixels
+
+
+def _pixels(length: str, font_pixels: float) -> float:
+    if length.endswith("px"):
+        return float(length[:-2])
+    if length.endswith(("rem", "em")):
+        return float(length.rstrip("rem")) * font_pixels
+    return 0.0  # "0", the one length without a unit
+
+
+def _mix(color: str, background: str, alpha: float) -> str:
+    """Get `color` at `alpha` over `background`, as ``#rrggbb``."""
+    front, back = QColor(color), QColor(background)
+    channels = (
+        round(alpha * a + (1 - alpha) * b)
+        for a, b in zip(
+            (front.red(), front.green(), front.blue()), (back.red(), back.green(), back.blue())
+        )
+    )
+    return "#" + "".join(f"{channel:02x}" for channel in channels)
+
+
+def _write_images(colors: dict[str, str]) -> dict[str, str]:
+    """Write the stylesheet's images in `colors`, and get their paths by name.
+
+    In the process's scratch folder, which the next start removes once the process ends, even
+    killed. A file's name holds its color: Qt keeps an image that it loaded by its path.
+    """
+    mark = _text_on(colors, "primary")
+    paths = {}
+    for name, path in _IMAGES.items():
+        color = mark if name in ("check", "dash") else colors["base_content"]
+        file = scratch_directory() / f"qt-{name}-{color[1:]}.svg"
+        file.write_text(_SVG.format(color=color, path=path), encoding="utf-8")
+        paths[name] = file.as_posix()
+    return paths
+
+
+def _shape_style(shapes: dict[str, int], colors: dict[str, str], images: dict[str, str]) -> str:
+    """Get the app's stylesheet of the theme's corners and borders, in `colors`."""
+    border = f"{shapes['border']}px"
+    line = _mix(colors["base_content"], colors["base_100"], _LINE_ALPHA)
+    pressed = _mix(colors["base_content"], colors["base_200"], _PRESSED_ALPHA)
+    return _STYLE.format(
+        border=border,
+        field=f"{shapes['radius_field']}px",
+        box=f"{shapes['radius_box']}px",
+        selector=f"{shapes['radius_selector']}px",
+        checkbox=f"{_CHECKBOX - 2 * shapes['border']}px",
+        item_checkbox=f"{_ITEM_CHECKBOX - 2 * shapes['border']}px",
+        item_selector=f"{round(shapes['radius_selector'] * _ITEM_CHECKBOX / _CHECKBOX)}px",
+        line=line,
+        pressed=pressed,
+        **colors,
+        **{f"image_{name}": path for name, path in images.items()},
+    )
+
+
+_STYLE = """
+QLineEdit, QAbstractSpinBox, QComboBox, QPlainTextEdit, QTextEdit {{
+    border: {border} solid {line}; border-radius: {field}; background: {base_100};
+}}
+QLineEdit, QAbstractSpinBox, QComboBox {{ padding: 2px 6px; }}
+QLineEdit:disabled, QAbstractSpinBox:disabled, QComboBox:disabled,
+QPlainTextEdit:disabled, QTextEdit:disabled {{ background: {base_200}; }}
+QComboBox::drop-down, QDateTimeEdit::drop-down {{
+    subcontrol-origin: padding; subcontrol-position: center right; width: 20px; border: none;
+}}
+QComboBox::down-arrow, QDateTimeEdit::down-arrow, QAbstractSpinBox::down-arrow {{
+    image: url({image_down}); width: 10px; height: 10px;
+}}
+QAbstractSpinBox::up-arrow {{ image: url({image_up}); width: 10px; height: 10px; }}
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
+    subcontrol-origin: border; width: 18px; border: none;
+}}
+QAbstractSpinBox::up-button {{ subcontrol-position: top right; }}
+QAbstractSpinBox::down-button {{ subcontrol-position: bottom right; }}
+QPushButton {{
+    border: {border} solid {line}; border-radius: {field}; background: {base_200};
+    padding: 4px 14px;
+}}
+QPushButton:hover {{ background: {base_300}; }}
+QPushButton:pressed {{ background: {pressed}; }}
+QLineEdit:focus, QAbstractSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus,
+QTextEdit:focus, QPushButton:focus {{ border-color: {primary}; }}
+QGroupBox {{
+    border: {border} solid {line}; border-radius: {box}; margin-top: 1.4em; padding-top: 4px;
+}}
+QGroupBox::title {{ subcontrol-origin: margin; left: {box}; padding: 0 4px; }}
+QCheckBox::indicator, QAbstractItemView::indicator {{
+    width: {checkbox}; height: {checkbox}; border: {border} solid {line};
+    border-radius: {selector}; background: {base_100};
+}}
+QAbstractItemView::indicator {{
+    width: {item_checkbox}; height: {item_checkbox}; border-radius: {item_selector};
+}}
+QCheckBox::indicator:checked, QAbstractItemView::indicator:checked {{
+    image: url({image_check}); background: {primary}; border-color: {primary};
+}}
+QCheckBox::indicator:indeterminate, QAbstractItemView::indicator:indeterminate {{
+    image: url({image_dash}); background: {primary}; border-color: {primary};
+}}
+"""

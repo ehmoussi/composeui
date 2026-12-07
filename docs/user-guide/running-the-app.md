@@ -162,6 +162,13 @@ Each backend shows what it can of the theme:
   when the system's color scheme is dark, else the light one, and changes it when the scheme
   changes. Error labels use the base text color if the error color has too little contrast.
   Danger buttons use `error_content` on `error`, with black or white text if needed for contrast.
+- **Qt's corners and borders.** When the theme sets a corner or `border`, Qt takes them too, and
+  ComposeUI's web values for the ones left out. `radius_field` rounds the fields, the drop-down
+  lists and the buttons, `radius_box` the groups, and `radius_selector` the checkboxes, also
+  those of the lists and the tables. A `rem` or an `em` is the size of the app's font. The
+  checkboxes are smaller than on the web, and their corners are smaller in proportion. The
+  menus and the windows keep square corners. The theme then gives Qt a stylesheet for the whole
+  app, and Qt takes about twice as long to make each widget.
 - **Textual** takes the colors of each palette as two themes of its own, `app-dark` and
   `app-light`. The app starts in `app-dark`, and the user picks the other one in the command
   palette (Ctrl+P). Textual picks each text's color itself, so it reads no `*_content` color,
