@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import functools
 import weakref
-from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
 
 from qtpy.QtCore import QObject, Qt
 from qtpy.QtCore import Signal as QtSignal
@@ -12,9 +12,10 @@ from qtpy.QtWidgets import QDialog, QMainWindow, QSizePolicy, QWidget
 from typing_extensions import TypeVarTuple, Unpack, override
 
 from composeui.core.renderer import NoRenderedObjectError, Renderer, ViewLike
-from composeui.core.view import FormRowView
+from composeui.core.view import EnlargeMixin, FormRowView
 from composeui.qtcore.qtslot import connect_slot
 from composeui.qtcore.theme import set_theme_style, theme_color, theme_text_color
+from composeui.qtcore.widgets.qenlarger import VIEW_HIDDEN, QEnlarger
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -86,6 +87,17 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
         self._main_thread_invoker = _main_thread_invoker()  # made here, on the main thread
         #: whether the view takes the spare height of its column (`FILL`): set by `fill`
         self.fills = False
+        #: the button enlarging the view (`EnlargeMixin`), once `can_enlarge` asks for it
+        self._enlarger: QEnlarger | None = None
+        # a mixin of views that mypy can't see a view of the type variable take
+        if isinstance(cast("object", view), EnlargeMixin):
+            self._refresh_dispatcher.update(
+                {
+                    "can_enlarge": self._refresh_can_enlarge,
+                    "enlarge_text": self._refresh_enlarge_text,
+                    "restore_text": self._refresh_restore_text,
+                }
+            )
 
     def fill(self) -> None:
         """Take the spare height of the column holding the view (`FILL`), whatever its height.
@@ -154,10 +166,49 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
         ):
             return
         renderer_object.setVisible(value)
+        # what an enlarged view shows again when it is put back (`QEnlarger`)
+        if not value or renderer_object.property(VIEW_HIDDEN):
+            renderer_object.setProperty(VIEW_HIDDEN, not value)
 
     @staticmethod
     def _refresh_enabled(_view: TView, renderer_object: TWidget, value: bool) -> None:
         renderer_object.setEnabled(value)
+
+    def _refresh_can_enlarge(self, view: TView, widget: TWidget, value: bool) -> None:
+        if value and self._enlarger is None:
+            assert isinstance(widget, QWidget)  # a view that can enlarge has a widget
+            self._enlarger = QEnlarger(widget, self._grow)
+            self._place_enlarge_button(self._enlarger)
+            # unchanged, the view's texts: only a new value reaches a handler before the view
+            texts = cast("EnlargeMixin", view)
+            self._enlarger.set_enlarge_text(texts.enlarge_text)
+            self._enlarger.set_restore_text(texts.restore_text)
+        if self._enlarger is not None:
+            self._enlarger.set_shown(shown=value)
+
+    def _refresh_enlarge_text(self, _view: TView, _widget: TWidget, value: str) -> None:
+        if self._enlarger is not None:
+            self._enlarger.set_enlarge_text(value)
+
+    def _refresh_restore_text(self, _view: TView, _widget: TWidget, value: str) -> None:
+        if self._enlarger is not None:
+            self._enlarger.set_restore_text(value)
+
+    def _place_enlarge_button(self, _enlarger: QEnlarger) -> None:
+        """Put the button enlarging the view in its widget; over its corner by default."""
+
+    def _grow(self, *, grows: bool) -> None:
+        """Give the widget all the height it gets while enlarged (`grows`), then its own again.
+
+        The view's own height, if it has one, is a maximum, then again its height. A renderer
+        whose widget holds that height elsewhere, e.g. in a canvas, overrides it.
+        """
+        widget = self._rendered_object
+        assert isinstance(widget, QWidget)  # a view that can enlarge has a widget
+        if grows:
+            widget.setMaximumHeight(_QWIDGETSIZE_MAX)
+        elif self.has_attr("height"):
+            self.refresh_attribute("height", getattr(self._view, "height"))  # noqa: B009 (not every view has one)
 
     def _invalid_refresher(self, name: str) -> Callable[[TView, TWidget, Any], None]:
         """Restyle the field once the row's attribute `name` changes to the given value."""

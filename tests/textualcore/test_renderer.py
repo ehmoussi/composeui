@@ -14,6 +14,7 @@ import sys
 import threading
 from typing import TYPE_CHECKING
 
+from textual.widget import Widget
 from textual.widgets import (
     Button,
     Checkbox,
@@ -75,7 +76,8 @@ from tests.workers import WorkersMainView
 if TYPE_CHECKING:
     from composeui.core.view import View
 
-from tests.textualcore.support import _app_of, _field_widget, _widget
+from tests.enlarging import VIEW_HEIGHT, EnlargeMainView, EveryViewMainView
+from tests.textualcore.support import _app_of, _field_widget, _wait_until, _widget
 
 
 @pytest.mark.asyncio
@@ -370,3 +372,137 @@ def test_a_view_shown_before_its_widget_is_built_raises() -> None:
 
     with pytest.raises(NoRenderedObjectError):
         view.text = "Too early"
+
+
+def _focus_in(widget: Widget) -> None:
+    """Give the focus to `widget`, or to its part that the user moves around, not a field."""
+    focusable = [
+        part
+        for part in widget.walk_children(with_self=True)
+        if isinstance(part, Widget) and part.focusable and not isinstance(part, (Input, Button))
+    ]
+    focusable[0].focus()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["chart", "pie", "heatmap", "image", "table", "source_table"])
+async def test_a_view_enlarged_by_its_key_takes_the_screen_then_its_place_again(
+    name: str,
+) -> None:
+    view = EveryViewMainView()
+    app = _app_of(view)
+    widget = _widget(getattr(view, name))
+
+    async with app.run_test(size=(80, 40)) as pilot:
+        await pilot.pause()
+        own = widget.region
+        _focus_in(widget)
+
+        await pilot.press("f")
+        await pilot.pause()
+        assert app.screen.maximized is widget
+        assert widget.region.height > 30
+        assert widget.region.height > 2 * max(own.height, VIEW_HEIGHT // 16)
+
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.screen.maximized is None
+        assert widget.region == own
+
+
+@pytest.mark.asyncio
+async def test_an_enlarged_view_goes_back_as_its_page_or_tab_changes_or_a_view_around_hides() -> (
+    None
+):
+    view = EnlargeMainView()
+    app = _app_of(view)
+    results = view.router.results
+    chart = _widget(results.row.chart)
+    tab_chart = _widget(view.router.other.tabs.plot.chart)
+
+    async with app.run_test(size=(80, 40)) as pilot:
+        await pilot.pause()
+        own = chart.region
+        chart.focus()
+        await pilot.press("f")
+        assert app.screen.maximized is chart
+
+        view.router.navigate("other")
+        await pilot.pause()
+        assert app.screen.maximized is None
+        tab_chart.focus()
+        await pilot.press("f")
+        assert app.screen.maximized is tab_chart
+
+        view.router.other.tabs.current_index = 1
+        await pilot.pause()
+        assert app.screen.maximized is None
+
+        view.router.navigate("results")
+        await _wait_until(pilot, lambda: chart.region == own)
+        chart.focus()
+        await pilot.press("f")
+        assert app.screen.maximized is chart
+
+        results.row.is_visible = False
+        await pilot.pause()
+        assert app.screen.maximized is None
+
+
+@pytest.mark.asyncio
+async def test_an_enlarged_view_goes_back_as_its_key_goes_or_it_is_taken_away() -> None:
+    view = EnlargeMainView()
+    app = _app_of(view)
+    results = view.router.results
+    chart = _widget(results.row.chart)
+
+    async with app.run_test(size=(80, 40)) as pilot:
+        await pilot.pause()
+        chart.focus()
+        await pilot.press("f")
+        assert app.screen.maximized is chart
+
+        results.row.chart.can_enlarge = False
+        await pilot.pause()
+        assert app.screen.maximized is None
+        await pilot.press("f")
+        assert app.screen.maximized is None
+
+        # a record's chart, taken away with its record
+        charts = view.router.other.charts
+        charts.items = ["Run 1"]
+        view.router.navigate("other")
+        await pilot.pause()
+        record_chart = _widget(charts.item_views[0])
+        record_chart.focus()
+        await pilot.press("f")
+        assert app.screen.maximized is record_chart
+
+        charts.items = []
+        await pilot.pause()
+        assert not record_chart.is_attached
+        assert app.screen.maximized is None
+
+
+@pytest.mark.asyncio
+async def test_the_enlarge_key_says_the_view_s_texts_of_each_state() -> None:
+    view = EnlargeMainView()
+    app = _app_of(view)
+    chart = view.router.results.row.chart
+
+    async with app.run_test(size=(80, 40)) as pilot:
+        await pilot.pause()
+        _widget(chart).focus()
+        chart.enlarge_text = "Agrandir"
+        chart.restore_text = "Réduire"
+        await pilot.pause()
+        assert app.screen.active_bindings["f"].binding.description == "Agrandir"
+
+        await pilot.press("f")
+        await pilot.pause()
+        assert app.screen.active_bindings["f"].binding.description == "Réduire"
+
+        await pilot.press("f")  # puts it back, as Escape does
+        await pilot.pause()
+        assert app.screen.maximized is None
+        assert app.screen.active_bindings["f"].binding.description == "Agrandir"

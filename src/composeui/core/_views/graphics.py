@@ -18,6 +18,7 @@ from composeui.core._views.base import (
     _COLOR_PATTERN,
     OMIT,
     UI_TEXT,
+    EnlargeMixin,
     ItemList,
     View,
     _check_height,
@@ -55,7 +56,7 @@ class MapPoint:
 
 
 @define_view
-class MapView(View):
+class MapView(EnlargeMixin, View):
     """An interactive street map with geographic points drawn over its tiles.
 
     Qt uses Qt Location, and the web uses deck.gl. Textual does not render this view.

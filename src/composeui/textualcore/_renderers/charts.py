@@ -43,6 +43,8 @@ PIXELS_PER_ROW = 16
 
 #: the rows a chart takes at least, to show its axes and a curve between them
 MIN_CHART_ROWS = 5
+#: the rows that an enlarged pie leaves on the screen: its legend's title and the footer
+_ENLARGED_PIE_MARGIN = 4
 
 
 class TextualChartRenderer(TextualWidgetRenderer[ChartViewLike, ComposeChart]):
@@ -140,6 +142,15 @@ class TextualChartRenderer(TextualWidgetRenderer[ChartViewLike, ComposeChart]):
         rows = None if value is None else max(MIN_CHART_ROWS, round(value / PIXELS_PER_ROW))
         rendered_object.styles.height = rows
         rendered_object.styles.min_height = rows
+
+    @override
+    def _grow(self, *, grows: bool) -> None:
+        chart = self._rendered_object
+        assert chart is not None
+        if grows:
+            chart.styles.height = "1fr"
+        else:
+            self._refresh_height(self._view, chart, self._view.height)
 
     def _save_image(self, path: Path) -> None:
         """Save the whole chart's image: a terminal has no zoom."""
@@ -245,6 +256,16 @@ class TextualPieChartRenderer(TextualWidgetRenderer[PieChartViewLike, ComposePie
             else max(MIN_CHART_ROWS, round(value / PIXELS_PER_ROW))
         )
         rendered_object.set_rows(rows)
+
+    @override
+    def _grow(self, *, grows: bool) -> None:
+        pie = self._rendered_object
+        assert pie is not None
+        if grows:
+            # as tall as the screen, under the legend's title and the footer
+            pie.set_rows(max(DEFAULT_PIE_ROWS, pie.screen.size.height - _ENLARGED_PIE_MARGIN))
+        else:
+            self._refresh_height(self._view, pie, self._view.height)
 
     def _save_image(self, path: Path) -> None:
         assert isinstance(self._view, PieChartView)
@@ -367,6 +388,15 @@ class TextualHeatmapRenderer(TextualWidgetRenderer[HeatmapViewLike, ComposeHeatm
         rows = None if value is None else max(MIN_HEATMAP_ROWS, round(value / PIXELS_PER_ROW))
         rendered_object.cells.styles.height = rows
         rendered_object.cells.styles.min_height = rows
+
+    @override
+    def _grow(self, *, grows: bool) -> None:
+        heatmap = self._rendered_object
+        assert heatmap is not None
+        if grows:
+            heatmap.cells.styles.height = "1fr"
+        else:
+            self._refresh_height(self._view, heatmap, self._view.height)
 
     def _save_image(self, path: Path) -> None:
         """Save the whole heatmap's image: a terminal has no zoom."""

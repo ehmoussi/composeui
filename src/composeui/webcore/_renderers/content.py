@@ -184,15 +184,26 @@ class WebImageRenderer(WebRenderer[ImageViewLike]):
                 self._root_attributes(oob=oob), self._view.description
             )
         height = self._view.height
-        return Markup(
+        image = Markup(
             '<img {} class="max-w-full self-start object-contain object-left" alt="{}" src="{}"{}>'
-        ).format(
-            self._root_attributes(oob=oob),
+        )
+        parts = (
             self._view.description,
             self._url(
                 f"/_composeui/widget/{self.widget_id}/picture?version={_image_version(content)}"
             ),
             Markup("") if height is None else Markup(' style="height: {}px"').format(int(height)),
+        )
+        if not self._can_enlarge:
+            return image.format(self._root_attributes(oob=oob), *parts)
+        # a figure, to hold the button enlarging it over the image
+        return Markup(
+            '<figure {} class="flex flex-col gap-2">'
+            '<div class="flex justify-end">{}</div>{}</figure>'
+        ).format(
+            self._root_attributes(oob=oob),
+            self._enlarge_html(),
+            image.format(Markup("data-enlarge-body"), *parts),
         )
 
     def picture(self, version: str) -> tuple[bytes, str] | None:

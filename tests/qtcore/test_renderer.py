@@ -7,7 +7,7 @@ import weakref
 from typing import TYPE_CHECKING
 
 import pytest
-from qtpy.QtCore import Qt
+from qtpy.QtCore import QEvent, QPoint, Qt
 from qtpy.QtGui import (
     QTextDocument,
 )
@@ -20,7 +20,9 @@ from qtpy.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMessageBox,
+    QScrollArea,
     QTextBrowser,
+    QToolButton,
     QWidget,
 )
 
@@ -47,7 +49,9 @@ from tests.console import RunMainView
 from tests.datafiles import DataFileMainView
 from tests.deck import DeckMainView
 from tests.dialogs import DialogsMainView
+from tests.enlarging import PIXEL, EnlargeMainView, EveryViewMainView
 from tests.expander import RecordMainView
+from tests.filling import IMAGE_HEIGHT, PanesMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.grid import GridMainView
 from tests.heatmaps import HeatmapsMainView
@@ -358,3 +362,224 @@ def test_a_signal_disconnected_hears_its_widget_no_more(qtbot: QtBot) -> None:
 
     assert edits == []
     assert view.text == "a"  # the field still gives the view its text
+
+
+def _shown_window(qtbot: QtBot, view: MainView) -> QWidget:
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 600)
+    window.show()
+    qtbot.waitExposed(window)
+    # Escape is a shortcut of the window: Qt runs it only in the active one
+    window.activateWindow()
+    qtbot.waitUntil(lambda: QApplication.activeWindow() is window)
+    return window
+
+
+def _enlarge_button(
+    widget: QWidget, texts: tuple[str, str] = ("Enlarge", "Restore")
+) -> QToolButton:
+    """Get the button enlarging the view of `widget`, saying one of its `texts`."""
+    (button,) = [
+        button for button in widget.findChildren(QToolButton) if button.accessibleName() in texts
+    ]
+    return button
+
+
+def _fills_window(widget: QWidget, window: QWidget) -> bool:
+    """Tell whether `widget` takes the height of `window`'s central area, but its margins."""
+    assert isinstance(window, QMainWindow)
+    central = window.centralWidget()
+    assert central is not None
+    return widget.height() > central.height() * 9 // 10
+
+
+_ENLARGED_VIEWS = ["chart", "pie", "heatmap", "image", "map", "table", "source_table"]
+
+
+@pytest.mark.parametrize("name", _ENLARGED_VIEWS)
+def test_a_view_enlarged_takes_the_window_s_height_then_its_own_again(
+    qtbot: QtBot, name: str
+) -> None:
+    view = EveryViewMainView()
+    window = _shown_window(qtbot, view)
+    widget = _widget(getattr(view, name))
+    others = [_widget(getattr(view, other)) for other in _ENLARGED_VIEWS if other != name]
+    own = widget.height()
+
+    qtbot.mouseClick(_enlarge_button(widget), Qt.MouseButton.LeftButton)
+
+    qtbot.waitUntil(lambda: _fills_window(widget, window))
+    assert not any(other.isVisible() for other in others)
+    assert _enlarge_button(widget).accessibleName() == "Restore"
+
+    qtbot.mouseClick(_enlarge_button(widget), Qt.MouseButton.LeftButton)
+
+    qtbot.waitUntil(lambda: widget.height() == own)
+    assert all(other.isVisible() for other in others)
+    assert _enlarge_button(widget).accessibleName() == "Enlarge"
+
+
+def _page_area(widget: QWidget) -> QScrollArea:
+    """Get the scroll area of the page that shows `widget`."""
+    area: QWidget | None = widget
+    while not isinstance(area, QScrollArea):
+        assert area is not None
+        area = area.parentWidget()
+    return area
+
+
+def _places(window: QWidget, view: EnlargeMainView) -> list[object]:
+    """Get where the chart and its neighbours are in the window, and how far the page scrolled."""
+    page = view.router.results
+    widgets = [_widget(page.table), _widget(page.row.left), _widget(page.after)]
+    widgets.append(_widget(page.row.chart))  # back at its row's top, at its own height
+    area = _page_area(_widget(page.row.chart))
+    return [
+        *((widget.mapTo(window, QPoint()), widget.size()) for widget in widgets),
+        area.verticalScrollBar().value(),
+    ]
+
+
+def test_an_enlarged_chart_goes_back_where_it_was_on_its_page_scrolled_as_it_was(
+    qtbot: QtBot,
+) -> None:
+    view = EnlargeMainView()
+    window = _shown_window(qtbot, view)
+    # taller than the chart asks for once enlarged (480 pixels): only filling the window fits
+    window.resize(800, 900)
+    page = view.router.results
+    chart = _widget(page.row.chart)
+    bar = _page_area(chart).verticalScrollBar()
+    qtbot.waitUntil(lambda: bar.maximum() > 0)
+    bar.setValue(bar.maximum())  # at its end: a page laid out shorter would scroll back
+    places = _places(window, view)
+
+    qtbot.mouseClick(_enlarge_button(chart), Qt.MouseButton.LeftButton)
+    # in its row, at the row's top: as tall as the window all the same
+    qtbot.waitUntil(lambda: _fills_window(chart, window))
+    assert not _widget(page.table).isVisible()
+    qtbot.keyClick(chart, Qt.Key.Key_Escape)
+
+    qtbot.waitUntil(lambda: _places(window, view) == places)
+    assert _enlarge_button(chart).accessibleName() == "Enlarge"
+
+
+def test_an_enlarged_view_goes_back_as_its_page_changes_or_its_button_goes(qtbot: QtBot) -> None:
+    view = EnlargeMainView()
+    window = _shown_window(qtbot, view)
+    page = view.router.results
+    chart = _widget(page.row.chart)
+    places = _places(window, view)
+
+    qtbot.mouseClick(_enlarge_button(chart), Qt.MouseButton.LeftButton)
+    view.router.navigate("other")
+    view.router.navigate("results")
+    qtbot.waitUntil(lambda: _places(window, view) == places)
+    assert _widget(page.after).isVisible()
+    assert _enlarge_button(chart).accessibleName() == "Enlarge"
+
+    qtbot.mouseClick(_enlarge_button(chart), Qt.MouseButton.LeftButton)
+    page.row.chart.can_enlarge = False
+    qtbot.waitUntil(lambda: _places(window, view) == places)
+    assert _widget(page.after).isVisible()
+    assert not _enlarge_button(chart).isVisible()
+
+
+def test_a_view_hidden_while_another_is_enlarged_stays_hidden_once_it_is_back(
+    qtbot: QtBot,
+) -> None:
+    view = EnlargeMainView()
+    _shown_window(qtbot, view)
+    page = view.router.results
+    chart = _widget(page.row.chart)
+    qtbot.mouseClick(_enlarge_button(chart), Qt.MouseButton.LeftButton)
+
+    page.after.is_visible = False
+    qtbot.keyClick(chart, Qt.Key.Key_Escape)
+
+    qtbot.waitUntil(lambda: _widget(page.row.left).isVisible())
+    assert not _widget(page.after).isVisible()
+
+
+def test_escape_in_an_enlarged_table_s_search_empties_it_first(qtbot: QtBot) -> None:
+    view = EnlargeMainView()
+    _shown_window(qtbot, view)
+    table = _widget(view.router.results.table)
+    assert isinstance(table, QFilterTable)
+    qtbot.mouseClick(_enlarge_button(table), Qt.MouseButton.LeftButton)
+    search = table.bar.search
+    search.setFocus()
+    qtbot.keyClicks(search, "Run 3")
+
+    qtbot.keyClick(search, Qt.Key.Key_Escape)
+    assert search.text() == ""
+    assert _enlarge_button(table).accessibleName() == "Restore"
+
+    qtbot.keyClick(search, Qt.Key.Key_Escape)
+    assert _enlarge_button(table).accessibleName() == "Enlarge"
+
+
+def test_the_enlarge_button_says_the_view_s_texts_of_each_state(qtbot: QtBot) -> None:
+    view = EnlargeMainView()
+    _shown_window(qtbot, view)
+    chart = view.router.results.row.chart
+    widget = _widget(chart)
+
+    texts = ("Agrandir", "Réduire")
+
+    chart.enlarge_text, chart.restore_text = texts
+    assert _enlarge_button(widget, texts).accessibleName() == "Agrandir"
+
+    qtbot.mouseClick(_enlarge_button(widget, texts), Qt.MouseButton.LeftButton)
+    assert _enlarge_button(widget, texts).accessibleName() == "Réduire"
+
+
+@pytest.mark.parametrize("deleted", [False, True], ids=["removed", "deleted"])
+def test_a_record_removed_while_another_s_chart_is_enlarged_shows_no_more(
+    qtbot: QtBot, deleted: bool
+) -> None:
+    view = EnlargeMainView()
+    window = _shown_window(qtbot, view)
+    view.router.navigate("other")
+    charts = view.router.other.charts
+    charts.items = ["First", "Second"]
+    first, second = (_widget(record) for record in charts.item_views)
+    qtbot.waitUntil(lambda: first.isVisible() and second.isVisible())
+    qtbot.mouseClick(_enlarge_button(first), Qt.MouseButton.LeftButton)
+    assert not second.isVisible()
+
+    charts.items = ["First"]
+    # Qt deletes the removed record's widget later: put the chart back before, or after
+    if deleted:
+        gone: list[bool] = []
+        second.destroyed.connect(lambda: gone.append(True))
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        assert gone
+    qtbot.mouseClick(_enlarge_button(first), Qt.MouseButton.LeftButton)
+
+    assert _enlarge_button(first).accessibleName() == "Enlarge"
+    assert [widget for widget in QApplication.topLevelWidgets() if widget.isVisible()] == [window]
+
+
+def test_an_enlarged_image_that_fills_its_pane_fills_it_again_once_back(qtbot: QtBot) -> None:
+    view = PanesMainView()
+    picture = view.router.panes.panes.picture
+    picture.image = PIXEL
+    picture.can_enlarge = True
+    _shown_window(qtbot, view)
+    label = _widget(picture)
+    qtbot.waitUntil(lambda: label.height() > 3 * IMAGE_HEIGHT)
+    filled = label.height()
+
+    qtbot.mouseClick(_enlarge_button(label), Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: label.height() > filled)
+    qtbot.mouseClick(_enlarge_button(label), Qt.MouseButton.LeftButton)
+
+    qtbot.waitUntil(lambda: label.height() == filled)
+    # drawn as large as its pane again, not at its own height: a square at the pane's top left,
+    # as wide or as tall as the pane
+    drawn = label.grab().toImage()
+    side = min(label.width(), filled)
+    assert drawn.pixelColor(side // 2, side // 2).name() == "#ff0000"

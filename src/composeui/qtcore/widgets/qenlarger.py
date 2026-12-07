@@ -1,0 +1,227 @@
+"""A button that enlarges a widget to its window, and puts it back (`EnlargeMixin`)."""
+
+from __future__ import annotations
+
+import functools
+from typing import TYPE_CHECKING, Protocol
+
+from qtpy.QtCore import QEvent, QObject, Qt
+from qtpy.QtGui import QKeySequence, QShortcut
+from qtpy.QtWidgets import (
+    QAbstractScrollArea,
+    QApplication,
+    QLayout,
+    QMainWindow,
+    QSizePolicy,
+    QStyle,
+    QToolButton,
+    QWidget,
+)
+from typing_extensions import override
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+#: a widget's property that its renderer sets while its view is hidden: putting a view back
+#: shows again only the widgets that it hid, not one that the app hid meanwhile
+VIEW_HIDDEN = "composeui_view_hidden"
+#: the button's space from the widget's corner, in pixels
+_MARGIN = 4
+
+
+class Grow(Protocol):
+    """Give a widget all the height it gets (`grows`), or its own height again."""
+
+    def __call__(self, *, grows: bool) -> None: ...
+
+
+class QEnlarger(QObject):
+    """Enlarge `widget` to its window's central area, then put it back, with a button.
+
+    Enlarging hides the widgets around it, at each level up to the window's central widget
+    (a dialog's whole window), so the layouts give it their space. Putting it back shows them
+    again: Qt lays them out as they were, and the scroll areas get their positions back. The
+    widget itself never moves, which a VTK canvas would not survive. `grow` gives a widget
+    with a height of its own all the height it gets (True), then its own again (False).
+
+    The button sits over the widget's top right corner, unless `place_button` puts it in
+    the widget's own layout. Escape puts the widget back too, unless the widget with the
+    focus takes it, e.g. a search field holding text.
+    """
+
+    def __init__(self, widget: QWidget, grow: Grow) -> None:
+        super().__init__(widget)
+        self._widget = widget
+        self._grow = grow
+        self.button = QToolButton(widget)
+        self.button.setAutoRaise(True)
+        self.button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.button.clicked.connect(self.toggle)
+        self._is_over = True
+        self._shortcut = QShortcut(QKeySequence(Qt.Key.Key_Escape), widget)
+        self._shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._shortcut.setEnabled(False)
+        self._shortcut.activated.connect(self.restore)
+        self._texts = ("", "")
+        #: the widget's own size policy while it is enlarged; None in its place
+        self._policy: QSizePolicy | None = None
+        self._hidden: list[QWidget] = []
+        #: the scroll areas and their positions: PySide can drop a scroll bar's Python object
+        self._scrolls: list[tuple[QAbstractScrollArea, int, int]] = []
+        #: the layouts' vertical alignments taken from the widgets up to the window
+        self._alignments: list[tuple[QLayout, QWidget, Qt.AlignmentFlag]] = []
+        #: shows the widgets hidden again if the widget is deleted while enlarged
+        self._on_destroyed: Callable[..., None] | None = None
+        widget.installEventFilter(self)
+        self._show_state()
+
+    @property
+    def is_enlarged(self) -> bool:
+        return self._policy is not None
+
+    # the mesh view's alone, measured on a display by `make mesh-test`
+    def place_button(self, place: Callable[[QToolButton], None]) -> None:  # pragma: no cover
+        """Put the button with `place`, e.g. in the widget's header, rather than over it."""
+        self._is_over = False
+        place(self.button)
+
+    def set_enlarge_text(self, text: str) -> None:
+        """Name the button by what it does while the widget is in its place."""
+        self._texts = (text, self._texts[1])
+        self._show_state()
+
+    def set_restore_text(self, text: str) -> None:
+        """Name the button by what it does while the widget is enlarged."""
+        self._texts = (self._texts[0], text)
+        self._show_state()
+
+    def set_shown(self, *, shown: bool) -> None:
+        """Show the button or not; hiding it puts the widget back."""
+        if not shown:
+            self.restore()
+        self.button.setVisible(shown)
+
+    def toggle(self) -> None:
+        if self.is_enlarged:
+            self.restore()
+        else:
+            self.enlarge()
+
+    def enlarge(self) -> None:
+        widget = self._widget
+        window = widget.window()
+        top = window.centralWidget() if isinstance(window, QMainWindow) else window
+        # up to the window's central widget; a view in a sidebar, outside it, up to the window
+        child, parent = widget, widget.parentWidget()
+        while child is not top and parent is not None:
+            self._free_height(child, parent)
+            self._hide_beside(child, parent)
+            child, parent = parent, parent.parentWidget()
+        self._policy = QSizePolicy(widget.sizePolicy())
+        policy = widget.sizePolicy()
+        policy.setVerticalPolicy(QSizePolicy.Policy.Expanding)
+        widget.setSizePolicy(policy)
+        self._grow(grows=True)
+        # deleted with the widget, this object can't show them: a function holding them can
+        self._on_destroyed = functools.partial(_show_again, list(self._hidden))
+        widget.destroyed.connect(self._on_destroyed)
+        self._shortcut.setEnabled(True)
+        self._show_state()
+
+    def restore(self) -> None:
+        if self._policy is None:
+            return
+        widget = self._widget
+        widget.destroyed.disconnect(self._on_destroyed)
+        self._on_destroyed = None
+        self._grow(grows=False)
+        widget.setSizePolicy(self._policy)
+        self._policy = None
+        _show_again(self._hidden)
+        self._hidden = []
+        # the scroll areas' contents laid out at their sizes first, else Qt clips the positions
+        QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+        for layout, child, alignment in self._alignments:
+            layout.setAlignment(child, alignment)
+        self._alignments = []
+        for area, horizontal, vertical in self._scrolls:
+            area.horizontalScrollBar().setValue(horizontal)
+            area.verticalScrollBar().setValue(vertical)
+        self._scrolls = []
+        self._shortcut.setEnabled(False)
+        self._show_state()
+
+    def _free_height(self, child: QWidget, parent: QWidget) -> None:
+        """Let `child` take all the height that `parent`'s layout gives, not its own.
+
+        A layout neither grows nor stretches a widget it aligns vertically, such as a view at
+        its row's top (`vertical_align`).
+        """
+        layout = parent.layout()
+        index = -1 if layout is None else layout.indexOf(child)
+        item = None if layout is None or index < 0 else layout.itemAt(index)
+        if item is None or not item.alignment() & Qt.AlignmentFlag.AlignVertical_Mask:
+            return
+        assert layout is not None  # an item found in it
+        self._alignments.append((layout, child, item.alignment()))
+        layout.setAlignment(child, item.alignment() & Qt.AlignmentFlag.AlignHorizontal_Mask)
+
+    def _hide_beside(self, child: QWidget, parent: QWidget) -> None:
+        """Hide the widgets that `parent` shows beside `child`, and note what to put back."""
+        if isinstance(parent, QAbstractScrollArea):
+            # its scroll bars, not views: only their positions change
+            self._scrolls.append(
+                (parent, parent.horizontalScrollBar().value(), parent.verticalScrollBar().value())
+            )
+            return
+        siblings = parent.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly)
+        for sibling in siblings:
+            if sibling is not child and not sibling.isWindow() and not sibling.isHidden():
+                sibling.hide()
+                self._hidden.append(sibling)
+
+    def _show_state(self) -> None:
+        enlarge, restore = self._texts
+        text = restore if self.is_enlarged else enlarge
+        icon = (
+            QStyle.StandardPixmap.SP_TitleBarNormalButton
+            if self.is_enlarged
+            else QStyle.StandardPixmap.SP_TitleBarMaxButton
+        )
+        self.button.setIcon(self.button.style().standardIcon(icon))
+        self.button.setText(text)
+        self.button.setToolTip(text)
+        self.button.setAccessibleName(text)
+        self._place_over()
+
+    def _place_over(self) -> None:
+        if not self._is_over:
+            return  # pragma: no cover (the mesh view's header: `make mesh-test`)
+        button = self.button
+        button.adjustSize()
+        button.move(self._widget.width() - button.width() - _MARGIN, _MARGIN)
+        button.raise_()
+
+    @override
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.Resize:
+            self._place_over()
+        elif event.type() == QEvent.Type.Hide and not event.spontaneous():
+            # its page changed, or its view was hidden or taken away: not the window minimized
+            self.restore()
+        return super().eventFilter(watched, event)
+
+
+def _show_again(widgets: list[QWidget]) -> None:
+    """Show `widgets` again, except one deleted or whose view was hidden meanwhile."""
+    for widget in widgets:
+        _show(widget)
+
+
+def _show(widget: QWidget) -> None:
+    try:
+        # a window now: its view was taken away, and Qt deletes it later
+        if not widget.property(VIEW_HIDDEN) and not widget.isWindow():
+            widget.show()
+    except RuntimeError:  # deleted with its view
+        return

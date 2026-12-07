@@ -1027,6 +1027,99 @@
       }
     });
   });
+  /* a view enlarged over the page (`EnlargeMixin`): its button lifts it into the top layer, a
+     popover over the whole window, and the button or Escape puts it back. A box as large as
+     the view keeps its place meanwhile, so the views around it don't move and the page keeps
+     its scroll. The server never knows: a swap that brings the view back with its button
+     enlarges the new element, and one that takes it away, hides it or a view around it, or
+     drops its button puts it back. One view at a time: enlarging another, e.g. in a dialog,
+     puts the first back. */
+  /** @type {{id: string, element: HTMLElement, place: HTMLElement} | null} */
+  var enlarged = null;
+  /** @param {HTMLElement} element @param {boolean} isEnlarged */
+  function setEnlargeText(element, isEnlarged) {
+    var button = /** @type {HTMLElement | null} */ (element.querySelector("[data-enlarge]"));
+    if (button === null) return;
+    button.textContent = /** @type {string} */ (
+      isEnlarged ? button.dataset.restoreText : button.dataset.enlargeText
+    );
+    button.setAttribute("aria-pressed", String(isEnlarged));
+  }
+  /* a box where `element` is, as large, that holds its place in a row, a column or a grid */
+  /** @param {HTMLElement} element */
+  function placeOf(element) {
+    var box = element.getBoundingClientRect();
+    var style = getComputedStyle(element);
+    var place = document.createElement("div");
+    place.style.width = box.width + "px";
+    place.style.height = box.height + "px";
+    place.style.flex = style.flex;
+    place.style.alignSelf = style.alignSelf;
+    place.style.gridArea = style.gridArea;
+    element.before(place);
+    return place;
+  }
+  /** @param {HTMLElement} element */
+  function lift(element) {
+    element.setAttribute("popover", "manual");
+    element.dataset.enlarged = "";
+    element.showPopover();
+    setEnlargeText(element, true);
+  }
+  /** @param {HTMLElement} element */
+  function enlarge(element) {
+    var place = placeOf(element);
+    lift(element);
+    enlarged = { id: element.id, element: element, place: place };
+  }
+  function putBack() {
+    if (enlarged === null) return;
+    var element = enlarged.element;
+    if (element.matches(":popover-open")) element.hidePopover();
+    element.removeAttribute("popover");
+    delete element.dataset.enlarged;
+    setEnlargeText(element, false);
+    enlarged.place.remove();
+    enlarged = null;
+  }
+  function syncEnlarged() {
+    if (enlarged === null) return;
+    var element = document.getElementById(enlarged.id);
+    // still shown with its button, and not in a view hidden: the view goes back otherwise, as
+    // on the other backends
+    var stays = element !== null && element.closest("[hidden]") === null
+      && element.hasAttribute("data-enlargeable");
+    if (stays && element === enlarged.element) {
+      setEnlargeText(element, true);  // a part swapped, e.g. a table's bar with the button
+      return;
+    }
+    putBack();  // the element swapped out, hidden, or no longer in the page
+    // its view drawn again: the new element, where the swap left it, goes over the page
+    if (stays) enlarge(/** @type {HTMLElement} */ (element));
+  }
+  document.addEventListener("click", function (event) {
+    var button = /** @type {Element} */ (event.target).closest("[data-enlarge]");
+    var element = button === null ? null : button.closest("[data-enlargeable]");
+    if (!(element instanceof HTMLElement)) return;
+    var isShown = enlarged !== null && enlarged.element === element;
+    putBack();
+    if (!isShown) enlarge(element);
+  });
+  /* not the Escape of a field, a dialog or another popover, e.g. a table's search clearing
+     its text: Escape again, once out of it, puts the view back */
+  var OWN_ESCAPE = 'input:not([type="checkbox"], [type="radio"]), select, textarea,'
+    + " [contenteditable], dialog, [popover]:not([data-enlarged])";
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape" || enlarged === null || event.defaultPrevented) return;
+    if (/** @type {Element} */ (event.target).closest(OWN_ESCAPE) !== null) return;
+    putBack();
+  });
+  /* at the swap, so that a view hidden then shown within htmx's settle delay (20 ms) goes back
+     meanwhile, and a view drawn again shows in its place for no frame; the `hidden` attribute
+     is final there, which htmx doesn't settle. Once settled too, as a last check. */
+  document.addEventListener("htmx:afterSwap", syncEnlarged);
+  document.addEventListener("htmx:oobAfterSwap", syncEnlarged);
+  document.addEventListener("htmx:afterSettle", syncEnlarged);
   /* splitters (see `WebSplitterRenderer`): dragging a border, or the arrow keys on it,
      shares the length of the shown panes beside it between them at once: their widths,
      or their heights across a horizontal border (a vertical splitter's). Each pane's

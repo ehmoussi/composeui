@@ -25,6 +25,7 @@ from composeui.core._views.base import (
     CONVERTER,
     OMIT,
     UI_TEXT,
+    EnlargeMixin,
     LogType,
     View,
     _check_height,
@@ -353,7 +354,7 @@ def image_content(image: Union[Path, bytes, None]) -> Optional[bytes]:
 
 
 @define_view
-class ImageView(View):
+class ImageView(EnlargeMixin, View):
     """An image from a file, from bytes, or from a Matplotlib figure.
 
     Without an image, or with one that the backend cannot draw, it shows its `description`.

@@ -10,6 +10,8 @@ from textual.containers import Vertical
 from textual.widgets import Label
 from typing_extensions import override
 
+from composeui.textualcore.widgets.composeenlarge import Enlargeable, Grow
+
 if TYPE_CHECKING:
     from PIL.Image import Image
     from textual.app import ComposeResult
@@ -81,7 +83,7 @@ def _opened(content: bytes | None) -> Image | None:
     return image
 
 
-class ComposeImage(Vertical):
+class ComposeImage(Enlargeable, Vertical):
     """An image in pixels where the terminal can draw them, else its description."""
 
     DEFAULT_CSS = """
@@ -108,6 +110,12 @@ class ComposeImage(Vertical):
             self._pixels.display = False
             yield self._pixels
 
+    @override
+    def set_can_enlarge(self, *, shown: bool, grow: Grow) -> None:
+        # its key works only on the widget with the focus, or around it: it has none inside
+        self.can_focus = shown
+        super().set_can_enlarge(shown=shown, grow=grow)
+
     def set_description(self, description: str) -> None:
         self._description.update(description)
 
@@ -126,9 +134,12 @@ class ComposeImage(Vertical):
         self._height = height
         self._fit()
 
-    def fill(self) -> None:
-        """Draw the image as large as the widget's rows and width allow, whatever its height."""
-        self._fills = True
+    def fill(self, *, fills: bool = True) -> None:
+        """Draw the image as large as the widget's rows and width allow, whatever its height.
+
+        Or no longer (`fills` false): at its own height again.
+        """
+        self._fills = fills
         self._fit()
 
     def on_resize(self) -> None:

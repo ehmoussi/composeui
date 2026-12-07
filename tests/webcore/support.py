@@ -76,6 +76,7 @@ from tests.deck import CommMainView, DeckMainView
 from tests.dialogs import DialogsMainView
 from tests.downloading import ReportMainView
 from tests.drawings import DrawingMainView
+from tests.enlarging import EveryViewMainView
 from tests.expander import RecordMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.grid import GridMainView
@@ -424,6 +425,7 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     OrderMenusMainView,
     LinksMainView,
     _TrailMainView,
+    EveryViewMainView,
 ]
 with contextlib.suppress(ImportError):  # the beam needs NumPy, of the mesh extra
     from examples.beam import BeamMainView

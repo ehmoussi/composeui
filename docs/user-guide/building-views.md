@@ -204,6 +204,41 @@ class RunView(MainView):
 Qt gives the view the column's spare height, and Textual the rows that are left. The web makes
 each element from the window down to the view a column that grows.
 
+### Enlarge a view
+
+Set `can_enlarge=True` to let the user enlarge a view to the whole window, then put it back,
+for example a chart to read its points:
+
+```python
+from composeui.core.view import ChartView, MainView, TableView, child, define_view
+
+
+@define_view
+class ResultsView(MainView):
+    table: TableView = child(TableView, headers=["Run", "Status"])
+    chart: ChartView = child(ChartView, title="Pressure", can_enlarge=True)
+```
+
+- **Which views.** A `ChartView`, a `PieChartView`, a `HeatmapView`, a `TableView`, a
+  `SourceTableView`, an `ImageView`, a `MapView`, and a `MeshView` (`EnlargeMixin`).
+- **The same view.** The enlarged view is the view itself, not a copy: its signals and its
+  changes go on as before, for example a table's search or a chart's new points.
+- **Back in its place.** Escape, or the same button (the same key on Textual), puts the view
+  back. The other views keep their places, and the page keeps its scroll position. The view
+  also goes back when its page or its tab changes, when it or a view around it is hidden, and
+  when `can_enlarge` becomes false.
+- **Escape in a field.** Escape goes first to the field that has the focus, such as a table's
+  search, which empties its text.
+- **Texts.** `enlarge_text` and `restore_text` name the button, "Enlarge" and "Restore" by
+  default, which are translated like the other texts of ComposeUI. A study does not save
+  `can_enlarge`, nor whether a view is enlarged.
+
+Qt shows an icon button at the view's top right corner, or in the header of a mesh view. It
+hides the other views of the window while the view is enlarged. Textual has no button: when the
+view, or a widget in it, has the focus, the `f` key enlarges it, and the footer shows the key.
+Textual shows no map or mesh view. The web shows an "Enlarge" button in the view's header, and
+draws the view over the whole window.
+
 ## Forms and their fields
 
 A `FormView` shows its rows one above the other, with their labels aligned. A

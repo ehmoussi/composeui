@@ -376,7 +376,7 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
         return _figure_html(
             self._root_attributes(oob=oob),
             view.title,
-            self._save_image_html(),
+            self._save_image_html() + self._enlarge_html(),
             self.widget_id,
             spec,
             self._description(),
@@ -459,7 +459,7 @@ def _figure_html(  # noqa: PLR0913 (the parts of a figure, each by its name)
         # a column: a card's figures are rows of images otherwise (daisyUI's `card`)
         '<figure {root_attributes} class="flex w-full flex-col gap-2">'
         '<div class="flex w-full items-center gap-2">{caption}{corner}</div>'
-        '<div id="{widget_id}-plot" data-chart="{spec}"'
+        '<div id="{widget_id}-plot" data-chart="{spec}" data-enlarge-body'
         ' role="img" aria-label="{description}"'
         "{height_attributes}></div>{under}</figure>"
     ).format(
@@ -538,8 +538,9 @@ class WebPieChartRenderer(WebRenderer[PieChartViewLike]):
         )
         return Markup(
             '<figure {root_attributes} class="flex w-full flex-col gap-2">'
-            '<div class="flex w-full items-center gap-2">{caption}{save_image_html}</div>'
-            '<div class="flex w-full flex-wrap items-center justify-center gap-4">'
+            '<div class="flex w-full items-center gap-2">{caption}{save_image_html}{enlarge}</div>'
+            '<div class="flex w-full flex-wrap items-center justify-center gap-4"'
+            " data-enlarge-body>"
             '<svg viewBox="-1.01 -1.01 2.02 2.02" role="img" aria-label="{description}"'
             ' style="width: {side}; height: {side}; max-width: 100%">{paths}</svg>'
             '<ul class="flex flex-col gap-1 text-sm">{legend}</ul></div></figure>'
@@ -547,6 +548,7 @@ class WebPieChartRenderer(WebRenderer[PieChartViewLike]):
             root_attributes=self._root_attributes(oob=oob),
             caption=_figure_caption(view.title),
             save_image_html=save_image_html,
+            enlarge=self._enlarge_html(),
             description=self._description(drawn),
             side=side,
             paths=Markup("").join(
@@ -794,7 +796,7 @@ class WebHeatmapRenderer(WebRenderer[HeatmapViewLike]):
         return _figure_html(
             self._root_attributes(oob=oob),
             view.title,
-            corner,
+            corner + self._enlarge_html(),
             self.widget_id,
             self.heatmap_json(),
             self._description(),

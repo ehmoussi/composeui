@@ -396,6 +396,8 @@ class QMesh(QWidget):
         self.save_image_button.setAutoRaise(True)
         header.addWidget(self.save_image_button)
         layout.addLayout(header)
+        #: the title's row, which holds the buttons
+        self.header = header
         self.canvas = VtkCanvas(self)
         self.canvas.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         layout.addWidget(self.canvas)
@@ -487,6 +489,13 @@ class QMesh(QWidget):
             numbers = np.setdiff1d(np.arange(mesh.cell_count), mesh.group_cells(groups))
             if len(numbers) > 0:
                 self._add_actor(_extract(grid, numbers), None, other_cells)
+
+    def set_canvas_height(self, height: int) -> None:
+        """Give the canvas this height, the stretch under it the rest: undo `fill`."""
+        self.canvas.setFixedHeight(height)
+        layout = self.layout()
+        assert isinstance(layout, QVBoxLayout)
+        layout.setStretchFactor(self.canvas, 0)
 
     def fill(self, minimum_height: int) -> None:
         """Give the canvas all the height the widget gets, at least `minimum_height` pixels."""

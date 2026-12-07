@@ -8,7 +8,7 @@ import re
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from typing_extensions import override
@@ -23,17 +23,20 @@ from composeui.core.application import WebSettings
 from composeui.core.registry import RendererType
 from composeui.core.renderer import NoRenderedObjectError, RendererContainer
 from composeui.core.view import (
+    ChartView,
     CheckBoxView,
     CheckListView,
     ComboBoxView,
     DateRangeInputView,
     DialogView,
+    EnlargeMixin,
     FilePathInputMixin,
     FileUploadMixin,
     FolderPathInputMixin,
     InputView,
     MainView,
     MarkdownView,
+    MeshView,
     RangeSliderView,
     SavePathInputMixin,
     SliderView,
@@ -53,14 +56,17 @@ from composeui.webcore._renderers.content import (
 from composeui.webcore._renderers.inputs import WebInputRenderer
 from composeui.webcore._renderers.navigation import WebMainRenderer
 from composeui.webcore._renderers.tables import WebTableRenderer
+from composeui.webcore.changes import collect_dirty
 from composeui.webcore.renderers import RENDERERS
 from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import (
     UnsupportedEventError,
     WebRenderer,
+    render_dirty,
 )
 from examples.webhello import HelloMainView
+from tests.enlarging import EveryViewMainView
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -74,6 +80,7 @@ from tests.webcore.support import (
     _HostileFinder,
     _part,
     _RowsMainView,
+    _swapped,
 )
 
 
@@ -512,3 +519,68 @@ def test_a_renderer_outside_any_session_calls_back_at_once() -> None:
     renderer.call_on_main_thread(lambda: called.append(None))
 
     assert called == [None]
+
+
+@define_view
+class _EnlargeMainView(EveryViewMainView):
+    mesh: MeshView = child(MeshView, can_enlarge=True)
+    plain: ChartView = child(ChartView)
+
+
+def _enlarge_buttons(view: View) -> list[dict[str, str | None]]:
+    renderer = view.renderer
+    assert isinstance(renderer, WebRenderer)
+    element = _element(renderer.to_html(), renderer.widget_id)
+    return [attributes for tag, attributes in element.descendants if "data-enlarge" in attributes]
+
+
+def test_a_view_that_can_enlarge_draws_its_button_and_marks_what_the_page_lifts() -> None:
+    main_view = _EnlargeMainView()
+    main_view.render(RendererType.WEB)
+    # a mixin that isn't a view: mypy would find no view that is one
+    views = [
+        view for view in main_view.children_views if isinstance(cast("object", view), EnlargeMixin)
+    ]
+    for view in views:
+        renderer = view.renderer
+        assert isinstance(renderer, WebRenderer)
+        element = _element(renderer.to_html(), renderer.widget_id)
+        name = type(view).__name__
+        if view is main_view.plain:
+            assert "data-enlargeable" not in element.attributes, name
+            assert _enlarge_buttons(view) == [], name
+            continue
+        assert "data-enlargeable" in element.attributes, name
+        (button,) = _enlarge_buttons(view)
+        assert (button["data-enlarge-text"], button["data-restore-text"]) == (
+            "Enlarge",
+            "Restore",
+        ), name
+        # the part that takes the window's height, under the title and the buttons
+        grows = [
+            tag for tag, attributes in element.descendants if "data-enlarge-body" in attributes
+        ]
+        assert len(grows) == 1, name
+
+
+def test_a_view_s_enlarge_button_follows_its_texts_and_goes_with_can_enlarge() -> None:
+    main_view = _EnlargeMainView()
+    main_view.render(RendererType.WEB)
+    chart = main_view.chart
+    renderer = chart.renderer
+    assert isinstance(renderer, WebRenderer)
+
+    with collect_dirty() as dirty:
+        chart.enlarge_text = "Agrandir"
+        chart.restore_text = "Réduire"
+        element = _swapped(render_dirty(dirty), renderer.widget_id)
+    (button,) = [
+        attributes for _, attributes in element.descendants if "data-enlarge" in attributes
+    ]
+    assert (button["data-enlarge-text"], button["data-restore-text"]) == ("Agrandir", "Réduire")
+
+    with collect_dirty() as dirty:
+        chart.can_enlarge = False
+        element = _swapped(render_dirty(dirty), renderer.widget_id)
+    assert "data-enlargeable" not in element.attributes
+    assert not any("data-enlarge" in attributes for _, attributes in element.descendants)

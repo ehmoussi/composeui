@@ -41,10 +41,15 @@ class QImageLabel(QLabel):
         self.updateGeometry()
         self.update()
 
-    def fill(self) -> None:
-        """Draw the image as large as the label, in its proportions, whatever its height."""
-        self._fills = True
-        policy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+    def fill(self, *, fills: bool = True) -> None:
+        """Draw the image as large as the label, in its proportions, whatever its height.
+
+        Or no longer (`fills` false): at its own height again.
+        """
+        self._fills = fills
+        grows = QSizePolicy.Policy.Expanding if fills else QSizePolicy.Policy.Preferred
+        policy = QSizePolicy(QSizePolicy.Policy.Preferred, grows)
+        policy.setHeightForWidth(not fills)
         self.setSizePolicy(policy)
         self.updateGeometry()
         self.update()

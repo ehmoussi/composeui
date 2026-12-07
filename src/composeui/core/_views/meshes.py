@@ -13,7 +13,14 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple, Optional, Protocol, Un
 import attrs
 from typing_extensions import TypeIs, override
 
-from composeui.core._views.base import _COLOR_PATTERN, OMIT, UI_TEXT, View, define_view
+from composeui.core._views.base import (
+    _COLOR_PATTERN,
+    OMIT,
+    UI_TEXT,
+    EnlargeMixin,
+    View,
+    define_view,
+)
 from composeui.core.colorscale import ColorScale
 from composeui.core.signal import SignalNoArgs
 from composeui.core.translation import T
@@ -1717,7 +1724,7 @@ def _check_edge_color(_instance: Any, _attribute: attrs.Attribute[Any], value: s
 
 
 @define_view
-class MeshView(View):
+class MeshView(EnlargeMixin, View):
     """An interactive 3D view of a mesh, its groups shown in their own colors, or a field.
 
     Qt draws it with VTK, which the `vtk` extra installs, and the web with vtk.js: the user

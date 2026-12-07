@@ -42,6 +42,7 @@ from composeui.core.registry import RendererType, create_renderer
 from composeui.core.renderer import Renderer, RendererContainer
 from composeui.core.signal import Signal
 from composeui.core.translation import (
+    T,
     Translate,
     TranslatedText,
     no_translation,
@@ -946,6 +947,23 @@ def filled_view(column: View) -> Optional[View]:
             raise TypeError(msg)
         filled = view
     return filled
+
+
+@define_view
+class EnlargeMixin:
+    """The fields of a view that the user can enlarge to the whole window, e.g. a chart.
+
+    With `can_enlarge`, a button of the view enlarges it (the `f` key on Textual), and the
+    same button or Escape puts it back in its place. The other views don't move meanwhile.
+    Only the view changes size: it keeps its zoom, camera or selection.
+    """
+
+    #: whether the view shows the button that enlarges it
+    can_enlarge: bool = attrs.field(default=False, metadata={OMIT: True})
+    #: the button's text while the view is in its place
+    enlarge_text: str = attrs.field(default=T("Enlarge"), metadata={UI_TEXT: True})
+    #: the button's text while the view is enlarged
+    restore_text: str = attrs.field(default=T("Restore"), metadata={UI_TEXT: True})
 
 
 _COLOR_PATTERN = re.compile(r"#[0-9a-fA-F]{6}")

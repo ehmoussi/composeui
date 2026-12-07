@@ -23,6 +23,7 @@ from composeui.qtcore.widgets.qmesh import QMesh
 
 if TYPE_CHECKING:
     from composeui.core.signal import SignalNoArgs
+    from composeui.qtcore.widgets.qenlarger import QEnlarger
 
 _LOGGER = logging.getLogger("COMPOSEUI")
 #: the least height of a mesh that fills its column, in pixels: the web's 16rem
@@ -134,7 +135,23 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
 
     def _refresh_height(self, _view: MeshViewLike, widget: QMesh, value: int) -> None:
         if not self.fills:
-            widget.canvas.setFixedHeight(value)
+            widget.set_canvas_height(value)
+
+    @override
+    def _place_enlarge_button(self, enlarger: QEnlarger) -> None:
+        assert self._rendered_object is not None
+        enlarger.place_button(self._rendered_object.header.addWidget)
+
+    @override
+    def _grow(self, *, grows: bool) -> None:
+        widget = self._rendered_object
+        assert widget is not None
+        if self.fills:
+            return  # its canvas takes the room that the others leave already
+        if grows:
+            widget.fill(widget.canvas.height())
+        else:
+            widget.set_canvas_height(self._view.height)
 
     @staticmethod
     def _refresh_save_image_text(_view: MeshViewLike, widget: QMesh, value: str) -> None:

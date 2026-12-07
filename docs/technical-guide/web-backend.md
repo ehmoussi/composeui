@@ -745,6 +745,19 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   gets a box only in a view that fills (`WebRenderer.fills`), so the page grows only for a box
   that it can fill: a tab's field with `FILL`, in tabs that don't fill, gets none. Its view
   still checks the field (`filled_view`), as on the other backends.
+- **An enlarged view** (`can_enlarge`) is enlarged by the browser alone: the server never
+  knows it, and sends the view as it does in its place. `page.js` makes the view's element a
+  manual popover (`showPopover`), in the top layer, over the whole window
+  (`[data-enlarged]` in the stylesheet). A `fixed` element would stay under a later sibling with
+  a `z-index`, such as the sticky header. The view never leaves its parent, so a swap of the
+  view, or of a view around it, still finds it. An empty box of the view's size takes its place,
+  so the page keeps its layout and its scroll position. At each swap (`htmx:afterSwap`,
+  `htmx:oobAfterSwap`), and once it settled, `page.js` finds the enlarged view again by its
+  id. It enlarges the element swapped in its place, or puts the view back when it is gone, in
+  a hidden view, or no longer `data-enlargeable`. At the swap, not only once settled: htmx
+  settles 20 ms later, when a later swap can have shown the view again. Escape puts the view
+  back, unless the event comes from a text field, a list, a dialog, or another popover, such
+  as a table's search that empties its text.
 
 ## The header, icons, and images
 
