@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from qtpy.QtCore import Qt
-from qtpy.QtGui import QIcon
+from qtpy.QtGui import QIcon, QKeySequence, QShortcut
 from qtpy.QtWidgets import (
     QDockWidget,
     QFileDialog,
@@ -28,6 +28,7 @@ from typing_extensions import override
 
 from composeui.core._views.base import filled_view
 from composeui.core._views.files import save_download
+from composeui.core._views.navigation import NavigationHistory
 from composeui.core.registry import RendererType
 from composeui.core.renderer import MainRenderer
 from composeui.core.view import BreadcrumbView, LinkView, MainView, Router, SidebarView, View
@@ -103,7 +104,8 @@ class QtRouterRenderer(QtWidgetRenderer[Router, QStackedWidget]):
 
     Each page sits in a slot of its own: the stack shows and hides its slots, which
     leaves the page's own `is_visible` to the page. A page is built the first time it's
-    shown, so an app's many pages don't slow its start.
+    shown, so an app's many pages don't slow its start. Back and Forward (Alt+Left and
+    Alt+Right, Cmd+[ and Cmd+] on macOS) show again the pages shown before, as a browser does.
     """
 
     #: read by `Router`: it renders only the page shown, and this renderer the others
@@ -114,6 +116,7 @@ class QtRouterRenderer(QtWidgetRenderer[Router, QStackedWidget]):
         #: the toolbar of the pages' actions, docked by the main window
         self.toolbar: QToolBar | None = None
         self._slots: dict[str, QWidget] = {}
+        self._history = NavigationHistory(view)
         # the query is the pages' to read: the window shows no address
         self._refresh_dispatcher.update(
             {"current_route": self._refresh_current_route, "current_query": self._no_address}
@@ -126,6 +129,15 @@ class QtRouterRenderer(QtWidgetRenderer[Router, QStackedWidget]):
             self.toolbar = QToolBar()
             self.toolbar.setMovable(False)
             self.toolbar.toggleViewAction().setVisible(False)  # no way to close it
+            # the window's keys, but not a dialog's: a modal one takes them all. The first key
+            # of each alone: Windows' Back has Backspace too, which a field takes
+            for key, move in (
+                (QKeySequence.StandardKey.Back, self._history.back),
+                (QKeySequence.StandardKey.Forward, self._history.forward),
+            ):
+                shortcut = QShortcut(QKeySequence(key), self._rendered_object)
+                shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+                self._connect(shortcut.activated, move)
             for page in self._view.pages:
                 assert isinstance(page.action.renderer, QtActionRenderer)
                 page.action.renderer.set_parent_rendered_object(self.toolbar)

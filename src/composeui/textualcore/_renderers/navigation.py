@@ -15,6 +15,7 @@ from textual_fspicker.path_filters import Filter, Filters
 from typing_extensions import override
 
 from composeui.core._views.files import save_download
+from composeui.core._views.navigation import NavigationHistory
 from composeui.core.renderer import MainRenderer
 from composeui.core.view import (
     BreadcrumbView,
@@ -169,13 +170,16 @@ class TextualRouterRenderer(TextualWidgetRenderer[Router, ContentSwitcher]):
     """The pages, one shown at a time, and a toolbar of their actions docked at the top.
 
     Each page sits in a slot of its own: the switcher shows and hides its slots, which
-    leaves the page's own `is_visible` to the page.
+    leaves the page's own `is_visible` to the page. Back and Forward (Alt+Left and
+    Alt+Right) show again the pages shown before, as a browser does.
     """
 
     def __init__(self, view: Router) -> None:
         super().__init__(view)
         #: the toolbar of the pages' actions, docked by the main renderer
         self.toolbar: ComposeToolbar | None = None
+        #: the pages shown, which the app's Back and Forward keys show again
+        self.history = NavigationHistory(view)
         # the query is the pages' to read: the window shows no address
         self._refresh_dispatcher.update(
             {"current_route": self._refresh_current_route, "current_query": self._no_address}
@@ -227,6 +231,8 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
         #: the downloads not asked yet: each waits for the save dialog of the one before
         self._downloads: deque[DownloadedFile] = deque()
         self._is_asking = False
+        #: the router's pages shown, for Back and Forward; none without a router
+        self.history: NavigationHistory | None = None
         self._refresh_dispatcher.update(
             {
                 "title": self._refresh_title,
@@ -246,6 +252,8 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
     def render(self) -> None:
         if self._rendered_object is None:
             self._rendered_object = _ComposeUIApp(self._view, self._root_widget())
+            if self.history is not None:
+                self._rendered_object.bind_history(self.history)
             views: deque[View] = deque(self._view.children_views)
             while views:
                 view = views.popleft()
@@ -285,6 +293,7 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
                 sidebars.append(widget)
             elif isinstance(child_view.renderer, TextualRouterRenderer):
                 assert child_view.renderer.toolbar is not None
+                self.history = child_view.renderer.history
                 toolbars.append(child_view.renderer.toolbar)
                 scrollable.append(widget)
             else:

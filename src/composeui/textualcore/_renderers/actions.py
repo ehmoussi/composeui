@@ -46,6 +46,8 @@ if TYPE_CHECKING:
 
     from textual.widget import Widget
 
+    from composeui.core._views.navigation import NavigationHistory
+
 
 TNoopView = TypeVar("TNoopView", bound=ViewLike)
 
@@ -339,6 +341,7 @@ class _ComposeUIApp(App[None]):
         #: the file actions running on worker threads, which may be replacing the study
         self._file_workers = 0
         self._file_workers_lock = threading.Lock()
+        self._history: NavigationHistory | None = None
         super().__init__()
 
     def tick_autosave(self) -> None:
@@ -383,6 +386,23 @@ class _ComposeUIApp(App[None]):
             self.trigger(self._view.file_menu.exit_app)  # what the app connected to it too
         else:
             self._view.close()  # its jobs canceled, as by Exit
+
+    def bind_history(self, history: NavigationHistory) -> None:
+        """Bind Back and Forward to the router's `history`, unlisted, as a browser's.
+
+        Not behind a dialog: the app's keys don't reach past a modal screen.
+        """
+        self._history = history
+        self.bind("alt+left", "navigate_back", show=False)
+        self.bind("alt+right", "navigate_forward", show=False)
+
+    def action_navigate_back(self) -> None:
+        assert self._history is not None  # bound with it
+        self._history.back()
+
+    def action_navigate_forward(self) -> None:
+        assert self._history is not None  # bound with it
+        self._history.forward()
 
     def action_trigger(self, action_id: str) -> None:
         self.trigger(self.registered_actions[action_id])

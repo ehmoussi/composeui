@@ -9,6 +9,7 @@ pytest.importorskip("textual_fspicker")
 
 from typing import TYPE_CHECKING
 
+from attrs import Factory
 from textual.widgets import (
     Button,
     Input,
@@ -21,11 +22,14 @@ from composeui.core.application import _add_reference_to_signals
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     StreamContent,
+    define_view,
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
+from composeui.textualcore.widgets.composedialog import ComposeDialog
 from composeui.textualcore.widgets.composesidebar import ComposeSidebar
 from composeui.textualcore.widgets.composetoolbar import ComposeToolbarButton
+from tests.dialogs import ClearDialog
 from tests.downloading import ReportMainView
 from tests.opening import HELP_URL, OpeningMainView
 from tests.pages import PagesMainView
@@ -70,6 +74,51 @@ async def test_the_toolbar_shows_one_page_at_a_time() -> None:
         await pilot.pause()
         assert name.widget.region.height > 0
         assert buttons["Inputs"].variant == "primary"
+
+
+@define_view
+class _DialogPagesMainView(PagesMainView):
+    confirm_clear: ClearDialog = Factory(ClearDialog)
+
+
+@pytest.mark.asyncio
+async def test_back_and_forward_keys_show_again_the_pages_shown_before_but_not_under_a_dialog() -> (
+    None
+):
+    view = _DialogPagesMainView()
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+    router = view.router
+
+    async with app.run_test() as pilot:
+        router.navigate("results", {"run": "1"})
+        router.navigate("results", {"run": "2"})
+        await pilot.press("alt+left")
+        assert (router.current_route, router.current_query) == ("results", {"run": "1"})
+        await pilot.pause()
+        total = _widget(router.results.total)
+        assert total.region.height > 0
+        await pilot.press("alt+left")
+        assert router.current_route == "inputs"
+        await pilot.pause()
+        assert _widget(router.inputs.name).region.height > 0
+        assert total.region.height == 0
+        await pilot.press("alt+right")
+        assert (router.current_route, router.current_query) == ("results", {"run": "1"})
+
+        # the page behind a dialog stays: the dialog's answer may be about it. A binding
+        # with priority would reach past it
+        view.confirm_clear.open()
+        await pilot.pause()
+        assert isinstance(app.screen, ComposeDialog)
+        await pilot.press("alt+left")
+        assert (router.current_route, router.current_query) == ("results", {"run": "1"})
+        view.confirm_clear.is_visible = False
+        await pilot.pause()
+        await pilot.press("alt+right")
+        assert (router.current_route, router.current_query) == ("results", {"run": "2"})
 
 
 @pytest.mark.asyncio
