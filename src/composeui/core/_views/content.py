@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 import enum
 import functools
 import io
@@ -563,12 +564,14 @@ class ConsoleView(View):
     Set `text` to replace the text, or call `clear`. The view shows the text as it is,
     never as markup, and scrolls to its end as text comes, unless the user scrolled up.
     `show_line` scrolls to a line and marks it, e.g. the error found in a solver's output.
+    `line_filter` shows only some of the lines, e.g. the errors, and keeps the others.
 
     Its text is the app's output, not study data: never saved, loaded or reset. A session
     keeps it, with its colors, as it keeps the tab shown. For a
     single message to the user, such as an error, see `LogView`. The user saves the text
     to a file (`export_text`), named `export_filename` at first, or copies it all. The
-    user searches the text too: plain text, any case, as `find_in_lines` finds it.
+    user searches the text too: plain text, any case, as `find_in_lines` finds it. Copy
+    and search take the lines shown; the file saved takes the whole text.
 
     The text loses the escape sequences of a terminal, such as the ANSI codes coloring a
     solver's output, so it reads, searches and saves as plain text. With `ansi_colors`,
@@ -614,6 +617,22 @@ class ConsoleView(View):
     _mark: Optional[tuple[int, LogType]] = attrs.field(
         default=None, init=False, repr=False, metadata={OMIT: True}
     )
+    #: see `line_filter`: its renderer shows a change once the view holds it
+    _line_filter: Optional[Callable[[str], bool]] = attrs.field(
+        default=None, alias="line_filter", repr=False, metadata={OMIT: True}
+    )
+    #: the numbers of the lines kept that `line_filter` shows; None without a filter
+    _shown: Optional[deque[int]] = attrs.field(
+        default=attrs.Factory(
+            lambda self: None if self._line_filter is None else deque(), takes_self=True
+        ),
+        init=False,
+        repr=False,
+        eq=False,
+        metadata={OMIT: True},
+    )
+    #: the lines ended that `line_filter` showed since it was set, the dropped ones too
+    _shown_count: int = attrs.field(default=0, init=False, repr=False, metadata={OMIT: True})
     #: the texts of its controls, by what they're for (see `CONSOLE_TEXTS`)
     texts: dict[str, str] = attrs.field(
         factory=lambda: dict(CONSOLE_TEXTS), metadata={UI_TEXT: True}
@@ -641,8 +660,27 @@ class ConsoleView(View):
         self._style = PLAIN_TEXT
         self._escape = ""
         self._mark = None
+        self._shown = None if self.line_filter is None else deque()
+        self._shown_count = 0
         self._add(text)
         self._refresh("text")
+
+    @property
+    def line_filter(self) -> Optional[Callable[[str], bool]]:
+        """Get the function that tells whether a line shows, from its text: None shows all.
+
+        Set it to show only some of the lines, e.g. the errors; the others stay, to show
+        when it changes. It decides as each line ends, and for the line being written. A
+        filter that raises leaves the console as it was.
+        """
+        return self._line_filter
+
+    @line_filter.setter
+    def line_filter(self, line_filter: Optional[Callable[[str], bool]]) -> None:
+        shown = self._shown_of(line_filter)  # first: the filter may raise
+        self._line_filter, self._shown = line_filter, shown
+        self._shown_count = len(self.shown_numbers)
+        self._refresh("line_filter")
 
     @property
     def lines(self) -> Sequence[str]:
@@ -679,6 +717,25 @@ class ConsoleView(View):
         return self._line_count - len(self._lines)
 
     @property
+    def shown_numbers(self) -> Sequence[int]:
+        """Get the numbers of the lines kept that `line_filter` shows, the oldest first.
+
+        The numbers count the lines as `line_count` does; without a filter, all the lines
+        kept.
+        """
+        return range(self.first_line, self._line_count) if self._shown is None else self._shown
+
+    @property
+    def shown_count(self) -> int:
+        """Get how many lines `line_filter` has shown, the dropped ones too.
+
+        Without a filter, `line_count`; with one, the lines ended since the filter or the
+        text was set. The line `index` of `shown_numbers` is the line shown
+        `shown_count - len(shown_numbers) + index`.
+        """
+        return self._line_count if self._shown is None else self._shown_count
+
+    @property
     def mark(self) -> Optional[tuple[int, LogType]]:
         """Get the line `show_line` marked and its level, or None.
 
@@ -692,7 +749,8 @@ class ConsoleView(View):
         `number` counts the lines as `line_count` does, from `first_line` to `line_count`,
         the line being written. The console stops following its end, even when the line
         is in the last screen, until the user scrolls back to the end. A new call moves
-        the mark, or scrolls to it again.
+        the mark, or scrolls to it again. A line that `line_filter` hides shows its mark
+        once the filter shows it.
 
         Raises `ValueError` for a line dropped already or not written yet.
         """
@@ -739,6 +797,9 @@ class ConsoleView(View):
         """Add `text`, without escape sequences, in the current style."""
         for part in _LINE_BREAKS.split(text.replace("\x1b", "")):
             if part in ("\n", "\r\n"):
+                if self._shown is not None and self._shows(self._last_line):
+                    self._shown.append(self._line_count)
+                    self._shown_count += 1
                 self._lines.append(self._last_line)
                 self._line_styles.append(tuple(self._last_line_styles))
                 self._line_count += 1
@@ -763,6 +824,9 @@ class ConsoleView(View):
         while len(self._lines) > max_lines:
             self._lines.popleft()
             self._line_styles.popleft()
+        first_line = self.first_line
+        while self._shown and self._shown[0] < first_line:
+            self._shown.popleft()
         if self._mark is not None and self._mark[0] < self.first_line:
             self._mark = None  # its renderer drops it with its line
 
@@ -803,7 +867,22 @@ class ConsoleView(View):
         self._mark = saved.mark
         # the code may keep fewer lines now
         self._drop_oldest(self.max_lines)
+        self._shown = self._shown_of(self.line_filter)
+        self._shown_count = len(self.shown_numbers)
         self._refresh("text")
+
+    def _shows(self, line: str) -> bool:
+        """Tell whether `line_filter` shows `line`."""
+        return self.line_filter is None or self.line_filter(line)
+
+    def _shown_of(self, line_filter: Optional[Callable[[str], bool]]) -> Optional[deque[int]]:
+        """Get the numbers of the lines kept that `line_filter` shows; None without one."""
+        if line_filter is None:
+            return None
+        first_line = self.first_line
+        return deque(
+            first_line + index for index, line in enumerate(self._lines) if line_filter(line)
+        )
 
     def _refresh(self, name: str) -> None:
         """Show the change: not a field's, which the renderer would hear by itself."""
@@ -812,20 +891,54 @@ class ConsoleView(View):
             renderer.refresh_attribute(name, getattr(self, name))
 
 
-def lines_after(console: ConsoleView, count: int) -> list[str]:
-    """Get the lines kept that ended after the first `count`, e.g. the ones not shown yet."""
-    lines = console.lines
-    new = min(console.line_count - count, len(lines))
-    return [lines[index] for index in range(len(lines) - new, len(lines))]
-
-
-def line_styles_after(
+def shown_lines_after(
     console: ConsoleView, count: int
-) -> list[tuple[tuple[int, int, TextStyle], ...]]:
-    """Get the styles of `lines_after`'s lines, as `ConsoleView.line_styles` gives them."""
-    styles = console.line_styles
-    new = min(console.line_count - count, len(styles))
-    return [styles[index] for index in range(len(styles) - new, len(styles))]
+) -> tuple[list[str], list[tuple[tuple[int, int, TextStyle], ...]]]:
+    """Get the lines kept that the console shows and that ended after the first `count`.
+
+    Get their styles too, as `ConsoleView.line_styles` gives them: with `first_line`, all
+    the lines shown; with the count shown before, the ones new since.
+    """
+    wanted: set[int] = set()
+    for number in reversed(console.shown_numbers):  # from the end: the new lines are few
+        if number < count:
+            break
+        wanted.add(number)
+    lines: list[str] = []
+    styles: list[tuple[tuple[int, int, TextStyle], ...]] = []
+    # from the end too: a deque reads its middle item by item
+    numbers = range(console.line_count - 1, min(wanted, default=console.line_count) - 1, -1)
+    for number, line, line_styles in zip(
+        numbers, reversed(console.lines), reversed(console.line_styles)
+    ):
+        if number in wanted:
+            lines.append(line)
+            styles.append(line_styles)
+    lines.reverse()
+    styles.reverse()
+    return lines, styles
+
+
+def shown_last_line(console: ConsoleView) -> tuple[str, Sequence[tuple[int, int, TextStyle]]]:
+    """Get the line being written as the console shows it, and its styles: empty if hidden."""
+    line_filter = console.line_filter
+    if line_filter is None or line_filter(console.last_line):
+        return console.last_line, console.last_line_styles
+    return "", ()
+
+
+def shown_index(console: ConsoleView, number: int) -> Optional[int]:
+    """Get the place among the lines shown of the line `number`, or None if hidden.
+
+    The line being written comes after the lines kept that the console shows.
+    """
+    numbers = console.shown_numbers
+    if number == console.line_count:
+        line_filter = console.line_filter
+        is_shown = line_filter is None or line_filter(console.last_line)
+        return len(numbers) if is_shown else None
+    index = bisect.bisect_left(numbers, number)
+    return index if index < len(numbers) and numbers[index] == number else None
 
 
 _MAX_METRIC_FORMAT_LENGTH = 64

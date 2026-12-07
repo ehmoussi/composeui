@@ -81,7 +81,13 @@ from tests.buildings import SiteMainView, SitePlanMainView
 from tests.charts import ChartPagesMainView
 from tests.choices import CheckedGroupMainView, GroupMainView, OneBaseMainView
 from tests.colorscales import ColoredTablesMainView, ColorsMainView
-from tests.console import MAX_LINES, ColoredRunMainView, DialogRunMainView, RunMainView
+from tests.console import (
+    MAX_LINES,
+    ColoredRunMainView,
+    DialogRunMainView,
+    FilteredRunMainView,
+    RunMainView,
+)
 from tests.datafiles import DataFileMainView
 from tests.deck import COMM, EXPORT, CommMainView, DeckMainView
 from tests.dialogs import DialogsMainView
@@ -380,6 +386,14 @@ def results_base_url() -> Iterator[str]:
 def run_base_url() -> Iterator[str]:
     """Serve an app writing a run's output to a console, for the whole module."""
     with _serve(WebApplication(build_main_view=RunMainView).create_starlette_app()) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def filtered_run_base_url() -> Iterator[str]:
+    """Serve an app writing a run's output to a console that shows its steps of five."""
+    app = WebApplication(build_main_view=FilteredRunMainView).create_starlette_app()
+    with _serve(app) as url:
         yield url
 
 
@@ -3900,6 +3914,38 @@ def test_a_console_s_colors_show_and_its_search_finds_across_them(
     expect(page.locator("[data-console-matches]")).to_have_text("1 of 2")
     current = "() => [...CSS.highlights.get('cui-match-current')].map(String)"
     assert page.evaluate(current) == ["ERROR"]
+    context.close()
+
+
+def test_a_console_keeps_the_lines_its_filter_shows_and_marks_them_once_shown(
+    browser: Browser, filtered_run_base_url: str
+) -> None:
+    context = browser.new_context(
+        base_url=filtered_run_base_url, permissions=["clipboard-read", "clipboard-write"]
+    )
+    page = context.new_page()
+    page.goto("/")
+    console = page.locator("pre")
+    run = page.get_by_role("button", name="Run")
+    for _ in range(2):
+        with _posted(page):
+            run.click()
+    # Step 5 and Step 10 go with the oldest lines, Progress 100% hidden
+    fives = [f"Step {step}" for step in range(15, 61, 5)]
+    expect(console).to_have_text("".join(f"{line}\n" for line in fives))
+    page.get_by_role("button", name="Copy all").click()
+    assert _clipboard_becomes(page, "\n".join([*fives, ""]))
+
+    with _posted(page):
+        page.get_by_role("button", name="Show step 25").click()
+    expect(console.get_by_text("Step 25", exact=True)).to_have_attribute("data-mark", "error")
+    with _posted(page):
+        page.get_by_role("button", name="Show step 24").click()  # hidden: no line marked
+    expect(console.locator("[data-mark]")).to_have_count(0)
+    with _posted(page):
+        page.get_by_role("button", name="All lines").click()
+    expect(console).to_contain_text("Step 11\nStep 12\n")
+    expect(console.get_by_text("Step 24", exact=True)).to_have_attribute("data-mark", "error")
     context.close()
 
 

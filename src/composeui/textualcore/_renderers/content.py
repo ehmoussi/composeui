@@ -10,9 +10,10 @@ from typing_extensions import Protocol, override
 
 from composeui.core._views.content import (
     image_content,
-    line_styles_after,
-    lines_after,
     matches_text,
+    shown_index,
+    shown_last_line,
+    shown_lines_after,
 )
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
@@ -34,6 +35,7 @@ from composeui.textualcore.widgets.composemetric import ComposeMetric
 from composeui.textualcore.widgets.composenotificationbar import ComposeNotificationBar
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -154,7 +156,7 @@ class ConsoleViewLike(ViewLike, Protocol):
 
 
 class TextualConsoleRenderer(TextualWidgetRenderer[ConsoleViewLike, ComposeConsoleBox]):
-    """The console's text in a `ComposeConsole`, its new lines added to those it shows.
+    """The console's lines shown in a `ComposeConsole`, its new ones added to those it shows.
 
     Above it, the search bar (`ComposeConsoleBox`) shows the count of its matches.
     """
@@ -163,6 +165,8 @@ class TextualConsoleRenderer(TextualWidgetRenderer[ConsoleViewLike, ComposeConso
         super().__init__(view)
         #: how many of the view's lines had ended when the console last showed them
         self._shown_count = 0
+        #: the filter of the lines shown: a render shows every field, the filter too
+        self._drawn_filter: Callable[[str], bool] | None = None
         self._refresh_dispatcher.update(
             {
                 "max_lines": self._refresh_max_lines,
@@ -170,6 +174,7 @@ class TextualConsoleRenderer(TextualWidgetRenderer[ConsoleViewLike, ComposeConso
                 "line_count": self._refresh_line_count,
                 # the text again: with its colors or without
                 "ansi_colors": lambda view, box, value: self._show_text(view, box, colors=value),
+                "line_filter": self._refresh_line_filter,
                 "texts": self._refresh_texts,
                 "export_filename": self._refresh_export_filename,
                 "height": self._refresh_height,
@@ -201,41 +206,62 @@ class TextualConsoleRenderer(TextualWidgetRenderer[ConsoleViewLike, ComposeConso
 
     @staticmethod
     def _refresh_max_lines(
-        _view: ConsoleViewLike, rendered_object: ComposeConsoleBox, value: int
+        view: ConsoleViewLike, rendered_object: ComposeConsoleBox, value: int
     ) -> None:
+        assert isinstance(view, ConsoleView)
         rendered_object.log_view.set_max_lines(value)
+        rendered_object.log_view.keep(len(view.shown_numbers))
 
     def _refresh_text(
-        self, view: ConsoleViewLike, rendered_object: ComposeConsoleBox, _value: str
+        self, view: ConsoleViewLike, rendered_object: ComposeConsoleBox, _value: object
     ) -> None:
         self._show_text(view, rendered_object, colors=view.ansi_colors)
+
+    def _refresh_line_filter(
+        self,
+        view: ConsoleViewLike,
+        rendered_object: ComposeConsoleBox,
+        value: Callable[[str], bool] | None,
+    ) -> None:
+        if value is not self._drawn_filter:
+            self._show_text(view, rendered_object, colors=view.ansi_colors)
 
     def _show_text(self, view: ConsoleViewLike, box: ComposeConsoleBox, *, colors: bool) -> None:
         """Show the whole text, with its colors if `colors`: maybe not yet the view's."""
         # the view as it is now: the change has waited for the app's thread
         assert isinstance(view, ConsoleView)
-        styles = [*view.line_styles, view.last_line_styles] if colors else ()
-        box.log_view.set_text(view.text, styles)
+        lines, styles = shown_lines_after(view, view.first_line)
+        last_line, last_styles = shown_last_line(view)
+        text = "\n".join([*lines, last_line])
+        box.log_view.set_text(text, [*styles, last_styles] if colors else ())
         self._shown_count = view.line_count
+        self._drawn_filter = view.line_filter
         self._show_mark(view, box, is_moved=False)
 
     @staticmethod
     def _show_mark(view: ConsoleViewLike, box: ComposeConsoleBox, *, is_moved: bool) -> None:
-        """Mark the view's marked line, if any, and scroll to it if `is_moved`."""
+        """Mark the view's marked line, if shown, and scroll to it if `is_moved`."""
         assert isinstance(view, ConsoleView)
         if view.mark is not None:
             number, level = view.mark
-            box.log_view.set_mark(number - view.first_line, _MARK_COLORS[level], is_moved=is_moved)
+            index = shown_index(view, number)
+            if index is None:  # the filter hides it
+                box.log_view.clear_mark()
+            else:
+                box.log_view.set_mark(index, _MARK_COLORS[level], is_moved=is_moved)
 
     def _refresh_line_count(
         self, view: ConsoleViewLike, rendered_object: ComposeConsoleBox, _value: int
     ) -> None:
         assert isinstance(view, ConsoleView)
-        lines = lines_after(view, self._shown_count)
-        styles: list[Any] = []
-        if view.ansi_colors:
-            styles = [*line_styles_after(view, self._shown_count), view.last_line_styles]
-        rendered_object.log_view.add(lines, view.last_line, styles)
+        lines, line_styles = shown_lines_after(view, self._shown_count)
+        last_line, last_styles = shown_last_line(view)
+        styles: list[Any] = [*line_styles, last_styles] if view.ansi_colors else []
+        # and the lines shown that the view dropped: without a filter, the widget drops them
+        rendered_object.log_view.add(lines, last_line, styles, kept=len(view.shown_numbers))
+        if view.mark is not None and view.mark[0] >= self._shown_count:
+            # the line being written was marked: the filter may show it no longer, or now
+            self._show_mark(view, rendered_object, is_moved=False)
         self._shown_count = view.line_count
 
     @staticmethod

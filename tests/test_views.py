@@ -16,14 +16,14 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 from attrs import Factory
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from pygments.lexer import RegexLexer
 from pygments.token import Keyword, Number, Text
 from pygments.util import ClassNotFound
 from typing_extensions import override
 
-from composeui.core._views.content import follow_match, line_styles_after
+from composeui.core._views.content import follow_match, shown_lines_after
 from composeui.core._views.files import DOWNLOAD_CHUNK_SIZE, dropped_files, save_download
 from composeui.core._views.inputs import (
     MAX_HIGHLIGHT_SIZE,
@@ -414,7 +414,7 @@ def test_a_console_keeps_its_text_plain_and_the_styles_its_ansi_codes_ask_for() 
     assert (console.lines[-1], console.line_styles[-1]) == ("new x", ((0, 3, orange),))
     console.append("\x1b[3mlast\n")  # the oldest line goes, its styles too
     assert [len(styles) for styles in console.line_styles] == [1, 1]
-    assert line_styles_after(console, 2) == [((0, 4, TextStyle(is_italic=True)),)]
+    assert shown_lines_after(console, 2)[1] == [((0, 4, TextStyle(is_italic=True)),)]
 
     # a gray of the 256 colors; an unknown kind of color, one cut short, and a code that
     # a console doesn't show (inverse): no change
@@ -485,6 +485,78 @@ def test_a_console_shows_its_output_the_same_wherever_it_was_cut(
         pieces.append(output[start:end])
 
     assert shown(pieces) == shown(whole)
+
+
+def _is_error(line: str) -> bool:
+    return line.startswith("Error")
+
+
+def test_a_console_s_filter_shows_some_lines_and_keeps_the_others(tmp_path: Path) -> None:
+    console = ConsoleView(line_filter=_is_error)
+    console.append("Step 1\nError: x\nStep 2\nError: y\nProg")
+    assert list(console.shown_numbers) == [1, 3]
+    assert console.shown_count == 2
+    # kept, and saved: the whole text
+    assert console.text == "Step 1\nError: x\nStep 2\nError: y\nProg"
+    console.export_text(tmp_path / "run.log")
+    assert (tmp_path / "run.log").read_text(encoding="utf-8") == console.text
+    console.append("ress\nError: z")
+
+    def broken(_line: str) -> bool:
+        msg = "broken filter"
+        raise ValueError(msg)
+
+    with pytest.raises(ValueError, match="broken filter"):
+        console.line_filter = broken
+    assert (console.line_filter, list(console.shown_numbers)) == (_is_error, [1, 3])
+    console.line_filter = None  # all the lines, counted as `line_count` counts them
+    assert (list(console.shown_numbers), console.shown_count) == ([0, 1, 2, 3, 4], 5)
+    console.line_filter = _is_error  # from the lines kept
+    assert (list(console.shown_numbers), console.shown_count) == ([1, 3], 2)
+    console.text = "Error: new\nStep 1\n"  # shown counted again; lines, on from 5
+    assert (list(console.shown_numbers), console.shown_count) == ([5], 1)
+
+
+#: lines that the filter shows ("a") or hides, many, so that the oldest go
+_FILTERED_PIECES = ["a", "b", "ab", "\n", "\n", "\r", "\r\n", "\x1b[31m"]
+
+
+@given(
+    st.lists(st.sampled_from(_FILTERED_PIECES), max_size=20)
+    .map("".join)
+    .flatmap(
+        lambda output: st.tuples(
+            st.just(output), st.lists(st.integers(0, len(output)), max_size=4).map(sorted)
+        )
+    ),
+    st.integers(1, 3),
+)
+@example(("a\nb\na\nb\n", []), 1)  # the lines shown go with the oldest
+def test_a_console_s_filter_shows_the_same_lines_as_they_come_or_once_written(
+    cut_output: tuple[str, list[int]], max_lines: int
+) -> None:
+    output, ends = cut_output
+
+    def has_a(line: str) -> bool:
+        return "a" in line
+
+    def shown(console: ConsoleView) -> list[str]:
+        return shown_lines_after(console, console.first_line)[0]
+
+    # the filter decides as each line ends, the oldest lines dropped
+    coming = ConsoleView(max_lines=max_lines, line_filter=has_a)
+    for start, end in zip([0, *ends], [*ends, len(output)]):
+        coming.append(output[start:end])
+    # the filter set once the text is written
+    written = ConsoleView(max_lines=max_lines)
+    written.append(output)
+    written.line_filter = has_a
+
+    assert shown(coming) == shown(written) == [line for line in written.lines if has_a(line)]
+    assert list(coming.shown_numbers) == list(written.shown_numbers)
+    whole = ConsoleView(max_lines=len(output) + 1)  # no line dropped
+    whole.append(output)
+    assert coming.shown_count == len([line for line in whole.lines if has_a(line)])
 
 
 def test_a_console_saves_its_text_and_says_how_it_went(tmp_path: Path) -> None:

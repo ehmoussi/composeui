@@ -1383,8 +1383,8 @@
       help.style.setProperty("--arrow-x", rect.left + rect.width / 2 - left + "px");
     }
   }
-  /* a console (see `WebConsoleRenderer`) keeps its last `data-max-lines` lines, the line
-     being written not counted, and stays at its end as lines come, unless the user
+  /* a console (see `WebConsoleRenderer`) keeps the last lines that the line being written
+     says (`data-kept`), that line not counted, and stays at its end as lines come, unless the user
      scrolled up to read (a scroll doesn't bubble) */
   document.addEventListener("scroll", function (event) {
     var box = event.target;
@@ -1683,7 +1683,8 @@
   function keepConsoles() {
     document.querySelectorAll("[data-console]").forEach(function (element) {
       var box = /** @type {HTMLElement} */ (element);
-      var excess = box.children.length - 1 - Number(box.dataset.maxLines);
+      var last = /** @type {HTMLElement} */ (box.lastElementChild);
+      var excess = box.children.length - 1 - Number(last.dataset.kept);
       for (var dropped = 0; dropped < excess; dropped++) {
         /** @type {Element} */ (box.firstElementChild).remove();
       }

@@ -51,7 +51,14 @@ from composeui.textualcore.widgets.composeimage import ComposeImage
 from composeui.textualcore.widgets.composemarkdown import ComposeMarkdown
 from composeui.textualcore.widgets.composemetric import ComposeMetric
 from examples.pipeform import PipeMainView
-from tests.console import MAX_LINES, ColoredRunMainView, RunMainView
+from tests.console import (
+    FIVES,
+    MAX_LINES,
+    ColoredRunMainView,
+    FilteredRunMainView,
+    RunMainView,
+    is_step_of_five,
+)
 from tests.markdown import HelpMainView
 from tests.metrics import JobsMainView
 from tests.notifications import runs_main_view
@@ -508,6 +515,66 @@ async def test_a_console_s_key_copies_its_whole_text() -> None:
         await pilot.press("c")
         await pilot.pause()
         assert app.clipboard == "Ready <ok>\nProgress 50%"
+
+
+@pytest.mark.asyncio
+async def test_a_console_shows_the_lines_its_filter_shows_and_marks_them_once_shown() -> None:
+    view = FilteredRunMainView()
+    app = _app_of(view)
+    box = _widget(view.output)
+    assert isinstance(box, ComposeConsoleBox)
+    console = box.log_view
+
+    async with app.run_test(size=(100, 70)) as pilot:  # taller than the lines shown
+
+        def marked() -> list[str]:
+            """Get the lines drawn in the color of an error."""
+            error = app.theme_variables["error-muted"].lower()
+            return [
+                strip.text.rstrip()
+                for strip in map(console.render_line, range(console.size.height))
+                if any(
+                    s.style is not None
+                    and s.style.bgcolor is not None
+                    and s.style.bgcolor.name == error
+                    for s in strip
+                )
+            ]
+
+        view.run.clicked.emit()  # Ready, Step 1 to Step 30, then Progress 100%, hidden
+        await pilot.pause()
+        assert list(console.lines) == [*FIVES, ""]
+        view.show_hidden.clicked.emit()
+        await pilot.pause()
+        assert marked() == []
+        # Step 5 and Step 10 go with the oldest lines, the next run's steps of five come
+        view.run.clicked.emit()
+        await pilot.pause()
+        fives = [f"Step {step}" for step in range(15, 61, 5)]
+        assert list(console.lines) == [*fives, ""]
+        console.focus()
+        await pilot.press("c")
+        await pilot.pause()
+        assert app.clipboard == "\n".join([*fives, ""])
+
+        view.all_lines.clicked.emit()
+        await pilot.pause()
+        assert "\n".join(console.lines) == view.output.text
+        assert marked() == ["Step 24"]
+
+        # the line being written, marked, then hidden as it ends: the next line isn't marked
+        view.output.line_filter = is_step_of_five
+        view.output.append("\nStep 65")
+        view.output.show_line(view.output.line_count, LogType.ERROR)
+        await pilot.pause()
+        assert marked() == ["Step 65"]
+        view.output.append(" failed\nStep 70\n")
+        await pilot.pause()
+        assert list(console.lines)[-3:] == ["Step 60", "Step 70", ""]
+        assert marked() == []
+        view.output.max_lines = 3  # Progress 100%, Step 65 failed and Step 70 kept
+        await pilot.pause()
+        assert list(console.lines) == ["Step 70", ""]
 
 
 @pytest.mark.asyncio
