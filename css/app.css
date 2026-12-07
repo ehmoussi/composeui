@@ -623,6 +623,24 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   /* its lines' offsets, for a search to scroll to a match */
   position: relative;
 }
+/* a line the app showed (`show_line`): across the box, to its padding, tinted in the
+   theme's color of its level; its text keeps its own colors */
+.cui-console > [data-mark] {
+  display: block;
+  /* the line being written, empty after a newline, shows too */
+  min-height: 1lh;
+  margin-inline: -0.75rem;
+  padding-inline: 0.75rem;
+}
+.cui-console > [data-mark="error"] {
+  background-color: color-mix(in oklab, var(--color-error) 25%, transparent);
+}
+.cui-console > [data-mark="warning"] {
+  background-color: color-mix(in oklab, var(--color-warning) 25%, transparent);
+}
+.cui-console > [data-mark="info"] {
+  background-color: color-mix(in oklab, var(--color-info) 25%, transparent);
+}
 /* Both labels size the button, even when only one is visible. */
 .cui-console-copy {
   display: inline-grid;

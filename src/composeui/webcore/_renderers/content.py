@@ -278,6 +278,10 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
     downloads it (`text_file`, by the `/_composeui/widget/{id}/text` route). The search field finds
     in the page too, as `find_in_lines` does, and highlights the matches without changing
     the text; it stays as typed when the whole console is swapped (`hx-preserve`).
+
+    `show_line`'s mark is a hidden element beside the box, which a change swaps alone: its
+    line, from the first line ever, its level, and how many times the app showed a line.
+    The page marks the line, and scrolls to it when that count changes, and once as it loads.
     """
 
     _role = "console"
@@ -287,6 +291,9 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
         #: how many of the view's lines had ended when the page last got them
         self._sent: int | None = None
         self._is_whole = True
+        #: how many times the app showed a line, which the page scrolls to on a change
+        self._mark_shows = 0
+        self._is_mark_sent = True
         self._refresh_dispatcher.update(
             {
                 "max_lines": self._mark_dirty,
@@ -297,6 +304,7 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
                 "height": self._mark_dirty,
                 # the download's, read as it is asked for
                 "export_filename": lambda _view, _rendered_object, _value: None,
+                "mark": self._mark_shown,
             }
         )
 
@@ -304,14 +312,19 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
     def to_html(self, *, oob: bool = False) -> Markup:
         sent, self._sent = self._sent, self._view.line_count
         is_whole, self._is_whole = self._is_whole, False
-        if oob and not is_whole and sent is not None:
+        is_mark_sent, self._is_mark_sent = self._is_mark_sent, True
+        # lines ended and dropped since the last update, never sent: the page's count of its
+        # lines, which the mark and the search number them by, would miss them
+        is_skipping = sent is not None and self._view.line_count - sent > len(self._view.lines)
+        if oob and not is_whole and sent is not None and not is_skipping:
             assert isinstance(self._view, ConsoleView)
             lines = lines_after(self._view, sent)
             styles = line_styles_after(self._view, sent)
             added = Markup('<span hx-swap-oob="beforebegin:#{}-last">{}</span>').format(
                 self.widget_id, self._lines_html(lines, styles)
             )
-            return (added if len(lines) > 0 else Markup()) + self._last_html(oob=True)
+            mark = Markup() if is_mark_sent else self._mark_html(oob=True)
+            return (added if len(lines) > 0 else Markup()) + self._last_html(oob=True) + mark
         return Markup(
             '<div {root_attributes} class="flex flex-col gap-2">'
             '<div class="flex flex-wrap items-center gap-1">'
@@ -328,8 +341,8 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
             # a plain link: htmx can't start a download
             '<a class="btn btn-ghost btn-xs" href="{text_url}" download>{save}</a></div>'
             '<pre id="{widget_id}-text" class="cui-console" data-console'
-            ' data-max-lines="{max_lines}" tabindex="0"{height}>'
-            "{lines}{last}</pre></div>"
+            ' data-max-lines="{max_lines}" data-first-line="{first_line}" tabindex="0"{height}>'
+            "{lines}{last}</pre>{mark}</div>"
         ).format(
             # its own height, past the stylesheet's maximum
             height=Markup("")
@@ -345,8 +358,10 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
             matches=self._view.texts.get("matches", ""),
             no_match=self._view.texts.get("no_match", ""),
             max_lines=self._view.max_lines,
+            first_line=self._view.line_count - len(self._view.lines),
             lines=self._lines_html(self._view.lines, self._view.line_styles),
             last=self._last_html(oob=False),
+            mark=self._mark_html(oob=False),
         )
 
     def text_file(self) -> tuple[str, str]:
@@ -367,6 +382,20 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
         last = self._styled_html(self._view.last_line, self._view.last_line_styles)
         return Markup('<span id="{}-last"{}>{}</span>').format(self.widget_id, swap, last)
 
+    def _mark_html(self, *, oob: bool) -> Markup:
+        """Render the mark of `show_line`: its own swap when `oob`; empty without a mark."""
+        assert isinstance(self._view, ConsoleView)
+        swap = Markup(' hx-swap-oob="true"') if oob else Markup()
+        if self._view.mark is None:
+            return Markup('<span id="{}-mark"{} hidden data-console-mark></span>').format(
+                self.widget_id, swap
+            )
+        number, level = self._view.mark
+        return Markup(
+            '<span id="{}-mark"{} hidden data-console-mark data-line="{}" data-level="{}"'
+            ' data-shows="{}"></span>'
+        ).format(self.widget_id, swap, number, level.name.lower(), self._mark_shows)
+
     def _styled_html(self, line: str, styles: Sequence[tuple[int, int, TextStyle]]) -> Markup:
         """Render a line's text, its styled parts in their styles if the view shows them."""
         if not self._view.ansi_colors:
@@ -385,6 +414,11 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
     @override
     def _mark_dirty(self, view: ConsoleViewLike, rendered_object: str, value: Any) -> None:
         self._is_whole = True
+        super()._mark_dirty(view, rendered_object, value)
+
+    def _mark_shown(self, view: ConsoleViewLike, rendered_object: str, value: Any) -> None:
+        self._mark_shows += 1
+        self._is_mark_sent = False
         super()._mark_dirty(view, rendered_object, value)
 
     def _mark_added(self, view: ConsoleViewLike, rendered_object: str, value: Any) -> None:

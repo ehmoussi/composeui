@@ -6,20 +6,22 @@ import os
 import subprocess
 import sys
 import textwrap
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pytest
 from qtpy.QtCore import QEvent, Qt
-from qtpy.QtGui import QColor, QPalette
+from qtpy.QtGui import QColor, QPalette, QTextCharFormat
 from qtpy.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
 
 from composeui.core.registry import RendererType
 from composeui.core.theme import MIN_CONTRAST, Palette, Theme, contrast
-from composeui.core.view import ButtonVariant, ButtonView, LabelView, TextRole
+from composeui.core.view import ButtonVariant, ButtonView, LabelView, LogType, TextRole
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.theme import apply_theme
+from composeui.qtcore.widgets.qconsole import QConsoleBox
 from examples.pipeform import PipeMainView
-from tests.qtcore.support import _field_widget
+from tests.console import RunMainView
+from tests.qtcore.support import _field_widget, _widget
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -100,6 +102,33 @@ def test_the_palette_follows_the_system_s_color_scheme(
     assert app.palette().color(QPalette.ColorRole.Window) == QColor("#111827")
     hints.colorSchemeChanged.emit(Qt.ColorScheme.Light)
     assert app.palette().color(QPalette.ColorRole.Window) == QColor("#eef2ff")
+
+
+def test_a_console_s_marked_line_takes_the_theme_s_color_of_its_level_and_follows_it(
+    qtbot: QtBot, themed: Callable[[Theme], AppTheme]
+) -> None:
+    themed(_THEME)
+    view = RunMainView()
+    view.render(RendererType.QT)
+    qtbot.addWidget(_widget(view))
+    box = _widget(view.output)
+    assert isinstance(box, QConsoleBox)
+    console = box.text
+    view.run.clicked.emit()
+
+    def marks() -> list[str]:
+        # PySide's stubs type the field as `...`
+        return [
+            cast("QTextCharFormat", selection.format).background().color().name()
+            for selection in console.extraSelections()
+        ]
+
+    view.output.show_line(5, LogType.ERROR)
+    assert marks() == ["#b91c1c"]
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    app.styleHints().colorSchemeChanged.emit(Qt.ColorScheme.Dark)
+    qtbot.waitUntil(lambda: marks() == ["#fca5a5"])  # Qt posts the palette's change
 
 
 def test_an_invalid_field_a_danger_button_and_an_error_label_take_the_theme_s_error(

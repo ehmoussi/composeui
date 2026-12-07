@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 from typing import Any
 
 from qtpy.QtCore import Qt
-from qtpy.QtGui import QTextDocument
+from qtpy.QtGui import QColor, QTextDocument
 from qtpy.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -34,7 +35,7 @@ from composeui.core.view import (
     TextRole,
 )
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
-from composeui.qtcore.theme import set_theme_style, theme_text_color
+from composeui.qtcore.theme import set_theme_style, theme_color, theme_text_color
 from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qimagelabel import QImageLabel
 from composeui.qtcore.widgets.qmetric import QMetric
@@ -194,6 +195,7 @@ class QtConsoleRenderer(QtWidgetRenderer[ConsoleViewLike, QConsoleBox]):
                 # the dialog's, read as it opens
                 "export_filename": lambda _view, _box, _value: None,
                 "height": self._refresh_height,
+                "mark": lambda view, box, _value: self._show_mark(view, box, is_moved=True),
             }
         )
 
@@ -234,6 +236,17 @@ class QtConsoleRenderer(QtWidgetRenderer[ConsoleViewLike, QConsoleBox]):
         styles = [*view.line_styles, view.last_line_styles] if colors else ()
         box.text.set_text(view.text, styles)
         self._shown_count = view.line_count
+        self._show_mark(view, box, is_moved=False)
+
+    @staticmethod
+    def _show_mark(view: ConsoleViewLike, box: QConsoleBox, *, is_moved: bool) -> None:
+        """Mark the view's marked line, if any, and scroll to it if `is_moved`."""
+        assert isinstance(view, ConsoleView)
+        if view.mark is not None:
+            number, level = view.mark
+            box.text.set_mark(
+                number - view.first_line, functools.partial(_mark_color, level), is_moved=is_moved
+            )
 
     def _refresh_line_count(
         self, view: ConsoleViewLike, rendered_object: QConsoleBox, value: int
@@ -267,6 +280,24 @@ class QtConsoleRenderer(QtWidgetRenderer[ConsoleViewLike, QConsoleBox]):
         )
         if path != "":
             self._view.export_text(Path(path))
+
+
+#: a marked line's color, by its level: the theme's, else Qt's without a theme
+_MARK_COLORS = {
+    LogType.ERROR: ("error", "#dc2626"),
+    LogType.WARNING: ("warning", "#d97706"),
+    LogType.INFO: ("info", "#2563eb"),
+}
+#: how much of its color a marked line's background takes: its text reads on it, on a light
+#: or a dark palette, in its own colors too
+_MARK_ALPHA = 0.3
+
+
+def _mark_color(level: LogType) -> QColor:
+    """Get a marked line's background, in the current theme's color of `level`."""
+    color = QColor(theme_color(*_MARK_COLORS[level]))
+    color.setAlphaF(_MARK_ALPHA)
+    return color
 
 
 class MetricViewLike(ViewLike, Protocol):

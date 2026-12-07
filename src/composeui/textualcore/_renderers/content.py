@@ -167,6 +167,7 @@ class TextualConsoleRenderer(TextualWidgetRenderer[ConsoleViewLike, ComposeConso
                 "texts": self._refresh_texts,
                 "export_filename": self._refresh_export_filename,
                 "height": self._refresh_height,
+                "mark": lambda view, box, _value: self._show_mark(view, box, is_moved=True),
             }
         )
 
@@ -210,6 +211,15 @@ class TextualConsoleRenderer(TextualWidgetRenderer[ConsoleViewLike, ComposeConso
         styles = [*view.line_styles, view.last_line_styles] if colors else ()
         box.log_view.set_text(view.text, styles)
         self._shown_count = view.line_count
+        self._show_mark(view, box, is_moved=False)
+
+    @staticmethod
+    def _show_mark(view: ConsoleViewLike, box: ComposeConsoleBox, *, is_moved: bool) -> None:
+        """Mark the view's marked line, if any, and scroll to it if `is_moved`."""
+        assert isinstance(view, ConsoleView)
+        if view.mark is not None:
+            number, level = view.mark
+            box.log_view.set_mark(number - view.first_line, _MARK_COLORS[level], is_moved=is_moved)
 
     def _refresh_line_count(
         self, view: ConsoleViewLike, rendered_object: ComposeConsoleBox, _value: int
@@ -342,6 +352,14 @@ class TextualLogRenderer(TextualWidgetRenderer[LogViewLike, ComposeLabel]):
     ) -> None:
         # in the theme's colors, as a label of the role
         rendered_object.show_role(_LOG_ROLES[value])
+
+
+#: a marked line's background, by its level: a variable of the theme
+_MARK_COLORS = {
+    LogType.ERROR: "error-muted",
+    LogType.WARNING: "warning-muted",
+    LogType.INFO: "primary-muted",
+}
 
 
 #: the role whose look a log's message takes, by its type

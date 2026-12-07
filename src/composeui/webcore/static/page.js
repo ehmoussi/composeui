@@ -1296,6 +1296,11 @@
   document.addEventListener("scroll", function (event) {
     var box = event.target;
     if (!(box instanceof HTMLElement) || !("console" in box.dataset)) return;
+    /* the scroll to a line shown, not the user's (see `markConsoleLine`) */
+    if ("scrollingToMark" in box.dataset) {
+      delete box.dataset.scrollingToMark;
+      return;
+    }
     box.dataset.scrolledUp = String(box.scrollTop + box.clientHeight < box.scrollHeight - 4);
   }, true);
   /* a console's Copy all writes its whole text to the clipboard: the page holds the lines
@@ -1591,6 +1596,7 @@
       }
       /* the lines dropped since the console was drawn whole, for its search */
       if (excess > 0) box.dataset.dropped = String(Number(box.dataset.dropped || 0) + excess);
+      markConsoleLine(box);
       if (box.dataset.scrolledUp !== "true") box.scrollTop = box.scrollHeight;
     });
     document.querySelectorAll("[data-console-search]").forEach(function (element) {
@@ -1599,6 +1605,40 @@
         searchConsole(field, "keep");
       }
     });
+  }
+  /* a console's line that the app showed (`ConsoleView.show_line`): its mark beside the box
+     says which, from the first line ever, and how many times the app showed a line. The
+     line takes `data-mark`, again after each swap, which replaces the line being written;
+     the box scrolls to it once a show, then no longer follows the end until the user scrolls
+     to it, even when the line is in the last screen. The shows seen, by the box's id: a
+     page loaded scrolls to the mark. A box hidden, as in a closed dialog, scrolls once
+     swapped in shown. */
+  /** @type {Map<string, string>} */
+  var consoleMarkShows = new Map();
+  /** @param {HTMLElement} box */
+  function markConsoleLine(box) {
+    var mark = /** @type {HTMLElement | null} */ (
+      /** @type {HTMLElement} */ (box.parentElement).querySelector(":scope > [data-console-mark]")
+    );
+    var line = null;
+    if (mark !== null && mark.dataset.line !== undefined) {
+      var index = Number(mark.dataset.line) - Number(box.dataset.firstLine || 0) -
+        Number(box.dataset.dropped || 0);
+      line = /** @type {HTMLElement | null} */ (box.children[index] || null);
+    }
+    var marked = /** @type {HTMLElement | null} */ (box.querySelector(":scope > [data-mark]"));
+    if (marked !== null && marked !== line) marked.removeAttribute("data-mark");
+    if (line === null) return;
+    var level = /** @type {string} */ (/** @type {HTMLElement} */ (mark).dataset.level);
+    if (line.dataset.mark !== level) line.dataset.mark = level;
+    var shows = /** @type {string} */ (/** @type {HTMLElement} */ (mark).dataset.shows);
+    if (consoleMarkShows.get(box.id) === shows || box.clientHeight === 0) return;
+    consoleMarkShows.set(box.id, shows);
+    var before = box.scrollTop;
+    box.scrollTop = line.offsetTop - box.clientHeight / 2;
+    box.dataset.scrolledUp = "true";
+    /* its scroll's event comes later, once, and would follow the end again from there */
+    if (box.scrollTop !== before) box.dataset.scrollingToMark = "";
   }
   /* a console's search: its matches, plain text in any case as `find_in_lines` finds them,
      highlighted by the CSS Custom Highlight API, which leaves the text as it is. Typing

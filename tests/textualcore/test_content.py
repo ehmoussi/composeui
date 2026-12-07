@@ -388,6 +388,73 @@ async def test_a_console_s_search_highlights_its_matches_and_keeps_the_current_o
 
 
 @pytest.mark.asyncio
+async def test_a_console_shows_a_line_marked_across_its_width_and_stops_following_its_end() -> None:
+    view = RunMainView()
+    app = _app_of(view)
+    box = _widget(view.output)
+    assert isinstance(box, ComposeConsoleBox)
+    console = box.log_view
+
+    def backgrounds(text: str) -> set[str | None]:
+        """Get the backgrounds of the line `text` as drawn, its whole width: none if hidden."""
+        for y in range(console.size.height):
+            strip = console.render_line(y)
+            if strip.text.rstrip() == text:
+                return {
+                    None if s.style is None or s.style.bgcolor is None else s.style.bgcolor.name
+                    for s in strip
+                }
+        return set()
+
+    async with app.run_test(size=(100, 30)) as pilot:
+        view.output.max_lines = 100  # no line dropped until the fourth run
+        view.run.clicked.emit()  # Ready, then Step 1 to Step 30
+        await pilot.pause()
+        error = app.theme_variables["error-muted"].lower()
+        info = app.theme_variables["primary-muted"].lower()
+        # in the last screen: the end shows still, but the next run's lines don't scroll to it
+        view.output.show_line(25, LogType.ERROR)
+        await pilot.pause()
+        assert backgrounds("Step 25") == {error}
+        assert error not in backgrounds("Step 24")
+        view.run.clicked.emit()
+        await pilot.pause()
+        assert backgrounds("Step 25") == {error}
+        assert not console.is_vertical_scroll_end
+        # the user scrolls back to the end: it follows it again
+        console.scroll_end(animate=False, immediate=True)
+        view.run.clicked.emit()
+        await pilot.pause()
+        assert console.is_vertical_scroll_end
+
+        # far from the end: it scrolls up to it
+        view.output.show_line(5)
+        await pilot.pause()
+        assert backgrounds("Step 5") == {info}
+        view.run.clicked.emit()  # Ready to Step 20 dropped: the mark goes
+        await pilot.pause()
+        assert "\n".join(console.lines) == view.output.text
+        assert all(info not in backgrounds(line) for line in console.lines)
+
+        # held at the end again: the user scrolls up and back, and it follows the end again
+        view.output.max_lines = 1000  # new lines then move the end
+        console.scroll_end(animate=False, immediate=True)
+        view.output.show_line(115)
+        await pilot.pause()
+        assert console.is_vertical_scroll_end
+        console.scroll_home(animate=False, immediate=True)
+        console.scroll_end(animate=False, immediate=True)
+        view.run.clicked.emit()
+        await pilot.pause()
+        assert console.is_vertical_scroll_end
+        # the text drawn again, in its colors: the mark stays
+        view.output.ansi_colors = True
+        await pilot.pause()
+        console.scroll_to(y=115 - view.output.first_line, animate=False, immediate=True)
+        assert backgrounds("Step 115") == {info}
+
+
+@pytest.mark.asyncio
 async def test_a_console_shows_its_ansi_colors_and_drops_them_when_asked() -> None:
     view = ColoredRunMainView()
     app = _app_of(view)
