@@ -303,6 +303,22 @@ async def test_a_console_adds_its_lines_scrolled_to_its_end_unless_the_user_scro
 
 
 @pytest.mark.asyncio
+async def test_a_console_is_as_tall_as_its_height_or_else_takes_the_spare_height() -> None:
+    view = RunMainView()
+    view.output.height = 160  # 10 rows of 16 pixels
+    app = _app_of(view)
+    box = _widget(view.output)
+    assert isinstance(box, ComposeConsoleBox)
+
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        assert box.log_view.size.height == 10
+
+        view.output.height = None
+        await _wait_until(pilot, lambda: box.log_view.size.height > 20)
+
+
+@pytest.mark.asyncio
 async def test_a_console_s_search_highlights_its_matches_and_keeps_the_current_one() -> None:
     view = RunMainView()
     app = _app_of(view)

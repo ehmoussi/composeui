@@ -11,6 +11,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `ConsoleView.height` sets the height of the console's text in pixels, as `ImageView.height`
+  does for an image. Without it, the web still shows about 22 lines.
+
 - Links between the pages of a router. `Router.navigate(route, query)` shows a page with a query
   that says what it shows, such as `{"run": "42"}`, in `Router.current_query`. A `LinkView`, a
   `BreadcrumbView` of `Crumb` items, and a link cell with a route

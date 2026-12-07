@@ -35,6 +35,8 @@ if TYPE_CHECKING:
 #: the background of a match, then of the current one; black text, on a light or dark palette
 _MATCH_COLOR = QColor("#fde68a")
 _CURRENT_COLOR = QColor("#f59e0b")
+#: Qt's QWIDGETSIZE_MAX, which qtpy doesn't export: no maximum height
+_QWIDGETSIZE_MAX = 16777215
 
 
 class QSearchText(QPlainTextEdit):
@@ -236,6 +238,17 @@ class QSearchBox(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.search.textChanged.connect(self.text.set_query)
         self.search.stepped.connect(lambda is_backwards: self.text.step(is_backwards=is_backwards))
+
+    def set_text_height(self, height: int | None) -> None:
+        """Make the text `height` pixels tall; None: as tall as the room it's given."""
+        if height is None:
+            self.text.setMinimumHeight(0)
+            self.text.setMaximumHeight(_QWIDGETSIZE_MAX)
+        else:
+            self.text.setFixedHeight(height)
+        # a set height takes none of the column's spare height
+        vertical = QSizePolicy.Policy.Expanding if height is None else QSizePolicy.Policy.Fixed
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, vertical)
 
     def set_texts(self, texts: Mapping[str, str]) -> None:
         """Name the controls, by what they're for (see `CONSOLE_TEXTS` and `EDITOR_TEXTS`)."""

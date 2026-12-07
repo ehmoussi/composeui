@@ -278,6 +278,23 @@ def test_a_console_sends_only_its_new_lines_then_the_line_being_written() -> Non
         assert _element(body, f"{output_id}-text").text == "New run"
 
 
+def test_a_console_s_height_sets_its_text_s_size_past_the_page_s_maximum() -> None:
+    main_view = RunMainView()
+    main_view.output.height = 320
+    main_view.render(RendererType.WEB)
+    renderer = main_view.output.renderer
+    assert isinstance(renderer, WebRenderer)
+    text_id = f"{renderer.widget_id}-text"
+    console = _element(renderer.to_html(), text_id)
+    assert console.attributes["style"] == "height: 320px; max-height: none"
+
+    with collect_dirty() as dirty:
+        main_view.output.height = None
+        body = render_dirty(dirty)
+    _swapped(body, renderer.widget_id)
+    assert "style" not in _element(body, text_id).attributes
+
+
 def test_a_console_shows_its_ansi_colors_in_inline_styles_and_drops_them_when_asked() -> None:
     views: list[ColoredRunMainView] = []
 

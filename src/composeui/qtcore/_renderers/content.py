@@ -158,6 +158,7 @@ class ConsoleViewLike(ViewLike, Protocol):
     ansi_colors: bool
     texts: dict[str, str]
     export_filename: str
+    height: int | None
 
     def export_text(self, path: Path) -> None: ...
 
@@ -183,6 +184,7 @@ class QtConsoleRenderer(QtWidgetRenderer[ConsoleViewLike, QConsoleBox]):
                 "texts": self._refresh_texts,
                 # the dialog's, read as it opens
                 "export_filename": lambda _view, _box, _value: None,
+                "height": self._refresh_height,
             }
         )
 
@@ -194,6 +196,12 @@ class QtConsoleRenderer(QtWidgetRenderer[ConsoleViewLike, QConsoleBox]):
             self._connect(self._rendered_object.copy.clicked, self._copy)
             self._connect(self._rendered_object.text.matches_changed, self._show_matches)
             self.refresh()
+
+    @staticmethod
+    def _refresh_height(
+        _view: ConsoleViewLike, rendered_object: QConsoleBox, value: int | None
+    ) -> None:
+        rendered_object.set_text_height(value)
 
     @staticmethod
     def _refresh_max_lines(

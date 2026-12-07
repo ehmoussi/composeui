@@ -177,6 +177,26 @@ def test_a_console_adds_its_lines_scrolled_to_its_end_unless_the_user_scrolled_u
     assert console.toPlainText() == "New run"
 
 
+def test_a_console_is_as_tall_as_its_height_or_else_takes_the_spare_height(
+    qtbot: QtBot,
+) -> None:
+    view = RunMainView()
+    view.output.height = 120
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 600)
+    window.show()
+    qtbot.waitExposed(window)
+    box = _widget(view.output)
+    assert isinstance(box, QConsoleBox)
+    assert box.text.height() == 120
+
+    view.output.height = None
+
+    qtbot.waitUntil(lambda: box.text.height() > 300)
+
+
 def test_a_reloaded_window_shows_its_console_s_output_again(qtbot: QtBot, tmp_path: Path) -> None:
     """The window is drawn before the session's output is loaded: the console draws it then."""
     previous = RunMainView()
