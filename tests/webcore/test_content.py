@@ -41,11 +41,21 @@ from composeui.webcore.webrenderer import (
     WebRenderer,
     render_dirty,
 )
-from tests.console import MAX_LINES, STEP_LINES, ColoredRunMainView, RunMainView
+from tests.console import (
+    FIVES,
+    MAX_LINES,
+    STEP_LINES,
+    ColoredRunMainView,
+    FilteredRunMainView,
+    RunMainView,
+    is_step_of_five,
+)
 from tests.markdown import HelpMainView
 from tests.webcore.support import _Browser, _Element, _element, _RowsMainView, _swapped, _widget_id
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from starlette.testclient import TestClient
 
     from examples.webhello import HelloMainView
@@ -261,8 +271,10 @@ def test_a_console_sends_only_its_new_lines_then_the_line_being_written() -> Non
         (view,) = views
         output_id, run_id = _widget_id(view.output.renderer), _widget_id(view.run.renderer)
         console = _element(page, f"{output_id}-text")
-        assert (console.tag, console.attributes["data-max-lines"]) == ("pre", str(MAX_LINES))
+        assert console.tag == "pre"
         assert console.text == "Ready <ok>\n"
+        # how many lines the page keeps, the line being written not counted
+        assert _element(page, f"{output_id}-last").attributes["data-kept"] == "1"
 
         for _ in range(2):
             body = client.post(f"/_composeui/widget/{run_id}", data={"event": "click"}).text
@@ -270,7 +282,11 @@ def test_a_console_sends_only_its_new_lines_then_the_line_being_written() -> Non
             assert f'hx-swap-oob="beforebegin:#{output_id}-last"' in body
             # the run's lines, the last run's progress line ended as the first of them
             assert (body.count("Step "), "Ready" in body) == (STEP_LINES, False)
-            assert _swapped(body, f"{output_id}-last").text == "Progress 100%"
+            last = _swapped(body, f"{output_id}-last")
+            assert (last.text, last.attributes["data-kept"]) == (
+                "Progress 100%",
+                str(len(view.output.lines)),
+            )
 
         view.run.clicked.connect(lambda: setattr(view.output, "text", "New run"))
         body = client.post(f"/_composeui/widget/{run_id}", data={"event": "click"}).text
@@ -340,6 +356,51 @@ def test_a_console_sends_the_line_shown_alone_and_draws_it_with_the_whole_consol
         view.output.text = "New run"
         body = client.post(f"/_composeui/widget/{run_id}", data={"event": "click"}).text
         assert "data-line" not in _element(body, f"{output_id}-mark").attributes
+
+
+def test_a_console_sends_the_lines_its_filter_shows_and_marks_them_once_shown() -> None:
+    view = FilteredRunMainView()
+    view.render(RendererType.WEB)
+    renderer = view.output.renderer
+    assert isinstance(renderer, WebRenderer)
+    output_id = renderer.widget_id
+    assert _element(renderer.to_html(), f"{output_id}-text").text == ""  # Ready, hidden
+
+    def update(change: Callable[[], object]) -> str:
+        with collect_dirty() as dirty:
+            change()
+            return render_dirty(dirty)
+
+    def kept(body: str) -> str | None:
+        return _swapped(body, f"{output_id}-last").attributes["data-kept"]
+
+    body = update(view.run.clicked.emit)  # Step 1 to Step 30, then Progress 100%, hidden
+    assert f'id="{output_id}" hx-swap-oob' not in body
+    assert (re.findall(r"Step \d+", body), kept(body)) == (FIVES, "6")
+    assert _swapped(body, f"{output_id}-last").text == ""
+    body = update(view.show_hidden.clicked.emit)
+    assert "data-line" not in _swapped(body, f"{output_id}-mark").attributes
+    # the page drops Step 5 and Step 10 with the oldest lines
+    body = update(view.run.clicked.emit)
+    assert re.findall(r"Step \d+", body) == [f"Step {step}" for step in range(35, 61, 5)]
+    assert kept(body) == "10"
+
+    body = update(view.all_lines.clicked.emit)  # whole
+    _swapped(body, output_id)
+    text = _element(body, f"{output_id}-text")
+    assert (text.text, text.attributes["data-first-line"]) == (view.output.text, "11")
+    assert _element(body, f"{output_id}-mark").attributes["data-line"] == "24"
+
+    # the page numbers the lines it shows: Step 15, the first, is its line 0
+    body = update(lambda: setattr(view.output, "line_filter", is_step_of_five))
+    assert _element(body, f"{output_id}-text").attributes["data-first-line"] == "0"
+    # the line being written, marked, then hidden as it ends: the next line isn't marked
+    body = update(lambda: view.output.append("\nStep 65"))
+    body = update(lambda: view.output.show_line(view.output.line_count, LogType.ERROR))
+    assert _swapped(body, f"{output_id}-mark").attributes["data-line"] == "10"
+    body = update(lambda: view.output.append(" failed\nStep 70\n"))
+    assert re.findall(r"Step \d+", body) == ["Step 70"]
+    assert "data-line" not in _swapped(body, f"{output_id}-mark").attributes
 
 
 def test_a_console_shows_its_ansi_colors_in_inline_styles_and_drops_them_when_asked() -> None:

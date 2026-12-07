@@ -1709,11 +1709,41 @@ assert main_view.output.text == "Step 1\nDone\n"
   - The mark stays on its line as lines come. It goes when the line is dropped or the text is
     replaced. A new call moves it. `mark` holds the line and its level.
   - A session keeps the mark. The web scrolls to it again when the page loads again.
+- **Show only some lines.** `line_filter` takes a line's text and tells whether the console
+  shows the line, such as for a check box "Errors only". `None`, the default, shows all the
+  lines:
+
+  ```python
+  from composeui.core.view import ConsoleView
+
+
+  def is_error(line: str) -> bool:
+      return line.startswith("ERROR")
+
+
+  output = ConsoleView(line_filter=is_error)
+  output.append("Step 1\nERROR: no convergence\nStep 2\n")
+  assert [output.lines[number - output.first_line] for number in output.shown_numbers] == [
+      "ERROR: no convergence"
+  ]
+  output.line_filter = None  # All the lines again.
+  assert output.text == "Step 1\nERROR: no convergence\nStep 2\n"
+  ```
+
+  - The view keeps the lines that the filter hides, within `max_lines`. `lines`, `text`, and
+    `line_count` hold all the lines. When the filter changes, the console shows the lines kept
+    again, through the new filter.
+  - The filter decides when a line ends, and for the line being written.
+    `shown_numbers` holds the numbers of the lines kept that the console shows.
+  - Search and Copy all take the lines shown. The file saved takes the whole text.
+  - A line that `show_line` marks and the filter hides shows its mark when the filter shows the
+    line.
+  - A study never saves the filter.
 - **Not study data.** The text is the app's output: a study never saves, loads, or resets it.
   A session keeps it, with its colors, when it's saved and opened again (see
   [Saving and loading state](building-views.md#saving-and-loading-state)).
 - **Save or copy the output.** The user saves the text to a file, named `export_filename`
-  (`output.txt` by default) at first, or copies the whole text to the clipboard. In code,
+  (`output.txt` by default) at first, or copies the text shown to the clipboard. In code,
   `export_text(path)` writes it in UTF-8. The status bar says when it's saved, and a notification
   why it can't be.
   `texts["save"]` and `texts["copy"]` name the controls, "Save output" and "Copy all" by

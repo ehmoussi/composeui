@@ -75,15 +75,16 @@ class ComposeConsole(Log):
     `Log` only adds to its last line, and its `write_lines` drops empty lines. The console
     scrolls to its end as lines come only when the end was shown: `Log.write` scrolls
     whatever the user is reading. `set_max_lines` keeps that many lines, the line being
-    written not counted. `SAVE_KEY` asks where to save the text, in textual-fspicker's
-    save dialog, and `save_path_chosen` emits the path chosen. `COPY_KEY` copies the whole
-    text to the clipboard, as the terminal lets an app (`App.copy_to_clipboard`).
+    written not counted, and `keep` drops the oldest down to a count, as a filter's lines
+    go. `SAVE_KEY` asks where to save the text, in textual-fspicker's
+    save dialog, and `save_path_chosen` emits the path chosen. `COPY_KEY` copies the lines
+    it shows to the clipboard, as the terminal lets an app (`App.copy_to_clipboard`).
 
     `set_query` highlights the matches of a search (`find_in_lines`, in the lines as
     shown), and shows the first; `step` shows the next, or the previous, around the ends.
     New lines keep the current match, or the next one if it went with the oldest lines
-    (`follow_match`). `set_mark` marks a line, its whole width, until the line goes or the
-    text is set.
+    (`follow_match`). `set_mark` marks a line, its whole width, until the line goes, the
+    text is set or `clear_mark`.
     `matches_changed` emits the current match's number, from 1, and the count: 0 and 0
     without a match.
     """
@@ -134,6 +135,22 @@ class ComposeConsole(Log):
         self.virtual_size = Size(self._width, len(self._lines))
         self.refresh()
 
+    def keep(self, count: int) -> None:
+        """Keep the last `count` lines, the line being written not counted: drop the oldest."""
+        if self._drop_oldest(count):
+            self.virtual_size = Size(self._width, len(self._lines))
+            self._show_matches(is_moved=False)
+
+    def _drop_oldest(self, count: int) -> bool:
+        """Drop the oldest lines past `count`; tell whether some went."""
+        excess = len(self._lines) - 1 - count
+        if excess <= 0:
+            return False
+        del self._lines[:excess]
+        del self._search.styles[:excess]
+        self._dropped += excess
+        return True
+
     def set_text(self, text: str, styles: Sequence[LineStyles] = ()) -> None:
         """Show `text` instead, from its end, its lines styled by `styles`, if given."""
         self.clear()
@@ -142,13 +159,21 @@ class ComposeConsole(Log):
         self._is_held = False
         self._search.styles = []
         *lines, last_line = text.split("\n")
-        self.add(lines, last_line, styles)
+        self.add(lines, last_line, styles, kept=len(lines))
         self.scroll_end(animate=False, immediate=True, x_axis=False)
 
-    def add(self, lines: list[str], last_line: str, styles: Sequence[LineStyles] = ()) -> None:
+    def add(
+        self,
+        lines: list[str],
+        last_line: str,
+        styles: Sequence[LineStyles] = (),
+        *,
+        kept: int,
+    ) -> None:
         """End the line being written with `lines`, then write `last_line` in its place.
 
-        `styles`, if given, style these lines, `last_line` last.
+        `styles`, if given, style these lines, `last_line` last. It keeps `kept` lines at
+        most, as `keep` does.
         """
         is_at_end = self.is_vertical_scroll_end and not self._is_held
         new = [*lines, last_line]
@@ -158,6 +183,7 @@ class ComposeConsole(Log):
         shown = len(self._lines)
         self._prune_max_lines()
         self._drop_styles(shown)
+        self._drop_oldest(kept)
         width = max(cell_len(self._process_line(line)) for line in new)
         self._width = max(self._width, width)
         self.virtual_size = Size(self._width, len(self._lines))
@@ -181,6 +207,12 @@ class ComposeConsole(Log):
         if is_moved:
             self.scroll_to(y=max(line - self.size.height // 2, 0), animate=False, immediate=True)
             self._is_held = self.is_vertical_scroll_end
+
+    def clear_mark(self) -> None:
+        """Mark no line."""
+        if self._mark is not None:
+            self._mark = None
+            self._show_matches(is_moved=False)
 
     @override
     def watch_scroll_y(self, old_value: float, new_value: float) -> None:

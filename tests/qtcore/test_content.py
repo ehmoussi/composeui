@@ -43,7 +43,14 @@ from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qimagelabel import QImageLabel
 from composeui.qtcore.widgets.qmetric import QMetric
 from examples.pipeform import PipeMainView
-from tests.console import MAX_LINES, ColoredRunMainView, RunMainView
+from tests.console import (
+    FIVES,
+    MAX_LINES,
+    ColoredRunMainView,
+    FilteredRunMainView,
+    RunMainView,
+    is_step_of_five,
+)
 from tests.markdown import HelpMainView
 from tests.metrics import JobsMainView
 from tests.notifications import RunsMainView, runs_main_view
@@ -368,6 +375,50 @@ def test_a_console_s_copy_button_copies_its_whole_text(qtbot: QtBot) -> None:
     qtbot.mouseClick(box.copy, Qt.MouseButton.LeftButton)
 
     assert QApplication.clipboard().text() == "Ready <ok>\nProgress 50%"
+
+
+def test_a_console_shows_the_lines_its_filter_shows_and_marks_them_once_shown(
+    qtbot: QtBot,
+) -> None:
+    view = FilteredRunMainView()
+    view.render(RendererType.QT)
+    qtbot.addWidget(_widget(view))
+    box = _widget(view.output)
+    assert isinstance(box, QConsoleBox)
+    console = box.text
+
+    def marked() -> list[str]:
+        """Get the lines marked."""
+        # PySide's stubs type this field as `...`
+        return [
+            cast("QTextCursor", mark.cursor).block().text() for mark in console.extraSelections()
+        ]
+
+    view.run.clicked.emit()  # Ready, Step 1 to Step 30, then Progress 100%, hidden
+    assert console.toPlainText() == "\n".join([*FIVES, ""])
+    view.show_hidden.clicked.emit()
+    assert marked() == []
+    # Step 5 and Step 10 go with the oldest lines, the next run's steps of five come
+    view.run.clicked.emit()
+    fives = [f"Step {step}" for step in range(15, 61, 5)]
+    assert console.toPlainText() == "\n".join([*fives, ""])
+    qtbot.mouseClick(box.copy, Qt.MouseButton.LeftButton)
+    assert QApplication.clipboard().text() == "\n".join([*fives, ""])
+
+    view.all_lines.clicked.emit()
+    assert console.toPlainText() == view.output.text
+    assert marked() == ["Step 24"]
+
+    # the line being written, marked, then hidden as it ends: the next line isn't marked
+    view.output.line_filter = is_step_of_five
+    view.output.append("\nStep 65")
+    view.output.show_line(view.output.line_count)
+    assert marked() == ["Step 65"]
+    view.output.append(" failed\nStep 70\n")
+    assert console.toPlainText().endswith("Step 60\nStep 70\n")
+    assert marked() == []
+    view.output.max_lines = 3  # Progress 100%, Step 65 failed and Step 70 kept
+    assert console.toPlainText() == "Step 70\n"
 
 
 @pytest.mark.parametrize("picked", ["run.log", ""])

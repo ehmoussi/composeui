@@ -120,11 +120,12 @@ class QConsole(QSearchText):
     """Read-only plain text, a block per line, the last being written.
 
     `set_max_lines` keeps that many lines, the line being written not counted: Qt drops
-    the oldest blocks. The user selects and copies the text. Each line's styled parts, if
-    given, take their colors, weight, slant and underline. New lines keep the search's
-    current match, or the next one if it went with the oldest lines. `set_mark` marks a
-    line, its whole width, until the line goes or the text is set, in a color it takes again
-    when the palette changes, as a theme's does from light to dark.
+    the oldest blocks; `keep` drops them down to a count, as a filter's lines go. The user
+    selects and copies the text. Each line's styled parts, if given, take their colors,
+    weight, slant and underline. New lines keep the search's current match, or the next one
+    if it went with the oldest lines. `set_mark` marks a line, its whole width, until the
+    line goes, the text is set or `clear_mark`, in a color it takes again when the palette
+    changes, as a theme's does from light to dark.
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -149,6 +150,12 @@ class QConsole(QSearchText):
             self.centerCursor()
             self._is_held = True
             self._release()
+
+    def clear_mark(self) -> None:
+        """Mark no line."""
+        if self._mark is not None:
+            self._mark = None
+            self._show_matches(is_moved=False)
 
     def _release(self) -> None:
         """Follow the end again from the next time it shows, once it no longer shows."""
@@ -179,6 +186,24 @@ class QConsole(QSearchText):
         self.setMaximumBlockCount(count + 1)
         self._dropped += before - self.blockCount()
 
+    def keep(self, count: int) -> None:
+        """Keep the last `count` lines, the line being written not counted: drop the oldest."""
+        if self._drop_oldest(count):
+            self._show_matches(is_moved=False)
+
+    def _drop_oldest(self, count: int) -> bool:
+        """Drop the oldest lines past `count`; tell whether some went."""
+        excess = self.blockCount() - 1 - count
+        if excess <= 0:
+            return False
+        cursor = QTextCursor(self.document())
+        cursor.movePosition(
+            QTextCursor.MoveOperation.NextBlock, QTextCursor.MoveMode.KeepAnchor, excess
+        )
+        cursor.removeSelectedText()
+        self._dropped += excess
+        return True
+
     def set_text(self, text: str, styles: Sequence[LineStyles] = ()) -> None:
         """Show `text` instead, from its end, its lines styled by `styles`, if given."""
         self.setCurrentCharFormat(QTextCharFormat())  # else the text takes the last one's
@@ -190,11 +215,19 @@ class QConsole(QSearchText):
         self._scroll_to_end()
         self._show_matches(is_moved=False)
 
-    def add(self, lines: list[str], last_line: str, styles: Sequence[LineStyles] = ()) -> None:
+    def add(
+        self,
+        lines: list[str],
+        last_line: str,
+        styles: Sequence[LineStyles] = (),
+        *,
+        kept: int,
+    ) -> None:
         """End the line being written with `lines`, then write `last_line` in its place.
 
         `styles`, if given, style these lines, `last_line` last. The text keeps its place
-        on the screen unless the end was shown.
+        on the screen unless the end was shown. It keeps `kept` lines at most, as `keep`
+        does.
         """
         bar = self.verticalScrollBar()
         is_at_end = bar.value() == bar.maximum() and not self._is_held
@@ -205,8 +238,9 @@ class QConsole(QSearchText):
         # plain: else it takes the style of the text it replaces
         cursor.insertText("\n".join([*lines, last_line]), QTextCharFormat())
         self._dropped += before + len(lines) - self.blockCount()
-        kept = min(len(styles), self.blockCount())  # the oldest new lines may have gone too
-        self._style_lines(self.blockCount() - kept, styles[len(styles) - kept :])
+        styled = min(len(styles), self.blockCount())  # the oldest new lines may have gone too
+        self._style_lines(self.blockCount() - styled, styles[len(styles) - styled :])
+        self._drop_oldest(kept)
         if is_at_end:
             self._scroll_to_end()
         self._release()  # the new lines moved the end away

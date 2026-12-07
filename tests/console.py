@@ -2,9 +2,9 @@
 
 Each click on Run writes `STEP_LINES` lines, then a progress line that the next run's
 first line replaces: Step N is the line N. The console keeps `MAX_LINES` lines. Show
-step 25 marks that line as an error. `ColoredRunMainView`'s output
-has ANSI colors, which its console shows. `DialogRunMainView`'s console is in a dialog,
-closed at first.
+step 25 marks that line as an error. `FilteredRunMainView`'s console shows the steps of
+five only. `ColoredRunMainView`'s output has ANSI colors, which its console shows.
+`DialogRunMainView`'s console is in a dialog, closed at first.
 """
 
 from __future__ import annotations
@@ -47,6 +47,36 @@ class RunMainView(MainView):
         start = self.output.line_count
         lines = "".join(f"\rStep {start + index}\n" for index in range(STEP_LINES))
         self.output.append(f"{lines}Progress 100%")
+
+
+def is_step_of_five(line: str) -> bool:
+    """Tell whether a run's line is a step whose number 5 divides."""
+    return line.startswith("Step ") and line.endswith(("0", "5"))
+
+
+@define_view
+class FilteredRunMainView(RunMainView):
+    """A run's output, its steps of five only: All lines shows them all.
+
+    Show step 24 marks a line that the filter hides.
+    """
+
+    app_title = "Filtered run"
+    extension = ".filteredrun"
+
+    all_lines: ButtonView = child(ButtonView, text="All lines")
+    show_hidden: ButtonView = child(ButtonView, text="Show step 24")
+    output: ConsoleView = child(ConsoleView, max_lines=MAX_LINES, line_filter=is_step_of_five)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.all_lines.clicked.connect(lambda: setattr(self.output, "line_filter", None))
+        self.show_hidden.clicked.connect(lambda: self.output.show_line(24, LogType.ERROR))
+
+
+#: the lines of the first run that `is_step_of_five` shows
+FIVES = [f"Step {step}" for step in range(5, 31, 5)]
 
 
 #: a colored output: bold red, a green background, then a green line being written
