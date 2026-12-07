@@ -187,6 +187,13 @@ DEFAULT_DARK: dict[str, str] = {
     "error": "oklch(70% 0.17 22)",
     "error_content": "oklch(20% 0.05 22)",
 }
+#: ComposeUI's corners and borders, as `css/app.css` sets them
+DEFAULT_SHAPES: dict[str, str] = {
+    "radius_field": "0.5rem",
+    "radius_box": "0.875rem",
+    "radius_selector": "0.5rem",
+    "border": "1px",
+}
 #: the text and its background that a reader must tell apart
 _PAIRS = (
     ("base_content", "base_100"),
@@ -235,7 +242,9 @@ class Theme:
       browser's preference.
     - On Qt, the colors and the font. The app then draws its widgets in Qt's Fusion style, as
       the native styles of Windows and macOS leave out some colors, and takes the palette of
-      the system's color scheme, light or dark, as it changes.
+      the system's color scheme, light or dark, as it changes. When the theme sets a corner or
+      the border, Qt takes the corners and the border too, ComposeUI's for one left out, on
+      the fields, the buttons, the groups and the checkboxes.
     - On Textual, the colors of each palette, as two themes: the dark one at the start, the
       light one in the command palette. Textual picks each text's color itself, so it reads
       no ``*_content`` color, and no `neutral` or `info`.
@@ -267,6 +276,16 @@ class Theme:
     def is_default(self) -> bool:
         """Tell whether the theme changes nothing of ComposeUI's."""
         return self == Theme()
+
+
+def shapes_of(theme: Theme) -> dict[str, str]:
+    """Get the theme's corners and borders, ComposeUI's for one left out; none if all are."""
+    shapes = {name: getattr(theme, name) for name in DEFAULT_SHAPES}
+    if all(value is None for value in shapes.values()):
+        return {}
+    return {
+        name: DEFAULT_SHAPES[name] if value is None else value for name, value in shapes.items()
+    }
 
 
 def colors_of(theme: Theme, *, dark: bool) -> dict[str, str]:

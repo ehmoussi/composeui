@@ -8,7 +8,15 @@ from typing import Any
 
 import pytest
 
-from composeui.core.theme import DEFAULT_DARK, DEFAULT_LIGHT, Palette, Theme, contrast, hex_color
+from composeui.core.theme import (
+    DEFAULT_DARK,
+    DEFAULT_LIGHT,
+    DEFAULT_SHAPES,
+    Palette,
+    Theme,
+    contrast,
+    hex_color,
+)
 
 _APP_CSS = Path(__file__).parents[1] / "css" / "app.css"
 
@@ -85,8 +93,8 @@ def test_composeui_s_own_pairs_are_not_judged() -> None:
     Theme(light=Palette(primary="#0b5cad", primary_content="#ffffff"))  # no ValueError
 
 
-def _theme_colors(name: str) -> dict[str, str]:
-    """Get the colors of ComposeUI's theme `name` from the stylesheet's source."""
+def _theme_variables(name: str, pattern: str) -> dict[str, str]:
+    """Get the variables of ComposeUI's theme `name` that `pattern` names, from its source."""
     block = re.search(
         r'@plugin "[^"]+daisyui-theme.mjs" \{\s*name: "' + name + r'";(.*?)\}',
         _APP_CSS.read_text(encoding="utf-8"),
@@ -95,13 +103,22 @@ def _theme_colors(name: str) -> dict[str, str]:
     assert block is not None
     return {
         variable.replace("-", "_"): value
-        for variable, value in re.findall(r"--color-([a-z0-9-]+): ([^;]+);", block[1])
+        for variable, value in re.findall(f"--{pattern}: ([^;]+);", block[1])
     }
+
+
+def _theme_colors(name: str) -> dict[str, str]:
+    return _theme_variables(name, "color-([a-z0-9-]+)")
 
 
 def test_the_colors_judged_in_place_of_composeui_s_are_its_stylesheet_s() -> None:
     assert _theme_colors("composeui") == DEFAULT_LIGHT
     assert _theme_colors("composeui-dark") == DEFAULT_DARK
+
+
+def test_the_shapes_qt_takes_for_those_a_theme_leaves_out_are_the_stylesheet_s() -> None:
+    for name in ("composeui", "composeui-dark"):
+        assert _theme_variables(name, "(radius-[a-z]+|border)") == DEFAULT_SHAPES
 
 
 @pytest.mark.parametrize(

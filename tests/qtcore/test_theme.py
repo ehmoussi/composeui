@@ -1,4 +1,4 @@
-"""Tests of the app's `Theme` on Qt: Fusion, the palette of the color scheme, the font."""
+"""Tests of the app's `Theme` on Qt: Fusion, the palette of the color scheme, the font, shapes."""
 
 from __future__ import annotations
 
@@ -11,7 +11,20 @@ from typing import TYPE_CHECKING, cast
 import pytest
 from qtpy.QtCore import QEvent, Qt
 from qtpy.QtGui import QColor, QPalette, QTextCharFormat
-from qtpy.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
+from qtpy.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QGroupBox,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QStyle,
+    QStyleOptionButton,
+    QStyleOptionComboBox,
+    QStyleOptionGroupBox,
+    QWidget,
+)
 
 from composeui.core.registry import RendererType
 from composeui.core.theme import MIN_CONTRAST, Palette, Theme, contrast
@@ -28,6 +41,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pytestqt.qtbot import QtBot
+    from qtpy.QtCore import QRect
 
     from composeui.qtcore.theme import AppTheme
 
@@ -44,6 +58,7 @@ def themed(qtbot: QtBot) -> Iterator[Callable[[Theme], AppTheme]]:
     app = QApplication.instance()
     assert isinstance(app, QApplication)
     style, palette, font = app.style().name(), QPalette(app.palette()), app.font()
+    stylesheet = app.styleSheet()
     themes: list[AppTheme] = []
 
     def show(theme: Theme) -> AppTheme:
@@ -57,6 +72,7 @@ def themed(qtbot: QtBot) -> Iterator[Callable[[Theme], AppTheme]]:
     app.setStyle(style)
     app.setPalette(palette)
     app.setFont(font)
+    app.setStyleSheet(stylesheet)
 
 
 def test_a_theme_draws_the_app_in_fusion_with_its_colors_and_font(
@@ -75,6 +91,8 @@ def test_a_theme_draws_the_app_in_fusion_with_its_colors_and_font(
     assert palette.color(QPalette.ColorRole.Highlight) == QColor("#4338ca")
     # CSS's generic name names no font of the system
     assert app.font().families() == ["Inter"]
+    # no corner or border set: Fusion draws the widgets alone
+    assert app.styleSheet() == ""
 
 
 def test_a_theme_of_a_generic_font_leaves_the_app_s_font(
@@ -201,6 +219,117 @@ def test_error_text_has_contrast_on_its_background(
             text = palette.color(QPalette.ColorRole.WindowText).name()
             background = palette.color(QPalette.ColorRole.Window).name()
             assert contrast(text, background) >= MIN_CONTRAST
+
+
+_SHAPED = Theme(
+    # marks of colors that nothing else around them has
+    light=Palette(base_content="#111827", primary="#4338ca", primary_content="#fde047"),
+    dark=Palette(base_content="#f3f4f6", primary="#a5b4fc", primary_content="#7f1d1d"),
+    radius_field="0.5rem",
+)
+
+
+def _pipe_widgets(qtbot: QtBot) -> tuple[QLineEdit, QComboBox, QCheckBox, QGroupBox]:
+    """Show the pipe's form, and get its name field, material, insulation and main pipe."""
+    view = PipeMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    form = view.pages.inputs.pipe_form
+    widgets = (
+        _field_widget(form.name),
+        _field_widget(form.material),
+        _field_widget(form.insulated),
+        _widget(form.main_pipe),
+    )
+    name, material, insulated, main_pipe = widgets
+    assert isinstance(name, QLineEdit)
+    assert isinstance(material, QComboBox)
+    assert isinstance(insulated, QCheckBox)
+    assert isinstance(main_pipe, QGroupBox)
+    return name, material, insulated, main_pipe
+
+
+def _indicator(checkbox: QCheckBox) -> QRect:
+    option = QStyleOptionButton()
+    checkbox.initStyleOption(option)
+    return checkbox.style().subElementRect(QStyle.SubElement.SE_CheckBoxIndicator, option, checkbox)
+
+
+def _frame(group: QGroupBox) -> QRect:
+    option = QStyleOptionGroupBox()
+    group.initStyleOption(option)
+    return group.style().subControlRect(
+        QStyle.ComplexControl.CC_GroupBox, option, QStyle.SubControl.SC_GroupBoxFrame, group
+    )
+
+
+def _arrow(combo: QComboBox) -> QRect:
+    option = QStyleOptionComboBox()
+    combo.initStyleOption(option)
+    return combo.style().subControlRect(
+        QStyle.ComplexControl.CC_ComboBox, option, QStyle.SubControl.SC_ComboBoxArrow, combo
+    )
+
+
+def _is_square(widget: QWidget, rect: QRect) -> bool:
+    """Tell whether the border of `rect` reaches its top left corner."""
+    image = widget.grab().toImage()
+    edge = image.pixelColor(rect.center().x(), rect.top())
+    return image.pixelColor(rect.topLeft()) == edge
+
+
+def _inked(widget: QWidget, rect: QRect, color: str) -> int:
+    """Count the pixels of `rect` drawn in `color`, or nearly, as an edge smooths them."""
+    image = widget.grab(rect).toImage()
+    ink = QColor(color)
+    return sum(
+        max(
+            abs(pixel.red() - ink.red()),
+            abs(pixel.green() - ink.green()),
+            abs(pixel.blue() - ink.blue()),
+        )
+        < 48
+        for pixel in (
+            image.pixelColor(x, y) for x in range(image.width()) for y in range(image.height())
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("length", "is_square"),
+    [("0", True), ("4px", False), ("0.5rem", False), ("0.5em", False)],
+)
+def test_a_theme_s_corners_shape_the_fields_groups_and_checkboxes(
+    qtbot: QtBot, themed: Callable[[Theme], AppTheme], length: str, *, is_square: bool
+) -> None:
+    themed(Theme(radius_field=length, radius_box=length, radius_selector=length))
+    name, _material, insulated, main_pipe = _pipe_widgets(qtbot)
+
+    assert _is_square(name, name.rect()) is is_square
+    assert _is_square(main_pipe, _frame(main_pipe)) is is_square
+    assert _is_square(insulated, _indicator(insulated)) is is_square
+
+
+def test_a_shaped_theme_draws_its_arrows_and_marks_and_follows_the_color_scheme(
+    qtbot: QtBot, themed: Callable[[Theme], AppTheme]
+) -> None:
+    themed(_SHAPED)
+    name, material, insulated, _main_pipe = _pipe_widgets(qtbot)
+    insulated.setChecked(True)
+    border = name.grab().toImage().pixelColor(name.rect().center().x(), 0)
+
+    # a stylesheet that draws a border draws no arrow or check mark of Qt's
+    assert _inked(material, _arrow(material), "#111827") > 0
+    assert _inked(insulated, _indicator(insulated), "#fde047") > 0
+
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    app.styleHints().colorSchemeChanged.emit(Qt.ColorScheme.Dark)
+    assert _inked(material, _arrow(material), "#f3f4f6") > 0
+    assert _inked(insulated, _indicator(insulated), "#7f1d1d") > 0
+    assert name.grab().toImage().pixelColor(name.rect().center().x(), 0) != border
 
 
 _THEMED_APP = textwrap.dedent(
