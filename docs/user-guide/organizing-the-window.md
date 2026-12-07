@@ -52,6 +52,22 @@ toolbar in the page header, with a web address per page. Each page shown goes in
 history: Back and Forward show the page again. A middle click, or a click with Ctrl, on a toolbar
 entry opens its page in a new tab of the browser.
 
+Qt and Textual keep a history of the pages shown too, for Back and Forward:
+
+- **Keys.** On Qt, Back is Alt+Left and Forward is Alt+Right (Cmd+[ and Cmd+] on macOS). On
+  Textual, they are Alt+Left and Alt+Right. A terminal can keep Alt with an arrow for itself:
+  then the keys do not reach the app.
+- **Back** shows the page shown before, with its query. **Forward** shows the page that Back
+  left, until another page is shown. Back reaches the last 50 pages.
+- **As a navigation.** The page reads its query again, and `route_changed` emits, as on the web.
+  A page that a callback of `route_changed` sends elsewhere, such as a run deleted since, stays
+  out of the history: the history keeps the page where the user arrived.
+- **Not behind a dialog.** The keys do nothing while a dialog is open.
+
+The history is most useful with [links between pages](#links-between-pages), which take the
+user from a page to the record that it shows. The history is navigation, not study data:
+saving, opening, and New leave it alone.
+
 A page taller than the window scrolls on every backend, and its views keep their height. On
 Qt, a page wider than the window also scrolls sideways.
 

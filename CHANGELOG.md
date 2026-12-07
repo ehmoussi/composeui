@@ -11,6 +11,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- Back and Forward on Qt and Textual: Alt+Left and Alt+Right show again the pages of a router
+  shown before, with their queries, as the browser's buttons do on the web. On macOS, Qt takes
+  Cmd+[ and Cmd+] instead.
+
 - The `FILL` metadata makes a view field of a main view, a page, or a tab take the height
   that the other views leave in the window: only the view scrolls, not the page. It applies to
   a `ConsoleView`, a `TextEditorView`, a `MeshView`, an `ImageView`, a `SplitterView`, and a

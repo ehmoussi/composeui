@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import functools
+from collections import deque
+from collections.abc import Callable
 from typing import (
     TYPE_CHECKING,
     Final,
@@ -69,6 +71,15 @@ class Router(View):
     current_query: dict[str, str] = attrs.field(factory=dict, metadata={OMIT: True})
     #: a different page is shown, or the same page with another `current_query`, by its route
     route_changed: Signal[str] = attrs.Factory(Signal[str])
+    #: how many calls of `navigate` run: a callback of `route_changed` may navigate again
+    _navigations: int = attrs.field(
+        default=0, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+    #: called as the first call of `navigate` ends, on the page where the user arrived: after
+    #: every callback of `route_changed`, which may have sent the user elsewhere
+    _settled: list[Callable[[], None]] = attrs.field(
+        factory=list, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
 
     @override
     def __attrs_post_init__(self) -> None:
@@ -120,8 +131,15 @@ class Router(View):
         # first: the route's change shows the page, which reads its query
         self.current_query = new_query
         self._show(route)
-        if is_changed:
-            self.route_changed.emit(route)
+        self._navigations += 1
+        try:
+            if is_changed:
+                self.route_changed.emit(route)
+        finally:
+            self._navigations -= 1
+            if self._navigations == 0:
+                for callback in self._settled:
+                    callback()
 
     @override
     def _render_children(self, renderer_type: RendererType) -> None:
@@ -148,6 +166,62 @@ class Router(View):
         for page in self.pages:
             page.action.is_checked = page.route == route
         self.current_route = route
+
+
+#: the pages that Back reaches, at most, as in a browser's tab
+_HISTORY_LENGTH: Final = 50
+
+
+class NavigationHistory:
+    """The pages that a router showed, which Back and Forward show again.
+
+    For a backend that has no browser: on the web, each page shown is an address in the
+    browser's history. Back and Forward navigate, as the browser's buttons do, so that the
+    page reads its query again and `route_changed` is emitted. A page that a callback of
+    `route_changed` sends elsewhere, such as a run deleted since, is left out: the history
+    holds the page where the navigation ends, as the web's does.
+    """
+
+    def __init__(self, router: Router) -> None:
+        self._router = router
+        self._shown = self._entry()
+        self._back: deque[tuple[str, dict[str, str]]] = deque(maxlen=_HISTORY_LENGTH)
+        self._forward: list[tuple[str, dict[str, str]]] = []
+        self._is_replaying = False
+        router._settled.append(self._note_shown)  # noqa: SLF001 (the router's own history)
+
+    def back(self) -> None:
+        """Show the page shown before, if any."""
+        if len(self._back) > 0:
+            self._forward.append(self._shown)
+            self._replay(self._back.pop())
+
+    def forward(self) -> None:
+        """Show the page that Back left, if no other navigation came since."""
+        if len(self._forward) > 0:
+            self._back.append(self._shown)
+            self._replay(self._forward.pop())
+
+    def _replay(self, entry: tuple[str, dict[str, str]]) -> None:
+        self._is_replaying = True
+        try:
+            self._router.navigate(*entry)
+        finally:
+            self._is_replaying = False
+
+    def _entry(self) -> tuple[str, dict[str, str]]:
+        return (self._router.current_route, dict(self._router.current_query))
+
+    def _note_shown(self) -> None:
+        entry = self._entry()
+        if self._is_replaying:
+            # the page that Back or Forward reached, or the one where its page sent the user
+            self._shown = entry
+        elif entry != self._shown:
+            # a navigation of the user's or the app's: the pages that Back left are gone
+            self._back.append(self._shown)
+            self._forward.clear()
+            self._shown = entry
 
 
 @define_view

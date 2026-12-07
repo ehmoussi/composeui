@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from qtpy.QtCore import QEvent, QObject, Qt
+from qtpy.QtGui import QKeySequence
 from qtpy.QtWidgets import (
     QApplication,
     QDockWidget,
@@ -213,6 +214,32 @@ def test_the_toolbar_shows_one_page_at_a_time(qtbot: QtBot) -> None:
     assert _widget(view.router.results.total) is total  # built once
     view.router.results.is_visible = False
     assert not total.isVisible()
+
+
+def _press(qtbot: QtBot, window: QWidget, key: QKeySequence.StandardKey) -> None:
+    """Press the platform's keys of `key`, such as Alt+Left for Back on Linux."""
+    qtbot.keySequence(window, QKeySequence(key))
+
+
+def test_back_and_forward_keys_show_again_the_pages_shown_before(qtbot: QtBot) -> None:
+    view = PagesMainView()
+    view.render(RendererType.QT)
+    window = _qt_widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    with qtbot.waitActive(window):  # the window's keys, which Qt sends to the active window
+        window.activateWindow()
+    view.router.navigate("results", {"run": "1"})
+    view.router.navigate("results", {"run": "2"})
+
+    _press(qtbot, window, QKeySequence.StandardKey.Back)
+    assert (view.router.current_route, view.router.current_query) == ("results", {"run": "1"})
+    _press(qtbot, window, QKeySequence.StandardKey.Back)
+    assert view.router.current_route == "inputs"
+    assert _widget(view.router.inputs.name).isVisible()
+    _press(qtbot, window, QKeySequence.StandardKey.Forward)
+    assert (view.router.current_route, view.router.current_query) == ("results", {"run": "1"})
+    assert _widget(view.router.results.total).isVisible()
 
 
 def test_a_sidebar_is_docked_left_of_the_pages_whatever_the_page(qtbot: QtBot) -> None:

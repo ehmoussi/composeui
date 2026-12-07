@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 from attrs import Factory
 
+from composeui.core._views.navigation import NavigationHistory
 from composeui.core.application import _add_reference_to_signals
 from composeui.core.view import (
     CONVERTER,
@@ -132,6 +133,112 @@ def test_a_query_says_what_a_page_shows_and_a_new_query_alone_is_a_change() -> N
         ("results", {"run": "7"}),
         ("results", {}),
     ]
+
+
+def _page(router: Router) -> tuple[str, dict[str, str]]:
+    return (router.current_route, router.current_query)
+
+
+def test_back_and_forward_show_the_pages_shown_before_with_their_queries() -> None:
+    router = PagesRouter()
+    history = NavigationHistory(router)
+    changes: list[str] = []
+    router.route_changed.connect(changes.append)
+    history.back()  # on the first page: nothing before it
+    assert (_page(router), changes) == (("inputs", {}), [])
+
+    router.navigate("results", {"run": "1"})
+    router.navigate("results", {"run": "2"})
+    router.inputs.action.triggered.emit()
+    history.back()
+    # navigated: the page reads its query again, and the app hears of it
+    assert (_page(router), changes[-1]) == (("results", {"run": "2"}), "results")
+    history.back()
+    assert _page(router) == ("results", {"run": "1"})
+    history.forward()
+    assert _page(router) == ("results", {"run": "2"})
+    history.forward()
+    history.forward()  # on the last page shown: nothing ahead
+    assert _page(router) == ("inputs", {})
+
+    history.back()
+    history.back()
+    router.navigate("results", {"run": "3"})  # a page of its own: none left ahead
+    history.forward()
+    assert _page(router) == ("results", {"run": "3"})
+    history.back()
+    assert _page(router) == ("results", {"run": "1"})
+    history.back()
+    history.back()
+    assert _page(router) == ("inputs", {})
+
+
+def test_back_reaches_the_last_fifty_pages_shown() -> None:
+    router = PagesRouter()
+    history = NavigationHistory(router)
+    for run in range(60):
+        router.navigate("results", {"run": str(run)})
+    for _ in range(60):
+        history.back()
+    assert _page(router) == ("results", {"run": "9"})
+
+
+@pytest.mark.parametrize("is_heard_first", [True, False])
+def test_back_holds_the_page_where_a_redirecting_page_sent_the_user(
+    *, is_heard_first: bool
+) -> None:
+    router = PagesRouter()
+    deleted = {"x"}
+
+    def redirect(route: str) -> None:
+        run = router.current_query.get("run")
+        if route == "results" and run in deleted:
+            router.navigate("inputs", {"missing": run})
+
+    # the app hears of the change before or after the history does
+    if is_heard_first:
+        router.route_changed.connect(redirect)
+    history = NavigationHistory(router)
+    if not is_heard_first:
+        router.route_changed.connect(redirect)
+    router.navigate("results", {"run": "x"})
+    router.navigate("results", {"run": "1"})
+    router.navigate("results", {"run": "2"})
+    deleted.add("1")
+    history.back()
+    assert _page(router) == ("inputs", {"missing": "1"})
+    # the redirect took the place of the run, rather than send Back to it again
+    history.back()
+    assert _page(router) == ("inputs", {"missing": "x"})
+    history.back()
+    history.back()
+    assert _page(router) == ("inputs", {})
+    history.forward()
+    history.forward()
+    assert _page(router) == ("inputs", {"missing": "1"})
+    history.forward()
+    assert _page(router) == ("results", {"run": "2"})
+
+
+def test_back_skips_the_pages_that_callbacks_sent_the_user_through() -> None:
+    router = PagesRouter()
+    history = NavigationHistory(router)
+
+    def leave_an_old_run(route: str) -> None:
+        if route == "results" and router.current_query == {"run": "old"}:
+            router.navigate("inputs", {"from": "old"})
+
+    def note_results(route: str) -> None:
+        # called once the first callback's navigation has ended, with the route of the results
+        if route == "results":
+            router.navigate("inputs", {"note": "seen"})
+
+    router.route_changed.connect(leave_an_old_run)
+    router.route_changed.connect(note_results)
+    router.navigate("results", {"run": "old"})
+    assert _page(router) == ("inputs", {"note": "seen"})
+    history.back()
+    assert _page(router) == ("inputs", {})
 
 
 def test_a_query_never_holds_the_web_s_tab() -> None:
