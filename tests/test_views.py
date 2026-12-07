@@ -326,6 +326,32 @@ def test_a_console_ends_a_line_at_a_newline_and_starts_it_again_at_a_return() ->
     assert console.text == ""
 
 
+def test_a_console_marks_a_line_by_its_number_until_the_line_goes() -> None:
+    console = ConsoleView(max_lines=2)
+    console.append("Ready\nStep 1\nStep 2\n50%")  # Ready dropped: lines 1 and 2 kept
+    assert (console.first_line, console.line_count) == (1, 3)
+    for number in (0, 4):  # dropped, then not written yet
+        with pytest.raises(ValueError, match=f"lines 1 to 3, not the line {number}"):
+            console.show_line(number)
+    assert console.mark is None
+
+    console.show_line(3, LogType.ERROR)  # the line being written
+    assert console.mark == (3, LogType.ERROR)
+    console.append("\nDone\n")  # it ends, as line 3, then line 1 goes: the mark stays
+    assert (list(console.lines), console.first_line) == (["50%", "Done"], 3)
+    assert console.mark == (3, LogType.ERROR)
+    console.show_line(4)  # a new call moves it, at the default level
+    assert console.mark == (4, LogType.INFO)
+    console.max_lines = 1  # line 3 goes, not the marked one
+    assert console.mark == (4, LogType.INFO)
+    console.append("Next\n")  # line 4 goes
+    assert console.mark is None
+
+    console.show_line(5)
+    console.text = "New run"
+    assert console.mark is None
+
+
 @given(
     labels=st.lists(
         st.sampled_from(["Wall", "wall 2", "WALL 10", "Roof", "Straße", "STRASSE"]), unique=True

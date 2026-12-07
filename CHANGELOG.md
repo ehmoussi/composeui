@@ -27,6 +27,11 @@ backends' modules included, can change in any release without an entry here.
   opens the page in a new tab, and so does one on a toolbar entry. The query is in the address
   that the browser's history keeps.
 
+- `ConsoleView.show_line(number, level)` scrolls to a line of the console and marks it across
+  the console, in the theme's color of its level, for example the error found in a solver's
+  output. The console stops following its end until the user scrolls back to it. `first_line`
+  gives the number of the oldest line kept, and `mark` the line marked.
+
 - The Kelmarsh wind farm study extends the dashboard with pages for anomaly review and
   reporting. It saves filters and SQLite annotations in a study file and includes a
   French translation.

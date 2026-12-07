@@ -1,15 +1,26 @@
 """A run's output, shared by the backend tests of `ConsoleView`.
 
 Each click on Run writes `STEP_LINES` lines, then a progress line that the next run's
-first line replaces. The console keeps `MAX_LINES` lines. `ColoredRunMainView`'s output
-has ANSI colors, which its console shows.
+first line replaces: Step N is the line N. The console keeps `MAX_LINES` lines. Show
+step 25 marks that line as an error. `ColoredRunMainView`'s output
+has ANSI colors, which its console shows. `DialogRunMainView`'s console is in a dialog,
+closed at first.
 """
 
 from __future__ import annotations
 
+from attrs import Factory
 from typing_extensions import override
 
-from composeui.core.view import ButtonView, ConsoleView, MainView, child, define_view
+from composeui.core.view import (
+    ButtonView,
+    ConsoleView,
+    ContentDialogView,
+    LogType,
+    MainView,
+    child,
+    define_view,
+)
 
 #: the lines a run writes, before its progress line
 STEP_LINES = 30
@@ -22,6 +33,7 @@ class RunMainView(MainView):
     extension = ".run"
 
     run: ButtonView = child(ButtonView, text="Run")
+    show: ButtonView = child(ButtonView, text="Show step 25")
     output: ConsoleView = child(ConsoleView, max_lines=MAX_LINES)
 
     @override
@@ -29,6 +41,7 @@ class RunMainView(MainView):
         super().__attrs_post_init__()
         self.output.append("Ready <ok>\n")
         self.run.clicked.connect(self._run)
+        self.show.clicked.connect(lambda: self.output.show_line(25, LogType.ERROR))
 
     def _run(self) -> None:
         start = self.output.line_count
@@ -58,3 +71,36 @@ class ColoredRunMainView(MainView):
 
     def _more(self) -> None:
         self.output.append(" \x1b[3;4;34mblue\x1b[0m\nerror again\n")
+
+
+@define_view
+class DialogRunMainView(MainView):
+    """A run's output, Step 0 to Step 59, in a dialog closed at first.
+
+    Show step 25 marks that line as an error; Open output opens the dialog; Finish ends the
+    run and marks the line being written, empty.
+    """
+
+    app_title = "Dialog run"
+    extension = ".dialogrun"
+
+    show: ButtonView = child(ButtonView, text="Show step 25")
+    open: ButtonView = child(ButtonView, text="Open output")
+    finish: ButtonView = child(ButtonView, text="Finish")
+    log: ContentDialogView[ConsoleView] = Factory(
+        lambda: ContentDialogView(content=ConsoleView(), title="Output")
+    )
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        output = self.log.content
+        output.append("".join(f"Step {index}\n" for index in range(60)))
+        self.show.clicked.connect(lambda: output.show_line(25, LogType.ERROR))
+        self.open.clicked.connect(self.log.open)
+        self.finish.clicked.connect(self._finish)
+
+    def _finish(self) -> None:
+        output = self.log.content
+        output.append("Done\n")
+        output.show_line(output.line_count)

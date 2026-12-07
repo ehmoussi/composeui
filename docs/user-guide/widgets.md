@@ -1687,6 +1687,28 @@ assert main_view.output.text == "Step 1\nDone\n"
   web shows about 22 lines. A study never saves the height. To give the console the window's
   height on every backend, see
   [Fill the window's height](building-views.md#fill-the-windows-height).
+- **Show a line.** `show_line(number, level)` scrolls to a line and marks it across the
+  console, in the theme's color of `level`: a `LogType`, `INFO` by default. Use it for a button
+  such as "Go to the error":
+
+  ```python
+  from composeui.core.view import ConsoleView, LogType, find_in_lines
+
+  output = ConsoleView()
+  output.append("Step 1\nERROR: no convergence\nStep 2\n")
+  (line, _start, _end), *_others = find_in_lines(output.lines, "error")
+  output.show_line(output.first_line + line, LogType.ERROR)
+  assert output.mark == (1, LogType.ERROR)
+  ```
+
+  - `number` counts the lines as `line_count` does. It goes from `first_line`, the oldest line
+    kept, to `line_count`, the line being written. The line `first_line + i` is `lines[i]`.
+    A line dropped already, or not written yet, raises `ValueError`.
+  - The console then stops following its end, even when the line is in the last screen. It
+    follows it again when the user scrolls back to the end.
+  - The mark stays on its line as lines come. It goes when the line is dropped or the text is
+    replaced. A new call moves it. `mark` holds the line and its level.
+  - A session keeps the mark. The web scrolls to it again when the page loads again.
 - **Not study data.** The text is the app's output: a study never saves, loads, or resets it.
   A session keeps it, with its colors, when it's saved and opened again (see
   [Saving and loading state](building-views.md#saving-and-loading-state)).

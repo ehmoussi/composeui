@@ -549,6 +549,8 @@ class _ConsoleContent:
     line_count: int
     style: TextStyle
     escape: str
+    #: a default: a session saved before the console marked lines has none
+    mark: Optional[tuple[int, LogType]] = None
 
 
 @define_view
@@ -559,6 +561,7 @@ class ConsoleView(View):
     shows a progress line. The view keeps the last `max_lines` lines and drops the oldest.
     Set `text` to replace the text, or call `clear`. The view shows the text as it is,
     never as markup, and scrolls to its end as text comes, unless the user scrolled up.
+    `show_line` scrolls to a line and marks it, e.g. the error found in a solver's output.
 
     Its text is the app's output, not study data: never saved, loaded or reset. A session
     keeps it, with its colors, as it keeps the tab shown. For a
@@ -606,6 +609,10 @@ class ConsoleView(View):
     )
     #: an escape sequence cut at the end of the text so far: the next text ends it
     _escape: str = attrs.field(default="", init=False, repr=False, metadata={OMIT: True})
+    #: the line `show_line` marked, from the first line ever, and its level
+    _mark: Optional[tuple[int, LogType]] = attrs.field(
+        default=None, init=False, repr=False, metadata={OMIT: True}
+    )
     #: the texts of its controls, by what they're for (see `CONSOLE_TEXTS`)
     texts: dict[str, str] = attrs.field(
         factory=lambda: dict(CONSOLE_TEXTS), metadata={UI_TEXT: True}
@@ -632,6 +639,7 @@ class ConsoleView(View):
         self._is_returned = False
         self._style = PLAIN_TEXT
         self._escape = ""
+        self._mark = None
         self._add(text)
         self._refresh("text")
 
@@ -659,6 +667,42 @@ class ConsoleView(View):
     def line_count(self) -> int:
         """Get how many lines have ended since the view was built, the dropped ones too."""
         return self._line_count
+
+    @property
+    def first_line(self) -> int:
+        """Get the number of the oldest line kept, counted as `line_count` counts.
+
+        The line `index` of `lines` is the line `first_line + index`, and the line being
+        written is the line `line_count`.
+        """
+        return self._line_count - len(self._lines)
+
+    @property
+    def mark(self) -> Optional[tuple[int, LogType]]:
+        """Get the line `show_line` marked and its level, or None.
+
+        The mark goes when its line is dropped, or when the text is replaced.
+        """
+        return self._mark
+
+    def show_line(self, number: int, level: LogType = LogType.INFO) -> None:
+        """Scroll to the line `number` and mark it, in the theme's color of `level`.
+
+        `number` counts the lines as `line_count` does, from `first_line` to `line_count`,
+        the line being written. The console stops following its end, even when the line
+        is in the last screen, until the user scrolls back to the end. A new call moves
+        the mark, or scrolls to it again.
+
+        Raises `ValueError` for a line dropped already or not written yet.
+        """
+        if not self.first_line <= number <= self._line_count:
+            msg = (
+                f"The console has the lines {self.first_line} to {self._line_count}, "
+                f"not the line {number}."
+            )
+            raise ValueError(msg)
+        self._mark = (number, level)
+        self._refresh("mark")
 
     def append(self, text: str) -> None:
         """Add `text` at the end, e.g. the output a process has written since the last call."""
@@ -718,10 +762,17 @@ class ConsoleView(View):
         while len(self._lines) > max_lines:
             self._lines.popleft()
             self._line_styles.popleft()
+        if self._mark is not None and self._mark[0] < self.first_line:
+            self._mark = None  # its renderer drops it with its line
 
     @override
     def _session_content(self) -> object:
-        if self.text == "" and self._style == PLAIN_TEXT and self._escape == "":
+        if (
+            self.text == ""
+            and self._style == PLAIN_TEXT
+            and self._escape == ""
+            and self._mark is None
+        ):
             return None
         return CONVERTER.unstructure(
             _ConsoleContent(
@@ -733,6 +784,7 @@ class ConsoleView(View):
                 self._line_count,
                 self._style,
                 self._escape,
+                self._mark,
             )
         )
 
@@ -747,6 +799,7 @@ class ConsoleView(View):
         self._line_count = saved.line_count
         self._style = saved.style
         self._escape = saved.escape
+        self._mark = saved.mark
         # the code may keep fewer lines now
         self._drop_oldest(self.max_lines)
         self._refresh("text")

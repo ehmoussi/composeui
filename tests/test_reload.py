@@ -42,6 +42,7 @@ from composeui.core.view import (
     ConsoleView,
     DrawingView,
     FileUploadView,
+    LogType,
     MainView,
     TabView,
     UploadedFile,
@@ -1544,6 +1545,7 @@ def test_a_reload_shows_the_console_s_output_the_files_chosen_and_the_search_typ
     previous = _OutputMainView()
     # the escape code cut at the end, as a process writes it
     previous.console.append("step 1\n\x1b[31mstep 2 failed\nretrying\x1b[1")
+    previous.console.show_line(0, LogType.ERROR)
     previous.upload.take_files((UploadedFile.of_path(first), UploadedFile.of_path(second)))
     previous.cases.search = "be"
     save_reloaded_state(previous, None, tmp_path)
@@ -1558,6 +1560,9 @@ def test_a_reload_shows_the_console_s_output_the_files_chosen_and_the_search_typ
     assert reloaded.console.lines == previous.console.lines
     assert reloaded.console.line_styles == previous.console.line_styles
     assert reloaded.console.line_count == previous.console.line_count == 3
+    assert reloaded.console.mark == (0, LogType.ERROR)
     assert reloaded.upload.files == previous.upload.files
     assert reloaded.cases.search == "be"
+    # its marked line dropped, with the lines the code keeps no longer
     assert shorter.console.text == "step 2 failed\nretrying"
+    assert shorter.console.mark is None

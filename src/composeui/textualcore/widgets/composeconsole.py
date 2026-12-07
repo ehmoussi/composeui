@@ -82,7 +82,8 @@ class ComposeConsole(Log):
     `set_query` highlights the matches of a search (`find_in_lines`, in the lines as
     shown), and shows the first; `step` shows the next, or the previous, around the ends.
     New lines keep the current match, or the next one if it went with the oldest lines
-    (`follow_match`).
+    (`follow_match`). `set_mark` marks a line, its whole width, until the line goes or the
+    text is set.
     `matches_changed` emits the current match's number, from 1, and the count: 0 and 0
     without a match.
     """
@@ -96,6 +97,11 @@ class ComposeConsole(Log):
         self._current_match: tuple[int, int] | None = None
         #: the lines dropped since the text was set, the oldest ones
         self._dropped = 0
+        #: the line marked, from the text's first line ever, and its theme's color variable
+        self._mark: tuple[int, str] | None = None
+        #: a line was shown: new lines don't scroll to the end, even when it shows, until
+        #: the end no longer shows and the user scrolls back to it
+        self._is_held = False
         self.matches_changed: Signal[int, int] = Signal()
         self.save_path_chosen: Signal[Path] = Signal()
         #: the name the save dialog offers
@@ -132,6 +138,8 @@ class ComposeConsole(Log):
         """Show `text` instead, from its end, its lines styled by `styles`, if given."""
         self.clear()
         self._dropped = 0
+        self._mark = None
+        self._is_held = False
         self._search.styles = []
         *lines, last_line = text.split("\n")
         self.add(lines, last_line, styles)
@@ -142,7 +150,7 @@ class ComposeConsole(Log):
 
         `styles`, if given, style these lines, `last_line` last.
         """
-        is_at_end = self.is_vertical_scroll_end
+        is_at_end = self.is_vertical_scroll_end and not self._is_held
         new = [*lines, last_line]
         replaced = max(len(self._lines) - 1, 0)
         self._lines[replaced:] = new
@@ -159,7 +167,36 @@ class ComposeConsole(Log):
             self.scroll_end(animate=False, immediate=True, x_axis=False)
         else:
             self.refresh()  # the oldest lines dropped move the others up
+        self._release()  # the new lines moved the end away
         self._show_matches(is_moved=False)
+
+    def set_mark(self, line: int, color: str, *, is_moved: bool) -> None:
+        """Mark the line `line` with the theme's `color`; show it in the middle if moved.
+
+        `color` names a variable of the theme, such as "error-muted". Showing the line
+        stops following the end: new lines no longer scroll to theirs.
+        """
+        self._mark = (self._dropped + line, color)
+        self._show_matches(is_moved=False)
+        if is_moved:
+            self.scroll_to(y=max(line - self.size.height // 2, 0), animate=False, immediate=True)
+            self._is_held = self.is_vertical_scroll_end
+
+    @override
+    def watch_scroll_y(self, old_value: float, new_value: float) -> None:
+        super().watch_scroll_y(old_value, new_value)
+        self._release()
+
+    def _release(self) -> None:
+        """Follow the end again from the next time it shows, once it no longer shows."""
+        if not self.is_vertical_scroll_end:
+            self._is_held = False
+
+    def _mark_style(self, y: int) -> Style | None:
+        """Get the background of the line `y` if it's marked."""
+        if self._mark is None or self._mark[0] != self._dropped + y:
+            return None
+        return Style(bgcolor=self.app.theme_variables[self._mark[1]])
 
     def _drop_styles(self, shown: int) -> None:
         """Drop the styles of the lines `Log` dropped, the oldest, of the `shown` before."""
@@ -200,6 +237,16 @@ class ComposeConsole(Log):
         if is_moved and current is not None:
             self.scroll_to(y=max(current[0] - self.size.height // 2, 0), animate=False)
         self.matches_changed.emit(self._current + 1 if matches else 0, len(matches))
+
+    @override
+    def _render_line(self, y: int, scroll_x: int, width: int) -> Strip:
+        mark = self._mark_style(y) if y < len(self._lines) else None
+        if mark is None:
+            return super()._render_line(y, scroll_x, width)
+        # as `Log._render_line`, in the mark's background up to the width, not the text's
+        style = self.rich_style + mark
+        line = self._render_line_strip(y, style)
+        return line.crop_extend(scroll_x, scroll_x + width, style).apply_offsets(scroll_x, y)
 
     @override
     def _render_line_strip(self, y: int, rich_style: Style) -> Strip:

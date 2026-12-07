@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from qtpy.QtCore import Qt, Signal
-from qtpy.QtGui import QColor, QFont, QFontDatabase, QTextCharFormat, QTextCursor
+from qtpy.QtCore import QEvent, Qt, Signal
+from qtpy.QtGui import QColor, QFont, QFontDatabase, QTextCharFormat, QTextCursor, QTextFormat
 from qtpy.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
@@ -23,7 +23,7 @@ from composeui.core.view import find_in_lines
 from composeui.qtcore.widgets.qplaintext import plain_label
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from qtpy.QtGui import QKeyEvent
 
@@ -102,7 +102,7 @@ class QSearchText(QPlainTextEdit):
             selection.format.setBackground(_CURRENT_COLOR if is_current else _MATCH_COLOR)
             selection.format.setForeground(QColor(Qt.GlobalColor.black))
             selections.append(selection)
-        self.setExtraSelections(selections)
+        self.setExtraSelections([*self._marks(), *selections])  # the matches over the marks
         if is_moved and len(matches) > 0:
             current = selections[self._current].cursor
             cursor = QTextCursor(current)
@@ -111,6 +111,10 @@ class QSearchText(QPlainTextEdit):
             self.ensureCursorVisible()
         self.matches_changed.emit(self._current + 1 if matches else 0, len(matches))
 
+    def _marks(self) -> list[QTextEdit.ExtraSelection]:
+        """Get the selections drawn under the matches."""
+        return []
+
 
 class QConsole(QSearchText):
     """Read-only plain text, a block per line, the last being written.
@@ -118,12 +122,57 @@ class QConsole(QSearchText):
     `set_max_lines` keeps that many lines, the line being written not counted: Qt drops
     the oldest blocks. The user selects and copies the text. Each line's styled parts, if
     given, take their colors, weight, slant and underline. New lines keep the search's
-    current match, or the next one if it went with the oldest lines.
+    current match, or the next one if it went with the oldest lines. `set_mark` marks a
+    line, its whole width, until the line goes or the text is set, in a color it takes again
+    when the palette changes, as a theme's does from light to dark.
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.setReadOnly(True)
+        #: the line marked, from the text's first line ever, and its background's color
+        self._mark: tuple[int, Callable[[], QColor]] | None = None
+        #: a line was shown: new lines don't scroll to the end, even when it shows, until
+        #: the end no longer shows and the user scrolls back to it
+        self._is_held = False
+        self.verticalScrollBar().valueChanged.connect(self._release)
+
+    def set_mark(self, line: int, color: Callable[[], QColor], *, is_moved: bool) -> None:
+        """Mark the block `line` with a background of `color()`; show it in the middle if moved.
+
+        Showing it stops following the end: new lines no longer scroll to theirs.
+        """
+        self._mark = (self._dropped + line, color)
+        self._show_matches(is_moved=False)
+        if is_moved:
+            self.setTextCursor(QTextCursor(self.document().findBlockByNumber(line)))
+            self.centerCursor()
+            self._is_held = True
+            self._release()
+
+    def _release(self) -> None:
+        """Follow the end again from the next time it shows, once it no longer shows."""
+        bar = self.verticalScrollBar()
+        if bar.value() < bar.maximum():
+            self._is_held = False
+
+    @override
+    def _marks(self) -> list[QTextEdit.ExtraSelection]:
+        if self._mark is None or self._mark[0] < self._dropped:  # its line went
+            return []
+        selection = QTextEdit.ExtraSelection()
+        block = self.document().findBlockByNumber(self._mark[0] - self._dropped)
+        selection.cursor = QTextCursor(block)
+        selection.format.setBackground(self._mark[1]())
+        full_width = QTextFormat.Property.FullWidthSelection
+        selection.format.setProperty(full_width, True)  # noqa: FBT003 (Qt's positional value)
+        return [selection]
+
+    @override
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.PaletteChange:  # a theme's light or dark colors
+            self._show_matches(is_moved=False)
 
     def set_max_lines(self, count: int) -> None:
         before = self.blockCount()
@@ -136,6 +185,8 @@ class QConsole(QSearchText):
         self.setPlainText(text)
         self._style_lines(0, styles)
         self._dropped = 0
+        self._mark = None
+        self._is_held = False
         self._scroll_to_end()
         self._show_matches(is_moved=False)
 
@@ -146,7 +197,7 @@ class QConsole(QSearchText):
         on the screen unless the end was shown.
         """
         bar = self.verticalScrollBar()
-        is_at_end = bar.value() == bar.maximum()
+        is_at_end = bar.value() == bar.maximum() and not self._is_held
         cursor = QTextCursor(self.document())
         cursor.movePosition(QTextCursor.MoveOperation.End)
         cursor.movePosition(QTextCursor.MoveOperation.StartOfBlock, QTextCursor.MoveMode.KeepAnchor)
@@ -158,6 +209,7 @@ class QConsole(QSearchText):
         self._style_lines(self.blockCount() - kept, styles[len(styles) - kept :])
         if is_at_end:
             self._scroll_to_end()
+        self._release()  # the new lines moved the end away
         self._show_matches(is_moved=False)
 
     def _style_lines(self, first: int, styles: Sequence[LineStyles]) -> None:

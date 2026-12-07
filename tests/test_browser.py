@@ -81,7 +81,7 @@ from tests.buildings import SiteMainView, SitePlanMainView
 from tests.charts import ChartPagesMainView
 from tests.choices import CheckedGroupMainView, GroupMainView, OneBaseMainView
 from tests.colorscales import ColoredTablesMainView, ColorsMainView
-from tests.console import MAX_LINES, ColoredRunMainView, RunMainView
+from tests.console import MAX_LINES, ColoredRunMainView, DialogRunMainView, RunMainView
 from tests.datafiles import DataFileMainView
 from tests.deck import COMM, EXPORT, CommMainView, DeckMainView
 from tests.dialogs import DialogsMainView
@@ -372,6 +372,14 @@ def results_base_url() -> Iterator[str]:
 def run_base_url() -> Iterator[str]:
     """Serve an app writing a run's output to a console, for the whole module."""
     with _serve(WebApplication(build_main_view=RunMainView).create_starlette_app()) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def dialog_run_base_url() -> Iterator[str]:
+    """Serve an app showing a run's output in a console, in a dialog closed at first."""
+    app = WebApplication(build_main_view=DialogRunMainView).create_starlette_app()
+    with _serve(app) as url:
         yield url
 
 
@@ -3727,6 +3735,85 @@ def test_a_console_keeps_its_last_lines_at_its_end_unless_the_user_scrolled_up(
         run.click()
     expect(console).to_contain_text("Step 90")
     assert is_at_end()
+    context.close()
+
+
+def test_a_console_marks_the_line_shown_and_keeps_it_shown_as_lines_come(
+    browser: Browser, run_base_url: str
+) -> None:
+    context = browser.new_context(base_url=run_base_url)
+    page = context.new_page()
+    page.goto("/")
+    console = page.locator("pre")
+    run = page.get_by_role("button", name="Run")
+    line = console.get_by_text("Step 25", exact=True)
+    with _posted(page):
+        run.click()  # Ready, then Step 1 to Step 30
+    expect(console).to_contain_text("Step 30")
+    console.hover()  # the user scrolls up: the box scrolls back down to the line
+    page.mouse.wheel(0, -10_000)
+    expect(console).to_have_attribute("data-scrolled-up", "true")
+
+    # in the last screen, across the box, in the theme's color of an error
+    with _posted(page):
+        page.get_by_role("button", name="Show step 25").click()
+    expect(line).to_have_attribute("data-mark", "error")
+    expect(line).to_be_in_viewport()
+    assert line.evaluate(
+        "line => line.getBoundingClientRect().width === line.parentElement.clientWidth"
+    )
+    assert line.evaluate("line => getComputedStyle(line).backgroundColor") != "rgba(0, 0, 0, 0)"
+    # the next run's lines don't scroll to the end: the line stays shown, marked
+    with _posted(page):
+        run.click()  # Ready to Step 10 dropped
+    expect(console).to_contain_text("Step 60")
+    expect(line).to_have_attribute("data-mark", "error")
+    expect(line).to_be_in_viewport()
+    expect(console).to_have_attribute("data-scrolled-up", "true")
+
+    # the page loaded again scrolls to it
+    page.reload()
+    expect(line).to_have_attribute("data-mark", "error")
+    expect(line).to_be_in_viewport()
+    # back at the end: the console follows it again; Step 25 goes, its mark with it
+    console.hover()
+    page.mouse.wheel(0, 10_000)
+    expect(console).to_have_attribute("data-scrolled-up", "false")
+    with _posted(page):
+        run.click()
+    expect(console).to_contain_text("Step 90")
+    expect(console.locator("[data-mark]")).to_have_count(0)
+    context.close()
+
+
+def test_a_console_hidden_scrolls_to_its_line_once_shown_and_marks_an_empty_line(
+    browser: Browser, dialog_run_base_url: str
+) -> None:
+    context = browser.new_context(base_url=dialog_run_base_url)
+    page = context.new_page()
+    page.goto("/")
+    line = page.locator("pre").get_by_text("Step 25", exact=True)
+
+    # shown while its dialog is closed: the console scrolls to it as the dialog opens
+    with _posted(page):
+        page.get_by_role("button", name="Show step 25").click()
+    with _posted(page):
+        page.get_by_role("button", name="Open output").click()
+    expect(line).to_have_attribute("data-mark", "error")
+    expect(line).to_be_in_viewport()
+
+    # the line being written, empty: marked a line high
+    with _posted(page):
+        page.keyboard.press("Escape")
+    with _posted(page):
+        page.get_by_role("button", name="Finish").click()
+    with _posted(page):
+        page.get_by_role("button", name="Open output").click()
+    last = page.locator("pre > [data-mark]")
+    expect(last).to_have_attribute("data-mark", "info")
+    expect(last).to_have_text("")
+    expect(last).to_be_in_viewport()
+    assert last.evaluate("line => line.getBoundingClientRect().height") > 0
     context.close()
 
 

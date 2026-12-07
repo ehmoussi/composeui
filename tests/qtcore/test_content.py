@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pytest
@@ -13,7 +13,9 @@ from qtpy.QtCore import QSize, Qt
 from qtpy.QtGui import (
     QFont,
     QPalette,
+    QTextCharFormat,
     QTextCursor,
+    QTextFormat,
 )
 from qtpy.QtWidgets import (
     QApplication,
@@ -248,6 +250,77 @@ def test_a_console_s_search_highlights_its_matches_and_keeps_the_current_one(
     assert (box.matches.text(), box.text.extraSelections()) == ("No match", [])
     qtbot.keyClick(box.search, Qt.Key.Key_Escape)
     assert (box.search.text(), box.matches.text(), box.text.extraSelections()) == ("", "", [])
+
+
+def test_a_console_shows_a_line_marked_across_its_width_and_stops_following_its_end(
+    qtbot: QtBot,
+) -> None:
+    view = RunMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 400)  # shorter than a run's lines
+    window.show()
+    qtbot.waitExposed(window)
+    box = _widget(view.output)
+    assert isinstance(box, QConsoleBox)
+    console = box.text
+    bar = console.verticalScrollBar()
+    view.output.max_lines = 100  # no line dropped until the fourth run
+    view.run.clicked.emit()  # Ready, then Step 1 to Step 30
+    assert bar.value() == bar.maximum()
+
+    def marked() -> list[tuple[str, bool, str]]:
+        """Get each line marked: its text, across the width or not, and its color."""
+        full_width = QTextFormat.Property.FullWidthSelection
+        marks = []
+        for selection in console.extraSelections():
+            # PySide's stubs type these fields as `...`
+            cursor = cast("QTextCursor", selection.cursor)
+            text_format = cast("QTextCharFormat", selection.format)
+            color = text_format.background().color().name()
+            marks.append((cursor.block().text(), text_format.boolProperty(full_width), color))
+        return marks
+
+    def is_shown(text: str) -> bool:
+        cursor = console.textCursor()
+        return cursor.block().text() == text and console.viewport().rect().contains(
+            console.cursorRect()
+        )
+
+    # in the last screen: the end shows still, but the next run's lines don't scroll to it
+    view.output.show_line(25, LogType.ERROR)
+    assert marked() == [("Step 25", True, "#dc2626")]
+    assert is_shown("Step 25")
+    view.run.clicked.emit()
+    assert marked() == [("Step 25", True, "#dc2626")]
+    assert is_shown("Step 25")
+    assert bar.value() < bar.maximum()
+    # the user scrolls back to the end: it follows it again
+    bar.setValue(bar.maximum())
+    view.run.clicked.emit()
+    assert bar.value() == bar.maximum()
+
+    # far from the end: it scrolls up to it
+    view.output.show_line(5)
+    assert marked() == [("Step 5", True, "#2563eb")]
+    assert is_shown("Step 5")
+    view.run.clicked.emit()  # Ready to Step 20 dropped: the mark goes
+    assert console.toPlainText() == view.output.text
+    assert marked() == []
+
+    # held at the end again: the user scrolls up and back, and it follows the end again
+    view.output.max_lines = 1000  # new lines then move the end
+    bar.setValue(bar.maximum())
+    view.output.show_line(115)
+    assert bar.value() == bar.maximum()
+    bar.setValue(0)
+    bar.setValue(bar.maximum())
+    view.run.clicked.emit()
+    assert bar.value() == bar.maximum()
+    # the text drawn again, in its colors: the mark stays
+    view.output.ansi_colors = True
+    assert marked() == [("Step 115", True, "#2563eb")]
 
 
 def test_a_console_shows_its_ansi_colors_and_drops_them_when_asked(qtbot: QtBot) -> None:

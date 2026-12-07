@@ -295,6 +295,53 @@ def test_a_console_s_height_sets_its_text_s_size_past_the_page_s_maximum() -> No
     assert "style" not in _element(body, text_id).attributes
 
 
+def test_a_console_sends_the_line_shown_alone_and_draws_it_with_the_whole_console() -> None:
+    views: list[RunMainView] = []
+
+    class RunApp(WebApplication[RunMainView]):
+        @override
+        def setup_session(self, main_view: RunMainView) -> None:
+            views.append(main_view)
+
+    with _Browser(RunApp(build_main_view=RunMainView).create_starlette_app()) as client:
+        client.get("/")
+        (view,) = views
+        output_id, run_id = _widget_id(view.output.renderer), _widget_id(view.run.renderer)
+        for _ in range(2):  # Ready to Step 10 dropped
+            client.post(f"/_composeui/widget/{run_id}", data={"event": "click"})
+        is_showing = True
+
+        def show() -> None:
+            if is_showing:
+                view.output.show_line(view.output.first_line + 1)
+
+        view.run.clicked.connect(show)
+        # the run's lines, then the mark of Step 42, numbered as the page numbers its lines
+        body = client.post(f"/_composeui/widget/{run_id}", data={"event": "click"}).text
+        assert f'id="{output_id}" hx-swap-oob' not in body
+        mark = _swapped(body, f"{output_id}-mark").attributes
+        assert (mark["data-line"], mark["data-level"], mark["data-shows"]) == ("42", "info", "1")
+        assert view.output.lines[42 - view.output.first_line] == "Step 42"
+        page = client.get("/").text
+        assert _element(page, f"{output_id}-text").attributes["data-first-line"] == "41"
+        assert _element(page, f"{output_id}-mark").attributes["data-line"] == "42"
+
+        # new lines alone don't send it again; a new text, drawn whole, has none
+        is_showing = False
+        body = client.post(f"/_composeui/widget/{run_id}", data={"event": "click"}).text
+        assert f"{output_id}-mark" not in body
+        # more lines than it keeps since the last update, some never sent: drawn whole, as
+        # the page's count of the lines it dropped would miss them
+        view.output.append("".join(f"Burst {index}\n" for index in range(MAX_LINES)))
+        body = client.post(f"/_composeui/widget/{run_id}", data={"event": "click"}).text
+        _swapped(body, output_id)  # whole
+        first_line = _element(body, f"{output_id}-text").attributes["data-first-line"]
+        assert first_line == str(view.output.first_line)
+        view.output.text = "New run"
+        body = client.post(f"/_composeui/widget/{run_id}", data={"event": "click"}).text
+        assert "data-line" not in _element(body, f"{output_id}-mark").attributes
+
+
 def test_a_console_shows_its_ansi_colors_in_inline_styles_and_drops_them_when_asked() -> None:
     views: list[ColoredRunMainView] = []
 
