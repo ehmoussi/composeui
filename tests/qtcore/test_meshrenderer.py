@@ -7,6 +7,7 @@ import math
 from importlib.util import find_spec
 from typing import TYPE_CHECKING, Any
 
+import attrs
 import pytest
 from qtpy.QtCore import QEvent, QPoint, QPointF, Qt
 from qtpy.QtGui import QColor, QGuiApplication, QImage, QMouseEvent, QPalette, QWheelEvent
@@ -17,6 +18,7 @@ from composeui.core.chartcolors import series_color
 from composeui.core.colorscale import ColorScale
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    FILL,
     CellType,
     FieldLocation,
     MainView,
@@ -173,6 +175,39 @@ def _shown_mesh(qtbot: QtBot) -> tuple[_MeshMainView, Any]:
     widget.show()
     qtbot.waitExposed(widget)
     return view, widget
+
+
+@define_view
+class _FilledMeshMainView(MainView):
+    mesh: MeshView = attrs.field(
+        factory=lambda: MeshView(title="Beam", height=200), metadata={FILL: True}
+    )
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_a_mesh_view_that_fills_takes_the_window_s_spare_height_past_its_own(
+    qtbot: QtBot,
+) -> None:
+    from composeui.qtcore.widgets.qmesh import QMesh  # noqa: PLC0415 (VTK, with a display only)
+
+    view = _FilledMeshMainView()
+    view.mesh.mesh = _two_cubes()
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtWidgetRenderer)
+    window = view.renderer.qt_object
+    assert isinstance(window, QWidget)
+    qtbot.addWidget(window)
+    window.resize(800, 700)
+    window.show()
+    qtbot.waitExposed(window)
+    assert isinstance(view.mesh.renderer, QtWidgetRenderer)
+    widget = view.mesh.renderer.qt_object
+    assert isinstance(widget, QMesh)
+
+    qtbot.waitUntil(lambda: widget.canvas.height() > 400)  # past its 200 and the default 400
+
+    view.mesh.height = 300
+    assert widget.canvas.height() > 400
 
 
 def _actor_faces_and_colors(widget: Any) -> list[tuple[int, tuple[float, ...]]]:

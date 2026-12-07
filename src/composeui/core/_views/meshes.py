@@ -1735,6 +1735,7 @@ class MeshView(View):
     """
 
     _renderer_key = "mesh"
+    can_fill = True
 
     title: str = attrs.field(default="", metadata={UI_TEXT: True})
     mesh: Optional[Mesh] = attrs.field(default=None, metadata={OMIT: True})

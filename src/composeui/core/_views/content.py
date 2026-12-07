@@ -366,6 +366,7 @@ class ImageView(View):
     """
 
     _renderer_key = "image"
+    can_fill = True
 
     #: a file's path, read each time the image shows, or a file's content
     image: Union[Path, bytes, None] = attrs.field(default=None, metadata={OMIT: True})
@@ -571,6 +572,7 @@ class ConsoleView(View):
     """
 
     _renderer_key = "console"
+    can_fill = True
 
     def _trim(self, _attribute: attrs.Attribute[Any], max_lines: int) -> int:
         self._drop_oldest(max_lines)

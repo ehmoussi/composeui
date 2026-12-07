@@ -25,6 +25,8 @@ if TYPE_CHECKING:
     from composeui.core.signal import SignalNoArgs
 
 _LOGGER = logging.getLogger("COMPOSEUI")
+#: the least height of a mesh that fills its column, in pixels: the web's 16rem
+_FILLED_MIN_HEIGHT = 256
 
 
 class MeshViewLike(MeshColoringLike, Protocol):
@@ -124,9 +126,15 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
     def _refresh_camera(view: MeshViewLike, widget: QMesh, value: MeshCamera | None) -> None:
         widget.set_camera(MeshView.fitted_camera(view.mesh) if value is None else value)
 
-    @staticmethod
-    def _refresh_height(_view: MeshViewLike, widget: QMesh, value: int) -> None:
-        widget.canvas.setFixedHeight(value)
+    @override
+    def fill(self) -> None:
+        super().fill()
+        assert self._rendered_object is not None
+        self._rendered_object.fill(_FILLED_MIN_HEIGHT)
+
+    def _refresh_height(self, _view: MeshViewLike, widget: QMesh, value: int) -> None:
+        if not self.fills:
+            widget.canvas.setFixedHeight(value)
 
     @staticmethod
     def _refresh_save_image_text(_view: MeshViewLike, widget: QMesh, value: str) -> None:

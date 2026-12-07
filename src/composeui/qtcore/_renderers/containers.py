@@ -21,6 +21,7 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import override
 
+from composeui.core._views.base import filled_view
 from composeui.core._views.dialogs import dialogs_in
 from composeui.core.registry import RendererType
 from composeui.core.view import (
@@ -94,15 +95,20 @@ def _set_dialog_parent(dialog: View, widget: QWidget, parent: QWidget | None) ->
     widget.setVisible(dialog.is_visible)
 
 
-def _add_content_widget(layout: QColumnLayout, view: View) -> None:
+def _add_content_widget(layout: QColumnLayout, view: View, filled: View | None = None) -> None:
     """Add `view`'s widget to a column of content: a window's, a page's, a tab's or a sidebar's.
 
     A view that grows taller, such as one scrolling within itself or a row or a column
-    holding one, takes the column's height to spare (see `QColumnLayout`).
+    holding one, takes the column's height to spare (see `QColumnLayout`). When `view` is
+    the column's `filled` one (`FILL`), it takes all of it.
     """
     widget = _widget_of(view)
     if widget is None:
         return
+    stretch = 0
+    if view is filled and isinstance(view.renderer, QtWidgetRenderer):
+        view.renderer.fill()
+        stretch = 1  # the other views keep their own heights
     if isinstance(view, DialogView):
         # a window of its own, over the column's window; a page's built late already has
         # its router's, maybe while open, which another parent would hide
@@ -123,7 +129,7 @@ def _add_content_widget(layout: QColumnLayout, view: View) -> None:
             inset.addWidget(widget, alignment=Qt.AlignmentFlag.AlignLeft)
         else:
             inset.addWidget(widget)
-        layout.addLayout(inset)
+        layout.addLayout(inset, stretch)
 
 
 class QtPageRenderer(QtWidgetRenderer[PageView, QPageArea]):
@@ -136,8 +142,9 @@ class QtPageRenderer(QtWidgetRenderer[PageView, QPageArea]):
             layout = QColumnLayout(column)
             # the window's layout already insets the page
             layout.setContentsMargins(0, 0, 0, 0)
+            filled = filled_view(self._view)
             for view in self._view.content_views:
-                _add_content_widget(layout, view)
+                _add_content_widget(layout, view, filled)
             layout.add_spare_space()
             self._rendered_object = QPageArea(column)
             self.refresh()
@@ -252,6 +259,14 @@ class QtSplitterRenderer(QtWidgetRenderer[SplitterView, QComposeSplitter]):
                     self._rendered_object.addWidget(widget)
             self._connect(self._rendered_object.moved_by_user, self._update_sizes)
             self.refresh()
+
+    @override
+    def fill(self) -> None:
+        super().fill()
+        # a view that can fill takes its pane's height, past a height of its own
+        for view in self._view.panes:
+            if view.can_fill and isinstance(view.renderer, QtWidgetRenderer):
+                view.renderer.fill()
 
     @staticmethod
     def _refresh_sizes(
@@ -411,9 +426,10 @@ class QtTabPageRenderer(QtWidgetRenderer[TabPage, QWidget]):
         # each view would only show at the event loop's next turn
         content = QWidget()
         content_layout = QColumnLayout(content)
+        filled = filled_view(self._view)
         for view in self._view.children_views:
             view.render(RendererType.QT)
-            _add_content_widget(content_layout, view)
+            _add_content_widget(content_layout, view, filled)
         # height to spare goes below the views, not between them
         content_layout.add_spare_space()
         layout.addWidget(content)

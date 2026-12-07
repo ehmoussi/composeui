@@ -165,6 +165,7 @@ class SplitterView(View):
     """
 
     _renderer_key = "splitter"
+    can_fill = True
 
     #: how the panes are laid out: side by side, or one above the other
     orientation: ClassVar[Orientation] = Orientation.HORIZONTAL
@@ -256,6 +257,7 @@ class TabView(View):
     """
 
     _renderer_key = "tabs"
+    can_fill = True
 
     def _check_current_index(self, _attribute: attrs.Attribute[Any], index: int) -> None:
         count = len(self.tabs)

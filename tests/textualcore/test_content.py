@@ -15,6 +15,7 @@ import types
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import attrs
 import numpy as np
 from attrs import Factory
 from PIL import Image as PILImage
@@ -32,6 +33,8 @@ from textual_fspicker import FileSave
 
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    FILL,
+    ButtonView,
     ImageView,
     LabelView,
     LogType,
@@ -623,6 +626,36 @@ async def test_graphics_draw_an_image_at_the_height_it_is_given_and_back() -> No
         view.picture.height = None
         await _wait_for_size(pilot, pixels, (4, 1))
         assert (pixels.size.width, pixels.size.height) == (4, 1)
+
+
+@define_view
+class _FilledImageMainView(MainView):
+    run: ButtonView = Factory(lambda: ButtonView(text="Run"))
+    picture: ImageView = attrs.field(factory=lambda: ImageView(height=100), metadata={FILL: True})
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("graphics")
+async def test_graphics_draw_an_image_that_fills_as_tall_as_the_rows_left() -> None:
+    view = _FilledImageMainView()
+    view.picture.image = _picture((40, 20))  # 4 by 1 cells of 10 by 20 pixels
+    app = _app_of(view)
+
+    async with app.run_test(size=(200, 30)) as pilot:
+        image = _widget(view.picture)
+        pixels = image.query_one(_Pixels)
+        # past its own 5 rows, its width in its proportions
+        await _wait_until(
+            pilot,
+            lambda: (
+                pixels.size.height == image.size.height > 5
+                and pixels.size.width == 4 * pixels.size.height
+            ),
+        )
+
+        view.picture.height = 40
+        await pilot.pause()
+        assert pixels.size.height == image.size.height > 5
 
 
 @pytest.mark.asyncio

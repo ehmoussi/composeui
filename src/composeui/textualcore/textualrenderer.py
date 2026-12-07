@@ -86,6 +86,8 @@ def _ensure_event_loop() -> None:
 #: styled by the composeui widgets. Not Textual's own `-invalid`: `Input` resets that one
 #: from its validators on every keystroke
 ROW_INVALID_CLASS = "-row-invalid"
+#: the least rows of a view that fills its column (`FILL`): a terminal has few rows to spare
+FILLED_MIN_ROWS = 8
 
 
 class TextualWidgetRenderer(Renderer[TView, TWidget]):
@@ -101,6 +103,8 @@ class TextualWidgetRenderer(Renderer[TView, TWidget]):
                 "is_enabled": self._refresh_enabled,
             }
         )
+        #: whether the view takes the spare height of its column (`FILL`): set by `fill`
+        self.fills = False
         if self._marks_invalid and isinstance(view, FormRowView):
             # only a row has these: the same renderer also draws a standalone field
             self._refresh_dispatcher.update(
@@ -109,6 +113,17 @@ class TextualWidgetRenderer(Renderer[TView, TWidget]):
                     for name in ("log_message", "log_type", "has_form_error")
                 }
             )
+
+    def fill(self) -> None:
+        """Take the spare height of the column holding the view (`FILL`), whatever its height.
+
+        A renderer whose view has a height of its own overrides it to give that up too.
+        """
+        self.fills = True
+        widget = self._rendered_object
+        assert widget is not None  # a column fills a view it added
+        widget.styles.height = "1fr"
+        widget.styles.min_height = FILLED_MIN_ROWS
 
     @property
     def widget(self) -> TWidget | None:

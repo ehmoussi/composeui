@@ -109,6 +109,9 @@ class WebRenderer(Renderer[TView, str]):
         self.parent: WebRenderer[Any] | None = None
         #: the renderers this one is the `parent` of
         self.children: list[WebRenderer[Any]] = []
+        #: whether its view takes the spare height of a column (`FILL`), set by what draws it:
+        #: a tab or a pane fills only in a view that fills, so the page grows only for one
+        self.fills = False
         self._refresh_dispatcher.update(
             {
                 "is_visible": self._mark_dirty,
@@ -336,6 +339,29 @@ def _view_html(view: View) -> Markup:
             Markup("").join(_fragment(renderer.get_renderer(part)) for part in parts)
         )
     return _fragment(renderer)
+
+
+def _column_html(views: Iterable[View], filled: View | None) -> Markup:
+    """Get the HTML of a column's shown `views`, `filled` taking its spare height (`FILL`).
+
+    The filled view is in a box of its own (`cui-fill`), which stays when the view is swapped:
+    the stylesheet makes each element from the window down to it a column that grows.
+    """
+    parts: list[Markup] = []
+    for view in views:
+        if not _is_shown(view):
+            continue
+        renderer = view.renderer
+        if view is filled and isinstance(renderer, WebRenderer):
+            renderer.fills = True
+            parts.append(
+                Markup('<div class="cui-fill has-[>[hidden]]:hidden" data-fill>{}</div>').format(
+                    _view_html(view)
+                )
+            )
+        else:
+            parts.append(_view_html(view))
+    return Markup("").join(parts)
 
 
 def _fragment(renderer: Any) -> Markup:
