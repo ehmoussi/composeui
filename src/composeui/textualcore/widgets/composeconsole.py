@@ -246,6 +246,11 @@ class ComposeConsoleBox(Vertical):
             yield self.matches
         yield self.log_view
 
+    def set_text_height(self, rows: int | None) -> None:
+        """Make the text `rows` rows tall, under the search bar; None: the room it's given."""
+        self.styles.height = None if rows is None else "auto"
+        self.log_view.styles.height = rows
+
     def set_search_text(self, text: str) -> None:
         """Name the search, in its field and in the app's footer."""
         self.search.placeholder = text

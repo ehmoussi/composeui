@@ -246,6 +246,7 @@ class ConsoleViewLike(ViewLike, Protocol):
     lines: Sequence[str]
     texts: dict[str, str]
     export_filename: str
+    height: int | None
 
     def tr(self, text: str) -> TranslatedText: ...
 
@@ -293,6 +294,7 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
                 "line_count": self._mark_added,
                 "ansi_colors": self._mark_dirty,
                 "texts": self._mark_dirty,
+                "height": self._mark_dirty,
                 # the download's, read as it is asked for
                 "export_filename": lambda _view, _rendered_object, _value: None,
             }
@@ -326,9 +328,13 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
             # a plain link: htmx can't start a download
             '<a class="btn btn-ghost btn-xs" href="{text_url}" download>{save}</a></div>'
             '<pre id="{widget_id}-text" class="cui-console" data-console'
-            ' data-max-lines="{max_lines}" tabindex="0">'
+            ' data-max-lines="{max_lines}" tabindex="0"{height}>'
             "{lines}{last}</pre></div>"
         ).format(
+            # its own height, past the stylesheet's maximum
+            height=Markup("")
+            if self._view.height is None
+            else Markup(' style="height: {}px; max-height: none"').format(int(self._view.height)),
             root_attributes=self._root_attributes(oob=oob),
             widget_id=self.widget_id,
             text_url=self._url(f"/_composeui/widget/{self.widget_id}/text"),

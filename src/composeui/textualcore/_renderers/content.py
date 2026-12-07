@@ -23,6 +23,7 @@ from composeui.core.view import (
     StatusBar,
     TextRole,
 )
+from composeui.textualcore._renderers.charts import PIXELS_PER_ROW
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composebutton import ComposeButton
 from composeui.textualcore.widgets.composeconsole import ComposeConsoleBox
@@ -135,6 +136,7 @@ class ConsoleViewLike(ViewLike, Protocol):
     ansi_colors: bool
     texts: dict[str, str]
     export_filename: str
+    height: int | None
 
     def export_text(self, path: Path) -> None: ...
 
@@ -158,6 +160,7 @@ class TextualConsoleRenderer(TextualWidgetRenderer[ConsoleViewLike, ComposeConso
                 "ansi_colors": lambda view, box, value: self._show_text(view, box, colors=value),
                 "texts": self._refresh_texts,
                 "export_filename": self._refresh_export_filename,
+                "height": self._refresh_height,
             }
         )
 
@@ -168,6 +171,13 @@ class TextualConsoleRenderer(TextualWidgetRenderer[ConsoleViewLike, ComposeConso
             console = self._rendered_object.log_view
             console.save_path_chosen.connect(self._view.export_text)
             console.matches_changed.connect(self._show_matches)
+
+    @staticmethod
+    def _refresh_height(
+        _view: ConsoleViewLike, rendered_object: ComposeConsoleBox, value: int | None
+    ) -> None:
+        rows = None if value is None else max(1, round(value / PIXELS_PER_ROW))
+        rendered_object.set_text_height(rows)
 
     @staticmethod
     def _refresh_max_lines(

@@ -610,6 +610,11 @@ class ConsoleView(View):
     )
     #: the name offered for the file the text is saved to
     export_filename: str = attrs.field(default="output.txt", metadata={OMIT: True})
+    #: the height of its text on screen, in pixels (a terminal's rows of about 16); None: the
+    #: backend's own, the column's spare height on Qt and Textual, about 22 lines on the web
+    height: Optional[int] = attrs.field(
+        default=None, validator=[_check_height], metadata={OMIT: True}
+    )
 
     @property
     def text(self) -> str:

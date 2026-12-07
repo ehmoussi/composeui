@@ -1681,6 +1681,10 @@ assert main_view.output.text == "Step 1\nDone\n"
 - **The text as it is.** The view never reads the text as markup: a tag shows as text.
 - **Scrolling.** The view scrolls to its end as text comes. When the user scrolls up to read,
   it stays there, until the user scrolls back to the end.
+- **Height.** `height` sets the height of the text in pixels, such as
+  `child(ConsoleView, height=480)`. Textual makes it a number of rows, of about 16 pixels each.
+  Without a height, Qt and Textual give the text the height that the other views leave, and the
+  web shows about 22 lines. A study never saves the height.
 - **Not study data.** The text is the app's output: a study never saves, loads, or resets it.
   A session keeps it, with its colors, when it's saved and opened again (see
   [Saving and loading state](building-views.md#saving-and-loading-state)).
