@@ -18,6 +18,8 @@ class QImageLabel(QLabel):
         super().__init__()
         self._image = QPixmap()
         self._height: int | None = None
+        #: whether the image takes the label's whole size (`fill`)
+        self._fills = False
         self.setTextFormat(Qt.TextFormat.PlainText)
         self.setWordWrap(True)
         policy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
@@ -39,10 +41,18 @@ class QImageLabel(QLabel):
         self.updateGeometry()
         self.update()
 
+    def fill(self) -> None:
+        """Draw the image as large as the label, in its proportions, whatever its height."""
+        self._fills = True
+        policy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+        self.setSizePolicy(policy)
+        self.updateGeometry()
+        self.update()
+
     def _shown_size(self) -> QSize:
         """Get the image's size where it has all the room it asks for."""
         size = self._image.size()
-        if self._height is None:
+        if self._height is None or self._fills:
             return size
         return QSize(max(1, size.width() * self._height // size.height()), self._height)
 
@@ -68,7 +78,7 @@ class QImageLabel(QLabel):
             super().paintEvent(event)
             return
         size = self._shown_size()
-        if size.width() > self.width() or size.height() > self.height():
+        if self._fills or size.width() > self.width() or size.height() > self.height():
             size = size.scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)

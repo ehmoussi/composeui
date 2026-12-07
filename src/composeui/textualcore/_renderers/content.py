@@ -88,6 +88,12 @@ class TextualImageRenderer(TextualWidgetRenderer[ImageViewLike, ComposeImage]):
         if self._rendered_object is None:
             self._rendered_object = ComposeImage()
 
+    @override
+    def fill(self) -> None:
+        super().fill()
+        assert self._rendered_object is not None
+        self._rendered_object.fill()
+
     @staticmethod
     def _refresh_image(
         _view: ImageViewLike, rendered_object: ComposeImage, value: Path | bytes | None
@@ -172,10 +178,17 @@ class TextualConsoleRenderer(TextualWidgetRenderer[ConsoleViewLike, ComposeConso
             console.save_path_chosen.connect(self._view.export_text)
             console.matches_changed.connect(self._show_matches)
 
-    @staticmethod
+    @override
+    def fill(self) -> None:
+        assert self._rendered_object is not None
+        self._rendered_object.set_text_height(None)
+        super().fill()
+
     def _refresh_height(
-        _view: ConsoleViewLike, rendered_object: ComposeConsoleBox, value: int | None
+        self, _view: ConsoleViewLike, rendered_object: ComposeConsoleBox, value: int | None
     ) -> None:
+        if self.fills:
+            return
         rows = None if value is None else max(1, round(value / PIXELS_PER_ROW))
         rendered_object.set_text_height(rows)
 

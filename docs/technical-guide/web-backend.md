@@ -738,6 +738,13 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   script: `page.js` opens each one swapped in shown, once. A button closes its dialog in the
   browser first, so the focus returns where it was, then posts its answer. The server swaps it
   closed.
+- **A view that fills the window** (`FILL`) is in a box of its own (`.cui-fill`, see
+  `_column_html`), which a swap of the view leaves in place. The stylesheet gives the window
+  its height through `:has(.cui-fill)`: each element from `#app` down to the box is a column
+  that grows, whatever the page shown, as navigating swaps only the router. A tab or a pane
+  gets a box only in a view that fills (`WebRenderer.fills`), so the page grows only for a box
+  that it can fill: a tab's field with `FILL`, in tabs that don't fill, gets none. Its view
+  still checks the field (`filled_view`), as on the other backends.
 
 ## The header, icons, and images
 

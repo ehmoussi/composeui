@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 
 from qtpy.QtCore import QObject, Qt
 from qtpy.QtCore import Signal as QtSignal
-from qtpy.QtWidgets import QDialog, QMainWindow, QWidget
+from qtpy.QtWidgets import QDialog, QMainWindow, QSizePolicy, QWidget
 from typing_extensions import TypeVarTuple, Unpack, override
 
 from composeui.core.renderer import NoRenderedObjectError, Renderer, ViewLike
@@ -84,6 +84,20 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
                 }
             )
         self._main_thread_invoker = _main_thread_invoker()  # made here, on the main thread
+        #: whether the view takes the spare height of its column (`FILL`): set by `fill`
+        self.fills = False
+
+    def fill(self) -> None:
+        """Take the spare height of the column holding the view (`FILL`), whatever its height.
+
+        A renderer whose view has a height of its own overrides it to give that up too.
+        """
+        self.fills = True
+        widget = self._rendered_object
+        assert isinstance(widget, QWidget)  # a column fills a view it added
+        policy = widget.sizePolicy()
+        policy.setVerticalPolicy(QSizePolicy.Policy.Expanding)
+        widget.setSizePolicy(policy)
 
     @override
     def call_on_main_thread(self, callback: Callable[[], None]) -> None:

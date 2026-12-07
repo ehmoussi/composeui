@@ -32,11 +32,13 @@ from composeui.core.view import (
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composecollapsible import ComposeCollapsible
+from composeui.textualcore.widgets.composeconsole import ComposeConsoleBox
 from composeui.textualcore.widgets.composesplitter import ComposeSplitter, SplitterHandle
 from composeui.textualcore.widgets.composetabbedcontent import ComposeTabbedContent
 from composeui.textualcore.widgets.composetoolbar import ComposeToolbarButton
 from examples.pipeform import PipeMainView
 from tests.expander import RecordMainView
+from tests.filling import CONSOLE_HEIGHT, LogMainView, PanesMainView
 from tests.frames import FramedMainView
 from tests.grid import GridMainView
 from tests.horizontal import (
@@ -800,3 +802,34 @@ async def test_a_tab_picked_in_tabs_within_tabs_is_theirs_only() -> None:
 
         assert view.tabs.outer.inner.current_index == 1
         assert (view.tabs.current_index, outer_picks) == (0, [])
+
+
+@pytest.mark.asyncio
+async def test_a_console_that_fills_takes_the_screen_s_spare_rows_past_its_own() -> None:
+    view = LogMainView()
+    app = _app_of(view)
+    box = _widget(view.log)
+    assert isinstance(box, ComposeConsoleBox)
+
+    async with app.run_test(size=(80, 40)) as pilot:
+        await _wait_until(pilot, lambda: box.log_view.size.height > 30)
+
+        view.log.height = CONSOLE_HEIGHT
+        await pilot.pause()
+        assert box.log_view.size.height > 30
+
+
+@pytest.mark.asyncio
+async def test_a_splitter_and_a_tab_s_console_fill_their_pages() -> None:
+    view = PanesMainView()
+    app = _app_of(view)
+    splitter = _widget(view.router.panes.panes)
+    box = _widget(view.router.tabs.tabs.log.log)
+    assert isinstance(box, ComposeConsoleBox)
+
+    async with app.run_test(size=(80, 50)) as pilot:
+        # past a vertical splitter's own 24 rows: the screen's, but the note's and the bars'
+        await _wait_until(pilot, lambda: splitter.size.height > 40)
+
+        view.router.navigate("tabs")
+        await _wait_until(pilot, lambda: box.log_view.size.height > 40)

@@ -1,0 +1,104 @@
+"""Views that take the spare height of their column (`FILL`), shared by the backend tests.
+
+`LogMainView`'s console fills the window under its button, past its own height. On
+`PanesMainView`'s page, a splitter fills the page: its image and its console fill their
+panes, not its label, which can't. On the Tabs page, the tabs fill the page, and the log fills
+its tab. On the Other page, the same tabs don't fill: their log doesn't either, on the web.
+"""
+
+from __future__ import annotations
+
+import attrs
+
+from composeui.core.view import (
+    FILL,
+    ButtonView,
+    ConsoleView,
+    ImageView,
+    LabelView,
+    MainView,
+    PageView,
+    Router,
+    SplitterView,
+    TabPage,
+    TabView,
+    child,
+    define_view,
+)
+
+#: the height that a filled console gives up, in pixels
+CONSOLE_HEIGHT = 96
+#: the height that a filled image gives up, in pixels
+IMAGE_HEIGHT = 48
+
+
+@define_view
+class LogMainView(MainView):
+    run: ButtonView = child(ButtonView, text="Run")
+    log: ConsoleView = attrs.field(
+        factory=lambda: ConsoleView(height=CONSOLE_HEIGHT), metadata={FILL: True}
+    )
+
+
+@define_view
+class ImageAndLog(SplitterView):
+    picture: ImageView = child(ImageView, description="A plot", height=IMAGE_HEIGHT)
+    log: ConsoleView = child(ConsoleView, height=CONSOLE_HEIGHT)
+    caption: LabelView = child(LabelView, text="Run 1")
+
+
+@define_view
+class PanesPage(PageView):
+    route = "panes"
+    page_title = "Panes"
+
+    note: LabelView = child(LabelView, text="Results")
+    panes: ImageAndLog = attrs.field(factory=ImageAndLog, metadata={FILL: True})
+
+
+@define_view
+class LogTab(TabPage):
+    title: str = "Log"
+    log: ConsoleView = attrs.field(
+        factory=lambda: ConsoleView(height=CONSOLE_HEIGHT), metadata={FILL: True}
+    )
+
+
+@define_view
+class NotesTab(TabPage):
+    title: str = "Notes"
+    note: LabelView = child(LabelView, text="No notes")
+
+
+@define_view
+class RunTabs(TabView):
+    log: LogTab = attrs.field(factory=LogTab)
+    notes: NotesTab = attrs.field(factory=NotesTab)
+
+
+@define_view
+class TabsPage(PageView):
+    route = "tabs"
+    page_title = "Tabs"
+
+    tabs: RunTabs = attrs.field(factory=RunTabs, metadata={FILL: True})
+
+
+@define_view
+class OtherPage(PageView):
+    route = "other"
+    page_title = "Other"
+
+    tabs: RunTabs = attrs.field(factory=RunTabs)
+
+
+@define_view
+class FillRouter(Router):
+    panes: PanesPage = attrs.field(factory=PanesPage)
+    tabs: TabsPage = attrs.field(factory=TabsPage)
+    other: OtherPage = attrs.field(factory=OtherPage)
+
+
+@define_view
+class PanesMainView(MainView):
+    router: FillRouter = attrs.field(factory=FillRouter)

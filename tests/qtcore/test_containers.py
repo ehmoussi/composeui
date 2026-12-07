@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import io
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from PIL import Image
 from qtpy.QtCore import QPoint, QRect, Qt
 from qtpy.QtWidgets import (
     QGridLayout,
@@ -27,10 +29,12 @@ from composeui.core.view import (
 )
 from composeui.qtcore._renderers.actions import QtActionRenderer
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
+from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qexpander import QExpander
 from examples.pipecatalogue import PipeCatalogueMainView
 from examples.pipeform import PipeMainView
 from tests.expander import RecordMainView
+from tests.filling import CONSOLE_HEIGHT, IMAGE_HEIGHT, LogMainView, PanesMainView
 from tests.frames import FramedMainView
 from tests.grid import GridMainView
 from tests.horizontal import (
@@ -775,3 +779,62 @@ def test_a_splitter_s_handle_moves_by_its_own_arrows_and_the_left_button_only(
     qtbot.mouseClick(handle, Qt.MouseButton.RightButton)
 
     assert (widget.sizes(), resizes) == (sizes, [])
+
+
+def _shown_window(qtbot: QtBot, view: MainView) -> QWidget:
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 600)
+    window.show()
+    qtbot.waitExposed(window)
+    return window
+
+
+def test_a_console_that_fills_takes_the_window_s_spare_height_past_its_own(
+    qtbot: QtBot,
+) -> None:
+    view = LogMainView()
+    _shown_window(qtbot, view)
+    box = _widget(view.log)
+    assert isinstance(box, QConsoleBox)
+    button = _widget(view.run)
+
+    qtbot.waitUntil(lambda: box.text.height() > 3 * CONSOLE_HEIGHT)
+    assert button.height() == button.sizeHint().height()
+
+    view.log.height = CONSOLE_HEIGHT // 2
+    assert box.text.height() > 3 * CONSOLE_HEIGHT
+
+
+def test_a_splitter_that_fills_gives_the_page_s_height_to_the_views_of_its_panes(
+    qtbot: QtBot,
+) -> None:
+    view = PanesMainView()
+    picture = view.router.panes.panes.picture
+    content = io.BytesIO()
+    Image.new("RGB", (40, 20), "red").save(content, format="PNG")
+    picture.image = content.getvalue()
+    _shown_window(qtbot, view)
+    label = _widget(picture)
+    box = _widget(view.router.panes.panes.log)
+    assert isinstance(box, QConsoleBox)
+
+    qtbot.waitUntil(lambda: box.text.height() > 3 * CONSOLE_HEIGHT)
+    # the image grows past its own height and its file's 20 pixels, in its proportions
+    assert label.height() > 3 * CONSOLE_HEIGHT
+    drawn = label.grab().toImage()
+    assert drawn.pixelColor(label.width() - 2, label.width() // 2 - 2).name() == "#ff0000"
+
+    picture.height = IMAGE_HEIGHT // 2
+    assert label.maximumHeight() > 3 * CONSOLE_HEIGHT
+
+
+def test_a_tab_s_console_fills_the_tabs_that_fill_the_page(qtbot: QtBot) -> None:
+    view = PanesMainView()
+    view.router.navigate("tabs")
+    _shown_window(qtbot, view)
+    box = _widget(view.router.tabs.tabs.log.log)
+    assert isinstance(box, QConsoleBox)
+
+    qtbot.waitUntil(lambda: box.text.height() > 3 * CONSOLE_HEIGHT)

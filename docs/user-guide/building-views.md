@@ -170,6 +170,40 @@ Qt uses a `QGroupBox`. Textual draws a border with the title on its top edge. Th
 when the width inside the frame is less than 42rem. To change the web border,
 select `[data-cui-frame]` in a [web stylesheet](running-the-app.md#change-the-look-of-the-web-app).
 
+### Fill the window's height
+
+Give a view field the `FILL` metadata to make the view take the height that the other views
+leave in the window. Only the view scrolls, not the page, for example a solver's log under its
+buttons:
+
+```python
+import attrs
+
+from composeui.core.view import FILL, ButtonView, ConsoleView, MainView, child, define_view
+
+
+@define_view
+class RunView(MainView):
+    run: ButtonView = child(ButtonView, text="Run")
+    log: ConsoleView = attrs.field(factory=ConsoleView, metadata={FILL: True})
+```
+
+- **Where.** `FILL` applies to a field of a main view, a page, or a tab, at most one per
+  column. The other views keep their own heights.
+- **Which views.** A `ConsoleView`, a `TextEditorView`, a `MeshView`, an `ImageView`, a
+  `SplitterView`, or a `TabView`. Another view, or a second `FILL` in the same column, raises a
+  `TypeError` when the view is shown.
+- **Its height.** The view gives up its own `height`. An image grows to the height, in its
+  proportions.
+- **Panes and tabs.** The panes of a `SplitterView` that fills are as tall as it. On Qt and the
+  web, a view of this list in a pane fills its pane. In a `TabView` that fills, a tab's field
+  with `FILL` fills the tab.
+- **A short window.** Under a least height (16rem on the web, 8 rows on Textual), the view keeps
+  it, and the page scrolls.
+
+Qt gives the view the column's spare height, and Textual the rows that are left. The web makes
+each element from the window down to the view a column that grows.
+
 ## Forms and their fields
 
 A `FormView` shows its rows one above the other, with their labels aligned. A

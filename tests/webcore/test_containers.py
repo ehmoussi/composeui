@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import sys
+from html.parser import HTMLParser
 from typing import TYPE_CHECKING
 
+import attrs
 import pytest
 from typing_extensions import override
 
@@ -14,8 +16,14 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    FILL,
     ButtonVariant,
     LabelView,
+    MainView,
+    TableView,
+    TabPage,
+    TabView,
+    define_view,
 )
 from composeui.webcore._renderers.navigation import WebMainRenderer
 from composeui.webcore.changes import collect_dirty
@@ -27,6 +35,7 @@ from composeui.webcore.webrenderer import (
     render_dirty,
 )
 from tests.expander import RecordMainView
+from tests.filling import LogMainView, PanesMainView
 from tests.frames import FramedMainView
 from tests.latepages import LatePagesMainView
 from tests.listview import PIPES, PipeExpander, PipesMainView
@@ -426,6 +435,92 @@ def test_a_view_the_web_doesn_t_render_is_left_out_of_its_container() -> None:
         assert _holds(page, _widget_id(bar.renderer), _widget_id(bar.shown.renderer))
     view.items.item_views = []  # gone outside any session too
     assert _find(view.renderer.page_html(), _widget_id(item.renderer)) is None
+
+
+class _FillBoxes(HTMLParser):
+    """Collect the ids of the elements right inside a box that fills (`data-fill`)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._is_box: list[bool] = []  # per open element: whether it fills
+        self.ids: list[str | None] = []
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if len(self._is_box) > 0 and self._is_box[-1]:
+            self.ids.append(attributes.get("id"))
+        if tag not in ("img", "input", "br"):  # void elements: no end tag
+            self._is_box.append("data-fill" in attributes)
+
+    @override
+    def handle_endtag(self, tag: str) -> None:
+        self._is_box.pop()
+
+
+def _filled_ids(markup: str) -> list[str | None]:
+    finder = _FillBoxes()
+    finder.feed(markup)
+    return finder.ids
+
+
+def test_a_view_that_fills_is_alone_in_its_box_and_a_splitter_s_views_in_their_panes() -> None:
+    main_view = LogMainView()
+    main_view.render(RendererType.WEB)
+    assert isinstance(main_view.renderer, WebMainRenderer)
+    assert _filled_ids(main_view.renderer.page_html()) == [_widget_id(main_view.log.renderer)]
+
+    view = PanesMainView()
+    view.render(RendererType.WEB)
+    assert isinstance(view.renderer, WebMainRenderer)
+    panes = view.router.panes.panes
+    assert _filled_ids(view.renderer.page_html()) == [
+        _widget_id(panes.renderer),
+        _widget_id(panes.picture.renderer),
+        _widget_id(panes.log.renderer),
+    ]
+
+
+def test_a_tab_s_view_fills_only_in_tabs_that_fill() -> None:
+    view = PanesMainView()
+    view.render(RendererType.WEB)
+    assert isinstance(view.renderer, WebMainRenderer)
+
+    view.router.navigate("tabs")
+    tabs = view.router.tabs.tabs
+    assert _filled_ids(view.renderer.page_html()) == [
+        _widget_id(tabs.renderer),
+        _widget_id(tabs.log.log.renderer),
+    ]
+
+    # the same tabs, on a page they don't fill: else the page would grow for their log
+    view.router.navigate("other")
+    assert _filled_ids(view.renderer.page_html()) == []
+
+
+@define_view
+class _TableTab(TabPage):
+    title: str = "Rows"
+    rows: TableView = attrs.field(factory=TableView, metadata={FILL: True})
+
+
+@define_view
+class _TableTabs(TabView):
+    rows: _TableTab = attrs.field(factory=_TableTab)
+
+
+@define_view
+class _TableTabsMainView(MainView):
+    tabs: _TableTabs = attrs.field(factory=_TableTabs)
+
+
+def test_a_tab_refuses_a_view_that_can_t_fill_in_tabs_that_don_t_fill_too() -> None:
+    view = _TableTabsMainView()
+    view.render(RendererType.WEB)
+    assert isinstance(view.renderer, WebMainRenderer)
+
+    with pytest.raises(TypeError, match=r"_TableTab\.rows .* its view can't fill"):
+        view.renderer.page_html()
 
 
 def test_a_list_disabled_is_sent_whole() -> None:

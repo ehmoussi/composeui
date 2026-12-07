@@ -9,6 +9,7 @@ from markupsafe import Markup
 from typing_extensions import override
 
 from composeui.core._views.actions import OpenFileAction
+from composeui.core._views.base import filled_view
 from composeui.core._views.main import LOG_OUT_TEXT
 from composeui.core._views.navigation import address_of
 from composeui.core.renderer import MainRenderer
@@ -46,6 +47,7 @@ from composeui.webcore._renderers.containers import WebPageRenderer
 from composeui.webcore._renderers.dialogs import WebDialogRenderer
 from composeui.webcore.webrenderer import (
     WebRenderer,
+    _column_html,
     _icon,
     _is_shown,
     _view_html,
@@ -516,6 +518,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
         status_bar = ""
         toolbar = ""
         sidebar: WebSidebarRenderer | None = None
+        filled = filled_view(self._view)
         for child_view in self._view.children_views:
             if isinstance(child_view, FormRowView):
                 content.append(_view_html(child_view))  # its parts, as a form shows them
@@ -535,7 +538,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
             else:
                 if child_view is self.router and isinstance(child_view.renderer, WebRouterRenderer):
                     toolbar = child_view.renderer.toolbar_html()
-                content.append(child_view.renderer.to_html())
+                content.append(_column_html([child_view], filled))
         # the pages' toolbar wraps to a row of its own on a narrow screen
         wrap = " flex-wrap" if toolbar else ""
         bar = self._view.notification.renderer
@@ -544,7 +547,8 @@ class WebMainRenderer(MainRenderer[MainView, str]):
         # bottom padding keeps the last row clear of the fixed status bar; the notification
         # goes above the card, outside it: it isn't the page's content
         main = Markup(
-            '<main data-cui="content" class="mx-auto {} px-4 pt-8 pb-20">'
+            # as wide as it may be, also as a column's item when a view fills the page
+            '<main data-cui="content" class="mx-auto w-full {} px-4 pt-8 pb-20">'
             "{}"
             '<div data-cui="card" class="card border border-base-300 bg-base-100 shadow-md">'
             '<div class="card-body gap-6 p-6">'

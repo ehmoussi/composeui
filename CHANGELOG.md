@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- The `FILL` metadata makes a view field of a main view, a page, or a tab take the height
+  that the other views leave in the window: only the view scrolls, not the page. It applies to
+  a `ConsoleView`, a `TextEditorView`, a `MeshView`, an `ImageView`, a `SplitterView`, and a
+  `TabView`, whose panes and tabs then fill too.
+
 - `ConsoleView.height` sets the height of the console's text in pixels, as `ImageView.height`
   does for an image. Without it, the web still shows about 22 lines.
 

@@ -20,6 +20,7 @@ from composeui.core._views.actions import (
 )
 from composeui.core._views.base import (
     CONVERTER,
+    FILL,
     GRID_POSITION,
     OMIT,
     SESSION,
@@ -275,6 +276,7 @@ __all__ = [
     "CHECKED_TEXTS",
     "CONVERTER",
     "DRAG_REPORT_DELAY_MS",
+    "FILL",
     "GRID_POSITION",
     "OMIT",
     "SEARCH_DELAY_MS",

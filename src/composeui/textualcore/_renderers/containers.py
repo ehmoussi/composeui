@@ -10,6 +10,7 @@ from textual.widget import Widget
 from textual.widgets import TabPane
 from typing_extensions import override
 
+from composeui.core._views.base import filled_view
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     Align,
@@ -52,6 +53,13 @@ _HORIZONTAL_ALIGNMENTS: dict[Align, AlignHorizontal] = {
 TWidget = TypeVar("TWidget", bound=Widget)
 
 
+def _fill(column: View) -> None:
+    """Give the view of `column` that takes its spare height (`FILL`) all of it, if any."""
+    filled = filled_view(column)
+    if filled is not None and isinstance(filled.renderer, TextualWidgetRenderer):
+        filled.renderer.fill()
+
+
 class TextualPageRenderer(TextualWidgetRenderer[PageView, Vertical]):
     """A page's views in a column, like the screen's own."""
 
@@ -63,6 +71,7 @@ class TextualPageRenderer(TextualWidgetRenderer[PageView, Vertical]):
                 for view in self._view.content_views
                 if (widget := _widget_of(view)) is not None
             ]
+            _fill(self._view)
             self._rendered_object = Vertical(*widgets)
             self._rendered_object.styles.height = "auto"
 
@@ -273,6 +282,7 @@ class TextualTabPageRenderer(TextualWidgetRenderer[TabPage, TabPane]):
                 for view in self._view.children_views
                 if (widget := _widget_of(view)) is not None
             ]
+            _fill(self._view)
             # an id: the tabs tell their panes by it
             self._rendered_object = TabPane(
                 Content(self._view.title), *widgets, id=f"cui-{id(self._view)}-tab"

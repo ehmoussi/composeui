@@ -44,6 +44,7 @@ from composeui.core.application import WebSettings
 from composeui.core.colorscale import ColorScale
 from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, shared, table
 from composeui.core.view import (
+    FILL,
     ButtonView,
     CellType,
     ChartView,
@@ -87,6 +88,7 @@ from tests.dialogs import DialogsMainView
 from tests.downloading import ReportMainView
 from tests.drawings import DrawingMainView
 from tests.expander import RecordMainView
+from tests.filling import PanesMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.frames import FramedMainView
 from tests.grid import GridMainView
@@ -239,6 +241,13 @@ def horizontal_base_url() -> Iterator[str]:
     """Serve an app with tables side by side, for the whole module."""
     app = WebApplication(build_main_view=HorizontalMainView).create_starlette_app()
     with _serve(app) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def fill_base_url() -> Iterator[str]:
+    """Serve an app whose pages' panes and tabs fill the window, for the whole module."""
+    with _serve(WebApplication(build_main_view=PanesMainView).create_starlette_app()) as url:
         yield url
 
 
@@ -1108,6 +1117,44 @@ def _axes_mesh_app() -> Starlette:
     return WebApplication(build_main_view=build).create_starlette_app()
 
 
+@define_view
+class _FilledMeshMainView(MainView):
+    mesh: MeshView = attrs.field(
+        factory=lambda: MeshView(title="Filled beam", height=200), metadata={FILL: True}
+    )
+
+
+def test_a_mesh_that_fills_draws_on_the_window_s_spare_height_past_its_own(
+    browser: Browser,
+) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    from examples.beam import beam  # noqa: PLC0415 (NumPy's)
+
+    def build() -> _FilledMeshMainView:
+        main_view = _FilledMeshMainView()
+        main_view.mesh.mesh = beam(4)
+        return main_view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.set_viewport_size({"width": 1000, "height": 800})
+        page.goto("/")
+        region = page.get_by_role("region", name="Filled beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+
+        canvas = region.locator("canvas")
+
+        def drawn_past_its_own_height() -> None:
+            box = canvas.bounding_box()
+            assert box is not None
+            assert box["height"] > 400  # its own: 200 pixels
+
+        # vtk.js draws its canvas at the size of the room the page gives it
+        _eventually(drawn_past_its_own_height)
+        assert page.evaluate("document.documentElement.scrollHeight") == 800
+
+
 def test_a_user_who_clicks_an_axis_in_the_corner_looks_along_it(browser: Browser) -> None:
     with _serve(_axes_mesh_app()) as url, browser.new_context(base_url=url) as context:
         page = context.new_page()
@@ -1542,6 +1589,15 @@ def dialogs_page(browser: Browser, dialogs_base_url: str) -> Iterator[Page]:
 def horizontal_page(browser: Browser, horizontal_base_url: str) -> Iterator[Page]:
     """Open the app with tables side by side like `page`, in a session of its own."""
     context = browser.new_context(base_url=horizontal_base_url)
+    page = context.new_page()
+    yield page
+    context.close()
+
+
+@pytest.fixture
+def fill_page(browser: Browser, fill_base_url: str) -> Iterator[Page]:
+    """Open the app whose views fill the window like `page`, in a session of its own."""
+    context = browser.new_context(base_url=fill_base_url)
     page = context.new_page()
     yield page
     context.close()
@@ -2930,6 +2986,32 @@ def _box(locator: Locator) -> FloatRect:
     box = locator.bounding_box()
     assert box is not None
     return box
+
+
+def test_views_that_fill_take_the_window_s_height_and_keep_some_in_a_short_one(
+    fill_page: Page,
+) -> None:
+    page = fill_page
+    page.set_viewport_size({"width": 1000, "height": 700})
+    page.goto("/tabs")
+    log = page.get_by_role("tabpanel").locator("pre")
+
+    # the page is the window's height, the log down to the status bar's room
+    expect(log).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollHeight") == 700
+    log_box = _box(log)
+    assert log_box["y"] + log_box["height"] > 700 - 150
+
+    # a splitter's pane: the log in it as tall as the page leaves it
+    page.goto("/panes")
+    pane_box = _box(page.locator("pre"))
+    assert pane_box["y"] + pane_box["height"] > 700 - 150
+
+    # a short window: the log keeps its least height, and the page scrolls
+    page.set_viewport_size({"width": 1000, "height": 300})
+    page.goto("/tabs")
+    assert _box(log)["height"] > 200
+    assert page.evaluate("document.documentElement.scrollHeight") > 300
 
 
 def test_a_horizontal_view_shares_the_row_by_stretch(horizontal_page: Page) -> None:

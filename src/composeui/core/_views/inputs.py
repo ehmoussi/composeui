@@ -223,6 +223,7 @@ class TextEditorView(TextAreaMixin, View):
     """
 
     _renderer_key = "text_editor"
+    can_fill = True
 
     #: the texts of its controls, by what they're for (see `EDITOR_TEXTS`)
     texts: dict[str, str] = attrs.field(

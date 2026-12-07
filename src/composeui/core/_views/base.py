@@ -79,6 +79,10 @@ OMIT = "omit"
 #: width, against its siblings' (its view's `default_stretch` when unset); 0 keeps it
 #: as wide as its content
 STRETCH = "stretch"
+#: Field metadata key for a view field of a column (the main view's, a page's, a tab's):
+#: the view takes the column's height that the other views leave, and scrolls within it;
+#: only a view whose class allows it (`View.can_fill`), at most one per column
+FILL = "fill"
 #: Field metadata key for a view field of a `GridView`: its cell, a `GridPosition` (or a
 #: tuple of its values)
 GRID_POSITION = "grid_position"
@@ -684,6 +688,8 @@ class View:
     _renderer_key: ClassVar[Optional[str]] = None
     #: its share of a `HorizontalView`'s width when its field sets no `STRETCH`
     default_stretch: ClassVar[int] = 1
+    #: whether its field may take a column's spare height (`FILL`)
+    can_fill: ClassVar[bool] = False
 
     #: its signals made so far, each after its field name; None until its first (`_LazySignal`)
     _signals: Optional[list[Any]] = attrs.field(
@@ -918,6 +924,28 @@ def _check_height(view: View, _attribute: attrs.Attribute[Any], height: Optional
     if height is not None and height <= 0:
         msg = f"Cannot set {type(view).__name__}.height to {height}: it must be positive."
         raise ValueError(msg)
+
+
+def filled_view(column: View) -> Optional[View]:
+    """Get the view of `column`'s fields that takes the column's spare height (`FILL`).
+
+    None when no field asks for it. Raise a TypeError for a view that can't fill, or for a
+    second one: a column has a single height to spare.
+    """
+    filled: Optional[View] = None
+    for f in view_fields(type(column)):
+        if not f.metadata.get(FILL, False):
+            continue
+        view = getattr(column, f.name)
+        name = f"{type(column).__name__}.{f.name}"
+        if not isinstance(view, View) or not view.can_fill:
+            msg = f"{name} can't take the spare height (FILL): its view can't fill"
+            raise TypeError(msg)
+        if filled is not None:
+            msg = f"{name} can't take the spare height (FILL): another field of the column does"
+            raise TypeError(msg)
+        filled = view
+    return filled
 
 
 _COLOR_PATTERN = re.compile(r"#[0-9a-fA-F]{6}")

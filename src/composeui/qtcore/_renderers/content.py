@@ -116,13 +116,22 @@ class QtImageRenderer(QtWidgetRenderer[ImageViewLike, QImageLabel]):
         rendered_object.setText(value)
         rendered_object.setAccessibleName(value)
 
-    @staticmethod
+    @override
+    def fill(self) -> None:
+        super().fill()
+        label = self._rendered_object
+        assert label is not None
+        label.fill()
+        label.setMinimumHeight(0)
+        label.setMaximumHeight(_QWIDGETSIZE_MAX)
+
     def _refresh_height(
-        _view: ImageViewLike, rendered_object: QImageLabel, value: int | None
+        self, _view: ImageViewLike, rendered_object: QImageLabel, value: int | None
     ) -> None:
         rendered_object.set_image_height(value)
-        rendered_object.setMinimumHeight(0 if value is None else value)
-        rendered_object.setMaximumHeight(_QWIDGETSIZE_MAX if value is None else value)
+        if not self.fills:
+            rendered_object.setMinimumHeight(0 if value is None else value)
+            rendered_object.setMaximumHeight(_QWIDGETSIZE_MAX if value is None else value)
 
 
 class MarkdownViewLike(ViewLike, Protocol):
@@ -197,11 +206,16 @@ class QtConsoleRenderer(QtWidgetRenderer[ConsoleViewLike, QConsoleBox]):
             self._connect(self._rendered_object.text.matches_changed, self._show_matches)
             self.refresh()
 
-    @staticmethod
+    @override
+    def fill(self) -> None:
+        super().fill()
+        assert self._rendered_object is not None
+        self._rendered_object.set_text_height(None)
+
     def _refresh_height(
-        _view: ConsoleViewLike, rendered_object: QConsoleBox, value: int | None
+        self, _view: ConsoleViewLike, rendered_object: QConsoleBox, value: int | None
     ) -> None:
-        rendered_object.set_text_height(value)
+        rendered_object.set_text_height(None if self.fills else value)
 
     @staticmethod
     def _refresh_max_lines(

@@ -374,6 +374,10 @@ def _rgb(color: str) -> tuple[float, float, float]:
     return (int(color[1:3], 16) / 255, int(color[3:5], 16) / 255, int(color[5:7], 16) / 255)
 
 
+#: Qt's QWIDGETSIZE_MAX, which qtpy doesn't export: no maximum height
+_QWIDGETSIZE_MAX = 16777215
+
+
 class QMesh(QWidget):
     """A title above a VTK view of a mesh's surface, which the user rotates, pans and zooms."""
 
@@ -483,6 +487,15 @@ class QMesh(QWidget):
             numbers = np.setdiff1d(np.arange(mesh.cell_count), mesh.group_cells(groups))
             if len(numbers) > 0:
                 self._add_actor(_extract(grid, numbers), None, other_cells)
+
+    def fill(self, minimum_height: int) -> None:
+        """Give the canvas all the height the widget gets, at least `minimum_height` pixels."""
+        self.canvas.setMinimumHeight(minimum_height)
+        self.canvas.setMaximumHeight(_QWIDGETSIZE_MAX)
+        layout = self.layout()
+        assert isinstance(layout, QVBoxLayout)
+        # ahead of the stretch under it, there for a canvas of a set height
+        layout.setStretchFactor(self.canvas, 1)
 
     def set_edges(self, *, edges: bool) -> None:
         """Draw the cells' edges, or not: the other cells' never."""

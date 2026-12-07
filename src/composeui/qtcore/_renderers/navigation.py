@@ -26,6 +26,7 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import override
 
+from composeui.core._views.base import filled_view
 from composeui.core._views.files import save_download
 from composeui.core.registry import RendererType
 from composeui.core.renderer import MainRenderer
@@ -407,6 +408,7 @@ class QtMainRenderer(
         central_widget = QWidget()
         central_layout = QColumnLayout()
         central_widget.setLayout(central_layout)
+        filled = filled_view(view)
         for child_view in view.children_views:
             if QtMainRenderer._add_window_part(child_view, rendered_object):
                 continue
@@ -419,7 +421,7 @@ class QtMainRenderer(
                 # it takes the window's spare height, for its pages: each scrolls once too tall
                 central_layout.addWidget(stack)
             else:
-                _add_content_widget(central_layout, child_view)
+                _add_content_widget(central_layout, child_view, filled)
         central_layout.add_spare_space()
         central_layout.update()
         rendered_object.setCentralWidget(central_widget)

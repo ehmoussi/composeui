@@ -529,8 +529,84 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   text-align: left;
 }
 
-/* Markdown (`WebMarkdownRenderer`): Tailwind's preflight strips headings, lists and code
-   of their look; given back in the theme's colours */
+/* a view that takes its column's spare height (`FILL`): its renderer puts it in a box of its
+   own (`.cui-fill`), only on a page that shows it. From the window down to the box, each
+   element that holds it is a column that grows, so only the view scrolls, not the page. With
+   less than 16rem left, the box keeps 16rem and the page scrolls. */
+#app:has(.cui-fill > :not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+.cui-drawer:has(.cui-fill > :not([hidden])) {
+  flex-grow: 1;
+}
+:is(
+    .drawer-content,
+    main,
+    [data-cui="card"],
+    .card-body,
+    [data-cui="router"],
+    [data-route],
+    [data-cui="page"]
+  ):has(.cui-fill > :not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  min-height: 0;
+}
+.cui-fill {
+  flex: 1 1 0;
+  min-height: 16rem;
+}
+[data-fill] {
+  display: flex;
+  flex-direction: column;
+}
+[data-fill] > * {
+  flex: 1 1 0;
+  min-height: 0;
+}
+/* the parts of each view that fill, past their own heights */
+[data-fill] > [data-cui="console"] > .cui-console {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+}
+[data-fill] > [data-cui="text_editor"] > .cui-editor-body {
+  flex: 1 1 0;
+  height: auto;
+  resize: none;
+}
+[data-fill] > [data-cui="mesh"] > [data-mesh] {
+  flex: 1 1 0;
+  min-height: 0;
+}
+[data-fill] > img[data-cui="image"] {
+  width: 100%;
+}
+[data-fill] > :is([data-cui="splitter"], [data-cui="tabs"]),
+[data-fill] > [data-cui="tabs"] > [role="tabpanel"] {
+  display: flex;
+  flex-direction: column;
+}
+[data-fill] > [data-cui="splitter"] > div,
+[data-fill] > [data-cui="tabs"] > [role="tabpanel"],
+[data-fill] > [data-cui="tabs"] > [role="tabpanel"] > [data-cui="tab_page"] {
+  flex: 1 1 0;
+  min-height: 0;
+}
+/* a tab's views scroll in its panel when they're taller */
+[data-fill] > [data-cui="tabs"] > [role="tabpanel"] > [data-cui="tab_page"] {
+  overflow: auto;
+}
+/* stacked panes of a narrow splitter: each keeps some height */
+@container (width < 42rem) {
+  [data-pane][data-fill] {
+    min-height: 16rem;
+  }
+}
+
 /* a console: its text as written, long lines wrapped, in a box that scrolls */
 .cui-console {
   max-height: 24rem;
@@ -778,6 +854,8 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   color: black;
 }
 
+/* Markdown (`WebMarkdownRenderer`): Tailwind's preflight strips headings, lists and code
+   of their look; given back in the theme's colours */
 .cui-markdown {
   line-height: 1.6;
 }

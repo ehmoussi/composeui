@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from markupsafe import Markup
 from typing_extensions import override
 
+from composeui.core._views.base import filled_view
 from composeui.core._views.dialogs import dialogs_in
 from composeui.core.registry import RendererType
 from composeui.core.view import (
@@ -31,7 +32,13 @@ from composeui.webcore.changes import _DIRTY
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer, _is_shown, _view_html
+from composeui.webcore.webrenderer import (
+    UnsupportedEventError,
+    WebRenderer,
+    _column_html,
+    _is_shown,
+    _view_html,
+)
 
 TBuilt = TypeVar("TBuilt", bound=View)
 TLayout = TypeVar("TLayout", bound="HorizontalView | VerticalView | GridView")
@@ -100,11 +107,10 @@ class WebPageRenderer(_BuiltWhenShown[PageView]):
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
-        content = Markup("").join(
-            _view_html(view)
-            for view in self._view.content_views
-            # at the end of the page instead (see `WebDialogRenderer`)
-            if _is_shown(view) and not isinstance(view, DialogView)
+        content = _column_html(
+            # the dialogs at the end of the page instead (see `WebDialogRenderer`)
+            [view for view in self._view.content_views if not isinstance(view, DialogView)],
+            filled_view(self._view),
         )
         return Markup(
             '<section {root_attributes} data-width="{lower}" class="flex flex-col'
@@ -290,12 +296,18 @@ class WebSplitterRenderer(WebRenderer[SplitterView]):
                 )
             if pane.is_visible:
                 before += size
+            # in a splitter that fills, a view that can fill takes its pane's height
+            fills = self.fills and pane.can_fill and isinstance(pane.renderer, WebRenderer)
+            if fills:
+                assert isinstance(pane.renderer, WebRenderer)
+                pane.renderer.fills = True
             cells.append(
                 Markup(
-                    '<div id="{pane_id}" data-pane class="{pane_class}" style="--share: {size} 1'
-                    ' 0%">{to_html}</div>'
+                    '<div id="{pane_id}" data-pane{fill} class="{pane_class}" style="--share:'
+                    ' {size} 1 0%">{to_html}</div>'
                 ).format(
                     pane_id=pane_id,
+                    fill=Markup(" data-fill") if fills else Markup(""),
                     pane_class=pane_class,
                     size=size,
                     to_html=_view_html(pane),
@@ -521,10 +533,13 @@ class WebTabPageRenderer(_BuiltWhenShown[TabPage]):
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
-        content = Markup("").join(
-            _view_html(view)
-            for view in self._view.children_views
-            if self.is_current and _is_shown(view)
+        # checked in any tabs, as on the other backends
+        filled = filled_view(self._view)
+        # a tab's view fills only in tabs that fill: else the page would grow for it
+        content = (
+            _column_html(self._view.children_views, filled if self.fills else None)
+            if self.is_current
+            else Markup()
         )
         return Markup('<div {} class="flex flex-col gap-6">{}</div>').format(
             self._root_attributes(oob=oob), content
@@ -581,6 +596,7 @@ class WebTabsRenderer(WebRenderer[TabView]):
         panels: list[str] = []
         for index, tab in enumerate(self._view.tabs):
             assert isinstance(tab.renderer, WebRenderer)  # a tab page's, which the web has
+            tab.renderer.fills = self.fills
             tab_id, panel_id = f"{self.widget_id}-tab-{index}", f"{self.widget_id}-panel-{index}"
             is_current = index == current
             active = " tab-active" if is_current else ""

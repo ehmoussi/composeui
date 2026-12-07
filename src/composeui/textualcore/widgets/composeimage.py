@@ -98,6 +98,8 @@ class ComposeImage(Vertical):
         self._pixels: Widget | None = None if GRAPHICS is None else GRAPHICS.widget()
         self._image: Image | None = None
         self._height: int | None = None
+        #: whether the image takes the widget's whole height (`fill`)
+        self._fills = False
 
     @override
     def compose(self) -> ComposeResult:
@@ -124,11 +126,19 @@ class ComposeImage(Vertical):
         self._height = height
         self._fit()
 
+    def fill(self) -> None:
+        """Draw the image as large as the widget's rows and width allow, whatever its height."""
+        self._fills = True
+        self._fit()
+
     def on_resize(self) -> None:
         self._fit()
 
     def _fit(self) -> None:
-        """Size the image in cells: its own size, shrunk to the width, in its proportions."""
+        """Size the image in cells: its own size, shrunk to the width, in its proportions.
+
+        One that fills grows to the widget's rows too.
+        """
         if self._graphics is None or self._pixels is None or self._image is None:
             return
         available = self.size.width
@@ -136,7 +146,10 @@ class ComposeImage(Vertical):
             return
         cell_width, cell_height = self._graphics.cell_size()
         width, height = self._image.size
-        shown_height = height if self._height is None else self._height
+        if self._fills:
+            shown_height = self.size.height * cell_height
+        else:
+            shown_height = height if self._height is None else self._height
         scale = min(shown_height / height, available * cell_width / width)
         self._pixels.styles.width = max(1, round(width * scale / cell_width))
         self._pixels.styles.height = max(1, round(height * scale / cell_height))

@@ -28,7 +28,7 @@ from composeui.core.view import (
     View,
 )
 from composeui.textualcore._renderers.actions import TextualActionRenderer, _ComposeUIApp
-from composeui.textualcore._renderers.containers import TextualPageRenderer
+from composeui.textualcore._renderers.containers import TextualPageRenderer, _fill
 from composeui.textualcore._renderers.dialogs import TextualDialogRenderer
 from composeui.textualcore._renderers.files import _has_any_extension
 from composeui.textualcore._renderers.forms import _widget_of
@@ -291,6 +291,7 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
                 scrollable.append(widget)
         if len(toolbars) > 0:
             docked.append(ComposeToolbars(*toolbars))
+        _fill(self._view)
         content: Widget = Vertical(*notifications, VerticalScroll(*scrollable))
         if len(sidebars) > 0:
             # beside the content, scrolling on its own: shown whatever the page
