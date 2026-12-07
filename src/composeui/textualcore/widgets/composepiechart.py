@@ -14,6 +14,7 @@ from typing_extensions import override
 from composeui.core.chartcolors import slice_color
 from composeui.core.view import PieChartView
 from composeui.textualcore.widgets.composechartimage import ImageSaving
+from composeui.textualcore.widgets.composeenlarge import Enlargeable
 
 if TYPE_CHECKING:
     from textual.app import ComposeResult
@@ -101,7 +102,7 @@ class ComposePieLegend(Widget):
         )
 
 
-class ComposePieChart(ImageSaving):
+class ComposePieChart(ImageSaving, Enlargeable):
     """A pie chart: its title over its slices (`ComposePie`) and their legend.
 
     With the `report` extra, its key `s` asks where to save its image, which

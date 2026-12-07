@@ -34,6 +34,7 @@ from composeui.core.renderer import (
     ViewLike,
 )
 from composeui.core.view import (
+    EnlargeMixin,
     FormLabelRowView,
     FormRowView,
     NodeMark,
@@ -118,6 +119,15 @@ class WebRenderer(Renderer[TView, str]):
                 "is_enabled": self._refresh_enabled,
             }
         )
+        # a mixin of views that mypy can't see a view of the type variable take
+        if isinstance(cast("object", view), EnlargeMixin):
+            self._refresh_dispatcher.update(
+                {
+                    "can_enlarge": self._mark_dirty,
+                    "enlarge_text": self._mark_dirty,
+                    "restore_text": self._mark_dirty,
+                }
+            )
 
     @property
     def widget_id(self) -> str:
@@ -248,7 +258,29 @@ class WebRenderer(Renderer[TView, str]):
         if oob:
             attributes.append(Markup('hx-swap-oob="true"'))
         attributes.append(Markup('data-cui="{}"').format(self._role))
+        if self._can_enlarge:
+            # what the page's script lifts over the page (`page.js`)
+            attributes.append(Markup("data-enlargeable"))
         return Markup(" ").join(attributes)
+
+    @property
+    def _can_enlarge(self) -> bool:
+        view: object = self._view
+        return isinstance(view, EnlargeMixin) and view.can_enlarge
+
+    def _enlarge_html(self) -> Markup:
+        """Get the button enlarging the view (`EnlargeMixin`); nothing unless it can.
+
+        The page's script enlarges the view and gives the button its other text: the server
+        never knows that the view is enlarged.
+        """
+        if not self._can_enlarge:
+            return Markup()
+        view = cast("EnlargeMixin", self._view)
+        return Markup(
+            '<button type="button" class="btn btn-ghost btn-xs" data-enlarge'
+            ' data-enlarge-text="{enlarge}" data-restore-text="{restore}">{enlarge}</button>'
+        ).format(enlarge=view.enlarge_text, restore=view.restore_text)
 
     def _row_attributes(self) -> Markup:
         """ARIA links from a form row's field to the row's log and label.

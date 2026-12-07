@@ -8,7 +8,7 @@ from typing_extensions import Protocol, override
 
 from composeui.core.renderer import ViewLike
 from composeui.core.view import MapPoint, MapView
-from composeui.qtcore.qtrenderer import QtWidgetRenderer
+from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
 from composeui.qtcore.widgets.qmap import QMap
 
 if TYPE_CHECKING:
@@ -93,6 +93,15 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
     @staticmethod
     def _refresh_height(_view: MapViewLike, widget: QMap, value: int) -> None:
         widget.map.setFixedHeight(value)
+
+    @override
+    def _grow(self, *, grows: bool) -> None:
+        widget = self._rendered_object
+        assert widget is not None
+        if grows:
+            widget.map.setMaximumHeight(_QWIDGETSIZE_MAX)
+        else:
+            self._refresh_height(self._view, widget, self._view.height)
 
     def _configure(self, view: MapViewLike, widget: QMap, user_agent: str, *, tiles: bool) -> None:
         widget.configure(user_agent, tiles=tiles)

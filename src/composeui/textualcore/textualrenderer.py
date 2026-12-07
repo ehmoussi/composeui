@@ -7,13 +7,14 @@ import functools
 import sys
 import threading
 from collections import deque
-from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
 
 from textual.types import NoActiveAppError
 from typing_extensions import override
 
 from composeui.core.renderer import Renderer, RendererContainer, ViewLike
-from composeui.core.view import FormRowView, View
+from composeui.core.view import EnlargeMixin, FormRowView, View
+from composeui.textualcore.widgets.composeenlarge import Enlargeable, put_back_inside
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -105,6 +106,15 @@ class TextualWidgetRenderer(Renderer[TView, TWidget]):
         )
         #: whether the view takes the spare height of its column (`FILL`): set by `fill`
         self.fills = False
+        # a mixin of views that mypy can't see a view of the type variable take
+        if isinstance(cast("object", view), EnlargeMixin):
+            self._refresh_dispatcher.update(
+                {
+                    "can_enlarge": self._refresh_can_enlarge,
+                    "enlarge_text": self._refresh_enlarge_text,
+                    "restore_text": self._refresh_restore_text,
+                }
+            )
         if self._marks_invalid and isinstance(view, FormRowView):
             # only a row has these: the same renderer also draws a standalone field
             self._refresh_dispatcher.update(
@@ -177,7 +187,29 @@ class TextualWidgetRenderer(Renderer[TView, TWidget]):
 
     @staticmethod
     def _refresh_visible(_view: TView, rendered_object: TWidget, value: bool) -> None:
+        if not value:
+            put_back_inside(rendered_object)  # Textual would keep drawing it, enlarged
         rendered_object.display = value
+
+    def _refresh_can_enlarge(self, _view: TView, rendered_object: TWidget, value: bool) -> None:
+        assert isinstance(rendered_object, Enlargeable)  # a view that can enlarge has one
+        rendered_object.set_can_enlarge(shown=value, grow=self._grow)
+
+    @staticmethod
+    def _refresh_enlarge_text(_view: TView, rendered_object: TWidget, value: str) -> None:
+        assert isinstance(rendered_object, Enlargeable)  # a view that can enlarge has one
+        rendered_object.set_enlarge_text(value)
+
+    @staticmethod
+    def _refresh_restore_text(_view: TView, rendered_object: TWidget, value: str) -> None:
+        assert isinstance(rendered_object, Enlargeable)  # a view that can enlarge has one
+        rendered_object.set_restore_text(value)
+
+    def _grow(self, *, grows: bool) -> None:
+        """Give the widget all the rows it gets while enlarged (`grows`), then its own again.
+
+        A renderer whose view has a height of its own overrides it.
+        """
 
     @staticmethod
     def _refresh_enabled(_view: TView, rendered_object: TWidget, value: bool) -> None:

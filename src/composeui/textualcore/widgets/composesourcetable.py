@@ -18,6 +18,7 @@ from typing_extensions import override
 
 from composeui.core.colorscale import text_color
 from composeui.core.signal import Signal, SignalNoArgs
+from composeui.textualcore.widgets.composeenlarge import Enlargeable
 from composeui.textualcore.widgets.composefiltertable import ComposeFilterBar
 
 if TYPE_CHECKING:
@@ -318,7 +319,7 @@ class ComposeSourceTable(ScrollView, can_focus=True):
         ]
 
 
-class ComposeDataFilterTable(Vertical):
+class ComposeDataFilterTable(Enlargeable, Vertical):
     """A large table under its filter bar, which shows only while a column filters.
 
     When the search or the filters hide every row, `empty` says so under the headers.

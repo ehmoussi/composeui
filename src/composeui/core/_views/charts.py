@@ -19,6 +19,7 @@ from composeui.core._views.base import (
     _COLOR_PATTERN,
     OMIT,
     UI_TEXT,
+    EnlargeMixin,
     ItemList,
     View,
     _check_height,
@@ -485,7 +486,7 @@ _WHOLE_LIMIT = 1e15
 
 
 @define_view
-class ChartView(View):
+class ChartView(EnlargeMixin, View):
     """A chart of results, e.g. a quantity against time or a swept dimension.
 
     The view holds data and labels. Each backend draws it in its own theme's colors and
@@ -933,7 +934,7 @@ def _check_hole(view: View, _attribute: attrs.Attribute[Any], value: float) -> N
 
 
 @define_view
-class PieChartView(View):
+class PieChartView(EnlargeMixin, View):
     """A pie chart: the parts of a total, e.g. the expenses of a budget by category.
 
     Each slice's angle is its value's part of the total of the slices drawn. A slice whose
@@ -1239,7 +1240,7 @@ _WHOLE_TEXT_LIMIT = 1e6
 
 
 @define_view
-class HeatmapView(View):
+class HeatmapView(EnlargeMixin, View):
     """A grid of values, each cell colored by its value, with the scale's legend under it.
 
     E.g. the pickups by hour and weekday, or a result over two parameters. `grid` holds

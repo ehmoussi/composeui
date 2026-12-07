@@ -52,6 +52,7 @@ from composeui.core._views.base import (
     OMIT,
     UI_TEXT,
     EditRefusedError,
+    EnlargeMixin,
     ItemDict,
     LogType,
     View,
@@ -1629,7 +1630,7 @@ class TableMixin:
 
 
 @define_view
-class TableView(TableMixin, View):
+class TableView(EnlargeMixin, TableMixin, View):
     """A table of text that the app formats cell by cell (see `TableMixin`)."""
 
     _renderer_key = "table"
@@ -2529,7 +2530,7 @@ def _compact_ids(ids: Sequence[Any]) -> Sequence[Any]:
 
 
 @define_view
-class SourceTableView(View):
+class SourceTableView(EnlargeMixin, View):
     """A large table, whose rows a source keeps and the table reads a window at a time.
 
     `source` (a `TableSource`) sorts, searches and filters the rows. For each

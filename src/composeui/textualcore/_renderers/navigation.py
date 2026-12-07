@@ -38,6 +38,7 @@ from composeui.textualcore.textualrenderer import (
     _call_on_app_thread,
     _ensure_event_loop,
 )
+from composeui.textualcore.widgets.composeenlarge import put_back_inside
 from composeui.textualcore.widgets.composelink import ComposeBreadcrumb, ComposeLink
 from composeui.textualcore.widgets.composesidebar import ComposeSidebar
 from composeui.textualcore.widgets.composetoolbar import (
@@ -216,6 +217,7 @@ class TextualRouterRenderer(TextualWidgetRenderer[Router, ContentSwitcher]):
 
     @staticmethod
     def _refresh_current_route(_view: Router, rendered_object: ContentSwitcher, value: str) -> None:
+        put_back_inside(rendered_object)  # a view enlarged on the page shown
         rendered_object.current = _slot_id(value)
 
 

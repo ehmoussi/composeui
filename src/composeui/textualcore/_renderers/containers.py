@@ -33,6 +33,7 @@ from composeui.textualcore.textualrenderer import (
     refresh_once_mounted,
 )
 from composeui.textualcore.widgets.composecollapsible import ComposeCollapsible
+from composeui.textualcore.widgets.composeenlarge import put_back_inside
 from composeui.textualcore.widgets.composeflow import ComposeFlow
 from composeui.textualcore.widgets.composelist import ComposeList
 from composeui.textualcore.widgets.composerow import ComposeRow
@@ -351,6 +352,7 @@ class TextualTabsRenderer(TextualWidgetRenderer[TabView, ComposeTabbedContent]):
     def _refresh_current_index(
         view: TabView, rendered_object: ComposeTabbedContent, value: int
     ) -> None:
+        put_back_inside(rendered_object)  # a view enlarged in the tab shown
         rendered_object.set_active(TextualTabsRenderer._pane_id(view.tabs[value]))
 
     @staticmethod

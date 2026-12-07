@@ -10,6 +10,7 @@ from typing_extensions import override
 from composeui.core.chartcolors import series_color
 from composeui.core.view import Axis, BarMode, ChartKind, ChartView
 from composeui.textualcore.widgets.composechartimage import ImageSaving
+from composeui.textualcore.widgets.composeenlarge import Enlargeable
 
 if TYPE_CHECKING:
     from textual.app import RenderResult
@@ -24,7 +25,7 @@ _TIME_LABEL_WIDTH = 18
 _SIDES = {False: "left", True: "right"}
 
 
-class ComposeChart(ImageSaving, PlotextPlot):
+class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
     """A chart drawn with plotext's characters: no zoom or hover in a terminal.
 
     With the `report` extra, its key `s` asks where to save its image, which

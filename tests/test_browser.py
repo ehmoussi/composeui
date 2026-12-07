@@ -87,6 +87,7 @@ from tests.deck import COMM, EXPORT, CommMainView, DeckMainView
 from tests.dialogs import DialogsMainView
 from tests.downloading import ReportMainView
 from tests.drawings import DrawingMainView
+from tests.enlarging import CHART_HEIGHT, EnlargeMainView
 from tests.expander import RecordMainView
 from tests.filling import PanesMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
@@ -248,6 +249,13 @@ def horizontal_base_url() -> Iterator[str]:
 def fill_base_url() -> Iterator[str]:
     """Serve an app whose pages' panes and tabs fill the window, for the whole module."""
     with _serve(WebApplication(build_main_view=PanesMainView).create_starlette_app()) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def enlarge_base_url() -> Iterator[str]:
+    """Serve an app whose chart and table enlarge to the window, for the whole module."""
+    with _serve(WebApplication(build_main_view=EnlargeMainView).create_starlette_app()) as url:
         yield url
 
 
@@ -6885,3 +6893,129 @@ def test_a_row_s_menu_closed_stays_closed_as_a_job_s_result_swaps_its_table(
             expect(listed).to_be_hidden()  # closed, as the user left it
     finally:
         release.set()
+
+
+@pytest.fixture
+def enlarge_page(browser: Browser, enlarge_base_url: str) -> Iterator[Page]:
+    """Open the enlarging app like `page`, in a session of its own, scrolled to its end.
+
+    There, the page would scroll back by the chart's height if the chart left its place.
+    """
+    context = browser.new_context(base_url=enlarge_base_url)
+    page = context.new_page()
+    page.set_viewport_size({"width": 1000, "height": 700})
+    page.goto("/")
+    expect(page.get_by_role("figure").locator("canvas").first).to_be_visible()
+    page.mouse.wheel(0, 5000)
+
+    def scrolled() -> None:
+        assert page.evaluate("scrollY + innerHeight") == page.evaluate(
+            "document.documentElement.scrollHeight"
+        )
+
+    _eventually(scrolled)
+    yield page
+    context.close()
+
+
+def _places(page: Page) -> list[object]:
+    """Get where the chart's neighbours are in the window, and how far the page scrolled."""
+    boxes = [
+        page.get_by_text("Left", exact=True).bounding_box(),
+        _runs(page).bounding_box(),
+        page.get_by_text("After", exact=True).bounding_box(),
+    ]
+    return [*boxes, page.evaluate("scrollY")]
+
+
+def _runs(page: Page) -> Locator:
+    """Get the table of runs, not the chart's legend."""
+    return page.get_by_role("table").filter(has=page.get_by_role("columnheader", name="Run"))
+
+
+def _covers_the_window(figure: Locator) -> None:
+    box = figure.bounding_box()
+    assert box is not None
+    assert (box["x"], box["y"], box["width"], box["height"]) == (0, 0, 1000, 700)
+
+
+def test_a_chart_enlarges_over_the_window_and_goes_back_where_it_was(enlarge_page: Page) -> None:
+    page = enlarge_page
+    figure = page.get_by_role("figure")
+    places = _places(page)
+
+    figure.get_by_role("button", name="Enlarge").click()
+
+    expect(figure.get_by_role("button", name="Restore")).to_be_visible()
+    _covers_the_window(figure)
+    canvas = figure.locator("[data-chart] canvas").first
+
+    def drawn_past_its_own_height() -> None:
+        box = canvas.bounding_box()
+        assert box is not None
+        assert box["height"] > 3 * CHART_HEIGHT
+
+    # uPlot draws again at the size of the room the page gives it
+    _eventually(drawn_past_its_own_height)
+
+    page.keyboard.press("Escape")
+
+    expect(figure.get_by_role("button", name="Enlarge")).to_be_visible()
+    assert _places(page) == places
+
+
+def test_an_enlarged_chart_drawn_again_stays_enlarged_until_its_button_goes(
+    enlarge_page: Page,
+) -> None:
+    page = enlarge_page
+    figure = page.get_by_role("figure")
+    places = _places(page)
+    figure.get_by_role("button", name="Enlarge").click()
+    expect(figure.get_by_role("button", name="Restore")).to_be_visible()
+
+    # Redraw's new points swap the whole figure: the new one goes over the window
+    with _posted(page):
+        page.keyboard.press("Alt+Shift+KeyR")
+    expect(figure.get_by_role("button", name="Restore")).to_be_visible()
+    _covers_the_window(figure)
+
+    # its row hidden, then shown again: it went back to its place meanwhile
+    with _posted(page):
+        page.keyboard.press("Alt+Shift+KeyH")
+    expect(figure).to_be_hidden()
+    with _posted(page):
+        page.keyboard.press("Alt+Shift+KeyH")
+    expect(figure.get_by_role("button", name="Enlarge")).to_be_visible()
+    assert _places(page) == places
+    figure.get_by_role("button", name="Enlarge").click()
+
+    # Lock takes its button away: it goes back to its place
+    with _posted(page):
+        page.keyboard.press("Alt+Shift+KeyL")
+    expect(figure.get_by_role("button")).to_have_count(0)
+    assert _places(page) == places
+
+
+def test_an_enlarged_table_leaves_escape_to_its_search_and_keeps_its_button_s_text(
+    enlarge_page: Page,
+) -> None:
+    page = enlarge_page
+    table = page.locator("[data-enlargeable]").filter(has=_runs(page))
+    table.get_by_role("button", name="Enlarge").click()
+    search = table.get_by_role("searchbox")
+    with _posted(page):
+        search.press_sequentially("Run 3")
+    expect(table.get_by_role("row")).to_have_count(1 + 1 + 10)  # headers, 3, 30 to 39
+
+    with _posted(page):
+        search.press("Escape")  # the browser empties the search
+    expect(table.get_by_role("row")).to_have_count(1 + 40)
+    expect(table.get_by_role("button", name="Restore")).to_be_visible()
+
+    # the filter's editor swaps the table's bar, its button with it: still the one to restore
+    with _posted(page):
+        table.get_by_role("button", name="+ Filter").click()
+    expect(table.get_by_role("button", name="Restore")).to_be_visible()
+
+    table.get_by_role("button", name="Restore").press("Escape")
+    expect(table.get_by_role("button", name="Enlarge")).to_be_visible()

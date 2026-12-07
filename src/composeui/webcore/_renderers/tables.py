@@ -302,7 +302,12 @@ class WebFilterBarRenderer(WebRenderer[TView]):
     def _bar_html(self, *, oob: bool = False) -> Markup:
         bar_id = f"{self.widget_id}-bar"
         if len(self._filterable_columns()) == 0:
-            return Markup('<div id="{}" hidden{}></div>').format(bar_id, self._oob(oob=oob))
+            if not self._can_enlarge:
+                return Markup('<div id="{}" hidden{}></div>').format(bar_id, self._oob(oob=oob))
+            # no search: the bar holds only the button enlarging the table
+            return Markup(
+                '<div id="{}" class="flex items-center justify-end gap-2"{}>{}</div>'
+            ).format(bar_id, self._oob(oob=oob), self._enlarge_html())
         texts = self._filtered.filter_texts
         disabled = "" if self.is_enabled else " disabled"
         search_label = texts.get("search", "")
@@ -357,7 +362,7 @@ class WebFilterBarRenderer(WebRenderer[TView]):
             )
         return Markup(
             '<div id="{bar_id}" role="search" class="flex flex-wrap items-center gap-2"'
-            "{oob}>{search}{editor}{chips}{clear}{count_html}</div>"
+            "{oob}>{search}{editor}{chips}{clear}{count_html}{enlarge}</div>"
         ).format(
             bar_id=bar_id,
             oob=self._oob(oob=oob),
@@ -366,6 +371,7 @@ class WebFilterBarRenderer(WebRenderer[TView]):
             chips=chips,
             clear=clear,
             count_html=self._count_html(),
+            enlarge=self._enlarge_html(),
         )
 
     def _editor_html(self) -> Markup:
@@ -750,7 +756,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         return Markup(
             '<div {root_attributes} class="flex flex-col gap-2">'
             "{bar_html}"
-            '<div class="overflow-x-auto rounded-box border border-base-300">'
+            '<div class="overflow-x-auto rounded-box border border-base-300" data-enlarge-body>'
             '<table class="table table-zebra table-sm"{grid}>'
             "{head_html}{body_html}</table></div>{files_html}</div>"
         ).format(
@@ -2086,7 +2092,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         return Markup(
             '<div id="{widget_id}-frame" class="max-h-[36rem] overflow-y-auto rounded-box'
             ' border border-base-300" tabindex="0"'
-            " data-virtual-scroll{oob}>"
+            " data-virtual-scroll data-enlarge-body{oob}>"
             '<input type="hidden" name="offset" id="{widget_id}-offset" data-scroll-offset>'
             '<input type="hidden" name="start" data-scroll-start'
             ' hx-post="/_composeui/widget/{widget_id}" hx-trigger="scroll-window"'

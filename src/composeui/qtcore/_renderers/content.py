@@ -126,6 +126,18 @@ class QtImageRenderer(QtWidgetRenderer[ImageViewLike, QImageLabel]):
         label.setMinimumHeight(0)
         label.setMaximumHeight(_QWIDGETSIZE_MAX)
 
+    @override
+    def _grow(self, *, grows: bool) -> None:
+        label = self._rendered_object
+        assert label is not None
+        if grows:
+            label.fill()
+            label.setMinimumHeight(0)
+            label.setMaximumHeight(_QWIDGETSIZE_MAX)
+        elif not self.fills:
+            label.fill(fills=False)
+            self._refresh_height(self._view, label, self._view.height)
+
     def _refresh_height(
         self, _view: ImageViewLike, rendered_object: QImageLabel, value: int | None
     ) -> None:

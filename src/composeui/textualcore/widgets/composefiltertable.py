@@ -12,6 +12,7 @@ from typing_extensions import override
 from composeui.core._views.tables import split_pattern
 from composeui.core.signal import Signal, SignalNoArgs
 from composeui.core.view import SEARCH_DELAY_MS, as_pattern
+from composeui.textualcore.widgets.composeenlarge import Enlargeable
 from composeui.textualcore.widgets.composetable import ComposeTable
 
 if TYPE_CHECKING:
@@ -370,7 +371,7 @@ class ComposeFilterBar(Horizontal):
         self.value.placeholder = self.placeholder(column, takes_pattern and self.is_pattern())
 
 
-class ComposeFilterTable(Vertical):
+class ComposeFilterTable(Enlargeable, Vertical):
     """A table of text under its filter bar, which shows only while a column filters.
 
     When the filters hide every row, `empty` says so under the headers. Under the table,

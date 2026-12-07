@@ -11,7 +11,7 @@ import attrs
 import pytest
 from qtpy.QtCore import QEvent, QPoint, QPointF, Qt
 from qtpy.QtGui import QColor, QGuiApplication, QImage, QMouseEvent, QPalette, QWheelEvent
-from qtpy.QtWidgets import QApplication, QFileDialog, QVBoxLayout, QWidget
+from qtpy.QtWidgets import QApplication, QFileDialog, QToolButton, QVBoxLayout, QWidget
 
 from composeui.core._views.meshes import MESH_AXIS_COLORS, MESH_LINE_WIDTH, MESH_OTHER_GREY
 from composeui.core.chartcolors import series_color
@@ -21,6 +21,7 @@ from composeui.core.view import (
     FILL,
     CellType,
     FieldLocation,
+    LabelView,
     MainView,
     Mesh,
     MeshCamera,
@@ -208,6 +209,78 @@ def test_a_mesh_view_that_fills_takes_the_window_s_spare_height_past_its_own(
 
     view.mesh.height = 300
     assert widget.canvas.height() > 400
+
+
+#: a note of 12 lines under the mesh: the room that an enlarged mesh that fills takes
+_NOTE = "\n".join(f"Note {index}" for index in range(12))
+
+
+@define_view
+class _EnlargedMeshMainView(MainView):
+    mesh: MeshView = child(MeshView, title="Beam", height=200, can_enlarge=True)
+    note: LabelView = child(LabelView, text=_NOTE)
+
+
+@define_view
+class _EnlargedFilledMeshMainView(MainView):
+    mesh: MeshView = attrs.field(
+        factory=lambda: MeshView(title="Beam", height=200, can_enlarge=True),
+        metadata={FILL: True},
+    )
+    note: LabelView = child(LabelView, text=_NOTE)
+
+
+@pytest.mark.usefixtures("vtk_shown")
+@pytest.mark.parametrize("fills", [False, True], ids=["own height", "fills"])
+def test_an_enlarged_mesh_view_takes_the_window_then_its_height_again(
+    qtbot: QtBot, fills: bool
+) -> None:
+    from composeui.qtcore.widgets.qmesh import QMesh  # noqa: PLC0415 (VTK, with a display only)
+
+    view = _EnlargedFilledMeshMainView() if fills else _EnlargedMeshMainView()
+    view.mesh.mesh = _two_cubes()
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtWidgetRenderer)
+    window = view.renderer.qt_object
+    assert isinstance(window, QWidget)
+    qtbot.addWidget(window)
+    # within the screen: macOS shrinks a taller window once shown, after the test measures
+    screen = window.screen().availableGeometry().height()
+    window.resize(800, min(700, screen - 60))  # its title bar too
+    window.show()
+    qtbot.waitExposed(window)
+    assert isinstance(view.mesh.renderer, QtWidgetRenderer)
+    widget = view.mesh.renderer.qt_object
+    assert isinstance(widget, QMesh)
+    assert isinstance(view.note.renderer, QtWidgetRenderer)
+    note = view.note.renderer.qt_object
+    assert isinstance(note, QWidget)
+    (button,) = [
+        button
+        for button in widget.findChildren(QToolButton)
+        if button.accessibleName() == "Enlarge"
+    ]
+    # past the 256 pixels that a filling canvas has at least: laid out in the window's height
+    qtbot.waitUntil(
+        lambda: widget.canvas.height() > 256 if fills else widget.canvas.height() >= 200
+    )
+    own = widget.canvas.height()
+    minimum = window.minimumSizeHint().height()
+
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: widget.canvas.height() > own)
+    assert not note.isVisible()
+    enlarged = widget.canvas.height()
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+
+    def restored() -> None:
+        heights = (widget.canvas.height(), own, enlarged, window.height())
+        assert widget.canvas.height() == own, heights  # the heights, if macOS fails it
+
+    qtbot.waitUntil(restored)
+    assert note.isVisible()
+    # the window can shrink as before: not a canvas held at its enlarged height
+    assert window.minimumSizeHint().height() == minimum
 
 
 def _actor_faces_and_colors(widget: Any) -> list[tuple[int, tuple[float, ...]]]:

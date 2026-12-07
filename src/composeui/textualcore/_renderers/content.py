@@ -112,6 +112,12 @@ class TextualImageRenderer(TextualWidgetRenderer[ImageViewLike, ComposeImage]):
     ) -> None:
         rendered_object.set_image_height(value)
 
+    @override
+    def _grow(self, *, grows: bool) -> None:
+        image = self._rendered_object
+        assert image is not None
+        image.fill(fills=grows or self.fills)
+
 
 class MarkdownViewLike(ViewLike, Protocol):
     text: str

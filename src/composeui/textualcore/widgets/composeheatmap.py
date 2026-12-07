@@ -14,6 +14,7 @@ from composeui.core.colorscale import ColorScale
 from composeui.core.view import Axis, ColorLegendView, HeatmapGrid, HeatmapView
 from composeui.textualcore.widgets.composechartimage import ImageSaving
 from composeui.textualcore.widgets.composecolorlegend import ComposeColorLegend
+from composeui.textualcore.widgets.composeenlarge import Enlargeable
 
 if TYPE_CHECKING:
     from textual.app import ComposeResult
@@ -134,7 +135,7 @@ def _sizes(edges: list[float], room: int) -> list[int]:
     return [max(1, end - start) for start, end in zip(ends, ends[1:])]
 
 
-class ComposeHeatmap(Vertical):
+class ComposeHeatmap(Enlargeable, Vertical):
     """A heatmap: its title, its cells (`ComposeHeatmapCells`) and its scale's legend."""
 
     DEFAULT_CSS = """

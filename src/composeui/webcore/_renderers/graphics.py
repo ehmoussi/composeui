@@ -110,19 +110,29 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
             else Markup()
         )
         return Markup(
-            '<figure {root} class="flex w-full flex-col gap-2">'
-            "<figcaption>{title}</figcaption>"
-            '<div data-map="{spec}" data-widget="{widget}" role="region"'
+            '<figure {root} class="flex w-full flex-col gap-2">{caption}'
+            '<div data-map="{spec}" data-widget="{widget}" data-enlarge-body role="region"'
             ' aria-label="{title}" tabindex="0" style="height:{height}px;position:relative;'
             'width:100%;background:#e5e7eb"></div><small>{attribution}</small></figure>'
         ).format(
             root=self._root_attributes(oob=oob),
+            caption=self._caption_html(),
             title=view.title,
             spec=spec,
             widget=self.widget_id,
             height=view.height,
             attribution=attribution,
         )
+
+    def _caption_html(self) -> Markup:
+        """Get the map's title, with the button enlarging it at its end if it has one."""
+        enlarge = self._enlarge_html()
+        if enlarge == "":
+            return Markup("<figcaption>{}</figcaption>").format(self._view.title)
+        return Markup(
+            '<div class="flex w-full items-center gap-2">'
+            '<figcaption class="min-w-0 flex-1">{}</figcaption>{}</div>'
+        ).format(self._view.title, enlarge)
 
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
@@ -461,8 +471,8 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
             '<figure {root} class="flex w-full flex-col gap-2">'
             '<div class="flex w-full items-center gap-2">{caption}'
             '<button type="button" class="btn btn-ghost btn-xs" data-mesh-png{disabled}>'
-            "{save_image_text}</button></div>"
-            '<div data-mesh="{spec}" data-widget="{widget}" role="region"{label}'
+            "{save_image_text}</button>{enlarge}</div>"
+            '<div data-mesh="{spec}" data-widget="{widget}" data-enlarge-body role="region"{label}'
             ' aria-describedby="{widget}-description" tabindex="0" class="bg-base-100"'
             ' style="height:{height}px;position:relative;width:100%"></div>{legend}'
             '<p id="{widget}-description" class="sr-only">{description}</p></figure>'
@@ -473,6 +483,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
             if view.title
             else Markup('<span class="flex-1"></span>'),
             save_image_text=view.save_image_text,
+            enlarge=self._enlarge_html(),
             disabled=Markup("") if self.is_enabled else Markup(" disabled"),
             spec=spec,
             widget=self.widget_id,
