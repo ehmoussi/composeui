@@ -308,6 +308,23 @@ async def test_a_callback_that_raises_runtime_error_runs_once_on_the_app_s_threa
     assert threads == [threading.get_ident()]
 
 
+def test_a_job_that_ends_before_the_app_runs_gives_its_result() -> None:
+    view = MainView()
+    app = _app_of(view)
+    released = threading.Event()
+    over = threading.Event()
+    results: list[bool] = []
+    job = view.jobs.start(lambda _job: released.wait(10))
+    job.finished.connect(results.append)
+    view.jobs.after_workers(over.set)
+    released.set()
+
+    assert over.wait(10)
+    assert not app.is_running
+    assert results == [True]
+    assert not view.jobs.is_running
+
+
 def _textual_widgets_of(view: View) -> list[object]:
     """Get the widgets of `view` and of its children, depth first."""
     renderer = view.renderer
