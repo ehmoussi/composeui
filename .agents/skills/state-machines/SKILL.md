@@ -51,7 +51,8 @@ Do these steps before you write the code, and keep the table in your notes or in
    failed setup, a second click, an error in a callback.
 3. **Cross every state with every event.** Each cell needs one of four answers: do it (say what),
    ignore it, refuse it, or "cannot happen", naming what guarantees that. An empty cell is a bug
-   that has not happened yet. So is a "cannot happen" that no code guarantees.
+   that has not happened yet. So is a "cannot happen" that no code guarantees. Ask first whether
+   a type can guarantee it (see "Make it explicit when it pays").
    Keep the table small: merge the states that answer every event alike, and the events that
    every state answers alike. Add a row back when two of them differ.
 4. **List what must never be true together:** a closed session whose views still change, a disabled
@@ -172,6 +173,10 @@ change can:
 
 - Put the transition in one place, such as `WebSession.handle_event` for a control's events.
 - Replace flags that must agree with one field that holds the state.
+- Make the invalid state impossible to write, so that mypy refuses it, not a test (`AGENTS.md`,
+  "Code style"). Name each value of the enum in a decision, then call `assert_never`. Make a
+  class per kind instead of `Optional` fields that must agree. Then propose to remove the test
+  that checked the invariant: the type holds it.
 - Add a state-machine test, which fails whether or not someone read this skill.
 
 ## Report

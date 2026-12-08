@@ -257,6 +257,28 @@ files, and delete `js/vendor/`.
     [Views and renderers](architecture.md#views-and-renderers)).
 - Stay compatible with Python 3.9. In the annotations that `attrs` and `cattrs` evaluate at
   runtime, such as view fields, use `Optional[...]` and `Union[...]`, not `X | Y`.
+- Make an invalid state impossible to write, and test only what a type cannot see. A test
+  checks the cases that it builds, but mypy refuses the bad value everywhere:
+  - **A decision on an enum of `composeui.core` names each value, then calls
+    `assert_never`** from `typing_extensions`. Do not use a `dict` of its values, such as a
+    renderer's table of each `ButtonVariant` or `Align`, or a module's group of some values,
+    such as `_DRAWN_KINDS`. mypy does not check that a `dict` has every key, so a value added
+    to the view raises `KeyError` at run time in the backend that no one updated. A group
+    leaves the new value out and says nothing. Python 3.9 has no `match`: write one
+    `if value is X:` per value. Coverage skips the `assert_never` line. A sequence whose order
+    is what it says, such as the order to parse in, is not a group: the test lists it apart.
+    `tests/test_code_rules.py` refuses a new table or group and lists those of today. When you
+    change a module that has one, propose to convert it.
+  - **Prefer one field for fields that are set together:** one `Optional` class whose fields
+    are required, not two `Optional` fields that must agree.
+  - **Prefer other classes for kinds with other fields,** not one class with `Optional`
+    fields. When the caller handles each kind apart, return them apart, so that it needs no
+    `isinstance`.
+
+  When code that you change breaks the second or third form, say so and propose the change.
+  A type change to a public class changes the API: weigh it and say so in its commit. A type
+  sees one process and one language. The browser's JavaScript, the order of events between
+  the main thread and a job, and the life of a widget still need their tests.
 - In `qtcore`, import Qt from `qtpy`, never from `PySide6` or `PyQt*`.
 - In a Qt renderer, connect a widget's signal to a method of the renderer with
   `self._connect(widget.toggled, self._update_checked)`, and to a view's signal with

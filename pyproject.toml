@@ -236,6 +236,7 @@ fail_under = 100
 exclude_also = [
     "if TYPE_CHECKING:",
     "raise NotImplementedError",
+    "assert_never\\(",
     "if __name__ == .__main__.:",
     "${COMPOSEUI_POSIX_ONLY-no line has this mark}",
     "${COMPOSEUI_WINDOWS_ONLY-no line has this mark}",

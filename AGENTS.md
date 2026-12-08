@@ -186,6 +186,29 @@ docs/            # user guide, examples guide, technical guide; Sphinx site (con
 - Stay compatible with Python 3.9: use `Optional[...]`/`Union[...]`, not `X | Y`, in
   annotations that `attrs`/`cattrs` evaluate at runtime (view fields), since `X | Y` fails
   there on 3.9 (ruff's `keep-runtime-typing` stops pyupgrade from rewriting them).
+- **Make an invalid state impossible to write; test only what a type can't see.** A test checks
+  the cases it builds; mypy refuses the bad value everywhere. Three forms:
+  - **A decision on an enum of `composeui.core` names each value, then calls `assert_never`**
+    (`typing_extensions`), not a `dict` of its values, such as a renderer's table of each
+    `ButtonVariant` or `Align`, nor a module's group of some values, such as `_DRAWN_KINDS`.
+    mypy doesn't check that a `dict` has every key: a value added to the view raises `KeyError`
+    in the backend that no one updated, at run time, and a group leaves it out without a word.
+    Python 3.9 has no `match`: write one `if value is X:` per value. Coverage skips the
+    `assert_never` line. A sequence whose order is what it says, such as the order to parse in,
+    is not a group: the test lists it apart. `tests/test_code_rules.py` refuses a new table or
+    group, and lists those of today. When you change a module that has one, propose to convert
+    it; don't convert it unasked.
+  - **Prefer one field for fields that are set together:** one `Optional` class whose fields are
+    required, not two `Optional` fields that must agree.
+  - **Prefer other classes for kinds with other fields,** not one class with `Optional` fields.
+    When the caller handles each kind apart, return them apart, so that it needs no
+    `isinstance`.
+
+  When code that you change breaks the second or third form, say so and propose the change.
+  A type change to a public class changes the API: weigh it, let the user decide, and say so in
+  its commit. A type sees one process and one language. The browser's JavaScript, the order of
+  events between the main thread and a job, and a widget's life still need the `state-machines`
+  table and their tests.
 - Use `qtpy` imports, never `PySide6`/`PyQt*` directly, in `qtcore`.
 - A Qt renderer connects a widget's signal to its own methods with `_connect`, e.g.
   `self._connect(widget.toggled, self._update_checked)`, and to a view's signal with
