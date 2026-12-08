@@ -6,33 +6,21 @@ ignore it.
 
 from __future__ import annotations
 
-from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Optional
+from pathlib import Path
+from typing import Optional
 
 import attrs
+
+from composeui.core._stylesheets import check_names, names
 
 # also given here, where they were first: an app that imports them from here keeps working
 from composeui.core.theme import Palette, Theme
 
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-
 __all__ = ["Palette", "Theme", "WebStyle"]
 
 
-def _names(names: Iterable[str]) -> tuple[str, ...]:
-    return tuple(names)
-
-
 def _check_stylesheets(instance: WebStyle, _attribute: object, value: tuple[str, ...]) -> None:
-    if value and instance.folder is None:
-        msg = "stylesheets are files of the folder: pass folder too"
-        raise ValueError(msg)
-    for name in value:
-        path = PurePosixPath(name)
-        if path.is_absolute() or ".." in path.parts or "\\" in name or path.suffix != ".css":
-            msg = f"a stylesheet is a .css file of the folder, by its relative path: {name!r}"
-            raise ValueError(msg)
+    check_names(value, instance.folder, ".css")
 
 
 @attrs.frozen(kw_only=True)
@@ -52,5 +40,5 @@ class WebStyle:
     theme: Theme = attrs.field(factory=Theme)
     folder: Optional[Path] = attrs.field(default=None, converter=attrs.converters.optional(Path))
     stylesheets: tuple[str, ...] = attrs.field(
-        default=(), converter=_names, validator=_check_stylesheets
+        default=(), converter=names, validator=_check_stylesheets
     )

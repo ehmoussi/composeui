@@ -830,12 +830,14 @@ _NO_MODEL_APP = _SUPERVISOR_WAITS_LONGER + textwrap.dedent(
     import os, pathlib
     from qtpy.QtCore import QTimer
     from qtpy.QtWidgets import QApplication
+    from composeui.core.qtstyle import QtStyle
     from composeui.core.theme import Palette, Theme
     from composeui.core.view import MainView
     from composeui.qtcore.qtapplication import QtApplication
 
     VERSION = 1
     COLOR = None
+    STYLESHEET = None
 
     class LoggingApplication(QtApplication):
         def render(self, renderer_type):
@@ -847,20 +849,26 @@ _NO_MODEL_APP = _SUPERVISOR_WAITS_LONGER + textwrap.dedent(
                 QTimer.singleShot(0, QApplication.quit)
 
     theme = None if COLOR is None else Theme(light=Palette(base_200=COLOR))
-    LoggingApplication(build_main_view=MainView, theme=theme).run()
+    style = None if STYLESHEET is None else QtStyle(folder=".", stylesheets=[STYLESHEET])
+    LoggingApplication(build_main_view=MainView, theme=theme, style=style).run()
     """
 )
 
 
-@pytest.mark.parametrize("new_color", [None, "#eef2ff"])
-def test_a_qt_app_reloads_in_place_unless_its_theme_changes(
-    tmp_path: Path,
-    new_color: str | None,
+@pytest.mark.parametrize(
+    ("new_color", "new_stylesheet"),
+    [(None, None), ("#eef2ff", None), (None, "QLabel { color: #b91c1c; }")],
+)
+def test_a_qt_app_reloads_in_place_unless_its_theme_or_stylesheet_changes(
+    tmp_path: Path, new_color: str | None, new_stylesheet: str | None
 ) -> None:
     pytest.importorskip("qtpy.QtWidgets")
     log = tmp_path / "runs.log"
     script = tmp_path / "app.py"
-    script.write_text(_NO_MODEL_APP)
+    stylesheet = tmp_path / "app.qss"
+    stylesheet.write_text("QLabel { color: #1d4ed8; }")
+    first_code = _NO_MODEL_APP.replace("STYLESHEET = None", "STYLESHEET = 'app.qss'")
+    script.write_text(first_code)
     program = subprocess.Popen(  # noqa: S603 (a command the code builds, no user input)
         [sys.executable, str(script), "--reload"],
         cwd=tmp_path,
@@ -875,7 +883,9 @@ def test_a_qt_app_reloads_in_place_unless_its_theme_changes(
     )
     try:
         _wait_for(lambda: "render|1" in _text(log) and _follows(tmp_path))
-        changed = _NO_MODEL_APP.replace("VERSION = 1", "VERSION = 2")
+        if new_stylesheet is not None:
+            stylesheet.write_text(new_stylesheet)  # read again with the changed code
+        changed = first_code.replace("VERSION = 1", "VERSION = 2")
         script.write_text(changed.replace("COLOR = None", f"COLOR = {new_color!r}"))
         assert program.wait(timeout=_TIMEOUT) == 0
     finally:
@@ -885,10 +895,12 @@ def test_a_qt_app_reloads_in_place_unless_its_theme_changes(
     assert first[:2] == ["render", "1"]
     assert first[2] != str(program.pid)  # shown by the supervisor's child
     assert second[:2] == ["render", "2"]
-    if new_color is None:
+    if new_color is None and new_stylesheet is None:
         assert second[2:] == first[2:]  # the same process and palette
     else:
-        assert second[2] != first[2]  # a fresh QApplication applied the changed theme
+        # a fresh QApplication applied the changed theme or stylesheet
+        assert second[2] != first[2]
+    if new_color is not None:
         assert second[3] == new_color
 
 

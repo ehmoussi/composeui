@@ -9,7 +9,7 @@ import textwrap
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from qtpy.QtCore import QEvent, Qt
+from qtpy.QtCore import Qt
 from qtpy.QtGui import QColor, QPalette, QTextCharFormat
 from qtpy.QtWidgets import (
     QApplication,
@@ -30,14 +30,13 @@ from composeui.core.registry import RendererType
 from composeui.core.theme import MIN_CONTRAST, Palette, Theme, contrast
 from composeui.core.view import ButtonVariant, ButtonView, LabelView, LogType, TextRole
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
-from composeui.qtcore.theme import apply_theme
 from composeui.qtcore.widgets.qconsole import QConsoleBox
 from examples.pipeform import PipeMainView
 from tests.console import RunMainView
 from tests.qtcore.support import _field_widget, _widget
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
     from pathlib import Path
 
     from pytestqt.qtbot import QtBot
@@ -50,29 +49,6 @@ _THEME = Theme(
     dark=Palette(base_200="#111827", primary="#a5b4fc", error="#fca5a5"),
     font='"Inter", sans-serif',
 )
-
-
-@pytest.fixture
-def themed(qtbot: QtBot) -> Iterator[Callable[[Theme], AppTheme]]:
-    """Give a function that shows the app in a theme, until the test ends."""
-    app = QApplication.instance()
-    assert isinstance(app, QApplication)
-    style, palette, font = app.style().name(), QPalette(app.palette()), app.font()
-    stylesheet = app.styleSheet()
-    themes: list[AppTheme] = []
-
-    def show(theme: Theme) -> AppTheme:
-        themes.append(apply_theme(app, theme))
-        return themes[-1]
-
-    yield show
-    for theme in themes:
-        theme.deleteLater()
-    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    app.setStyle(style)
-    app.setPalette(palette)
-    app.setFont(font)
-    app.setStyleSheet(stylesheet)
 
 
 def test_a_theme_draws_the_app_in_fusion_with_its_colors_and_font(

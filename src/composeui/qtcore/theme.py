@@ -30,14 +30,18 @@ _DISABLED_ALPHA = 0.4
 
 
 class AppTheme(QObject):
-    """The theme of the app, a child of it: its palette follows the system's color scheme."""
+    """The theme of the app, a child of it: its palette follows the system's color scheme.
+
+    The app's own `stylesheet` comes after the theme's, and is set again with it.
+    """
 
     changed = Signal()
 
-    def __init__(self, app: QApplication, theme: Theme) -> None:
+    def __init__(self, app: QApplication, theme: Theme, stylesheet: str = "") -> None:
         super().__init__(app)
         self._app = app
         self._theme = theme
+        self._stylesheet = stylesheet
         #: each color of the palette in use, as ``#rrggbb``
         self.colors: dict[str, str] = {}
         self.text_colors: dict[str, str] = {}
@@ -66,9 +70,12 @@ class AppTheme(QObject):
         }
         self.fill_styles = {name: _fill_style(self.colors, name) for name in ("error", "success")}
         self._app.setPalette(_palette(self.colors))
-        if self._shapes:
-            images = _write_images(self.colors)
-            self._app.setStyleSheet(_shape_style(self._shapes, self.colors, images))
+        if self._shapes or self._stylesheet:
+            shapes = ""
+            if self._shapes:
+                shapes = _shape_style(self._shapes, self.colors, _write_images(self.colors))
+            # Qt reads a `palette(...)` color of the app's stylesheet once: set it again
+            self._app.setStyleSheet(shapes + self._stylesheet)
         self.changed.emit()
 
 
@@ -76,10 +83,10 @@ class AppTheme(QObject):
 _current: Optional[AppTheme] = None
 
 
-def apply_theme(app: QApplication, theme: Theme) -> AppTheme:
-    """Show the app in `theme`, until the theme returned is deleted."""
+def apply_theme(app: QApplication, theme: Theme, stylesheet: str = "") -> AppTheme:
+    """Show the app in `theme`, then its own `stylesheet`, until the theme returned is deleted."""
     global _current  # noqa: PLW0603 (one app, one theme)
-    app_theme = AppTheme(app, theme)
+    app_theme = AppTheme(app, theme, stylesheet)
     _current = app_theme
     app_theme.destroyed.connect(_forget_theme)
     return app_theme

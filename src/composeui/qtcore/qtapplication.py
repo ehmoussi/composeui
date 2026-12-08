@@ -26,6 +26,7 @@ from composeui.core.reload import (
     take_changes,
 )
 from composeui.qtcore._renderers.navigation import QtMainRenderer, QtMainWindow
+from composeui.qtcore.style import AppStylesheet, load_fonts, read_stylesheets
 from composeui.qtcore.theme import apply_theme
 
 if TYPE_CHECKING:
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
 
     from composeui.core.autosave import Autosave
     from composeui.core.model import Model
+    from composeui.core.qtstyle import QtStyle
     from composeui.core.theme import Theme
     from composeui.core.view import MainView, View
 
@@ -56,6 +58,9 @@ class _Run(NamedTuple):
     model: Model | None
     render: Callable[[RendererType], None]
     theme: Theme | None
+    style: QtStyle | None
+    #: the style's stylesheets as one, read as the app was built
+    stylesheet: str
 
 
 def _add_reload_argument(parser: argparse.ArgumentParser) -> None:
@@ -64,6 +69,16 @@ def _add_reload_argument(parser: argparse.ArgumentParser) -> None:
         help="Run the app again when a Python file under the current directory changes.",
         action="store_true",
     )
+
+
+def _show_style(app: QApplication, run: _Run) -> None:
+    """Show the app in its theme and its own stylesheets."""
+    if run.style is not None:
+        load_fonts(run.style)  # first: the theme's font can be one of them
+    if run.theme is not None:
+        apply_theme(app, run.theme, run.stylesheet)
+    elif run.stylesheet:
+        AppStylesheet(app, run.stylesheet)
 
 
 def _exec(run: _Run) -> int:
@@ -76,8 +91,7 @@ def _exec(run: _Run) -> int:
         # changed code itself
         return run_reloading()
     app = QApplication(sys.argv)
-    if run.theme is not None:
-        apply_theme(app, run.theme)
+    _show_style(app, run)
     signal.signal(signal.SIGINT, signal.SIG_DFL)  # kill the program when Ctr+c
     if not is_reloaded():
         run.render(RendererType.QT)
@@ -163,7 +177,12 @@ class _Reloads:
             LOGGER.exception("The changed code fails: the window keeps the previous code")
             acknowledge_changes()
             return
-        if run.theme == self._run.theme:
+        previous = self._run
+        if (run.theme, run.style, run.stylesheet) == (
+            previous.theme,
+            previous.style,
+            previous.stylesheet,
+        ):
             try:
                 self._show(run)
             except Exception:
@@ -172,7 +191,7 @@ class _Reloads:
             else:
                 acknowledge_changes()
                 return
-        # A new QApplication starts from the system style and font before applying the theme.
+        # A new QApplication starts from the system's style, font and stylesheet.
         self._timer.stop()
         try:
             if run.model is not None and run.model is not self._run.model:
@@ -224,24 +243,34 @@ def _forget_widgets(view: View, window: QMainWindow) -> None:
 
 
 class QtApplication(Application[MainViewT]):
-    """The Qt app: it shows the main view in a window, in the colors of `theme`."""
+    """The Qt app: it shows the main view in a window, in the colors of `theme` and `style`."""
 
     backend = RendererType.QT
     can_autosave = True
 
     def __init__(
-        self, *, build_main_view: Callable[[], MainViewT], theme: Theme | None = None
+        self,
+        *,
+        build_main_view: Callable[[], MainViewT],
+        theme: Theme | None = None,
+        style: QtStyle | None = None,
     ) -> None:
-        super().__init__(build_main_view=build_main_view)
         #: the colors that the app shows its views in, if not its own
         self.theme = theme
+        #: the app's own stylesheets and fonts
+        self.style = style
+        # first: a stylesheet that Qt couldn't load stops the app before it builds anything
+        self._stylesheet = "" if style is None else read_stylesheets(style)
+        super().__init__(build_main_view=build_main_view)
         _add_reload_argument(self._parser)
 
     @override
     def run(self) -> None:
         super().run()
         assert self._args is not None
-        run = _Run(self._args, self.main_view, None, self.render, self.theme)
+        run = _Run(
+            self._args, self.main_view, None, self.render, self.theme, self.style, self._stylesheet
+        )
         keep_rerun(run)
         sys.exit(_exec(run))
 
@@ -259,9 +288,14 @@ class QtModelApplication(ModelApplication[MainViewT, ModelT]):
         build_model: Callable[[], ModelT],
         setup_model: Callable[[MainViewT, ModelT], None] | None = None,
         theme: Theme | None = None,
+        style: QtStyle | None = None,
     ) -> None:
         #: the colors that the app shows its views in, if not its own
         self.theme = theme
+        #: the app's own stylesheets and fonts
+        self.style = style
+        # first: a stylesheet that Qt couldn't load stops the app before it builds the model
+        self._stylesheet = "" if style is None else read_stylesheets(style)
         try:
             super().__init__(
                 build_main_view=build_main_view, build_model=build_model, setup_model=setup_model
@@ -282,7 +316,15 @@ class QtModelApplication(ModelApplication[MainViewT, ModelT]):
             self.model.close()
             raise
         assert self._args is not None
-        run = _Run(self._args, self.main_view, self.model, self.render, self.theme)
+        run = _Run(
+            self._args,
+            self.main_view,
+            self.model,
+            self.render,
+            self.theme,
+            self.style,
+            self._stylesheet,
+        )
         keep_rerun(run)
         sys.exit(_exec(run))
 

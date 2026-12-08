@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `run(..., qt_style=QtStyle(...))` gives the Qt app stylesheets of its own (QSS), after the
+  theme's, from a folder that also holds their images and fonts. The app sets them again when
+  the color scheme changes, and refuses to start on a stylesheet or a font that Qt couldn't
+  load.
+
 - Qt takes a `Theme`'s corners and border: `radius_field` rounds the fields, the drop-down lists
   and the buttons, `radius_box` the groups, and `radius_selector` the checkboxes. A theme that
   sets none of them leaves Qt's Fusion style as it was.

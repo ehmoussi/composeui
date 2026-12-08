@@ -1,4 +1,4 @@
-"""Tests of `WebStyle`'s checks: the stylesheets that the page may load."""
+"""Tests of `WebStyle`'s and `QtStyle`'s checks: the names of the stylesheets they load."""
 
 from __future__ import annotations
 
@@ -6,21 +6,25 @@ import re
 
 import pytest
 
+from composeui.core.qtstyle import QtStyle
 from composeui.core.webstyle import WebStyle
 
 
+@pytest.mark.parametrize("style", [WebStyle, QtStyle])
 @pytest.mark.parametrize(
-    ("stylesheets", "folder", "message"),
+    ("stylesheet", "folder", "message"),
     [
-        (("studio.css",), None, "pass folder too"),
-        (("../studio.css",), "style", "by its relative path"),
-        (("/srv/studio.css",), "style", "by its relative path"),
-        (("css\\studio.css",), "style", "by its relative path"),
-        (("studio.txt",), "style", "by its relative path"),
+        ("studio{suffix}", None, "pass folder too"),
+        ("../studio{suffix}", "style", "by its relative path"),
+        ("/srv/studio{suffix}", "style", "by its relative path"),
+        ("css\\studio{suffix}", "style", "by its relative path"),
+        ("studio.txt", "style", "by its relative path"),
+        ("studio{other}", "style", "by its relative path"),  # the other backend's
     ],
 )
 def test_a_stylesheet_out_of_the_folder_is_refused(
-    stylesheets: tuple[str, ...], folder: str | None, message: str
+    style: type[WebStyle | QtStyle], stylesheet: str, folder: str | None, message: str
 ) -> None:
+    suffix, other = (".css", ".qss") if style is WebStyle else (".qss", ".css")
     with pytest.raises(ValueError, match=re.escape(message)):
-        WebStyle(folder=folder, stylesheets=stylesheets)
+        style(folder=folder, stylesheets=[stylesheet.format(suffix=suffix, other=other)])
