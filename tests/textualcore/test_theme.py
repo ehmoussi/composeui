@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import threading
 from typing import TYPE_CHECKING
 
 import pytest
@@ -16,13 +17,16 @@ from textual.color import Color
 from textual.widgets import Static
 
 from composeui.core.theme import Palette, Theme
-from composeui.core.view import LogType
+from composeui.core.view import ColorScheme, LogType
 from composeui.textualcore.theme import DARK_THEME, LIGHT_THEME, apply_theme
 from examples.pipeform import PipeMainView
-from tests.textualcore.support import _app_of, _widget
+from tests.textualcore.support import _app_of, _wait_until, _widget
+from tests.themes import ThemeMenuMainView
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from textual.theme import Theme as TextualTheme
 
 _THEME = Theme(
     light=Palette(base_200="#eef2ff", error="#b91c1c"),
@@ -53,6 +57,66 @@ async def test_a_theme_starts_dark_and_colors_an_error_s_notification_in_each_pa
 
         assert _near(app.screen.styles.background, "#eef2ff")
         assert _near(bar.styles.border_top[1], "#b91c1c")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("theme", "light", "dark"),
+    [(_THEME, LIGHT_THEME, DARK_THEME), (None, "textual-light", "textual-dark")],
+)
+async def test_the_theme_menu_shows_its_scheme_and_follows_the_theme_the_user_picks(
+    theme: Theme | None, light: str, dark: str
+) -> None:
+    view = ThemeMenuMainView()
+    menu = view.theme_menu
+    app = _app_of(view)
+    if theme is not None:
+        apply_theme(app, theme)
+    published: list[str] = []
+
+    def record(shown: TextualTheme) -> None:
+        published.append(shown.name)
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        # after the menu's: Textual hands each subscriber the theme in turn
+        app.theme_changed_signal.subscribe(app, record)
+        assert app.theme == dark  # System: a terminal tells no scheme, Textual starts dark
+
+        menu.scheme = ColorScheme.LIGHT
+        assert app.theme == light
+        menu.scheme = ColorScheme.SYSTEM
+        await _wait_until(pilot, lambda: published == [light, dark])
+        # the code's own theme: still System
+        assert (menu.scheme, menu.system.is_checked) == (ColorScheme.SYSTEM, True)
+
+        app.theme = light  # as the user picks it in the command palette
+        await _wait_until(pilot, lambda: menu.scheme is ColorScheme.LIGHT)
+        assert (menu.light.is_checked, menu.system.is_checked) == (True, False)
+        app.theme = "textual-dark" if theme is not None else "nord"  # another dark theme
+        await _wait_until(pilot, lambda: menu.scheme is ColorScheme.DARK)
+        assert app.theme != dark  # the user's own, which the menu leaves
+
+
+@pytest.mark.asyncio
+async def test_a_scheme_set_on_another_thread_changes_the_theme_on_the_app_s() -> None:
+    view = ThemeMenuMainView()
+    app = _app_of(view)
+    apply_theme(app, _THEME)
+    threads: list[int] = []
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        app_thread = threading.get_ident()
+        # Textual calls a watcher on the thread that sets the theme
+        app.watch(app, "theme", lambda _name: threads.append(threading.get_ident()), init=False)
+        worker = threading.Thread(
+            target=setattr, args=(view.theme_menu, "scheme", ColorScheme.LIGHT)
+        )
+        worker.start()
+        # the worker waits for the app's thread to set it: the loop must run meanwhile
+        await _wait_until(pilot, lambda: app.theme == LIGHT_THEME)
+        worker.join()
+
+    assert threads == [app_thread]
 
 
 def _near(color: Color, expected: str) -> bool:

@@ -767,6 +767,10 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   A drop-down is as wide as its longest item, the shortcut a faded hint beside it. On a phone,
   the buttons with an icon keep only their icon, and the app's title is cut short. So the header
   holds on one line. The pages' toolbar has a row of its own.
+- **A `ThemeMenu` draws nothing.** The header's own Theme menu offers the same choice, and the
+  browser applies it before the body renders, so a reload never shows the other theme first.
+  The server never learns the choice: `WebThemeMenuRenderer` ignores `scheme`, and adopts its
+  actions so that the server refuses a post that names one.
 - **A button with a menu.** A `MenuButtonView` is the header's drop-down in a page: its entries
   are the menu items that `WebActionRenderer` draws, and its renderer adopts them, so the server
   refuses an entry of a disabled or hidden button. daisyUI's drop-down opens from the button's

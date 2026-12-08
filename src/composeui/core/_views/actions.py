@@ -4,19 +4,28 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Mapping, Sequence
+from enum import Enum
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
     Any,
     ClassVar,
     Optional,
+    cast,
 )
 
 import attrs
-from typing_extensions import override
+from typing_extensions import assert_never, override
 
 from composeui.core import study
-from composeui.core._views.base import OMIT, UI_TEXT, LogType, View, define_view
+from composeui.core._views.base import (
+    OMIT,
+    UI_TEXT,
+    LogType,
+    View,
+    define_view,
+    notify_renderer,
+)
 from composeui.core._views.controls import ButtonVariant
 from composeui.core._views.dialogs import _CHANGED_ON_DISK_QUESTION
 from composeui.core.model import InvalidStateError, Model
@@ -25,10 +34,13 @@ from composeui.core.signal import Signal, SignalNoArgs
 from composeui.core.translation import (
     LANGUAGE_NAMES,
     T,
+    TranslatedText,
     language_name,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from composeui.core._views.main import MainView
 
 
@@ -371,3 +383,76 @@ class LanguageMenu(Menu):
         checked = language if language in offered else base
         for action in self.actions:
             action.is_checked = action.data == checked
+
+
+class ColorScheme(Enum):
+    """The colors that a `ThemeMenu` shows the app in: light, dark, or the system's."""
+
+    LIGHT = "light"
+    DARK = "dark"
+    #: the system's light or dark scheme, followed as it changes
+    SYSTEM = "system"
+
+
+def _scheme_text(scheme: ColorScheme) -> TranslatedText:
+    if scheme is ColorScheme.LIGHT:
+        return T("Light")
+    if scheme is ColorScheme.DARK:
+        return T("Dark")
+    if scheme is ColorScheme.SYSTEM:
+        return T("System")
+    assert_never(scheme)
+
+
+def _scheme_action(scheme: ColorScheme) -> Callable[[], ActionView]:
+    return lambda: ActionView(text=_scheme_text(scheme), is_checkable=True)
+
+
+@define_view
+class ThemeMenu(Menu):
+    """A menu of the app's color schemes, Light, Dark and System, the one shown checked.
+
+    Make it a field of the main view. Triggering an action sets `scheme`, which the app can
+    set too. Qt and Textual show the app in it; the web's header has a Theme menu of its own,
+    and this one shows nothing there. The scheme isn't study data: never saved, loaded or
+    reset.
+    """
+
+    _renderer_key = "theme_menu"
+
+    title: str = attrs.field(default=T("Theme"), metadata={UI_TEXT: True})
+    light: ActionView = attrs.Factory(_scheme_action(ColorScheme.LIGHT))
+    dark: ActionView = attrs.Factory(_scheme_action(ColorScheme.DARK))
+    system: ActionView = attrs.Factory(_scheme_action(ColorScheme.SYSTEM))
+
+    def _show_scheme(self, attribute: attrs.Attribute[Any], scheme: ColorScheme) -> ColorScheme:
+        """Check the action of the new `scheme`, then notify the renderer."""
+        self._check(scheme)
+        return cast("ColorScheme", notify_renderer(self, attribute, scheme))
+
+    scheme: ColorScheme = attrs.field(default=ColorScheme.SYSTEM, on_setattr=_show_scheme)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        for scheme in ColorScheme:
+            self._action(scheme).triggered.connect(functools.partial(self._choose, scheme))
+        self._check(self.scheme)
+
+    def _action(self, scheme: ColorScheme) -> ActionView:
+        """Get the action of `scheme`."""
+        if scheme is ColorScheme.LIGHT:
+            return self.light
+        if scheme is ColorScheme.DARK:
+            return self.dark
+        if scheme is ColorScheme.SYSTEM:
+            return self.system
+        assert_never(scheme)
+
+    def _choose(self, scheme: ColorScheme) -> None:
+        # also the checked one: triggering it unchecked it
+        self.scheme = scheme
+
+    def _check(self, scheme: ColorScheme) -> None:
+        for each in ColorScheme:
+            self._action(each).is_checked = each is scheme

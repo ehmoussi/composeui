@@ -36,6 +36,7 @@ from composeui.core.view import (
     ChartView,
     CheckBoxView,
     CheckListView,
+    ColorScheme,
     ComboBoxView,
     DateRangeInputView,
     FloatInputMixin,
@@ -86,6 +87,7 @@ from tests.memory import MemoryMainView
 from tests.metrics import JobsMainView
 from tests.ranges import FIRST_DAY, RangesMainView
 from tests.tables import EditableTableMainView
+from tests.themes import ThemeMenuMainView
 from tests.toolbar import ToolBarMainView
 
 if TYPE_CHECKING:
@@ -159,6 +161,19 @@ def test_any_datetime_saved_as_json_loads_back_the_same(value: datetime.datetime
 def test_is_omitted_type_detects_signal_renderer_and_container() -> None:
     assert _is_omitted_type(Signal[str]) is True
     assert _is_omitted_type(Optional[Union[Renderer[Any, Any], RendererContainer[Any]]]) is True
+
+
+def test_the_theme_menu_s_scheme_is_not_study_data() -> None:
+    main_view = ThemeMenuMainView()
+    _add_reference_to_signals(main_view, None)
+    menu = main_view.theme_menu
+    menu.dark.triggered.emit()
+    data = main_view.state_data()
+
+    assert "theme_menu" not in data  # how the app shows, not a study
+    main_view.file_menu.new.triggered.emit()
+    main_view.load_state_data(data)
+    assert (menu.scheme, menu.dark.is_checked) == (ColorScheme.DARK, True)
 
 
 def test_is_omitted_type_ignores_unrelated_types() -> None:

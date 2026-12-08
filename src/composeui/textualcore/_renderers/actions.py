@@ -11,18 +11,20 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from textual.app import App, ComposeResult
 from textual.content import Content
 from textual.widgets import Footer
-from typing_extensions import override
+from typing_extensions import assert_never, override
 
 from composeui.core._views.actions import OpenFileAction, SaveAction, SaveAsAction
 from composeui.core.renderer import Renderer, ViewLike
 from composeui.core.view import (
     ActionView,
     ButtonVariant,
+    ColorScheme,
     MainView,
     Menu,
     MenuButtonView,
     PickFileAction,
     SeparatorAction,
+    ThemeMenu,
     ToolBar,
     View,
 )
@@ -33,6 +35,7 @@ from composeui.textualcore.textualrenderer import (
     _call_on_app_thread,
     _refresh_tree,
 )
+from composeui.textualcore.theme import DARK_THEME, LIGHT_THEME
 from composeui.textualcore.widgets.composebutton import ComposeButton
 from composeui.textualcore.widgets.composemenubutton import ComposeMenuPopup
 from composeui.textualcore.widgets.composetoolbar import (
@@ -206,6 +209,58 @@ class TextualMenuRenderer(_TextualNoopRenderer[Menu]):
         self._refresh_dispatcher.update({"title": self._noop})
 
 
+class TextualThemeMenuRenderer(TextualMenuRenderer):
+    """No widget: the app's theme follows `scheme`, and `scheme` the theme the user picks.
+
+    The user picks a theme in the command palette (Ctrl+P). A terminal tells no scheme of its
+    own: System shows the dark theme, which Textual starts in.
+    """
+
+    def __init__(self, view: ThemeMenu) -> None:
+        super().__init__(view)
+        self._menu = view
+        #: set once the app runs (`_register_actions`)
+        self.app: App[None] | None = None
+        self._refresh_dispatcher.update({"scheme": self._refresh_scheme})
+
+    def attach(self, app: App[None]) -> None:
+        """Show `app` in the menu's scheme, and follow the theme that the user picks."""
+        self.app = app
+        app.theme = self._theme_of(self._menu.scheme)
+        app.theme_changed_signal.subscribe(app, self._follow_theme)
+
+    def _refresh_scheme(self, _view: Menu, _rendered_object: Menu, scheme: ColorScheme) -> None:
+        app = self.app
+        if app is not None:  # else `attach` shows it
+            _call_on_app_thread(
+                app, functools.partial(setattr, app, "theme", self._theme_of(scheme))
+            )
+
+    def _follow_theme(self, _theme: object) -> None:
+        # the theme now, not the one published: the code may have set another since
+        app = self.app
+        assert app is not None
+        if app.theme == self._theme_of(self._menu.scheme):
+            return  # the code's own, e.g. System's dark theme
+        with self.stop_refresh():
+            self._menu.scheme = ColorScheme.DARK if app.current_theme.dark else ColorScheme.LIGHT
+
+    def _theme_of(self, scheme: ColorScheme) -> str:
+        """Get the name of the theme of `scheme`: the app's own, if it has a `Theme`."""
+        app = self.app
+        assert app is not None
+        light, dark = (
+            (LIGHT_THEME, DARK_THEME)
+            if DARK_THEME in app.available_themes
+            else ("textual-light", "textual-dark")
+        )
+        if scheme is ColorScheme.LIGHT:
+            return light
+        if scheme is ColorScheme.DARK or scheme is ColorScheme.SYSTEM:
+            return dark
+        assert_never(scheme)
+
+
 class TextualMenuButtonRenderer(TextualWidgetRenderer[MenuButtonView, ComposeButton]):
     """A button opening a popup list of its actions under it."""
 
@@ -328,6 +383,8 @@ def _register_actions(app: _ComposeUIApp, root: View) -> None:
                 app.bind_action(current, current.shortcut)
             # every action, a shortcut set later binding it then
             current.renderer.app = app
+        elif isinstance(current.renderer, TextualThemeMenuRenderer):
+            current.renderer.attach(app)
         views.extend(current.children_views)
 
 

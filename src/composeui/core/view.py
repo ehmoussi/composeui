@@ -10,12 +10,14 @@ from cattrs.strategies import configure_tagged_union
 
 from composeui.core._views.actions import (
     ActionView,
+    ColorScheme,
     FileMenu,
     LanguageMenu,
     Menu,
     MenuButtonView,
     PickFileAction,
     SeparatorAction,
+    ThemeMenu,
     ToolBar,
 )
 from composeui.core._views.base import (
@@ -306,6 +308,7 @@ __all__ = [
     "CheckListView",
     "CircleShape",
     "ColorLegendView",
+    "ColorScheme",
     "Column",
     "ComboBoxMixin",
     "ComboBoxView",
@@ -484,6 +487,7 @@ __all__ = [
     "TextRole",
     "TextShape",
     "TextStyle",
+    "ThemeMenu",
     "ToolBar",
     "TreeNode",
     "TreePath",

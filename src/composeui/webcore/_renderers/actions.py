@@ -176,6 +176,28 @@ class WebMenuRenderer(WebRenderer[Menu]):
         pass
 
 
+class WebThemeMenuRenderer(WebMenuRenderer):
+    """Nothing: the header's own Theme menu offers the same, and the browser keeps the choice.
+
+    The browser applies it, so the server never learns it, and a `scheme` set by code shows
+    nothing either.
+    """
+
+    def __init__(self, view: Menu) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update({"title": self._ignore, "scheme": self._ignore})
+
+    @override
+    def render(self) -> None:
+        super().render()
+        # its actions, in no page, then take no post: the menu is never shown (`is_visible`)
+        self._adopt(self._view.children_views)
+
+    @override
+    def to_html(self, *, oob: bool = False) -> Markup:
+        return Markup()
+
+
 class WebActionRenderer(WebRenderer[ActionView]):
     """A menu or toolbar action posting `triggered`; Save/Open are a download and an upload.
 

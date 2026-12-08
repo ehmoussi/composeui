@@ -760,6 +760,7 @@ _WINDOW_KEYS = {
     "form_dialog",
     "main",
     "menu",
+    "theme_menu",
     "notification_bar",
     "router",
     "separator",
@@ -774,17 +775,24 @@ _WINDOW_KEYS = {
 _WEB_READY = {"map": '[data-map][aria-busy="false"]', "mesh": '[data-mesh][aria-busy="false"]'}
 _DIALOG_KEYS = {"content_dialog", "dialog", "dialog_button", "form_dialog"}
 _TOOLBAR_KEYS = {"action", "separator", "toolbar"}
-_COMPACT_KEYS = _TOOLBAR_KEYS | {"menu", "notification_bar", "router", "status_bar"}
+_COMPACT_KEYS = _TOOLBAR_KEYS | {
+    "menu",
+    "theme_menu",
+    "notification_bar",
+    "router",
+    "status_bar",
+}
 _MENU_LABELS = {
     "Menu": "Pipe",
     "FileMenu": "File",
     "LanguageMenu": "Language",
+    "ThemeMenu": "Theme",
     "MenuButtonView": "More",
 }
 
 
 def _preview_fit(key: str) -> tuple[str, ...]:
-    if key in {"main", "router", "menu"}:
+    if key in {"main", "router", "menu", "theme_menu"}:
         # Keep the fixed footer below the content in the captured viewport.
         return ("web",)
     return ("qt", "textual") if key not in _WINDOW_KEYS else ()
@@ -799,7 +807,7 @@ def _web_preview_target(key: str) -> str:
         return f'[data-cui="{key}"]'
     if key == "splitter":
         return '[data-cui="card"]'
-    if key in {"menu", "menu_button"}:
+    if key in {"menu", "theme_menu", "menu_button"}:
         return ""
     return '[data-cui="card"]' if key not in _WINDOW_KEYS else ""
 

@@ -160,8 +160,10 @@ Each backend shows what it can of the theme:
 - **Qt** takes the colors and the font. With a theme, it draws the widgets in its Fusion style:
   the native styles of Windows and macOS leave out some of the colors. It takes the dark palette
   when the system's color scheme is dark, else the light one, and changes it when the scheme
-  changes. Error labels use the base text color if the error color has too little contrast.
-  Danger buttons use `error_content` on `error`, with black or white text if needed for contrast.
+  changes, unless the user picks Light or Dark (see
+  [Let the user pick light or dark](#let-the-user-pick-light-or-dark)). Error labels use the
+  base text color if the error color has too little contrast. Danger buttons use
+  `error_content` on `error`, with black or white text if needed for contrast.
 - **Qt's corners and borders.** When the theme sets a corner or `border`, Qt takes them too, and
   ComposeUI's web values for the ones left out. `radius_field` rounds the fields, the drop-down
   lists and the buttons, `radius_box` the groups, and `radius_selector` the checkboxes, also
@@ -178,6 +180,50 @@ Each backend shows what it can of the theme:
 
 Without a theme, Qt keeps its native style and colors, and Textual its own themes. The API
 reference of [`Theme`](../api/theme.md) describes each field.
+
+### Let the user pick light or dark
+
+A `ThemeMenu` field of the main view lets the user show the app in its light or dark colors, or
+in the system's scheme. Its entries are Light, Dark and System, the one shown checked:
+
+```python
+from attrs import Factory
+
+from composeui.core.application import run
+from composeui.core.view import MainView, ThemeMenu, define_view
+
+
+@define_view
+class StudioMainView(MainView):
+    theme_menu: ThemeMenu = Factory(ThemeMenu)
+
+
+if __name__ == "__main__":
+    run(StudioMainView)
+```
+
+- **The choice.** `scheme` holds it, a `ColorScheme` of `composeui.core.view`: `LIGHT`, `DARK`,
+  or `SYSTEM`, the default. The user's entry sets it, and the app can set it too, for example
+  `main_view.theme_menu.scheme = ColorScheme.DARK`.
+- **Not study data.** The scheme is not saved, loaded, or reset with the study. The app starts
+  in the system's scheme each time.
+
+Each backend shows the choice in its own way:
+
+- **Qt** shows the menu in the menu bar. Light and Dark stay when the system's scheme changes,
+  and System follows the system again. With a `Theme`, the app takes the palette of the scheme
+  on every platform. Without one, Qt's own widgets take it where the platform lets the app
+  choose, as on Windows and macOS, but not on every Linux desktop.
+- **Textual** has no menu bar: the user picks a theme in the command palette (Ctrl+P), and
+  `scheme` follows it. A `scheme` set by the app shows `app-light` or `app-dark`, or Textual's
+  `textual-light` or `textual-dark` without a `Theme`. A terminal tells no scheme of its own:
+  System shows the dark theme, which Textual starts in.
+- **The web** shows nothing for it: the header always has a Theme menu, and the browser keeps
+  the user's choice. A `scheme` set by the app changes nothing there.
+
+| Qt |
+| --- |
+| ![The menu offers Light, Dark and System with System selected](../images/widgets/ThemeMenu-qt.png) |
 
 ### Change the look of the Qt app
 

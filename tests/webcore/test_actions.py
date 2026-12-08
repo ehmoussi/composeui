@@ -22,6 +22,7 @@ from composeui.core._views.actions import SaveAsAction
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     ActionView,
+    ColorScheme,
     MainView,
     Menu,
     SeparatorAction,
@@ -39,6 +40,7 @@ from composeui.webcore.webrenderer import (
 from examples.webhello import GreetingStyle, HelloMainView
 from tests.markdown import HelpMainView, HelpViewerMainView
 from tests.menubutton import MenuButtonMainView
+from tests.themes import ThemeMenuMainView
 
 if TYPE_CHECKING:
     if sys.version_info >= (3, 11):
@@ -377,6 +379,32 @@ def test_a_menu_button_is_a_dropdown_of_its_actions_disabled_with_it() -> None:
         main_view.last.text = ""
         refused = client.post(reload_url, data={"event": "triggered"})
         assert (refused.status_code, main_view.last.text) == (400, "")
+
+
+def test_a_theme_menu_leaves_the_choice_to_the_header_s_theme_menu() -> None:
+    views: list[ThemeMenuMainView] = []
+
+    class ThemeMenuApp(WebApplication[ThemeMenuMainView]):
+        def __init__(self) -> None:
+            super().__init__(build_main_view=ThemeMenuMainView)
+
+        @override
+        def setup_session(self, main_view: ThemeMenuMainView) -> None:
+            views.append(main_view)
+
+    with _Browser(ThemeMenuApp().create_starlette_app()) as client:
+        page = client.get("/").text
+        (main_view,) = views
+        menu = main_view.theme_menu
+        entries = (menu, menu.light, menu.dark, menu.system)
+        assert [_find(page, _widget_id(view.renderer)) for view in entries] == [None] * 4
+        assert page.count("data-theme-option=") == 3  # the header's Light, Dark and System
+
+        menu.scheme = ColorScheme.DARK
+        refused = client.post(
+            f"/_composeui/widget/{_action_id(menu.light)}", data={"event": "triggered"}
+        )
+        assert (refused.status_code, menu.scheme) == (400, ColorScheme.DARK)
 
 
 @pytest.mark.parametrize(("action", "key"), [("new", "N"), ("open_file", "O"), ("save", "S")])

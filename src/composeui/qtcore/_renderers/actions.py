@@ -11,14 +11,17 @@ from typing_extensions import override
 from composeui.core.view import (
     ActionView,
     ButtonVariant,
+    ColorScheme,
     Menu,
     MenuButtonView,
     PickFileAction,
     SeparatorAction,
+    ThemeMenu,
     ToolBar,
 )
 from composeui.qtcore._renderers.controls import show_variant
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
+from composeui.qtcore.theme import choose_scheme
 from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 
 
@@ -137,6 +140,18 @@ class QtMenuRenderer(QtWidgetRenderer[Menu, QMenu]):
     @staticmethod
     def _refresh_title(_view: Menu, rendered_object: QMenu, title: str) -> None:
         rendered_object.setTitle(title)
+
+
+class QtThemeMenuRenderer(QtMenuRenderer):
+    """A menu of the color schemes: the one checked shows the app in it."""
+
+    def __init__(self, view: ThemeMenu) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update({"scheme": self._refresh_scheme})
+
+    @staticmethod
+    def _refresh_scheme(_view: Menu, _rendered_object: QMenu, scheme: ColorScheme) -> None:
+        choose_scheme(scheme)
 
 
 class QtMenuButtonRenderer(QtWidgetRenderer[MenuButtonView, QPushButton]):
