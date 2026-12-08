@@ -14,7 +14,7 @@ whole backend's or core area's test surface; see [Campaign mode](#campaign-mode)
 
 ## Authoring gate
 
-Before adding any test, answer five questions; a missing answer means do not
+Before adding any test, answer six questions; a missing answer means do not
 add it yet:
 
 1. What observable behavior, invariant, or independent contract does it protect?
@@ -32,6 +32,11 @@ add it yet:
 5. If timing matters, how does it prove the intended overlap or event ordering
    occurred? A final result alone does not prove that a reader waited, a timer
    found a lock held, or a second cancel arrived during cleanup.
+6. Can a type make the failure impossible to write? An enum value left out of a
+   renderer, two `Optional` fields that must agree, a field that one kind of
+   object never has: change the type (`AGENTS.md`, "Code style"), and let mypy
+   refuse it. Write a test only for what the type can't see, such as the
+   browser, the order of events, or a widget's life.
 
 Then check the test against every [junk pattern](#junk-patterns); a match fails
 the gate unless the [retention bar](#retention-bar) names the contract it
@@ -281,7 +286,11 @@ matches one, and audits hunt for existing tests that do.
 - browser tests that pass despite unhandled JavaScript errors;
 - browser tests that re-check markup a `TestClient` test can see, wait with
   fixed sleeps, locate by `cui-<id>` ids, or set values through `page.evaluate`
-  instead of typing (see [Browser tests](#browser-tests-playwright)).
+  instead of typing (see [Browser tests](#browser-tests-playwright));
+- assertions of an invariant that a type already holds, such as a field checked
+  for `None` on a class where it can't be `None`, or a test that each enum value
+  has an entry in a renderer's table that a function with `assert_never` could
+  replace.
 
 ## Value bar
 

@@ -388,3 +388,114 @@ def test_a_contract_test_changes_a_view_by_code_in_by_code_only() -> None:
         for change in _changes_by_code(node.body)
     ]
     assert wrong == []
+
+
+#: the tables of an enum of `composeui.core`'s values, by module and enum, that a function
+#: with `assert_never` should replace: when you convert one, remove it here
+ENUM_TABLES_LEFT = {
+    ("composeui/core/_views/choices.py", "NodeMark"): 1,
+    ("composeui/core/_views/meshes.py", "CameraPreset"): 1,
+    ("composeui/core/_views/meshes.py", "CellType"): 3,
+    ("composeui/core/_views/tables.py", "ColumnKind"): 1,
+    ("composeui/core/_views/tables.py", "FilterOperator"): 2,
+    ("composeui/core/_views/tables.py", "FilterProblem"): 1,
+    ("composeui/core/chartimage.py", "LineStyle"): 1,
+    ("composeui/core/sqlitemodel.py", "FilterOperator"): 3,
+    ("composeui/qtcore/_renderers/containers.py", "Align"): 1,
+    ("composeui/qtcore/_renderers/content.py", "LogType"): 4,
+    ("composeui/qtcore/widgets/qchart.py", "LineStyle"): 1,
+    ("composeui/qtcore/widgets/qdrawing.py", "LineStyle"): 1,
+    ("composeui/qtcore/widgets/qdrawing.py", "LineWeight"): 1,
+    ("composeui/qtcore/widgets/qdrawing.py", "TextAnchor"): 1,
+    ("composeui/qtcore/widgets/qmarkicon.py", "NodeMark"): 1,
+    ("composeui/qtcore/widgets/qmesh.py", "CellType"): 1,
+    ("composeui/qtcore/widgets/qtextrole.py", "TextRole"): 2,
+    ("composeui/qtcore/widgets/qtexttable.py", "BadgeRole"): 1,
+    ("composeui/textualcore/_renderers/containers.py", "Align"): 1,
+    ("composeui/textualcore/_renderers/content.py", "LogType"): 2,
+    ("composeui/textualcore/_renderers/controls.py", "ButtonVariant"): 1,
+    ("composeui/textualcore/widgets/composedrawing.py", "TextAnchor"): 1,
+    ("composeui/textualcore/widgets/composetable.py", "BadgeRole"): 1,
+    ("composeui/textualcore/widgets/composetree.py", "NodeMark"): 1,
+    ("composeui/webcore/_renderers/containers.py", "Align"): 4,
+    ("composeui/webcore/_renderers/content.py", "LogType"): 2,
+    ("composeui/webcore/_renderers/content.py", "TextRole"): 1,
+    ("composeui/webcore/_renderers/controls.py", "ButtonVariant"): 1,
+    ("composeui/webcore/_renderers/graphics.py", "LineStyle"): 1,
+    ("composeui/webcore/_renderers/graphics.py", "LineWeight"): 1,
+    ("composeui/webcore/_renderers/graphics.py", "TextAnchor"): 1,
+    ("composeui/webcore/_renderers/navigation.py", "PageWidth"): 1,
+    ("composeui/webcore/_renderers/tables.py", "BadgeRole"): 1,
+    ("composeui/webcore/webrenderer.py", "NodeMark"): 1,
+}
+
+
+#: the module's groups of an enum's values, by module and name, that a function with
+#: `assert_never` should replace: when you convert one, remove it here
+ENUM_GROUPS_LEFT = {
+    ("composeui/core/dataframesource.py", "_TEXT_OPERATORS"),
+    ("composeui/qtcore/widgets/qtextrole.py", "_MUTED_ROLES"),
+    ("composeui/qtcore/widgets/qtexttable.py", "_DRAWN_KINDS"),
+    ("composeui/textualcore/widgets/composetable.py", "_PATH_KINDS"),
+}
+#: the module's sequences of an enum's values whose order is what they say, which a function
+#: can't replace: the order to parse a filter's comparisons in, the longer before their prefixes
+ENUM_ORDERS = {("composeui/core/_views/tables.py", "_COMPARISONS")}
+
+
+def _core_enums() -> set[str]:
+    return {
+        node.name
+        for path in _python_files(SOURCE / "composeui" / "core")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.ClassDef)
+        and any(ast.unparse(base) in {"enum.Enum", "Enum"} for base in node.bases)
+    }
+
+
+def _enum_of_key(key: ast.expr | None, enums: set[str]) -> str | None:
+    if isinstance(key, ast.Attribute) and isinstance(key.value, ast.Name):
+        return key.value.id if key.value.id in enums else None
+    return None
+
+
+def _group_of_values(node: ast.stmt, enums: set[str]) -> str | None:
+    """Give the name of a module's tuple, list or set of an enum's values, such as a kind's."""
+    if isinstance(node, ast.Assign) and len(node.targets) == 1:
+        target, value = node.targets[0], node.value
+    elif isinstance(node, ast.AnnAssign) and node.value is not None:
+        target, value = node.target, node.value
+    else:
+        return None
+    if isinstance(value, ast.Call) and ast.unparse(value.func) == "frozenset" and value.args:
+        value = value.args[0]
+    if not isinstance(target, ast.Name) or not isinstance(value, (ast.Tuple, ast.List, ast.Set)):
+        return None
+    of_enum = value.elts and all(_enum_of_key(element, enums) for element in value.elts)
+    return target.id if of_enum else None
+
+
+def test_a_decision_on_a_core_enum_is_a_function_that_names_each_value() -> None:
+    # mypy doesn't check that a `dict` has every key: a value added to the enum raises
+    # `KeyError` at run time, and a group leaves it out without a word, where `assert_never`
+    # fails mypy in each module that misses it
+    enums = _core_enums()
+    assert {"Align", "ButtonVariant", "LogType"} <= enums
+    tables: dict[tuple[str, str], int] = {}
+    groups: set[tuple[str, str]] = set()
+    for path in _python_files(SOURCE / "composeui"):
+        module = ast.parse(path.read_text(encoding="utf-8"))
+        where = path.relative_to(SOURCE).as_posix()
+        for node in ast.walk(module):
+            if isinstance(node, ast.Dict) and node.keys:
+                keyed_by = {_enum_of_key(key, enums) for key in node.keys}
+                for enum in sorted(name for name in keyed_by if name is not None):
+                    tables[where, enum] = tables.get((where, enum), 0) + 1
+        groups.update(
+            (where, name)
+            for name in (_group_of_values(node, enums) for node in module.body)
+            if name is not None
+        )
+    assert tables == ENUM_TABLES_LEFT
+    assert groups >= ENUM_ORDERS
+    assert groups - ENUM_ORDERS == ENUM_GROUPS_LEFT
