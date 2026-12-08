@@ -7,6 +7,8 @@ import pytest
 pytest.importorskip("textual")
 pytest.importorskip("textual_fspicker")
 
+import asyncio
+import threading
 from typing import TYPE_CHECKING, Any
 
 from attrs import Factory
@@ -47,6 +49,9 @@ if TYPE_CHECKING:
 
     from textual.pilot import Pilot
     from textual.widget import Widget
+
+#: seconds before a test gives up waiting for a job's thread
+_TIMEOUT = 10.0
 
 
 @pytest.mark.asyncio
@@ -570,11 +575,23 @@ async def test_ctrl_q_cancels_the_jobs_of_an_app_without_a_file_menu() -> None:
     app = view.renderer.app
     assert app is not None
 
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        job = view.jobs.start(lambda job: job.sleep(10))
-        await pilot.press("ctrl+q")
-        await pilot.pause()
+    released = threading.Event()  # the job ends once the app has exited
+    over = threading.Event()
+    results: list[bool] = []
 
-    assert job.is_canceled
+    try:
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            job = view.jobs.start(lambda _job: released.wait(_TIMEOUT))
+            job.finished.connect(results.append)
+            view.jobs.after_workers(over.set)
+            await pilot.press("ctrl+q")
+            await pilot.pause()
+            assert job.is_canceled
+    finally:
+        released.set()
+    # off the loop: `run_test` keeps the app's loop, which takes the job's end
+    assert await asyncio.to_thread(over.wait, _TIMEOUT)
+    assert not app.is_running
+    assert results == []  # the view's close dropped the job
     assert app.return_code == 0
