@@ -392,7 +392,9 @@ document owns what, and the checks.
   `tests/`: Pyright, Pyrefly and ty check the tests in CI, and `make check` runs none of
   them. Run `make slow-test SLOW_TESTS=...` on the test modules that you change. Run
   `make docs` after a change to `docs/` or a docstring, and `make browser-test`
-  after a change to the page's scripts or a web renderer. Run them again after a rebase.
+  after a change to the page's scripts or a web renderer. Run them again after a rebase,
+  unless its only conflicts were in `CHANGELOG.md` or other Markdown files: then CI runs them
+  on the pushed branch.
 - When pull requests depend on each other, open one at a time. Push the next once the
   previous one merges, rebased on `origin/main` and checked again.
 - The title is the commit's subject, or for several commits, one subject that covers them.
