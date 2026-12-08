@@ -572,6 +572,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- The Theme menu of the web page's header shows in the page's language, and changes with it,
+  as the Language menu changes it. Its choice stays marked.
+
 - On the web, a click on a cell's button or link, a check box, a drop-down list or a file path
   of a page that no longer shows the table's rows acts on no row. Before, when new rows had
   come since, such as from a job, it acted on the row now at the same index. The table shows

@@ -6,15 +6,16 @@ import json
 from typing import TYPE_CHECKING, Any, Callable, Final
 
 from markupsafe import Markup
-from typing_extensions import override
+from typing_extensions import assert_never, override
 
-from composeui.core._views.actions import OpenFileAction
+from composeui.core._views.actions import THEME_TEXT, OpenFileAction, scheme_text
 from composeui.core._views.base import filled_view
 from composeui.core._views.main import LOG_OUT_TEXT
 from composeui.core._views.navigation import address_of
 from composeui.core.renderer import MainRenderer
 from composeui.core.view import (
     BreadcrumbView,
+    ColorScheme,
     DialogView,
     FormRowView,
     LinkView,
@@ -403,19 +404,13 @@ def check_routes(main_view: MainView) -> None:
         raise ValueError(msg)
 
 
-def _theme_option(choice: str, text: str) -> Markup:
-    # picked by `page.js`, which also closes the dropdown
-    return Markup(
-        '<li><button type="button" class="theme-option" data-theme-option="{}">{}</button></li>'
-    ).format(choice, text)
+#: the ids of the header's Theme menu's button and of its options' texts, swapped in a new
+#: language: the options keep the choice that `page.js` marks on them (`aria-pressed`)
+_THEME_TOGGLE_ID: Final = "cui-theme-toggle"
+_THEME_TEXT_IDS: Final = "cui-theme-{}"
 
-
-#: the header's Theme menu: Light, Dark, or System (the browser's preference). Its button
-#: shows the theme in use, the sun or the moon, however it was chosen
-_THEME_MENU: Final = Markup(
-    '<div class="dropdown dropdown-end">'
-    '<div tabindex="0" role="button" class="theme-toggle btn btn-ghost btn-sm btn-square"'
-    ' aria-label="Theme" title="Theme">'
+#: the icons of the header's Theme menu's button: the sun or the moon, as the theme in use
+_THEME_ICONS: Final = Markup(
     '<svg class="icon-sun size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"'
     ' stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
     '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41'
@@ -423,16 +418,60 @@ _THEME_MENU: Final = Markup(
     "</svg>"
     '<svg class="icon-moon size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"'
     ' stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
-    '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></div>'
-    '<ul tabindex="0" class="menu dropdown-content z-30 mt-2 w-40 rounded-box border'
-    ' border-base-300 bg-base-100 p-2 shadow-lg">'
-    "{theme_option}{theme_option2}"
-    "{theme_option3}</ul></div>"
-).format(
-    theme_option=_theme_option("composeui", "Light"),
-    theme_option2=_theme_option("composeui-dark", "Dark"),
-    theme_option3=_theme_option("system", "System"),
+    '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>'
 )
+
+
+def _theme_choice(scheme: ColorScheme) -> str:
+    """Get the choice of `scheme` that `page.js` applies: daisyUI's theme, or "system"."""
+    if scheme is ColorScheme.LIGHT:
+        return "composeui"
+    if scheme is ColorScheme.DARK:
+        return "composeui-dark"
+    if scheme is ColorScheme.SYSTEM:
+        return "system"
+    assert_never(scheme)
+
+
+def _theme_toggle(title: str, *, oob: bool = False) -> Markup:
+    swap = Markup(' hx-swap-oob="true"') if oob else ""
+    return Markup(
+        '<div id="{id}"{swap} tabindex="0" role="button"'
+        ' class="theme-toggle btn btn-ghost btn-sm btn-square"'
+        ' aria-label="{title}" title="{title}">{icons}</div>'
+    ).format(id=_THEME_TOGGLE_ID, swap=swap, title=title, icons=_THEME_ICONS)
+
+
+def _theme_text(scheme: ColorScheme, text: str, *, oob: bool = False) -> Markup:
+    swap = Markup(' hx-swap-oob="innerHTML"') if oob else ""
+    return Markup('<span id="{}"{}>{}</span>').format(
+        _THEME_TEXT_IDS.format(scheme.value), swap, text
+    )
+
+
+def theme_menu_html(tr: Callable[[str], str], *, oob: bool = False) -> Markup:
+    """Show the header's Theme menu, Light, Dark or System (the browser's preference).
+
+    Its button shows the theme in use, the sun or the moon, however it was chosen. With
+    `oob`, its texts alone, in the language of `tr`: the browser keeps the menu's choice.
+    """
+    texts = [(scheme, tr(scheme_text(scheme))) for scheme in ColorScheme]
+    if oob:
+        return _theme_toggle(tr(THEME_TEXT), oob=True) + Markup("").join(
+            _theme_text(scheme, text, oob=True) for scheme, text in texts
+        )
+    # picked by `page.js`, which also closes the dropdown
+    options = Markup("").join(
+        Markup(
+            '<li><button type="button" class="theme-option" data-theme-option="{}">{}</button></li>'
+        ).format(_theme_choice(scheme), _theme_text(scheme, text))
+        for scheme, text in texts
+    )
+    return Markup(
+        '<div class="dropdown dropdown-end">{}'
+        '<ul tabindex="0" class="menu dropdown-content z-30 mt-2 w-40 rounded-box border'
+        ' border-base-300 bg-base-100 p-2 shadow-lg">{}</ul></div>'
+    ).format(_theme_toggle(tr(THEME_TEXT)), options)
 
 
 #: the icon of the header's user menu: a person
@@ -586,7 +625,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
                 join=Markup("").join(toolbars),
                 join2=Markup("").join(menus),
                 user_menu=self.user_menu_html(),
-                THEME_MENU=_THEME_MENU,
+                THEME_MENU=theme_menu_html(self._view.tr),
                 value2=sidebar.drawer_html(main) if sidebar else main,
                 status_bar=status_bar,
                 dialogs_html=self._dialogs_html(),

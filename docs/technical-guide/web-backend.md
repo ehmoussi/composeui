@@ -771,6 +771,9 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   browser applies it before the body renders, so a reload never shows the other theme first.
   The server never learns the choice: `WebThemeMenuRenderer` ignores `scheme`, and adopts its
   actions so that the server refuses a post that names one.
+- **The header's Theme menu in a new language.** The answer that changes the language swaps its
+  button and the texts of its options (`hx-swap-oob="innerHTML"`), not the options: `page.js`
+  marks the choice on them (`aria-pressed`), and the server doesn't know it.
 - **A button with a menu.** A `MenuButtonView` is the header's drop-down in a page: its entries
   are the menu items that `WebActionRenderer` draws, and its renderer adopts them, so the server
   refuses an entry of a disabled or hidden button. daisyUI's drop-down opens from the button's

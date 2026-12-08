@@ -4703,6 +4703,8 @@ def test_the_language_menu_sets_the_page_s_language_and_title(pipe_page: Page) -
     expect(pipe_page.get_by_label("Insulation Thickness")).to_be_enabled()
     assert pipe_page.evaluate("() => window.langWrites") == 0
 
+    pipe_page.get_by_role("button", name="Theme").click()
+    pipe_page.get_by_role("button", name="Dark").click()
     pipe_page.get_by_text("Language", exact=True).click()
     with _posted(pipe_page):
         pipe_page.get_by_text("Français", exact=True).click()
@@ -4711,6 +4713,9 @@ def test_the_language_menu_sets_the_page_s_language_and_title(pipe_page: Page) -
     expect(pipe_page).to_have_title("Formulaire de conduite")
     expect(pipe_page.get_by_role("heading", name="Formulaire de conduite")).to_be_visible()
     expect(pipe_page.get_by_label("Matériau")).to_be_visible()
+    # the Theme menu in French, its choice still marked
+    pipe_page.get_by_role("button", name="Thème").click()
+    expect(pipe_page.get_by_role("button", name="Sombre")).to_have_attribute("aria-pressed", "true")
 
 
 def test_the_page_follows_tasks_running_in_threads_until_they_end(tasks_page: Page) -> None:
