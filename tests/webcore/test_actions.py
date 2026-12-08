@@ -784,6 +784,17 @@ def test_the_language_menu_swaps_in_the_translated_widgets(
     assert (marker["data-language"], marker["data-title"]) == ("fr", "Formulaire de conduite")
     assert "Formulaire de conduite" in _swapped(response.text, "cui-brand").text
     assert menu.action("fr").is_checked is True
+    # the header's Theme menu: its button, and its options' texts alone, which keep the
+    # choice that the page marks on the options
+    assert _swapped(response.text, "cui-theme-toggle").attributes["aria-label"] == "Thème"
+    texts = [_element(response.text, f"cui-theme-{scheme}") for scheme in ("light", "dark")]
+    assert [(text.attributes["hx-swap-oob"], text.text) for text in texts] == [
+        ("innerHTML", "Clair"),
+        ("innerHTML", "Sombre"),
+    ]
+    # a page loaded now shows them in French too
+    page = pipe_client.get("/").text
+    assert _element(page, "cui-theme-system").text == "Système"
 
 
 @define_view

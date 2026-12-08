@@ -394,7 +394,12 @@ class ColorScheme(Enum):
     SYSTEM = "system"
 
 
-def _scheme_text(scheme: ColorScheme) -> TranslatedText:
+#: the title of a Theme menu, the web header's too
+THEME_TEXT = T("Theme")
+
+
+def scheme_text(scheme: ColorScheme) -> TranslatedText:
+    """Get the name of `scheme` in a Theme menu, as written, to translate."""
     if scheme is ColorScheme.LIGHT:
         return T("Light")
     if scheme is ColorScheme.DARK:
@@ -405,7 +410,7 @@ def _scheme_text(scheme: ColorScheme) -> TranslatedText:
 
 
 def _scheme_action(scheme: ColorScheme) -> Callable[[], ActionView]:
-    return lambda: ActionView(text=_scheme_text(scheme), is_checkable=True)
+    return lambda: ActionView(text=scheme_text(scheme), is_checkable=True)
 
 
 @define_view
@@ -420,7 +425,7 @@ class ThemeMenu(Menu):
 
     _renderer_key = "theme_menu"
 
-    title: str = attrs.field(default=T("Theme"), metadata={UI_TEXT: True})
+    title: str = attrs.field(default=THEME_TEXT, metadata={UI_TEXT: True})
     light: ActionView = attrs.Factory(_scheme_action(ColorScheme.LIGHT))
     dark: ActionView = attrs.Factory(_scheme_action(ColorScheme.DARK))
     system: ActionView = attrs.Factory(_scheme_action(ColorScheme.SYSTEM))

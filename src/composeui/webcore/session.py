@@ -50,7 +50,7 @@ from composeui.webcore._renderers.charts import (
 from composeui.webcore._renderers.content import WebConsoleRenderer, WebImageRenderer
 from composeui.webcore._renderers.files import WebFilePathInputRenderer, WebFileUploadRenderer
 from composeui.webcore._renderers.graphics import WebMeshRenderer
-from composeui.webcore._renderers.navigation import WebMainRenderer, page_path
+from composeui.webcore._renderers.navigation import WebMainRenderer, page_path, theme_menu_html
 from composeui.webcore._renderers.tables import WebSourceTableRenderer, WebTableRenderer
 from composeui.webcore.changes import collect_dirty
 from composeui.webcore.downloads import downloads_marker
@@ -960,6 +960,7 @@ class WebSession(RenderTarget):
                 body += page_marker(main_view.language, main_view.title, oob=True)
             if main_view.language != language and isinstance(main_view.renderer, WebMainRenderer):
                 body += main_view.renderer.user_menu_html(oob=True)  # its Log out's text
+                body += theme_menu_html(main_view.tr, oob=True)
             if jobs_poller(main_view.jobs) != poller:
                 body += jobs_poller(main_view.jobs, oob=True)
             body += self._downloads_marker()

@@ -65,8 +65,8 @@ base language (`fr.json`). Text that no catalog translates shows as written.
   class, follows the language when it is declared with `T`. It is the title of the window
   on Qt, of the app in Textual, and the header and `<title>` of the page on the web. The
   `page_title` of a page follows the language too.
-- **ComposeUI translates its own text** (the File menu, the OK and Cancel of a dialog) from
-  its own catalogs. The app's catalog wins over them.
+- **ComposeUI translates its own text** (the File menu, the OK and Cancel of a dialog, the
+  web header's Theme menu) from its own catalogs. The app's catalog wins over them.
 - **A `LanguageMenu` field of the main view lets the user switch:**
   `language_menu: LanguageMenu = Factory(LanguageMenu)`. It offers `source_language` and a
   language per catalog in `translations_dir`, each named in itself ("Français"). It keeps
