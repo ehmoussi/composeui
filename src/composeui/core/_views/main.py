@@ -31,7 +31,7 @@ from typing_extensions import override
 
 from composeui.core._files import partial_path
 from composeui.core._views import base
-from composeui.core._views.actions import FileMenu, LanguageMenu
+from composeui.core._views.actions import FileMenu, LanguageMenu, ThemeMenu
 from composeui.core._views.base import (
     _BAD_STATE_ERRORS,
     _OMITTED_TYPES,
@@ -119,8 +119,11 @@ def _is_omitted_type(tp: Any) -> bool:
     if origin is Union:
         return any(_is_omitted_type(arg) for arg in get_args(tp))
     cls = origin if origin is not None else tp
-    # a dialog is what the app asks the user, and the language how it shows: not study data
-    return isinstance(cls, type) and issubclass(cls, (*_OMITTED_TYPES, DialogView, LanguageMenu))
+    # a dialog is what the app asks the user, the language and the theme how it shows: not
+    # study data
+    return isinstance(cls, type) and issubclass(
+        cls, (*_OMITTED_TYPES, DialogView, LanguageMenu, ThemeMenu)
+    )
 
 
 def _is_omitted_field(f: attrs.Attribute[Any]) -> bool:

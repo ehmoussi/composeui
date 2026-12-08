@@ -9,6 +9,7 @@ from composeui.webcore._renderers.actions import (
     WebMenuButtonRenderer,
     WebMenuRenderer,
     WebSeparatorRenderer,
+    WebThemeMenuRenderer,
     WebToolBarRenderer,
 )
 from composeui.webcore._renderers.charts import (
@@ -140,6 +141,7 @@ RENDERERS: Final[dict[str, Callable[[Any], Renderer[Any, Any]]]] = {
     "console": WebConsoleRenderer,
     "menu": WebMenuRenderer,
     "menu_button": WebMenuButtonRenderer,
+    "theme_menu": WebThemeMenuRenderer,
     "metric": WebMetricRenderer,
     "multi_combobox": WebMultiComboBoxRenderer,
     "page": WebPageRenderer,

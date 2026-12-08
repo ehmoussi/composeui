@@ -18,6 +18,8 @@ from qtpy.QtWidgets import (
     QGroupBox,
     QLabel,
     QLineEdit,
+    QMainWindow,
+    QMenu,
     QPushButton,
     QStyle,
     QStyleOptionButton,
@@ -28,12 +30,20 @@ from qtpy.QtWidgets import (
 
 from composeui.core.registry import RendererType
 from composeui.core.theme import MIN_CONTRAST, Palette, Theme, contrast
-from composeui.core.view import ButtonVariant, ButtonView, LabelView, LogType, TextRole
+from composeui.core.view import (
+    ButtonVariant,
+    ButtonView,
+    ColorScheme,
+    LabelView,
+    LogType,
+    TextRole,
+)
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qconsole import QConsoleBox
 from examples.pipeform import PipeMainView
 from tests.console import RunMainView
 from tests.qtcore.support import _field_widget, _widget
+from tests.themes import ThemeMenuMainView
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -96,6 +106,63 @@ def test_the_palette_follows_the_system_s_color_scheme(
     assert app.palette().color(QPalette.ColorRole.Window) == QColor("#111827")
     hints.colorSchemeChanged.emit(Qt.ColorScheme.Light)
     assert app.palette().color(QPalette.ColorRole.Window) == QColor("#eef2ff")
+
+
+def test_the_theme_menu_s_scheme_stays_whatever_the_system_s_until_the_user_picks_system(
+    qtbot: QtBot, themed: Callable[[Theme], AppTheme]
+) -> None:
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    themed(_THEME)
+    view = ThemeMenuMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    assert isinstance(window, QMainWindow)
+    (menu,) = [action.menu() for action in window.menuBar().actions() if action.text() == "Theme"]
+    assert isinstance(menu, QMenu)
+    light, dark, system = menu.actions()
+    hints = app.styleHints()
+
+    def window_color() -> str:
+        return app.palette().color(QPalette.ColorRole.Window).name()
+
+    def checked() -> list[bool]:
+        return [action.isChecked() for action in (light, dark, system)]
+
+    assert [action.text() for action in (light, dark, system)] == ["Light", "Dark", "System"]
+    assert checked() == [False, False, True]
+
+    dark.trigger()
+    assert (window_color(), checked()) == ("#111827", [False, True, False])
+    # as the system reports a change: offscreen, Qt has no scheme to change
+    hints.colorSchemeChanged.emit(Qt.ColorScheme.Light)
+    assert window_color() == "#111827"
+    dark.trigger()  # the checked one again: Qt unchecks it, the menu checks it back
+    assert (window_color(), checked()) == ("#111827", [False, True, False])
+
+    system.trigger()  # the system's scheme now: unknown offscreen, so light
+    assert (window_color(), checked()) == ("#eef2ff", [False, False, True])
+    hints.colorSchemeChanged.emit(Qt.ColorScheme.Dark)
+    assert window_color() == "#111827"
+
+    view.theme_menu.scheme = ColorScheme.LIGHT
+    assert (window_color(), checked()) == ("#eef2ff", [True, False, False])
+
+
+def test_without_a_theme_the_theme_menu_leaves_qt_s_own_palette(qtbot: QtBot) -> None:
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    palette = QPalette(app.palette())
+    view = ThemeMenuMainView()
+    view.render(RendererType.QT)
+    qtbot.addWidget(_widget(view))
+
+    view.theme_menu.dark.triggered.emit()
+
+    # Qt's own widgets take the scheme where the platform lets them: not offscreen
+    assert app.palette() == palette
+    assert view.theme_menu.scheme is ColorScheme.DARK
 
 
 def test_a_console_s_marked_line_takes_the_theme_s_color_of_its_level_and_follows_it(

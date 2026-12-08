@@ -226,6 +226,7 @@ def _samples() -> dict[str, Callable[[], v.View]]:
         "Menu": lambda: SampleMenu(title="Pipe"),
         "FileMenu": v.FileMenu,
         "LanguageMenu": v.LanguageMenu,
+        "ThemeMenu": v.ThemeMenu,
         "MenuButtonView": lambda: SampleMenuButton(text="More"),
         "ToolBar": lambda: SampleToolbar(first=v.ActionView(text="Export"), title="Rooms"),
         "ChartView": lambda: v.ChartView(

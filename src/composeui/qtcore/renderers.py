@@ -9,6 +9,7 @@ from composeui.qtcore._renderers.actions import (
     QtMenuButtonRenderer,
     QtMenuRenderer,
     QtSeparatorRenderer,
+    QtThemeMenuRenderer,
     QtToolBarRenderer,
 )
 from composeui.qtcore._renderers.charts import (
@@ -143,6 +144,7 @@ RENDERERS: dict[str, Callable[[Any], Renderer[Any, Any]]] = {
     "console": QtConsoleRenderer,
     "menu": QtMenuRenderer,
     "menu_button": QtMenuButtonRenderer,
+    "theme_menu": QtThemeMenuRenderer,
     "metric": QtMetricRenderer,
     "multi_combobox": QtMultiComboBoxRenderer,
     "notification_bar": QtNotificationBarRenderer,

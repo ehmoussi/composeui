@@ -9,6 +9,7 @@ from composeui.textualcore._renderers.actions import (
     TextualMenuButtonRenderer,
     TextualMenuRenderer,
     TextualSeparatorRenderer,
+    TextualThemeMenuRenderer,
     TextualToolBarRenderer,
 )
 from composeui.textualcore._renderers.charts import (
@@ -140,6 +141,7 @@ RENDERERS: dict[str, Callable[[Any], Renderer[Any, Any]]] = {
     "console": TextualConsoleRenderer,
     "menu": TextualMenuRenderer,
     "menu_button": TextualMenuButtonRenderer,
+    "theme_menu": TextualThemeMenuRenderer,
     "metric": TextualMetricRenderer,
     "multi_combobox": TextualMultiComboBoxRenderer,
     "page": TextualPageRenderer,

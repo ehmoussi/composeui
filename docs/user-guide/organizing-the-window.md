@@ -400,7 +400,8 @@ cannot reach an entry without a shortcut.
 
 The File menu is built in (see
 [The File menu and picking a file](widgets.md#the-file-menu-and-picking-a-file)), and a
-[`LanguageMenu`](translation.md) lets the user switch languages. In
+[`LanguageMenu`](translation.md) lets the user switch languages, and a
+[`ThemeMenu`](running-the-app.md#let-the-user-pick-light-or-dark) between light and dark. In
 [`src/examples/pipeform.py`](../../src/examples/pipeform.py), the Pipe menu resets the
 dimensions.
 

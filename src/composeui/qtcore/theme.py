@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional, cast
 
 from qtpy.QtCore import QObject, Qt, Signal, Slot
-from qtpy.QtGui import QColor, QFont, QFontInfo, QPalette
+from qtpy.QtGui import QColor, QFont, QFontInfo, QGuiApplication, QPalette
+from typing_extensions import assert_never
 
 from composeui.core._files import scratch_directory
 from composeui.core.theme import (
@@ -16,6 +17,7 @@ from composeui.core.theme import (
     hex_color,
     shapes_of,
 )
+from composeui.core.view import ColorScheme
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -32,7 +34,8 @@ _DISABLED_ALPHA = 0.4
 class AppTheme(QObject):
     """The theme of the app, a child of it: its palette follows the system's color scheme.
 
-    The app's own `stylesheet` comes after the theme's, and is set again with it.
+    Until the user chooses Light or Dark (`choose`). The app's own `stylesheet` comes after
+    the theme's, and is set again with it.
     """
 
     changed = Signal()
@@ -46,6 +49,9 @@ class AppTheme(QObject):
         self.colors: dict[str, str] = {}
         self.text_colors: dict[str, str] = {}
         self.fill_styles: dict[str, str] = {}
+        self._choice = ColorScheme.SYSTEM
+        #: whether the palette shown is the dark one; None before the first
+        self._is_dark: Optional[bool] = None
         # the native styles of Windows and macOS draw some widgets without the palette
         app.setStyle("Fusion")
         families = [] if theme.font is None else font_families(theme.font)
@@ -60,10 +66,30 @@ class AppTheme(QObject):
         hints.colorSchemeChanged.connect(self.show_scheme)
         self.show_scheme(hints.colorScheme())
 
+    def choose(self, choice: ColorScheme) -> None:
+        """Show the light or the dark palette whatever the system's scheme, or follow it."""
+        self._choice = choice
+        self.show_scheme(self._app.styleHints().colorScheme())
+
     @Slot(Qt.ColorScheme)
     def show_scheme(self, scheme: Qt.ColorScheme) -> None:
-        """Take the palette of `scheme`: the dark one, else the light one."""
-        colors = colors_of(self._theme, dark=scheme is Qt.ColorScheme.Dark)
+        """Take the palette of `scheme`, the system's: the dark one, else the light one.
+
+        Unless the user chose Light or Dark, which stays.
+        """
+        choice = self._choice
+        if choice is ColorScheme.SYSTEM:
+            is_dark = scheme is Qt.ColorScheme.Dark
+        elif choice is ColorScheme.LIGHT:
+            is_dark = False
+        elif choice is ColorScheme.DARK:
+            is_dark = True
+        else:
+            assert_never(choice)
+        if is_dark is self._is_dark:
+            return  # e.g. the system's change under a chosen scheme
+        self._is_dark = is_dark
+        colors = colors_of(self._theme, dark=is_dark)
         self.colors = {name: hex_color(color) for name, color in colors.items()}
         self.text_colors = {
             name: _readable_text(self.colors, name) for name in ("error", "warning", "success")
@@ -90,6 +116,25 @@ def apply_theme(app: QApplication, theme: Theme, stylesheet: str = "") -> AppThe
     _current = app_theme
     app_theme.destroyed.connect(_forget_theme)
     return app_theme
+
+
+def choose_scheme(choice: ColorScheme) -> None:
+    """Show the app in the light or the dark scheme, or the system's (`ColorScheme.SYSTEM`).
+
+    Qt's own widgets take it where the platform lets the app choose, as on Windows and macOS;
+    the theme's palette, if the app has a theme, everywhere.
+    """
+    hints = QGuiApplication.styleHints()
+    if choice is ColorScheme.SYSTEM:
+        hints.unsetColorScheme()
+    elif choice is ColorScheme.LIGHT:
+        hints.setColorScheme(Qt.ColorScheme.Light)
+    elif choice is ColorScheme.DARK:
+        hints.setColorScheme(Qt.ColorScheme.Dark)
+    else:
+        assert_never(choice)
+    if _current is not None:
+        _current.choose(choice)
 
 
 def _forget_theme() -> None:

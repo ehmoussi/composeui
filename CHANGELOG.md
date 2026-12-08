@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `ThemeMenu` lets the user show the app in its light or dark colors, or in the system's
+  scheme. Qt shows it in the menu bar, and the palette of a `Theme` follows the user's choice.
+  On Textual, its `scheme` follows the theme that the user picks in the command palette. The
+  web keeps the Theme menu of its header.
+
 - `run(..., qt_style=QtStyle(...))` gives the Qt app stylesheets of its own (QSS), after the
   theme's, from a folder that also holds their images and fonts. The app sets them again when
   the color scheme changes, and refuses to start on a stylesheet or a font that Qt couldn't
