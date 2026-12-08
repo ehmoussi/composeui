@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import posixpath
-import re
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final
 from urllib.parse import quote, unquote
 
 from markupsafe import Markup
 from starlette.responses import FileResponse, PlainTextResponse, Response
+
+from composeui.core._stylesheets import COMMENT, IMPORT, SCHEME, URL
 
 if TYPE_CHECKING:
     from starlette.requests import Request
@@ -31,10 +32,6 @@ _FILE_HEADERS: Final = {
 }
 #: the theme's address names its content
 _THEME_HEADERS: Final = {**_FILE_HEADERS, "Cache-Control": "public, max-age=31536000, immutable"}
-_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
-_IMPORT = re.compile(r"@import\b", re.IGNORECASE)
-_URL = re.compile(r"""url\(\s*(?P<quote>['"]?)(?P<url>.*?)(?P=quote)\s*\)""", re.IGNORECASE)
-_SCHEME = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*:")
 
 
 def _variables(palette: Palette, theme: Theme) -> str:
@@ -111,16 +108,16 @@ class StyleFiles:
         The page's policy blocks other addresses, and the browser drops what it can't
         load without a word: the app would look half styled.
         """
-        text = _COMMENT.sub("", text)
-        if _IMPORT.search(text):
+        text = COMMENT.sub("", text)
+        if IMPORT.search(text):
             msg = f"{stylesheet}: @import is refused, list the stylesheet in WebStyle instead"
             raise ValueError(msg)
         base = posixpath.dirname(stylesheet)
-        for match in _URL.finditer(text):
+        for match in URL.finditer(text):
             url = unquote(match["url"].split("#")[0].split("?")[0])
             if url == "":
                 continue  # the page's own element, e.g. an SVG filter's `url(#blur)`
-            if _SCHEME.match(url) or url.startswith("/"):
+            if SCHEME.match(url) or url.startswith("/"):
                 msg = f"{stylesheet}: url({url}) is refused: name a file of the folder, by its path"
                 raise ValueError(msg)
             # as the browser resolves it, from the stylesheet's address: out of the folder,

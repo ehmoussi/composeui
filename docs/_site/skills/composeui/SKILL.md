@@ -82,8 +82,10 @@ idle session lives, go to `run(..., web_settings=WebSettings(...))`, from
 `composeui.core.application`: not to class variables of a `WebApplication` subclass. The app's
 colors and font, on every backend, go to `run(..., theme=Theme(...))`, from
 `composeui.core.theme`. The web page's stylesheets go to `run(..., web_style=WebStyle(...))`,
-from `composeui.core.webstyle`. A stylesheet selects the page's parts by their `data-cui`
-attribute, never by ComposeUI's classes.
+from `composeui.core.webstyle`, and the Qt app's to `run(..., qt_style=QtStyle(...))`, from
+`composeui.core.qtstyle`. A web stylesheet selects the page's parts by their `data-cui`
+attribute, never by ComposeUI's classes. A Qt stylesheet selects the widgets by their Qt class,
+such as `QPushButton`.
 
 ## Find what ComposeUI already has
 

@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
 
     from composeui.core.model import Model
+    from composeui.core.qtstyle import QtStyle
     from composeui.core.signal import (
         _BoundCallback,
         _MainViewCallback,
@@ -656,12 +657,15 @@ def _backend_settings(
     web_settings: WebSettings | None,
     web_style: WebStyle | None,
     theme: Theme | None,
+    qt_style: QtStyle | None,
 ) -> dict[str, object]:
     """Get what the backend's applications take of the options of `run`."""
     settings: dict[str, object] = {}
     if backend is not RendererType.WEB:
         if theme is not None:
             settings["theme"] = theme
+        if backend is RendererType.QT and qt_style is not None:
+            settings["style"] = qt_style
         return settings
     # the web's applications take settings and a style, which holds its theme
     if web_settings is not None:
@@ -683,6 +687,7 @@ def run(
     web_settings: WebSettings | None = None,
     web_style: WebStyle | None = None,
     theme: Theme | None = None,
+    qt_style: QtStyle | None = None,
 ) -> None: ...
 @overload
 def run(
@@ -694,6 +699,7 @@ def run(
     web_settings: WebSettings | None = None,
     web_style: WebStyle | None = None,
     theme: Theme | None = None,
+    qt_style: QtStyle | None = None,
 ) -> None: ...
 def run(  # noqa: PLR0913 (each is an option of the app)
     build_main_view: Callable[[], MainViewT],
@@ -704,6 +710,7 @@ def run(  # noqa: PLR0913 (each is an option of the app)
     web_settings: WebSettings | None = None,
     web_style: WebStyle | None = None,
     theme: Theme | None = None,
+    qt_style: QtStyle | None = None,
 ) -> None:
     """Run the app on the backend the command line names, e.g. ``--backend qt``.
 
@@ -715,7 +722,8 @@ def run(  # noqa: PLR0913 (each is an option of the app)
     web. Each backend shows the app in the colors of `theme`, as far as it can. On the web, the
     server keeps to `web_settings`, and the pages take the look of `web_style`; the other
     backends ignore them, and so the theme of a `web_style`. If you pass `theme`, leave the
-    theme in `web_style` at its default.
+    theme in `web_style` at its default. On Qt, the app takes the stylesheets and fonts of
+    `qt_style`; the other backends ignore it.
     """
     if build_model is None and setup_model is not None:
         msg = "setup_model needs a model: pass build_model too"
@@ -746,7 +754,7 @@ def run(  # noqa: PLR0913 (each is an option of the app)
             f"the {args.backend} backend needs {', '.join(missing)}, from the "
             f'{backend.extra} extra: pip install "composeui[{backend.extra}]"'
         )
-    settings = _backend_settings(backends[args.backend], web_settings, web_style, theme)
+    settings = _backend_settings(backends[args.backend], web_settings, web_style, theme, qt_style)
     app: Application[MainViewT]
     if build_model is None:
         app = module.APPLICATION(build_main_view=build_main_view, **settings)

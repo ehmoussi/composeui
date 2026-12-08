@@ -179,6 +179,67 @@ Each backend shows what it can of the theme:
 Without a theme, Qt keeps its native style and colors, and Textual its own themes. The API
 reference of [`Theme`](../api/theme.md) describes each field.
 
+### Change the look of the Qt app
+
+Give the rest of the Qt app's look to `run` as a `QtStyle`: its `stylesheets` add Qt style
+sheet (QSS) rules of your own, from a `folder` that holds them with their fonts and images.
+Textual and the web ignore the `QtStyle`. The colors, the corners and the font of every backend
+stay in the `theme` (see [Give the app its own colors](#give-the-app-its-own-colors)).
+
+```python
+from pathlib import Path
+
+from composeui.core.application import run
+from composeui.core.qtstyle import QtStyle
+from composeui.core.theme import Theme
+from composeui.core.view import MainView, define_view
+
+
+@define_view
+class StudioMainView(MainView):
+    pass
+
+
+if __name__ == "__main__":
+    run(
+        StudioMainView,
+        theme=Theme(radius_field="0.25rem", font='"Inter", sans-serif'),
+        qt_style=QtStyle(folder=Path("style"), stylesheets=("studio.qss",)),
+    )
+```
+
+with `style/studio.qss`:
+
+```css
+QPushButton { padding: 6px 16px; font-weight: bold; }
+QLineEdit { background-image: url("images/field.png"); }
+```
+
+- **The stylesheets.** Qt takes them after the theme's stylesheet, in their order, so their
+  rules win. They select the widgets by their Qt class, such as `QPushButton`. A widget's own
+  stylesheet still wins over them: an invalid field and a danger button keep the theme's error
+  color. A color that they give to a widget wins over the color that ComposeUI gives to it
+  through the palette, such as a caption's muted text.
+- **The color scheme.** Qt reads a `palette(...)` color, such as `palette(highlight)`, once.
+  So the app sets its stylesheets again when the system's color scheme changes, and a
+  `palette(...)` color follows the light or the dark palette.
+- **The files of the folder.** A stylesheet names an image of the folder by its path from the
+  stylesheet's own folder, such as `url("images/field.png")`. Qt would read a relative path
+  from the folder where the app runs, so the app gives Qt the image's full path. The app loads
+  each `.ttf` and `.otf` font file of the folder before it starts, for a `font-family` rule or
+  the theme's `font`. It loads no hidden file.
+- **The checks at start.** Qt leaves out what it can't load without a message. So the app
+  refuses to start when a stylesheet or a font file is missing or broken, when a stylesheet
+  uses `@import`, or when it names in `url(...)` an address, a full path, or a file out of
+  the folder. List each stylesheet in `stylesheets` instead of importing it.
+- **A change of the stylesheets.** The app reads them as it starts. With `--reload`, it reads
+  them again when a Python file changes, and starts in a new process if they changed.
+- **The cost.** With a stylesheet for the whole app, Qt takes about twice as long to make each
+  widget, as with a theme's corners.
+
+A `QtApplication` or a `QtModelApplication` takes the style as `style=`. The API reference of
+[`QtStyle`](../api/qtstyle.md) describes each field.
+
 ### Open folders, files and pages for the user
 
 The same app can run on the user's computer or on a server that the user reaches from their

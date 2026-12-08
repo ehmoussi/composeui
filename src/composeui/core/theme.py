@@ -262,7 +262,7 @@ class Theme:
     border: Optional[str] = None
     #: The text's font, e.g. ``'"Inter", sans-serif'``: on the web, a font the browser has, or
     #: one that a stylesheet of the `WebStyle` declares with ``@font-face``; on Qt, the first
-    #: font of the list that the system has.
+    #: font of the list that the system or the folder of the `QtStyle` has.
     font: Optional[str] = None
 
     def __attrs_post_init__(self) -> None:

@@ -31,6 +31,7 @@ from composeui.core.application import (
 )
 from composeui.core.jobs import starting_study
 from composeui.core.model import Model
+from composeui.core.qtstyle import QtStyle
 from composeui.core.registry import RendererType
 from composeui.core.sqlitemodel import (
     DatabaseModel,
@@ -204,6 +205,55 @@ def test_run_gives_the_theme_to_every_backend(
         assert app.style.stylesheets == ("app.css",)
     else:
         assert app.theme is theme
+
+
+@pytest.mark.parametrize("has_model", [False, True])
+@pytest.mark.parametrize("backend", list(RendererType))
+def test_run_gives_the_qt_style_to_the_qt_backend_only(
+    backend: RendererType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, has_model: bool
+) -> None:
+    # Any: only the Qt app has the `style` that the test reads
+    started: list[Any] = []
+    module = pytest.importorskip(backend.value.applications)
+    application = module.MODEL_APPLICATION if has_model else module.APPLICATION
+
+    def record(app: Any) -> None:
+        started.append(app)
+
+    monkeypatch.setattr(application, "run", record)
+    monkeypatch.setattr("sys.argv", ["count", "--backend", backend.name.lower()])
+    monkeypatch.delenv(BACKEND_VARIABLE, raising=False)
+    (tmp_path / "app.qss").write_text("QLabel { color: red; }")
+    style = QtStyle(folder=tmp_path, stylesheets=["app.qss"])
+
+    run(_CountMainView, build_model=Model if has_model else None, qt_style=style)
+
+    # Textual and the web take no Qt style: passing it would fail to build the app
+    (app,) = started
+    assert type(app) is application
+    if backend is RendererType.QT:
+        assert app.style is style
+
+
+def test_a_qt_app_s_stylesheet_that_qt_could_not_load_stops_it_before_its_model(
+    tmp_path: Path,
+) -> None:
+    module = pytest.importorskip(RendererType.QT.value.applications)
+    built: list[Model] = []
+
+    def build_model() -> Model:
+        built.append(Model())
+        return built[-1]
+
+    (tmp_path / "app.qss").write_text('@import "other.qss";')
+
+    with pytest.raises(ValueError, match="@import is refused"):
+        module.MODEL_APPLICATION(
+            build_main_view=_CountMainView,
+            build_model=build_model,
+            style=QtStyle(folder=tmp_path, stylesheets=["app.qss"]),
+        )
+    assert built == []  # no model left open
 
 
 def test_run_refuses_a_theme_given_twice() -> None:

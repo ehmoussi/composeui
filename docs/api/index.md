@@ -14,6 +14,7 @@ application
 client
 theme
 webstyle
+qtstyle
 model
 sqlitemodel
 dataframesource
