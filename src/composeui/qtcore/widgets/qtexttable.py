@@ -51,12 +51,12 @@ from typing_extensions import override
 from composeui.core._views.tables import PLAIN_CELL
 from composeui.core.view import (
     CHECKED_TEXTS,
-    BadgeRole,
     CellKind,
     CellStyle,
     CellWidget,
     HeaderGroup,
     NodeMark,
+    Tone,
     replace_cell,
 )
 from composeui.qtcore.theme import theme_color
@@ -83,11 +83,11 @@ DETAIL_MARGIN: Final = 8
 DETAIL_INDENT: Final = 24
 
 _BADGE_COLORS: Final = {
-    BadgeRole.NEUTRAL: None,
-    BadgeRole.INFO: ("info", "#2563eb"),
-    BadgeRole.SUCCESS: ("success", "#16a34a"),
-    BadgeRole.WARNING: ("warning", "#d97706"),
-    BadgeRole.ERROR: ("error", "#dc2626"),
+    Tone.NEUTRAL: None,
+    Tone.INFO: ("info", "#2563eb"),
+    Tone.SUCCESS: ("success", "#16a34a"),
+    Tone.WARNING: ("warning", "#d97706"),
+    Tone.ERROR: ("error", "#dc2626"),
 }
 #: the cells `QCellDelegate` draws a widget in, rather than Qt
 _DRAWN_KINDS = (
@@ -414,7 +414,7 @@ class QCellDelegate(QStyledItemDelegate):
         style.drawControl(QStyle.ControlElement.CE_PushButton, button, painter, view)
 
     def _paint_badge(
-        self, painter: QPainter, option: QStyleOptionViewItem, index: _Index, badge: BadgeRole
+        self, painter: QPainter, option: QStyleOptionViewItem, index: _Index, badge: Tone
     ) -> None:
         """Draw the cell's background and mark, then its text in a pill of the role's color.
 

@@ -29,11 +29,11 @@ from composeui.core.view import (
     CHECKED_TEXTS,
     SEARCH_DELAY_MS,
     ActionView,
-    BadgeRole,
     CellKind,
     NodeMark,
     SelectionMode,
     SeparatorAction,
+    Tone,
     as_pattern,
 )
 from composeui.webcore._renderers.actions import _between_items
@@ -78,11 +78,11 @@ _TEXT_CELL: Final = "max-w-80 truncate"
 #: a badge's color by its role, the theme's (whole names: `make css` finds them here); the
 #: neutral one the text's own
 _BADGE_CLASSES: Final = {
-    BadgeRole.NEUTRAL: "",
-    BadgeRole.INFO: "badge-info",
-    BadgeRole.SUCCESS: "badge-success",
-    BadgeRole.WARNING: "badge-warning",
-    BadgeRole.ERROR: "badge-error",
+    Tone.NEUTRAL: "",
+    Tone.INFO: "badge-info",
+    Tone.SUCCESS: "badge-success",
+    Tone.WARNING: "badge-warning",
+    Tone.ERROR: "badge-error",
 }
 
 

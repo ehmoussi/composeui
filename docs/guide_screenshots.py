@@ -133,8 +133,8 @@ def _table_job_states() -> views.TableView:
         headers=["Run", "State"],
         rows=[["Mesh", "Since 10:02"], ["Load", "2nd in line"]],
         cell_styles={
-            (0, 1): views.CellStyle(mark=views.NodeMark.RUNNING, badge=views.BadgeRole.INFO),
-            (1, 1): views.CellStyle(mark=views.NodeMark.QUEUED, badge=views.BadgeRole.NEUTRAL),
+            (0, 1): views.CellStyle(mark=views.NodeMark.RUNNING, badge=views.Tone.INFO),
+            (1, 1): views.CellStyle(mark=views.NodeMark.QUEUED, badge=views.Tone.NEUTRAL),
         },
     )
 

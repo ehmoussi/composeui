@@ -55,6 +55,7 @@ from composeui.core._views.base import (
     EnlargeMixin,
     ItemDict,
     LogType,
+    Tone,
     View,
     _editing_cell,
     _release_tasks,
@@ -737,21 +738,6 @@ class CellWidget:
         )
 
 
-class BadgeRole(enum.Enum):
-    """What a cell's badge says, which gives its color in the theme, e.g. a run's state."""
-
-    #: no state in particular, e.g. a draft: gray
-    NEUTRAL = enum.auto()
-    #: a state to know, e.g. a running computation: blue
-    INFO = enum.auto()
-    #: a state that went well, e.g. a computation done: green
-    SUCCESS = enum.auto()
-    #: a state to look at, e.g. results out of date: orange
-    WARNING = enum.auto()
-    #: a state that went wrong, e.g. a failed computation: red
-    ERROR = enum.auto()
-
-
 @attrs.frozen
 class CellStyle:
     """How a table's cell looks, by `TableMixin.cell_styles`: plain by default."""
@@ -773,9 +759,9 @@ class CellStyle:
     is_enabled: bool = True
     #: a mark before its text, e.g. a warning, named by the table's `mark_text`
     mark: Optional[NodeMark] = None
-    #: its text in a badge of the role's color, e.g. a run's state; not on a cell with a
+    #: its text in a badge of the tone's color, e.g. a run's state; not on a cell with a
     #: widget
-    badge: Optional[BadgeRole] = None
+    badge: Optional[Tone] = None
     #: how many rows it covers, its own and those under it, which show nothing in its
     #: column; only while the table shows them right under it, unsorted and unfiltered
     row_span: int = attrs.field(default=1, validator=[_check_row_span])

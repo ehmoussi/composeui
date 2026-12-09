@@ -13,7 +13,6 @@ from composeui.core.signal import SignalNoArgs
 from composeui.core.view import (
     SOURCE_TABLE_JOB_ROWS,
     ActionView,
-    BadgeRole,
     CellStyle,
     CellWidget,
     Column,
@@ -28,6 +27,7 @@ from composeui.core.view import (
     SourceTableView,
     T,
     TableView,
+    Tone,
     child,
     define_view,
 )
@@ -236,7 +236,7 @@ class StyledTablesMainView(MainView):
             (2, 3): CellStyle(background="#fde68a", mark=NodeMark.WARNING),
             (1, 1): CellStyle(is_enabled=False),
             (1, 4): CellStyle(is_enabled=False),
-            (0, 4): CellStyle(badge=BadgeRole.SUCCESS),  # a check box: no badge
+            (0, 4): CellStyle(badge=Tone.SUCCESS),  # a check box: no badge
         }
         self.numbers.headers = ["Value"]
         self.numbers.row_headers = ["Number of calls", "Time (s)"]
@@ -244,8 +244,8 @@ class StyledTablesMainView(MainView):
         self.runs.headers = ["Run", "State"]
         self.runs.rows = [["Mesh", "Since 10:02"], ["Load", "2nd in line"]]
         self.runs.cell_styles = {
-            (0, 1): CellStyle(mark=NodeMark.RUNNING, badge=BadgeRole.INFO),
-            (1, 1): CellStyle(mark=NodeMark.QUEUED, badge=BadgeRole.NEUTRAL),
+            (0, 1): CellStyle(mark=NodeMark.RUNNING, badge=Tone.INFO),
+            (1, 1): CellStyle(mark=NodeMark.QUEUED, badge=Tone.NEUTRAL),
         }
 
 

@@ -114,6 +114,21 @@ class LogType(enum.Enum):
     INFO = enum.auto()
 
 
+class Tone(enum.Enum):
+    """What a badge or a frame says, which gives its color in the theme, e.g. a run's state."""
+
+    #: no state in particular, e.g. a draft: gray
+    NEUTRAL = enum.auto()
+    #: a state to know, e.g. a running computation: blue
+    INFO = enum.auto()
+    #: a state that went well, e.g. a computation done: green
+    SUCCESS = enum.auto()
+    #: a state to look at, e.g. results out of date: orange
+    WARNING = enum.auto()
+    #: a state that went wrong, e.g. a failed computation: red
+    ERROR = enum.auto()
+
+
 def notify_renderer(instance: View, attribute: Any, value: Any) -> Any:
     """Push the new `value` of a view's field to its renderer, if the value changed.
 

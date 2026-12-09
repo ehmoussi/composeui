@@ -137,7 +137,7 @@ backends' modules included, can change in any release without an entry here.
   the area's texts. Textual shows the button alone, which takes the paths that a terminal
   pastes for files dropped on it.
 
-- `CellStyle.badge` shows a table cell's text in a badge of a `BadgeRole`'s color (neutral,
+- `CellStyle.badge` shows a table cell's text in a badge of a `Tone`'s color (neutral,
   info, success, warning or error), on Qt, Textual and the web, such as a run's state. The color
   follows the theme on Qt and the web.
 

@@ -556,8 +556,8 @@ table.cell_styles = {
   `done_text`, `warning_text`, `error_text`, `running_text`, and `queued_text` name it, as a
   tooltip (Qt, the web) and for screen readers (Qt, the web). See
   [Running and queued cells](#running-and-queued-cells).
-- **`badge`** shows the cell's text in a badge, a pill of a `BadgeRole`'s color: `NEUTRAL`,
-  `INFO`, `SUCCESS`, `WARNING`, or `ERROR`. On Qt and the web, the pill is a tint of the role's
+- **`badge`** shows the cell's text in a badge, a pill of a `Tone`'s color: `NEUTRAL`,
+  `INFO`, `SUCCESS`, `WARNING`, or `ERROR`. On Qt and the web, the pill is a tint of the tone's
   color over the theme, and the text keeps the theme's color, which reads on it. A cell with a
   widget shows no badge.
 - **`row_span`** makes the cell cover the cells under it in its column, for example a group
@@ -595,13 +595,13 @@ What each backend shows:
   tall with groups. A click on a group sorts nothing. The rows' headers show in the vertical
   header. The columns share the table's width.
 - **Textual** colors the cell's text, dims a disabled cell, and shows the mark as a glyph
-  (✓, !, ✗, ◌, ◷). It shows a badge as black text on the role's color, the same in every
+  (✓, !, ✗, ◌, ◷). It shows a badge as black text on the tone's color, the same in every
   terminal theme. A terminal has no cell across rows: the covered cells are empty. With groups,
   the header has two lines, each group's text over its first column. The rows' headers are
   the `DataTable`'s row labels. A column is as wide as its longest text, and the table
   scrolls sideways: Textual cuts no text.
 - **The web** colors the cell, grays a disabled cell, and shows the mark as an icon named
-  for screen readers. A badge is a daisyUI `badge`, tinted by the role's color. A cell spans
+  for screen readers. A badge is a daisyUI `badge`, tinted by the tone's color. A cell spans
   its rows (`rowspan`), and a group its columns (`colspan`). Each row starts with its header
   (`<th scope="row">`). A column is 20rem wide at most. A text cut there shows whole in a
   tooltip, and screen readers read it whole. A large table cuts its texts the same way.
@@ -616,19 +616,19 @@ A cell can show the state of a job, such as a computation: `NodeMark.RUNNING` wh
 cell's text, such as the start time or the position in the queue:
 
 ```python
-from composeui.core.view import BadgeRole, CellStyle, NodeMark
+from composeui.core.view import CellStyle, NodeMark, Tone
 
 runs.headers = ["Run", "State"]
 runs.rows = [["Mesh", "Since 10:02"], ["Load", "2nd in line"]]
 runs.cell_styles = {
-    (0, 1): CellStyle(mark=NodeMark.RUNNING, badge=BadgeRole.INFO),
-    (1, 1): CellStyle(mark=NodeMark.QUEUED, badge=BadgeRole.NEUTRAL),
+    (0, 1): CellStyle(mark=NodeMark.RUNNING, badge=Tone.INFO),
+    (1, 1): CellStyle(mark=NodeMark.QUEUED, badge=Tone.NEUTRAL),
 }
 ```
 
 ![Mesh shows its start time and Load shows its queue position](../images/guide/table-job-states-web.png)
 
-The badges are optional. Each one shows the cell's text in a pill of its role's color. The
+The badges are optional. Each one shows the cell's text in a pill of its tone's color. The
 web puts the mark inside the pill, and Qt and Textual put it before the pill.
 
 The running mark turns, except on Textual, and the queued mark is a clock:
