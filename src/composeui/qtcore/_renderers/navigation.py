@@ -300,6 +300,8 @@ class QtMainRenderer(
                 "state_filepath": self._refresh_state_filepath,
                 "minimum_width": self._refresh_minimum_width,
                 "minimum_height": self._refresh_minimum_height,
+                # a tooltip over the whole window would hide the views' own
+                "tooltip": self._noop,
             }
         )
 
@@ -462,6 +464,10 @@ class QtMainRenderer(
         else:
             return False
         return True
+
+    @staticmethod
+    def _noop(_view: MainView, _rendered_object: QMainWindow, _value: object) -> None:
+        pass
 
     @staticmethod
     def _refresh_title(_view: MainView, rendered_object: QMainWindow, value: str) -> None:

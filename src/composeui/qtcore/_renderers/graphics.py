@@ -229,6 +229,12 @@ class QtDrawingRenderer(QtWidgetRenderer[DrawingViewLike, QDrawing]):
         rendered_object.bounds = value
         rendered_object.set_drawing()
 
+    @override
+    @staticmethod
+    def _refresh_tooltip(_view: DrawingViewLike, rendered_object: QDrawing, value: str) -> None:
+        rendered_object.tooltip = value
+        rendered_object.set_drawing()
+
     @staticmethod
     def _refresh_description(_view: DrawingViewLike, rendered_object: QDrawing, value: str) -> None:
         rendered_object.description = value

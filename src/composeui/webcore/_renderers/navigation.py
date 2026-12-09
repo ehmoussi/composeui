@@ -506,6 +506,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
                 (
                     "is_visible",
                     "is_enabled",
+                    "tooltip",
                     "minimum_width",
                     "minimum_height",
                     "state_filepath",

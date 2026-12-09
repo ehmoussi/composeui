@@ -14,7 +14,10 @@ from textual.widgets.selection_list import Selection
 
 from composeui.core.application import _add_reference_to_signals
 from composeui.core.registry import RendererType
+from composeui.core.renderer import RendererContainer
+from composeui.textualcore._renderers.actions import TextualActionRenderer
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
+from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composechecklist import ComposeCheckList, ComposeMultiComboBox
 from composeui.textualcore.widgets.composecombobox import ComposeComboBox
 from composeui.textualcore.widgets.composefiltertable import ComposeFilterTable
@@ -296,6 +299,18 @@ class TextualDriver:
         (link,) = [part for part in breadcrumb.query(ComposeLink) if str(part.render()) == text]
         await self._pilot.click(link)
         await self._pilot.pause()
+
+    def tooltip(self, view: View, *, part: Literal["field", "label", "log"] = "field") -> str:
+        renderer = view.renderer
+        if isinstance(renderer, RendererContainer):
+            renderer = renderer.get_renderer(part)
+        if isinstance(renderer, TextualActionRenderer):
+            widget: Optional[Widget] = renderer.button
+        else:
+            assert isinstance(renderer, TextualWidgetRenderer)
+            widget = renderer.widget
+        assert widget is not None
+        return "" if widget.tooltip is None else str(widget.tooltip)
 
     async def _to_node(self, view: View, labels: tuple[str, ...]) -> None:
         """Move the tree's cursor onto the node down `labels`, by key."""

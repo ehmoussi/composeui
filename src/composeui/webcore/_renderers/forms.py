@@ -22,6 +22,7 @@ class WebFormLabelRenderer(WebRenderer[FormLabelRowView]):
     """
 
     _role = "form_label"
+    _is_row_part = True
 
     def __init__(self, view: FormLabelRowView) -> None:
         super().__init__(view)

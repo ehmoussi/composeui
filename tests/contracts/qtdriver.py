@@ -26,6 +26,8 @@ from qtpy.QtWidgets import (
 
 from composeui.core.application import _add_reference_to_signals
 from composeui.core.registry import RendererType
+from composeui.core.renderer import RendererContainer
+from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
 from composeui.qtcore.widgets.qconsole import QSearchField
 from composeui.qtcore.widgets.qrangeslider import QRangeSlider
@@ -275,6 +277,15 @@ class QtDriver:
         for _ in range(links.index(text) + 1):
             self._qtbot.keyClick(label, Qt.Key.Key_Tab)
         self._qtbot.keyClick(label, Qt.Key.Key_Return)
+
+    def tooltip(self, view: View, *, part: Literal["field", "label", "log"] = "field") -> str:
+        renderer = view.renderer
+        if isinstance(renderer, RendererContainer):
+            renderer = renderer.get_renderer(part)
+        assert isinstance(renderer, QtWidgetRenderer)
+        widget = renderer.qt_object  # an action's `QAction`, which its toolbar button shows
+        assert widget is not None
+        return str(widget.toolTip())
 
     def _open_search(self, field: QValueComboBox[object]) -> _SearchPopup:
         """Open the list with a search of `field` by a click, unless it's open."""

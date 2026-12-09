@@ -29,6 +29,7 @@ not in the package: run them from a clone of the repository (see
     - [Frame a layout](user-guide/building-views.md#frame-a-layout)
     - [Fill the window's height](user-guide/building-views.md#fill-the-windows-height)
     - [Enlarge a view](user-guide/building-views.md#enlarge-a-view)
+  - [Tooltips](user-guide/building-views.md#tooltips)
   - [Forms and their fields](user-guide/building-views.md#forms-and-their-fields)
   - [Check a form](user-guide/building-views.md#check-a-form)
   - [Compose views from mixins](user-guide/building-views.md#compose-views-from-mixins)

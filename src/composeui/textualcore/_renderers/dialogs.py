@@ -38,6 +38,8 @@ class TextualDialogRenderer(Renderer[DialogView, DialogView]):
             {
                 "is_visible": self._refresh_visible,
                 "is_enabled": self._refresh_enabled,
+                # a modal screen: nothing under the pointer is the dialog itself
+                "tooltip": self._noop,
                 "title": self._refresh_title,
                 "text": self._refresh_text,
                 "kind": self._refresh_kind,
@@ -92,6 +94,10 @@ class TextualDialogRenderer(Renderer[DialogView, DialogView]):
             self._view.accept()
         else:
             self._view.reject()
+
+    @staticmethod
+    def _noop(_view: DialogView, _rendered_object: DialogView, _value: object) -> None:
+        pass
 
     def _refresh_enabled(
         self, _view: DialogView, _rendered_object: DialogView, value: bool

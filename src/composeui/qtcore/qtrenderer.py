@@ -16,6 +16,7 @@ from composeui.core.view import EnlargeMixin, FormRowView
 from composeui.qtcore.qtslot import connect_slot
 from composeui.qtcore.theme import set_theme_style, theme_color, theme_text_color
 from composeui.qtcore.widgets.qenlarger import VIEW_HIDDEN, QEnlarger
+from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -67,6 +68,9 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
     #: `FormRowView.is_invalid`), with ``{error}`` for the accent or ``{text}`` for readable text.
     #: None for a widget that is never a row's field.
     _invalid_style: ClassVar[str | None] = None
+    #: whether it draws a part of a form row other than its field, such as its label: the
+    #: row's `tooltip` is its field's
+    _is_row_part: ClassVar[bool] = False
 
     def __init__(self, view: TView) -> None:
         super().__init__(view)
@@ -76,6 +80,8 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
                 "is_enabled": self._refresh_enabled,
             }
         )
+        if not (self._is_row_part and isinstance(view, FormRowView)):
+            self._refresh_dispatcher["tooltip"] = self._refresh_tooltip
         if self._invalid_style is not None and isinstance(view, FormRowView):
             # only a row has these: the same renderer also draws a standalone field
             self._refresh_dispatcher.update(
@@ -173,6 +179,10 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
     @staticmethod
     def _refresh_enabled(_view: TView, renderer_object: TWidget, value: bool) -> None:
         renderer_object.setEnabled(value)
+
+    @staticmethod
+    def _refresh_tooltip(_view: TView, renderer_object: TWidget, value: str) -> None:
+        renderer_object.setToolTip(plain_tool_tip(value))
 
     def _refresh_can_enlarge(self, view: TView, widget: TWidget, value: bool) -> None:
         if value and self._enlarger is None:

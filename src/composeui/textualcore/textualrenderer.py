@@ -9,6 +9,7 @@ import threading
 from collections import deque
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
 
+from textual.content import Content
 from textual.types import NoActiveAppError
 from typing_extensions import override
 
@@ -94,6 +95,9 @@ FILLED_MIN_ROWS = 8
 class TextualWidgetRenderer(Renderer[TView, TWidget]):
     #: whether the widget is a form row's field, showing the row as invalid
     _marks_invalid: ClassVar[bool] = False
+    #: whether it draws a part of a form row other than its field, such as its label: the
+    #: row's `tooltip` is its field's
+    _is_row_part: ClassVar[bool] = False
 
     def __init__(self, view: TView) -> None:
         _ensure_event_loop()
@@ -104,6 +108,8 @@ class TextualWidgetRenderer(Renderer[TView, TWidget]):
                 "is_enabled": self._refresh_enabled,
             }
         )
+        if not (self._is_row_part and isinstance(view, FormRowView)):
+            self._refresh_dispatcher["tooltip"] = self._refresh_tooltip
         #: whether the view takes the spare height of its column (`FILL`): set by `fill`
         self.fills = False
         # a mixin of views that mypy can't see a view of the type variable take
@@ -214,6 +220,11 @@ class TextualWidgetRenderer(Renderer[TView, TWidget]):
     @staticmethod
     def _refresh_enabled(_view: TView, rendered_object: TWidget, value: bool) -> None:
         rendered_object.disabled = not value
+
+    @staticmethod
+    def _refresh_tooltip(_view: TView, rendered_object: TWidget, value: str) -> None:
+        # as text, not markup: a "[" in it shows as it is
+        rendered_object.tooltip = Content(value) if value else None
 
     @staticmethod
     def _invalid_refresher(name: str) -> Callable[[TView, TWidget, Any], None]:

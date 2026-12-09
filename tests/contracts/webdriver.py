@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple, Optional, cast
 from typing_extensions import override
 
 from composeui.core._views.navigation import address_of
+from composeui.core.renderer import RendererContainer
 from composeui.core.view import Router
 from composeui.webcore.webapplication import WebApplication
 from tests.webcore.support import _Browser, _element, _find, _widget_id
@@ -294,6 +295,12 @@ class WebDriver:
         (values,) = [values for crumb, values in self._crumbs(view) if crumb == text]
         assert values is not None
         self._send(view, values)
+
+    def tooltip(self, view: View, *, part: Literal["field", "label", "log"] = "field") -> str:
+        renderer = view.renderer
+        if isinstance(renderer, RendererContainer):
+            renderer = renderer.get_renderer(part)
+        return _element(self._page(), _widget_id(renderer)).attributes.get("title") or ""
 
     def _crumbs(self, view: View) -> list[tuple[str, Optional[dict[str, str]]]]:
         """Find the crumbs of `view`'s breadcrumb: each one's text, and its link's post."""

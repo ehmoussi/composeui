@@ -53,6 +53,8 @@ class QDrawing(QWidget):
         self.shapes: list[Shape] = []
         self.bounds: tuple[float, float, float, float] | None = None
         self.description = ""
+        #: the view's `tooltip`, shown in place of the description
+        self.tooltip = ""
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
     @override
@@ -63,7 +65,7 @@ class QDrawing(QWidget):
         """Paint the shapes again and describe them."""
         description = DrawingView.shown_description(self.description, self.shapes)
         self.setAccessibleDescription(description)
-        self.setToolTip(plain_tool_tip(description))
+        self.setToolTip(plain_tool_tip(self.tooltip or description))
         self.update()
 
     @override

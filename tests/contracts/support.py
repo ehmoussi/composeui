@@ -177,3 +177,10 @@ class Driver(Protocol):
     async def click_crumb(self, view: View, text: str) -> None:
         """Click the link of the crumb `text` of `view`'s breadcrumb."""
         ...
+
+    def tooltip(self, view: View, *, part: Literal["field", "label", "log"] = "field") -> str:
+        """Read the tooltip that `view` shows under the pointer; "" for none.
+
+        Of a form row, its `part`'s. Of an action, its toolbar button's.
+        """
+        ...

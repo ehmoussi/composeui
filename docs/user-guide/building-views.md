@@ -239,6 +239,37 @@ view, or a widget in it, has the focus, the `f` key enlarges it, and the footer 
 Textual shows no map or mesh view. The web shows an "Enlarge" button in the view's header, and
 draws the view over the whole window.
 
+## Tooltips
+
+Set `tooltip` to explain a view while the pointer rests on it, for example what a button does:
+
+```python
+from composeui.core.view import ButtonView, LabelRowFloatInputView, MainView, child, define_view
+
+
+@define_view
+class SolverView(MainView):
+    mesh_size: LabelRowFloatInputView = child(
+        LabelRowFloatInputView, label="Mesh size", tooltip="The length of an element's edge"
+    )
+    run: ButtonView = child(ButtonView, text="Run", tooltip="Run the solver on the mesh")
+```
+
+- **Every view.** `tooltip` is a field of each view, empty by default. Set it again to change
+  the text that shows. An empty text shows no tooltip.
+- **Containers.** The tooltip of a row, a column or a form shows over the views in it that have
+  none of their own, on Qt and the web.
+- **Form rows.** A form row's tooltip shows on its field, not on its label. For a longer text,
+  use the row's `help`, which every backend shows (see
+  [Forms and their fields](#forms-and-their-fields)).
+- **Actions.** A toolbar's action shows its tooltip on its button. On the web, its shortcut
+  follows, as in "Run the solver (Alt+Shift+R)".
+- **Texts.** Mark the text with `T("...")` to translate it. A study does not save `tooltip`.
+
+Qt shows the widget's own tooltip. Textual shows a tooltip under the mouse only, and none for a
+dialog. The web gives the view's element a `title`, which the browser shows and which a screen
+reader reads as the view's description. The tooltip of a main view or of a `Menu` shows nowhere.
+
 ## Forms and their fields
 
 A `FormView` shows its rows one above the other, with their labels aligned. A

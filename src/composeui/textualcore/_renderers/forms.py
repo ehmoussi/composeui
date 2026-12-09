@@ -22,6 +22,8 @@ class TextualFormLabelRenderer(TextualWidgetRenderer[FormLabelRowView, Label]):
     A hint rather than a tooltip, which only the mouse shows.
     """
 
+    _is_row_part = True
+
     def __init__(self, view: FormLabelRowView) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(

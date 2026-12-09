@@ -102,6 +102,9 @@ class WebRenderer(Renderer[TView, str]):
     is_labelable: ClassVar[bool] = True
     #: whether the page draws it at its end, whatever holds it, as a dialog
     is_drawn_apart: ClassVar[bool] = False
+    #: whether it draws a part of a form row other than its field, such as its label: the
+    #: row's `tooltip` is its field's
+    _is_row_part: ClassVar[bool] = False
 
     def __init__(self, view: TView) -> None:
         super().__init__(view)
@@ -119,6 +122,8 @@ class WebRenderer(Renderer[TView, str]):
                 "is_enabled": self._refresh_enabled,
             }
         )
+        if not self._hides_tooltip:
+            self._refresh_dispatcher["tooltip"] = self._mark_dirty
         # a mixin of views that mypy can't see a view of the type variable take
         if isinstance(cast("object", view), EnlargeMixin):
             self._refresh_dispatcher.update(
@@ -258,10 +263,22 @@ class WebRenderer(Renderer[TView, str]):
         if oob:
             attributes.append(Markup('hx-swap-oob="true"'))
         attributes.append(Markup('data-cui="{}"').format(self._role))
+        title = self._title()
+        if title:
+            attributes.append(Markup('title="{}"').format(title))
         if self._can_enlarge:
             # what the page's script lifts over the page (`page.js`)
             attributes.append(Markup("data-enlargeable"))
         return Markup(" ").join(attributes)
+
+    @property
+    def _hides_tooltip(self) -> bool:
+        """Whether it leaves the view's `tooltip` to another renderer: a row's to its field."""
+        return self._is_row_part and isinstance(self._view, FormRowView)
+
+    def _title(self) -> str:
+        """Get the root tag's ``title``, the view's `tooltip`; empty for none."""
+        return "" if self._hides_tooltip else self._view.tooltip
 
     @property
     def _can_enlarge(self) -> bool:

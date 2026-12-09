@@ -240,6 +240,7 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
                 "title": self._refresh_title,
                 "is_visible": self._noop,
                 "is_enabled": self._noop,
+                "tooltip": self._noop,
                 "minimum_width": self._noop,
                 "minimum_height": self._noop,
                 "state_filepath": self._noop,

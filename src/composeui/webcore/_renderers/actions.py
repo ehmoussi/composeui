@@ -105,6 +105,8 @@ class WebMenuRenderer(WebRenderer[Menu]):
         self._refresh_dispatcher.update(
             {
                 "is_visible": self._ignore,
+                # a menu of the header shows no tooltip, as on Qt and Textual
+                "tooltip": self._ignore,
                 "title": self._mark_dirty,
             }
         )
@@ -274,12 +276,29 @@ class WebActionRenderer(WebRenderer[ActionView]):
             root_attributes=self._root_attributes(oob=oob), menu_disabled=menu_disabled, item=item
         )
 
+    @override
+    def _title(self) -> str:
+        """Get a button's or a link's tooltip: the view's `tooltip`, then its shortcut.
+
+        Without a `tooltip`, a button whose icon may show alone (a header button, a toolbar
+        button with an icon) is named by its text, and the others name only their shortcut.
+        A menu's item shows its shortcut beside its text.
+        """
+        view = self._view
+        shortcut = _web_shortcut(view.shortcut)
+        if self.placement is Placement.ITEM or self.placement is Placement.OMITTED:
+            return view.tooltip
+        names_itself = self.placement is Placement.BUTTON or (
+            self.placement is Placement.TOOL and _file_icon(view.icon) != ""
+        )
+        text = view.tooltip or (view.text if names_itself or shortcut else "")
+        return f"{text} ({shortcut[0]})" if shortcut else text
+
     def _button_html(self, *, oob: bool) -> Markup:
         """Render a header button: Save the highlighted one, its shortcut in the tooltip."""
         view = self._view
         shortcut = _web_shortcut(view.shortcut)
         text = view.text
-        tooltip = f"{text} ({shortcut[0]})" if shortcut else text
         style = "btn-primary" if isinstance(view, SaveAction) else "btn-ghost"
         icon = _file_icon(view.icon)
         if icon == "":
@@ -287,9 +306,9 @@ class WebActionRenderer(WebRenderer[ActionView]):
                 icon = _icon("new")
             else:
                 icon = _icon("open" if isinstance(view, OpenFileAction) else "save")
-        attributes = Markup(
-            '{root_attributes} class="btn btn-sm {style}" title="{tooltip}"'
-        ).format(root_attributes=self._root_attributes(oob=oob), style=style, tooltip=tooltip)
+        attributes = Markup('{root_attributes} class="btn btn-sm {style}"').format(
+            root_attributes=self._root_attributes(oob=oob), style=style
+        )
         label = Markup('{}<span class="toolbar-label">{}</span>').format(icon, text)
         if not view.is_enabled:
             return Markup('<button {} type="button" disabled>{}</button>').format(attributes, label)
@@ -309,10 +328,6 @@ class WebActionRenderer(WebRenderer[ActionView]):
         label = (
             Markup('{}<span class="toolbar-label">{}</span>').format(icon, text) if icon else text
         )
-        if shortcut:
-            tooltip = Markup(' title="{} ({})"').format(text, shortcut[0])
-        else:
-            tooltip = Markup(' title="{}"').format(text) if icon else Markup()
         is_checked = view.is_checkable and view.is_checked
         active = " btn-active" if is_checked else ""
         pressed = (
@@ -321,13 +336,8 @@ class WebActionRenderer(WebRenderer[ActionView]):
             else ""
         )
         attributes = Markup(
-            '{root_attributes} class="btn btn-ghost btn-sm{active}"{tooltip}{pressed}'
-        ).format(
-            root_attributes=self._root_attributes(oob=oob),
-            active=active,
-            tooltip=tooltip,
-            pressed=pressed,
-        )
+            '{root_attributes} class="btn btn-ghost btn-sm{active}"{pressed}'
+        ).format(root_attributes=self._root_attributes(oob=oob), active=active, pressed=pressed)
         if not self.is_enabled:
             return Markup('<button {} type="button" disabled>{}</button>').format(attributes, label)
         key = Markup(' data-shortcut="{}"').format(shortcut[1]) if shortcut else ""
@@ -343,7 +353,6 @@ class WebActionRenderer(WebRenderer[ActionView]):
         is_current = view.is_checkable and view.is_checked
         shortcut = _web_shortcut(view.shortcut)
         text = view.text
-        tooltip = Markup(' title="{} ({})"').format(text, shortcut[0]) if shortcut else ""
         icon = _file_icon(view.icon)
         label = Markup("{}{}").format(icon, text)
         gap = " gap-2" if icon else ""
@@ -352,25 +361,19 @@ class WebActionRenderer(WebRenderer[ActionView]):
         if not view.is_enabled:
             return Markup(
                 '<a {root_attributes} class="tab tab-disabled{gap}"'
-                ' aria-disabled="true"{tooltip}>{label}</a>'
-            ).format(
-                root_attributes=self._root_attributes(oob=oob),
-                gap=gap,
-                tooltip=tooltip,
-                label=label,
-            )
+                ' aria-disabled="true">{label}</a>'
+            ).format(root_attributes=self._root_attributes(oob=oob), gap=gap, label=label)
         key = Markup(' data-shortcut="{}"').format(shortcut[1]) if shortcut else ""
         # a link a click with Ctrl opens in a new tab (`link_attributes`)
         return Markup(
             '<a {root_attributes} class="{classes}"{link}{current}'
-            '{tooltip} hx-post="/_composeui/widget/{widget_id}"'
+            ' hx-post="/_composeui/widget/{widget_id}"'
             """ hx-vals='{{"event": "triggered"}}' hx-swap="none"{key}>{label}</a>"""
         ).format(
             root_attributes=self._root_attributes(oob=oob),
             classes=classes,
             link=link_attributes(self.href or ""),
             current=current,
-            tooltip=tooltip,
             widget_id=self.widget_id,
             key=key,
             label=label,

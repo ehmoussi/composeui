@@ -11,6 +11,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- Each view has a `tooltip`, a text that Qt, Textual and the web show while the pointer rests
+  on the view. A form row shows it on its field. On the web, a toolbar's action adds its
+  shortcut to it.
+
 - `ThemeMenu` lets the user show the app in its light or dark colors, or in the system's
   scheme. Qt shows it in the menu bar, and the palette of a `Theme` follows the user's choice.
   On Textual, its `scheme` follows the theme that the user picks in the command palette. The

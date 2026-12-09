@@ -681,7 +681,8 @@ class View:
     """The base of every view: a part of the UI that a renderer shows on a backend.
 
     Setting a field of a view pushes the change to its renderer. `is_visible` shows or hides
-    the view, and `is_enabled` enables or disables it.
+    the view, and `is_enabled` enables or disables it. `tooltip` explains the view while the
+    pointer rests on it.
     """
 
     #: key of this view's renderer in the backend's ``RENDERERS`` mapping
@@ -699,6 +700,8 @@ class View:
     # properties
     is_visible: bool = attrs.field(default=True)
     is_enabled: bool = attrs.field(default=True)
+    #: what the view is for, shown while the pointer rests on it; nothing if empty
+    tooltip: str = attrs.field(default="", metadata={UI_TEXT: True})
     # renderer
     renderer: Optional[Union[Renderer[Any, Any], RendererContainer[Any]]] = attrs.field(
         default=None
