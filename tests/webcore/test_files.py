@@ -425,6 +425,29 @@ def test_files_given_together_are_refused_together_and_the_last_ones_stay(
         assert list(uploads.iterdir()) == [kept[0].path.parent]
 
 
+def test_files_refused_together_are_refused_in_the_app_s_language(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(DataFileMainView, "max_upload_size", 1024 * 1024)
+    with _data_files_app() as (client, main_view):
+        main_view.set_language("fr")
+        field = _part(main_view.form.shapes, "field")
+
+        response = client.post(
+            f"/_composeui/widget/{field.widget_id}/file",
+            files=[
+                ("file", ("roads.shp", b"#" * 600_000)),
+                ("file", ("roads.dbf", b"#" * 600_000)),
+            ],
+        )
+
+        status = _swapped(response.text, _widget_id(main_view.notification.renderer))
+        assert status.text == (
+            "Impossible d'ouvrir 'roads.shp' et 1 autre fichier :"
+            " les fichiers dépassent 1 Mio ensemble."
+        )
+
+
 def _wait_for_the_jobs(session: WebSession, main_view: MainView) -> None:
     """Poll as the page does, until the jobs' outcomes have come back."""
     for _ in range(600):
@@ -602,7 +625,9 @@ def test_a_file_path_is_typed_or_uploaded_its_copy_kept_until_the_session_ends()
     result = _pick_file(session, field.widget_id, "notes.md", b"#")
     assert result is not None
     status = _swapped(result[0], _widget_id(main_view.notification.renderer))
-    assert status.text == "Can't open 'notes.md': expected a .csv or .txt or .text file."
+    assert status.text == (
+        "Impossible d'ouvrir 'notes.md' : un fichier .csv ou .txt ou .text est attendu."
+    )
     assert len(picked) == 2
 
     handle_event(field, "reload", {})
