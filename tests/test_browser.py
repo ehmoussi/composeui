@@ -2794,6 +2794,49 @@ def test_back_and_forward_go_through_the_pages_shown(pages_page: Page, pages_bas
     expect(total).to_be_visible()
 
 
+class _HeldResultsApp(WebApplication[PagesMainView]):
+    """Pages whose Submit starts a job, held by `release`, that goes to the results."""
+
+    def __init__(self, release: threading.Event) -> None:
+        super().__init__(build_main_view=PagesMainView)
+        self._release = release
+
+    @override
+    def setup_session(self, main_view: PagesMainView) -> None:
+        def start() -> None:
+            main_view.jobs.start(lambda _job: self._release.wait(10)).finished.connect(
+                lambda _released: main_view.router.navigate("results")
+            )
+
+        main_view.router.inputs.submit.clicked.connect(start)
+
+
+def test_a_job_s_navigation_changes_the_address_and_back_goes_to_the_page_before(
+    browser: Browser,
+) -> None:
+    release = threading.Event()
+    try:
+        with (
+            _serve(_HeldResultsApp(release).create_starlette_app()) as url,
+            browser.new_context(base_url=url) as context,
+        ):
+            page = context.new_page()
+            page.goto("/")
+            with _posted(page):
+                page.get_by_role("button", name="Submit").click()  # the job starts, held
+            expect(page).to_have_url(f"{url}/inputs")
+            release.set()
+            # the jobs' poll brings the results, and their address
+            expect(page.get_by_text("Submitted:")).to_be_visible()
+            expect(page).to_have_url(f"{url}/results")
+
+            page.go_back()
+            expect(page).to_have_url(f"{url}/inputs")
+            expect(page.get_by_role("textbox")).to_be_visible()
+    finally:
+        release.set()
+
+
 def test_a_label_breaks_a_word_longer_than_its_page_rather_than_widening_it(
     pages_page: Page,
 ) -> None:

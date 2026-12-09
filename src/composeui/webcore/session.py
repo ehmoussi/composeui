@@ -328,6 +328,9 @@ class WebSession(RenderTarget):
             main_view.render(RendererType.WEB)
             assert isinstance(main_view.renderer, WebMainRenderer)  # the web's main renderer
             main_view.renderer.logout_url = logout_url
+        #: the route and query of the page at the browser's address: a response that
+        #: brings another page pushes its address (`_moved_to`)
+        self._address = self._shown()
 
     def _mark_loaded_again(self) -> None:
         self._is_loaded_again = True
@@ -512,6 +515,23 @@ class WebSession(RenderTarget):
             router.navigate(route, query)
             return True
 
+    def _shown(self) -> tuple[str, dict[str, str]] | None:
+        """Get the route and query of the page shown; None for an app without pages."""
+        router = self._router
+        return None if router is None else (router.current_route, dict(router.current_query))
+
+    def _moved_to(self) -> str | None:
+        """Get the address of the page shown, if the browser's address is still another one.
+
+        Whatever navigated: an event, or a job's callback that a poll brings. The caller's
+        response pushes it, so it becomes the browser's address.
+        """
+        shown = self._shown()
+        if shown is None or shown == self._address:
+            return None
+        self._address = shown
+        return page_path(*shown)
+
     def page_html(self, reload_instance: str | None = None, style_links: Markup = NO_LINKS) -> str:
         """Get the whole page; with `reload_instance`, it reloads once its server restarts.
 
@@ -520,6 +540,7 @@ class WebSession(RenderTarget):
         with self.lock:
             assert isinstance(self.main_view.renderer, WebMainRenderer)  # rendered when built
             self.take_pending()  # the whole page shows them
+            self._address = self._shown()  # the page's own: it loads at its address
             return self.main_view.renderer.page_html(
                 reload_instance, session_tag=self.page_tag, style_links=style_links
             )
@@ -960,9 +981,6 @@ class WebSession(RenderTarget):
     def _respond(self, apply: Callable[[], None]) -> tuple[str, str | None]:
         """Run `apply` against the tree and return what changed, as `handle_event` does."""
         with self.lock:
-            router = self._router
-            # the page shown: a new one goes in the browser's history
-            shown = None if router is None else (router.current_route, dict(router.current_query))
             main_view = self.main_view
             language, title = main_view.language, main_view.title
             poller = jobs_poller(main_view.jobs)
@@ -986,9 +1004,8 @@ class WebSession(RenderTarget):
             if jobs_poller(main_view.jobs) != poller:
                 body += jobs_poller(main_view.jobs, oob=True)
             body += self._downloads_marker()
-            if router is None or (router.current_route, router.current_query) == shown:
-                return body, None
-            return body, page_path(router.current_route, router.current_query)
+            # a new page goes in the browser's history
+            return body, self._moved_to()
 
     def save_state(self, *, is_save: bool = False) -> tuple[str, bytes, str]:
         """Return a download name, the saved study (`save_study`'s) and its media type.
@@ -1154,19 +1171,21 @@ class WebSession(RenderTarget):
 
         return filename, locked()
 
-    def poll_jobs(self) -> str:
+    def poll_jobs(self) -> tuple[str, str | None]:
         """Render the jobs' poller as it is now, and what changed outside any request.
 
-        The poller fetches this while the main view's jobs run (see `jobs_poller`).
+        The poller fetches this while the main view's jobs run (see `jobs_poller`). Along
+        with the address of the page that a change navigated to, as `handle_event` does
+        (e.g. a job's `finished` callback).
         """
         with self.lock:
             pending = render_dirty(self.take_pending())
             self._remove_replaced_uploads()
             downloads = self._downloads_marker()
             poller = jobs_poller(self.main_view.jobs)
-            return poller + pending + downloads
+            return poller + pending + downloads, self._moved_to()
 
-    def follow(self) -> tuple[str, bool] | None:
+    def follow(self) -> tuple[str, str | None, bool] | None:
         """Render what `poll_jobs` does, for a poller that only follows other sessions.
 
         Along with whether the fetch counts as the user's (`MainView.keeps_live`). None once
@@ -1175,7 +1194,7 @@ class WebSession(RenderTarget):
         with self.lock:
             if self.has_ended:
                 return None
-            return self.poll_jobs(), self.main_view.keeps_live()
+            return *self.poll_jobs(), self.main_view.keeps_live()
 
     @property
     def _downloads(self) -> Downloads:

@@ -403,9 +403,12 @@ def _widget_response(
     logout_url = session.take_log_out()
     if session.closed or logout_url is not None:
         return _leave(request, session, logout_url or "/")
-    # a navigation puts the new page's address in the browser's history
-    headers = _NO_STORE if path is None else {**_NO_STORE, "HX-Push-Url": session.url(path)}
-    return HTMLResponse(body, headers=headers)
+    return HTMLResponse(body, headers=_pushed(session, path))
+
+
+def _pushed(session: WebSession, path: str | None) -> dict[str, str]:
+    """Get a response's headers: a navigation puts the new page's address in the history."""
+    return _NO_STORE if path is None else {**_NO_STORE, "HX-Push-Url": session.url(path)}
 
 
 #: the digits of the most files a page's `count` can say
@@ -674,8 +677,7 @@ def jobs_poll(request: Request) -> Response:
     session = _session(request)
     if session is None:
         return Response(headers=_RELOAD)
-    body = session.poll_jobs()
-    return _polled(request, session, body)
+    return _polled(request, session, *session.poll_jobs())
 
 
 def _follow_poll(request: Request) -> Response:
@@ -696,19 +698,22 @@ def _follow_poll(request: Request) -> Response:
         followed = session.follow()
     if session is None or followed is None:
         return follow_stopped_response(request)
-    body, keeps_live = followed
+    body, path, keeps_live = followed
     if keeps_live:
         store.visit(session_id, user_id, browser)
-    return _polled(request, session, body)
+    return _polled(request, session, body, path)
 
 
-def _polled(request: Request, session: WebSession, body: str) -> Response:
-    """Answer a poll with `body`, or leave if the polled changes logged the user out."""
+def _polled(request: Request, session: WebSession, body: str, path: str | None) -> Response:
+    """Answer a poll with `body`, or leave if the polled changes logged the user out.
+
+    A polled change that navigated, such as a job's callback, pushes the page's `path` too.
+    """
     # e.g. a job's callback logged the user out: the page doesn't wait for a click
     logout_url = session.take_log_out()
     if logout_url is not None:
         return _leave(request, session, logout_url)
-    return HTMLResponse(body, headers=_NO_STORE)
+    return HTMLResponse(body, headers=_pushed(session, path))
 
 
 def state_download(request: Request) -> Response:

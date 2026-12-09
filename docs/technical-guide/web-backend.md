@@ -54,8 +54,10 @@ This is the click of [A button click](architecture.md#a-button-click) on the web
    `to_html(oob=True)` on each, which adds `hx-swap-oob="true"` to the root element. It drops a
    fragment that another dirty fragment contains, else htmx would swap it twice.
 8. **The session adds the page's fragments.** When the event changed the main view's title,
-   language, or running jobs, `_respond` adds their fragments too. When the event opened
-   another page, `_respond` also returns the page's address.
+   language, or running jobs, `_respond` adds their fragments too. When the page shown is no
+   longer the page at the browser's address, `_respond` also returns the page's address. The
+   session keeps the route and query of that address (`_moved_to`): so a page that a thread
+   opened since the last response goes in the history too.
 9. **The route responds.** `_widget_response` sends the fragments as HTML. With a new page, it
    adds `HX-Push-Url`, which puts the address in the browser's history. When the app closed
    (the Exit action), it drops the session and responds with `HX-Redirect` to `/`.
@@ -67,7 +69,8 @@ returns, in the batch that `_respond` opens around it, and before step 7. The fi
 mark their renderers dirty, as in step 6, so their fragments go out in the same response.
 
 The other routes follow the same steps. `widget_file` gives an upload to the session in place of
-a form. `jobs_poll` runs no event: its response sends the changes that the threads made.
+a form. `jobs_poll` runs no event: its response sends the changes that the threads made, with
+`HX-Push-Url` when they opened another page, such as a job's `finished` callback.
 
 ## Requests and updates
 

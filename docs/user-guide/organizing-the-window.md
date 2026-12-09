@@ -49,8 +49,9 @@ The page shown is navigation, not study data: saving, opening, and New leave it 
 
 Qt docks the toolbar as a `QToolBar`. Textual shows a row of buttons at the top. The web puts the
 toolbar in the page header, with a web address per page. Each page shown goes in the browser's
-history: Back and Forward show the page again. A middle click, or a click with Ctrl, on a toolbar
-entry opens its page in a new tab of the browser.
+history: Back and Forward show the page again. A page that code shows outside a request, such as
+in a job's `finished` callback, goes in the history too, with the update that shows it. A middle
+click, or a click with Ctrl, on a toolbar entry opens its page in a new tab of the browser.
 
 Qt and Textual keep a history of the pages shown too, for Back and Forward:
 

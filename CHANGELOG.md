@@ -602,6 +602,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, a page that code shows outside a request, such as in a job's `finished` callback,
+  now changes the page's address too. Before, the update that showed the page left the address
+  of the page before it, so a reload or a bookmark went back to that page.
+
 - On Qt, a window no longer disappears and comes back elsewhere the first time it shows a
   `MeshView`, such as on a page shown for the first time. Before, VTK's OpenGL canvas changed
   the shown window's surface, and Qt made the window again. Now the window gets an OpenGL
