@@ -85,7 +85,11 @@ class _TextualLayoutRenderer(TextualWidgetRenderer[TLayout, TWidget]):
 
     @staticmethod
     def _refresh_frame(_view: TLayout, widget: TWidget, frame: Frame) -> None:
-        widget.styles.border = ("round", "gray")
+        if frame.tone is None:
+            widget.styles.border = ("round", "gray")
+        else:
+            # in the theme's colors, which a style set here can't name
+            widget.add_class(f"-tone-{frame.tone.name.lower()}")
         widget.styles.padding = (0, 1)
         widget.border_title = Content(frame.title)
 

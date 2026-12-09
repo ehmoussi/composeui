@@ -16,7 +16,7 @@ from composeui.core._stylesheets import COMMENT, IMPORT, SCHEME, URL
 
 if TYPE_CHECKING:
     import re
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from qtpy.QtWidgets import QApplication
 
@@ -115,6 +115,7 @@ class AppStylesheet(QObject):
         super().__init__(app)
         self._app = app
         self._stylesheet = stylesheet
+        self.rules = OwnRules()
         hints = app.styleHints()
         hints.colorSchemeChanged.connect(self.show_scheme)
         self.show_scheme(hints.colorScheme())
@@ -122,4 +123,35 @@ class AppStylesheet(QObject):
     @Slot(Qt.ColorScheme)
     def show_scheme(self, _scheme: Qt.ColorScheme) -> None:
         """Set the stylesheet again, for the palette of the scheme."""
-        self._app.setStyleSheet(self._stylesheet)
+        self.set_stylesheet()
+
+    @property
+    def has_stylesheet(self) -> bool:
+        """Tell whether the app has a stylesheet of its own."""
+        return self._stylesheet != ""
+
+    def set_stylesheet(self) -> None:
+        """Set ComposeUI's rules, then the app's stylesheet, which wins over them."""
+        self._app.setStyleSheet(self.rules.made() + self._stylesheet)
+
+
+class OwnRules:
+    """ComposeUI's rules of the app's stylesheet, made again with each color scheme.
+
+    Only once a view needs them, e.g. a frame of a tone: an app with a stylesheet draws each
+    widget slower. They come before the app's stylesheet, whose rules win over them.
+    """
+
+    def __init__(self) -> None:
+        self._makers: list[Callable[[], str]] = []
+
+    def add(self, make: Callable[[], str]) -> bool:
+        """Add the rules that `make` makes, unless they are in; get whether they were added."""
+        if make in self._makers:
+            return False
+        self._makers.append(make)
+        return True
+
+    def made(self) -> str:
+        """Get the rules, in the current palette and theme."""
+        return "".join(make() for make in self._makers)

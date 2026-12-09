@@ -18,11 +18,13 @@ from composeui.core.registry import RendererType
 from composeui.core.view import (
     FILL,
     ButtonVariant,
+    Frame,
     LabelView,
     MainView,
     TableView,
     TabPage,
     TabView,
+    Tone,
     define_view,
 )
 from composeui.webcore._renderers.navigation import WebMainRenderer
@@ -36,7 +38,7 @@ from composeui.webcore.webrenderer import (
 )
 from tests.expander import RecordMainView
 from tests.filling import LogMainView, PanesMainView
-from tests.frames import FramedMainView
+from tests.frames import FramedMainView, ToneColumn, TonedFramesMainView
 from tests.latepages import LatePagesMainView
 from tests.listview import PIPES, PipeExpander, PipesMainView
 from tests.partial import PartialMainView, UnregisteredView
@@ -64,6 +66,41 @@ from tests.webcore.support import (
     _swapped,
     _widget_id,
 )
+
+
+@pytest.mark.parametrize(
+    ("tone", "colors"),
+    [
+        (Tone.NEUTRAL, {"border-base-300", "bg-base-200"}),
+        (Tone.INFO, {"border-info", "bg-info/10"}),
+        (Tone.SUCCESS, {"border-success", "bg-success/10"}),
+        (Tone.WARNING, {"border-warning", "bg-warning/10"}),
+        (Tone.ERROR, {"border-error", "bg-error/10"}),
+    ],
+)
+def test_a_frame_of_a_tone_takes_its_colors_and_a_frame_inside_keeps_its_own(
+    tone: Tone, colors: set[str]
+) -> None:
+    view = TonedFramesMainView(toned=ToneColumn(frame=Frame(title="State", tone=tone)))
+    app = WebApplication(build_main_view=lambda: view).create_starlette_app()
+    with _Browser(app) as client:
+        page = client.get("/").text
+
+    def fieldset(renderer: object) -> tuple[set[str], str | None]:
+        """Get the frame's classes, and the tone that an app's stylesheet selects it by."""
+        element = _element(page, _widget_id(renderer))
+        assert element.tag == "fieldset"
+        classes = set(str(element.attributes.get("class")).split())
+        return classes, element.attributes.get("data-cui-tone")
+
+    toned, toned_hook = fieldset(view.toned.renderer)
+    assert colors <= toned
+    assert "border-base-300" not in toned or tone is Tone.NEUTRAL
+    assert toned_hook == tone.name.lower()
+    inside, inside_hook = fieldset(view.toned.details.renderer)
+    assert "border-base-300" in inside
+    assert not any(name.startswith("bg-") for name in inside)
+    assert inside_hook is None
 
 
 def test_a_layout_frame_shows_its_title_as_text_and_is_swapped_when_translated() -> None:

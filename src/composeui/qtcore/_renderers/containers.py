@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Optional, TypeVar, cast
 
 from qtpy.QtCore import Qt
+from qtpy.QtGui import QColor, QPalette
 from qtpy.QtWidgets import (
+    QApplication,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -20,7 +22,7 @@ from qtpy.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from typing_extensions import override
+from typing_extensions import assert_never, override
 
 from composeui.core._views.base import filled_view
 from composeui.core._views.dialogs import dialogs_in
@@ -39,11 +41,13 @@ from composeui.core.view import (
     SplitterView,
     TabPage,
     TabView,
+    Tone,
     VerticalView,
     View,
 )
 from composeui.qtcore._renderers.forms import _widget_of
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
+from composeui.qtcore.theme import add_own_rules, set_theme_style, theme_color
 from composeui.qtcore.widgets.qcolumnlayout import QColumnLayout
 from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qexpander import QExpander
@@ -170,6 +174,59 @@ class _QtLayoutRenderer(QtWidgetRenderer[TLayout, QWidget]):
     def _refresh_frame(_view: TLayout, widget: QWidget, frame: Frame) -> None:
         assert isinstance(widget, QGroupBox)
         widget.setTitle(frame.title)
+        if frame.tone is not None:
+            # The rules name the frame by properties, not by its type alone: a frame inside it
+            # keeps its own look.
+            widget.setProperty("cuiTone", frame.tone.name.lower())
+            widget.setProperty("cuiTitled", "true" if frame.title else "false")
+            # In the app's stylesheet, if it has one, before the app's own rules, which can
+            # change a tone: Qt prefers a widget's own rules to any of the app's.
+            if not add_own_rules(cast("QApplication", QApplication.instance()), _tone_rules):
+                set_theme_style(widget, _tone_rules)
+
+
+def _tone_rules() -> str:
+    """Get the rules of the frames of a tone, in the current theme's colors."""
+    # Once a stylesheet draws a group box, Qt leaves the title's place to it: above the
+    # border, as the style draws a plain frame's.
+    rules = [
+        'QGroupBox[cuiTitled="true"] { margin-top: 1.4em; }',
+        'QGroupBox[cuiTitled="true"]::title { subcontrol-origin: margin; left: 0; }',
+    ]
+    for tone in Tone:
+        border, background = _tone_colors(tone)
+        rules.append(
+            f'QGroupBox[cuiTone="{tone.name.lower()}"] {{ border: 1px solid {border};'
+            f" border-radius: 4px; background-color: {background}; }}"
+        )
+    return "".join(rules)
+
+
+def _tone_colors(tone: Tone) -> tuple[str, str]:
+    """Get the colors of a frame's border and background, in the current theme."""
+    if tone is Tone.NEUTRAL:
+        # the text's color, faint: gray over the window, light or dark
+        text = QApplication.palette().color(QPalette.ColorRole.Text)
+        return _tint(text.name(), border=90, background=16)
+    if tone is Tone.INFO:
+        return _tint(theme_color("info", "#2563eb"))
+    if tone is Tone.SUCCESS:
+        return _tint(theme_color("success", "#16a34a"))
+    if tone is Tone.WARNING:
+        return _tint(theme_color("warning", "#d97706"))
+    if tone is Tone.ERROR:
+        return _tint(theme_color("error", "#dc2626"))
+    assert_never(tone)
+
+
+def _tint(color: str, *, border: int = 255, background: int = 26) -> tuple[str, str]:
+    """Get `color` at the opacities of a border and a background, out of 255.
+
+    A tenth of the color by default, as on the web: Qt reads an alpha out of 255, not a
+    percentage.
+    """
+    red, green, blue = QColor(color).red(), QColor(color).green(), QColor(color).blue()
+    return f"rgba({red}, {green}, {blue}, {border})", f"rgba({red}, {green}, {blue}, {background})"
 
 
 class QtHorizontalRenderer(_QtLayoutRenderer[HorizontalView]):

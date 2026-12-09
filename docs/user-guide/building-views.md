@@ -165,10 +165,43 @@ class ReportView(MainView):
 Set the frame when you build the layout. A study does not save or restore it. A title marked
 with `T(...)` follows the app's language.
 
+Give the frame a `Tone` to tint its border and its background with a color of the theme, for
+example around an error and a button that goes to it in the log:
+
+```python
+from composeui.core.view import Frame, Tone
+
+error: ErrorView = child(ErrorView, frame=Frame(title=T("Error"), tone=Tone.ERROR))
+```
+
+The tones are `NEUTRAL` (gray), `INFO`, `SUCCESS`, `WARNING`, and `ERROR`, as for a table
+cell's [badge](tables.md#how-cells-and-headers-look). The views inside the frame keep their own
+colors, and so does a frame inside it. The tint follows the theme and its light or dark scheme.
+To show a tone only while it applies, such as an error, set the layout's `is_visible` to `False`
+the rest of the time.
+
 Qt uses a `QGroupBox`. Textual draws a border with the title on its top edge. The web uses a
 `<fieldset>` with a `<legend>` for the title. On the web, grids and rows with stretch stack
 when the width inside the frame is less than 42rem. To change the web border,
 select `[data-cui-frame]` in a [web stylesheet](running-the-app.md#change-the-look-of-the-web-app).
+
+With a tone, the frame's border is the tone's color, and its background a tenth of it over the
+page's, on Qt and the web. `NEUTRAL` takes the theme's gray colors on the web, and on Qt the
+text's color, faint. Qt draws the frame with a stylesheet, with its title above the border as
+the style draws a plain frame's. Textual has no info color: `INFO` takes the theme's primary
+color, and each background the color's muted variant (`$error-muted`).
+
+The theme's colors change the tones on each backend (see
+[Give the app its own colors](running-the-app.md#give-the-app-its-own-colors)). To change one
+tone only, select it in the app's stylesheets:
+
+- **Qt:** `QGroupBox[cuiTone="neutral"] { background-color: #eef2ff; }` in a
+  [`QtStyle` stylesheet](running-the-app.md#change-the-look-of-the-qt-app).
+- **The web:** `[data-cui-tone="neutral"] { background-color: #eef2ff; }` in a
+  [web stylesheet](running-the-app.md#change-the-look-of-the-web-app).
+
+The tone's name is in lowercase: `neutral`, `info`, `success`, `warning`, or `error`. Textual
+has no stylesheet of the app's.
 
 ### Fill the window's height
 

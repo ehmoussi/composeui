@@ -10,6 +10,7 @@ pytest.importorskip("textual_fspicker")
 from typing import TYPE_CHECKING
 
 from attrs import Factory
+from textual.color import Color
 from textual.containers import VerticalScroll
 from textual.widget import Widget
 from textual.widgets import (
@@ -22,10 +23,12 @@ from textual.widgets.collapsible import CollapsibleTitle
 from composeui.core.application import _add_reference_to_signals
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    Frame,
     LabelView,
     MainView,
     TabPage,
     TabView,
+    Tone,
     View,
     define_view,
 )
@@ -39,7 +42,7 @@ from composeui.textualcore.widgets.composetoolbar import ComposeToolbarButton
 from examples.pipeform import PipeMainView
 from tests.expander import RecordMainView
 from tests.filling import CONSOLE_HEIGHT, LogMainView, PanesMainView
-from tests.frames import FramedMainView
+from tests.frames import FramedMainView, ToneColumn, TonedFramesMainView
 from tests.grid import GridMainView
 from tests.horizontal import (
     AlignedMainView,
@@ -77,6 +80,49 @@ async def test_layout_frames_enclose_their_widgets_and_show_the_translated_title
 
         view.set_language("fr")
         assert row.border_title == "Forme"
+
+
+@pytest.mark.parametrize(
+    ("tone", "border", "background"),
+    [
+        (Tone.NEUTRAL, "foreground", "panel"),  # its border a faint one
+        (Tone.INFO, "primary", "primary-muted"),  # Textual has no info color
+        (Tone.SUCCESS, "success", "success-muted"),
+        (Tone.WARNING, "warning", "warning-muted"),
+        (Tone.ERROR, "error", "error-muted"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_frame_of_a_tone_takes_its_theme_colors_and_a_frame_inside_keeps_its_own(
+    tone: Tone, border: str, background: str
+) -> None:
+    view = TonedFramesMainView(toned=ToneColumn(frame=Frame(title="State", tone=tone)))
+    view.render(RendererType.TEXTUAL)
+    app = _app_of(view)
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        frame, inside = _widget(view.toned), _widget(view.toned.details)
+
+        def expected() -> tuple[Color, Color]:
+            variables = app.get_css_variables()
+            color = Color.parse(variables[border])
+            faint = color.with_alpha(0.4) if tone is Tone.NEUTRAL else color
+            return faint, Color.parse(variables[background])
+
+        assert (frame.styles.border.top, frame.styles.background) == (
+            ("round", expected()[0]),
+            expected()[1],
+        )
+        assert frame.border_title == "State"
+        assert inside.styles.border.top == ("round", Color.parse("gray"))
+        assert inside.styles.background.a == 0
+
+        # in the colors of the theme shown, as it changes
+        shown = expected()[1]
+        app.theme = "textual-light" if app.current_theme.dark else "textual-dark"
+        await pilot.pause()
+        assert expected()[1] != shown
+        assert frame.styles.background == expected()[1]
 
 
 @pytest.mark.asyncio

@@ -18,6 +18,7 @@ from composeui.core.theme import (
     shapes_of,
 )
 from composeui.core.view import ColorScheme
+from composeui.qtcore.style import AppStylesheet, OwnRules
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -52,6 +53,7 @@ class AppTheme(QObject):
         self._choice = ColorScheme.SYSTEM
         #: whether the palette shown is the dark one; None before the first
         self._is_dark: Optional[bool] = None
+        self.rules = OwnRules()
         # the native styles of Windows and macOS draw some widgets without the palette
         app.setStyle("Fusion")
         families = [] if theme.font is None else font_families(theme.font)
@@ -96,13 +98,23 @@ class AppTheme(QObject):
         }
         self.fill_styles = {name: _fill_style(self.colors, name) for name in ("error", "success")}
         self._app.setPalette(_palette(self.colors))
-        if self._shapes or self._stylesheet:
+        self.set_stylesheet()
+        self.changed.emit()
+
+    @property
+    def has_stylesheet(self) -> bool:
+        """Tell whether the app has a stylesheet: the theme's shapes, or its own."""
+        return bool(self._shapes or self._stylesheet)
+
+    def set_stylesheet(self) -> None:
+        """Set the theme's rules, then ComposeUI's, then the app's stylesheet, which wins."""
+        if self.has_stylesheet:
+            rules = self.rules.made()
             shapes = ""
             if self._shapes:
                 shapes = _shape_style(self._shapes, self.colors, _write_images(self.colors))
             # Qt reads a `palette(...)` color of the app's stylesheet once: set it again
-            self._app.setStyleSheet(shapes + self._stylesheet)
-        self.changed.emit()
+            self._app.setStyleSheet(shapes + rules + self._stylesheet)
 
 
 #: the theme of the running app, if it has one
@@ -135,6 +147,23 @@ def choose_scheme(choice: ColorScheme) -> None:
         assert_never(choice)
     if _current is not None:
         _current.choose(choice)
+
+
+def add_own_rules(app: QApplication, make: Callable[[], str]) -> bool:
+    """Put the rules that `make` makes in the app's stylesheet, before the app's own, once.
+
+    `make` runs again with each color scheme, in its palette and theme. Get False, and put
+    nothing, when the app has no stylesheet: the caller sets the rules on its widget instead,
+    as only that widget's children then take Qt's longer time to make a widget of a stylesheet.
+    """
+    owner: AppTheme | AppStylesheet | None = _current
+    if owner is None:
+        owner = app.findChild(AppStylesheet, options=Qt.FindChildOption.FindDirectChildrenOnly)
+    if owner is None or not owner.has_stylesheet:
+        return False
+    if owner.rules.add(make):
+        owner.set_stylesheet()
+    return True
 
 
 def _forget_theme() -> None:
