@@ -410,12 +410,12 @@ ENUM_TABLES_LEFT = {
     ("composeui/qtcore/widgets/qmarkicon.py", "NodeMark"): 1,
     ("composeui/qtcore/widgets/qmesh.py", "CellType"): 1,
     ("composeui/qtcore/widgets/qtextrole.py", "TextRole"): 2,
-    ("composeui/qtcore/widgets/qtexttable.py", "BadgeRole"): 1,
+    ("composeui/qtcore/widgets/qtexttable.py", "Tone"): 1,
     ("composeui/textualcore/_renderers/containers.py", "Align"): 1,
     ("composeui/textualcore/_renderers/content.py", "LogType"): 2,
     ("composeui/textualcore/_renderers/controls.py", "ButtonVariant"): 1,
     ("composeui/textualcore/widgets/composedrawing.py", "TextAnchor"): 1,
-    ("composeui/textualcore/widgets/composetable.py", "BadgeRole"): 1,
+    ("composeui/textualcore/widgets/composetable.py", "Tone"): 1,
     ("composeui/textualcore/widgets/composetree.py", "NodeMark"): 1,
     ("composeui/webcore/_renderers/containers.py", "Align"): 4,
     ("composeui/webcore/_renderers/content.py", "LogType"): 2,
@@ -425,7 +425,7 @@ ENUM_TABLES_LEFT = {
     ("composeui/webcore/_renderers/graphics.py", "LineWeight"): 1,
     ("composeui/webcore/_renderers/graphics.py", "TextAnchor"): 1,
     ("composeui/webcore/_renderers/navigation.py", "PageWidth"): 1,
-    ("composeui/webcore/_renderers/tables.py", "BadgeRole"): 1,
+    ("composeui/webcore/_renderers/tables.py", "Tone"): 1,
     ("composeui/webcore/webrenderer.py", "NodeMark"): 1,
 }
 

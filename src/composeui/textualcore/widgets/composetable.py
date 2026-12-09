@@ -17,11 +17,11 @@ from composeui.core._views.tables import PLAIN_CELL
 from composeui.core.signal import Signal, SignalNoArgs
 from composeui.core.view import (
     CHECKED_TEXTS,
-    BadgeRole,
     CellKind,
     CellStyle,
     CellWidget,
     HeaderGroup,
+    Tone,
     replace_cell,
 )
 from composeui.textualcore.widgets.composefilepathinput import (
@@ -53,11 +53,11 @@ _BOXES = {True: "\u2611", False: "\u2610", None: "\u25a3"}
 
 #: a badge's colors by its role: black text, which reads on each in any terminal's theme
 _BADGE_STYLES: Final = {
-    BadgeRole.NEUTRAL: Style(color="black", bgcolor="grey70"),
-    BadgeRole.INFO: Style(color="black", bgcolor="dodger_blue1"),
-    BadgeRole.SUCCESS: Style(color="black", bgcolor="green3"),
-    BadgeRole.WARNING: Style(color="black", bgcolor="orange1"),
-    BadgeRole.ERROR: Style(color="black", bgcolor="red1"),
+    Tone.NEUTRAL: Style(color="black", bgcolor="grey70"),
+    Tone.INFO: Style(color="black", bgcolor="dodger_blue1"),
+    Tone.SUCCESS: Style(color="black", bgcolor="green3"),
+    Tone.WARNING: Style(color="black", bgcolor="orange1"),
+    Tone.ERROR: Style(color="black", bgcolor="red1"),
 }
 
 
