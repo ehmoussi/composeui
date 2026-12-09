@@ -2148,6 +2148,11 @@ def test_a_menu_button_opens_by_click_or_key_and_closes_on_the_entry_picked(
     expect(page.get_by_text("Previewed")).to_be_visible()
     expect(reload).to_be_hidden()
 
+    more.click()
+    expect(reload).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(reload).to_be_hidden()
+
 
 def test_a_menu_button_at_a_row_s_end_opens_its_list_within_a_phone_s_window(
     menu_button_page: Page,
@@ -6930,6 +6935,31 @@ def test_a_drop_down_list_opens_as_wide_as_its_choices_and_within_the_window(
                     assert opened["x"] + opened["width"] <= width
                     page.get_by_role("heading", name="Compact").click()
                     expect(content).to_be_hidden()
+        context.close()
+
+
+def test_escape_closes_a_drop_down_list_or_a_menu_that_the_focus_holds_open(
+    browser: Browser,
+) -> None:
+    with _serve(WebApplication(build_main_view=CompactMainView).create_starlette_app()) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+        groups = page.get_by_role("button", name="Groups", exact=True)
+        search = page.locator(".dropdown").filter(has=groups).get_by_role("searchbox")
+        groups.click()
+        with _posted(page):
+            search.press_sequentially("north")
+        search.press("Escape")
+        expect(search).to_be_hidden()
+        groups.click()
+        expect(search).to_have_value("north")  # closed, not emptied as a search field is
+
+        page.get_by_role("button", name="Theme").click()
+        dark = page.get_by_role("button", name="Dark")
+        expect(dark).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(dark).to_be_hidden()
         context.close()
 
 

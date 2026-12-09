@@ -460,10 +460,10 @@ class StudyActions(HorizontalView):
   included.
 
 Qt shows a `QPushButton` with an arrow, which opens a `QMenu`. The web shows a button with a
-chevron, which opens a drop-down list. Textual shows a button with a ▾ sign, which opens a
-list of the entries under it. On Textual, the user picks an entry with a click, or with the
-arrow keys and Enter. Escape or a click outside closes the list. Unlike a menu's, every
-entry is within the user's reach on Textual, with or without a shortcut.
+chevron, which opens a drop-down list, and Escape closes it. Textual shows a button with a ▾
+sign, which opens a list of the entries under it. On Textual, the user picks an entry with a
+click, or with the arrow keys and Enter. Escape or a click outside closes the list. Unlike a
+menu's, every entry is within the user's reach on Textual, with or without a shortcut.
 
 ## Toolbars
 

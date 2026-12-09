@@ -602,6 +602,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, Escape closes the list of a `MultiComboBoxView` or a `MenuButtonView`, and the
+  header's menus, as it closes the list of a `ComboBoxView` with a search. Before, only a click
+  outside closed them. In a multi-combobox's search field, Escape no longer clears the text.
+
 - On the web, the open list of a `MultiComboBoxView`, or of a `ComboBoxView` with a search, is as
   wide as its choices, up to the window's width. Before, it was as wide as the closed list. In a
   row without shares, that is the width of the chosen label, such as "None", which cut the
