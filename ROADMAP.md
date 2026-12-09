@@ -205,6 +205,10 @@ Not on Textual.
   such as a MED file's ELNO stress, kept as one array with an offset per cell, as VTK's
   quadrature data is. The drawn surface gives each face its own corners, so the jumps between
   cells show and no mean hides a peak. The mesh's points stay shared.
+- **A fit on the cells' outline** (Later). The fit takes the box of the cells drawn, along x, y
+  and z: a part askew to the axes, or round, leaves a margin where the box's corners pass it.
+  The server projects the points drawn instead, and sends the outline that the page fits at its
+  width, as it sends the box's corners today.
 
 ## Geometry
 
