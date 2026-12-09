@@ -392,7 +392,9 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   a PyVista dataset, and `Mesh.from_vtk` one of a VTK dataset, each with the other library's
   fields (`fields=` names those to keep;
   `from_medcoupling(mesh, fields=[...])` takes `MEDCouplingFieldDouble`s). `camera=None` fits
-  the mesh. `other_cells` draws the cells outside
+  the cells drawn at the view's size, a `CameraPreset` fits them from its side, and a
+  `MeshCamera` stays; after `camera_changed`, `camera` is a `MeshCamera`. `other_cells` draws
+  the cells outside
   `shown_groups`. `Mesh(..., fields={name: MeshField(values, on=FieldLocation.POINTS)})` holds
   fields; `shown_field`, `shown_component` (`None`: the magnitude), `field_range` and
   `color_scale` color the mesh by one, with a legend. The study saves the camera,

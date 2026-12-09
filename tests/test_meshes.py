@@ -13,7 +13,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from composeui.core._views.meshes import field_coloring, mesh_surface
+from composeui.core._views.meshes import field_coloring, mesh_fit, mesh_surface
 from composeui.core.colorscale import ColorScale
 from composeui.core.view import (
     CameraPreset,
@@ -207,32 +207,46 @@ def test_a_camera_refuses_a_view_it_cannot_take(arguments: dict[str, Any], messa
         MeshCamera(**arguments)
 
 
-def _corners_seen(camera: MeshCamera, mesh: Mesh) -> bool:
-    """Tell whether each point of `mesh` stands in the camera's cone of view."""
+def _share(camera: MeshCamera, points: Any, aspect: float = 1.0) -> float:
+    """Get the share of a view's width or height that `points` take, the larger of the two.
+
+    In a view `aspect` times as wide as high, whose camera sees VTK's 30 degrees top to bottom,
+    from the center to each edge: above 1, a point is out of the view.
+    """
     position = np.array(camera.position)
-    axis = np.array(camera.focal_point) - position
-    axis /= np.linalg.norm(axis)
-    rays = mesh.points - position
-    angles = np.degrees(np.arccos(rays @ axis / np.linalg.norm(rays, axis=1)))
-    return bool((angles <= 15 + 1e-9).all())
+    sight = np.array(camera.focal_point) - position
+    sight /= np.linalg.norm(sight)
+    right = np.cross(sight, camera.view_up)
+    right /= np.linalg.norm(right)
+    up = np.cross(right, sight)
+    rays = np.asarray(points, dtype=float) - position
+    depth = rays @ sight
+    assert (depth > 0).all()
+    slope = math.tan(math.radians(15))
+    across = np.abs(rays @ right) / depth / (slope * aspect)
+    along = np.abs(rays @ up) / depth / slope
+    return float(max(across.max(), along.max()))
 
 
-def test_the_fitted_camera_sees_the_whole_mesh_from_its_side() -> None:
+def test_the_fitted_camera_fills_a_square_view_with_the_whole_mesh_from_its_side() -> None:
     block = Mesh([[x, y, z] for x in (0, 4) for y in (1, 2) for z in (-1, 0)], {})
     camera = MeshView.fitted_camera(block)
     assert camera.focal_point == (2, 1.5, -0.5)
-    assert _corners_seen(camera, block)
+    assert _share(camera, block.points) == pytest.approx(0.9)
     position = np.array(camera.position) - np.array(camera.focal_point)
     assert (position[0] > 0, position[1] < 0, position[2] > 0) == (True, True, True)
     flat = Mesh([[0, 0], [3, 0], [0, 1]], {})
     flat_camera = MeshView.fitted_camera(flat)
-    assert _corners_seen(flat_camera, flat)
+    assert _share(flat_camera, flat.points) == pytest.approx(0.9)
     assert flat_camera.position[:2] == flat_camera.focal_point[:2]
     assert flat_camera.position[2] > 0
     assert flat_camera.view_up == (0, 1, 0)
     assert MeshView.fitted_camera(None).focal_point == (0, 0, 0)
+    # no size on the screen: a camera in front of it all the same
     point = Mesh([[1, 1, 1]], {})
     assert MeshView.fitted_camera(point).focal_point == (1, 1, 1)
+    line = Mesh([[0, 0, 0], [0, 0, 2]], {})
+    assert _share(MeshView.preset_camera(line, CameraPreset.TOP), line.points) == 0
 
 
 @pytest.mark.parametrize(
@@ -247,27 +261,65 @@ def test_the_fitted_camera_sees_the_whole_mesh_from_its_side() -> None:
         (CameraPreset.ISO, (1, -1, 1), (0, 0, 1)),
     ],
 )
-def test_a_preset_camera_sees_the_whole_mesh_from_its_side(
+def test_a_preset_camera_fills_a_square_view_with_the_whole_mesh_from_its_side(
     preset: CameraPreset, side: tuple[int, int, int], view_up: tuple[int, int, int]
 ) -> None:
     # long along x: a camera too close to see it from the front sees it from the side
     block = Mesh([[x, y, z] for x in (0, 10) for y in (1, 2) for z in (-1, 0)], {})
     camera = MeshView.preset_camera(block, preset)
     assert camera.focal_point == (5, 1.5, -0.5)
-    assert _corners_seen(camera, block)
+    assert _share(camera, block.points) == pytest.approx(0.9)
     sight = np.array(camera.position) - np.array(camera.focal_point)
     assert np.allclose(sight / np.linalg.norm(sight), np.array(side) / np.linalg.norm(side))
     assert camera.view_up == view_up
 
 
-@pytest.mark.parametrize("automatic", [False, True])
+@pytest.mark.parametrize("aspect", [0.5, 1.0, 2.0, 4.0])
+def test_a_fit_fills_a_view_of_any_width_and_comes_nearer_in_a_wide_one(aspect: float) -> None:
+    beam = Mesh([[x, y, z] for x in (0, 10) for y in (0, 1) for z in (0, 1)], {})
+    fit = mesh_fit(beam, [], OtherCells.TRANSPARENT, CameraPreset.FRONT)
+    camera = fit.camera(aspect)
+    assert _share(camera, beam.points, aspect) == pytest.approx(0.9)
+    # the beam along the width: a wider view takes it nearer, up to its height's limit
+    square = np.linalg.norm(np.subtract(fit.camera(1.0).position, fit.focal_point))
+    distance = np.linalg.norm(np.subtract(camera.position, fit.focal_point))
+    assert bool(distance < square) is (aspect > 1)
+
+
+def test_a_fit_fills_the_view_with_the_groups_shown_alone_and_else_with_the_mesh() -> None:
+    hexahedra = [[4 * i + corner for corner in (0, 4, 6, 2, 1, 5, 7, 3)] for i in range(3)]
+    points = [[x, y, z] for x in range(4) for y in (0, 1) for z in (0, 1)]
+    # a line cell before the hexahedra: a group's cells numbered past the other kinds'
+    mesh = Mesh(
+        points,
+        {CellType.LINE: [[0, 1]], CellType.HEXAHEDRON: hexahedra},
+        {"end": [3], "start": [0, 1], "none": []},
+    )
+    end = mesh_fit(mesh, ["end"], OtherCells.HIDDEN, CameraPreset.FRONT)
+    assert end.focal_point == (2.5, 0.5, 0.5)
+    end_points = [[x, y, z] for x in (2, 3) for y in (0, 1) for z in (0, 1)]
+    assert _share(end.camera(1.0), end_points) == pytest.approx(0.9)
+    start = mesh_fit(mesh, ["start"], OtherCells.HIDDEN, CameraPreset.FRONT)
+    assert start.focal_point == (0.5, 0.5, 0.5)
+    # the other cells drawn, or no cell shown: the whole mesh
+    for groups, other_cells in [(["end"], OtherCells.TRANSPARENT), (["none"], OtherCells.HIDDEN)]:
+        assert mesh_fit(mesh, groups, other_cells, None).focal_point == (1.5, 0.5, 0.5)
+
+
+@pytest.mark.parametrize(
+    "camera",
+    [
+        None,
+        CameraPreset.TOP,
+        MeshCamera(position=(5, 4, 3), focal_point=(0, 0, 0), view_up=(0, 1, 0)),
+    ],
+)
 def test_a_mesh_view_state_keeps_its_camera_groups_and_field_but_not_its_mesh_or_range(
-    tmp_path: Path, automatic: bool
+    tmp_path: Path, camera: MeshCamera | CameraPreset | None
 ) -> None:
     original = MeshMainView()
     original.mesh.mesh = Mesh(_POINTS, {CellType.TETRA: [[0, 1, 2, 3]]}, {"volume": [0]})
-    camera = MeshCamera(position=(5, 4, 3), focal_point=(0, 0, 0), view_up=(0, 1, 0))
-    original.mesh.camera = None if automatic else camera
+    original.mesh.camera = camera
     original.mesh.shown_groups = ["volume"]
     original.mesh.other_cells = OtherCells.HIDDEN
     original.mesh.edges = False
@@ -284,7 +336,7 @@ def test_a_mesh_view_state_keeps_its_camera_groups_and_field_but_not_its_mesh_or
     assert "color_scale" not in saved
     restored = MeshMainView()
     restored.load_state(path)
-    assert restored.mesh.camera == (None if automatic else camera)
+    assert restored.mesh.camera == camera
     assert restored.mesh.shown_groups == ["volume"]
     assert restored.mesh.other_cells is OtherCells.HIDDEN
     assert (restored.mesh.shown_field, restored.mesh.shown_component) == ("Displacement", 1)

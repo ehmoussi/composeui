@@ -48,13 +48,21 @@ from vtkmodules.vtkInteractionWidgets import (
     vtkCameraOrientationRepresentation,
     vtkCameraOrientationWidget,
 )
-from vtkmodules.vtkRenderingCore import vtkActor, vtkMapper, vtkPolyDataMapper, vtkRenderer
+from vtkmodules.vtkRenderingCore import (
+    vtkActor,
+    vtkLight,
+    vtkMapper,
+    vtkPolyDataMapper,
+    vtkRenderer,
+)
 from vtkmodules.vtkRenderingOpenGL2 import vtkGenericOpenGLRenderWindow
 from vtkmodules.vtkRenderingUI import vtkGenericRenderWindowInteractor
 
 from composeui.core._views.meshes import (
+    MESH_AMBIENT,
     MESH_AXIS_COLORS,
     MESH_EDGE_COLOR,
+    MESH_LIGHT_POSITION,
     MESH_LINE_WIDTH,
     MESH_OTHER_GREY,
     MESH_OTHER_OPACITY,
@@ -70,7 +78,7 @@ if TYPE_CHECKING:
     from qtpy.QtGui import QOffscreenSurface, QSurface
     from vtkmodules.vtkCommonDataModel import vtkDataSet
 
-    from composeui.core._views.meshes import FieldColoring
+    from composeui.core._views.meshes import FieldColoring, MeshFit
     from composeui.core.colorscale import ColorScale
 
 _VTK_CELL_TYPES = {
@@ -406,11 +414,25 @@ class QMesh(QWidget):
         render_window = self.canvas.render_window
         render_window.AddRenderer(self.renderer)
         style = self.canvas.interactor.GetInteractorStyle()
+        style.AddObserver(vtkCommand.StartInteractionEvent, self._start_interaction)
         style.AddObserver(vtkCommand.EndInteractionEvent, self._end_interaction)
         # see-through cells drawn in any order: VTK peels the layers of depth
         render_window.SetAlphaBitPlanes(1)
         render_window.SetMultiSamples(0)
         self.renderer.UseDepthPeelingOn()
+        light = vtkLight()
+        light.SetLightTypeToCameraLight()
+        light.SetPosition(MESH_LIGHT_POSITION)
+        light.SetFocalPoint(0.0, 0.0, 0.0)
+        self.renderer.AddLight(light)  # in place of VTK's light on the camera
+        #: what a fitted camera fits, while the view keeps no camera of its own
+        self._fit: MeshFit | None = None
+        #: the user's move started, and hasn't ended: a fit then keeps their camera
+        self._is_moving = False
+        #: the focal point and the distance of the camera when the user last pressed on the axes
+        self._axes_start: tuple[tuple[float, float, float], float] = ((0.0, 0.0, 0.0), 1.0)
+        # QOpenGLWidget's signal, once its framebuffer takes the new size
+        self.canvas.resized.connect(self._fit_width)
         #: each actor shown, with its series color's index, or None for the other cells' grey
         self.actors: list[vtkActor] = []
         self._colors: list[int | None] = []
@@ -533,7 +555,8 @@ class QMesh(QWidget):
             # at once: the canvas paints when Qt does, so VTK's frames between would not show
             axes.AnimateOff()
             # a click on an axis, or a drag of the axes: a move of the user's, as the style's
-            axes.AddObserver(vtkCommand.EndInteractionEvent, self._end_interaction)
+            axes.AddObserver(vtkCommand.StartInteractionEvent, self._start_axes)
+            axes.AddObserver(vtkCommand.EndInteractionEvent, self._end_axes)
             _style_axes(axes)
         axes.SetEnabled(int(shown))
         self.canvas.update()
@@ -556,6 +579,8 @@ class QMesh(QWidget):
         prop.UseLineWidthForEdgeThicknessOff()
         prop.SetEdgeWidth(self._edge_width)
         prop.SetLineWidth(MESH_LINE_WIDTH)
+        prop.SetAmbient(MESH_AMBIENT)
+        prop.SetDiffuse(1 - MESH_AMBIENT)
         prop.SetEdgeVisibility(self._edges and color is not None)
         mapper.SetScalarVisibility(color is not None and self.lookup_table is not None)
         if color is not None and self.lookup_table is not None:
@@ -593,7 +618,25 @@ class QMesh(QWidget):
         actor.GetProperty().SetColor(*_rgb(hex_color))
 
     def set_camera(self, camera: MeshCamera) -> None:
-        """Look at the mesh with `camera`."""
+        """Look at the mesh with `camera`, which stays when the canvas's size changes."""
+        self._fit = None
+        self._place(camera)
+
+    def set_fit(self, fit: MeshFit) -> None:
+        """Look at the mesh from the nearest camera that `fit` gives, again at each new size.
+
+        During a move of the user's, their camera stays: its end sets the view's camera.
+        """
+        if not self._is_moving:
+            self._fit = fit
+            self._fit_width()
+
+    def _fit_width(self) -> None:
+        if self._fit is not None:
+            width, height = self.canvas.width(), self.canvas.height()
+            self._place(self._fit.camera(width / height if width > 0 and height > 0 else 1.0))
+
+    def _place(self, camera: MeshCamera) -> None:
         vtk_camera = self.renderer.GetActiveCamera()
         vtk_camera.SetPosition(camera.position)
         vtk_camera.SetFocalPoint(camera.focal_point)
@@ -688,7 +731,31 @@ class QMesh(QWidget):
         painter.end()
         return image
 
+    def _start_axes(self, caller: object, event: str) -> None:
+        camera = self.renderer.GetActiveCamera()
+        self._axes_start = (camera.GetFocalPoint(), camera.GetDistance())
+        self._start_interaction(caller, event)
+
+    def _end_axes(self, caller: object, event: str) -> None:
+        # VTK's axes fit the camera to the mesh after a click, as the camera of a whole sphere
+        # around it: the camera looks from the axis, as far from the same point as before, as on
+        # the web
+        focal_point, distance = self._axes_start
+        camera = self.renderer.GetActiveCamera()
+        direction = camera.GetDirectionOfProjection()
+        camera.SetFocalPoint(focal_point)
+        camera.SetPosition(*(f - d * distance for f, d in zip(focal_point, direction)))
+        self.renderer.ResetCameraClippingRange()
+        self._end_interaction(caller, event)
+
+    def _start_interaction(self, _caller: object, _event: str) -> None:
+        # each move of the user's starts so, the wheel's too: their camera stays, at any size,
+        # also while they move it
+        self._fit = None
+        self._is_moving = True
+
     def _end_interaction(self, _caller: object, _event: str) -> None:
+        self._is_moving = False
         self.camera_moved.emit()
 
     def _is_dark(self) -> bool:

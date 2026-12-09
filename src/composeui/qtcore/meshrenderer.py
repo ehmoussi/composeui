@@ -10,8 +10,9 @@ from typing import TYPE_CHECKING
 from qtpy.QtWidgets import QFileDialog
 from typing_extensions import Protocol, override
 
+from composeui.core._views.meshes import mesh_fit
 from composeui.core.chartimage import image_name
-from composeui.core.view import MeshCamera, MeshView, OtherCells
+from composeui.core.view import CameraPreset, MeshCamera, OtherCells
 from composeui.qtcore._renderers.graphics import (
     MESH_COLORING_FIELDS,
     MeshColoringLike,
@@ -39,7 +40,7 @@ class MeshViewLike(MeshColoringLike, Protocol):
     edge_width: float
     edge_color: str
     orientation_axes: bool
-    camera: MeshCamera | None
+    camera: MeshCamera | CameraPreset | None
     height: int
     save_image_text: str
     camera_changed: SignalNoArgs
@@ -86,22 +87,30 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
     def _refresh_coloring(
         self, name: str, view: MeshViewLike, widget: QMesh, value: object
     ) -> None:
-        """Show the mesh and its field, with `value` for the view's field `name`."""
+        """Show the mesh and its field, with `value` for the view's field `name`.
+
+        A fitted camera fits the new mesh, and the shown groups and other cells too below: the view
+        holds the field's value only once its renderer refreshed it.
+        """
         shown = self._colorings.coloring(view, name, value)
         widget.show_mesh(
             shown.mesh, view.shown_groups, view.other_cells, shown.coloring, shown.scale
         )
         show_field_legend(widget.legend, shown)
-        if name == "mesh" and view.camera is None:
-            widget.set_camera(MeshView.fitted_camera(shown.mesh))
+        if name == "mesh" and not isinstance(view.camera, MeshCamera):
+            widget.set_fit(mesh_fit(shown.mesh, view.shown_groups, view.other_cells, view.camera))
 
     def _refresh_shown_groups(self, view: MeshViewLike, widget: QMesh, value: list[str]) -> None:
         shown = self._colorings.coloring(view, "shown_groups", value)
         widget.show_mesh(shown.mesh, value, view.other_cells, shown.coloring, shown.scale)
+        if not isinstance(view.camera, MeshCamera):
+            widget.set_fit(mesh_fit(shown.mesh, value, view.other_cells, view.camera))
 
     def _refresh_other_cells(self, view: MeshViewLike, widget: QMesh, value: OtherCells) -> None:
         shown = self._colorings.coloring(view, "other_cells", value)
         widget.show_mesh(shown.mesh, view.shown_groups, value, shown.coloring, shown.scale)
+        if not isinstance(view.camera, MeshCamera):
+            widget.set_fit(mesh_fit(shown.mesh, view.shown_groups, value, view.camera))
 
     @staticmethod
     def _refresh_description(_view: MeshViewLike, widget: QMesh, value: str) -> None:
@@ -124,8 +133,13 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
         widget.set_orientation_axes(shown=value)
 
     @staticmethod
-    def _refresh_camera(view: MeshViewLike, widget: QMesh, value: MeshCamera | None) -> None:
-        widget.set_camera(MeshView.fitted_camera(view.mesh) if value is None else value)
+    def _refresh_camera(
+        view: MeshViewLike, widget: QMesh, value: MeshCamera | CameraPreset | None
+    ) -> None:
+        if isinstance(value, MeshCamera):
+            widget.set_camera(value)
+        else:
+            widget.set_fit(mesh_fit(view.mesh, view.shown_groups, view.other_cells, value))
 
     @override
     def fill(self) -> None:

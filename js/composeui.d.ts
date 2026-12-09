@@ -182,6 +182,15 @@ declare global {
     focal_point: number[];
     view_up: number[];
   }
+  /* what the script fits at its canvas's width (`MeshFit`): the camera's side, and for each
+     corner of the box of the cells drawn, how far it stands toward the camera, and the
+     distances past it that fit it in a square view's width and in the view's height */
+  interface MeshFitSpec {
+    focal_point: number[];
+    direction: number[];
+    view_up: number[];
+    spans: [number, number, number][];
+  }
   interface MeshPartSpec {
     /* in the light theme, then the dark one, as #rrggbb */
     colors: [string, string];
@@ -206,8 +215,13 @@ declare global {
     edge_color: string;
     edge_width: number;
     line_width: number;
-    camera: MeshCameraSpec;
+    /* the view's own camera, or null: the script fits `fit` */
+    camera: MeshCameraSpec | null;
+    fit: MeshFitSpec | null;
     view_angle: number;
+    /* the share of each color that every face shows, and where the lamp stands, as VTK's
+       camera light places it */
+    light: {ambient: number; position: number[]};
     enabled: boolean;
     /* whether the axes show in the corner (`orientation_axes`) */
     axes: boolean;
@@ -254,6 +268,10 @@ declare global {
     /* the user's moves so far, and whether the last one is not posted yet */
     moves: number;
     isMoving: boolean;
+    /* whether the camera is the spec's fit, which a new size fits again: not since a move */
+    isFitted: boolean;
+    /* the user's move started, and hasn't ended: a fit keeps their camera */
+    isDragging: boolean;
     /* each part's counts of the geometry shown, from its header */
     counts: [number, number, number][] | null;
     /* the field's positions shown, at their version, and the version being fetched */
