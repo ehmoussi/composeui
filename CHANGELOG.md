@@ -572,6 +572,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- A message that clears by itself, from `MainView.notify` or `StatusBar.show_message`, no longer
+  keeps the process alive until it clears. Before, a desktop app closed just after such a
+  message, or a script that showed one, ended only once its timeout passed.
+
 - On the web, the notification that refuses an upload, such as files larger than
   `max_upload_size` together or a file of another type, shows in the app's language. Before, it
   showed in English. ComposeUI's French catalog translates it.

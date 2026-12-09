@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
+import textwrap
 import threading
 from typing import TYPE_CHECKING
 
@@ -96,3 +99,20 @@ def test_the_same_message_for_the_system_again_is_another_message() -> None:
 
     assert view.notification.system_number > first
     assert (view.notification.message, view.notification.title) == ("Run 1 ended", "Runs")
+
+
+def test_a_passing_message_does_not_keep_the_process_alive() -> None:
+    script = textwrap.dedent(
+        """
+        from composeui.core.view import MainView
+        view = MainView()
+        view.notification.timeout = 3600
+        view.status_bar.timeout = 3600
+        view.notify("Saved")
+        view.status_bar.show_message("Saved")
+        """
+    )
+    # a timer that held the process would end it only in an hour: the run times out first
+    subprocess.run(  # noqa: S603 (a command the code builds, no user input)
+        [sys.executable, "-c", script], check=True, timeout=60
+    )

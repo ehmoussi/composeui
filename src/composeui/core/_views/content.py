@@ -57,6 +57,8 @@ class _MessageTimer:
         self.cancel()
         if timeout > 0:
             timer = threading.Timer(timeout, lambda: self._dispatch(view, timer, clear))
+            # a daemon: closing the app doesn't wait for the message to clear
+            timer.daemon = True
             self._timer = timer
             timer.start()
 
