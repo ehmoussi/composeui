@@ -84,7 +84,12 @@ from examples.webhello import HelloApp, HelloMainView, NameRowView
 from tests.bookings import BookingMainView
 from tests.buildings import SiteMainView, SitePlanMainView
 from tests.charts import ChartPagesMainView
-from tests.choices import CheckedGroupMainView, GroupMainView, OneBaseMainView
+from tests.choices import (
+    CheckedGroupMainView,
+    CompactMainView,
+    GroupMainView,
+    OneBaseMainView,
+)
 from tests.colorscales import ColoredTablesMainView, ColorsMainView
 from tests.console import (
     MAX_LINES,
@@ -6894,6 +6899,37 @@ def test_a_combobox_s_list_reports_its_opening_once_while_the_app_swaps_it(
         with _posted(page):
             group.click()
         expect(checks).to_have_text("Checks: 2")
+        context.close()
+
+
+def test_a_drop_down_list_opens_as_wide_as_its_choices_and_within_the_window(
+    browser: Browser,
+) -> None:
+    # in a row without shares, each closed list is as narrow as its summary
+    with _serve(WebApplication(build_main_view=CompactMainView).create_starlette_app()) as url:
+        context = browser.new_context(base_url=url, viewport={"width": 1200, "height": 800})
+        page = context.new_page()
+        page.goto("/")
+        for name in ("Groups", "Group"):
+            button = page.get_by_role("button", name=name, exact=True)
+            content = page.locator(".dropdown").filter(has=button).locator(".dropdown-content")
+            for width in (1200, 360):
+                page.set_viewport_size({"width": width, "height": 800})
+                # opened again while daisyUI's closing still shrinks it: still smaller as the
+                # page's script measures it
+                for scale in ("", "0.9"):
+                    content.evaluate("(list, scale) => { list.style.scale = scale; }", scale)
+                    button.click()
+                    expect(content.get_by_role("searchbox")).to_be_visible()
+                    content.evaluate("list => { list.style.scale = ''; }")
+                    content.evaluate("list => list.getAnimations().forEach(a => a.finish())")
+                    closed, opened = _box(button), _box(content)
+                    assert opened["width"] > closed["width"] * 2
+                    assert opened["y"] > closed["y"]  # below the closed list
+                    assert opened["x"] >= 0
+                    assert opened["x"] + opened["width"] <= width
+                    page.get_by_role("heading", name="Compact").click()
+                    expect(content).to_be_hidden()
         context.close()
 
 

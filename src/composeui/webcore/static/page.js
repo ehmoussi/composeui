@@ -652,18 +652,29 @@
   /* after the swap that may give the focus back, which runs within the same task */
   document.addEventListener("focusout", function () { setTimeout(closePickersLeft, 0); });
   document.addEventListener("htmx:afterSwap", closePickersLeft);
-  /* a menu button's list opens under the button, from its left edge (daisyUI's dropdowns
-     never flip): where the window is too narrow for it, e.g. a button at a row's end on a
-     phone, it opens from the button's right edge instead. Measured at each opening, from
-     the left edge first: the window can have changed since. */
+  /* a menu button's or a drop-down list's list opens under it, from its left edge
+     (daisyUI's dropdowns never flip): where the window is too narrow for it, e.g. a button
+     at a row's end on a phone, it opens from the button's right edge instead. A list wider
+     than its button, which that would push past the window's left edge, moves left only as
+     far as the window needs. Measured at each opening, from the left edge first: the window
+     can have changed since. */
   document.addEventListener("focusin", function (event) {
     var dropdown = /** @type {Element} */ (event.target).closest("[data-fit-dropdown]");
     if (dropdown === null) return;
-    var list = /** @type {Element} */ (dropdown.querySelector(".dropdown-content"));
+    var list = /** @type {HTMLElement} */ (dropdown.querySelector(".dropdown-content"));
+    /* the list's edges from the dropdown's and its offset, without the scale that daisyUI's
+       opening animates from */
+    var start = dropdown.getBoundingClientRect().left;
     dropdown.classList.remove("dropdown-end");
-    if (list.getBoundingClientRect().right > document.documentElement.clientWidth) {
-      dropdown.classList.add("dropdown-end");
-    }
+    list.style.left = "";
+    var width = document.documentElement.clientWidth;
+    var left = start + list.offsetLeft;
+    var overflow = left + list.offsetWidth - width;
+    if (overflow <= 0) return;
+    dropdown.classList.add("dropdown-end");
+    if (start + list.offsetLeft >= 0) return;
+    dropdown.classList.remove("dropdown-end");
+    list.style.left = -Math.min(overflow, left) + "px";
   });
   /* the answer to a request whose element a swap has since replaced (e.g. a row clicked
      before the answer to a click on another row) still swaps its fragments: htmx looks

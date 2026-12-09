@@ -804,6 +804,12 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   left edge and never flips, and the renderer doesn't know where the row puts the button. So
   `page.js` measures the list each time it opens (`data-fit-dropdown`), and opens it from the
   button's right edge instead where the window is too narrow, as at a row's end on a phone.
+- **A drop-down list's open list.** The open list of a `MultiComboBoxView`, and of a
+  `ComboBoxView` with a search, is as wide as its choices (`w-max`), never narrower than the
+  closed list and never wider than the window. The closed list can be narrower than its choices:
+  in a row without shares, it is as wide as its summary. Its list uses `data-fit-dropdown` too.
+  A list wider than its closed list can go past the window's left edge when it opens from the
+  right edge: then `page.js` moves it left from the left edge only as far as the window needs.
 - **Notification.** The main view's `notification` is drawn above the page's card, not in it:
   it isn't the page's content. It is sticky below the header, so a long page doesn't scroll it
   away. Its close button posts the number of the message it shows (`NotificationBar.number`):

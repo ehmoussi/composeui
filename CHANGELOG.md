@@ -602,6 +602,12 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, the open list of a `MultiComboBoxView`, or of a `ComboBoxView` with a search, is as
+  wide as its choices, up to the window's width. Before, it was as wide as the closed list. In a
+  row without shares, that is the width of the chosen label, such as "None", which cut the
+  search and the labels. A list wider than the room on the right moves left to stay in the
+  window.
+
 - On the web, a page that code shows outside a request, such as in a job's `finished` callback,
   now changes the page's address too. Before, the update that showed the page left the address
   of the page before it, so a reload or a bookmark went back to that page.
