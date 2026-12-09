@@ -359,8 +359,8 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   does on Qt, and sorts two keys per face to find the shared ones (`np.unique` on rows took
   three times as long). The renderer makes a part per shown group, then one for the other cells.
 - **The fragment holds the look, the route the geometry.** The element's `data-mesh` JSON holds
-  the parts' colors in both themes, their opacity and edges, the camera (the fitted one for
-  `None`), and the geometry's version: a hash of the mesh's `digest`, `shown_groups` and
+  the parts' colors in both themes, their opacity and edges, the view's own camera or the fit,
+  and the geometry's version: a hash of the mesh's `digest`, `shown_groups` and
   `other_cells`. A change of edges, camera, title or height sends this JSON alone.
   `GET /_composeui/widget/{id}/mesh?version=...` gives the geometry, as `picture` gives an
   image: the session's lock guards the lookup and the read of the view, and the surface is
@@ -408,6 +408,22 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   a new description, keeps the user's camera, which the post then sets. A disabled view drops
   the post, so its swaps show the server's camera. vtk.js's own keys
   (wireframe, reset) are off: they would change the view without the server knowing.
+- **The fit, at the canvas's width.** For a camera of `None` or a `CameraPreset`, the JSON holds
+  a fit (`MeshFit`) in place of a camera: the side, the focal point, and for each corner of the
+  box of the cells drawn, how far it stands toward the camera and the distances past it that fit
+  it in the width and the height. Only the distance depends on the canvas's width, which the
+  server doesn't know, and which differs between two tabs of a session. `meshes.js` takes the
+  largest of `toward + max(width / aspect, height)`, as `MeshFit.camera` does on Qt: the Python
+  code does the geometry, the script one line. It fits again at each size that the
+  `ResizeObserver` reports, until the user moves the camera: a drag stops it from its start, as a
+  key does. The renderer keeps the last fit, by the mesh, the groups, `other_cells` and the
+  preset: the box of a large mesh's groups takes a while, and each change of the view draws the
+  fragment again.
+- **One lamp, as on Qt.** The JSON holds the faces' ambient share and the lamp's place
+  (`MESH_AMBIENT`, `MESH_LIGHT_POSITION`). `meshes.js` removes the light on the camera that
+  vtk.js made at its first draw, which lights the three sides of a box seen from the iso side
+  alike, and adds one camera light. A light left beside it would add to the lamp: the tests
+  compare each side's shade with the lamp's angle, on Qt and in the browser.
 - **The orientation axes, in SVG.** vtk.js has no widget like VTK's
   `vtkCameraOrientationWidget`, which Qt shows: its `vtkInteractiveOrientationWidget` is a grey
   cube whose faces it picks in the pointer's moves, in its own time. `meshes.js` draws the axes

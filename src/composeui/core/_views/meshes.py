@@ -15,6 +15,7 @@ from typing_extensions import TypeIs, override
 
 from composeui.core._views.base import (
     _COLOR_PATTERN,
+    CONVERTER,
     OMIT,
     UI_TEXT,
     EnlargeMixin,
@@ -365,17 +366,7 @@ class Mesh:
 
     def bounds(self) -> Optional[tuple[float, float, float, float, float, float]]:
         """Get x_min, x_max, y_min, y_max, z_min, z_max of the points; None without points."""
-        if len(self._points) == 0:
-            return None
-        low, high = self._points.min(axis=0), self._points.max(axis=0)
-        return (
-            float(low[0]),
-            float(high[0]),
-            float(low[1]),
-            float(high[1]),
-            float(low[2]),
-            float(high[2]),
-        )
+        return _points_box(self._points) if len(self._points) > 0 else None
 
     def group_cells(self, names: Iterable[str]) -> NDArray[Any]:
         """Get the sorted numbers of the cells in any of the groups `names` that the mesh has."""
@@ -1585,6 +1576,12 @@ MESH_LINE_WIDTH: Final = 2.0
 MESH_EDGE_COLOR: Final = "#404040"
 MESH_OTHER_GREY: Final = {False: "#a0a0a0", True: "#707070"}
 MESH_OTHER_OPACITY: Final = 0.2
+#: the light of a mesh view: the share of each color that every face shows, and where its one
+#: lamp stands, as VTK's camera light places it: up and left of the camera, looking at what the
+#: camera looks at. The faces facing the lamp show their color as it is, the others darker, by
+#: as much as they turn away: each side of a box in its own shade, none black
+MESH_AMBIENT: Final = 0.4
+MESH_LIGHT_POSITION: Final = (-0.4, 0.6, 1.0)
 #: the colors of the x, y and z axes that a mesh view shows in its corner, light enough for
 #: VTK's black letters
 MESH_AXIS_COLORS: Final = ("#f87171", "#4ade80", "#60a5fa")
@@ -1731,14 +1728,15 @@ class MeshView(EnlargeMixin, View):
     rotates the mesh with the left button, pans with the middle one, and zooms with the wheel.
     Textual doesn't render this view. Qt shows the `description` instead, without VTK or on a
     platform without OpenGL windows, such as Qt's ``offscreen`` one for tests, and the web in a
-    browser without WebGL. With ``camera=None``, the view fits the mesh. A user's move sets
-    `camera`. With `orientation_axes`, axes in a corner turn the camera too: a click on the end
-    of an axis looks from it, and a drag turns it. With `shown_field`, the view colors the
-    cells, of the shown groups only if any, by one of the mesh's fields, through `color_scale`,
-    and shows the scale's legend. A button saves the view's image as a PNG file: the title, the
-    mesh as shown, twice its size on the screen, and the legend, on a light background whatever
-    the theme. A study saves `camera`, `shown_groups`, `other_cells`, `shown_field` and
-    `shown_component`, but not the mesh, nor the scale and its range.
+    browser without WebGL. With ``camera=None`` or a `CameraPreset`, the view fits the cells
+    that it draws at its size. A user's move sets `camera`. With `orientation_axes`, axes in a
+    corner turn the camera too: a click on the end of an axis looks from it, and a drag turns
+    it. With `shown_field`, the view colors the cells, of the shown groups only if any, by one of
+    the mesh's fields, through `color_scale`, and shows the scale's legend. A button saves the
+    view's image as a PNG file: the title, the mesh as shown, twice its size on the screen, and
+    the legend, on a light background whatever the theme. A study saves `camera`,
+    `shown_groups`, `other_cells`, `shown_field` and `shown_component`, but not the mesh, nor the
+    scale and its range.
     """
 
     _renderer_key = "mesh"
@@ -1785,36 +1783,181 @@ class MeshView(EnlargeMixin, View):
     #: True shows the axes in the top right corner; a click on an end of one looks from it, a
     #: drag on them turns the camera
     orientation_axes: bool = attrs.field(default=False, metadata={OMIT: True})
-    #: None fits the mesh; otherwise the camera to keep
-    camera: Optional[MeshCamera] = attrs.field(default=None)
+    #: None fits the cells drawn, from the default side; a preset fits them from its side; a
+    #: `MeshCamera` stays where it is
+    camera: Union[MeshCamera, CameraPreset, None] = attrs.field(default=None)
     height: int = attrs.field(default=400, validator=attrs.validators.ge(1), metadata={OMIT: True})
     #: the user moved the camera; `camera` already holds the new one
     camera_changed: SignalNoArgs = attrs.Factory(SignalNoArgs)
 
     @staticmethod
     def fitted_camera(mesh: Optional[Mesh]) -> MeshCamera:
-        """Get a camera that shows the whole mesh: `CameraPreset.ISO`, or `TOP` for a flat mesh."""
-        bounds = mesh.bounds() if mesh is not None else None
-        flat = bounds is not None and bounds[4] == bounds[5]
-        return _preset_camera(bounds, CameraPreset.TOP if flat else CameraPreset.ISO)
+        """Get a camera that shows the whole mesh in a square view.
+
+        From `CameraPreset.ISO`, or `TOP` for a flat mesh: the side that ``camera=None`` shows.
+        """
+        bounds = _bounds(mesh)
+        return _fit(bounds, _default_preset(bounds)).camera(1.0)
 
     @staticmethod
     def preset_camera(mesh: Optional[Mesh], preset: CameraPreset) -> MeshCamera:
-        """Get a camera that shows the whole mesh from the side that `preset` names."""
-        return _preset_camera(mesh.bounds() if mesh is not None else None, preset)
+        """Get a camera that shows the whole mesh in a square view, from the side `preset` names."""
+        return _fit(_bounds(mesh), preset).camera(1.0)
 
 
-def _preset_camera(
-    bounds: Optional[tuple[float, float, float, float, float, float]], preset: CameraPreset
-) -> MeshCamera:
-    x_min, x_max, y_min, y_max, z_min, z_max = bounds or (-1, 1, -1, 1, -1, 1)
-    center = ((x_min + x_max) / 2, (y_min + y_max) / 2, (z_min + z_max) / 2)
-    # the sphere around the mesh fits the cone of view, whatever the side
-    radius = math.hypot(x_max - x_min, y_max - y_min, z_max - z_min) / 2 or 1.0
-    distance = radius / math.sin(math.radians(MESH_VIEW_ANGLE / 2))
-    direction, view_up = _PRESET_DIRECTIONS[preset]
-    return MeshCamera(
-        position=tuple(c + d * distance for c, d in zip(center, direction)),
-        focal_point=center,
-        view_up=view_up,
+def _structure_camera(value: object, _type: object) -> Union[MeshCamera, CameraPreset, None]:
+    """Get a saved camera: None, a preset's name, or a camera's fields."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return CameraPreset(value)
+    return CONVERTER.structure(value, MeshCamera)
+
+
+# a union of a class and an enum, which cattrs doesn't tell apart on its own
+CONVERTER.register_structure_hook(
+    Union[MeshCamera, CameraPreset, None],
+    _structure_camera,
+)
+
+
+def _bounds(mesh: Optional[Mesh]) -> tuple[float, float, float, float, float, float]:
+    bounds = mesh.bounds() if mesh is not None else None
+    return bounds or (-1.0, 1.0, -1.0, 1.0, -1.0, 1.0)
+
+
+def _points_box(points: NDArray[Any]) -> tuple[float, float, float, float, float, float]:
+    """Get x_min, x_max, y_min, y_max, z_min, z_max of some points."""
+    # column by column: a reduction along the rows of a large array reads it 6 times slower
+    x, y, z = points.T
+    return (
+        float(x.min()),
+        float(x.max()),
+        float(y.min()),
+        float(y.max()),
+        float(z.min()),
+        float(z.max()),
     )
+
+
+def _default_preset(bounds: tuple[float, float, float, float, float, float]) -> CameraPreset:
+    """Get the side that ``camera=None`` shows a mesh of `bounds` from: top if flat, else iso."""
+    return CameraPreset.TOP if bounds[4] == bounds[5] else CameraPreset.ISO
+
+
+#: the share of a view's width and height that a fitted mesh takes at most
+_FIT_SHARE = 0.9
+
+
+class MeshFit(NamedTuple):
+    """A camera's side and what it fits, which a backend places at its view's width.
+
+    Each backend draws a fitted camera itself, as the width of its view changes: only the
+    distance depends on the width, through `camera`.
+    """
+
+    focal_point: tuple[float, float, float]
+    #: from the focal point to the camera, of length 1
+    direction: tuple[float, float, float]
+    view_up: tuple[float, float, float]
+    #: for each corner of the box of the cells drawn: how far it stands toward the camera from
+    #: the focal point, and the distances past it at which it fits the view's width, in a view
+    #: as wide as high, and the view's height
+    spans: tuple[tuple[float, float, float], ...]
+
+    def camera(self, aspect: float) -> MeshCamera:
+        """Get the nearest camera that fits the box in a view `aspect` times as wide as high."""
+        distance = max(toward + max(width / aspect, height) for toward, width, height in self.spans)
+        return MeshCamera(
+            position=tuple(f + d * distance for f, d in zip(self.focal_point, self.direction)),
+            focal_point=self.focal_point,
+            view_up=self.view_up,
+        )
+
+
+def mesh_fit(
+    mesh: Optional[Mesh],
+    groups: Sequence[str],
+    other_cells: OtherCells,
+    preset: Optional[CameraPreset],
+) -> MeshFit:
+    """Get the fit of the cells that a view draws from `preset`, or from its default side.
+
+    With `OtherCells.HIDDEN`, the box of the shown groups' cells; otherwise, of the mesh.
+    """
+    bounds = _bounds(mesh)
+    side = _default_preset(bounds) if preset is None else preset
+    return _fit(_drawn_bounds(mesh, groups, other_cells, bounds), side)
+
+
+def _drawn_bounds(
+    mesh: Optional[Mesh],
+    groups: Sequence[str],
+    other_cells: OtherCells,
+    bounds: tuple[float, float, float, float, float, float],
+) -> tuple[float, float, float, float, float, float]:
+    """Get the box of the cells that a view draws, as `Mesh.bounds` gives it.
+
+    The shown groups' cells with `OtherCells.HIDDEN`, or the mesh's `bounds`, also when the
+    groups have no cell: a view then draws nothing.
+    """
+    if mesh is None or len(groups) == 0 or other_cells is not OtherCells.HIDDEN:
+        return bounds
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    numbers = mesh.group_cells(groups)
+    if len(numbers) == 0:
+        return bounds
+    # the points of the cells, each once: cells share most of their corners
+    drawn = np.zeros(len(mesh.points), dtype=bool)
+    # the cells are numbered kind after kind, in the order of `cells`; the numbers are sorted
+    start = 0
+    for indices in mesh.cells.values():
+        end = start + len(indices)
+        low, high = np.searchsorted(numbers, [start, end])
+        drawn[indices[numbers[low:high] - start]] = True
+        start = end
+    return _points_box(mesh.points[drawn])
+
+
+def _fit(bounds: tuple[float, float, float, float, float, float], preset: CameraPreset) -> MeshFit:
+    x_min, x_max, y_min, y_max, z_min, z_max = bounds
+    center = ((x_min + x_max) / 2, (y_min + y_max) / 2, (z_min + z_max) / 2)
+    direction, view_up = _PRESET_DIRECTIONS[preset]
+    # the screen's right and up: the camera looks along -direction
+    right = _unit(_cross((-direction[0], -direction[1], -direction[2]), view_up))
+    up = _cross(right, (-direction[0], -direction[1], -direction[2]))
+    # the tangent of half the angle that a fitted box takes, top to bottom
+    slope = math.tan(math.radians(MESH_VIEW_ANGLE / 2)) * _FIT_SHARE
+    spans = []
+    for x in (x_min, x_max):
+        for y in (y_min, y_max):
+            for z in (z_min, z_max):
+                corner = (x - center[0], y - center[1], z - center[2])
+                spans.append(
+                    (
+                        _dot(corner, direction),
+                        abs(_dot(corner, right)) / slope,
+                        abs(_dot(corner, up)) / slope,
+                    )
+                )
+    nearest = max(toward for toward, _width, _height in spans)
+    if all(width == 0 and height == 0 for _toward, width, height in spans):
+        # a point or a line along the sight, with no size on the screen: any distance fits it
+        spans = [(nearest, 0.0, nearest or 1.0)]
+    return MeshFit(center, direction, view_up, tuple(spans))
+
+
+def _dot(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cross(
+    a: tuple[float, float, float], b: tuple[float, float, float]
+) -> tuple[float, float, float]:
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _unit(a: tuple[float, float, float]) -> tuple[float, float, float]:
+    length = math.hypot(*a)
+    return (a[0] / length, a[1] / length, a[2] / length)

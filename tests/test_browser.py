@@ -40,12 +40,15 @@ from starlette.routing import Route as StarletteRoute
 
 from composeui.core import chartimage
 from composeui.core._views.files import DOWNLOAD_CHUNK_SIZE
+from composeui.core._views.meshes import mesh_fit
 from composeui.core.application import WebSettings
+from composeui.core.chartcolors import series_color
 from composeui.core.colorscale import ColorScale
 from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, shared, table
 from composeui.core.view import (
     FILL,
     ButtonView,
+    CameraPreset,
     CellType,
     ChartView,
     DateInputView,
@@ -57,8 +60,10 @@ from composeui.core.view import (
     MainView,
     MapView,
     Mesh,
+    MeshCamera,
     MeshField,
     MeshView,
+    OtherCells,
     SelectionMode,
     Series,
     SidebarView,
@@ -112,6 +117,7 @@ from tests.listview import PIPES, PipesMainView
 from tests.maps import AutoMapMainView, MapMainView
 from tests.markdown import HelpMainView
 from tests.menubutton import MenuButtonMainView
+from tests.meshlight import iso_shares
 from tests.notifications import runs_main_view
 from tests.opening import OpeningMainView
 from tests.pages import PagesMainView, WidePageMainView
@@ -1083,6 +1089,227 @@ def test_a_mesh_draws_its_edges_as_wide_and_in_the_color_it_sets_but_not_its_lin
 
 
 @define_view
+class _BoxMainView(MainView):
+    box: MeshView = child(MeshView, title="Box", edges=False)
+    camera: LabelView = child(LabelView, text="Not moved")
+    top: ButtonView = child(ButtonView, text="Top")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.box.camera_changed.connect(self._show_camera)
+
+    def _show_camera(self) -> None:
+        self.camera.text = "Moved"
+
+
+#: a box 4 long, 1 wide and 1 high, in VTK's order of a hexahedron's points
+_BOX = Mesh(
+    [[x, y, z] for z in (0, 1) for x, y in ((0, 0), (4, 0), (4, 1), (0, 1))],
+    {CellType.HEXAHEDRON: [[0, 1, 2, 3, 4, 5, 6, 7]]},
+)
+
+
+def _box_app() -> Starlette:
+    def build() -> _BoxMainView:
+        main_view = _BoxMainView()
+        main_view.box.mesh = _BOX
+        return main_view
+
+    return WebApplication(build_main_view=build).create_starlette_app()
+
+
+def _drawn_box(canvas: Locator) -> tuple[int, int, int, int]:
+    """Get the left, top, right and bottom of the pixels that the canvas draws on its background."""
+    image = pytest.importorskip("PIL.Image")
+    pixels = image.open(io.BytesIO(canvas.screenshot())).convert("RGB")
+    background = pixels.getpixel((0, 0))
+    columns, rows = [], []
+    for index, color in enumerate(pixels.getdata()):
+        if max(abs(a - b) for a, b in zip(color, background)) > 30:
+            columns.append(index % pixels.width)
+            rows.append(index // pixels.width)
+    return min(columns), min(rows), max(columns), max(rows)
+
+
+def _fitted_box(width: float, height: float) -> tuple[float, float, float, float]:
+    """Get where the box's corners stand in a canvas of this size, its camera fitted in Python."""
+    camera = mesh_fit(_BOX, [], OtherCells.TRANSPARENT, None).camera(width / height)
+    position = [float(value) for value in camera.position]
+    sight = [f - p for f, p in zip(camera.focal_point, position)]
+    length = math.hypot(*sight)
+    sight = [value / length for value in sight]
+    up = list(camera.view_up)
+    right = [
+        sight[1] * up[2] - sight[2] * up[1],
+        sight[2] * up[0] - sight[0] * up[2],
+        sight[0] * up[1] - sight[1] * up[0],
+    ]
+    length = math.hypot(*right)
+    right = [value / length for value in right]
+    up = [
+        right[1] * sight[2] - right[2] * sight[1],
+        right[2] * sight[0] - right[0] * sight[2],
+        right[0] * sight[1] - right[1] * sight[0],
+    ]
+    # VTK's 30 degrees, top to bottom: half the height at a slope of tan(15)
+    scale = height / 2 / math.tan(math.radians(15))
+    xs, ys = [], []
+    for point in _BOX.points.tolist():
+        ray = [p - c for p, c in zip(point, position)]
+        depth = sum(r * s for r, s in zip(ray, sight))
+        xs.append(width / 2 + sum(r * a for r, a in zip(ray, right)) / depth * scale)
+        ys.append(height / 2 - sum(r * a for r, a in zip(ray, up)) / depth * scale)
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+@pytest.mark.parametrize("move", ["drag", "key"])
+def test_a_fitted_mesh_fills_its_canvas_at_each_width_until_the_user_moves_it(
+    browser: Browser, move: str
+) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    with _serve(_box_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.set_viewport_size({"width": 900, "height": 700})
+        page.goto("/")
+        region = page.get_by_role("region", name="Box")
+        expect(region).to_have_attribute("aria-busy", "false")
+        canvas = region.locator("canvas")
+
+        def fitted_at_its_width() -> None:
+            # the camera that the page fits is the one that Python fits, at the canvas's size
+            size = canvas.bounding_box()
+            assert size is not None
+            expected = _fitted_box(size["width"], size["height"])
+            assert _drawn_box(canvas) == pytest.approx(expected, abs=2)
+
+        _eventually(fitted_at_its_width)
+        page.set_viewport_size({"width": 500, "height": 700})
+        _eventually(fitted_at_its_width)
+
+        # the user's camera stays at another width, also while a drag lasts: the box as high
+        # as before
+        bounds = region.bounding_box()
+        assert bounds is not None
+        x, y = bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2
+        if move == "drag":
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x + 20, y, steps=4)
+        else:
+            region.focus()
+            region.press("+")
+        narrow = canvas.bounding_box()
+        assert narrow is not None
+        _left, top, _right, bottom = moved = _drawn_box(canvas)
+        page.set_viewport_size({"width": 900, "height": 700})
+
+        def drawn_wider() -> None:
+            # the canvas drawn at its new width: the box at its new center
+            box = canvas.bounding_box()
+            assert box is not None
+            assert box["width"] > narrow["width"] + 200
+            assert _drawn_box(canvas)[0] > moved[0] + 50
+
+        _eventually(drawn_wider)
+        # zoomed in, the box can pass the narrow canvas's sides: its height alone
+        _left, again_top, _right, again_bottom = _drawn_box(canvas)
+        assert (again_top, again_bottom) == pytest.approx((top, bottom), abs=1)
+        if move == "drag":
+            page.mouse.up()
+        expect(page.get_by_text("Moved")).to_be_visible()
+
+
+class _HeldTopApp(WebApplication[_BoxMainView]):
+    """A box whose Top button starts a job, held by `release`, that turns its camera to the top."""
+
+    def __init__(self, release: threading.Event) -> None:
+        def build() -> _BoxMainView:
+            main_view = _BoxMainView()
+            main_view.box.mesh = _BOX
+            return main_view
+
+        super().__init__(build_main_view=build)
+        self._release = release
+
+    @override
+    def setup_session(self, main_view: _BoxMainView) -> None:
+        task = main_view.jobs.task(lambda _job: self._release.wait(10))
+
+        def top(_released: bool) -> None:
+            main_view.box.camera = CameraPreset.TOP
+            main_view.camera.text = "Turned to the top"
+
+        def start() -> None:
+            task.start()
+
+        task.finished.connect(top)
+        main_view.top.clicked.connect(start)
+
+
+def test_a_drag_keeps_the_user_s_camera_from_a_fit_that_code_sets_meanwhile(
+    browser: Browser,
+) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    release = threading.Event()
+    try:
+        with (
+            _serve(_HeldTopApp(release).create_starlette_app()) as url,
+            browser.new_context(base_url=url) as context,
+        ):
+            page = context.new_page()
+            page.goto("/")
+            region = page.get_by_role("region", name="Box")
+            expect(region).to_have_attribute("aria-busy", "false")
+            canvas = region.locator("canvas")
+            with _posted(page):
+                page.get_by_role("button", name="Top").click()  # the job starts, held
+            bounds = region.bounding_box()
+            assert bounds is not None
+            x, y = bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x + 20, y, steps=4)
+            moved = _drawn_box(canvas)
+            release.set()
+            # the job's result swapped in: the box as the drag left it, not from the top
+            expect(page.get_by_text("Turned to the top")).to_be_visible()
+            assert _drawn_box(canvas) == pytest.approx(moved, abs=1)
+            page.mouse.up()
+            # the drag's end posts the user's camera, in place of the top
+            expect(page.get_by_text("Moved")).to_be_visible()
+            assert _drawn_box(canvas) == pytest.approx(moved, abs=1)
+    finally:
+        release.set()
+
+
+def test_a_mesh_shades_each_side_of_a_box_by_its_angle_with_the_lamp(browser: Browser) -> None:
+    pytest.importorskip("numpy")  # the mesh extra's
+    image = pytest.importorskip("PIL.Image")
+    blue = int(series_color(0, is_dark=False)[5:7], 16)
+    with _serve(_box_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Box")
+        expect(region).to_have_attribute("aria-busy", "false")
+        canvas = region.locator("canvas")
+
+        def shaded_as_on_qt() -> None:
+            pixels = image.open(io.BytesIO(canvas.screenshot())).convert("RGB")
+            counts: dict[tuple[int, int, int], int] = {}
+            for color in pixels.getdata():
+                if color[2] > color[0] + 40:  # the box's blue, not the background
+                    counts[color] = counts.get(color, 0) + 1
+            # the three sides seen from the iso side: the end the smallest, past 5% of the box
+            shades = sorted(counts, key=counts.__getitem__, reverse=True)[:3]
+            assert all(counts[shade] > sum(counts.values()) / 20 for shade in shades)
+            shares = sorted(shade[2] / blue for shade in shades)
+            assert shares == pytest.approx(iso_shares(), abs=0.02)
+
+        _eventually(shaded_as_on_qt)
+
+
+@define_view
 class _HeldMeshMainView(MainView):
     mesh: MeshView = child(MeshView, title="Held beam", description="A beam")
     remove: ButtonView = child(ButtonView, text="Remove the mesh")
@@ -1103,7 +1330,7 @@ class _HeldMeshMainView(MainView):
         self.mesh.description = "A beam described again"
 
     def _show_camera(self) -> None:
-        assert self.mesh.camera is not None
+        assert isinstance(self.mesh.camera, MeshCamera)  # a user's move sets the camera it ends on
         self.camera.text = "Moved to {:.1f}, {:.1f}, {:.1f}".format(*self.mesh.camera.position)
 
 
@@ -1138,7 +1365,7 @@ class _AxesMeshMainView(MainView):
 
     def _show_camera(self) -> None:
         camera = self.mesh.camera
-        assert camera is not None
+        assert isinstance(camera, MeshCamera)
         sight = [p - f for p, f in zip(camera.position, camera.focal_point)]
         length = math.hypot(*sight)
         self.seen.text = "Seen from {:.2f}, {:.2f}, {:.2f} up {:.0f}, {:.0f}, {:.0f}".format(

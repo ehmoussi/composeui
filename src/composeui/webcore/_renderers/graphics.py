@@ -13,7 +13,9 @@ from markupsafe import Markup
 from typing_extensions import Protocol, override
 
 from composeui.core._views.meshes import (
+    MESH_AMBIENT,
     MESH_AXIS_COLORS,
+    MESH_LIGHT_POSITION,
     MESH_LINE_WIDTH,
     MESH_OTHER_GREY,
     MESH_OTHER_OPACITY,
@@ -21,12 +23,15 @@ from composeui.core._views.meshes import (
     MESH_VIEW_ANGLE,
     FieldColoring,
     FieldColorings,
+    MeshFit,
+    mesh_fit,
     mesh_surface,
 )
 from composeui.core.chartcolors import series_color
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
     ArrowShape,
+    CameraPreset,
     CircleShape,
     ColorLegendView,
     DimensionShape,
@@ -39,7 +44,6 @@ from composeui.core.view import (
     MapView,
     Mesh,
     MeshCamera,
-    MeshView,
     OtherCells,
     PolygonShape,
     TextAnchor,
@@ -167,7 +171,7 @@ class MeshViewLike(ViewLike, Protocol):
     edge_width: float
     edge_color: str
     orientation_axes: bool
-    camera: MeshCamera | None
+    camera: MeshCamera | CameraPreset | None
     height: int
     shown_field: str | None
     shown_component: int | None
@@ -349,6 +353,15 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         self._making = threading.Lock()
         #: read under the session's lock only, with the view
         self._colorings = FieldColorings()
+        #: the last fit, and what it fits: the box of a large mesh's cells takes a while to find
+        #: again, and each change of the view draws the fragment again. Under the session's lock
+        self._fit: tuple[Mesh | None, tuple[str, ...], OtherCells, CameraPreset | None, MeshFit] = (
+            None,
+            (),
+            OtherCells.HIDDEN,
+            None,
+            mesh_fit(None, (), OtherCells.HIDDEN, None),
+        )
 
     def _coloring(self) -> FieldColoring | None:
         view = self._view
@@ -437,11 +450,39 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
             )
         return parts
 
+    def _camera_spec(self) -> dict[str, Any]:
+        """Get the view's own camera, or what the script fits at its canvas's width."""
+        view = self._view
+        camera = view.camera
+        if isinstance(camera, MeshCamera):
+            return {
+                "camera": {
+                    "position": camera.position,
+                    "focal_point": camera.focal_point,
+                    "view_up": camera.view_up,
+                },
+                "fit": None,
+            }
+        key = (view.mesh, tuple(view.shown_groups), view.other_cells, camera)
+        kept = self._fit
+        # the mesh by identity: a mesh has no equality
+        if not (key[0] is kept[0] and key[1:] == kept[1:4]):
+            kept = self._fit = (*key, mesh_fit(*key))
+        fit = kept[4]
+        return {
+            "camera": None,
+            "fit": {
+                "focal_point": fit.focal_point,
+                "direction": fit.direction,
+                "view_up": fit.view_up,
+                "spans": fit.spans,
+            },
+        }
+
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
         view = self._view
         mesh = view.mesh
-        camera = MeshView.fitted_camera(mesh) if view.camera is None else view.camera
         spec = json.dumps(
             {
                 "version": None
@@ -452,12 +493,9 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
                 "edge_color": view.edge_color,
                 "edge_width": view.edge_width,
                 "line_width": MESH_LINE_WIDTH,
-                "camera": {
-                    "position": camera.position,
-                    "focal_point": camera.focal_point,
-                    "view_up": camera.view_up,
-                },
+                **self._camera_spec(),
                 "view_angle": MESH_VIEW_ANGLE,
+                "light": {"ambient": MESH_AMBIENT, "position": MESH_LIGHT_POSITION},
                 "enabled": self.is_enabled,
                 "axes": view.orientation_axes,
                 "axis_colors": MESH_AXIS_COLORS,

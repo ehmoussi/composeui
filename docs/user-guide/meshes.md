@@ -203,24 +203,36 @@ def show_result(view: MeshView, path: str) -> None:
   by default: a screen scaled to 200% shows them half as wide. It must be positive.
   `edge_color` is their color as `#rrggbb`, `#404040` by default, in both themes. Line cells,
   such as beams, stay 2 pixels wide.
-- **Automatic fit.** `camera` is `None` by default. The view then fits the mesh, seen from
-  the side of +x, -y and +z, or from +z for a flat mesh. It fits again when the mesh changes.
+- **Automatic fit.** `camera` is `None` by default. The view then fits the cells that it draws,
+  seen from the side of +x, -y and +z, or from +z for a flat mesh. They take 90% of the view's
+  width or height, whichever they reach first. With `OtherCells.HIDDEN`, the view fits the shown
+  groups alone; otherwise, the whole mesh. It fits again when the mesh, the shown groups,
+  `other_cells` or the view's size changes.
+- **Preset views.** Set `camera` to a `CameraPreset` to fit the cells from one side, for buttons
+  such as Front, Top and Iso. `CameraPreset.FRONT` looks from -y, `BACK` from +y, `LEFT` from
+  -x and `RIGHT` from +x, with +z up. `TOP` looks from +z and `BOTTOM` from -z, with +y up.
+  `ISO` looks from the side of +x, -y and +z, as the automatic fit does. For example,
+  `view.camera = CameraPreset.TOP`. The view fits again as it does for `None`.
 - **Your own camera.** Set `camera` to a `MeshCamera(position=..., focal_point=...,
   view_up=...)`: where the camera stands, the point it looks at, and the direction that is
   up on screen, (0, 0, 1) by default. `view_up` must point across the line from `position` to
-  `focal_point`: for a camera above the mesh, give (0, 1, 0). A new mesh then keeps the camera.
-  To fit the mesh again, set `camera` to `None`. `MeshView.fitted_camera(mesh)` gives the camera
-  of the automatic fit.
-- **Preset views.** `MeshView.preset_camera(mesh, preset)` gives a camera that shows the whole
-  mesh from one side, for buttons such as Front, Top and Iso. `CameraPreset.FRONT` looks from
-  -y, `BACK` from +y, `LEFT` from -x and `RIGHT` from +x, with +z up. `TOP` looks from +z and
-  `BOTTOM` from -z, with +y up. `ISO` looks from the side of +x, -y and +z, as the automatic fit
-  does. For example, `view.camera = MeshView.preset_camera(view.mesh, CameraPreset.TOP)`.
+  `focal_point`: for a camera above the mesh, give (0, 1, 0). A new mesh, other groups or
+  another size then keep the camera. To fit the mesh again, set `camera` to `None`.
+- **Cameras for a square view.** `MeshView.fitted_camera(mesh)` and
+  `MeshView.preset_camera(mesh, preset)` give a `MeshCamera` that shows the whole mesh in a
+  view as wide as high: from the side of the automatic fit, or from the side of `preset`. Use
+  them to compute a camera, such as one that the app moves from.
 - **The user's camera.** The user rotates the mesh with the left button, pans with the
   middle button, and zooms with the wheel. On the web, the user can also rotate the mesh with
   the arrow keys and zoom with + and -, once the view has the focus. When the move ends,
-  `camera` holds the user's camera and `camera_changed` emits, with no arguments. When code
-  sets `camera`, the signal doesn't emit. A disabled view doesn't take the user's moves.
+  `camera` holds the user's camera, a `MeshCamera`, and `camera_changed` emits, with no
+  arguments. From the start of the move, the view stops fitting the cells: a fit that code
+  sets before the move ends gives way to the user's camera. When code sets `camera`, the
+  signal doesn't emit. A disabled view doesn't take the user's moves.
+- **Light.** The view lights the mesh from a lamp up and to the left of the camera, which
+  turns with it. A face that faces the lamp shows its color as it is, and the others darker,
+  by as much as they turn away from it: each side of a box shows in its own shade. Every face
+  keeps at least 40% of its color.
 - **Orientation axes.** Set `orientation_axes` to `True` to show the x, y and z axes in the
   top right corner of the view, `False` by default. A dot marks each end of an axis, in red,
   green or blue, with its letter on the plus end. The axes turn with the mesh. When the user
@@ -232,10 +244,11 @@ def show_result(view: MeshView, path: str) -> None:
   web an SVG over the canvas.
 - **Height.** `height` is in pixels, 400 by default.
 - **State.** The study saves `camera`, `shown_groups`, `other_cells`, `shown_field` and
-  `shown_component`, and a saved `None` fits the mesh again. The study doesn't save `mesh`,
-  `edges`, `edge_width`, `edge_color`, `orientation_axes`, `height`, `field_range`,
-  `color_scale`, the title or the description. After a study opens, build the mesh again from
-  the model. An app that picks a scale for each field sets `color_scale` again too.
+  `shown_component`. A saved `None` or `CameraPreset` fits the mesh again. The study doesn't
+  save `mesh`, `edges`, `edge_width`, `edge_color`, `orientation_axes`, `height`,
+  `field_range`, `color_scale`, the title or the description. After a study opens, build the
+  mesh again from the model. An app that picks a scale for each field sets `color_scale` again
+  too.
 
 ## Fields
 

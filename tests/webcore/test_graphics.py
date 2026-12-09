@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import struct
 import sys
 import threading
@@ -18,6 +19,7 @@ from composeui.core._views.meshes import mesh_surface
 from composeui.core.chartcolors import SERIES_COLORS
 from composeui.core.colorscale import ColorScale
 from composeui.core.view import (
+    CameraPreset,
     CellType,
     FieldLocation,
     Mesh,
@@ -205,12 +207,6 @@ def test_a_mesh_view_gives_its_page_how_to_draw_it_and_escapes_its_texts(
         (1, True),
         (0.2, False),
     ]
-    fitted = MeshView.fitted_camera(beam.beam.mesh)
-    assert spec["camera"] == {
-        "position": list(fitted.position),
-        "focal_point": list(fitted.focal_point),
-        "view_up": list(fitted.view_up),
-    }
     assert spec["enabled"] is True
     assert (spec["edge_width"], spec["edge_color"]) == (1, "#404040")
     assert _save_image_buttons(beam_client, widget) == [False]
@@ -423,8 +419,46 @@ def test_a_camera_set_by_code_is_sent_to_the_page_and_reported_as_no_move(
     attributes = next(
         attrs for _tag, attrs in _element(response.text, widget).descendants if "data-mesh" in attrs
     )
-    fitted = MeshView.fitted_camera(beam.beam.mesh)
-    assert json.loads(str(attributes["data-mesh"]))["camera"]["position"] == list(fitted.position)
+    spec = json.loads(str(attributes["data-mesh"]))
+    assert spec["camera"] is None
+    assert spec["fit"] is not None
+
+
+def test_a_mesh_view_gives_its_page_the_fit_of_the_cells_it_draws_or_its_own_camera(
+    beam: BeamMainView, beam_client: TestClient
+) -> None:
+    view = beam.beam
+    whole = _mesh_spec(beam_client, view)
+    assert whole["camera"] is None
+    # the beam's center, seen from the side of +x, -y and +z
+    assert view.mesh is not None
+    bounds = view.mesh.bounds()
+    assert bounds is not None
+    assert whole["fit"]["focal_point"] == [bounds[1] / 2, 2, 2]
+    assert [math.copysign(1, value) for value in whole["fit"]["direction"]] == [1, -1, 1]
+    # the fixed end alone, at x from 0 to 1
+    view.shown_groups = ["fixed"]
+    view.other_cells = OtherCells.HIDDEN
+    fixed = _mesh_spec(beam_client, view)["fit"]
+    assert fixed["focal_point"] == [0.5, 2, 2]
+    view.camera = CameraPreset.TOP
+    top = _mesh_spec(beam_client, view)["fit"]
+    assert (top["focal_point"], top["direction"], top["view_up"]) == (
+        [0.5, 2, 2],
+        [0, 0, 1],
+        [0, 1, 0],
+    )
+    view.camera = MeshCamera(position=(30, -20, 25.5), focal_point=(10, 2, 2))
+    own = _mesh_spec(beam_client, view)
+    assert own["fit"] is None
+    assert own["camera"] == {
+        "position": [30, -20, 25.5],
+        "focal_point": [10, 2, 2],
+        "view_up": [0, 0, 1],
+    }
+    view.camera = None
+    view.other_cells = OtherCells.TRANSPARENT
+    assert _mesh_spec(beam_client, view)["fit"] == whole["fit"]
 
 
 def _legend_label(client: TestClient, view: MeshView) -> str | None:

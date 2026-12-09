@@ -15,6 +15,11 @@ backends' modules included, can change in any release without an entry here.
   on the view. A form row shows it on its field. On the web, a toolbar's action adds its
   shortcut to it.
 
+- A `MeshView`'s `camera` takes a `CameraPreset`, such as `CameraPreset.TOP`: the view fits
+  the cells that it draws from that side, at its size, as it does for `None`. A study saves
+  it. Code that reads the fields of `camera` checks first that it holds a `MeshCamera`. After
+  `camera_changed`, it always does.
+
 - `ThemeMenu` lets the user show the app in its light or dark colors, or in the system's
   scheme. Qt shows it in the menu bar, and the palette of a `Theme` follows the user's choice.
   On Textual, its `scheme` follows the theme that the user picks in the command palette. The
@@ -411,6 +416,15 @@ backends' modules included, can change in any release without an entry here.
 - On the web, a table's cell keeps its text on one line, and ends it with "…" past 20rem, as
   Qt does past its column's width. A long path no longer widens its column, and a long text no
   longer makes its row tall. On hover, a tooltip shows a text that was cut.
+
+- A `MeshView` fits its mesh to 90% of its width or its height, at its size, and again when
+  its size changes, rather than in a sphere around the mesh. With `OtherCells.HIDDEN`, it fits
+  the shown groups alone. `MeshView.fitted_camera` and `preset_camera` fit a view as wide as
+  high, as closely.
+
+- A `MeshView` lights the mesh from a lamp up and to the left of the camera, with an ambient
+  share. Each side of a box seen from the iso side shows in its own shade, rather than all three
+  in one shade, 58% of their color.
 
 - On the web, a chart whose points change takes the new points without being drawn again. It
   keeps the user's zoom and the series that the user hid in its legend, and a live dashboard

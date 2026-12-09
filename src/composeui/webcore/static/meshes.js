@@ -116,6 +116,8 @@
     mapper.setInputData(data);
     var actor = vtk.Rendering.Core.vtkActor.newInstance();
     actor.setMapper(mapper);
+    actor.getProperty().setAmbient(entry.spec.light.ambient);
+    actor.getProperty().setDiffuse(1 - entry.spec.light.ambient);
     entry.renderer.addActor(actor);
     return actor;
   }
@@ -322,6 +324,27 @@
   function cameraValues(camera) {
     return camera.position.concat(camera.focal_point, camera.view_up);
   }
+  /* the spec's camera, or the nearest that fits the box of the cells drawn in the canvas, as
+     `MeshFit.camera` gives it */
+  /** @param {MeshEntry} entry @returns {MeshCameraSpec} */
+  function specCamera(entry) {
+    var spec = entry.spec;
+    if (spec.camera !== null) return spec.camera;
+    var fit = /** @type {MeshFitSpec} */ (spec.fit);
+    var width = entry.container.clientWidth;
+    var height = entry.container.clientHeight;
+    var aspect = width > 0 && height > 0 ? width / height : 1;
+    var distance = Math.max.apply(null, fit.spans.map(function (span) {
+      return span[0] + Math.max(span[1] / aspect, span[2]);
+    }));
+    return {
+      position: fit.focal_point.map(function (value, index) {
+        return value + /** @type {number} */ (fit.direction[index]) * distance;
+      }),
+      focal_point: fit.focal_point,
+      view_up: fit.view_up
+    };
+  }
   /** @param {MeshEntry} entry @param {MeshCameraSpec} camera */
   function setCamera(entry, camera) {
     var vtkCamera = entry.renderer.getActiveCamera();
@@ -343,6 +366,7 @@
       view_up: vtkCamera.getViewUp()
     };
     entry.camera = cameraValues(camera);
+    entry.isFitted = false;
     var move = ++entry.moves;
     entry.isMoving = true;
     /* the move posted, or dropped: the server's camera counts again */
@@ -619,11 +643,17 @@
     // a camera that code set; not the user's own, which comes back in each swap. While the
     // user's move is not posted yet, the server's camera is older: the move wins, and its
     // post sets the server's. A disabled view drops the post: the server's camera wins.
-    var values = cameraValues(spec.camera);
-    var isMoving = entry.isMoving && spec.enabled;
+    // A fit is the camera that it gives at the canvas's width; a drag in progress keeps the
+    // user's camera too, which its end posts.
+    var camera = specCamera(entry);
+    var values = cameraValues(camera);
+    var isMoving = (entry.isMoving || entry.isDragging && spec.fit !== null) && spec.enabled;
     if (entry.camera === null || !isMoving && values.some(function (value, index) {
       return value !== /** @type {number[]} */ (entry.camera)[index];
-    })) setCamera(entry, spec.camera);
+    })) {
+      setCamera(entry, camera);
+      entry.isFitted = spec.fit !== null;
+    }
     showAxes(entry, spec.axes);
     paint(entry);
     load(entry);
@@ -649,14 +679,31 @@
       id: id, element: element, container: container, window: view,
       renderer: view.getRenderer(), spec: JSON.parse(text), text: "", parts: [],
       version: null, loading: null, failures: 0, camera: null, timer: undefined, moves: 0,
-      isMoving: false, counts: null, field: null, fieldLoading: null, fieldFailures: 0,
-      colored: null, axes: null,
+      isMoving: false, isDragging: false, isFitted: false, counts: null, field: null, fieldLoading: null,
+      fieldFailures: 0, colored: null, axes: null,
       observer: new ResizeObserver(function () {
-        if (container.clientWidth > 0 && container.clientHeight > 0) view.resize();
+        if (container.clientWidth === 0 || container.clientHeight === 0) return;
+        // a fitted camera fits the new width; the user's camera stays, also while it moves
+        if (entry.isFitted && entry.spec.fit !== null) setCamera(entry, specCamera(entry));
+        view.resize();
       }),
       isDeleted: false
     };
-    style.onEndInteractionEvent(function () { cameraMoved(entry); });
+    // in place of vtk.js's light on the camera, which its first draw made
+    var light = vtk.Rendering.Core.vtkLight.newInstance();
+    light.setLightTypeToCameraLight();
+    light.setPosition.apply(light, entry.spec.light.position);
+    light.setFocalPoint(0, 0, 0);
+    entry.renderer.removeAllLights();
+    entry.renderer.addLight(light);
+    style.onStartInteractionEvent(function () {
+      entry.isFitted = false;
+      entry.isDragging = true;
+    });
+    style.onEndInteractionEvent(function () {
+      entry.isDragging = false;
+      cameraMoved(entry);
+    });
     // a click gives the element the focus, which vtk.js's handling of the pointer keeps away
     container.addEventListener("pointerdown", function () {
       entry.element.focus({preventScroll: true});

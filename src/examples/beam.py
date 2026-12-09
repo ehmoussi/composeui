@@ -32,6 +32,7 @@ from composeui.core.view import (
     LabelRowSliderView,
     LabelView,
     Mesh,
+    MeshCamera,
     MeshField,
     MeshView,
     OtherCells,
@@ -206,7 +207,7 @@ class BeamMainView(DashboardView):
 
     def _show_camera(self) -> None:
         camera = self.beam.camera
-        assert camera is not None
+        assert isinstance(camera, MeshCamera)  # a user's move sets the camera it ends on
         x, y, z = camera.position
         self.controls.camera.text = f"Camera at ({x:.1f}, {y:.1f}, {z:.1f})"
 
