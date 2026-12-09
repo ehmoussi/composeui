@@ -40,6 +40,7 @@ from composeui.qtcore._renderers.containers import (
 )
 from composeui.qtcore._renderers.content import QtStatusBarRenderer
 from composeui.qtcore._renderers.files import _file_filters
+from composeui.qtcore._renderers.graphics import give_mesh_surface
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qcolumnlayout import QColumnLayout
 from composeui.qtcore.widgets.qplaintext import plain_tool_tip
@@ -324,6 +325,7 @@ class QtMainRenderer(
             if self._view.app_icon is not None:
                 self._rendered_object.setWindowIcon(QIcon(str(self._view.app_icon)))
             self._add_child_widgets(self._view, self._rendered_object)
+            give_mesh_surface(self._view, self._rendered_object)
             self.refresh()
 
     @override

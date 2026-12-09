@@ -71,6 +71,7 @@ from composeui.core._views.meshes import (
 from composeui.core.chartcolors import series_color
 from composeui.core.view import CellType, FieldLocation, Mesh, MeshCamera, OtherCells
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
+from composeui.qtcore.widgets.qopengl import use_vtk_profile_by_default, with_vtk_profile
 from composeui.qtcore.widgets.qplaintext import plain_label
 
 if TYPE_CHECKING:
@@ -205,32 +206,9 @@ def _find_gl_function(name: bytes) -> int:
 _LOADER = _GetProcAddress(_find_gl_function)
 
 
-def _with_vtk_profile(surface_format: QSurfaceFormat) -> QSurfaceFormat:
-    """Get `surface_format` with desktop OpenGL 3.2, core profile: what VTK's shaders need.
-
-    Desktop OpenGL also of Wayland's EGL, which may give OpenGL ES otherwise.
-    """
-    surface_format.setRenderableType(QSurfaceFormat.RenderableType.OpenGL)
-    surface_format.setVersion(3, 2)
-    surface_format.setProfile(QSurfaceFormat.OpenGLContextProfile.CoreProfile)
-    return surface_format
-
-
-def _use_vtk_profile_by_default() -> None:
-    """Give the window's own OpenGL context VTK's profile, before it holds a canvas.
-
-    Qt draws a window's OpenGL widgets with a context of the default format, which shares the
-    canvas's objects. macOS shares only between contexts of one profile: with its default
-    OpenGL 2.1, the window can't show the canvas. Qt reads the default when a window gets its
-    first OpenGL widget, so a window shown before a mesh takes it too.
-    """
-    default = QSurfaceFormat.defaultFormat()
-    QSurfaceFormat.setDefaultFormat(_with_vtk_profile(default))
-
-
 def _surface_format() -> QSurfaceFormat:
     """Get the canvas's format: VTK's profile, a depth and a stencil buffer, and alpha."""
-    surface_format = _with_vtk_profile(QSurfaceFormat())
+    surface_format = with_vtk_profile(QSurfaceFormat())
     surface_format.setDepthBufferSize(24)
     surface_format.setStencilBufferSize(8)
     surface_format.setAlphaBufferSize(8)
@@ -248,7 +226,7 @@ class VtkCanvas(QOpenGLWidget):
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
-        _use_vtk_profile_by_default()
+        use_vtk_profile_by_default()
         self.setFormat(_surface_format())
         self.setMouseTracking(True)  # VTK's style follows the pointer between the buttons
         self.render_window = vtkGenericOpenGLRenderWindow()
