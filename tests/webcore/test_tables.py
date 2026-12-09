@@ -727,8 +727,11 @@ def test_a_table_s_cells_and_headers_look_as_the_view_says() -> None:
             attributes.get("role") == "img" and attributes.get("aria-label") == "Warning"
             for _, attributes in _element(page, f"{table_id}-row-2").descendants
         )
+        # a text on one line, cut with "…" past its column's width; a check box never cut
+        assert {"max-w-80", "truncate"} <= set(str(cells(0)[1].get("class")).split())
+        assert "truncate" not in str(cells(0)[4].get("class")).split()
         # a disabled cell is grayed and never edited: no field, its box disabled
-        assert cells(1)[0].get("class") == "opacity-50"
+        assert "opacity-50" in str(cells(1)[0].get("class")).split()
         assert "data-edit" not in cells(1)[0]
         assert "disabled" in _element(page, f"{table_id}-cell-1-4").attributes
 
@@ -1347,7 +1350,7 @@ def test_a_large_table_draws_the_rows_around_the_view_as_it_scrolls(
         "height: calc(2.25rem * 199992.000)",
         "height: calc(2.25rem * 199968.000)",
     ]
-    assert '<td class="whitespace-nowrap">1000000</td>' in scrolled
+    assert '<td class="max-w-80 truncate">1000000</td>' in scrolled
     assert scroll("500000") == ""  # drawn already
     assert scroll("first") == ""
     assert len(source.read) <= 3 * SOURCE_TABLE_WINDOW

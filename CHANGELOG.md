@@ -404,6 +404,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- On the web, a table's cell keeps its text on one line, and ends it with "…" past 20rem, as
+  Qt does past its column's width. A long path no longer widens its column, and a long text no
+  longer makes its row tall. On hover, a tooltip shows a text that was cut.
+
 - On the web, a chart whose points change takes the new points without being drawn again. It
   keeps the user's zoom and the series that the user hid in its legend, and a live dashboard
   updates faster. A change of its series, axes or theme still draws it again, at the user's
