@@ -686,6 +686,38 @@ async def test_tabs_changed_before_the_app_runs_show_so_once_it_does() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_tab_shows_its_badge_after_its_title_in_reverse_colors() -> None:
+    view = TabsMainView()
+    tabs = view.tabs
+    tabs.history.badge = "3"  # before the app runs
+    app = _app_of(view)
+    tabbed = _widget(tabs)
+    assert isinstance(tabbed, ComposeTabbedContent)
+    history, notes = _widget(tabs.history), _widget(tabs.notes)
+    assert isinstance(history, TabPane)
+    assert isinstance(notes, TabPane)
+
+    def label(pane: TabPane) -> tuple[str, list[tuple[str, object]]]:
+        content = tabbed.get_tab(pane).label
+        return content.plain, [(content.plain[s.start : s.end], s.style) for s in content.spans]
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        assert label(history) == ("History  3 ", [(" 3 ", "reverse")])
+
+        tabs.history.badge = "12"
+        tabs.history.title = "Changes"
+        tabs.notes.badge = "1"  # a tab not shown yet
+        await pilot.pause()
+        assert label(history) == ("Changes  12 ", [(" 12 ", "reverse")])
+        assert label(notes) == ("Notes  1 ", [(" 1 ", "reverse")])
+
+        tabs.history.badge = ""
+        await pilot.pause()
+        assert label(history) == ("Changes", [])
+
+
+@pytest.mark.asyncio
 async def test_a_tab_picked_in_code_before_its_tabs_mount_shows_once_they_do() -> None:
     view = TabsMainView()
     view.render(RendererType.TEXTUAL)

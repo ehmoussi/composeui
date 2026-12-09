@@ -11,6 +11,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- A `TabPage` has a `badge`, a short text such as a count, which Qt, Textual and the web show
+  after the tab's title. A screen reader reads it with the title.
+
 - Each view has a `tooltip`, a text that Qt, Textual and the web show while the pointer rests
   on the view. A form row shows it on its field. On the web, a toolbar's action adds its
   shortcut to it.

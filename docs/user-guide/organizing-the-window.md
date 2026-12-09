@@ -217,11 +217,16 @@ The view starts on the first tab. Code shows another tab with `current_index`, c
 - **Hidden and disabled tabs.** A hidden tab page hides its tab. The user cannot pick a disabled
   tab page.
 - **Not [pages](#pages).** Tabs live inside a page or a form, and have no address of their own.
+- **A count on a tab.** A tab page's `badge` shows a short text after its title, in a small
+  rounded badge, such as the number of runs that the tab lists. The app sets it as the count
+  changes. Empty, the default, no badge shows. The badge is not part of the title, so it is
+  never translated. A screen reader reads it with the title, as the tab's name.
 
 Qt shows a `QTabWidget`, Textual a `TabbedContent`, and the web a row of tabs. On the web,
 the arrow keys move between the tabs. The web sends only the shown tab's views: a tab's views
 arrive when the user picks it. Qt and the web build a tab's views the first time the tab shows,
-as they do a page. The title and state of a tab show on its tab at once.
+as they do a page. The title, badge and state of a tab show on its tab at once. Qt shows the
+badge as a gray label on the tab, Textual in reverse colors, and the web as a daisyUI badge.
 [`src/examples/pipechart.py`](../../src/examples/pipechart.py) shows its chart on one tab, and
 the measurements plotted on it, as a table, on another tab.
 

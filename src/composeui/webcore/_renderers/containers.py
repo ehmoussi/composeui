@@ -502,8 +502,10 @@ class WebListRenderer(WebRenderer["ListView[Any]"]):
 class WebTabPageRenderer(_BuiltWhenShown[TabPage]):
     """A tab's views in a column, which its tabs put in a panel under its tab.
 
-    Its title, visibility and enabled state are its tab's too: a change swaps its tabs.
-    Only the current tab's views are sent: another tab's column is empty until picked.
+    Its title, badge, visibility and enabled state are its tab's too. A change of the title
+    or the badge swaps the tab's label alone, a badge being a count that may change often;
+    of the visibility or the enabled state, its tabs. Only the current tab's views are sent:
+    another tab's column is empty until picked.
     """
 
     _role = "tab_page"
@@ -512,7 +514,8 @@ class WebTabPageRenderer(_BuiltWhenShown[TabPage]):
         super().__init__(view)
         self._refresh_dispatcher.update(
             {
-                "title": self._refresh_tab,
+                "title": self._refresh_label,
+                "badge": self._refresh_label,
                 "is_visible": self._refresh_tab,
                 "is_enabled": self._refresh_tab,
             }
@@ -547,9 +550,23 @@ class WebTabPageRenderer(_BuiltWhenShown[TabPage]):
 
     def _refresh_tab(self, view: TabPage, rendered_object: str, value: Any) -> None:
         self._refresh_enabled(view, rendered_object, value)
-        dirty = _DIRTY.get()
-        if dirty is not None and self.parent is not None:
-            dirty[self.parent.widget_id] = self.parent
+        self._tabs.swap_whole()
+
+    def _refresh_label(self, _view: TabPage, _rendered_object: str, _value: str) -> None:
+        self._tabs.swap_label(self)
+
+    @property
+    def _tabs(self) -> WebTabsRenderer:
+        """Get the tabs that hold this page: a tab page is a tab of a `TabView`."""
+        assert isinstance(self.parent, WebTabsRenderer)
+        return self.parent
+
+
+def _tab_badge(badge: str) -> Markup:
+    """Get a tab's badge after its title; the space keeps the two words apart in its name."""
+    if badge == "":
+        return Markup()
+    return Markup(' <span class="badge badge-sm badge-neutral">{}</span>').format(badge)
 
 
 class WebTabsRenderer(WebRenderer[TabView]):
@@ -568,6 +585,10 @@ class WebTabsRenderer(WebRenderer[TabView]):
 
     def __init__(self, view: TabView) -> None:
         super().__init__(view)
+        #: whether more than the tabs' labels changed since sent, for which the tabs swap whole
+        self._is_whole = False
+        #: the tab pages whose label changed since sent: their labels alone swap
+        self._labels: set[WebTabPageRenderer] = set()
         self._refresh_dispatcher["current_index"] = self._refresh_current_index
 
     @override
@@ -590,7 +611,45 @@ class WebTabsRenderer(WebRenderer[TabView]):
         self._mark_dirty(view, rendered_object, value)
 
     @override
+    def _mark_dirty(self, view: TabView, rendered_object: str, value: Any) -> None:
+        self._is_whole = True
+        super()._mark_dirty(view, rendered_object, value)
+
+    def swap_whole(self) -> None:
+        """Swap the tabs whole, with their panels: a tab's visibility or state changed."""
+        self._mark_dirty(self._view, self.widget_id, None)
+
+    def swap_label(self, page: WebTabPageRenderer) -> None:
+        """Swap the label of `page`'s tab alone, never the tab's own selected state.
+
+        The browser shows a tab picked before its post arrives (`page.js`): an answer that
+        left before it would show the tab left again, if it swapped the whole tab.
+        """
+        self._labels.add(page)
+        dirty = _DIRTY.get()
+        if dirty is not None:
+            dirty[self.widget_id] = self
+
+    def _label_html(self, index: int, tab: TabPage, *, oob: bool) -> Markup:
+        """Get the label of the tab at `index`: its title, then its badge."""
+        return Markup('<span id="{}-tab-{}-label"{}>{}{}</span>').format(
+            self.widget_id,
+            index,
+            Markup(' hx-swap-oob="true"') if oob else Markup(),
+            tab.title,
+            _tab_badge(tab.badge),
+        )
+
+    @override
     def to_html(self, *, oob: bool = False) -> Markup:
+        is_whole, self._is_whole = self._is_whole, False
+        labels, self._labels = self._labels, set()
+        if oob and not is_whole:
+            return Markup("").join(
+                self._label_html(index, tab, oob=True)
+                for index, tab in enumerate(self._view.tabs)
+                if tab.renderer in labels
+            )
         current = self._view.current_index
         tabs: list[str] = []
         panels: list[str] = []
@@ -609,7 +668,7 @@ class WebTabsRenderer(WebRenderer[TabView]):
                     ' aria-selected="{lower}" tabindex="{value}"'
                     ' class="tab{active}" data-tab hx-post="/_composeui/widget/{widget_id}"'
                     """ hx-vals='{{"event": "select", "index": "{index}"}}' hx-swap='none'"""
-                    "{hidden}{disabled}>{title}"
+                    "{hidden}{disabled}>{label}"
                     '<span class="cui-tab-line" aria-hidden="true"></span></button>'
                 ).format(
                     tab_id=tab_id,
@@ -621,7 +680,7 @@ class WebTabsRenderer(WebRenderer[TabView]):
                     index=index,
                     hidden=hidden,
                     disabled=disabled,
-                    title=tab.title,
+                    label=self._label_html(index, tab, oob=False),
                 )
             )
             panels.append(

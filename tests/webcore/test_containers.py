@@ -150,6 +150,43 @@ def test_a_tab_view_is_a_tab_list_posting_the_tab_picked_never_swapped_back() ->
     assert "Insulated in 2024" in _swapped(fragments, renderer.widget_id).text
 
 
+def test_a_tab_shows_its_badge_in_its_name_after_its_title() -> None:
+    view = TabsMainView()
+    tabs = view.tabs
+    tabs.history.badge = "3"
+    view.render(RendererType.WEB)
+    renderer = tabs.renderer
+    assert isinstance(renderer, WebRenderer)
+
+    def tab(markup: str, index: int) -> tuple[str, list[str]]:
+        button = _element(markup, f"{renderer.widget_id}-tab-{index}")
+        classes = [(a.get("class") or "").split() for _, a in button.descendants]
+        return button.text, [" ".join(c) for c in classes if "badge" in c]
+
+    # its text is the tab's name: a screen reader reads the title, then the count
+    name, badges = tab(renderer.to_html(), 1)
+    assert name == "History 3"
+    assert len(badges) == 1
+    assert tab(renderer.to_html(), 0) == ("Details", [])
+
+    # set in code, a count that changes as a job runs: only the tabs' labels are sent, not the
+    # tab shown, nor whether a tab is picked, which the browser shows before its post arrives
+    with collect_dirty() as dirty:
+        tabs.notes.badge = "1"  # a tab not built yet
+        tabs.history.badge = ""
+        tabs.history.title = "Changes"
+        fragments = render_dirty(dirty)
+    labels = [
+        (a["id"], a.get("hx-swap-oob"))
+        for _, a in _element(f"<div id='answer'>{fragments}</div>", "answer").descendants
+        if "id" in a
+    ]
+    tab_id = f"{renderer.widget_id}-tab"
+    assert labels == [(f"{tab_id}-1-label", "true"), (f"{tab_id}-2-label", "true")]
+    assert _element(fragments, f"{tab_id}-1-label").text == "Changes"
+    assert _element(fragments, f"{tab_id}-2-label").text == "Notes 1"
+
+
 def test_a_splitter_shares_its_width_as_its_sizes_and_takes_the_widths_posted() -> None:
     view = SplitterMainView()
     view.render(RendererType.WEB)

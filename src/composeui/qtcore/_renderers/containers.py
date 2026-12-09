@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, Optional, TypeVar, cast
 
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
+    QLabel,
     QPushButton,
     QScrollArea,
     QSplitter,
     QStyle,
+    QTabBar,
     QTabWidget,
     QTextBrowser,
     QTreeWidget,
@@ -48,6 +50,7 @@ from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qexpander import QExpander
 from composeui.qtcore.widgets.qflowlayout import QFlowLayout
 from composeui.qtcore.widgets.qpagearea import QPageArea
+from composeui.qtcore.widgets.qplaintext import plain_label
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 from composeui.qtcore.widgets.qsplitter import QComposeSplitter
 
@@ -393,14 +396,42 @@ def _tab_of(widget: QWidget) -> tuple[QTabWidget, int] | None:
     return None if index < 0 else (parent, index)
 
 
+#: a tab's badge: a gray tint, which reads on the tab bar in a light or a dark palette
+_TAB_BADGE_STYLE = (
+    "QLabel { border-radius: 8px; padding: 0px 6px; background: rgba(128, 128, 128, 0.25); }"
+)
+
+
+def _show_tab_badge(tab_widget: QTabWidget, index: int, title: str, badge: str) -> None:
+    """Show the tab's badge after its title, and give screen readers both."""
+    bar = tab_widget.tabBar()
+    position = QTabBar.ButtonPosition.RightSide
+    # None without a button, which PySide's stubs don't say
+    label = cast("Optional[QWidget]", bar.tabButton(index, position))
+    if badge == "":
+        if label is not None:
+            bar.setTabButton(index, position, None)
+            label.deleteLater()
+        bar.setAccessibleTabName(index, title)
+        return
+    if label is None:
+        label = plain_label()
+        label.setStyleSheet(_TAB_BADGE_STYLE)
+        bar.setTabButton(index, position, label)
+    assert isinstance(label, QLabel)
+    label.setText(badge)
+    bar.setAccessibleTabName(index, f"{title} {badge}")
+
+
 class QtTabPageRenderer(QtWidgetRenderer[TabPage, QWidget]):
-    """A tab's views in a column; its title, visibility and enabled state are its tab's."""
+    """A tab's views in a column; its title, badge, visibility and enabled state are its tab's."""
 
     def __init__(self, view: TabPage) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
             {
                 "title": self._refresh_title,
+                "badge": self._refresh_badge,
                 "is_visible": self._refresh_tab_visible,
                 "is_enabled": self._refresh_tab_enabled,
             }
@@ -436,10 +467,18 @@ class QtTabPageRenderer(QtWidgetRenderer[TabPage, QWidget]):
         content.show()
 
     @staticmethod
-    def _refresh_title(_view: TabPage, rendered_object: QWidget, value: str) -> None:
+    def _refresh_title(view: TabPage, rendered_object: QWidget, value: str) -> None:
         tab = _tab_of(rendered_object)
         if tab is not None:
             tab[0].setTabText(tab[1], value)
+            # the view holds the value once this returns
+            _show_tab_badge(*tab, value, view.badge)  # screen readers read the title too
+
+    @staticmethod
+    def _refresh_badge(view: TabPage, rendered_object: QWidget, value: str) -> None:
+        tab = _tab_of(rendered_object)
+        if tab is not None:
+            _show_tab_badge(*tab, view.title, value)
 
     @staticmethod
     def _refresh_tab_visible(_view: TabPage, rendered_object: QWidget, value: bool) -> None:
