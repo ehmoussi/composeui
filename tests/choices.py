@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import enum
 
+import attrs
 from typing_extensions import override
 
 from composeui.core.view import (
+    STRETCH,
     CheckListView,
     FormView,
+    HorizontalView,
     LabelRowComboBoxView,
     LabelRowMultiComboBoxView,
     LabelView,
@@ -101,3 +104,40 @@ class CheckedGroupMainView(GroupMainView):
         self.form.group.values = {
             f"Wall {number} ({self._count})": f"wall {number}" for number in range(1, 13)
         }
+
+
+#: longer than the summaries "None" and "Roof", and than a phone's screen
+_LONG_GROUPS = {
+    f"Wall {number} along the north side of the building's second floor": f"wall {number}"
+    for number in range(1, 4)
+}
+
+
+@define_view
+class CompactControls(HorizontalView):
+    """Two drop-down lists in a row without shares: each as wide as its closed summary."""
+
+    groups: LabelRowMultiComboBoxView[str] = attrs.field(
+        factory=lambda: LabelRowMultiComboBoxView(
+            label="Groups", values=_LONG_GROUPS, has_search=True
+        ),
+        metadata={STRETCH: 0},
+    )
+    group: LabelRowComboBoxView[str] = attrs.field(
+        factory=lambda: LabelRowComboBoxView(
+            label="Group",
+            values={"Roof": "roof", **_LONG_GROUPS},
+            value="roof",
+            has_search=True,
+        ),
+        metadata={STRETCH: 0},
+    )
+
+
+@define_view
+class CompactMainView(MainView):
+    """Drop-down lists whose choices are longer than their closed summaries."""
+
+    app_title = "Compact"
+
+    controls: CompactControls = child(CompactControls)

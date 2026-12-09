@@ -212,11 +212,15 @@ class WebComboBoxRenderer(_WebValuesRenderer[TValue]):
 
     def _dropdown_html(self, *, oob: bool) -> Markup:
         return Markup(
-            '<div {root_attributes} class="dropdown w-full" data-picker hx-trigger="list-opened"'
-            ' hx-post="/_composeui/widget/{widget_id}" hx-vals=\'{{"event": "opened"}}\''
-            ' hx-swap="none">{summary}'
-            '<div tabindex="-1" class="dropdown-content card z-30 mt-2 w-full bg-base-100 p-2'
-            ' shadow-lg"><label class="input input-sm mb-2 w-full">{search_icon}'
+            # `data-fit-dropdown`: the page's script keeps the list within the window
+            '<div {root_attributes} class="dropdown w-full" data-picker data-fit-dropdown'
+            ' hx-trigger="list-opened" hx-post="/_composeui/widget/{widget_id}"'
+            ' hx-vals=\'{{"event": "opened"}}\' hx-swap="none">{summary}'
+            # as wide as its choices, not as the closed list, which a row without shares
+            # makes as narrow as the chosen label
+            '<div tabindex="-1" class="dropdown-content card z-30 mt-2 w-max min-w-full'
+            ' max-w-[calc(100vw-2rem)] bg-base-100 p-2 shadow-lg">'
+            '<label class="input input-sm mb-2 w-full">{search_icon}'
             '<input id="{widget_id}-search" type="search" name="search" value="{search}"'
             ' placeholder="{search_text}" aria-label="{search_text}"'
             ' aria-controls="{widget_id}-list" hx-trigger="input changed delay:{delay}ms, search"'
@@ -555,9 +559,12 @@ class WebMultiComboBoxRenderer(WebCheckListRenderer):
     def _whole_html(self, *, oob: bool) -> Markup:
         shown = self._view.shown
         return Markup(
-            '<div {root_attributes} class="dropdown w-full">'
-            '{summary}<div tabindex="-1" class="dropdown-content card z-30 mt-2 w-full'
-            ' bg-base-100 p-4 shadow-lg">{content}</div></div>'
+            # `data-fit-dropdown`: the page's script keeps the list within the window
+            '<div {root_attributes} class="dropdown w-full" data-fit-dropdown>{summary}'
+            # as wide as its choices, not as the closed list, which a row without shares
+            # makes as narrow as its summary
+            '<div tabindex="-1" class="dropdown-content card z-30 mt-2 w-max min-w-full'
+            ' max-w-[calc(100vw-2rem)] bg-base-100 p-4 shadow-lg">{content}</div></div>'
         ).format(
             root_attributes=self._root_attributes(oob=oob),
             summary=self._summary_html(shown, oob=False),
