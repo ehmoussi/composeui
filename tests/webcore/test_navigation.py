@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 import sys
+import threading
+import time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -170,6 +172,79 @@ def test_a_toolbar_link_shows_its_page_and_puts_its_address_in_the_history(
     # the shown page's link again: no navigation, so nothing new in the history
     again = pages_client.post(f"/_composeui/widget/{results}", data={"event": "triggered"})
     assert "HX-Push-Url" not in again.headers
+
+
+def _navigate_after_job(main_view: PagesMainView, release: threading.Event) -> None:
+    """Make Submit's first click start a job, held by `release`, that goes to the results."""
+    started: list[bool] = []
+
+    def start() -> None:
+        if not started:
+            started.append(True)
+            main_view.jobs.start(lambda _job: release.wait(10)).finished.connect(
+                lambda _released: main_view.router.navigate("results")
+            )
+
+    main_view.router.inputs.submit.clicked.connect(start)
+
+
+def _wait_for_jobs(main_view: PagesMainView) -> None:
+    """Wait until the jobs ended: their callbacks ran then, under the session's lock."""
+    deadline = time.monotonic() + 10
+    while main_view.jobs.is_running and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert not main_view.jobs.is_running
+
+
+def test_a_job_s_navigation_puts_its_page_s_address_in_the_history_with_the_poll_that_shows_it(
+    pages_views: list[PagesMainView], pages_client: TestClient
+) -> None:
+    pages_client.get("/")
+    (main_view,) = pages_views
+    release = threading.Event()
+    _navigate_after_job(main_view, release)
+    submit = _widget_id(main_view.router.inputs.submit.renderer)
+
+    clicked = pages_client.post(f"/_composeui/widget/{submit}", data={"event": "click"})
+    assert "HX-Push-Url" not in clicked.headers  # the job is held: still on the inputs
+    release.set()
+    _wait_for_jobs(main_view)
+    polled = pages_client.get("/_composeui/jobs")
+    again = pages_client.get("/_composeui/jobs")
+
+    assert _shown_routes(polled.text) == ["results"]
+    assert polled.headers["HX-Push-Url"] == "/results"
+    assert "HX-Push-Url" not in again.headers  # already the browser's address
+
+
+def test_a_job_s_navigation_puts_its_page_s_address_in_the_history_with_the_next_click(
+    pages_views: list[PagesMainView], pages_client: TestClient
+) -> None:
+    """The job ended between two requests: the click's answer brings its page."""
+    pages_client.get("/")
+    (main_view,) = pages_views
+    release = threading.Event()
+    _navigate_after_job(main_view, release)
+    submit = _widget_id(main_view.router.inputs.submit.renderer)
+    pages_client.post(f"/_composeui/widget/{submit}", data={"event": "click"})
+    release.set()
+    _wait_for_jobs(main_view)
+
+    clicked = pages_client.post(f"/_composeui/widget/{submit}", data={"event": "click"})
+
+    assert _shown_routes(clicked.text) == ["results"]
+    assert clicked.headers["HX-Push-Url"] == "/results"
+
+
+def test_a_page_loaded_at_another_address_is_at_its_own_and_the_next_answer_pushes_none(
+    pages_client: TestClient,
+) -> None:
+    pages_client.get("/")  # the session shows the inputs
+    pages_client.get("/results")  # e.g. a link to the results, opened in the same browser
+
+    polled = pages_client.get("/_composeui/jobs")
+
+    assert "HX-Push-Url" not in polled.headers
 
 
 def test_with_a_session_per_tab_the_pages_addresses_name_the_tab_s_session() -> None:
