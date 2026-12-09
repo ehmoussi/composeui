@@ -15,6 +15,8 @@ from composeui.qtcore.widgets.qformlabel import QFormLabel
 
 
 class QtFormLabelRenderer(QtWidgetRenderer[FormLabelRowView, QFormLabel]):
+    _is_row_part = True
+
     def __init__(self, view: FormLabelRowView) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(

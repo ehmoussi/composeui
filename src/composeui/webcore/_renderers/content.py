@@ -465,6 +465,7 @@ _LOG_CLASSES: Final[dict[LogType, str]] = {
 
 class WebLogRenderer(WebRenderer[LogViewLike]):
     _role = "log"
+    _is_row_part = True
 
     def __init__(self, view: LogViewLike) -> None:
         super().__init__(view)

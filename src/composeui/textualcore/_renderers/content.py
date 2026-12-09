@@ -355,6 +355,8 @@ class LogViewLike(ViewLike, Protocol):
 
 
 class TextualLogRenderer(TextualWidgetRenderer[LogViewLike, ComposeLabel]):
+    _is_row_part = True
+
     def __init__(self, view: LogViewLike) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(

@@ -33,10 +33,11 @@ __all__ = [
 
 
 class ViewLike(Protocol):
-    """What a renderer needs of every view: whether it is visible and enabled."""
+    """What a renderer needs of every view: whether it is visible and enabled, its tooltip."""
 
     is_visible: bool
     is_enabled: bool
+    tooltip: str
 
 
 TView = TypeVar("TView", bound=ViewLike)

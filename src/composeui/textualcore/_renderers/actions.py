@@ -71,6 +71,7 @@ class _TextualNoopRenderer(Renderer[TNoopView, TNoopView]):
             {
                 "is_visible": self._noop,
                 "is_enabled": self._noop,
+                "tooltip": self._noop,
             }
         )
 
@@ -114,6 +115,7 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
             {
                 "is_visible": self._refresh_button_visible,
                 "is_enabled": self._refresh_button_enabled,
+                "tooltip": self._refresh_button_tooltip,
                 "shortcut": self._refresh_shortcut,
                 # nothing shows them: a toolbar button shows its text, the app reads data
                 "icon": self._noop,
@@ -181,6 +183,14 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
         if self.button is not None:
             button = self.button
             _call_on_app_thread(_app_of(button), lambda: setattr(button, "disabled", not value))
+
+    def _refresh_button_tooltip(
+        self, _view: ActionView, _rendered_object: ActionView, value: str
+    ) -> None:
+        if self.button is not None:
+            button = self.button
+            tooltip = Content(value) if value else None
+            _call_on_app_thread(_app_of(button), lambda: setattr(button, "tooltip", tooltip))
 
 
 def _show_on_button(

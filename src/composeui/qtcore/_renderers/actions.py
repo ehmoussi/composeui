@@ -61,10 +61,17 @@ class QtActionRenderer(QtWidgetRenderer[ActionView, QAction]):
             super().refresh_attribute(attr_name, value)
 
     @staticmethod
-    def _refresh_text(_view: ActionView, rendered_object: QAction, text: str) -> None:
+    def _refresh_text(view: ActionView, rendered_object: QAction, text: str) -> None:
         rendered_object.setText(text)
-        rendered_object.setToolTip("")  # back to Qt's own, the text without its "&"
-        rendered_object.setToolTip(plain_tool_tip(rendered_object.toolTip()))
+        if view.tooltip == "":
+            QtActionRenderer._refresh_tooltip(view, rendered_object, "")
+
+    @override
+    @staticmethod
+    def _refresh_tooltip(_view: ActionView, rendered_object: QAction, value: str) -> None:
+        # without one, Qt's own: the text without its "&"
+        rendered_object.setToolTip("")
+        rendered_object.setToolTip(plain_tool_tip(value or rendered_object.toolTip()))
 
     @staticmethod
     def _refresh_icon(_view: ActionView, rendered_object: QAction, icon: str | None) -> None:
@@ -116,7 +123,8 @@ class QtSeparatorRenderer(QtWidgetRenderer[SeparatorAction, QAction]):
 class QtMenuRenderer(QtWidgetRenderer[Menu, QMenu]):
     def __init__(self, view: Menu) -> None:
         super().__init__(view)
-        self._refresh_dispatcher.update({"title": self._refresh_title})
+        # a menu of the menu bar shows no tooltip, as on Textual and the web
+        self._refresh_dispatcher.update({"title": self._refresh_title, "tooltip": self._noop})
         self._parent_rendered_object: QWidget | None = None
 
     def set_parent_rendered_object(self, parent: QWidget) -> None:
@@ -140,6 +148,10 @@ class QtMenuRenderer(QtWidgetRenderer[Menu, QMenu]):
     @staticmethod
     def _refresh_title(_view: Menu, rendered_object: QMenu, title: str) -> None:
         rendered_object.setTitle(title)
+
+    @staticmethod
+    def _noop(_view: Menu, _rendered_object: QMenu, _value: object) -> None:
+        pass
 
 
 class QtThemeMenuRenderer(QtMenuRenderer):

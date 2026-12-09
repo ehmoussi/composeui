@@ -292,6 +292,21 @@ def test_qt_draws_a_line_where_y_goes_up_and_again_when_the_shapes_change(
     assert not _is_color(widget, 100, 25, RED)
 
 
+def test_qt_shows_the_view_s_tooltip_over_the_description(
+    qt_drawing: tuple[DrawingView, QDrawing],
+) -> None:
+    view, widget = qt_drawing
+    view.description = "A beam"
+    view.tooltip = "Drag a support to move it"
+    assert (widget.toolTip(), widget.accessibleDescription()) == (
+        "Drag a support to move it",
+        "A beam",
+    )
+
+    view.tooltip = ""
+    assert widget.toolTip() == "A beam"
+
+
 def test_qt_follows_the_bounds(qt_drawing: tuple[DrawingView, QDrawing]) -> None:
     view, widget = qt_drawing
     view.shapes = [LineShape((0, 0.75), (2, 0.75), color=RED)]

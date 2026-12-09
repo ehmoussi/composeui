@@ -742,6 +742,11 @@ def test_a_toolbar_shows_its_actions_as_header_buttons(
     assert file_input["accept"] == ".toolbar"
     run = _element(page, _action_id(toolbar_view.run))
     assert (run.text, run.attributes["title"]) == ("Run", "Run (Alt+Shift+R)")
+    # the shortcut follows the tooltip, which names the action in its place
+    toolbar_view.run.tooltip = "Run the solver"
+    run = _element(toolbar_client.get("/results").text, _action_id(toolbar_view.run))
+    assert run.attributes["title"] == "Run the solver (Alt+Shift+R)"
+    toolbar_view.run.tooltip = ""
 
     response = toolbar_client.post(
         f"/_composeui/widget/{_action_id(toolbar_view.run)}", data={"event": "triggered"}
