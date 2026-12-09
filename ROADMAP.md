@@ -256,6 +256,10 @@ Not on Textual.
   during a rolling upgrade: a page that reaches a server of another version can reload.
 - **Framing and per-user limits** (Later). The sites allowed to frame the app, and a share of
   the disk per user.
+- **One timer thread for passing messages** (When needed). A message that clears by itself
+  waits in the timer that repeating tasks share, not in a thread of its own. The web then holds
+  no thread per session that shows a message. First measure what these threads cost with many
+  sessions.
 - **Hosts without a lasting process** (To research). Sessions kept outside the process, so
   that a host such as Vercel can serve any request from any instance.
 
