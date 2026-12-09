@@ -613,6 +613,7 @@ def test_a_tab_shows_its_badge_after_its_title_and_screen_readers_read_both(
         assert isinstance(label, QLabel)
         assert label.isVisible()
         assert bar.tabRect(index).contains(label.geometry())  # on its own tab
+        assert label.size() == label.sizeHint()  # its whole text, also set after the window shows
         return label.text()
 
     assert (badge(0), badge(1), badge(2)) == (None, "3", None)

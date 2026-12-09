@@ -9,7 +9,6 @@ from qtpy.QtWidgets import (
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
-    QLabel,
     QPushButton,
     QScrollArea,
     QSplitter,
@@ -396,9 +395,11 @@ def _tab_of(widget: QWidget) -> tuple[QTabWidget, int] | None:
     return None if index < 0 else (parent, index)
 
 
-#: a tab's badge: a gray tint, which reads on the tab bar in a light or a dark palette
+#: a tab's badge: a gray tint, which reads on the tab bar in a light or a dark palette, with
+#: rounded ends; a radius over half the height would draw none
 _TAB_BADGE_STYLE = (
-    "QLabel { border-radius: 8px; padding: 0px 6px; background: rgba(128, 128, 128, 0.25); }"
+    "QLabel {{ border-radius: {radius}px; padding: 0px 6px;"
+    " background: rgba(128, 128, 128, 0.25); }}"
 )
 
 
@@ -414,12 +415,14 @@ def _show_tab_badge(tab_widget: QTabWidget, index: int, title: str, badge: str) 
             label.deleteLater()
         bar.setAccessibleTabName(index, title)
         return
-    if label is None:
-        label = plain_label()
-        label.setStyleSheet(_TAB_BADGE_STYLE)
-        bar.setTabButton(index, position, label)
-    assert isinstance(label, QLabel)
-    label.setText(badge)
+    # a new label each time: the tab bar sizes a button only when it is put on the tab, and
+    # putting the same one again hides it
+    new_label = plain_label()
+    new_label.setText(badge)
+    new_label.setStyleSheet(_TAB_BADGE_STYLE.format(radius=new_label.fontMetrics().height() // 2))
+    bar.setTabButton(index, position, new_label)
+    if label is not None:
+        label.deleteLater()
     bar.setAccessibleTabName(index, f"{title} {badge}")
 
 
