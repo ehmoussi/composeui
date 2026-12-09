@@ -108,6 +108,33 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
   keeps running after the app closes, found again by its stored identity when the study opens.
   Only if a local-solver app, such as Code_Aster Studio, needs it.
 
+## An LLM assistant
+
+What an app needs so that the user talks to an LLM, and the LLM acts on the views that the user
+sees. `composeui.core` depends on no LLM library: the app connects the model that it chooses.
+
+- **A chat view** (Next). The messages of the user and of the assistant, in Markdown, with a
+  field to write the next one at the bottom, on the three backends. Its signal gives the text that
+  the user sends.
+- **Replies shown as they arrive** (Next). The text of a reply grows in its message while the
+  model writes it, with a Stop button. The web shows the parts sooner than its 2 s poll does.
+- **The app's functions as the LLM's tools** (To research). Functions that the app lists, typed,
+  with a schema taken from their signature. A tool runs on the main thread, and its result goes
+  back to the job that talks to the model.
+- **The state of the views for the LLM** (To research). A short description of what the views
+  show, made from the saved state. A large table gives its columns, its row count and the
+  selection, not its rows.
+- **Actions shown in the chat** (Next). Each tool call shows as a step of the reply, such as
+  "Diameter: 20 → 30", and the view that it changed is marked for a moment.
+- **Confirming an action** (Next). A tool that the app marks as one to confirm asks the user
+  first. The LLM gets only the tools that the app lists, as the text that it reads, such as a
+  cell, can hold instructions.
+- **The user and the assistant at the same time** (To research). What happens when the user
+  changes a field while the assistant acts: the views locked during a reply, or the assistant
+  reading the state again before each tool.
+- **An example with an assistant** (Next). An app whose assistant fills fields and starts a
+  computation, with Claude, and tests that replay a fixed list of tool calls without a model.
+
 ## Widgets
 
 - **Interactive drawings** (When needed). Picking, dragging and editing the shapes of a
