@@ -262,14 +262,22 @@ class TextualListRenderer(TextualWidgetRenderer["ListView[Any]", ComposeList]):
             previous = widget
 
 
+def _tab_label(title: str, badge: str) -> Content:
+    """Get a tab's label: its title, then its badge in reverse colors, which read in any theme."""
+    if badge == "":
+        return Content(title)
+    return Content.assemble(title, " ", (f" {badge} ", "reverse"))
+
+
 class TextualTabPageRenderer(TextualWidgetRenderer[TabPage, TabPane]):
-    """A tab's views in a pane; its title, visibility and enabled state are its tab's."""
+    """A tab's views in a pane; its title, badge, visibility and enabled state are its tab's."""
 
     def __init__(self, view: TabPage) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
             {
                 "title": self._refresh_title,
+                "badge": self._refresh_badge,
                 "is_visible": self._refresh_tab_visible,
                 "is_enabled": self._refresh_tab_enabled,
             }
@@ -286,7 +294,9 @@ class TextualTabPageRenderer(TextualWidgetRenderer[TabPage, TabPane]):
             _fill(self._view)
             # an id: the tabs tell their panes by it
             self._rendered_object = TabPane(
-                Content(self._view.title), *widgets, id=f"cui-{id(self._view)}-tab"
+                _tab_label(self._view.title, self._view.badge),
+                *widgets,
+                id=f"cui-{id(self._view)}-tab",
             )
 
     @staticmethod
@@ -297,10 +307,19 @@ class TextualTabPageRenderer(TextualWidgetRenderer[TabPage, TabPane]):
         return next((a for a in pane.ancestors if isinstance(a, ComposeTabbedContent)), None)
 
     @staticmethod
-    def _refresh_title(_view: TabPage, rendered_object: TabPane, value: str) -> None:
-        tabs = TextualTabPageRenderer._tabs(rendered_object)
+    def _refresh_title(view: TabPage, rendered_object: TabPane, value: str) -> None:
+        # the view holds the value once this returns
+        TextualTabPageRenderer._show_label(rendered_object, _tab_label(value, view.badge))
+
+    @staticmethod
+    def _refresh_badge(view: TabPage, rendered_object: TabPane, value: str) -> None:
+        TextualTabPageRenderer._show_label(rendered_object, _tab_label(view.title, value))
+
+    @staticmethod
+    def _show_label(pane: TabPane, label: Content) -> None:
+        tabs = TextualTabPageRenderer._tabs(pane)
         if tabs is not None:
-            tabs.get_tab(rendered_object).label = Content(value)
+            tabs.get_tab(pane).label = label
 
     @staticmethod
     def _refresh_tab_visible(_view: TabPage, rendered_object: TabPane, value: bool) -> None:

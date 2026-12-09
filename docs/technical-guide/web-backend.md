@@ -731,6 +731,11 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   sent: the page brings it once shown, as navigating swaps the router. Tabs send only the shown
   tab's views, and the other panels stay empty. The browser shows the tab picked at once. Then
   the answer to its post fills the tab picked and empties the tab left.
+- **A tab's label swapped alone.** A change of a tab's title or badge swaps only its label, a
+  `<span>` in the tab. A badge is often a count that a job changes while the user works in the
+  tab shown. A swap of the tabs would send that tab's views again, and an answer that left
+  before a pick would show the tab left again. A change of a tab's visibility or enabled
+  state still swaps the tabs, with their panels.
 - **Links.** A link to a page (`LinkView`, a crumb, a link cell, a toolbar entry) is an `<a>`
   with its page's address, whose htmx post waits for the custom event `cui-follow`
   (`link_attributes`). htmx calls `preventDefault` on each click of an `<a>` it posts from,

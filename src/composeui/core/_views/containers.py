@@ -240,12 +240,16 @@ class ExpanderView(View):
 class TabPage(View):
     """A tab of a `TabView`: its `title` on the tab, its view fields its content, in a column.
 
-    Hidden, its tab is too; disabled, its tab can't be picked.
+    Hidden, its tab is too; disabled, its tab can't be picked. Its `badge` shows a count on
+    the tab, after the title, e.g. the number of runs that the tab lists.
     """
 
     _renderer_key = "tab_page"
 
     title: str = attrs.field(default="", metadata={UI_TEXT: True})
+    #: shown after the title in a small rounded badge, e.g. "3"; empty, no badge shows.
+    #: Data, not the app's text: never translated
+    badge: str = ""
 
 
 @define_view

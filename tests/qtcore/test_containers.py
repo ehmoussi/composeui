@@ -15,6 +15,7 @@ from qtpy.QtWidgets import (
     QMainWindow,
     QScrollArea,
     QSplitter,
+    QTabBar,
     QTabWidget,
     QTextBrowser,
     QWidget,
@@ -588,6 +589,45 @@ def test_a_tab_view_shows_the_tab_the_user_picks(qtbot: QtBot) -> None:
     assert not tab_widget.isTabEnabled(2)
     tabs.notes.is_visible = False
     assert not tab_widget.isTabVisible(2)
+
+
+def test_a_tab_shows_its_badge_after_its_title_and_screen_readers_read_both(
+    qtbot: QtBot,
+) -> None:
+    view = TabsMainView()
+    view.tabs.history.badge = "3"  # before the tabs exist
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    tabs = view.tabs
+    tab_widget = _widget(tabs)
+    assert isinstance(tab_widget, QTabWidget)
+    bar = tab_widget.tabBar()
+    right = QTabBar.ButtonPosition.RightSide
+
+    def badge(index: int) -> str | None:
+        label = bar.tabButton(index, right)
+        if label is None:
+            return None
+        assert isinstance(label, QLabel)
+        assert label.isVisible()
+        assert bar.tabRect(index).contains(label.geometry())  # on its own tab
+        return label.text()
+
+    assert (badge(0), badge(1), badge(2)) == (None, "3", None)
+    assert tab_widget.tabText(1) == "History"  # the count is no part of the title
+    assert bar.accessibleTabName(1) == "History 3"
+
+    tabs.history.badge = "12"
+    tabs.history.title = "Changes"
+    tabs.notes.badge = "1"  # a tab not built yet
+    assert (badge(1), badge(2)) == ("12", "1")
+    assert bar.accessibleTabName(1) == "Changes 12"
+
+    tabs.history.badge = ""
+    assert badge(1) is None
+    assert bar.accessibleTabName(1) == "Changes"
 
 
 def test_a_tab_view_without_tabs_shows_an_empty_tab_widget(qtbot: QtBot) -> None:
