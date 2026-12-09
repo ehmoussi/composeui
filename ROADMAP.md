@@ -209,6 +209,10 @@ Not on Textual.
   and z: a part askew to the axes, or round, leaves a margin where the box's corners pass it.
   The server projects the points drawn instead, and sends the outline that the page fits at its
   width, as it sends the box's corners today.
+- **A replaced mesh freed at once on the web** (Later). The web's mesh view keeps the last
+  mesh's coloring, surface and fit until it draws its fragment again: a view on a page not
+  shown keeps the old mesh beside the new one. Emptying the three when `mesh` changes frees it
+  at once; measure first with a large mesh on a hidden page.
 
 ## Geometry
 
