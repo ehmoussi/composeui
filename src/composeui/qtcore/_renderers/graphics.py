@@ -14,9 +14,11 @@ from typing_extensions import Protocol, override
 
 from composeui.core._views.meshes import FieldColoring, FieldColorings
 from composeui.core.renderer import Renderer, ViewLike
+from composeui.core.view import DialogView, MeshView, View
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from composeui.qtcore.widgets.qdrawing import QDrawing
+from composeui.qtcore.widgets.qopengl import give_opengl_surface
 from composeui.qtcore.widgets.qplaintext import plain_label
 
 if TYPE_CHECKING:
@@ -35,10 +37,15 @@ _LOGGER = logging.getLogger("COMPOSEUI")
 _VTK_PLATFORMS = frozenset({"xcb", "wayland", "wayland-egl", "windows", "cocoa"})
 
 
+def _draws_with_vtk() -> bool:
+    """Tell whether VTK draws the meshes: it's installed and Qt's platform has OpenGL widgets."""
+    return find_spec("vtkmodules") is not None and QGuiApplication.platformName() in _VTK_PLATFORMS
+
+
 def _mesh_renderer(view: Any) -> Renderer[Any, Any]:
     platform = QGuiApplication.platformName()
     has_vtk = find_spec("vtkmodules") is not None
-    if has_vtk and platform in _VTK_PLATFORMS:  # pragma: no cover (a display: `make mesh-test`)
+    if _draws_with_vtk():  # pragma: no cover (a display: `make mesh-test`)
         # VTK and its native libraries are needed only by applications that show meshes.
         renderer: Renderer[Any, Any] = import_module(
             "composeui.qtcore.meshrenderer"
@@ -51,6 +58,25 @@ def _mesh_renderer(view: Any) -> Renderer[Any, Any]:
     )
     _LOGGER.warning("Qt shows the mesh view's description: %s", reason)
     return QtMeshDescriptionRenderer(view)
+
+
+def _holds_mesh(view: View) -> bool:
+    """Tell whether `view` or a view under it is a mesh view, not in a dialog: its own window."""
+    if isinstance(view, MeshView):
+        return True
+    return any(
+        _holds_mesh(child) for child in view.children_views if not isinstance(child, DialogView)
+    )
+
+
+def give_mesh_surface(view: View, window: QWidget) -> None:
+    """Give `window` its OpenGL surface before it shows, if VTK will draw a mesh of `view` in it.
+
+    A page is built when it first shows: a mesh on it would make the window's surface OpenGL
+    then, and Qt would make the shown window again, elsewhere.
+    """
+    if _holds_mesh(view) and _draws_with_vtk():  # pragma: no cover (a display: `make mesh-test`)
+        give_opengl_surface(window)
 
 
 #: a mesh view's fields that its colors and its legend are made of

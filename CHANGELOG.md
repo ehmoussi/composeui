@@ -594,6 +594,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On Qt, a window no longer disappears and comes back elsewhere the first time it shows a
+  `MeshView`, such as on a page shown for the first time. Before, VTK's OpenGL canvas changed
+  the shown window's surface, and Qt made the window again. Now the window gets an OpenGL
+  surface before it first shows, when its views hold a mesh view.
+
 - A message that clears by itself, from `MainView.notify` or `StatusBar.show_message`, no longer
   keeps the process alive until it clears. Before, a desktop app closed just after such a
   message, or a script that showed one, ended only once its timeout passed.

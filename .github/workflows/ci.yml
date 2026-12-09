@@ -64,7 +64,7 @@ jobs:
             fi
             # the mesh view, its tests and what they run on; on main, each push of code: a
             # change elsewhere, such as in the Qt renderers' base, can break it too
-            if { [ "$GITHUB_EVENT_NAME" = push ] && [ "$code" = true ]; } || grep -qE '^src/composeui/core/(_views/(meshes|base)|chartcolors)\.py$|^src/composeui/qtcore/(meshrenderer|qtrenderer|_renderers/graphics|widgets/qmesh)\.py$|^tests/(test_meshes|qtcore/test_meshrenderer)\.py$|^(pyproject\.toml|uv\.lock|Makefile|make\.ps1)$|^\.github/workflows/ci\.yml$' changed.txt; then
+            if { [ "$GITHUB_EVENT_NAME" = push ] && [ "$code" = true ]; } || grep -qE '^src/composeui/core/(_views/(meshes|base)|chartcolors)\.py$|^src/composeui/qtcore/(meshrenderer|qtrenderer|_renderers/graphics|widgets/(qmesh|qopengl))\.py$|^tests/(test_meshes|qtcore/test_meshrenderer)\.py$|^(pyproject\.toml|uv\.lock|Makefile|make\.ps1)$|^\.github/workflows/ci\.yml$' changed.txt; then
               mesh=true
             else
               mesh=false

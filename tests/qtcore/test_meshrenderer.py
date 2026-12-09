@@ -34,6 +34,8 @@ from composeui.core.view import (
     MeshField,
     MeshView,
     OtherCells,
+    PageView,
+    Router,
     child,
     define_view,
 )
@@ -167,6 +169,52 @@ def test_a_mesh_view_names_its_field_and_its_range_in_a_legend_where_vtk_cannot_
     view.mesh.shown_component = None
     view.mesh.shown_field = None
     assert widget.legend.isHidden()
+
+
+@define_view
+class _HomePage(PageView):
+    route = "home"
+    text: LabelView = child(LabelView, text="Home")
+
+
+@define_view
+class _MeshPage(PageView):
+    route = "mesh"
+    mesh: MeshView = child(MeshView, title="Beam")
+
+
+@define_view
+class _MeshPages(Router):
+    home: _HomePage = attrs.Factory(_HomePage)
+    meshes: _MeshPage = attrs.Factory(_MeshPage)
+
+
+@define_view
+class _PagedMeshMainView(MainView):
+    pages: _MeshPages = attrs.Factory(_MeshPages)
+
+
+def test_a_window_keeps_its_native_window_when_a_page_first_shows_a_mesh(qtbot: QtBot) -> None:
+    # a page is built when first shown: its mesh's OpenGL canvas would come into a window
+    # already shown, which Qt makes again, elsewhere. Without VTK, the window draws as before
+    view = _PagedMeshMainView()
+    view.pages.meshes.mesh.mesh = _two_cubes()
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtWidgetRenderer)
+    window = view.renderer.qt_object
+    assert isinstance(window, QWidget)
+    qtbot.addWidget(window)
+    window.resize(500, 450)
+    window.show()
+    qtbot.waitExposed(window)
+    native = window.winId()
+    view.pages.navigate("mesh")
+    assert isinstance(view.pages.meshes.mesh.renderer, QtWidgetRenderer)
+    mesh = view.pages.meshes.mesh.renderer.qt_object
+    assert isinstance(mesh, QWidget)
+    qtbot.waitUntil(mesh.isVisible)
+    qtbot.waitExposed(window)
+    assert window.winId() == native
 
 
 def _shown_mesh(qtbot: QtBot) -> tuple[_MeshMainView, Any]:
