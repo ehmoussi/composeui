@@ -493,6 +493,7 @@ Each has its row views: `RowCheckListView`, `LabelRowCheckListView`, `RowMultiCo
   multi-combobox is a collapsible, titled with its summary.
 - **The web** shows daisyUI check boxes. A multi-combobox is a daisyUI dropdown, which stays open
   while the focus is in it, also when the app changes the choice as the user checks a box.
+  Escape closes it.
 
 ## File path input
 

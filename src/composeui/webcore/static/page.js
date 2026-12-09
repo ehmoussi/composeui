@@ -602,9 +602,18 @@
       /** @type {HTMLElement} */ (document.activeElement).blur();
     }
   });
+  /* and so does Escape, in any of daisyUI's dropdowns that the focus holds open: a menu or a
+     drop-down list. Not in a popover's, which the browser closes on Escape itself. */
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    var target = /** @type {HTMLElement} */ (event.target);
+    if (target.closest(".dropdown:not([popover])") === null) return;
+    target.blur();
+    event.preventDefault();  /* nor does a search field clear its text */
+  });
   /* a combobox with a search (`WebComboBoxRenderer`): the arrow keys move from its search
      field through its choices, Enter in the field picks the choice selected, if shown, else
-     the first, and Escape closes the list, which is open while the focus is in it */
+     the first (Escape closes it, as any dropdown) */
   document.addEventListener("keydown", function (event) {
     var target = /** @type {HTMLElement} */ (event.target);
     var picker = target.closest("[data-picker]");
@@ -614,9 +623,7 @@
       Array.from(picker.querySelectorAll('[role="option"]:not([disabled])'))
     );
     var at = options.indexOf(/** @type {HTMLButtonElement} */ (target));
-    if (event.key === "Escape") {
-      target.blur();
-    } else if (event.key === "ArrowDown" && (target === search || at >= 0)) {
+    if (event.key === "ArrowDown" && (target === search || at >= 0)) {
       var next = options[at + 1];
       if (next !== undefined) next.focus();
     } else if (event.key === "ArrowUp" && at >= 0) {
