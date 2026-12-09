@@ -326,4 +326,17 @@
       navigator.clipboard.writeText(text).catch(function () {});
     }
   });
+  /* a cell's text that its column ended with "…" (`truncate`, the text's own after a mark)
+     shows whole on hover; set then, on a cell cut only: a title on each cell would send each
+     text twice, and show a cell's text whole under it */
+  document.addEventListener("pointerover", function (event) {
+    var cell = /** @type {Element} */ (event.target).closest("td.truncate");
+    if (cell === null) return;
+    var cut = [cell].concat(Array.from(cell.querySelectorAll(".truncate")));
+    if (cut.some(function (part) { return part.scrollWidth > part.clientWidth; })) {
+      cell.setAttribute("title", /** @type {string} */ (cell.textContent));
+    } else {
+      cell.removeAttribute("title");
+    }
+  });
 })();

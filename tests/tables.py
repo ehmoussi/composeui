@@ -249,6 +249,34 @@ class StyledTablesMainView(MainView):
         }
 
 
+#: a study's folder on a server, longer than its column: one word, no space to wrap at
+LONG_FOLDER = "/scratch/projects/" + "a_folder_without_spaces_" * 6 + "study"
+#: a note longer than its column
+LONG_NOTE = "a note of many words " * 6 + "end"
+
+
+@define_view
+class LongCellsMainView(MainView):
+    """A table of studies whose folder and note are longer than their columns.
+
+    The second study's note is marked, as a warning.
+    """
+
+    app_title = "Studies"
+
+    studies: TableView = Factory(TableView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.studies.headers = ["Name", "Folder", "Note"]
+        self.studies.rows = [
+            ["Beam", LONG_FOLDER, "short"],
+            ["Plate", "/short", LONG_NOTE],
+        ]
+        self.studies.cell_styles = {(1, 2): CellStyle(mark=NodeMark.WARNING)}
+
+
 class MillionSource:
     """A million rows (`size`), as a database would give them: an integer id each.
 

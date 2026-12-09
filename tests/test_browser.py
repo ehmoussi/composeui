@@ -121,9 +121,12 @@ from tests.sidebar import SidebarMainView
 from tests.splitter import SplitterMainView, VerticalSplitterMainView
 from tests.studyfiles import StudyFileMainView, StudyFilesTableMainView
 from tests.tables import (
+    LONG_FOLDER,
+    LONG_NOTE,
     CellWidgetsMainView,
     DataFilesTableMainView,
     EditableTableMainView,
+    LongCellsMainView,
     MillionRowsMainView,
     OrderMenusMainView,
     OrdersMainView,
@@ -378,6 +381,14 @@ def colors_base_url() -> Iterator[str]:
 def results_base_url() -> Iterator[str]:
     """Serve an app whose tables show marks, one of a running run, for the whole module."""
     app = WebApplication(build_main_view=StyledTablesMainView).create_starlette_app()
+    with _serve(app) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def long_cells_base_url() -> Iterator[str]:
+    """Serve an app whose table has cells longer than their columns, for the whole module."""
+    app = WebApplication(build_main_view=LongCellsMainView).create_starlette_app()
     with _serve(app) as url:
         yield url
 
@@ -3473,6 +3484,27 @@ def test_a_running_mark_turns_unless_the_user_asks_for_less_motion(
     assert animation() == "spin"
     page.emulate_media(reduced_motion="reduce")
     assert animation() == "none"
+    context.close()
+
+
+def test_a_cell_s_long_text_ends_with_an_ellipsis_and_shows_whole_on_hover(
+    browser: Browser, long_cells_base_url: str
+) -> None:
+    context = browser.new_context(base_url=long_cells_base_url)
+    page = context.new_page()
+    page.goto("/")
+    folder = page.get_by_role("cell", name=LONG_FOLDER)
+    note = page.get_by_role("cell", name=LONG_NOTE)
+    short = page.get_by_role("cell", name="short", exact=True)
+
+    # the text cut, narrower than its column would be, shows whole on hover; a text whole has
+    # no title to repeat it
+    folder.hover()
+    expect(folder).to_have_attribute("title", LONG_FOLDER)
+    note.hover()  # cut after its mark
+    expect(note).to_have_attribute("title", LONG_NOTE)
+    short.hover()
+    expect(short).not_to_have_attribute("title", re.compile(".*"))
     context.close()
 
 

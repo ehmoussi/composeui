@@ -70,6 +70,11 @@ SOURCE_TABLE_SCROLLED_ROWS = 400_000
 #: a line between two groups of a row menu's entries
 _MENU_SEPARATOR: Final = Markup('<li role="separator"><hr class="my-1 border-base-300 p-0"></li>')
 
+#: a cell's text on one line, ended with "…" past its column's width, as Qt does: a long path
+#: would widen its column, a long text with spaces make its row tall (whole on hover, see
+#: `tables.js`)
+_TEXT_CELL: Final = "max-w-80 truncate"
+
 #: a badge's color by its role, the theme's (whole names: `make css` finds them here); the
 #: neutral one the text's own
 _BADGE_CLASSES: Final = {
@@ -1204,10 +1209,14 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 look, edit if is_typed else Markup(), self._marked(style, content)
             )
         if not is_typed:
-            return Markup("<td{}>{}</td>").format(self._look(style), self._badged(style, text))
+            return Markup("<td{}>{}</td>").format(
+                self._look(style, _TEXT_CELL), self._badged(style, text)
+            )
         if self._editing != (row, column):
             return Markup('<td{look} data-edit hx-trigger="dblclick"{post}>{marked}</td>').format(
-                look=self._look(style), post=post("start_edit"), marked=self._badged(style, text)
+                look=self._look(style, _TEXT_CELL),
+                post=post("start_edit"),
+                marked=self._badged(style, text),
             )
         header = self._view.headers[column]
         # its own id, so htmx gives it the focus back when the table is swapped
@@ -1245,6 +1254,9 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
 
     def _badged(self, style: CellStyle, text: str) -> Markup:
         """Put a cell's text, after its mark, in its badge, if any."""
+        if style.mark is not None:
+            # the mark's row is a flex box: its text cut there, as the cell's
+            text = Markup('<span class="min-w-0 truncate">{}</span>').format(text)
         if style.badge is None:
             return self._marked(style, text)
         classes = f"badge badge-sm cui-cell-badge {_BADGE_CLASSES[style.badge]}".strip()
@@ -2073,10 +2085,10 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
     def _source_cell_html(cell: str, color: str | None) -> Markup:
         """Render a cell: on its column's color, if any, its text black or white on it."""
         if color is None:
-            return Markup('<td class="whitespace-nowrap">{}</td>').format(cell)
-        return Markup(
-            '<td class="whitespace-nowrap" style="background-color: {}; color: {}">{}</td>'
-        ).format(color, text_color(color), cell)
+            return Markup('<td class="{}">{}</td>').format(_TEXT_CELL, cell)
+        return Markup('<td class="{}" style="background-color: {}; color: {}">{}</td>').format(
+            _TEXT_CELL, color, text_color(color), cell
+        )
 
     def _frame_html(self, *, oob: bool = False) -> Markup:
         """Render the scrolled frame: the headers, then the window of rows between fillers.

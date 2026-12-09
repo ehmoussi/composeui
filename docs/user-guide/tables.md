@@ -585,21 +585,26 @@ table.rows = [["2500"], ["3.2"]]
 
 The study does not save `cell_styles`, `header_groups`, or `row_headers`: the app sets them.
 
+On Qt and the web, a text longer than its column, such as a long path, stays on one line and
+ends with "…".
+
 What each backend shows:
 
 - **Qt** colors the cell, grays a disabled cell, draws the mark as an icon and the badge as a
   rounded pill after it. A cell spans its rows (`QTableView.setSpan`). The header is twice as
   tall with groups. A click on a group sorts nothing. The rows' headers show in the vertical
-  header.
+  header. The columns share the table's width.
 - **Textual** colors the cell's text, dims a disabled cell, and shows the mark as a glyph
   (✓, !, ✗, ◌, ◷). It shows a badge as black text on the role's color, the same in every
   terminal theme. A terminal has no cell across rows: the covered cells are empty. With groups,
   the header has two lines, each group's text over its first column. The rows' headers are
-  the `DataTable`'s row labels.
+  the `DataTable`'s row labels. A column is as wide as its longest text, and the table
+  scrolls sideways: Textual cuts no text.
 - **The web** colors the cell, grays a disabled cell, and shows the mark as an icon named
   for screen readers. A badge is a daisyUI `badge`, tinted by the role's color. A cell spans
   its rows (`rowspan`), and a group its columns (`colspan`). Each row starts with its header
-  (`<th scope="row">`).
+  (`<th scope="row">`). A column is 20rem wide at most. A text cut there shows whole in a
+  tooltip, and screen readers read it whole. A large table cuts its texts the same way.
 
 The Measurements tab of [`pipechart.py`](../../src/examples/pipechart.py) uses each of these
 looks.

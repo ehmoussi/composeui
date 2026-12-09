@@ -154,6 +154,9 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
 - **Moving rows** (Next). Move up and Move down in small tables, by keys or commands, and by drag
   and drop on Qt.
 - **Editing cells of a large table** (When needed).
+- **A column whose text wraps** (When needed). An option of `Column`, such as `wraps=True`, that
+  shows a cell's whole text over lines, not cut with "…", on the three backends. Small tables
+  only: the rows of a large table keep one height, which its scrolling needs.
 - **A lasting row order in a large table** (When needed). Reuse
   [composeui-table](https://github.com/ehmoussi/composeui-table) after checking it.
 
