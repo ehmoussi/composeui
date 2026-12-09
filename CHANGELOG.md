@@ -572,6 +572,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, the notification that refuses an upload, such as files larger than
+  `max_upload_size` together or a file of another type, shows in the app's language. Before, it
+  showed in English. ComposeUI's French catalog translates it.
+
 - The Theme menu of the web page's header shows in the page's language, and changes with it,
   as the Language menu changes it. Its choice stays marked.
 

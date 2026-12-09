@@ -40,6 +40,7 @@ from composeui.core.view import (
     SourceTableView,
     UploadedFile,
     View,
+    join_text,
 )
 from composeui.webcore._renderers.actions import WebActionRenderer
 from composeui.webcore._renderers.charts import (
@@ -92,9 +93,6 @@ MAX_STATE_SIZE = 5 * 1024 * 1024
 MAX_UNPACKED_SIZE = 20 * MAX_STATE_SIZE
 #: the longest name of an upload's copy
 _MAX_FILE_NAME_LENGTH = 200
-#: why a notification refuses a file that the disk has no room for
-_NO_ROOM = "the server has no room for it right now"
-_NO_ROOM_FOR_ALL = "the server has no room for them right now"
 #: the file of a saved session that names the directory of its uploads
 _UPLOADS_NAME = "uploads"
 #: the suffix of a session's directory being saved, renamed without it once complete
@@ -217,18 +215,8 @@ def _keep_in_folder(
     return path
 
 
-def _no_room(count: int) -> str:
-    """Say that the disk has no room for the `count` files of one upload."""
-    return _NO_ROOM if count == 1 else _NO_ROOM_FOR_ALL
-
-
 def _no_path(_path: Path) -> bool:
     return False
-
-
-def _write_error(error: OSError) -> str:
-    """Say why a file can't be written, e.g. "permission denied", without naming its path."""
-    return (error.strerror or "the file can't be written").lower()
 
 
 def _views(main_view: MainView) -> Iterator[View]:
@@ -635,16 +623,13 @@ class WebSession(RenderTarget):
         first = files[0].filename
         for file in files:
             if types and _sent_suffix(file.filename) not in types:
-                return self._refuse_file(
-                    file.filename, f"expected a {' or '.join(types)} file", len(files)
-                )
+                return self._refuse_file(file.filename, self._expected(types), len(files))
         names = [_own_name(file.filename) for file in files]
         keys = [_same_name_key(name) for name in names]
         if len(set(keys)) < len(keys):
             twice = next(file.filename for file, key in zip(files, keys) if keys.count(key) > 1)
-            return self._refuse_file(
-                twice, "another of the files chosen has the same name", len(files)
-            )
+            same_name = self.main_view.tr("another of the files chosen has the same name")
+            return self._refuse_file(twice, same_name, len(files))
         directory = None
         try:
             directory = self._upload_directory(widget_id)
@@ -654,7 +639,7 @@ class WebSession(RenderTarget):
             # none of them: the field keeps the files it holds
             if directory is not None:
                 shutil.rmtree(directory, ignore_errors=True)
-            return self._refuse_file(first, _no_room(len(files)), len(files))
+            return self._refuse_file(first, self._no_room(len(files)), len(files))
         # only now: the field's previous files go once it holds these
         self._hold_upload(widget_id, directory)
         uploaded = tuple(
@@ -712,14 +697,14 @@ class WebSession(RenderTarget):
             ):
                 raise UnsupportedEventError(renderer, "file")
             if types and suffix not in types:
-                return self._refuse_file(filename, f"expected a {' or '.join(types)} file")
+                return self._refuse_file(filename, self._expected(types))
             apply = self._applying_upload(renderer, cell, _base_name(filename), media_type)
             folder = self._upload_folder(renderer, cell)
             try:
                 path = self._moved_upload(renderer, widget_id, name, received, folder)
             except OSError as error:  # not the app's callbacks' errors, about something else
                 return self._refuse_file(
-                    filename, _NO_ROOM if folder is None else _write_error(error)
+                    filename, self._no_room(1) if folder is None else self._write_error(error)
                 )
             try:
                 return self._respond(functools.partial(apply, path))
@@ -850,35 +835,72 @@ class WebSession(RenderTarget):
         count: int,
     ) -> str:
         """Get why the files of a refused upload, `count` of them, aren't kept."""
-        # the types a folder's files were read for, if any: ".shp or .dbf "
+        tr = self.main_view.tr
+        # the types a folder's files were read for, if any: ".shp or .dbf"
         types = renderer.file_types if isinstance(renderer, WebFileUploadRenderer) else []
-        kind = f"{' or '.join(types)} " if types else ""
-        size = self.main_view.max_upload_size / 1024**2
         errors = {
-            UploadRefusal.NO_ROOM: _no_room(count),
-            UploadRefusal.TOO_MANY: f"at most {MAX_UPLOAD_FILES} files go at once",
+            UploadRefusal.NO_ROOM: self._no_room(count),
+            UploadRefusal.TOO_MANY: tr("at most {count} files go at once"),
             UploadRefusal.TOO_LARGE: (
-                f"the files are larger than {size:g} MiB together"
+                tr("the files are larger than {size} MiB together")
                 if count > 1
-                else f"the file is larger than {size:g} MiB"
+                else tr("the file is larger than {size} MiB")
             ),
-            UploadRefusal.ONE_FILE: "one file goes there at a time",
-            UploadRefusal.NO_FILE: f"the folder holds no {kind}file",
-            UploadRefusal.LARGE_FOLDER: (
-                f"the folder holds more than {MAX_DROP_ENTRIES} files and folders to read"
+            UploadRefusal.ONE_FILE: tr("one file goes there at a time"),
+            UploadRefusal.NO_FILE: (
+                tr("the folder holds no {types} file") if types else tr("the folder holds no file")
+            ),
+            UploadRefusal.LARGE_FOLDER: tr(
+                "the folder holds more than {entries} files and folders to read"
             ),
             UploadRefusal.FOLDER_TOO_MANY: (
-                f"the folder holds more than {MAX_UPLOAD_FILES} {kind}files"
+                tr("the folder holds more than {count} {types} files")
+                if types
+                else tr("the folder holds more than {count} files")
             ),
             UploadRefusal.FOLDER_TOO_LARGE: (
-                f"the folder's {kind}files are larger than {size:g} MiB together"
+                tr("the folder's {types} files are larger than {size} MiB together")
+                if types
+                else tr("the folder's files are larger than {size} MiB together")
             ),
         }
-        return errors[refusal]
+        return errors[refusal].format(
+            count=MAX_UPLOAD_FILES,
+            entries=MAX_DROP_ENTRIES,
+            size=f"{self.main_view.max_upload_size / 1024**2:g}",
+            types=self._or(types),
+        )
+
+    def _or(self, types: Sequence[str]) -> str:
+        """Join file types as a choice, in the main view's language: ".md or .markdown"."""
+        return join_text(self.main_view.tr(" or "), types)
+
+    def _expected(self, types: Sequence[str]) -> str:
+        """Say that only a file of `types` goes there."""
+        return self.main_view.tr("expected a {types} file").format(types=self._or(types))
+
+    def _no_room(self, count: int) -> str:
+        """Say that the disk has no room for the `count` files of one upload."""
+        if count == 1:
+            return self.main_view.tr("the server has no room for it right now")
+        return self.main_view.tr("the server has no room for them right now")
+
+    def _write_error(self, error: OSError) -> str:
+        """Say why a file can't be written, e.g. "permission denied", without naming its path.
+
+        The system's own reason is in the server's language, not the app's.
+        """
+        unknown = self.main_view.tr("the file can't be written")
+        return error.strerror.lower() if error.strerror else unknown
 
     def _refuse_file(self, filename: str, error: str, count: int = 1) -> tuple[str, str | None]:
-        others = {1: "", 2: " and 1 other file"}.get(count, f" and {count - 1} other files")
-        message = f"Can't open {filename!r}{others}: {error}."
+        tr = self.main_view.tr
+        messages = {
+            1: tr("Can't open {name}: {error}."),
+            2: tr("Can't open {name} and 1 other file: {error}."),
+        }
+        message = messages.get(count, tr("Can't open {name} and {count} other files: {error}."))
+        message = message.format(name=repr(filename), error=error, count=count - 1)
         return self._respond(functools.partial(self.main_view.notify, message, LogType.ERROR))
 
     def _uploads_parent(self) -> Path:
@@ -1007,9 +1029,9 @@ class WebSession(RenderTarget):
             main_view = self.main_view
             extension = main_view.extension
             if Path(filename).suffix != extension:
-                self._refuse_upload(filename, f"expected a {extension} file")
+                self._refuse_upload(filename, self._expected([extension]))
             elif len(content) > MAX_STATE_SIZE:
-                self._refuse_upload(filename, "the file is too large")
+                self._refuse_upload(filename, main_view.tr("the file is too large"))
             elif main_view.has_file_menu and main_view.has_unsaved_changes():
                 # kept until the answer, at most `MAX_STATE_SIZE` bytes; a session asking
                 # doesn't hibernate (`can_hibernate`), so it never needs saving
@@ -1035,7 +1057,8 @@ class WebSession(RenderTarget):
         return True
 
     def _refuse_upload(self, filename: str, error: str) -> None:
-        self.main_view.notify(f"Can't open {filename!r}: {error}.", LogType.ERROR)
+        message = self.main_view.tr("Can't open {name}: {error}.")
+        self.main_view.notify(message.format(name=repr(filename), error=error), LogType.ERROR)
 
     def fragment(self, widget_id: str) -> str | None:
         """Render one of this session's widgets as it is now; None if it isn't one.
