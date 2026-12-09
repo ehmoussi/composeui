@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- A `Frame` has a `tone`, such as `Tone.ERROR`, which tints its border and its background
+  with the theme's color on Qt, Textual and the web, e.g. around an error and its button. The views
+  inside keep their own colors. An app's stylesheet changes a tone by its name:
+  `QGroupBox[cuiTone="error"]` on Qt, `[data-cui-tone="error"]` on the web.
+
 - A `TabPage` has a `badge`, a short text such as a count, which Qt, Textual and the web show
   after the tab's title. A screen reader reads it with the title.
 

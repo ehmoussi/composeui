@@ -28,6 +28,7 @@ from composeui.core._views.base import (
     SESSION,
     STRETCH,
     UI_TEXT,
+    Tone,
     View,
     _release_tasks,
     _set_up_built,
@@ -74,9 +75,15 @@ class Align(enum.Enum):
 
 @attrs.frozen(kw_only=True)
 class Frame:
-    """A border around a layout, with an optional title."""
+    """A border around a layout, with an optional title, tinted by an optional tone.
+
+    A tone, e.g. ``Frame(title="Error", tone=Tone.ERROR)``, gives the frame's border and
+    background its color in the theme. The views inside keep their own.
+    """
 
     title: str = ""
+    #: the color of its border and background, e.g. an error's: None for a plain border
+    tone: Optional[Tone] = None
 
     def translated(self, translate: Translate) -> Frame:
         """Get the frame with its title translated again."""

@@ -7,7 +7,7 @@ from abc import abstractmethod
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from markupsafe import Markup
-from typing_extensions import override
+from typing_extensions import assert_never, override
 
 from composeui.core._views.base import filled_view
 from composeui.core._views.dialogs import dialogs_in
@@ -24,6 +24,7 @@ from composeui.core.view import (
     SplitterView,
     TabPage,
     TabView,
+    Tone,
     VerticalView,
     View,
 )
@@ -145,11 +146,34 @@ class _WebLayoutRenderer(WebRenderer[TLayout]):
             if frame.title
             else Markup()
         )
+        # an app's stylesheet selects a tone by its name, not by the classes, not in the API
+        tone = (
+            Markup("")
+            if frame.tone is None
+            else Markup(' data-cui-tone="{}"').format(frame.tone.name.lower())
+        )
         # The fieldset is the swap root; the inner div still measures its own width.
         return Markup(
-            '<fieldset {} data-cui-frame class="min-w-0 rounded-box border border-base-300 p-4">'
+            '<fieldset {} data-cui-frame{} class="min-w-0 rounded-box border p-4 {}">'
             '{}<div class="{}">{}</div></fieldset>'
-        ).format(attributes, legend, classes, content)
+        ).format(attributes, tone, _tone_classes(frame.tone), legend, classes, content)
+
+
+def _tone_classes(tone: Tone | None) -> str:
+    """Get the classes of a frame's border and background, in full for Tailwind to find."""
+    if tone is None:
+        return "border-base-300"
+    if tone is Tone.NEUTRAL:
+        return "border-base-300 bg-base-200"
+    if tone is Tone.INFO:
+        return "border-info bg-info/10"
+    if tone is Tone.SUCCESS:
+        return "border-success bg-success/10"
+    if tone is Tone.WARNING:
+        return "border-warning bg-warning/10"
+    if tone is Tone.ERROR:
+        return "border-error bg-error/10"
+    assert_never(tone)
 
 
 # the classes in full, for Tailwind to find them in the source. At the start: a flex row's

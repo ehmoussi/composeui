@@ -8,7 +8,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from PIL import Image
 from qtpy.QtCore import QPoint, QRect, Qt
+from qtpy.QtGui import QColor
 from qtpy.QtWidgets import (
+    QApplication,
     QGridLayout,
     QGroupBox,
     QLabel,
@@ -23,20 +25,23 @@ from qtpy.QtWidgets import (
 
 from composeui.core.application import _add_reference_to_signals
 from composeui.core.registry import RendererType
+from composeui.core.theme import Palette, Theme
 from composeui.core.view import (
     Frame,
     LabelView,
     TabView,
+    Tone,
 )
 from composeui.qtcore._renderers.actions import QtActionRenderer
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
+from composeui.qtcore.style import AppStylesheet
 from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qexpander import QExpander
 from examples.pipecatalogue import PipeCatalogueMainView
 from examples.pipeform import PipeMainView
 from tests.expander import RecordMainView
 from tests.filling import CONSOLE_HEIGHT, IMAGE_HEIGHT, LogMainView, PanesMainView
-from tests.frames import FramedMainView
+from tests.frames import FramedMainView, ToneColumn, TonedFramesMainView
 from tests.grid import GridMainView
 from tests.horizontal import (
     AlignedMainView,
@@ -65,6 +70,7 @@ if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
 
     from composeui.core.view import MainView, View
+    from composeui.qtcore.theme import AppTheme
 
 from tests.qtcore.support import _field_widget, _move_pressed, _press, _release, _widget
 
@@ -96,6 +102,101 @@ def test_a_layout_frame_keeps_its_contents_when_its_title_is_translated(qtbot: Q
     assert row.title() == "Forme"
     assert row.isAncestorOf(table)
     assert table.isVisible()
+
+
+def _left_edge(window: QWidget, box: QWidget) -> list[QColor]:
+    """Get the colors from 2 pixels left of the box to 3 inside, at its middle height."""
+    corner = box.mapTo(window, QPoint(-2, 0))
+    image = window.grab(QRect(corner, box.size())).toImage()
+    return [image.pixelColor(x, image.height() // 2) for x in range(5)]
+
+
+def _shown_frames(qtbot: QtBot, view: TonedFramesMainView) -> QWidget:
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(500, 300)
+    window.show()
+    qtbot.waitExposed(window)
+    return window
+
+
+@pytest.mark.parametrize(
+    ("tone", "color", "alphas"),
+    [
+        (Tone.NEUTRAL, "base_content", (90, 16)),  # the text's color, faint
+        (Tone.INFO, "info", (255, 26)),
+        (Tone.SUCCESS, "success", (255, 26)),
+        (Tone.WARNING, "warning", (255, 26)),
+        (Tone.ERROR, "error", (255, 26)),
+    ],
+)
+def test_a_frame_of_a_tone_takes_its_color_in_each_scheme_and_a_frame_inside_keeps_its_own(
+    qtbot: QtBot,
+    themed: Callable[..., AppTheme],
+    tone: Tone,
+    color: str,
+    alphas: tuple[int, int],
+) -> None:
+    """`alphas`: the opacities of the color in the border and in the background, out of 255."""
+    border_alpha, background_alpha = alphas
+    light = {"base_content": "#1f2937", "info": "#1d4ed8", "success": "#15803d"}
+    light.update({"warning": "#b45309", "error": "#b91c1c"})
+    dark = {"base_content": "#e5e7eb", "info": "#93c5fd", "success": "#86efac"}
+    dark.update({"warning": "#fcd34d", "error": "#fca5a5"})
+    # the texts on the colors, as the theme checks that they read
+    on_light = {f"{name}_content": "#ffffff" for name in ("info", "success", "warning", "error")}
+    on_dark = {f"{name}_content": "#000000" for name in ("info", "success", "warning", "error")}
+    themed(Theme(light=Palette(**light, **on_light), dark=Palette(**dark, **on_dark)))
+    view = TonedFramesMainView(toned=ToneColumn(frame=Frame(title="State", tone=tone)))
+    window = _shown_frames(qtbot, view)
+    frame, inside = _widget(view.toned), _widget(view.toned.details)
+
+    def rgb(color: QColor) -> tuple[int, int, int]:
+        return color.red(), color.green(), color.blue()
+
+    def is_under(shown: QColor, base: QColor, tone_color: str, alpha: int) -> bool:
+        """Tell whether `shown` is `base` under `tone_color` of opacity `alpha` out of 255."""
+        top = rgb(QColor(tone_color))
+        expected = [under + (over - under) * alpha / 255 for under, over in zip(rgb(base), top)]
+        # within 5: a faint border's pixel lies half over the background, half out of it
+        return all(abs(a - b) <= 5 for a, b in zip(rgb(shown), expected))
+
+    def shows(colors: dict[str, str]) -> bool:
+        outside, _, border, _, background = _left_edge(window, frame)
+        return is_under(background, outside, colors[color], background_alpha) and is_under(
+            border, background, colors[color], border_alpha
+        )
+
+    assert shows(light)
+    # a plain frame inside: not of the tone's color
+    assert all(pixel.name() != light[color] for pixel in _left_edge(window, inside))
+
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    app.styleHints().colorSchemeChanged.emit(Qt.ColorScheme.Dark)
+    assert shows(dark)
+
+
+@pytest.mark.parametrize("style", ["theme", "stylesheet", "none"])
+def test_an_app_s_stylesheet_changes_the_colors_of_a_tone(
+    qtbot: QtBot, themed: Callable[..., AppTheme], style: str
+) -> None:
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    stylesheet = 'QGroupBox[cuiTone="error"] { border: 1px solid #0000ff; }'
+    if style == "theme":
+        themed(Theme(), stylesheet)
+    elif style == "stylesheet":
+        AppStylesheet(app, stylesheet)
+    view = TonedFramesMainView()
+    window = _shown_frames(qtbot, view)
+
+    # the app's own, else the tone's color without a theme
+    border = _left_edge(window, _widget(view.toned))[2].name()
+    assert border == ("#dc2626" if style == "none" else "#0000ff")
+    # the other tones as they were
+    assert _left_edge(window, _widget(view.neutral))[2].name() != "#0000ff"
 
 
 def test_markdown_takes_the_spare_height_of_the_window(qtbot: QtBot) -> None:

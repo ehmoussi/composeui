@@ -262,10 +262,11 @@ QLineEdit { background-image: url("images/field.png"); }
 ```
 
 - **The stylesheets.** Qt takes them after the theme's stylesheet, in their order, so their
-  rules win. They select the widgets by their Qt class, such as `QPushButton`. A widget's own
-  stylesheet still wins over them: an invalid field and a danger button keep the theme's error
-  color. A color that they give to a widget wins over the color that ComposeUI gives to it
-  through the palette, such as a caption's muted text.
+  rules win. They select the widgets by their Qt class, such as `QPushButton`, and a frame of
+  a `Tone` by its tone, such as `QGroupBox[cuiTone="error"]`. A widget's own stylesheet still
+  wins over them: an invalid field and a danger button keep the theme's error color. A color
+  that they give to a widget wins over the color that ComposeUI gives to it through the
+  palette, such as a caption's muted text.
 - **The color scheme.** Qt reads a `palette(...)` color, such as `palette(highlight)`, once.
   So the app sets its stylesheets again when the system's color scheme changes, and a
   `palette(...)` color follows the light or the dark palette.
@@ -871,7 +872,7 @@ These are the parts that carry a `data-cui`:
 | The kind of widget | Each widget, such as `button`, `input`, `combobox`, `form`, `group_form`, `table`, `chart`, or `tabs` |
 
 A button also has a `data-variant` that gives its `variant`: `primary`, `secondary`, or
-`danger`.
+`danger`. A frame of a `Tone` has a `data-cui-tone` that gives its tone, such as `error`.
 
 A `WebApplication` or a `WebModelApplication` takes the style as `style=`. The API reference of
 [`WebStyle`](../api/webstyle.md) describes each field.

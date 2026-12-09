@@ -399,6 +399,16 @@ def _register_actions(app: _ComposeUIApp, root: View) -> None:
 
 
 class _ComposeUIApp(App[None]):
+    # A frame of a tone takes its class (see `_TextualLayoutRenderer`): rules of the app, not
+    # of a widget, as a row, a column and a grid are other widgets. Textual has no info color.
+    CSS = """
+    .-tone-neutral { border: round $foreground 40%; background: $panel; }
+    .-tone-info { border: round $primary; background: $primary-muted; }
+    .-tone-success { border: round $success; background: $success-muted; }
+    .-tone-warning { border: round $warning; background: $warning-muted; }
+    .-tone-error { border: round $error; background: $error-muted; }
+    """
+
     def __init__(self, view: MainView, root: Widget) -> None:
         self._view = view
         self._root = root
