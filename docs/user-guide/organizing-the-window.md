@@ -619,6 +619,10 @@ discard unsaved changes are destructive.
 
 A dialog is not study data: saving, opening, and New leave it alone.
 
+A dialog can be a field of any view: the main view, a page, a tab, a row, a column, a grid,
+a splitter, an expander, a form, or a list's record. It opens over the window and takes no
+room in its holder: no share of a row, no pane of a splitter, and no cell of a grid.
+
 Qt shows a `QMessageBox`, Textual a modal screen, and the web a modal `<dialog>`, wherever
 the view is in the tree. On macOS, a message box has no title: Qt shows the `title` as its
 bold text, and the `text` under it. In [`src/examples/pipeform.py`](../../src/examples/pipeform.py),

@@ -606,6 +606,15 @@ backends' modules included, can change in any release without an entry here.
   or while it opens, shows in the dialog. Before, the dialog showed its first tab, set
   `current_index` back to 0, and emitted `current_changed` as if the user had picked it.
 
+- A dialog held by a `VerticalView`, a `HorizontalView`, a `GridView`, a `SplitterView`, an
+  `ExpanderView`, a `FormView` or a `ListView`'s record opens over the window and takes no room
+  in its holder. Before, Qt laid it out inside the holder, across the window's width, and the
+  web drew it twice: in the holder and at the end of the page. On Textual, a dialog of a record
+  added while the app ran never opened. A record's dialog closes when its record goes, with no
+  answer, on every backend. A `SplitterView`'s `panes` and `sizes` and a
+  `GridView`'s cells now leave its dialogs out: a dialog needs no `GRID_POSITION`, and `sizes`
+  holds no share for it.
+
 - A form checks the rows inside its other views, such as a `TabView`'s tabs, a
   `VerticalView`, a `HorizontalView`, a `GridView`, an `ExpanderView` or a `SplitterView`.
   `check` runs their checks, `is_valid` counts them, and a form dialog's OK follows them. Before,

@@ -84,6 +84,10 @@ class TextualDialogRenderer(Renderer[DialogView, DialogView]):
             else:  # dismissing it now would pop the screen above it
                 screen.closed_while_covered = True
 
+    def close_screen(self) -> None:
+        """Close its screen, if open, with no answer: e.g. its record is gone."""
+        self._refresh_visible(self._view, self._view, value=False)
+
     def _answer(self, screen: ComposeDialog, answer: bool | None) -> None:
         if screen is not self.screen:
             return  # closed by the app, not the user

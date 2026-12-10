@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, TypeVar
+from collections import deque
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from textual.containers import Container, Grid, Vertical
 from textual.content import Content
@@ -27,6 +28,7 @@ from composeui.core.view import (
     VerticalView,
     View,
 )
+from composeui.textualcore._renderers.dialogs import TextualDialogRenderer
 from composeui.textualcore._renderers.forms import _widget_of
 from composeui.textualcore.textualrenderer import (
     TextualWidgetRenderer,
@@ -44,6 +46,7 @@ if TYPE_CHECKING:
     from textual.css.types import AlignHorizontal
 
     from composeui.core.view import Frame
+    from composeui.textualcore._renderers.actions import _ComposeUIApp
 
 TLayout = TypeVar("TLayout", bound="HorizontalView | VerticalView | GridView")
 _HORIZONTAL_ALIGNMENTS: dict[Align, AlignHorizontal] = {
@@ -241,7 +244,10 @@ class TextualListRenderer(TextualWidgetRenderer["ListView[Any]", ComposeList]):
         return widgets
 
     @staticmethod
-    def _refresh_item_views(_view: ListView[Any], column: ComposeList, value: list[View]) -> None:
+    def _refresh_item_views(view: ListView[Any], column: ComposeList, value: list[View]) -> None:
+        # still the records before: the dialogs of those gone close, as their widgets go
+        for dialog in _dialogs_of([record for record in view.item_views if record not in value]):
+            dialog.close_screen()
         widgets = TextualListRenderer._widgets(value)
         if not column.is_attached:
             return  # put in step once mounted
@@ -249,21 +255,42 @@ class TextualListRenderer(TextualWidgetRenderer["ListView[Any]", ComposeList]):
             if child not in widgets:
                 child.remove()  # its record is gone
         previous: Widget | None = None
-        for view, widget in zip(value, widgets):
+        for record, widget in zip(value, widgets):
             if widget.parent is column:
                 if previous is not None:
                     column.move_child(widget, after=previous)
                 elif column.children[0] is not widget:
                     column.move_child(widget, before=0)
             else:
-                if previous is not None:
-                    mounting = column.mount(widget, after=previous)
-                elif len(column.children) > 0:
-                    mounting = column.mount(widget, before=0)
-                else:
-                    mounting = column.mount(widget)
-                column.call_next(refresh_once_mounted, mounting, view)
+                TextualListRenderer._mount(column, record, widget, previous)
             previous = widget
+
+    @staticmethod
+    def _mount(column: ComposeList, record: View, widget: Widget, previous: Widget | None) -> None:
+        """Mount the widget of a record built since, after `previous`, or first."""
+        # its dialogs, built since the app was, get it
+        for dialog in _dialogs_of([record]):
+            dialog.app = cast("_ComposeUIApp", column.app)
+            dialog.refresh()  # shown if open, e.g. opened with its record
+        if previous is not None:
+            mounting = column.mount(widget, after=previous)
+        elif len(column.children) > 0:
+            mounting = column.mount(widget, before=0)
+        else:
+            mounting = column.mount(widget)
+        column.call_next(refresh_once_mounted, mounting, record)
+
+
+def _dialogs_of(records: list[View]) -> list[TextualDialogRenderer]:
+    """Get the renderers of the dialogs in `records`, at any depth."""
+    dialogs: list[TextualDialogRenderer] = []
+    views = deque(records)
+    while len(views) > 0:
+        view = views.popleft()
+        views.extend(view.children_views)
+        if isinstance(view.renderer, TextualDialogRenderer):
+            dialogs.append(view.renderer)
+    return dialogs
 
 
 def _tab_label(title: str, badge: str) -> Content:
