@@ -1293,6 +1293,7 @@ class _Entry:
 
     __slots__ = (
         "browser",
+        "claimed",
         "last_seen",
         "place",
         "session",
@@ -1315,6 +1316,9 @@ class _Entry:
         #: the id of the browser it belongs to, with a session per tab (`per_tab`): its id
         #: is in the tab's address, which another browser's request may name too
         self.browser = browser
+        #: its browser came back for it: with `per_tab`, a new session goes to the address
+        #: of its tab, whose request a client without the cookie makes without its browser
+        self.claimed = True
         #: None while on disk
         self.session = session
         self.last_seen = time.monotonic()
@@ -1570,6 +1574,7 @@ class SessionStore:
                         return None
                     self._building += 1
                     break
+                entry.claimed = True  # its browser's request, wherever the session is
                 if entry.place is _Place.LIVE:
                     assert entry.session is not None  # in memory
                     entry.last_seen = time.monotonic()
@@ -1700,8 +1705,10 @@ class SessionStore:
             session_id = secrets.token_urlsafe(32)
             if self.per_tab:
                 session.tab = session_id
+            entry = _Entry(session, _Place.LIVE, user, browser)
+            entry.claimed = not self.per_tab
             with self._lock:
-                self._entries[session_id] = _Entry(session, _Place.LIVE, user, browser)
+                self._entries[session_id] = entry
         finally:
             with self._lock:
                 self._building -= 1
@@ -1847,6 +1854,26 @@ class SessionStore:
             session.save_to(directory)
             write_user(directory / USER_NAME, user)
             write_user(directory / BROWSER_NAME, browser)
+
+    def drop_unclaimed(self, session_id: Any, user: str | None = None) -> bool:
+        """Close `user`'s new session with this id that no browser came back for; else False.
+
+        With `per_tab`, a client that keeps no cookie comes to its tab's address without the
+        browser the session was made for: it would else get a new session at each request.
+        """
+        with self._lock:
+            entry = self._entries.get(session_id) if isinstance(session_id, str) else None
+            # one being saved or woken is left to its idle time: a thread works on it
+            if (
+                entry is None
+                or entry.claimed
+                or entry.user != user
+                or entry.place in (_Place.SAVING, _Place.WAKING)
+            ):
+                return False
+            del self._entries[session_id]
+        self._end(session_id, entry)
+        return True
 
     def drop(self, session_id: Any) -> None:
         """Close the live session with this id, as its app asked (e.g. Exit)."""

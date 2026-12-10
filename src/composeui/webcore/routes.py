@@ -266,8 +266,31 @@ def _too_many_sessions() -> Response:
     )
 
 
+def _without_cookies(request: Request) -> Response | None:
+    """Answer that the app needs cookies, if the request comes to a new tab without them.
+
+    With a session per tab, a new session is reached at its tab's address, with the cookie
+    of the browser it was made for. A client that keeps no cookie, such as a script's check
+    of the server, comes back without it: a new session and another redirect each time.
+    """
+    store = _store(request)
+    tab = request.query_params.get(TAB_QUERY)
+    if tab is None or not store.per_tab:
+        return None
+    user_id = _user_id(_user(request))
+    if _cookie_browser_id(request, user_id) is not None or not store.drop_unclaimed(tab, user_id):
+        return None
+    return PlainTextResponse(
+        "This app needs cookies: allow them for this site, then reload the page.",
+        headers=_NO_STORE,
+    )
+
+
 def homepage(request: Request) -> Response:
     """Show the app; one with pages is sent to its first page's address."""
+    refused = _without_cookies(request)
+    if refused is not None:
+        return refused
     found = _session_or_new(request)
     if found is None:
         return _too_many_sessions()
@@ -293,6 +316,9 @@ def page(request: Request) -> Response:
     route = request.path_params["route"]
     if _ROUTE_PATTERN.fullmatch(route) is None:
         return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
+    refused = _without_cookies(request)
+    if refused is not None:
+        return refused
     found = _session_or_new(request)
     if found is None:
         return _too_many_sessions()

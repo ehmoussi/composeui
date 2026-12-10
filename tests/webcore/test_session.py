@@ -67,6 +67,7 @@ from composeui.webcore.webapplication import (
 )
 from examples.webhello import HelloMainView, NameRowView
 from tests.datafiles import DataFileMainView
+from tests.pages import PagesMainView
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -1965,6 +1966,78 @@ def test_with_a_session_per_tab_an_address_of_no_page_keeps_no_session() -> None
     assert (icon.status_code, nowhere.status_code) == (404, 404)
     assert built_for_icon == 0  # no route has a dot: the icon's costs no session
     assert page.status_code == 200  # the session built for /nowhere left its place
+
+
+@pytest.mark.parametrize("main_view_type", [HelloMainView, PagesMainView])
+def test_with_a_session_per_tab_a_client_without_cookies_is_told_and_keeps_no_session(
+    main_view_type: type[MainView],
+) -> None:
+    """A client that keeps no cookie, such as a script's check of the server, reads `/`.
+
+    It comes to its tab's address without the cookie that ties the tab to its browser. A
+    page with no router is shown at `/`, one with a router at its first page's address.
+    """
+    app = WebApplication(
+        build_main_view=main_view_type,
+        settings=WebSettings(session_per_tab=True, max_sessions=1),
+    )
+    web = app.create_starlette_app()
+    with _Browser(web) as client, _Browser(web) as browser:
+        answers = [client.get("/", follow_redirects=False)]
+        while answers[-1].status_code == 303 and len(answers) < 10:  # urllib's limit
+            client.cookies.clear()
+            answers.append(client.get(answers[-1].headers["location"], follow_redirects=False))
+        # the server kept no session for the client: the one place is free for a browser
+        _open_tab(browser)
+
+    assert [answer.status_code for answer in answers] == [303, 200]
+    assert "needs cookies" in answers[-1].text
+    assert "set-cookie" not in answers[-1].headers
+
+
+def test_with_a_session_per_tab_a_client_without_cookies_leaves_no_session_on_disk() -> None:
+    """A new tab's session goes to disk before the client comes back without the cookie."""
+    app = _IdleGuestbookApp(settings=WebSettings(session_idle=0.05, session_per_tab=True))
+    clock = _Clock()
+    web = app.create_starlette_app()
+    with (
+        mock.patch.object(session_module, "time", clock),
+        _Browser(web) as browser,
+        _Browser(web) as client,
+    ):
+        address = browser.get("/", follow_redirects=False).headers["location"]
+        clock.now += 1.0
+        _wait_until_saved(app)
+        answer = client.get(address, follow_redirects=False)  # without the browser's cookie
+        # the browser that made it, with its cookie, finds no session to wake
+        later = browser.get(address, follow_redirects=False)
+
+    assert answer.status_code == 200
+    assert "needs cookies" in answer.text
+    assert later.status_code == 303
+
+
+def test_with_a_session_per_tab_a_tab_woken_by_its_browser_stays_its_own() -> None:
+    """A new tab's session goes to disk before its browser follows the redirect to it."""
+    app = _IdleGuestbookApp(settings=WebSettings(session_idle=0.05, session_per_tab=True))
+    clock = _Clock()
+    web = app.create_starlette_app()
+    with (
+        mock.patch.object(session_module, "time", clock),
+        _Browser(web) as browser,
+        _Browser(web) as client,
+    ):
+        address = browser.get("/", follow_redirects=False).headers["location"]
+        clock.now += 1.0
+        _wait_until_saved(app)
+        _, tab = _open_tab(browser, address)  # woken by its browser, which shows its page
+        # e.g. the address in a proxy's log, read by a script that keeps no cookie
+        copied = client.get(address, follow_redirects=False)
+        reloaded = browser.get(address, follow_redirects=False)
+
+    assert copied.status_code == 303  # a session of its own
+    assert reloaded.status_code == 200  # the tab's session is still there
+    assert f'data-session-tab="{tab}"' in reloaded.text
 
 
 def test_with_a_session_per_tab_exit_ends_its_tab_s_session_only() -> None:

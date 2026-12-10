@@ -31,6 +31,7 @@ from tests.webcore.support import (
     _field_id,
     _find,
     _HelloApp,
+    _open_tab,
     _swapped,
     _type_name,
     _widget_id,
@@ -770,3 +771,19 @@ def test_a_logout_url_that_the_page_can_t_go_to_is_refused(
 ) -> None:
     with pytest.raises(ValueError, match=message):
         settings()
+
+
+def test_with_a_session_per_tab_a_client_without_cookies_leaves_another_user_s_new_tab() -> None:
+    """A new tab's address may be seen, e.g. in a proxy's log, before its browser follows it."""
+    app = _HelloApp(WebSettings(user_header="Remote-User", session_per_tab=True))
+    web = app.create_starlette_app()
+    with (
+        _Browser(web, headers={"Remote-User": "ann"}) as ann,
+        _Browser(web, headers={"Remote-User": "bob"}) as bob,
+    ):
+        address = ann.get("/", follow_redirects=False).headers["location"]
+        copied = bob.get(address, follow_redirects=False)  # Bob's client keeps no cookie
+        opened, _ = _open_tab(ann, address)
+
+    assert copied.status_code == 303  # a session of Bob's own
+    assert opened.endswith(address)  # Ann's tab opens its session
