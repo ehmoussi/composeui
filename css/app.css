@@ -985,3 +985,9 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   border-color: var(--color-primary);
   background-color: color-mix(in oklab, var(--color-primary) 8%, transparent);
 }
+
+/* a dialog's buttons wrap to a new line rather than spill past its left edge: daisyUI's row
+   ends on the right and never wraps */
+.modal-action {
+  flex-wrap: wrap;
+}

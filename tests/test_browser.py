@@ -100,7 +100,7 @@ from tests.console import (
 )
 from tests.datafiles import DataFileMainView
 from tests.deck import COMM, EXPORT, CommMainView, DeckMainView
-from tests.dialogs import DialogsMainView
+from tests.dialogs import DialogsMainView, LongButtonsMainView
 from tests.downloading import ReportMainView
 from tests.drawings import DrawingMainView
 from tests.enlarging import CHART_HEIGHT, EnlargeMainView
@@ -3300,6 +3300,37 @@ def test_escape_leaves_a_disabled_dialog_open(browser: Browser) -> None:
             expect(dialog).to_have_js_property("open", value=True)
         expect(dialog).to_be_visible()
         context.close()
+
+
+class _LongButtonsApp(WebApplication[LongButtonsMainView]):
+    """Dialogs whose buttons are too wide for one line, the one named open."""
+
+    def __init__(self, dialog_name: str) -> None:
+        super().__init__(build_main_view=LongButtonsMainView)
+        self.dialog_name = dialog_name
+
+    @override
+    def setup_session(self, main_view: LongButtonsMainView) -> None:
+        getattr(main_view, self.dialog_name).open()
+
+
+@pytest.mark.parametrize("dialog_name", ["leave", "question"])
+def test_a_dialog_s_buttons_too_wide_for_one_line_wrap_inside_it(
+    browser: Browser, dialog_name: str
+) -> None:
+    with (
+        _serve(_LongButtonsApp(dialog_name).create_starlette_app()) as url,
+        browser.new_context(base_url=url, viewport={"width": 480, "height": 800}) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        dialog = page.get_by_role("dialog", name="Leave the study")
+        expect(dialog).to_be_visible()
+        box = _box(dialog.locator(".modal-box"))
+        for button in dialog.get_by_role("button").all():
+            inside = _box(button)
+            assert box["x"] <= inside["x"]
+            assert inside["x"] + inside["width"] <= box["x"] + box["width"]
 
 
 def _box(locator: Locator) -> FloatRect:

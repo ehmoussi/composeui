@@ -3,12 +3,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar
 
 from textual.binding import Binding
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Label, Static
 from typing_extensions import override
 
 from composeui.core.signal import Signal, SignalNoArgs
+from composeui.core.view import Align
+from composeui.textualcore.widgets.composeflow import ComposeFlow
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -44,10 +46,8 @@ class ComposeFormDialog(ModalScreen[None]):
         text-style: bold;
         margin-bottom: 1;
     }
-    ComposeFormDialog Horizontal {
+    ComposeFormDialog ComposeFlow {
         width: 100%;
-        height: auto;
-        align-horizontal: right;
         margin-top: 1;
     }
     ComposeFormDialog Button {
@@ -84,7 +84,8 @@ class ComposeFormDialog(ModalScreen[None]):
             yield self.text_label
             yield self.form
             yield self.checks_log
-            with Horizontal():
+            # buttons too wide for one line wrap onto the next, not past the dialog's edge
+            with ComposeFlow(align=Align.END):
                 yield self.reject_button
                 yield from self.buttons
                 yield self.accept_button

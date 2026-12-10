@@ -602,6 +602,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- When a dialog's buttons don't fit on one line, they wrap onto the next line, on the web and on
+  Textual. Before, the web's row grew past the dialog's left edge and cut its first button, and
+  Textual hid the buttons past its right edge, OK among them. A Textual message dialog first
+  widens to show its buttons on one line, up to 80% of the screen.
+
 - With `WebSettings(session_per_tab=True)`, a client that keeps no cookie, such as a script that
   checks the server with `urllib` or `curl -L`, gets a page that says that the app needs cookies.
   Before, the server sent it to a new session at each request, until the client stopped after
