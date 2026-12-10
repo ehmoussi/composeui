@@ -266,6 +266,11 @@ docs/            # user guide, examples guide, technical guide; Sphinx site (con
 - Once the user approves the plan, do all of it, tests and documentation included, without
   asking again. Ask again only when the work must leave the plan: another design, or a test or
   a page to delete.
+- Before you report the work done, review the branch's whole diff (`git diff origin/main...`),
+  not only the last step, with the skills that apply to it. A skill applies when the diff
+  changes what its description names, such as `state-machines` for a job or a timer, or
+  `web-security` for a route. Skip the others, even on a large diff. Fix what the review finds
+  in the commit that it belongs to, and say which skills you applied.
 
 ## Testing
 
