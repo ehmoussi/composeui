@@ -140,7 +140,7 @@ These are common answers, grouped by kind. Your table can need another one.
 
 ## Prove it
 
-Ask the user before you add or change a test, as `AGENTS.md` requires. Follow the `test-audit`
+Name the tests in the plan that the user approves, as `AGENTS.md` asks. Follow the `test-audit`
 skill: each test must fail without the fix, for the intended reason.
 
 - **Drive each order through the real widget,** with `qtbot`, the Textual pilot or the
