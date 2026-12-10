@@ -602,6 +602,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- With `WebSettings(session_per_tab=True)`, a client that keeps no cookie, such as a script that
+  checks the server with `urllib` or `curl -L`, gets a page that says that the app needs cookies.
+  Before, the server sent it to a new session at each request, until the client stopped after
+  10 redirects. Each of those sessions stayed until `session_ttl` and counted in `max_sessions`.
+
 - On the web, Escape closes the list of a `MultiComboBoxView` or a `MenuButtonView`, and the
   header's menus, as it closes the list of a `ComboBoxView` with a search. Before, only a click
   outside closed them. In a multi-combobox's search field, Escape no longer clears the text.

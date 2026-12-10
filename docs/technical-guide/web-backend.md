@@ -579,8 +579,13 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   (a table's CSV, a console's text, a chart's image, a download's ticket), and a hidden field
   in a form that gets its fields (a pie's image). `charts.js` keeps the field as it writes a
   chart's image address. A page's load without the id, or with an id that names no session of
-  this browser, gets a new session and a 303 to its address. An address that no route can be
-  (`_ROUTE_PATTERN`), such as `/favicon.ico`, gets a 404 before any session is built: the
+  this browser, gets a new session and a 303 to its address. A load at that address without
+  the cookie comes from a client that keeps none: a new session would get another 303, without
+  end. `_without_cookies` answers it that the app needs cookies, and drops the session that the
+  303 named (`SessionStore.drop_unclaimed`), which no request with its browser's cookie reached
+  yet (`_Entry.claimed`). A copy of a used tab's address in a new browser still gets its own
+  session. An address that no route can be (`_ROUTE_PATTERN`), such as `/favicon.ico`, gets a
+  404 before any session is built: the
   browser asks for its icon at each page's load. Another address of no page drops the session
   that it made, which no tab holds. The id alone opens nothing: each store entry keeps its
   browser (`_Entry.browser`, saved beside the session as `BROWSER_NAME`), and `_entry` compares

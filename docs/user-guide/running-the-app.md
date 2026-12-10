@@ -791,6 +791,9 @@ if __name__ == "__main__":
 - **The address alone opens nothing.** A session belongs to the browser whose cookie made it.
   Another browser at the same address, such as a colleague's, gets a new session. So does
   another user (see [Know the user behind a login proxy](#know-the-user-behind-a-login-proxy)).
+- **The browser must keep cookies.** A client that keeps none, such as a browser that refuses
+  them or a script that checks the server, gets a page that says so. The server keeps no
+  session for it.
 - **Each tab holds its main view in memory** until its session ends, `session_ttl` after its
   last request, also once the user closed the tab. Each tab counts in `max_sessions`. Set
   `session_idle` to free the memory of the tabs left idle (see
