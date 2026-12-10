@@ -400,7 +400,8 @@ value is good:
   values of several rows together. The form shows the messages of the failing checks at its
   end, and marks the fields of `rows` as invalid.
 - **Before an action.** `form.check()` runs every check of the form and its nested forms
-  now. Then `form.is_valid` tells whether they all pass.
+  now, also of the rows inside its other views, such as tabs or a column. Then
+  `form.is_valid` tells whether they all pass.
 - **Bounds are not checks.** The `minimum` and `maximum` of a `FloatInputView` do not make
   a check: `form.check()` does not refuse a value out of them, such as a radius of `-1`.
   Each backend treats such text differently while the user types:

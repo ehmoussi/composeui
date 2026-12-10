@@ -218,6 +218,8 @@ The view starts on the first tab. Code shows another tab with `current_index`, c
 - **Hidden and disabled tabs.** A hidden tab page hides its tab. The user cannot pick a disabled
   tab page.
 - **Not [pages](#pages).** Tabs live inside a page or a form, and have no address of their own.
+  In a form, the form checks the rows of every tab, also of the tabs not shown (see
+  [Form dialogs](#form-dialogs)).
 - **A count on a tab.** A tab page's `badge` shows a short text after its title, in a small
   rounded badge, such as the number of runs that the tab lists. The app sets it as the count
   changes. Empty, the default, no badge shows. The badge is not part of the title, so it is
@@ -662,6 +664,10 @@ dialog.form.name.text = "Main pipe"
 - **OK runs every check.** Accepting runs every check first, even a check that the user
   has not triggered yet. The dialog stays open while a check fails. `FormView.check` runs
   all the checks, and `is_valid` tells whether they pass.
+- **Every row counts.** The form checks the rows inside its other views too, such as
+  [tabs](#tabs), a column, or an expander. When OK refuses and no failing field shows, the
+  dialog shows the tab of the first failing field, or expands its section. A hidden view
+  stays hidden.
 - **The answer** comes through `accepted` or `rejected`.
 - **The form can hold other views.** A table or a button in the form shows in the dialog.
   A click on such a button leaves the dialog open, for example to show the files of

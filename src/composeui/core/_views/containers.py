@@ -242,6 +242,14 @@ class ExpanderView(View):
     #: the user expanded or collapsed the section; not emitted when `is_expanded` is set in code
     toggled: Signal[bool] = attrs.Factory(Signal[bool])
 
+    @override
+    def _shows_view(self, _child: View) -> bool:
+        return self.is_expanded
+
+    @override
+    def _show_view(self, child: View) -> None:
+        self.is_expanded = True
+
 
 @define_view
 class TabPage(View):
@@ -294,6 +302,14 @@ class TabView(View):
         """Get the tab shown, or None without tabs."""
         tabs = self.tabs
         return tabs[self.current_index] if len(tabs) > 0 else None
+
+    @override
+    def _shows_view(self, child: View) -> bool:
+        return child is self.current_tab
+
+    @override
+    def _show_view(self, child: View) -> None:
+        self.current_index = next(index for index, tab in enumerate(self.tabs) if tab is child)
 
     @override
     def _render_children(self, renderer_type: RendererType) -> None:
