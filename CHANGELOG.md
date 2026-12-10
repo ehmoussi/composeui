@@ -602,6 +602,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On Textual, a tab that code shows with `current_index` before a dialog's screen first shows,
+  or while it opens, shows in the dialog. Before, the dialog showed its first tab, set
+  `current_index` back to 0, and emitted `current_changed` as if the user had picked it.
+
 - A form checks the rows inside its other views, such as a `TabView`'s tabs, a
   `VerticalView`, a `HorizontalView`, a `GridView`, an `ExpanderView` or a `SplitterView`.
   `check` runs their checks, `is_valid` counts them, and a form dialog's OK follows them. Before,

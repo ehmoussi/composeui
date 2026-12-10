@@ -362,6 +362,13 @@ class TextualTabsRenderer(TextualWidgetRenderer[TabView, ComposeTabbedContent]):
             self._rendered_object = ComposeTabbedContent(*panes, initial=initial)
             self._rendered_object.picked.connect(self._update_current_index)
 
+    @override
+    def _is_waiting_to_mount(self) -> bool:
+        # never: the tabs keep the tab to show until they mount (`set_active`), else they
+        # would mount on the first and report it as the user's pick, e.g. on a dialog's
+        # screen not pushed yet
+        return False
+
     @staticmethod
     def _pane_id(tab: TabPage) -> str:
         """Get the id of `tab`'s pane, which the tabs tell it by."""

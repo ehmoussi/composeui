@@ -6,10 +6,12 @@ import attrs
 
 from composeui.core.view import (
     ButtonView,
+    FormView,
     LabelView,
     MainView,
     TabPage,
     TabView,
+    TypedFormDialogView,
     child,
     define_view,
 )
@@ -44,3 +46,21 @@ class TabsMainView(MainView):
     extension = ".pipe"
 
     tabs: PipeTabs = attrs.Factory(PipeTabs)
+
+
+@define_view
+class PipeTabsForm(FormView):
+    tabs: PipeTabs = attrs.Factory(PipeTabs)
+
+
+@define_view
+class PipeTabsDialog(TypedFormDialogView[PipeTabsForm]):
+    form: PipeTabsForm = attrs.Factory(PipeTabsForm)
+
+
+@define_view
+class TabsDialogMainView(MainView):
+    app_title = "Pipe"
+    extension = ".pipe"
+
+    dialog: PipeTabsDialog = attrs.Factory(PipeTabsDialog)
