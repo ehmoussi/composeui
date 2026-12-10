@@ -36,6 +36,7 @@ from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composecollapsible import ComposeCollapsible
 from composeui.textualcore.widgets.composeconsole import ComposeConsoleBox
+from composeui.textualcore.widgets.composeformdialog import ComposeFormDialog
 from composeui.textualcore.widgets.composesplitter import ComposeSplitter, SplitterHandle
 from composeui.textualcore.widgets.composetabbedcontent import ComposeTabbedContent
 from composeui.textualcore.widgets.composetoolbar import ComposeToolbarButton
@@ -54,13 +55,19 @@ from tests.listview import PIPES, Pipe, PipeExpander, PipesMainView
 from tests.pages import PagesMainView
 from tests.partial import PartialMainView, UnregisteredView
 from tests.splitter import SplitterMainView, VerticalSplitterMainView
-from tests.tabs import TabsMainView
+from tests.tabs import TabsDialogMainView, TabsMainView
 from tests.vertical import VerticalMainView
 
 if TYPE_CHECKING:
     from composeui.core.view import View
 
-from tests.textualcore.support import _app_of, _field_widget, _wait_until, _widget
+from tests.textualcore.support import (
+    _app_of,
+    _field_widget,
+    _wait_for_screen,
+    _wait_until,
+    _widget,
+)
 
 
 @pytest.mark.asyncio
@@ -784,6 +791,34 @@ async def test_a_tab_picked_in_code_before_its_tabs_mount_shows_once_they_do() -
 
         assert tabbed.active_pane is history
         assert (view.tabs.current_index, picks) == (1, [])
+
+
+@pytest.mark.parametrize("when", ["before opening", "while opening"])
+@pytest.mark.asyncio
+async def test_a_tab_picked_in_code_around_a_dialog_s_opening_shows_in_it(when: str) -> None:
+    view = TabsDialogMainView()
+    app = _app_of(view)
+    tabs = view.dialog.form.tabs
+    picks: list[int] = []
+    tabs.current_changed.connect(picks.append)
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        assert isinstance(tabs.renderer, TextualWidgetRenderer)
+        tabbed = tabs.renderer.widget
+        assert isinstance(tabbed, ComposeTabbedContent)
+        assert not tabbed.is_mounted  # its screen not pushed yet
+        if when == "before opening":
+            tabs.current_index = 1
+            view.dialog.open()
+        else:
+            view.dialog.open()
+            tabs.current_index = 1  # its screen pushed, not mounted yet
+        await _wait_for_screen(pilot, ComposeFormDialog, ComposeTabbedContent)
+
+        assert isinstance(tabs.history.renderer, TextualWidgetRenderer)
+        assert tabbed.active_pane is tabs.history.renderer.widget
+        assert (tabs.current_index, picks) == (1, [])
 
 
 @pytest.mark.asyncio
