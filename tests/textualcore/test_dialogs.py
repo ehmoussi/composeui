@@ -16,6 +16,7 @@ from textual.widget import Widget
 from textual.widgets import (
     Button,
     Input,
+    Tab,
 )
 
 from composeui.core.application import ModelApplication
@@ -35,6 +36,7 @@ from composeui.textualcore.widgets.composefiltertable import (
     ComposeFilterTable,
 )
 from composeui.textualcore.widgets.composeformdialog import ComposeFormDialog
+from composeui.textualcore.widgets.composetabbedcontent import ComposeTabbedContent
 from examples.pipecatalogue import Material as CatalogueMaterial
 from examples.pipecatalogue import Pipe as CataloguePipe
 from examples.pipecatalogue import PipeCatalogueMainView, PipeCatalogueModel
@@ -43,7 +45,14 @@ from tests.dialogs import DialogsMainView, LongButtonsMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.settingsdialog import NO_FOLDER, SettingsMainView
 from tests.studydialog import StudyDialogMainView
-from tests.textualcore.support import _app_of, _field_widget, _wait_until, _widget
+from tests.tabs import TabsDialogMainView
+from tests.textualcore.support import (
+    _app_of,
+    _field_widget,
+    _wait_for_screen,
+    _wait_until,
+    _widget,
+)
 
 if TYPE_CHECKING:
     from textual.pilot import Pilot
@@ -280,6 +289,21 @@ async def test_a_message_dialog_s_buttons_stay_on_the_right_under_a_wider_title(
         assert isinstance(screen, ComposeDialog)
         assert row.region.width >= screen.title_label.region.width
         assert screen.accept_button.region.right == row.region.right
+
+
+@pytest.mark.asyncio
+async def test_a_form_dialog_s_tabs_start_on_the_left() -> None:
+    view = TabsDialogMainView()
+    app = _app_of(view)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        view.dialog.open()
+        await _wait_for_screen(pilot, ComposeFormDialog, ComposeTabbedContent)
+
+        tabbed = _widget(view.dialog.form.tabs)
+        # not after the room left on their line, as the dialog's buttons are
+        assert tabbed.query(Tab).first().region.x == tabbed.region.x
 
 
 @pytest.mark.asyncio
