@@ -256,12 +256,16 @@ docs/            # user guide, examples guide, technical guide; Sphinx site (con
   change in any release.
 - Match the existing comment density: brief docstrings, comments explain *why*.
 
-## Permission for documentation and tests
+## Plan before you change the code
 
-- Ask the user for explicit permission before creating, editing, moving, or deleting
-  documentation or tests.
-- Permission to implement a feature or fix a bug does not authorize documentation or test
-  changes. Ask first when those changes are needed by the rules below.
+- Before you change code, tests or documentation, give the user a plan, discuss it, and wait
+  for their approval. The plan says what changes in the API and in each backend, which tests
+  the change needs and the behavior each one protects, and which documentation pages and
+  `CHANGELOG.md` line it changes. For a bug fix, the plan is the cause that you found, the fix,
+  and its test.
+- Once the user approves the plan, do all of it, tests and documentation included, without
+  asking again. Ask again only when the work must leave the plan: another design, or a test or
+  a page to delete.
 
 ## Testing
 
@@ -409,8 +413,8 @@ document owns what, and the checks.
   it, a commit each. Put unrelated changes in separate pull requests. Start the branch from an
   up-to-date `origin/main`.
 - A pull request is complete when it opens: its tests, its docs, and its `CHANGELOG.md`
-  line are in the commit that changes the behavior (see "Documentation"). Ask for the
-  permission that they need before you open it, not after.
+  line are in the commit that changes the behavior (see "Documentation"), as the approved plan
+  says (see "Plan before you change the code").
 - Before you push, run `make check test`. Also run `make typecheck` after a change to
   `tests/`: Pyright, Pyrefly and ty check the tests in CI, and `make check` runs none of
   them. Run `make slow-test SLOW_TESTS=...` on the test modules that you change. Run
