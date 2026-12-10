@@ -7,9 +7,12 @@ import pytest
 pytest.importorskip("textual")
 pytest.importorskip("textual_fspicker")
 
+from typing import TYPE_CHECKING, Any
+
 from attrs import Factory
 from textual.coordinate import Coordinate
 from textual.screen import Screen
+from textual.widget import Widget
 from textual.widgets import (
     Button,
     Input,
@@ -36,11 +39,14 @@ from examples.pipecatalogue import Material as CatalogueMaterial
 from examples.pipecatalogue import Pipe as CataloguePipe
 from examples.pipecatalogue import PipeCatalogueMainView, PipeCatalogueModel
 from examples.pipecatalogue import PipeExpander as CataloguePipeExpander
-from tests.dialogs import DialogsMainView
+from tests.dialogs import DialogsMainView, LongButtonsMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.settingsdialog import NO_FOLDER, SettingsMainView
 from tests.studydialog import StudyDialogMainView
-from tests.textualcore.support import _app_of, _field_widget, _widget
+from tests.textualcore.support import _app_of, _field_widget, _wait_until, _widget
+
+if TYPE_CHECKING:
+    from textual.pilot import Pilot
 
 
 @define_view
@@ -212,6 +218,68 @@ async def test_a_dialog_s_own_buttons_and_check_show_in_textual_and_act_on_their
         await pilot.pause()
         assert app.screen is not screen
     assert view.answers == ["apply", "discard"]
+
+
+async def _laid_out_buttons(pilot: Pilot[Any]) -> tuple[list[Button], Widget]:
+    """Wait until the dialog on top has laid its buttons out; get them and their row."""
+    app = pilot.app
+
+    def buttons() -> list[Button]:
+        return [button for button in app.screen.query(Button) if button.display]
+
+    await _wait_until(pilot, lambda: bool(buttons()) and all(b.region.width for b in buttons()))
+    (row,) = {button.parent for button in buttons()}
+    assert isinstance(row, Widget)
+    return buttons(), row
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dialog_name", ["leave", "question"])
+async def test_a_dialog_s_buttons_too_wide_for_one_line_wrap_inside_it(dialog_name: str) -> None:
+    view = LongButtonsMainView()
+    app = _app_of(view)
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        getattr(view, dialog_name).open()
+        buttons, row = await _laid_out_buttons(pilot)
+        assert all(row.region.contains_region(button.region) for button in buttons)
+
+        await pilot.resize_terminal(200, 24)
+        # one line, as they fit
+        await _wait_until(pilot, lambda: len({button.region.y for button in buttons}) == 1)
+
+
+@pytest.mark.asyncio
+async def test_a_message_dialog_is_as_wide_as_its_buttons_on_one_line() -> None:
+    view = LongButtonsMainView()
+    app = _app_of(view)
+
+    async with app.run_test(size=(200, 24)) as pilot:
+        await pilot.pause()
+        view.question.open()
+        buttons, row = await _laid_out_buttons(pilot)
+        line = sum(
+            button.region.width + button.styles.margin.left + button.styles.margin.right
+            for button in buttons
+        )
+        assert row.region.width == line
+
+
+@pytest.mark.asyncio
+async def test_a_message_dialog_s_buttons_stay_on_the_right_under_a_wider_title() -> None:
+    view = DialogsMainView()
+    app = _app_of(view)
+    view.confirm_clear.title = "Clear the name of the study and every result computed from it"
+
+    async with app.run_test(size=(120, 24)) as pilot:
+        await pilot.pause()
+        view.confirm_clear.open()
+        _, row = await _laid_out_buttons(pilot)
+        screen = app.screen
+        assert isinstance(screen, ComposeDialog)
+        assert row.region.width >= screen.title_label.region.width
+        assert screen.accept_button.region.right == row.region.right
 
 
 @pytest.mark.asyncio

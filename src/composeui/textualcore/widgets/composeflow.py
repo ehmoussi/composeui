@@ -68,9 +68,12 @@ class FlowLayout(HorizontalLayout):
         # own measure lays them out in no width, a widget a line
         one_line = super().arrange(widget, list(widget.displayed_children), container)
         width = max(
-            (_outer_width(placement) + placement.region.x for placement in one_line), default=0
+            (placement.region.right + placement.margin.right for placement in one_line),
+            default=0,
         )
-        return min(width, container.width)
+        # no room at all is a container that asks for its children's best width, such as a
+        # dialog as wide as its content: the line's whole width, as a row gives
+        return min(width, container.width) if container.width else width
 
 
 def _outer_width(placement: WidgetPlacement) -> int:
