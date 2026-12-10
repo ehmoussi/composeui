@@ -602,6 +602,13 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- A form checks the rows inside its other views, such as a `TabView`'s tabs, a
+  `VerticalView`, a `HorizontalView`, a `GridView`, an `ExpanderView` or a `SplitterView`.
+  `check` runs their checks, `is_valid` counts them, and a form dialog's OK follows them. Before,
+  only the form's own rows and nested forms counted, so OK accepted a form whose field in a tab
+  failed. `FormView.field_rows` now holds these rows too. When OK refuses and no failing field
+  shows, the dialog shows the tab of the first one, or expands its section.
+
 - When a dialog's buttons don't fit on one line, they wrap onto the next line, on the web and on
   Textual. Before, the web's row grew past the dialog's left edge and cut its first button, and
   Textual hid the buttons past its right edge, OK among them. A Textual message dialog first

@@ -21,7 +21,6 @@ from composeui.core._views.base import (
     View,
     define_view,
     emit_if_made,
-    view_fields,
 )
 from composeui.core._views.choices import (
     ComboBoxMixin,
@@ -442,9 +441,10 @@ class LabelRowMultiComboBoxView(FormLabelRowView, MultiComboBoxMixin[TValue]):
 class FormView(View):
     """A form: its rows, one above the other, and the message of its cross-field checks.
 
-    Its `FormRowView` and `FormView` fields are its rows, in order (`field_rows`). Its
-    other view fields, such as a table or a row of buttons, show in their place between
-    the rows, as wide as the form (`content_views`). Its checks run on its rows only.
+    Its `FormRowView` and `FormView` fields are its rows, in order (`field_rows`), and so
+    are those inside its other views, such as tabs or a column. Its other view fields, such
+    as a table or a row of buttons, show in their place between the rows, as wide as the
+    form (`content_views`). Its checks run on its rows only.
     """
 
     _renderer_key = "form"
@@ -469,12 +469,12 @@ class FormView(View):
 
     @property
     def field_rows(self) -> list[Union[FormRowView, FormView]]:
-        """Get the rows of the form and its nested forms, in order."""
-        return [
-            getattr(self, field_row_attr.name)
-            for field_row_attr in view_fields(type(self))
-            if isinstance(getattr(self, field_row_attr.name), (FormRowView, FormView))
-        ]
+        """Get the form's rows and nested forms, in order.
+
+        Also those inside its other views, such as tabs, a column or an expander. Not the rows
+        of a nested form, which has them, nor those of a dialog.
+        """
+        return [row for _, row in _rows_in(self, hidden=True)]
 
     def add_validator(
         self,
@@ -552,6 +552,57 @@ class FormView(View):
             row.is_valid if isinstance(row, FormView) else not row.is_invalid
             for row in self.field_rows
         )
+
+    def _show_failing_check(self) -> None:
+        """Show the first failing check when none shows, e.g. by showing its row's tab.
+
+        A check shows unless a tab not shown or a collapsed expander holds it. A check in a
+        hidden view stays hidden.
+        """
+        paths = _failing_paths(self)
+        if len(paths) == 0 or any(_is_shown(path) for path in paths):
+            return
+        path = paths[0]
+        for parent, child in zip(path, path[1:]):
+            parent._show_view(child)  # noqa: SLF001 (View's hook for this)
+
+
+def _rows_in(view: View, *, hidden: bool) -> list[tuple[list[View], Union[FormRowView, FormView]]]:
+    """Get each row or form in `view`'s views, in order, after the views down to it.
+
+    The views start with `view`. Not the rows of a nested form, nor of a dialog; nor, unless
+    `hidden`, those in a hidden view.
+    """
+    rows: list[tuple[list[View], Union[FormRowView, FormView]]] = []
+    for child in view.children_views:
+        if not hidden and not child.is_visible:
+            continue
+        if isinstance(child, (FormRowView, FormView)):
+            rows.append(([view], child))
+        elif child._is_laid_out:  # noqa: SLF001 (View's hook for this)
+            rows.extend(([view, *parents], row) for parents, row in _rows_in(child, hidden=hidden))
+    return rows
+
+
+def _failing_paths(form: FormView) -> list[list[View]]:
+    """Get the views down to each failing row or form under `form`, in order, `form` first.
+
+    A form fails with its message shown. A row in a hidden view counts for none.
+    """
+    paths: list[list[View]] = []
+    if form.log_view.log_type is LogType.ERROR and form.log_view.log_message != "":
+        paths.append([form])
+    for parents, row in _rows_in(form, hidden=False):
+        if isinstance(row, FormView):
+            paths.extend([*parents, *row_path] for row_path in _failing_paths(row))
+        elif row.is_invalid:
+            paths.append([*parents, row])
+    return paths
+
+
+def _is_shown(path: list[View]) -> bool:
+    """Tell whether each view of `path` shows the next one."""
+    return all(parent._shows_view(child) for parent, child in zip(path, path[1:]))  # noqa: SLF001 (View's hook for this)
 
 
 @define_view

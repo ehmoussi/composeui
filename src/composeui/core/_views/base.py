@@ -707,6 +707,9 @@ class View:
     default_stretch: ClassVar[int] = 1
     #: whether its field may take a column's spare height (`FILL`)
     can_fill: ClassVar[bool] = False
+    #: whether it shows in its parent's layout: a dialog shows apart, and a form holding
+    #: it doesn't check its rows
+    _is_laid_out: ClassVar[bool] = True
 
     #: its signals made so far, each after its field name; None until its first (`_LazySignal`)
     _signals: Optional[list[Any]] = attrs.field(
@@ -824,6 +827,16 @@ class View:
 
     def _keep_model(self, model: Optional[Model]) -> None:
         """Keep `model` for the views that the view builds later (see `set_references`)."""
+
+    def _shows_view(self, _child: View) -> bool:
+        """Tell whether `child`, one of its views, shows while the view does: yes by default.
+
+        A view showing one of its views at a time, such as tabs, tells which one.
+        """
+        return True
+
+    def _show_view(self, child: View) -> None:
+        """Show `child`, one of its views, e.g. its tab: already shown by default."""
 
     def _session_content(self) -> object:
         """Get what the view shows that a session keeps beside its `SESSION` fields, as JSON.

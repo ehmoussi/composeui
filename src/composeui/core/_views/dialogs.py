@@ -70,6 +70,7 @@ class DialogView(View):
     """
 
     _renderer_key = "dialog"
+    _is_laid_out = False
 
     title: str = attrs.field(default="", metadata={UI_TEXT: True})
     text: str = attrs.field(default="", metadata={UI_TEXT: True})
@@ -381,6 +382,7 @@ class OkCancelDialogView(DialogView):
         self._forget_answer()
         self.check()
         if not self.can_accept:
+            self._show_failing_check()
             return
         self.accepting.emit()
         if not self._is_refused:
@@ -398,6 +400,7 @@ class OkCancelDialogView(DialogView):
         if button.checks:
             self.check()
             if not self.is_valid:
+                self._show_failing_check()
                 return
         button.clicked.emit()
         if button.closes and not self._is_refused:
@@ -428,6 +431,9 @@ class OkCancelDialogView(DialogView):
     def _follow_checks(self) -> None:
         for button in self.buttons:
             button.is_blocked = button.checks and not self.is_valid
+
+    def _show_failing_check(self) -> None:
+        """Show a check that refused the answer, unless one shows: its message already does."""
 
 
 @define_view
@@ -482,6 +488,11 @@ class TypedFormDialogView(OkCancelDialogView, Generic[FormT]):
     def content(self) -> FormT:
         """Get the view the dialog shows: its form."""
         return self.form
+
+    @override
+    def _show_failing_check(self) -> None:
+        """Show a failing check of the form, e.g. its row's tab, unless one shows."""
+        self.form._show_failing_check()  # noqa: SLF001 (the dialog's form)
 
     def _follow_form(self) -> None:
         self.is_accept_enabled = self.form.is_valid
