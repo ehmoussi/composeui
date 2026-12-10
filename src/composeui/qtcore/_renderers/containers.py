@@ -82,16 +82,19 @@ _VERTICAL_ALIGNMENTS = {
 }
 
 
-def _adopt_dialogs(view: View, parent: QWidget) -> None:
+def _adopt_dialogs(view: View, parent: QWidget | None) -> None:
     """Make `parent` the parent of the dialogs under `view` with none: they open over its window.
 
-    A dialog with a parent already keeps it: another one would hide it, maybe open.
+    The layouts and forms leave their dialogs out, at any depth: the column holding them
+    adopts them all. A dialog with a parent already keeps it: another one would hide it,
+    maybe open. The dialogs inside a dialog open over it.
     """
     for dialog in dialogs_in(view):
         widget = _widget_of(dialog)
         assert widget is not None  # Qt renders every dialog of the core
         if widget.parentWidget() is None:
             _set_dialog_parent(dialog, widget, parent)
+        _adopt_dialogs(dialog, widget)
 
 
 def _set_dialog_parent(dialog: View, widget: QWidget, parent: QWidget | None) -> None:
@@ -120,7 +123,10 @@ def _add_content_widget(layout: QColumnLayout, view: View, filled: View | None =
         # its router's, maybe while open, which another parent would hide
         if widget.parentWidget() is None:
             _set_dialog_parent(view, widget, layout.parentWidget())
-    elif isinstance(view, (PageView, FormView)) and not isinstance(view, GroupFormView):
+        _adopt_dialogs(view, widget)
+        return
+    _adopt_dialogs(view, layout.parentWidget())
+    if isinstance(view, (PageView, FormView)) and not isinstance(view, GroupFormView):
         # a page insets its own views, and a plain form its rows, with its layout's margins
         layout.addWidget(widget)
     else:
@@ -286,7 +292,8 @@ class QtVerticalRenderer(_QtLayoutRenderer[VerticalView]):
             self._set_layout_margins(layout)
             for view in self._view.children_views:
                 widget = _widget_of(view)
-                if widget is not None:
+                # a dialog opens over the window (see `_adopt_dialogs`)
+                if widget is not None and not isinstance(view, DialogView):
                     layout.addWidget(widget)
             # height to spare, next to a taller view, goes below the views, not between them
             layout.add_spare_space()
@@ -360,7 +367,8 @@ class QtExpanderRenderer(QtWidgetRenderer[ExpanderView, QExpander]):
             self._rendered_object = QExpander()
             for view in self._view.children_views:
                 widget = _widget_of(view)
-                if widget is not None:
+                # a dialog opens over the window (see `_adopt_dialogs`)
+                if widget is not None and not isinstance(view, DialogView):
                     # a button as wide as its text, as in a window's column, not the section
                     alignment = (
                         Qt.AlignmentFlag.AlignLeft
@@ -419,14 +427,17 @@ class QtListRenderer(QtWidgetRenderer["ListView[Any]", QScrollArea]):
     def _refresh_item_views(
         _view: ListView[Any], rendered_object: QScrollArea, value: list[View]
     ) -> None:
+        column = rendered_object.widget()
         widgets: list[QWidget] = []
         for item_view in value:
             if item_view.renderer is None:
                 item_view.render(RendererType.QT)  # a record's view built since
             widget = _widget_of(item_view)
             if widget is not None:
+                if widget.parentWidget() is not column:  # not in the list yet
+                    # its dialogs open over the window, not in the list, and go with its record
+                    _adopt_dialogs(item_view, widget)
                 widgets.append(widget)
-        column = rendered_object.widget()
         layout = None if column is None else column.layout()
         assert isinstance(layout, QVBoxLayout)
         # the views, ahead of the stretch under them

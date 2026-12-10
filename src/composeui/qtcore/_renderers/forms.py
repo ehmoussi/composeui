@@ -9,7 +9,14 @@ from qtpy.QtWidgets import QFormLayout, QGroupBox, QLabel, QVBoxLayout, QWidget
 from typing_extensions import override
 
 from composeui.core.renderer import RendererContainer
-from composeui.core.view import FormLabelRowView, FormRowView, FormView, GroupFormView, View
+from composeui.core.view import (
+    DialogView,
+    FormLabelRowView,
+    FormRowView,
+    FormView,
+    GroupFormView,
+    View,
+)
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qformlabel import QFormLabel
 
@@ -61,8 +68,9 @@ class QtFormRenderer(QtWidgetRenderer[FormView, QWidget]):
             for view in self._view.content_views:
                 if isinstance(view, FormRowView) and isinstance(view.renderer, RendererContainer):
                     self.add_row(layout, view, view.renderer)
-                # another view, e.g. a table, as wide as the form
-                elif (widget := _widget_of(view)) is not None:
+                # another view, e.g. a table, as wide as the form; a dialog opens over the
+                # window instead (see `containers._adopt_dialogs`)
+                elif (widget := _widget_of(view)) is not None and not isinstance(view, DialogView):
                     layout.addRow(widget)
                 # else a view this backend doesn't register: left out
             log = self._view.log_view.renderer

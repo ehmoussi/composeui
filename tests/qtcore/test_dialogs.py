@@ -22,6 +22,7 @@ from composeui.core.view import (
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qformdialog import QFormDialog
 from composeui.qtcore.widgets.qwindowrelease import release_when_hidden
+from tests.containeddialogs import HOLDERS, HolderMainView, Machine
 from tests.dialogs import DialogsMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.latepages import LatePagesMainView
@@ -104,6 +105,56 @@ def test_the_dialogs_of_pages_and_tabs_not_built_open_over_the_window(qtbot: QtB
     page.tabs.current_index = 1
     page.tabs.tools.tool.open()
     assert tool.isVisible()
+
+
+@pytest.mark.parametrize("holder_name", HOLDERS)
+def test_the_dialogs_of_a_layout_or_a_form_open_over_the_window_outside_it(
+    qtbot: QtBot, holder_name: str
+) -> None:
+    view = HolderMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    holder = view.holder(holder_name)
+
+    for dialog in (holder.editor, holder.confirm):
+        dialog.open()
+        box = _widget(dialog)
+        # a window of its own, not a widget laid out in the holder
+        assert box.isWindow()
+        assert box.isVisible()
+        assert not _widget(holder).isAncestorOf(box)
+        parent = box.parentWidget()
+        assert parent is not None
+        assert parent.window() is window
+        dialog.dismiss()
+
+
+def test_a_record_s_dialog_opens_over_the_window_and_goes_with_its_record(
+    qtbot: QtBot,
+) -> None:
+    view = HolderMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+
+    qtbot.mouseClick(_widget(view.add), Qt.MouseButton.LeftButton)
+    (machine,) = view.machines.item_views
+    assert isinstance(machine, Machine)
+    box = _widget(machine.confirm)
+    assert isinstance(box, QMessageBox)
+    assert box.isWindow()
+    assert box.isVisible()
+    assert not _widget(view.machines).isAncestorOf(box)
+    parent = box.parentWidget()
+    assert parent is not None
+    assert parent.window() is window
+
+    with qtbot.waitSignal(box.destroyed):  # deleted with its record's view
+        _shown_buttons(box)["OK"].click()
+    assert view.machines.items == []
 
 
 def test_a_form_dialog_s_ok_follows_its_form_s_checks(qtbot: QtBot) -> None:

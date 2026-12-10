@@ -377,8 +377,13 @@ def _is_shown(view: View) -> bool:
 
 
 def _view_html(view: View) -> Markup:
-    """Get `view`'s HTML in a layout; a form row's anywhere, as a form shows it."""
+    """Get `view`'s HTML in a layout; a form row's anywhere, as a form shows it.
+
+    A dialog's is none: the main renderer draws it at the end of the page, whatever holds it.
+    """
     renderer = view.renderer
+    if isinstance(renderer, WebRenderer) and renderer.is_drawn_apart:
+        return Markup()
     if isinstance(view, FormRowView) and isinstance(renderer, RendererContainer):
         parts = (
             ["label", "field", "log"] if isinstance(view, FormLabelRowView) else ["field", "log"]

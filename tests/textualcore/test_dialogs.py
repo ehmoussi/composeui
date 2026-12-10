@@ -41,6 +41,7 @@ from examples.pipecatalogue import Material as CatalogueMaterial
 from examples.pipecatalogue import Pipe as CataloguePipe
 from examples.pipecatalogue import PipeCatalogueMainView, PipeCatalogueModel
 from examples.pipecatalogue import PipeExpander as CataloguePipeExpander
+from tests.containeddialogs import HolderMainView, Machine
 from tests.dialogs import DialogsMainView, LongButtonsMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.settingsdialog import NO_FOLDER, SettingsMainView
@@ -48,6 +49,7 @@ from tests.studydialog import StudyDialogMainView
 from tests.tabs import TabsDialogMainView
 from tests.textualcore.support import (
     _app_of,
+    _click_laid_out,
     _field_widget,
     _wait_for_screen,
     _wait_until,
@@ -380,6 +382,36 @@ async def test_a_confirmation_is_a_modal_screen_answered_with_its_buttons() -> N
         await pilot.pause()
         assert not isinstance(app.screen, ComposeDialog)
         assert view.name.text == ""
+
+
+@pytest.mark.asyncio
+async def test_a_record_s_dialog_opens_once_added_while_the_app_runs_and_goes_with_it() -> None:
+    view = HolderMainView()
+    app = _app_of(view)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await _click_laid_out(pilot, _widget(view.add))
+        # the record built since the app started, and its question asked with it
+        await _wait_for_screen(pilot, ComposeDialog, Button)
+        screen = app.screen
+        assert isinstance(screen, ComposeDialog)
+        assert str(screen.text_label.render()) == "Delete the machine?"
+
+        await _click_laid_out(pilot, screen.accept_button)
+        await _wait_until(pilot, lambda: view.machines.items == [])
+        assert not isinstance(app.screen, ComposeDialog)
+
+        # a record removed while its question is open takes the question along, unanswered
+        await _click_laid_out(pilot, _widget(view.add))
+        await _wait_for_screen(pilot, ComposeDialog, Button)
+        (machine,) = view.machines.item_views
+        assert isinstance(machine, Machine)
+        answers: list[str] = []
+        machine.confirm.accepted.connect(lambda: answers.append("accepted"))
+        machine.confirm.rejected.connect(lambda: answers.append("rejected"))
+        view.machines.items = []
+        await _wait_until(pilot, lambda: not isinstance(app.screen, ComposeDialog))
+        assert answers == []
 
 
 @pytest.mark.asyncio

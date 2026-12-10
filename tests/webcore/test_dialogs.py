@@ -37,6 +37,7 @@ from examples.pipecatalogue import (
     PipeCatalogueModel,
 )
 from examples.pipecatalogue import PipeExpander as CataloguePipeExpander
+from tests.containeddialogs import HOLDERS, HolderMainView, Machine
 from tests.dialogs import DialogsMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.settingsdialog import NO_FOLDER, SettingsMainView
@@ -500,3 +501,104 @@ def test_the_main_view_s_questions_before_losing_data_focus_cancel(
         if tag == "button" and "autofocus" in attributes
     ]
     assert focused == ['{"event": "reject"}']
+
+
+@pytest.fixture
+def holders() -> Iterator[tuple[TestClient, HolderMainView]]:
+    """Serve an app holding dialogs in its layouts, form and records; yield it with its view."""
+    views: list[HolderMainView] = []
+
+    class HolderApp(WebApplication[HolderMainView]):
+        @override
+        def setup_session(self, main_view: HolderMainView) -> None:
+            views.append(main_view)
+
+    app = HolderApp(build_main_view=HolderMainView)
+    with _Browser(app.create_starlette_app()) as client:
+        client.get("/")
+        (view,) = views
+        yield client, view
+
+
+@pytest.mark.parametrize("holder_name", HOLDERS)
+def test_the_dialogs_of_a_layout_or_a_form_are_drawn_once_at_the_page_s_end(
+    holders: tuple[TestClient, HolderMainView], holder_name: str
+) -> None:
+    client, view = holders
+    holder = view.holder(holder_name)
+    page = client.get("/").text
+
+    holder_element = _element(page, _widget_id(holder.renderer))
+    for dialog in (holder.editor, holder.confirm):
+        dialog_id = _widget_id(dialog.renderer)
+        assert page.count(f'id="{dialog_id}"') == 1
+        assert not _contains(holder_element, dialog_id)
+        assert _contains(_element(page, "app"), dialog_id)
+
+
+def test_a_record_s_dialog_is_added_at_the_page_s_end_and_removed_with_its_record(
+    holders: tuple[TestClient, HolderMainView],
+) -> None:
+    client, view = holders
+
+    body = client.post(
+        f"/_composeui/widget/{_widget_id(view.add.renderer)}", data={"event": "click"}
+    ).text
+
+    (machine,) = view.machines.item_views
+    assert isinstance(machine, Machine)
+    dialog_id = _widget_id(machine.confirm.renderer)
+    # not in the record, nor in the page sent before: put at its end, open
+    assert body.count(f'id="{dialog_id}"') == 1
+    assert not _contains(_element(body, _widget_id(machine.renderer)), dialog_id)
+    response = _element(f'<div id="response">{body}</div>', "response").descendants
+    assert any(a.get("hx-swap-oob") == "beforeend:#app" for _, a in response)
+    dialog = _element(body, dialog_id)
+    assert dialog.tag == "dialog"
+    assert "hidden" not in dialog.attributes
+    assert client.get("/").text.count(f'id="{dialog_id}"') == 1
+
+    body = client.post(f"/_composeui/widget/{dialog_id}", data={"event": "accept"}).text
+
+    assert view.machines.items == []
+    gone = _element(body, dialog_id)
+    assert gone.attributes.get("hx-swap-oob") == "delete"
+
+
+def test_a_record_added_and_removed_in_one_request_sends_nothing_of_its_dialog(
+    holders: tuple[TestClient, HolderMainView],
+) -> None:
+    client, view = holders
+    built: list[str] = []
+
+    def remove_the_machine() -> None:
+        (machine,) = view.machines.item_views
+        assert isinstance(machine, Machine)
+        built.append(_widget_id(machine.confirm.renderer))
+        view.machines.items = []
+
+    view.add.clicked.connect(remove_the_machine)
+
+    body = client.post(
+        f"/_composeui/widget/{_widget_id(view.add.renderer)}", data={"event": "click"}
+    ).text
+
+    (dialog_id,) = built
+    assert dialog_id not in body  # neither added nor deleted: the page never had it
+
+
+def test_a_record_removed_before_the_page_is_sent_leaves_its_dialog_out_of_it() -> None:
+    view = HolderMainView()
+    session = WebSession(view)
+    view.machines.items = ["Machine 1", "Machine 2"]
+    first, second = view.machines.item_views
+    assert isinstance(first, Machine)
+    assert isinstance(second, Machine)
+    first_id = _widget_id(first.confirm.renderer)
+
+    view.machines.items = ["Machine 2"]  # e.g. in `setup_session`
+
+    page = session.page_html()
+    assert first_id not in page
+    assert page.count(f'id="{_widget_id(second.confirm.renderer)}"') == 1
+    session.close()

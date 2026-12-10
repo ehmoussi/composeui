@@ -44,6 +44,7 @@ from composeui.core.view import (
     FilePathInputView,
     FileUploadView,
     FormView,
+    GridPosition,
     GroupFormView,
     InputView,
     LabelRowParsedInputView,
@@ -78,6 +79,7 @@ from composeui.core.view import (
 from examples.studyinputs import INPUT_FILE, OUTPUT_FOLDER, PATH, StudyInputsMainView
 from tests.buildings import SITE
 from tests.console import RunMainView
+from tests.containeddialogs import DialogsGrid, DialogsRow, DialogsSplitter
 from tests.deck import EXPORT, DeckMainView
 from tests.downloading import ReportMainView
 from tests.memory import memory_mb, memory_text
@@ -189,6 +191,16 @@ def test_a_splitter_refuses_sizes_not_one_per_pane_and_keeps_its_own_unlaid_out(
         splitter.sizes = [1, 0, 1]
     assert splitter.shares_of([0, 0, 0]) == splitter.sizes  # not laid out yet
     assert StudySplitter(sizes=[2, 1, 1]).sizes == [2, 1, 1]  # given, not the panes' shares
+
+
+def test_a_row_a_splitter_and_a_grid_give_their_dialogs_no_share_pane_or_cell() -> None:
+    row, splitter, grid = DialogsRow(), DialogsSplitter(), DialogsGrid()  # the grid's need no cell
+
+    assert row.stretched_views == [(row.text, 1)]
+    assert (splitter.panes, splitter.sizes) == ([splitter.text], [1])
+    with pytest.raises(ValueError, match="1 panes"):
+        splitter.sizes = [1, 1, 1]
+    assert grid.positioned_views == [(grid.text, GridPosition(0, 0))]
 
 
 def test_tabs_refuse_to_show_a_tab_they_don_t_have() -> None:

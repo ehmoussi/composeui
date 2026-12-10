@@ -98,6 +98,7 @@ from tests.console import (
     FilteredRunMainView,
     RunMainView,
 )
+from tests.containeddialogs import HolderMainView
 from tests.datafiles import DataFileMainView
 from tests.deck import COMM, EXPORT, CommMainView, DeckMainView
 from tests.dialogs import DialogsMainView, LongButtonsMainView
@@ -3271,6 +3272,29 @@ def test_a_dialog_opens_as_a_modal_and_closes_on_its_answer(dialogs_page: Page) 
         clear.click()
     expect(dialog).to_be_hidden()
     expect(name).to_be_hidden()
+
+
+def test_a_dialog_of_a_record_added_since_the_page_opens_and_goes_with_its_record(
+    browser: Browser,
+) -> None:
+    with _serve(WebApplication(build_main_view=HolderMainView).create_starlette_app()) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+
+        # the record and its question arrive together, the question added to the page
+        with _posted(page):
+            page.get_by_role("button", name="Add a machine").click()
+        dialog = page.get_by_role("dialog").filter(has_text="Delete the machine?")
+        expect(dialog).to_be_visible()
+        expect(dialog).to_have_js_property("open", value=True)
+        expect(page.get_by_text("Machine 1")).to_be_attached()
+
+        with _posted(page):
+            dialog.get_by_role("button", name="OK").click()
+        expect(page.get_by_text("Machine 1")).not_to_be_attached()
+        expect(dialog).not_to_be_attached()
+        context.close()
 
 
 class _BusyDialogsApp(WebApplication[DialogsMainView]):

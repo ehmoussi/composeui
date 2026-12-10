@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from abc import abstractmethod
+from collections import deque
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from markupsafe import Markup
@@ -28,6 +29,7 @@ from composeui.core.view import (
     VerticalView,
     View,
 )
+from composeui.webcore._renderers.dialogs import WebDialogRenderer
 from composeui.webcore.changes import _DIRTY
 
 if TYPE_CHECKING:
@@ -512,7 +514,15 @@ class WebListRenderer(WebRenderer["ListView[Any]"]):
     ) -> None:
         self._render_items(value)
         # still the views before: the change lands in the view after its renderers hear it
-        self._forget([item_view for item_view in view.item_views if item_view not in value])
+        gone = [item_view for item_view in view.item_views if item_view not in value]
+        # their dialogs, drawn at the end of the page, go too
+        views = deque(gone)
+        while len(views) > 0:
+            current = views.popleft()
+            views.extend(current.children_views)
+            if isinstance(current.renderer, WebDialogRenderer):
+                current.renderer.remove_from_page()
+        self._forget(gone)
         dirty = _DIRTY.get()
         if dirty is not None:
             dirty[self.widget_id] = self

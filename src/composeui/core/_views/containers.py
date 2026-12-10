@@ -37,7 +37,7 @@ from composeui.core._views.base import (
     define_view,
     view_fields,
 )
-from composeui.core._views.dialogs import dialogs_in
+from composeui.core._views.dialogs import DialogView, dialogs_in
 from composeui.core.model import Model
 from composeui.core.registry import RendererType, renders_on_demand
 from composeui.core.signal import Signal
@@ -99,6 +99,18 @@ class _FramedView(View):
     )
 
 
+def _laid_out_fields(view: View) -> list[tuple[attrs.Attribute[Any], View]]:
+    """Get the view fields that `view` lays out, with their views: not its dialogs.
+
+    A dialog opens over the window, and takes no room, share, pane or cell.
+    """
+    return [
+        (f, child)
+        for f in view_fields(type(view))
+        if isinstance(child := getattr(view, f.name), View) and not isinstance(child, DialogView)
+    ]
+
+
 @define_view
 class HorizontalView(_FramedView):
     """Its view fields laid out side by side, in a row.
@@ -129,8 +141,7 @@ class HorizontalView(_FramedView):
         """Get the views in the row, in order, each with its share of the row's width."""
         return [
             (view, f.metadata.get(STRETCH, view.default_stretch))
-            for f in view_fields(type(self))
-            if isinstance(view := getattr(self, f.name), View)
+            for f, view in _laid_out_fields(self)
         ]
 
 
@@ -163,7 +174,8 @@ class SplitterView(View):
     every pane takes some width. `sizes` holds the shares. The user changes them by
     dragging a border, or with the arrow keys on it, and never shrinks a pane to nothing.
     A hidden pane leaves its width to the others. On the web, a splitter narrower than
-    42rem stacks its panes, as a row does.
+    42rem stacks its panes, as a row does. A dialog field is not a pane: it opens over the
+    window.
 
     A subclass that sets ``orientation = Orientation.VERTICAL`` lays out the panes one
     above the other instead, e.g. a chart above its table. The panes then share its
@@ -178,7 +190,7 @@ class SplitterView(View):
     orientation: ClassVar[Orientation] = Orientation.HORIZONTAL
 
     def _check_sizes(self, _attribute: attrs.Attribute[Any], sizes: list[int]) -> None:
-        count = len(self.children_views)
+        count = len(self.panes)
         if len(sizes) not in (0, count) or any(size <= 0 for size in sizes):
             msg = f"Cannot share {type(self).__name__}'s {count} panes as {sizes}."
             raise ValueError(msg)
@@ -200,15 +212,14 @@ class SplitterView(View):
         if len(self.sizes) == 0:
             self.sizes = [
                 max(f.metadata.get(STRETCH, view.default_stretch), 1)
-                for f in view_fields(type(self))
-                if isinstance(view := getattr(self, f.name), View)
+                for f, view in _laid_out_fields(self)
             ]
         super().__attrs_post_init__()
 
     @property
     def panes(self) -> list[View]:
-        """Get the panes' views, in order."""
-        return self.children_views
+        """Get the panes' views, in order: not its dialogs."""
+        return [view for _, view in _laid_out_fields(self)]
 
     def shares_of(self, lengths: Sequence[float]) -> list[int]:
         """Get the `sizes` of panes `lengths` wide (tall, vertical), as the user dragged them.
@@ -374,7 +385,8 @@ class GridView(_FramedView):
     ``chart: ChartView = grid_cell((1, 0), ChartView, title="Sales")``,
     or ``grid_cell(GridPosition(1, 0, column_span=2), ChartView)`` to span two columns. A
     field that needs other metadata sets its `GRID_POSITION` metadata itself. Cells no view
-    takes are left empty, as are those of a hidden view. A view shorter than its row stays at its
+    takes are left empty, as are those of a hidden view. A dialog field needs no cell: it
+    opens over the window. A view shorter than its row stays at its
     top. A view with no share of a row (`default_stretch` 0, e.g. a button) keeps its
     content's width, at its cell's start. On the web, a grid narrower than 42rem stacks
     its views in one column, row by row.
@@ -417,13 +429,12 @@ class GridView(_FramedView):
     def _named_positions(self) -> dict[str, tuple[View, GridPosition]]:
         """Get each view field's view and cell, by field name."""
         positions: dict[str, tuple[View, GridPosition]] = {}
-        for f in view_fields(type(self)):
-            if isinstance(view := getattr(self, f.name), View):
-                position = f.metadata.get(GRID_POSITION)
-                if position is None:
-                    msg = f"{type(self).__name__}.{f.name}: no GRID_POSITION in its metadata"
-                    raise GridPositionError(msg)
-                positions[f.name] = (view, GridPosition(*position))
+        for f, view in _laid_out_fields(self):
+            position = f.metadata.get(GRID_POSITION)
+            if position is None:
+                msg = f"{type(self).__name__}.{f.name}: no GRID_POSITION in its metadata"
+                raise GridPositionError(msg)
+            positions[f.name] = (view, GridPosition(*position))
         return positions
 
 

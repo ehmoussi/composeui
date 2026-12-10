@@ -2,17 +2,30 @@
 
 from __future__ import annotations
 
+import enum
 from typing import TYPE_CHECKING, Any
 
 from markupsafe import Markup
-from typing_extensions import override
+from typing_extensions import assert_never, override
 
 from composeui.core.view import DialogKind, DialogView, OkCancelDialogView
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+from composeui.webcore.changes import _DIRTY
 from composeui.webcore.webrenderer import WebRenderer, _view_html
+
+
+class _Swap(enum.Enum):
+    """How the next response swaps a dialog, drawn at the end of the page."""
+
+    #: in place: the page holds it
+    REPLACE = enum.auto()
+    #: added at the page's end: built since the page was sent, e.g. a new record's
+    ADD = enum.auto()
+    #: removed: its record is gone
+    DELETE = enum.auto()
 
 
 class WebDialogRenderer(WebRenderer[DialogView]):
@@ -36,6 +49,8 @@ class WebDialogRenderer(WebRenderer[DialogView]):
 
     def __init__(self, view: DialogView) -> None:
         super().__init__(view)
+        #: how the next response swaps it
+        self._swap = _Swap.REPLACE
         self._refresh_dispatcher.update(
             dict.fromkeys(
                 ("title", "text", "kind", "accept_text", "reject_text", "is_destructive"),
@@ -44,7 +59,45 @@ class WebDialogRenderer(WebRenderer[DialogView]):
         )
 
     @override
+    def render(self) -> None:
+        is_new = self._rendered_object is None
+        super().render()
+        dirty = _DIRTY.get()
+        if is_new and dirty is not None:
+            # built during a request, e.g. a new record's: the page sent has no place for it
+            self._swap = _Swap.ADD
+            dirty[self.widget_id] = self
+
+    def remove_from_page(self) -> None:
+        """Remove it from the page with the next response: its record is gone."""
+        dirty = _DIRTY.get()
+        if dirty is None:
+            return  # the page, sent whole next, leaves it out
+        if self._swap is _Swap.ADD:  # never sent
+            self._swap = _Swap.REPLACE
+            dirty.pop(self.widget_id, None)
+        else:
+            self._swap = _Swap.DELETE
+            dirty[self.widget_id] = self
+
+    @override
     def to_html(self, *, oob: bool = False) -> Markup:
+        swap, self._swap = self._swap, _Swap.REPLACE
+        if not oob:  # e.g. with the whole page
+            return self._dialog_html(oob=False)
+        if swap is _Swap.REPLACE:
+            return self._dialog_html(oob=True)
+        if swap is _Swap.ADD:
+            # at the end of the page, with the dialogs drawn with it
+            return Markup('<div hx-swap-oob="beforeend:#app">{}</div>').format(
+                self._dialog_html(oob=False)
+            )
+        if swap is _Swap.DELETE:
+            return Markup('<div id="{}" hx-swap-oob="delete"></div>').format(self.widget_id)
+        assert_never(swap)
+
+    def _dialog_html(self, *, oob: bool) -> Markup:
+        """Get the dialog's HTML; with `oob`, swapped in place."""
         view = self._view
         title_id = f"{self.widget_id}-title"
         text_id = f"{self.widget_id}-text"
@@ -161,7 +214,7 @@ class WebFormDialogRenderer(WebDialogRenderer):
         return f"{self.widget_id}-accept"
 
     @override
-    def to_html(self, *, oob: bool = False) -> Markup:
+    def _dialog_html(self, *, oob: bool) -> Markup:
         is_whole, self._is_whole = self._is_whole, False
         if oob and not is_whole:
             return self._accept_html(oob=True)
