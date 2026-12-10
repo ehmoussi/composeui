@@ -278,8 +278,8 @@ docs/            # user guide, examples guide, technical guide; Sphinx site (con
   widgets. A rule that one backend alone can break, such as an order of a toolkit's events,
   stays in that backend's folder.
 - The rule that a view's signals report the user's changes only is moving into
-  `tests/contracts/`, a family at a time. Families moved: inputs, controls. For a view in a moved
-  family, test the rule there, not in each backend's folder.
+  `tests/contracts/`, a family at a time. Families moved: inputs, controls, choices. For a view
+  in a moved family, test the rule there, not in each backend's folder.
 - A test of an optional backend skips without its extra: `pytest.importorskip(...)` on a
   module only the extra installs, or `collect_ignore_glob` in `tests/conftest.py` for a
   folder. CI's `without-extras` job checks it.
