@@ -602,6 +602,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, a `TextEditorView` in a dialog, or in another frame narrower than 32rem, scrolls
+  its long lines sideways, as on Qt and Textual. Before, the lines wrapped, and a line's number
+  showed beside its first row only. The lines still wrap on a phone.
+
 - On the web, the browser's own file input of a `FileUploadView`, a `FilePathInputView`, a table's
   file path cell, an `OpenFileAction` and a `PickFileAction` never shows. It stays hidden when an
   app's stylesheet sets the display of its inputs, and when the page's stylesheet doesn't load.

@@ -1484,7 +1484,7 @@
      by the server. Typing shows the new text in the `<pre>` at once, plain; the server's
      colors replace it only while they are of the same text: a late answer is of an older
      one. The numbers follow the lines, and both follow the field's scrolling: a line of the
-     text is a line of the numbers, taller in a narrow editor, where the lines wrap. The bar
+     text is a line of the numbers, taller on a phone, where the lines wrap. The bar
      says where the caret is. */
   /** @param {HTMLTextAreaElement} field */
   function syncEditor(field) {
@@ -1509,7 +1509,7 @@
         return number;
       }));
     }
-    /* wrapped, in a narrow editor: the text under the field wraps where the field does, and
+    /* wrapped, on a phone: the text under the field wraps where the field does, and
        each number takes the height of its line's rows */
     var isWrapped = getComputedStyle(field).whiteSpace === "pre-wrap";
     var scrollBar = field.offsetWidth - field.clientWidth;

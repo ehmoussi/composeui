@@ -319,7 +319,7 @@ class WebTextEditorRenderer(WebTextAreaRenderer):
                 position = end
             pieces.append(Markup("{}").format(line[position:]))
             lines.append(Markup("").join(pieces))
-        # a line per block, ended by its new line but the last: a narrow editor wraps a line on
+        # a line per block, ended by its new line but the last: a phone wraps a line on
         # several rows, which its number takes the height of (`page.js`)
         ended = [Markup("{}\n").format(line) for line in lines[:-1]] + lines[-1:]
         shown = Markup("").join(Markup("<span>{}</span>").format(line) for line in ended)

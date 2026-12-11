@@ -818,7 +818,7 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   padding-right: 0.875rem;
   white-space: pre;
 }
-/* a line, and its number, per block: a narrow editor wraps a line on several rows, and its
+/* a line, and its number, per block: on a phone, a line wraps on several rows, and its
    number takes its height (`page.js`) */
 .cui-editor-lines > span,
 .cui-editor-colors > span {
@@ -889,17 +889,20 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   .cui-editor-search {
     width: 6rem;
   }
-  /* too narrow to scroll sideways with a finger: the long lines wrap, the field's and the
-     text's under it at the same places */
-  .cui-editor-colors,
-  .cui-editor-text {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
   .cui-editor-lines {
     min-width: 2.5rem;
     padding-left: 0.5rem;
     padding-right: 0.5rem;
+  }
+}
+/* on a phone, too narrow to scroll sideways with a finger: the long lines wrap, the field's
+   and the text's under it at the same places. A narrow editor on a wider screen, such as in
+   a dialog, scrolls them sideways. */
+@media (width < 40rem) {
+  .cui-editor-colors,
+  .cui-editor-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 }
 /* a console's search: black on amber, the current match darker, as on Qt and Textual */
