@@ -615,6 +615,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- Qt now applies the theme's shapes and the app's stylesheet when the temporary folder's
+  path contains special characters such as `#!`.
+
 - On the web, a `TextEditorView` in a dialog, or in another frame narrower than 32rem, scrolls
   its long lines sideways, as on Qt and Textual. Before, the lines wrapped, and a line's number
   showed beside its first row only. The lines still wrap on a phone.

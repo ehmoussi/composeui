@@ -356,8 +356,15 @@ def test_a_theme_s_corners_shape_the_fields_groups_and_checkboxes(
 
 
 def test_a_shaped_theme_draws_its_arrows_and_marks_and_follows_the_color_scheme(
-    qtbot: QtBot, themed: Callable[[Theme], AppTheme]
+    qtbot: QtBot,
+    themed: Callable[[Theme], AppTheme],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Qt rejects the whole stylesheet if an unquoted image path contains "#!".
+    folder = tmp_path / "#!sandbox"
+    folder.mkdir()
+    monkeypatch.setattr("composeui.qtcore.theme.scratch_directory", lambda: folder)
     themed(_SHAPED)
     name, material, insulated, _main_pipe = _pipe_widgets(qtbot)
     insulated.setChecked(True)
