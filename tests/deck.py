@@ -1,12 +1,21 @@
-"""A run's `.export` file in a text editor, shared by the backend tests of `TextEditorView`."""
+"""Files in text editors, shared by the backend tests of `TextEditorView`."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 from attrs import Factory
+from typing_extensions import override
 
-from composeui.core.view import LanguageMenu, MainView, TextEditorView, child, define_view
+from composeui.core.view import (
+    ButtonView,
+    ContentDialogView,
+    LanguageMenu,
+    MainView,
+    TextEditorView,
+    child,
+    define_view,
+)
 
 #: the file's lines: "comm" twice on the second one, once on the third
 EXPORT = "P actions make_etude\nF comm study.comm D 1\nF mess study.mess R 6\nP ncpus 2"
@@ -36,3 +45,34 @@ class CommMainView(MainView):
         TextEditorView, text=COMM, export_filename="study.comm", language="python"
     )
     language_menu: LanguageMenu = Factory(LanguageMenu)
+
+
+#: a job's script: its third line longer than a dialog is wide
+SCRIPT = (
+    "#!/bin/sh\n"
+    "set -e\n"
+    'trap \'status=$?; chpc_put exit_code "$1"; chpc_put state ended; chpc_put ended_at "$(date'
+    " +%s)\"; exit $status' EXIT\n"
+    "run_aster study.export"
+)
+
+
+@define_view
+class ScriptMainView(MainView):
+    """A job's script, read only, in a dialog that a button opens."""
+
+    app_title = "Script"
+    extension = ".script"
+
+    show: ButtonView = child(ButtonView, text="Show script")
+    script: ContentDialogView[TextEditorView] = Factory(
+        lambda: ContentDialogView(
+            content=TextEditorView(text=SCRIPT, export_filename="run.sh", is_read_only=True),
+            title="Script",
+        )
+    )
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.show.clicked.connect(self.script.open)

@@ -169,8 +169,8 @@ class StudyView(MainView):
 | ![The study editor shows command text](../images/guide/text-editor-qt.png) | ![The browser shows the same study commands in the editor](../images/guide/text-editor-web.png) |
 
 - **The text as in a file.** The text shows in a fixed-width font, with the numbers of its
-  lines on its left. A long line scrolls sideways rather than wrapping, except on the web in a
-  narrow frame (see below).
+  lines on its left. A long line scrolls sideways rather than wrapping, also in a dialog, except
+  on the web on a phone (see below).
 - **The bar.** A bar above the text shows `export_filename` and the caret's line and column,
   "Line 4, column 12" (`texts["position"]`), to find the line that a solver's error names.
 - **Indents.** Tab inserts four spaces. On Qt and Textual, Escape moves the focus out of the
@@ -232,9 +232,9 @@ What each backend shows:
   search field's Shift+Enter shows the previous match. The colors come from the server after a
   pause in typing: until then, the text typed shows plain. The "Copy all" and "Save as" buttons
   copy and save the text that the field shows, an edit not sent yet included. To write to the
-  clipboard, the web needs a secure page (HTTPS or `localhost`). In a narrow frame, such as on
-  a phone, the long lines wrap on several rows, each line's number beside its first row, and the
-  bar hides the caret's place and the buttons' labels.
+  clipboard, the web needs a secure page (HTTPS or `localhost`). On a phone, the long lines
+  wrap on several rows, each line's number beside its first row. In a narrow frame, such as on
+  a phone or in a dialog, the bar hides the caret's place and the buttons' labels.
 
 ## Integer input
 

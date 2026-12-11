@@ -206,16 +206,16 @@ def _check_language(
 class TextEditorView(TextAreaMixin, View):
     """A box where the user edits a file's text, for example a solver's input file.
 
-    The text shows in a fixed-width font, its lines never wrapped and numbered down the
-    left, under a bar with `export_filename` and the caret's line and column. Tab indents
-    by four spaces. On Qt and Textual, Escape moves the focus out; on the web, Escape then
-    Tab does. The user saves the text to a file, named `export_filename` at first, or
-    copies it all, and searches it, as `find_in_lines` finds it. On Qt and Textual, "Save as"
-    calls `export_text`. On the web, the browser downloads the text that the field shows, and
-    the app isn't told. With a `language`, Pygments colors the text's syntax, up to
-    50 000 characters. With `is_read_only`, the user reads, selects, copies and searches the
-    text, but can't change it, and Tab moves the focus out; its syntax is colored up to
-    1 000 000 characters, as no edit colors it again.
+    The text shows in a fixed-width font, its lines numbered down the left, under a bar with
+    `export_filename` and the caret's line and column. A long line scrolls sideways; it wraps
+    only on the web, on a phone. Tab indents by four spaces. On Qt and Textual, Escape moves the
+    focus out; on the web, Escape then Tab does. The user saves the text to a file, named
+    `export_filename` at first, or copies it all, and searches it, as `find_in_lines` finds it.
+    On Qt and Textual, "Save as" calls `export_text`. On the web, the browser downloads the text
+    that the field shows, and the app isn't told. With a `language`, Pygments colors the text's
+    syntax, up to 50 000 characters. With `is_read_only`, the user reads, selects, copies and
+    searches the text, but can't change it, and Tab moves the focus out; its syntax is colored
+    up to 1 000 000 characters, as no edit colors it again.
 
     Its text is study data, as a `TextAreaView`'s: saved, loaded and reset with the study.
     To edit a file that the user uploads, read it into `text`. To give the file to a

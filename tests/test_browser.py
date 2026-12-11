@@ -100,7 +100,7 @@ from tests.console import (
 )
 from tests.containeddialogs import HolderMainView
 from tests.datafiles import DataFileMainView
-from tests.deck import COMM, EXPORT, CommMainView, DeckMainView
+from tests.deck import COMM, EXPORT, CommMainView, DeckMainView, ScriptMainView
 from tests.dialogs import DialogsMainView, LongButtonsMainView
 from tests.downloading import ReportMainView
 from tests.drawings import DrawingMainView
@@ -440,6 +440,13 @@ def deck_base_url() -> Iterator[str]:
 def comm_base_url() -> Iterator[str]:
     """Serve an app editing a command file in Python's colors, for the whole module."""
     with _serve(WebApplication(build_main_view=CommMainView).create_starlette_app()) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def script_base_url() -> Iterator[str]:
+    """Serve an app showing a script, read only, in a dialog, for the whole module."""
+    with _serve(WebApplication(build_main_view=ScriptMainView).create_starlette_app()) as url:
         yield url
 
 
@@ -4514,7 +4521,7 @@ def test_a_read_only_text_editor_is_left_with_tab(browser: Browser) -> None:
         page.close()
 
 
-def test_a_narrow_text_editor_wraps_its_long_lines_each_beside_its_number(
+def test_a_text_editor_on_a_phone_wraps_its_long_lines_each_beside_its_number(
     browser: Browser, comm_base_url: str
 ) -> None:
     page = browser.new_page(base_url=comm_base_url, viewport={"width": 1000, "height": 760})
@@ -4547,6 +4554,37 @@ def test_a_narrow_text_editor_wraps_its_long_lines_each_beside_its_number(
     expect(page.locator(".cui-editor-colors")).not_to_have_class(re.compile("htmx-settling"))
     beside(3)
     assert field.evaluate("field => field.scrollWidth - field.clientWidth") == 0
+    page.close()
+
+
+def test_a_text_editor_in_a_dialog_scrolls_its_long_lines_sideways_beside_their_numbers(
+    browser: Browser, script_base_url: str
+) -> None:
+    page = browser.new_page(base_url=script_base_url)
+    page.goto("/")
+    with _posted(page):
+        page.get_by_role("button", name="Show script").click()
+    field = page.get_by_role("textbox", name="run.sh")
+    expect(field).to_be_visible()
+    numbers = page.locator(".cui-editor-lines > span")
+    lines = page.locator(".cui-editor-colors > span")
+    expect(numbers).to_have_count(4)
+
+    # the long line on one row, as on a wide page: the dialog is narrower than 32rem
+    row = field.evaluate("field => parseFloat(getComputedStyle(field).lineHeight)")
+    assert _box(lines.nth(2))["height"] == pytest.approx(row)
+    assert field.evaluate("field => field.scrollWidth - field.clientWidth") > 0
+    for line in range(4):
+        assert _box(numbers.nth(line))["y"] == pytest.approx(_box(lines.nth(line))["y"], abs=0.5)
+
+    # the text under the field follows it sideways, scrolled with the wheel (a read-only
+    # field's caret doesn't take End in Chromium)
+    field.hover()
+    page.mouse.wheel(200, 0)
+    page.wait_for_function(
+        "([field, shown]) => field.scrollLeft > 0 && shown.scrollLeft === field.scrollLeft",
+        arg=[field.element_handle(), page.locator(".cui-editor-colors").element_handle()],
+    )
     page.close()
 
 
