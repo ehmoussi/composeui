@@ -663,7 +663,7 @@ class WebFilePathInputRenderer(_WebPathInputRenderer[FilePathInputViewLike]):
             '<button id="{widget_id}-browse" type="button" class="btn btn-square"'
             ' aria-label="{browse}" title="{browse}" data-file-browse{disabled}>…</button>'
             # emptied once sent: picking the same file again is a change too
-            '<input type="file" name="file"{accept} class="hidden" tabindex="-1"'
+            '<input type="file" name="file"{accept} hidden tabindex="-1"'
             ' aria-hidden="true" hx-post="/_composeui/widget/{widget_id}/file"'
             ' hx-encoding="multipart/form-data" hx-trigger="change" hx-swap="none"'
             ' data-clear-after-post autocomplete="off"{disabled}>'
@@ -860,8 +860,11 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
         return self._view.multiple
 
     def _name_html(self, *, oob: bool = False) -> Markup:
-        return Markup('<span id="{}-name" aria-live="polite"{}>{}</span>').format(
+        # beside the button, its space only once it has a name: an empty name takes no room
+        # in a row of buttons. Not hidden: a live region must be shown to be read out.
+        return Markup('<span id="{}-name"{} aria-live="polite"{}>{}</span>').format(
             self.widget_id,
+            Markup() if self._view.drop_area else Markup(' class="ms-2 empty:ms-0"'),
             Markup(' hx-swap-oob="true"') if oob else Markup(),
             upload_summary(self._view),
         )
@@ -877,8 +880,10 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
         return Markup(
             '<div {root_attributes}{row_attributes} role="group"{area_attributes}>{area_texts}'
             '<button type="button" class="btn" data-file-browse{disabled}>{browse}</button>'
-            # emptied once sent: picking the same file again is a change too
-            '<input type="file" name="file"{multiple}{accept} class="hidden" tabindex="-1"'
+            # emptied once sent: picking the same file again is a change too. Hidden by its
+            # attribute, as the other file inputs: the browser hides it without the page's
+            # stylesheet, and that stylesheet's `[hidden]` rule wins over an app's own
+            '<input type="file" name="file"{multiple}{accept} hidden tabindex="-1"'
             ' aria-hidden="true" hx-post="/_composeui/widget/{widget_id}/file"'
             ' hx-encoding="multipart/form-data" hx-trigger="change" hx-swap="none"'
             ' data-clear-after-post data-uploading-text="{uploading}" autocomplete="off"{disabled}>'
@@ -900,7 +905,7 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
     def _area_attributes(self) -> Markup:
         """Get the root's class: a row, or with `drop_area` the area, marked for the script."""
         if not self._view.drop_area:
-            return Markup(' class="flex items-center gap-2"')
+            return Markup(' class="flex items-center"')
         return Markup(
             ' data-drop-area class="flex flex-col items-center gap-2 p-6 text-center'
             ' rounded-box border-2 border-dashed border-base-300"'

@@ -602,6 +602,13 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, the browser's own file input of a `FileUploadView`, a `FilePathInputView`, a table's
+  file path cell, an `OpenFileAction` and a `PickFileAction` never shows. It stays hidden when an
+  app's stylesheet sets the display of its inputs, and when the page's stylesheet doesn't load.
+  Before, its "No file chosen" text could show and cover the next view. A `FileUploadView` with an
+  empty `empty_text` and no file is now as wide as its button. Before, its empty name took a gap in
+  a row.
+
 - On Textual, a tab that code shows with `current_index` before a dialog's screen first shows,
   or while it opens, shows in the dialog. Before, the dialog showed its first tab, set
   `current_index` back to 0, and emitted `current_changed` as if the user had picked it.

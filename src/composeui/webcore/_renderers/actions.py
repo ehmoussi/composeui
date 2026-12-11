@@ -399,7 +399,7 @@ class WebActionRenderer(WebRenderer[ActionView]):
             accept = "" if self.accept is None else Markup(' accept="{}"').format(self.accept)
             return Markup(
                 '<label {attributes}>{label}<input type="file" name="file"{accept}'
-                ' class="hidden" hx-post="/_composeui/state" hx-encoding="multipart/form-data"'
+                ' hidden hx-post="/_composeui/state" hx-encoding="multipart/form-data"'
                 """ hx-trigger="change" hx-vals='{{"trigger": "{widget_id}"}}'"""
                 ' hx-swap="none" autocomplete="off" {CLOSE_DROPDOWN}{key}></label>'
             ).format(
@@ -416,7 +416,7 @@ class WebActionRenderer(WebRenderer[ActionView]):
             # emptied once sent: picking the same file again is a change too
             return Markup(
                 '<label {attributes}>{label}<input type="file" name="file"{accept}'
-                ' class="hidden" hx-post="/_composeui/widget/{widget_id}/file"'
+                ' hidden hx-post="/_composeui/widget/{widget_id}/file"'
                 ' hx-encoding="multipart/form-data" hx-trigger="change" hx-swap="none"'
                 ' data-clear-after-post autocomplete="off"'
                 " {CLOSE_DROPDOWN}{key}></label>"

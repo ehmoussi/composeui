@@ -116,6 +116,7 @@ from tests.horizontal import (
     AlignedMainView,
     ButtonsMainView,
     HorizontalMainView,
+    ImportMainView,
     ManyButtonsMainView,
 )
 from tests.links import LinksMainView
@@ -3404,6 +3405,38 @@ def test_a_horizontal_view_shares_the_row_by_stretch(horizontal_page: Page) -> N
     assert wide["width"] == pytest.approx(3 * narrow["width"], rel=0.02)
     # the hidden table takes no share: the two shown span the row, inset alike both sides
     assert wide["x"] + wide["width"] == pytest.approx(1000 - narrow["x"], abs=1)
+
+
+def test_a_file_upload_among_buttons_takes_only_its_button_s_width(
+    browser: Browser, tmp_path: Path
+) -> None:
+    # an app's own rule for its inputs, which comes after ComposeUI's in no layer
+    (tmp_path / "inputs.css").write_text("input { display: inline-block; }\n")
+    style = WebStyle(folder=tmp_path, stylesheets=("inputs.css",))
+    app = WebApplication(build_main_view=ImportMainView, style=style)
+    with _serve(app.create_starlette_app()) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+        add = page.get_by_role("button", name="Add").bounding_box()
+        browse = page.get_by_role("button", name="Import")
+        edit = page.get_by_role("button", name="Edit").bounding_box()
+        upload = page.get_by_role("group").filter(has=browse)
+        group = upload.bounding_box()
+        button = browse.bounding_box()
+        assert add is not None
+        assert edit is not None
+        assert group is not None
+        assert button is not None
+
+        # the browser's own file input never shows, nor its "No file chosen"
+        expect(upload.locator('input[type="file"]')).to_be_hidden()
+        # no name, no room for it: as far from the next button as from the one before
+        assert group["width"] == pytest.approx(button["width"], abs=0.5)
+        assert edit["x"] - (group["x"] + group["width"]) == pytest.approx(
+            group["x"] - (add["x"] + add["width"]), abs=0.5
+        )
+        context.close()
 
 
 def test_a_narrow_horizontal_view_stacks_its_views(horizontal_page: Page) -> None:
