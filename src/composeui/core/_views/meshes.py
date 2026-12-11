@@ -1691,6 +1691,50 @@ def _value_range(values: NDArray[Any]) -> tuple[Optional[float], Optional[float]
     return float(numbers.min()), float(numbers.max())
 
 
+def mesh_displacement(mesh: Optional[Mesh], name: Optional[str]) -> Optional[NDArray[Any]]:
+    """Get how far the field `name` moves each point of `mesh`, of shape (n, 3); None for none.
+
+    None without a mesh or a name, and for a field that the mesh doesn't have, a field on its
+    cells, or one of other than 2 or 3 components: a mesh view then draws the points where they
+    are. A field of 2 components moves the points in x and y. A point without a value stays.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    field = None if mesh is None or name is None else mesh.fields.get(name)
+    if (
+        field is None
+        or field.on is not FieldLocation.POINTS
+        or field.component_count not in (_PLANE, _SPACE)
+    ):
+        return None
+    values = field.values
+    # the field's own read-only array when it can: a session's renderer keeps what it gets
+    if np.isnan(values).any():
+        values = _read_only(np.nan_to_num(values, nan=0.0))
+    if field.component_count == _PLANE:
+        values = _read_only(np.column_stack([values, np.zeros(len(values))]))
+    return values
+
+
+class MeshDisplacements:
+    """The last displacement that `mesh_displacement` made, kept at its mesh and field's name.
+
+    A large mesh's takes a while to make again, and a renderer asks at each change of the
+    deformation's scale.
+    """
+
+    def __init__(self) -> None:
+        self._kept: Optional[tuple[Optional[Mesh], Optional[str], Optional[NDArray[Any]]]] = None
+
+    def displacement(self, mesh: Optional[Mesh], name: Optional[str]) -> Optional[NDArray[Any]]:
+        """Get `mesh_displacement` of `mesh` and `name`, the one kept if they didn't change."""
+        kept = self._kept
+        # the mesh by identity: a mesh has no equality
+        if kept is None or kept[0] is not mesh or kept[1] != name:
+            kept = self._kept = (mesh, name, mesh_displacement(mesh, name))
+        return kept[2]
+
+
 def _field_range(value: Optional[Iterable[float]]) -> Optional[tuple[float, float]]:
     if value is None:
         return None
@@ -1705,6 +1749,14 @@ def _check_field_range(
         math.isfinite(value[0]) and math.isfinite(value[1]) and value[0] <= value[1]
     ):
         msg = f"Cannot color a field from {value[0]} to {value[1]}: give finite low <= high."
+        raise ValueError(msg)
+
+
+def _check_deformation_scale(
+    _instance: Any, _attribute: attrs.Attribute[Any], value: float
+) -> None:
+    if not math.isfinite(value):
+        msg = f"Cannot scale a mesh's deformation by {value}: give a finite number."
         raise ValueError(msg)
 
 
@@ -1732,11 +1784,13 @@ class MeshView(EnlargeMixin, View):
     that it draws at its size. A user's move sets `camera`. With `orientation_axes`, axes in a
     corner turn the camera too: a click on the end of an axis looks from it, and a drag turns
     it. With `shown_field`, the view colors the cells, of the shown groups only if any, by one of
-    the mesh's fields, through `color_scale`, and shows the scale's legend. A button saves the
-    view's image as a PNG file: the title, the mesh as shown, twice its size on the screen, and
-    the legend, on a light background whatever the theme. A study saves `camera`,
-    `shown_groups`, `other_cells`, `shown_field` and `shown_component`, but not the mesh, nor the
-    scale and its range.
+    the mesh's fields, through `color_scale`, and shows the scale's legend. With `deformation`,
+    the view moves each point by a field on the points, such as a displacement, times
+    `deformation_scale`: the deformed shape shows, magnified, and the fit stays the one of the
+    mesh as it is. A button saves the view's image as a PNG file: the title, the mesh as shown,
+    twice its size on the screen, and the legend, on a light background whatever the theme. A
+    study saves `camera`, `shown_groups`, `other_cells`, `shown_field`, `shown_component`,
+    `deformation` and `deformation_scale`, but not the mesh, nor the scale and its range.
     """
 
     _renderer_key = "mesh"
@@ -1766,6 +1820,14 @@ class MeshView(EnlargeMixin, View):
     )
     #: the colors of the field's values
     color_scale: ColorScale = attrs.field(factory=ColorScale.sequential, metadata={OMIT: True})
+    #: the name of the field on the points, of 2 or 3 components, that moves each point by its
+    #: value times `deformation_scale`; None: the points where the mesh has them. A name that
+    #: the mesh doesn't have, a field on the cells or of another count of components moves none
+    deformation: Optional[str] = attrs.field(default=None)
+    #: what the deformation's values are multiplied by, to see a small one; 0 moves no point
+    deformation_scale: float = attrs.field(
+        default=1.0, converter=float, validator=_check_deformation_scale
+    )
     #: the legend's name of the magnitude, e.g. "Displacement (Magnitude)"
     magnitude_text: str = attrs.field(default=T("Magnitude"), metadata={UI_TEXT: True})
     #: the text of the button that saves the view's image

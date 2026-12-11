@@ -1796,6 +1796,115 @@ _COUNT_FIELD_ARRAYS = """() => {
 }"""
 
 
+@define_view
+class _BentMeshMainView(MainView):
+    mesh: MeshView = child(
+        MeshView,
+        title="Bent beam",
+        description="A beam under a load at its free end",
+        # from the front, z up: the beam's sag goes down the canvas
+        camera=MeshCamera(position=(4, -40, -2), focal_point=(4, 2, -2), view_up=(0, 0, 1)),
+    )
+    deform: ButtonView = child(ButtonView, text="Deform")
+    magnify: ButtonView = child(ButtonView, text="Magnify")
+    straighten: ButtonView = child(ButtonView, text="Straighten")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.deform.clicked.connect(self._deform)
+        self.magnify.clicked.connect(self._magnify)
+        self.straighten.clicked.connect(self._straighten)
+
+    def _deform(self) -> None:
+        self.mesh.deformation_scale = 50
+        self.mesh.deformation = "Displacement"
+
+    def _magnify(self) -> None:
+        self.mesh.deformation_scale = 100
+
+    def _straighten(self) -> None:
+        self.mesh.deformation = None
+
+
+def _bent_mesh_app() -> Starlette:
+    pytest.importorskip("numpy")  # the mesh extra's
+    from examples.beam import beam  # noqa: PLC0415 (NumPy's)
+
+    def build() -> _BentMeshMainView:
+        main_view = _BentMeshMainView()
+        main_view.mesh.mesh = beam(8)  # its tip goes 0.08 down
+        return main_view
+
+    return WebApplication(build_main_view=build).create_starlette_app()
+
+
+def _lowest_drawn_row(region: Locator) -> int:
+    """Get the lowest row of the canvas where the mesh's blue shows."""
+    image = pytest.importorskip("PIL.Image")
+    pixels = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
+    width = pixels.width
+    rows = [
+        index // width
+        for index, (red, _green, blue) in enumerate(pixels.getdata())
+        if blue > red + 60
+    ]
+    return max(rows, default=-1)
+
+
+def test_a_deformation_moves_the_drawn_points_and_its_scale_moves_them_without_a_fetch(
+    browser: Browser,
+) -> None:
+    with _serve(_bent_mesh_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        fetched: list[str] = []
+
+        def record(request: PageRequest) -> None:
+            if request.method == "GET" and "/widget/" in request.url:
+                fetched.append(request.url.split("?")[0].rsplit("/", 1)[1])
+
+        page.on("request", record)
+        page.goto("/")
+        region = page.get_by_role("region", name="Bent beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+
+        def drawn() -> None:
+            assert _lowest_drawn_row(region) > 0
+
+        _eventually(drawn)
+        straight = _lowest_drawn_row(region)
+        bent = magnified = straight
+
+        def bends_down() -> None:
+            nonlocal bent
+            bent = _lowest_drawn_row(region)
+            assert bent > straight + 10, (bent, straight)
+
+        with _posted(page):
+            page.get_by_role("button", name="Deform").click()
+        _eventually(bends_down)
+        assert fetched == ["mesh", "mesh-deformation"]
+
+        def bends_further() -> None:
+            nonlocal magnified
+            magnified = _lowest_drawn_row(region)
+            assert magnified > bent + 10, (magnified, bent)
+
+        # twice the scale: twice the sag, from the values the page has
+        with _posted(page):
+            page.get_by_role("button", name="Magnify").click()
+        _eventually(bends_further)
+        assert fetched == ["mesh", "mesh-deformation"]
+
+        def straight_again() -> None:
+            assert _lowest_drawn_row(region) == straight
+
+        with _posted(page):
+            page.get_by_role("button", name="Straighten").click()
+        _eventually(straight_again)
+        assert fetched == ["mesh", "mesh-deformation"]
+
+
 def test_a_swap_during_the_user_s_move_keeps_the_move_that_the_page_then_posts(
     browser: Browser,
 ) -> None:

@@ -403,6 +403,17 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   field, the scale's table or the theme changes: vtk.js sends them to the GPU again, and a
   swap such as a camera's answer changes none of them. The legend is HTML under the canvas,
   made by the same function as a `ColorLegendView`'s.
+- **A deformation apart from the geometry and the field.** The core gives how far the field named
+  by `deformation` moves each point (`mesh_displacement`), and the renderer keeps it at its mesh
+  and field (`MeshDisplacements`). The JSON holds the scale and the deformation's version: a
+  hash of the geometry's version and the digest of the field. The scale is not in the version.
+  `GET /_composeui/widget/{id}/mesh-deformation?version=...` gives float32 x, y and z per point
+  of the geometry, in its order, with the session's lock and the cache headers of the geometry's
+  route. `meshes.js` keeps the geometry's points apart, and gives the parts the points moved by
+  the displacement times the scale, once the geometry and the deformation are at the JSON's
+  versions. It moves them again only when one of the two versions or the scale changes, so a
+  swap such as a camera's answer moves nothing. The fit stays the mesh's as it is, so it needs
+  no deformation.
 - **The user's camera.** `meshes.js` posts the camera once a move ends, after a pause
   (`camera` event). The server sets it inside `stop_refresh()` and emits `camera_changed`, so
   the page gets no fragment back. A camera in the JSON that differs from the one the script

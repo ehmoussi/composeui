@@ -207,11 +207,18 @@ declare global {
     table: string[];
     nan_colors: [string, string];
   }
+  /* the deformation shown: its values' version, which its route gives, and what they are
+     multiplied by */
+  interface MeshDeformationSpec {
+    version: string;
+    scale: number;
+  }
   interface MeshSpec {
     /* the geometry's, which the route gives; null without a mesh */
     version: string | null;
     parts: MeshPartSpec[];
     field: MeshFieldSpec | null;
+    deformation: MeshDeformationSpec | null;
     edge_color: string;
     edge_width: number;
     line_width: number;
@@ -280,6 +287,15 @@ declare global {
     fieldFailures: number;
     /* what the parts' field values and table were last set from; null: not set */
     colored: string | null;
+    /* the geometry's points, the points that the parts share, and what they were last moved
+       from: null for the geometry's own */
+    base: Float32Array | null;
+    points: any | null;
+    moved: string | null;
+    /* the deformation's values shown, at their version, and the version being fetched */
+    deformation: {version: string; displacement: Float32Array} | null;
+    deformationLoading: string | null;
+    deformationFailures: number;
     /* the axes in the corner, while shown: their SVG, what redraws it with the camera, and
        what ends the user's drag of them, while one lasts */
     axes: {

@@ -399,8 +399,10 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   the cells outside
   `shown_groups`. `Mesh(..., fields={name: MeshField(values, on=FieldLocation.POINTS)})` holds
   fields; `shown_field`, `shown_component` (`None`: the magnitude), `field_range` and
-  `color_scale` color the mesh by one, with a legend. The study saves the camera,
-  `shown_groups`, `other_cells`, `shown_field` and `shown_component`, not the mesh: build it
+  `color_scale` color the mesh by one, with a legend. `deformation` names a field on the
+  points, of 2 or 3 components, that moves the points, times `deformation_scale`. The study
+  saves the camera, `shown_groups`, `other_cells`, `shown_field`, `shown_component`,
+  `deformation` and `deformation_scale`, not the mesh: build it
   again from the model after a load. Qt and the web draw it, Textual doesn't.
   See https://ehmoussi.github.io/composeui/user-guide/meshes.html
 - **Mark user-visible text for translation** with `T("...")` or `self.tr("...")`

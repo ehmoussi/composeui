@@ -39,9 +39,11 @@ from vtkmodules.vtkCommonDataModel import (
     VTK_TRIANGLE,
     VTK_WEDGE,
     vtkCellArray,
+    vtkDataObject,
     vtkUnstructuredGrid,
 )
 from vtkmodules.vtkFiltersCore import vtkExtractCells
+from vtkmodules.vtkFiltersGeneral import vtkWarpVector
 from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter
 from vtkmodules.vtkInteractionStyle import vtkInteractorStyleTrackballCamera
 from vtkmodules.vtkInteractionWidgets import (
@@ -101,6 +103,8 @@ _GROUP_OFFSET = -2.0
 
 #: the name of the array of a field's positions on the scale, on the grid's points or cells
 _FIELD_ARRAY = "composeui field"
+#: the name of the array of how far the deformation moves each of the grid's points
+_DEFORMATION_ARRAY = "composeui deformation"
 
 # VTK's mappers resolve faces at the same depth only in this mode, which is process-wide
 vtkMapper.SetResolveCoincidentTopologyToPolygonOffset()
@@ -144,6 +148,17 @@ def _set_field(grid: vtkUnstructuredGrid, coloring: FieldColoring | None) -> Non
         on_points = coloring.on is FieldLocation.POINTS
         data = grid.GetPointData() if on_points else grid.GetCellData()
         data.SetScalars(array)
+    grid.Modified()
+
+
+def _set_displacement(grid: vtkUnstructuredGrid, displacement: NDArray[Any] | None) -> None:
+    """Put how far the deformation moves each point on the grid's points, or take it off."""
+    data = grid.GetPointData()
+    data.RemoveArray(_DEFORMATION_ARRAY)
+    if displacement is not None:
+        array = numpy_to_vtk(displacement, deep=True)
+        array.SetName(_DEFORMATION_ARRAY)
+        data.AddArray(array)
     grid.Modified()
 
 
@@ -421,6 +436,10 @@ class QMesh(QWidget):
             OtherCells.HIDDEN,
             None,
         )
+        #: how far the deformation moves each of the mesh's points, and by what scale
+        self._deformation: tuple[NDArray[Any] | None, float] = (None, 1.0)
+        #: each actor's filter that moves its points, while a deformation shows
+        self._warps: list[vtkWarpVector] = []
         #: the field's colors, which the groups' actors map its positions through
         self.lookup_table: vtkLookupTable | None = None
         self._edges = True
@@ -434,33 +453,46 @@ class QMesh(QWidget):
         layout.insertWidget(layout.indexOf(self.canvas) + 1, self.legend)
         self._show_background()
 
-    def show_mesh(
+    def show_mesh(  # noqa: PLR0913 (the view's fields that the drawing is made of)
         self,
         mesh: Mesh | None,
         groups: list[str],
         other_cells: OtherCells,
         coloring: FieldColoring | None = None,
         scale: ColorScale | None = None,
+        displacement: NDArray[Any] | None = None,
+        deformation_scale: float = 1.0,
     ) -> None:
         """Show `mesh`, or its `groups` each in its color and the other cells as `other_cells`.
 
         With `coloring`, the mesh or its groups take the colors of `scale` at the field's
-        positions instead.
+        positions instead. With `displacement`, each point moves by its row of it times
+        `deformation_scale`.
         """
         shown = (mesh, tuple(groups), other_cells, coloring)
         kept = self._shown
+        same_displacement = displacement is self._deformation[0]
+        self._deformation = (displacement, deformation_scale)
         # the mesh by identity: a mesh has no equality
-        if shown[0] is kept[0] and _same_positions(coloring, kept[3]) and shown[1:3] == kept[1:3]:
-            # the surfaces of a large mesh take long to make again: only the colors change
+        if (
+            shown[0] is kept[0]
+            and _same_positions(coloring, kept[3])
+            and shown[1:3] == kept[1:3]
+            and same_displacement
+        ):
+            # the surfaces of a large mesh take long to make again: only the colors, or the
+            # scale of the deformation, change
             self._shown = shown
             if self.lookup_table is not None and scale is not None:
                 _fill_table(self.lookup_table, scale)
-                self.canvas.update()
+            for warp in self._warps:
+                warp.SetScaleFactor(deformation_scale)
+            self.canvas.update()
             return
         self._shown = shown
         for actor in self.actors:
             self.renderer.RemoveActor(actor)
-        self.actors, self._colors = [], []
+        self.actors, self._colors, self._warps = [], [], []
         self.lookup_table = None
         if coloring is not None and scale is not None:
             self.lookup_table = vtkLookupTable()
@@ -481,6 +513,7 @@ class QMesh(QWidget):
             self._grid = (mesh, _grid(mesh))
         grid = self._grid[1]
         _set_field(grid, coloring if self.lookup_table is not None else None)
+        _set_displacement(grid, self._deformation[0])
         if len(groups) == 0:
             self._add_actor(grid, 0)
         for index, name in enumerate(groups):
@@ -548,7 +581,19 @@ class QMesh(QWidget):
         surface = vtkDataSetSurfaceFilter()
         surface.SetInputData(data)
         mapper = vtkPolyDataMapper()
-        mapper.SetInputConnection(surface.GetOutputPort())
+        displacement, deformation_scale = self._deformation
+        if displacement is None:
+            mapper.SetInputConnection(surface.GetOutputPort())
+        else:
+            # after the surface: a change of the scale moves its points only, not the cells'
+            warp = vtkWarpVector()
+            warp.SetInputConnection(surface.GetOutputPort())
+            warp.SetInputArrayToProcess(
+                0, 0, 0, vtkDataObject.FIELD_ASSOCIATION_POINTS, _DEFORMATION_ARRAY
+            )
+            warp.SetScaleFactor(deformation_scale)
+            mapper.SetInputConnection(warp.GetOutputPort())
+            self._warps.append(warp)
         actor = vtkActor()
         actor.SetMapper(mapper)
         prop = actor.GetProperty()

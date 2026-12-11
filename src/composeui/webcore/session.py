@@ -1134,6 +1134,16 @@ class WebSession(RenderTarget):
         # outside the lock, as the geometry: it may make the surfaces first
         return None if make is None else make()
 
+    def mesh_deformation(self, widget_id: str, version: str) -> bytes | None:
+        """Get the deformation of one of this session's mesh views at `version`; None if not one."""
+        with self.lock:
+            renderer = self.renderers.get(widget_id)
+            if not isinstance(renderer, WebMeshRenderer):
+                return None
+            make = renderer.deformation(version)
+        # outside the lock, as the geometry: it may make the surfaces first
+        return None if make is None else make()
+
     def console_text(self, widget_id: str) -> tuple[str, str] | None:
         """Get the file name and the text of one of this session's consoles; None if not one."""
         with self.lock:

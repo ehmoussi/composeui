@@ -94,3 +94,17 @@ def test_the_sidebar_colors_the_whole_beam_by_a_field_and_its_component() -> Non
     view.controls.field.value_changed.emit("")
     assert view.beam.shown_field is None
     assert view.beam.color_scale == ColorScale.sequential()
+
+
+def test_the_sidebar_bends_the_beam_by_its_displacement_at_the_slider_s_scale() -> None:
+    view = BeamMainView()
+    assert view.beam.deformation is None
+    assert not view.controls.scale.is_enabled
+    view.controls.deformed.toggled.emit(True)  # noqa: FBT003 (the signal's argument)
+    assert (view.beam.deformation, view.beam.deformation_scale) == ("Displacement", 20)
+    assert view.controls.scale.is_enabled
+    view.controls.scale.value_changed.emit(50)
+    assert view.beam.deformation_scale == 50
+    view.controls.deformed.toggled.emit(False)  # noqa: FBT003 (the signal's argument)
+    assert view.beam.deformation is None
+    assert not view.controls.scale.is_enabled
