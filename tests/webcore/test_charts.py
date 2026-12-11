@@ -610,6 +610,31 @@ def test_without_matplotlib_the_page_draws_the_chart_s_png(
     assert chart_client.get(f"/_composeui/widget/{chart_id}/image").status_code == 404
 
 
+def test_only_ordered_finite_ranges_reach_an_enabled_chart() -> None:
+    view = BatmanMainView()
+    view.render(RendererType.WEB)
+    chart = view.chart
+    assert isinstance(chart.renderer, WebChartRenderer)
+    ranges: list[tuple[float, float]] = []
+    chart.range_selected.connect(lambda low, high: ranges.append((low, high)))
+    valid = {"low": "-0.5", "high": "2"}
+    chart.renderer.dispatch("range", valid)
+    for form in (
+        {},
+        {"low": "bad", "high": "2"},
+        {"low": "-inf", "high": "2"},
+        {"low": "1", "high": "inf"},
+        {"low": "2", "high": "2"},
+        {"low": "3", "high": "2"},
+    ):
+        with pytest.raises(UnsupportedEventError):
+            chart.renderer.dispatch("range", form)
+    chart.is_enabled = False
+    with pytest.raises(UnsupportedEventError):
+        chart.renderer.dispatch("range", valid)
+    assert ranges == [(-0.5, 2)]
+
+
 def test_a_click_on_the_chart_reaches_the_view() -> None:
     main_view = BatmanMainView()
     main_view.render(RendererType.WEB)

@@ -492,7 +492,8 @@ class ChartView(EnlargeMixin, View):
     The view holds data and labels. Each backend draws it in its own theme's colors and
     fonts, unless a series has a color of its own (`Series.color`). Assign a new `series`
     list to redraw it, e.g. when a job adds points. The user's zoom stays, where the
-    backend has one.
+    backend has one. On Qt and the web, hold Shift and drag to select an x range.
+    `range_selected` emits the lower and upper x values when the user releases the button.
 
     Its series are layers over the same axes, each drawn as its own kind: a line, dots,
     bars or a histogram's bins. With `categories`, the x axis shows them, and a series' x
@@ -555,6 +556,8 @@ class ChartView(EnlargeMixin, View):
     #: the user clicked the chart at a point, as the axes' values (x, then y), e.g. to
     #: pick a curve's point; where the backend has a pointer: Qt and the web, not Textual
     clicked: Signal[float, float] = attrs.Factory(Signal[float, float])
+    #: the x range selected with Shift and a drag on Qt and the web, lower value first
+    range_selected: Signal[float, float] = attrs.Factory(Signal[float, float])
 
     @staticmethod
     def is_x_log(x: Axis, categories: list[str], series: list[Series]) -> bool:

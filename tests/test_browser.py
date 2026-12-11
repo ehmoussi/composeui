@@ -5572,6 +5572,9 @@ class _LiveChartMainView(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
+        self.chart.range_selected.connect(
+            lambda low, high: setattr(self.step, "text", f"{low:.1f} to {high:.1f}")
+        )
         self.step.clicked.connect(self._step)
         self.taller.clicked.connect(lambda: setattr(self.chart, "height", 500))
 
@@ -5580,6 +5583,38 @@ class _LiveChartMainView(MainView):
         count = len(residual.x)
         scaled = [2 * y for y in residual.y]
         self.chart.series = [Series.line("Residual", [*residual.x, count], [*scaled, 1.1 / count])]
+
+
+def test_shift_drag_selects_an_x_range_without_zooming(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_LiveChartMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        over = page.locator(".u-over")
+        box = over.bounding_box()
+        assert box is not None
+        shown = _x_range(page)
+        points: list[dict[str, list[str]]] = []
+        page.on("request", lambda request: points.append(parse_qs(request.post_data or "")))
+        x, y = box["x"] + box["width"] / 3, box["y"] + 20
+        page.keyboard.down("Shift")
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + box["width"] / 3, y)
+        expect(page.locator(".u-select")).to_be_visible()
+        with _posted(page):
+            page.mouse.up()
+        page.keyboard.up("Shift")
+        expect(page.get_by_role("button", name="1.0 to 2.0")).to_be_visible()
+        expect(page.locator(".u-select")).to_be_hidden()
+        assert _x_range(page) == shown
+        # A Shift-click, a drag too short for a range, posts no point either.
+        page.keyboard.down("Shift")
+        page.mouse.click(x, y)
+        page.keyboard.up("Shift")
+        with _posted(page):
+            page.get_by_role("button", name="Taller").click()
+        assert not [form for form in points if "x" in form]
 
 
 def _chart_state(page: Page) -> dict[str, Any]:

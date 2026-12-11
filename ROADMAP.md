@@ -195,8 +195,6 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
 
 - **Evaluate [`textual-plot`](https://github.com/davidfokkema/textual-plot)** (Now). Zoom and pan
   on Textual, if it matches `textual-plotext`'s charts and keeps Python 3.9 support.
-- **Range selection** (Now). Selecting an x range emits it, for example to filter a table. Not
-  on Textual.
 - **Vega-Lite figures on the web** (Now). A view that shows an app's Vega-Lite figure, such as
   an Altair chart, for what `ChartView` doesn't draw yet. Qt and Textual don't render it: the
   app picks what shows instead with `renders()`.

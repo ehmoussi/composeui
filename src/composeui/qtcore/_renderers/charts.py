@@ -37,6 +37,7 @@ class ChartViewLike(ViewLike, Protocol):
     horizontal: bool
     save_image_text: str
     clicked: Signal[float, float]
+    range_selected: Signal[float, float]
     height: int | None
 
 
@@ -69,6 +70,7 @@ class QtChartRenderer(QtWidgetRenderer[ChartViewLike, QChart]):
             self._rendered_object = QChart()
             self._connect(self._rendered_object.save_image_requested, self._save_image)
             self._rendered_object.point_clicked.connect(self._view.clicked.emit)
+            self._relay(self._view.range_selected, self._rendered_object.range_selected)
             self.refresh()
 
     @staticmethod

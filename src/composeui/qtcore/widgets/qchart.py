@@ -10,7 +10,8 @@ import pyqtgraph as pg
 from qtpy.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from qtpy.QtCore import Signal as QtSignal
 from qtpy.QtGui import QAction, QColor, QFont, QPalette
-from qtpy.QtWidgets import QGraphicsItem
+from qtpy.QtWidgets import QGraphicsItem, QRubberBand
+from typing_extensions import override
 
 from composeui.core import chartimage
 from composeui.core.chartcolors import OVERLAID_OPACITY, is_dashed, series_color
@@ -18,6 +19,7 @@ from composeui.core.view import Axis, BarMode, ChartKind, ChartView, LineStyle
 
 if TYPE_CHECKING:
     import numpy.typing as npt
+    from qtpy.QtGui import QMouseEvent
     from qtpy.QtWidgets import QWidget
 
     from composeui.core.view import ReferenceLine, Series
@@ -30,6 +32,8 @@ _DARK_LIGHTNESS = 128
 _SIZE_HINT = (600, 480)
 #: a scatter's dots, in pixels
 _DOT_SIZE = 8
+#: the pixels that a drag moves at most along x, to select no range
+_CLICK_SLOP = 3
 
 
 #: a reference line's pen style, by its style
@@ -104,11 +108,15 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
     save_image_requested = QtSignal()
     #: the user clicked the plot at a point, as the axes' values (not their logs)
     point_clicked = QtSignal(float, float)
+    #: the user selected an x range with Shift and a drag, lower value first
+    range_selected = QtSignal(float, float)
     #: whether `__init__` is done: pyqtgraph's own changes the palette before it is
     _is_built = False
+    _anchor: QPointF | None = None
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._band = QRubberBand(QRubberBand.Shape.Rectangle, self.viewport())
         self._series: list[Series] = []
         #: what hovering needs of the series, kept from one move of the mouse to the next
         self._hover_cache: _HoverCache | None = None
@@ -607,6 +615,60 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         self._legend.clear()
         for item, curve in zip(self._items, self._series):
             self._legend.addItem(item, curve.name)
+
+    @override
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        # a release that never came, taken by a dialog or a menu, ends the last drag
+        self._cancel_selection()
+        if event.button() == Qt.MouseButton.LeftButton and (
+            event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+        ):
+            anchor = self.mapToScene(event.pos())
+            if self.getPlotItem().getViewBox().sceneBoundingRect().contains(anchor):
+                self._anchor = anchor
+                return
+        super().mousePressEvent(event)
+
+    @override
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._anchor is not None and not (event.buttons() & Qt.MouseButton.LeftButton):
+            self._cancel_selection()  # released where the chart didn't see it
+        if self._anchor is None:
+            super().mouseMoveEvent(event)
+            return
+        bounds = self._selection(self._anchor, self.mapToScene(event.pos()))
+        self._band.setGeometry(self.mapFromScene(bounds).boundingRect())
+        self._band.show()
+
+    def _cancel_selection(self) -> None:
+        if self._anchor is not None:
+            self._anchor = None
+            self._band.hide()
+
+    def _selection(self, start: QPointF, end: QPointF) -> QRectF:
+        plot = self.getPlotItem().getViewBox().sceneBoundingRect()
+        band = QRectF(start, end).normalized()
+        if self._horizontal:
+            band.setLeft(plot.left())
+            band.setRight(plot.right())
+        else:
+            band.setTop(plot.top())
+            band.setBottom(plot.bottom())
+        return band.intersected(plot)
+
+    @override
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self._anchor is None or event.button() != Qt.MouseButton.LeftButton:
+            super().mouseReleaseEvent(event)
+            return
+        bounds = self._selection(self._anchor, self.mapToScene(event.pos()))
+        self._cancel_selection()
+        if (bounds.height() if self._horizontal else bounds.width()) <= _CLICK_SLOP:
+            return
+        box = self.getPlotItem().getViewBox()
+        points = [box.mapSceneToView(p) for p in (bounds.topLeft(), bounds.bottomRight())]
+        values = sorted(p.y() if self._horizontal else p.x() for p in points)
+        self.range_selected.emit(*_values(values, is_log=self._x_log))
 
     def _on_mouse_clicked(self, event: Any) -> None:
         if event.button() != Qt.MouseButton.LeftButton or event.double():

@@ -872,6 +872,7 @@
     }
     charts.set(element, chart);
     updateImageLink(element, chart);
+    if (!("heatmap" in spec)) postRanges(place, chart);
     postClicks(place, chart);
   }
   /* a chart swapped for an element of the same version: moved into it, its legend after it,
@@ -911,6 +912,57 @@
       }
     });
   }
+  /* Shift takes the drag before uPlot's mousedown starts a zoom. Pointer capture
+     keeps the release on the plot even when the pointer leaves it. */
+  /** @param {{element: HTMLElement}} place @param {uPlot} chart */
+  function postRanges(place, chart) {
+    var over = chart.over;
+    var vertical = chartScales(chart).x.ori === 1;
+    /** @type {{id: number, start: number} | null} */
+    var drag = null;
+
+    /** @param {PointerEvent} event */
+    function position(event) {
+      var rect = over.getBoundingClientRect();
+      return vertical
+        ? Math.max(0, Math.min(rect.height, event.clientY - rect.top))
+        : Math.max(0, Math.min(rect.width, event.clientX - rect.left));
+    }
+    over.addEventListener("pointerdown", function (event) {
+      if (!event.shiftKey || event.button !== 0 || drag !== null) return;
+      event.preventDefault();
+      over.setPointerCapture(event.pointerId);
+      drag = { id: event.pointerId, start: position(event) };
+    });
+    over.addEventListener("pointermove", function (event) {
+      if (drag === null || drag.id !== event.pointerId) return;
+      var end = position(event);
+      var start = Math.min(drag.start, end);
+      var size = Math.abs(drag.start - end);
+      chart.setSelect(vertical
+        ? { top: start, height: size, left: 0, width: over.clientWidth }
+        : { left: start, width: size, top: 0, height: over.clientHeight }, false);
+    });
+    over.addEventListener("lostpointercapture", function (event) {
+      if (drag === null || drag.id !== event.pointerId) return;
+      drag = null;
+      chart.setSelect({ left: 0, top: 0, width: 0, height: 0 }, false);
+    });
+    over.addEventListener("pointerup", function (event) {
+      if (drag === null || drag.id !== event.pointerId) return;
+      var end = position(event);
+      if (Math.abs(end - drag.start) <= CLICK_SLOP) return;
+      var a = chart.posToVal(drag.start, "x");
+      var b = chart.posToVal(end, "x");
+      var figure = /** @type {HTMLElement} */ (place.element.closest("figure"));
+      htmx.ajax("post", "/_composeui/widget/" + figure.id, {
+        source: figure,
+        swap: "none",
+        values: { event: "range", low: Math.min(a, b), high: Math.max(a, b) },
+      });
+    });
+  }
+
   /* a click on the plot posts its point, in the axes' values (see `WebChartRenderer`);
      not the end of a drag, which zooms */
   var CLICK_SLOP = 3;
@@ -922,8 +974,9 @@
     function moved(event, from) {
       return Math.abs(event.clientX - from.x) + Math.abs(event.clientY - from.y);
     }
-    chart.over.addEventListener("mousedown", function (event) {
-      down = { x: event.clientX, y: event.clientY };
+    chart.over.addEventListener("pointerdown", function (event) {
+      // A selection can still end in a native click after it has taken the press.
+      down = event.defaultPrevented ? null : { x: event.clientX, y: event.clientY };
     });
     // uPlot stops the click ending any move, a pixel too: only one past the slop, a drag
     /** @type {uPlot.Cursor.Drag} */ (chart.cursor.drag).click = function (_chart, event) {
