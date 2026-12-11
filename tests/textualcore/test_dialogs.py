@@ -228,7 +228,7 @@ async def test_a_dialog_s_own_buttons_and_check_show_in_textual_and_act_on_their
         await pilot.click(discard)
         await pilot.pause()
         assert app.screen is not screen
-    assert view.answers == ["apply", "discard"]
+    assert view._answers == ["apply", "discard"]  # noqa: SLF001 (the test view's record)
 
 
 async def _laid_out_buttons(pilot: Pilot[Any]) -> tuple[list[Button], Widget]:

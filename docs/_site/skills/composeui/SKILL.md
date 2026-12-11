@@ -158,6 +158,9 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `child(MyView, label="Name")` to set fields. Never share one instance between views.
 - **Wire a view in `__attrs_post_init__`.** Call `super().__attrs_post_init__()` first,
   then set values and connect signals.
+- **Set only a name that the view declares,** a field or a property. Another name raises
+  `AttributeError`. Keep a value that only the view's code uses, such as a task or the model,
+  under a name that starts with `_`: `self._loader = self.jobs.task(work)`.
 - **Views are reactive.** Set an attribute (`view.text = "..."`) and the renderer shows it.
   Never call `update()` or `refresh()`, and never touch a widget: the app's code does not
   see the toolkit.
@@ -298,9 +301,10 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   that a busy main thread gets together. To stop a canceled job from a helper, call
   `job.raise_if_canceled()`.
   Raise `RefusedError` for an expected refusal only. For a function that a view runs again
-  and again, create `self.jobs.task(work)` once in `__attrs_post_init__`, not as a field; in
-  a view that is not the main view, `self.build_task(work)`. A task's `progress` holds the
-  last value only: connect `task.progress_reported` to get each one, e.g. output to append.
+  and again, create `self._task = self.jobs.task(work)` once in `__attrs_post_init__`, not as
+  a field; in a view that is not the main view, `self.build_task(work)`. A task's `progress`
+  holds the last value only: connect `task.progress_reported` to get each one, e.g. output to
+  append.
   Let the task set its controls' state: `task.disables(*views)` and
   `task.cancel_with(stop)`, rather than enabling them in each callback. The task owns their
   `is_enabled`: a view's own condition goes in `disables(view, enabled_if=lambda: ...)`,

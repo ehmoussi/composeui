@@ -179,10 +179,10 @@ class UberPickupsMainView(DashboardView):
     pickups_map: MapView = child(MapView, title="Pickup locations (up to 10,000 sampled pickups)")
 
     def connect_model(self, model: UberPickupsModel) -> None:
-        self.model = model
-        self.loader = self.jobs.task(model.load_pickups)
-        self.points = self.jobs.task(model.load_points)
-        self.loader.show_state(
+        self._model = model
+        self._loader = self.jobs.task(model.load_pickups)
+        self._points = self.jobs.task(model.load_points)
+        self._loader.show_state(
             self.status,
             views=[self.pickups_chart, self.pickups_map],
             loading_text="Loading the rows",
@@ -195,26 +195,26 @@ class UberPickupsMainView(DashboardView):
         self._start_loading()
 
     def _start_loading(self) -> None:
-        if not self.loader.is_running:
-            self.loader.start()
+        if not self._loader.is_running:
+            self._loader.start()
 
     @reactive
     def show_pickups(self) -> None:
-        self.pickups_chart.series = [Series.bars("Pickups", self.loader.result or [])]
+        self.pickups_chart.series = [Series.bars("Pickups", self._loader.result or [])]
 
     @reactive
     def show_hour(self) -> None:
         # the hour picked filters the table and the map, and stands out on the chart
         hour = self.filters.hour.value
         self.pickups_chart.reference_lines = [ReferenceLine(hour, HOURS[hour], vertical=True)]
-        if self.loader.has_result:  # the rows are read: the session may query them
-            self.table.source = self.model.pickups.uber_data.source_at(hour)
+        if self._loader.has_result:  # the rows are read: the session may query them
+            self.table.source = self._model.pickups.uber_data.source_at(hour)
             # a query per hour picked: the latest one shows, however long the previous ones take
-            self.points.start_latest(hour)
+            self._points.start_latest(hour)
 
     @reactive
     def show_points(self) -> None:
-        self.pickups_map.points = self.points.result or []
+        self.pickups_map.points = self._points.result or []
 
 
 def main() -> None:

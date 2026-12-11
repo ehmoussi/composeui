@@ -231,17 +231,17 @@ class ImportView(MainView):
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.loader = self.jobs.task(read_rows)
-        self.loader.changed.connect(self.show_progress)
-        self.loader.finished.connect(self.show_rows)
-        self.loader.failed.connect(self.show_error)
+        self._loader = self.jobs.task(read_rows)
+        self._loader.changed.connect(self.show_progress)
+        self._loader.finished.connect(self.show_rows)
+        self._loader.failed.connect(self.show_error)
 
     def import_file(self, path: str) -> None:
-        self.loader.start(path)
+        self._loader.start(path)
 
     def show_progress(self) -> None:
-        if self.loader.is_running:
-            self.status.text = f"Processed {self.loader.progress or 0} rows"
+        if self._loader.is_running:
+            self.status.text = f"Processed {self._loader.progress or 0} rows"
 
     def show_rows(self, rows: list[list[str]]) -> None:
         self.status.text = f"Done: {len(rows)} rows"
@@ -285,8 +285,10 @@ Use `main_view.jobs.task(work)` in the main view, or
   programming errors. After a programming error, `error` and `result` are `None`,
   `has_result` is false, and the task can start a new run.
 - **Not study data.** Create the task in `__attrs_post_init__`, as an attribute of the
-  instance, not as a view field. The study then does not save it. New and Open keep the
-  same task, and clear its state with the jobs of the study.
+  instance whose name starts with `_`, not as a view field. The study then does not save it,
+  and no renderer shows it. A view refuses a name that it doesn't declare and that doesn't
+  start with `_` (see [Fields and attributes](core-concepts.md#fields-and-attributes)). New
+  and Open keep the same task, and clear its state with the jobs of the study.
 
 ### A task of another view
 
@@ -310,9 +312,12 @@ class RowsPanel(View):
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.loader = self.build_task(read_rows)
-        self.loader.show_state(self.status, views=[self.rows])
-        self.loader.finished.connect(self.show_rows)
+        self._loader = self.build_task(read_rows)
+        self._loader.show_state(self.status, views=[self.rows])
+        self._loader.finished.connect(self.show_rows)
+
+    def load(self, count: int) -> None:
+        self._loader.start(count)
 
     def show_rows(self, count: int) -> None:
         self.rows.text = f"{count} rows"
@@ -324,7 +329,7 @@ class PanelView(MainView):
 
 
 main_view = PanelView()
-main_view.panel.loader.start(3)
+main_view.panel.load(3)
 main_view.jobs.wait()  # Only for a main view with no toolkit.
 assert main_view.panel.rows.text == "3 rows"
 ```
@@ -367,9 +372,9 @@ class SearchView(MainView):
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.search = self.jobs.task(search_titles)
-        self.query.text_changed.connect(self.search.start_latest)
-        self.search.finished.connect(self.show_results)
+        self._search = self.jobs.task(search_titles)
+        self.query.text_changed.connect(self._search.start_latest)
+        self._search.finished.connect(self.show_results)
 
     def show_results(self, titles: list[str]) -> None:
         self.results.text = ", ".join(titles) or "No matches"
@@ -420,16 +425,19 @@ class RowsView(MainView):
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.loader = self.jobs.task(read_rows)
-        self.loader.show_state(
+        self._loader = self.jobs.task(read_rows)
+        self._loader.show_state(
             self.status, views=[self.chart], failed_text="Can't read the rows: {error}"
         )
+
+    def load(self, count: int) -> None:
+        self._loader.start(count)
 
 
 main_view = RowsView()
 assert main_view.status.text == "Loading..."
 assert not main_view.chart.is_visible
-main_view.loader.start(3)
+main_view.load(3)
 main_view.jobs.wait()  # Only for a main view with no toolkit.
 assert not main_view.status.is_visible
 assert main_view.chart.is_visible
@@ -493,10 +501,10 @@ class SolverView(MainView):
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.solver = self.jobs.task(solve)
-        self.solver.disables(self.form.study, self.run)
-        self.solver.cancel_with(self.stop)
-        self.run.clicked.connect(lambda: self.solver.start(self.form.study.text))
+        self._solver = self.jobs.task(solve)
+        self._solver.disables(self.form.study, self.run)
+        self._solver.cancel_with(self.stop)
+        self.run.clicked.connect(lambda: self._solver.start(self.form.study.text))
 
 
 main_view = SolverView()
@@ -507,7 +515,6 @@ main_view.stop.clicked.emit()
 assert not main_view.stop.is_enabled  # Asked to stop: it can't be asked again.
 main_view.jobs.wait()  # Only for a main view with no toolkit.
 assert main_view.run.is_enabled
-assert main_view.solver.result == "beam.comm: stopped"
 ```
 
 - **From now on.** The task sets `is_enabled` at once, then at each start and outcome: a
@@ -523,7 +530,7 @@ assert main_view.solver.result == "beam.comm: stopped"
   and the condition is true:
 
   ```python
-  self.solver.disables(self.run, enabled_if=lambda: self.form.study.text != "")
+  self._solver.disables(self.run, enabled_if=lambda: self.form.study.text != "")
   ```
 
   The task checks the condition again each time a view field that it reads changes, as a
@@ -555,14 +562,14 @@ class MonitorView(MainView):
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.checker = self.jobs.task(count_results, every=30.0)
-        self.checker.cancel_with(self.stop)
-        self.checker.finished.connect(self.show_count)
-        self.checker.failed.connect(self.show_error)
+        self._checker = self.jobs.task(count_results, every=30.0)
+        self._checker.cancel_with(self.stop)
+        self._checker.finished.connect(self.show_count)
+        self._checker.failed.connect(self.show_error)
         self.loaded.connect(self.start_checking)
 
     def start_checking(self) -> None:
-        self.checker.start(RESULTS)
+        self._checker.start(RESULTS)
 
     def show_count(self, count: int) -> None:
         self.status.text = f"{count} results"
@@ -575,7 +582,7 @@ main_view = MonitorView()
 main_view.start_checking()
 main_view.jobs.wait()  # Only for a main view with no toolkit.
 assert main_view.status.text == "0 results"
-main_view.checker.cancel()
+main_view.stop.clicked.emit()  # Stop cancels the repeats.
 ```
 
 `self.build_task(work, every=30.0)` builds one in another view.
@@ -642,9 +649,9 @@ class PickupsView(DashboardView):
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.loader = self.jobs.task(read_pickups)
-        self.loader.show_state(self.status)
-        self.loader.start()
+        self._loader = self.jobs.task(read_pickups)
+        self._loader.show_state(self.status)
+        self._loader.start()
 ```
 
 - **One load.** The first job starts the load in a thread of its own. The jobs that start

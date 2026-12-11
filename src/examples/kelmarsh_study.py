@@ -462,7 +462,7 @@ class KelmarshStudy(DashboardView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.loader = self.jobs.task(load_study_measurements)
+        self._loader = self.jobs.task(load_study_measurements)
         self._has_started = False
         self._editing = ""
         self._dismissing = ""
@@ -501,11 +501,11 @@ class KelmarshStudy(DashboardView):
             # Opening or starting a study drops the app's jobs, including a pending load.
             self.measurements = None
             self.periods = []
-            self.loader.start(self.full_archive)
+            self._loader.start(self.full_archive)
 
     @reactive
     def take_measurements(self) -> None:
-        if (result := self.loader.result) is not None:
+        if (result := self._loader.result) is not None:
             fill_filters(self.filters, result.frame)
             self.measurements = result
 
@@ -515,11 +515,11 @@ class KelmarshStudy(DashboardView):
         self.status.is_visible = not ready
         self.pages.is_visible = ready
         if not ready:
-            if self.loader.error is None:
+            if self._loader.error is None:
                 self.status.text = self.tr("Loading measurements…")
             else:
                 self.status.text = self.tr("Could not load measurements: {error}").format(
-                    error=self.loader.error
+                    error=self._loader.error
                 )
 
     @reactive

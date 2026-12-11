@@ -88,25 +88,25 @@ class UberPickupsMainView(DashboardView):
     pickups_map: MapView = child(MapView, title="Pickup locations (up to 10,000 sampled pickups)")
 
     def connect_model(self, _model: UberPickupsModel) -> None:
-        self.loader = self.jobs.task(read_pickups)
-        self.loader.show_state(
+        self._loader = self.jobs.task(read_pickups)
+        self._loader.show_state(
             self.status,
             views=[self.pickups_chart, self.pickups_map],
             failed_text="Failed to read the CSV: {error}",
         )
         self.filters.show_raw_data.shows(self.table)
-        self.loader.start()
+        self._loader.start()
 
     @reactive
     def show_pickups(self) -> None:
-        frame = self.loader.result
+        frame = self._loader.result
         if frame is not None:
             self.pickups_chart.series = [Series.bars("Pickups", pickups_by_hour(frame))]
 
     @reactive
     def show_hour(self) -> None:
         # the hour picked filters the table and the map, and stands out on the chart
-        frame = self.loader.result
+        frame = self._loader.result
         if frame is not None:
             hour = self.filters.hour.value
             at = pickups_at(frame, hour)

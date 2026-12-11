@@ -228,7 +228,7 @@ def test_a_dialog_s_own_buttons_and_check_show_on_the_web_and_act_on_their_posts
         assert f'id="{dialog_id}"' not in body  # left open, as the user has it
         body = client.post(f"/_composeui/widget/{discard_id}", data={"event": "click"}).text
         assert "hidden" in _swapped(body, dialog_id).attributes
-    assert view.answers == ["apply", "discard"]
+    assert view._answers == ["apply", "discard"]  # noqa: SLF001 (the test view's record)
 
 
 @define_view

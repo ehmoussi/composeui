@@ -139,8 +139,8 @@ class KelmarshDashboard(DashboardView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.loader = self.jobs.task(load_measurements)
-        self.loader.show_state(
+        self._loader = self.jobs.task(load_measurements)
+        self._loader.show_state(
             self.status,
             views=[
                 self.filters,
@@ -163,11 +163,11 @@ class KelmarshDashboard(DashboardView):
 
     @override
     def apply_arguments(self, args: argparse.Namespace) -> None:
-        self.loader.start(args.full)
+        self._loader.start(args.full)
 
     @reactive
     def fill(self) -> None:
-        if (frame := self.loader.result) is not None:
+        if (frame := self._loader.result) is not None:
             fill_filters(self.filters, frame)
 
     @reactive
@@ -176,7 +176,7 @@ class KelmarshDashboard(DashboardView):
 
     @reactive
     def show_measurements(self) -> None:
-        if (frame := self.loader.result) is None:
+        if (frame := self._loader.result) is None:
             return
         rows: pl.DataFrame = filtered(frame, self.filters)
         show_production(rows, self.metrics, self.daily, self.wind)

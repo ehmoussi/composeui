@@ -65,9 +65,9 @@ class FigureViewerMainView(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.drawing = self.jobs.task(draw_wave)
-        self.drawing.finished.connect(self.wave.show_figure)
-        self.frequency.value_changed.connect(self.drawing.start_latest)
+        self._drawing = self.jobs.task(draw_wave)
+        self._drawing.finished.connect(self.wave.show_figure)
+        self.frequency.value_changed.connect(self._drawing.start_latest)
         # as the app starts, and after New and Open: a study saves the slider's value, not the image
         self.loaded.connect(self._draw)
 

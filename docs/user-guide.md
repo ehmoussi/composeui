@@ -21,6 +21,7 @@ not in the package: run them from a clone of the repository (see
 - [Core concepts](user-guide/core-concepts.md)
   - [How ComposeUI maps to MVVM](user-guide/core-concepts.md#how-composeui-maps-to-mvvm)
   - [Views are reactive](user-guide/core-concepts.md#views-are-reactive)
+    - [Fields and attributes](user-guide/core-concepts.md#fields-and-attributes)
   - [Signals inject arguments](user-guide/core-concepts.md#signals-inject-arguments)
 - [Building views](user-guide/building-views.md)
   - [Define a view](user-guide/building-views.md#define-a-view)

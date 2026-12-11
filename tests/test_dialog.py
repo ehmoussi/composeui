@@ -183,11 +183,11 @@ class AskingView(MainView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         #: each summary `summarize` made; not a field: the test's record
-        self.summaries: list[str] = []
+        self._summaries: list[str] = []
 
     @reactive
     def summarize(self) -> None:
-        self.summaries.append(f"{self.name.text} in {self.city.text}")
+        self._summaries.append(f"{self.name.text} in {self.city.text}")
 
 
 def test_an_answer_s_changes_run_a_reactive_method_once_after_it() -> None:
@@ -200,7 +200,7 @@ def test_an_answer_s_changes_run_a_reactive_method_once_after_it() -> None:
 
     view.confirm.ask(fill)
     view.confirm.accept()
-    assert view.summaries == [" in ", "Ada in London"]
+    assert view._summaries == [" in ", "Ada in London"]  # noqa: SLF001 (the test view's record)
 
 
 def test_a_dialog_is_neither_saved_nor_loaded(tmp_path: Path) -> None:
@@ -260,9 +260,10 @@ def test_a_dialog_s_own_button_answers_without_closing_unless_it_closes() -> Non
     dialog.discard.click()
 
     assert not dialog.is_visible
-    assert view.answers == ["apply", "discard"]  # closing: neither accepted nor rejected
+    # closing: neither accepted nor rejected
+    assert view._answers == ["apply", "discard"]  # noqa: SLF001 (the test view's record)
     dialog.apply.click()  # a click already sent, once closed
-    assert view.answers == ["apply", "discard"]
+    assert view._answers == ["apply", "discard"]  # noqa: SLF001 (the test view's record)
 
 
 def test_a_dialog_button_outside_a_dialog_clicks_as_a_button() -> None:
@@ -305,7 +306,7 @@ def test_a_refusal_in_the_answer_s_work_keeps_the_dialog_open_and_says_why(answe
     assert not dialog.is_visible
     assert not dialog.log_view.is_visible  # a refusal shows until the next click
     expected = ["accepted"] if answer == "save" else ["discard", "discard"]
-    assert view.answers == expected
+    assert view._answers == expected  # noqa: SLF001 (the test view's record)
     assert is_open == ([True, True] if answer == "save" else [])
 
 
@@ -353,7 +354,7 @@ def test_a_dialog_s_failing_check_shows_and_blocks_ok_and_its_checking_buttons()
     dialog.apply.click()
     dialog.accept()
     assert dialog.is_visible  # still open, the message shown
-    assert view.answers == []
+    assert view._answers == []  # noqa: SLF001 (the test view's record)
 
     dialog.content.folder.text = "out"
     dialog.content.folder.text_changed.emit("out")
@@ -362,7 +363,7 @@ def test_a_dialog_s_failing_check_shows_and_blocks_ok_and_its_checking_buttons()
     dialog.apply.click()
     dialog.accept()
     assert not dialog.is_visible
-    assert view.answers == ["apply", "accepted"]
+    assert view._answers == ["apply", "accepted"]  # noqa: SLF001 (the test view's record)
 
 
 def test_ok_and_a_checking_button_run_the_checks_a_change_hasn_t_run() -> None:
@@ -377,7 +378,7 @@ def test_ok_and_a_checking_button_run_the_checks_a_change_hasn_t_run() -> None:
 
     assert dialog.is_visible
     assert dialog.log_view.log_message == f"- {NO_FOLDER}"
-    assert view.answers == []
+    assert view._answers == []  # noqa: SLF001 (the test view's record)
 
 
 @define_view

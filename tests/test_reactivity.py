@@ -1,5 +1,8 @@
 """Tests of reactive methods: view methods run again when a field or a task they read changes."""
 
+# the test views keep their runs, tasks and events under names with "_", which the tests read
+# ruff: noqa: SLF001
+
 from __future__ import annotations
 
 import gc
@@ -72,30 +75,30 @@ class HourView(MainView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         #: one item per run of `show_hour`
-        self.runs: list[str] = []
+        self._runs: list[str] = []
 
     @reactive
     def show_hour(self) -> None:
-        self.runs.append("show_hour")
+        self._runs.append("show_hour")
         self.shown.text = f"{self.hour.value}:00" if self.is_on.is_checked else "Off"
 
 
 def test_a_method_runs_at_the_start_then_again_only_for_the_fields_it_read() -> None:
     view = HourView()
-    assert view.runs == []
+    assert view._runs == []
     start_reactions(view)
-    assert (view.shown.text, len(view.runs)) == ("Off", 1)
+    assert (view.shown.text, len(view._runs)) == ("Off", 1)
     # not read: the box is unchecked
     view.hour.value = 5
     view.other.text = "Not read either"
-    assert len(view.runs) == 1
+    assert len(view._runs) == 1
 
     view.is_on.is_checked = True
-    assert (view.shown.text, len(view.runs)) == ("5:00", 2)
+    assert (view.shown.text, len(view._runs)) == ("5:00", 2)
     view.hour.value = 6
-    assert (view.shown.text, len(view.runs)) == ("6:00", 3)
+    assert (view.shown.text, len(view._runs)) == ("6:00", 3)
     view.hour.value = 6  # the same value: no change
-    assert len(view.runs) == 3
+    assert len(view._runs) == 3
     assert reactive_inputs(view) == {"show_hour": ["is_on.is_checked", "hour.value"]}
 
 
@@ -103,7 +106,7 @@ def test_starting_twice_runs_a_method_once() -> None:
     view = HourView()
     start_reactions(view)
     start_reactions(view)
-    assert len(view.runs) == 1
+    assert len(view._runs) == 1
 
 
 def test_stopped_methods_run_no_more_until_they_start_again() -> None:
@@ -111,7 +114,7 @@ def test_stopped_methods_run_no_more_until_they_start_again() -> None:
     start_reactions(view)
     stop_reactions(view)
     view.is_on.is_checked = True
-    assert (view.shown.text, len(view.runs)) == ("Off", 1)
+    assert (view.shown.text, len(view._runs)) == ("Off", 1)
     assert reactive_inputs(view) == {}
 
     start_reactions(view)
@@ -153,11 +156,11 @@ class FormView(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.runs = 0
+        self._runs = 0
 
     @reactive
     def summarize(self) -> None:
-        self.runs += 1
+        self._runs += 1
         self.summary.text = f"{self.name.text} in {self.city.text}"
 
 
@@ -179,7 +182,7 @@ def test_one_signal_s_changes_run_a_method_once_after_its_callbacks(
     view.save.clicked.emit()
 
     assert summaries == [" in "]
-    assert (view.summary.text, view.runs) == ("Ada in London", 2)
+    assert (view.summary.text, view._runs) == ("Ada in London", 2)
     messages = _trace_messages(caplog)
     initial, name_change, city_change, second_run = messages
     assert "initial run" in initial
@@ -217,12 +220,12 @@ def test_a_study_opened_or_started_over_runs_a_method_once(tmp_path: Path) -> No
     view.hour.value = 5
     path = tmp_path / "study.json"
     view.save_state(path)
-    view.runs.clear()
+    view._runs.clear()
 
     view.reset_state()
-    assert (view.shown.text, len(view.runs)) == ("Off", 1)
+    assert (view.shown.text, len(view._runs)) == ("Off", 1)
     view.load_state(path)
-    assert (view.shown.text, len(view.runs)) == ("5:00", 2)
+    assert (view.shown.text, len(view._runs)) == ("5:00", 2)
 
 
 @define_view
@@ -234,29 +237,29 @@ class ChainView(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.runs: list[str] = []
+        self._runs: list[str] = []
 
     # before the method that gives it its input: it runs again after it
     @reactive
     def exclaim(self) -> None:
-        self.runs.append("exclaim")
+        self._runs.append("exclaim")
         self.third.text = f"{self.second.text}!"
 
     @reactive
     def shout(self) -> None:
-        self.runs.append("shout")
+        self._runs.append("shout")
         self.second.text = self.first.text.upper()
 
 
 def test_methods_feeding_each_other_settle_in_one_change() -> None:
     view = ChainView()
     start_reactions(view)
-    view.runs.clear()
+    view._runs.clear()
 
     view.first.text = "hi"
 
     assert view.third.text == "HI!"
-    assert view.runs == ["shout", "exclaim"]
+    assert view._runs == ["shout", "exclaim"]
 
 
 @define_view
@@ -268,16 +271,16 @@ class TaxView(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.runs: list[str] = []
+        self._runs: list[str] = []
 
     @reactive
     def show_summary(self) -> None:
-        self.runs.append("summary")
+        self._runs.append("summary")
         self.summary.text = f"{self.price.value} -> {self.taxed.text}"
 
     @reactive
     def tax(self) -> None:
-        self.runs.append("tax")
+        self._runs.append("tax")
         self.taxed.text = str(self.price.value * 2)
 
 
@@ -289,12 +292,12 @@ def test_a_method_defined_too_early_runs_once_after_the_method_that_set_its_inpu
     with pytest.warns(ReactiveOrderWarning):
         start_reactions(view)
     # in start order: show_summary doesn't know yet that tax sets its input
-    assert view.runs == ["summary", "tax", "summary"]
+    assert view._runs == ["summary", "tax", "summary"]
 
-    view.runs.clear()
+    view._runs.clear()
     caplog.clear()
     view.price.value = 20
-    assert view.runs == ["tax", "summary"]
+    assert view._runs == ["tax", "summary"]
     assert view.summary.text == "20 -> 40"
     (summary_run,) = (
         message for message in _trace_messages(caplog) if "TaxView.show_summary" in message
@@ -442,16 +445,16 @@ class TaxFirstView(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.runs: list[str] = []
+        self._runs: list[str] = []
 
     @reactive
     def tax(self) -> None:
-        self.runs.append("tax")
+        self._runs.append("tax")
         self.taxed.text = str(self.price.value * 2)
 
     @reactive
     def show_summary(self) -> None:
-        self.runs.append("summary")
+        self._runs.append("summary")
         self.summary.text = f"{self.price.value} -> {self.taxed.text}"
 
 
@@ -462,12 +465,12 @@ def test_a_waiting_method_whose_input_an_earlier_one_sets_runs_once(
     caplog.set_level(level, logger="COMPOSEUI_REACTIVITY")
     view = TaxFirstView()
     start_reactions(view)
-    view.runs.clear()
+    view._runs.clear()
     caplog.clear()
 
     view.price.value = 20
 
-    assert view.runs == ["tax", "summary"]
+    assert view._runs == ["tax", "summary"]
     assert view.summary.text == "20 -> 40"
     messages = _trace_messages(caplog)
     if level == logging.DEBUG:
@@ -490,11 +493,11 @@ class PointsView(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.runs = 0
+        self._runs = 0
 
     @reactive
     def count_points(self) -> None:
-        self.runs += 1
+        self._runs += 1
         self.count.text = str(len(self.pickups.points))
 
 
@@ -503,9 +506,9 @@ def test_a_list_set_again_is_a_change_even_equal() -> None:
     start_reactions(view)
 
     view.pickups.points = []
-    assert view.runs == 2
+    assert view._runs == 2
     view.pickups.points += [MapPoint(latitude=48.9, longitude=2.3)]
-    assert (view.runs, view.count.text) == (3, "1")
+    assert (view._runs, view.count.text) == (3, "1")
 
 
 @define_view
@@ -560,11 +563,11 @@ class PingPongView(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.runs = 0
+        self._runs = 0
 
     @reactive
     def answer_ping(self) -> None:
-        self.runs += 1
+        self._runs += 1
         if self.is_on.is_checked:
             self.pong.value = self.ping.value + 1
 
@@ -582,12 +585,12 @@ def test_methods_changing_each_other_without_end_raise_rather_than_hang() -> Non
         view.is_on.is_checked = True
 
     # the loop is over: the next change runs the methods as before
-    view.runs = 0
+    view._runs = 0
     view.is_on.is_checked = False
-    assert view.runs == 1
+    assert view._runs == 1
     pong = view.pong.value
     view.ping.value = 3  # not read with the box unchecked
-    assert (view.runs, view.pong.value) == (1, pong)
+    assert (view._runs, view.pong.value) == (1, pong)
 
 
 @define_view
@@ -657,7 +660,7 @@ def test_a_failing_method_lets_the_others_show_the_change_then_raises(
 class PlainSubclassView(HourView):
     @override
     def show_hour(self) -> None:
-        self.runs.append("plain")
+        self._runs.append("plain")
 
 
 def test_a_helper_follows_its_inputs_as_a_method_and_stops_with_its_view() -> None:
@@ -681,7 +684,7 @@ def test_a_helper_follows_its_inputs_as_a_method_and_stops_with_its_view() -> No
     checked.emit()
     assert seen == [False]
     assert view.other.is_visible
-    assert view.runs == ["show_hour", "show_hour"]
+    assert view._runs == ["show_hour", "show_hour"]
 
     # e.g. a web session ending: the box's helper keeps no reader
     stop_reactions(view)
@@ -693,7 +696,7 @@ def test_a_helper_follows_its_inputs_as_a_method_and_stops_with_its_view() -> No
 def test_a_subclass_s_plain_method_replaces_a_reactive_one() -> None:
     view = PlainSubclassView()
     start_reactions(view)
-    assert view.runs == []
+    assert view._runs == []
 
 
 def test_an_async_method_is_refused() -> None:
@@ -719,15 +722,15 @@ class SquareView(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.squares: Task[int, [int], None] = self.jobs.task(square, debounce=0)
+        self._squares: Task[int, [int], None] = self.jobs.task(square, debounce=0)
 
     @reactive
     def compute(self) -> None:
-        self.squares.start_latest(self.number.value)
+        self._squares.start_latest(self.number.value)
 
     @reactive
     def show(self) -> None:
-        result = self.squares.result
+        result = self._squares.result
         self.shown.text = "..." if result is None else str(result)
 
 
@@ -745,11 +748,12 @@ def test_a_task_s_result_is_an_input_and_start_latest_follows_the_field(
     view.jobs.wait()
 
     assert view.shown.text == "49"
-    assert reactive_inputs(view) == {"compute": ["number.value"], "show": ["squares"]}
+    assert reactive_inputs(view) == {"compute": ["number.value"], "show": ["_squares"]}
     messages = _trace_messages(caplog)
-    assert any("Change squares (watched by 1 reaction)" in message for message in messages)
+    assert any("Change _squares (watched by 1 reaction)" in message for message in messages)
     assert any(
-        "SquareView.show" in message and message.endswith("causes: squares") for message in messages
+        "SquareView.show" in message and message.endswith("causes: _squares")
+        for message in messages
     )
 
 
@@ -758,16 +762,16 @@ class LoadOnceView(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.loads = 0
-        self.loader: Task[int, [], None] = self.jobs.task(self.load_rows)
+        self._loads = 0
+        self._loader: Task[int, [], None] = self.jobs.task(self.load_rows)
 
     def load_rows(self, _job: Job[int]) -> int:
-        self.loads += 1
-        return self.loads
+        self._loads += 1
+        return self._loads
 
     @reactive
     def load(self) -> None:
-        self.loader.start()
+        self._loader.start()
 
 
 def test_a_method_starting_a_task_runs_once_without_reading_its_state() -> None:
@@ -776,7 +780,7 @@ def test_a_method_starting_a_task_runs_once_without_reading_its_state() -> None:
 
     view.jobs.wait()
 
-    assert (view.loads, view.loader.result, view.loader.is_running) == (1, 1, False)
+    assert (view._loads, view._loader.result, view._loader.is_running) == (1, 1, False)
     assert reactive_inputs(view) == {"load": []}
 
 
@@ -787,12 +791,12 @@ class RestartView(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.squares: Task[int, [int], None] = self.jobs.task(square, debounce=0)
+        self._squares: Task[int, [int], None] = self.jobs.task(square, debounce=0)
 
     @reactive
     def restart(self) -> None:
-        if not self.squares.is_running:
-            self.squares.start_latest(2)
+        if not self._squares.is_running:
+            self._squares.start_latest(2)
 
 
 def test_a_method_starting_a_task_whose_state_it_read_is_refused() -> None:
@@ -801,7 +805,7 @@ def test_a_method_starting_a_task_whose_state_it_read_is_refused() -> None:
     with pytest.raises(ReactiveLoopError, match=r"RestartView\.restart starts the task square"):
         start_reactions(view)
 
-    assert not view.squares.is_running
+    assert not view._squares.is_running
 
 
 @define_view
@@ -811,59 +815,59 @@ class LatestView(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.started = threading.Event()
-        self.release = threading.Event()
-        self.threads: dict[int, threading.Thread] = {}
-        self.calls: list[int] = []
-        self.task: Task[int, [int], None] = self.jobs.task(self.work, debounce=0)
+        self._started = threading.Event()
+        self._release = threading.Event()
+        self._threads: dict[int, threading.Thread] = {}
+        self._calls: list[int] = []
+        self._task: Task[int, [int], None] = self.jobs.task(self.work, debounce=0)
 
     def work(self, _job: Job[int], value: int) -> int:
         # a slow query that never looks whether it was canceled
-        self.calls.append(value)
-        self.threads[value] = threading.current_thread()
-        self.started.set()
+        self._calls.append(value)
+        self._threads[value] = threading.current_thread()
+        self._started.set()
         if value == 1:
-            assert self.release.wait(10)
+            assert self._release.wait(10)
         return value * 10
 
     @reactive
     def show(self) -> None:
-        self.shown.text = str(self.task.result)
+        self.shown.text = str(self._task.result)
 
 
 def test_a_slow_obsolete_run_never_overwrites_the_latest_result() -> None:
     view = LatestView()
     start_reactions(view)
     finished: list[int] = []
-    view.task.finished.connect(finished.append)
-    view.task.start_latest(1)
-    assert view.started.wait(10)
-    view.started.clear()
+    view._task.finished.connect(finished.append)
+    view._task.start_latest(1)
+    assert view._started.wait(10)
+    view._started.clear()
 
-    view.task.start_latest(2)
+    view._task.start_latest(2)
     # the last result stays until the new run's outcome
-    assert view.task.is_running
-    assert view.started.wait(10)
-    view.threads[2].join(10)
+    assert view._task.is_running
+    assert view._started.wait(10)
+    view._threads[2].join(10)
     # the obsolete run ends last, its outcome handed over after the latest's
-    view.release.set()
-    view.threads[1].join(10)
+    view._release.set()
+    view._threads[1].join(10)
     view.jobs.wait()
     view.jobs.start(square, 0)  # its outcome comes after them: wait hands them all over
     view.jobs.wait()
 
-    assert (view.shown.text, view.task.result, finished) == ("20", 20, [20])
+    assert (view.shown.text, view._task.result, finished) == ("20", 20, [20])
 
 
 def test_quick_calls_of_start_latest_run_the_work_once() -> None:
     view = LatestView()
-    view.task.debounce = 0.5
+    view._task.debounce = 0.5
     for value in (2, 3, 4):
-        view.task.start_latest(value)
+        view._task.start_latest(value)
 
     view.jobs.wait()
 
-    assert (view.calls, view.task.result) == ([4], 40)
+    assert (view._calls, view._task.result) == ([4], 40)
 
 
 def test_canceling_during_the_debounce_ends_the_run_at_once() -> None:
@@ -979,7 +983,7 @@ def test_a_method_reading_through_a_child_view_follows_the_one_set_in_its_place(
 
 def test_the_app_starts_the_methods_once_its_model_is_set_up() -> None:
     def set_up(view: ReaderView, _model: Model) -> None:
-        view.panel = HourItem()
+        view._panel = HourItem()
 
     app = ModelApplication(build_main_view=ReaderView, build_model=Model, setup_model=set_up)
 
@@ -999,20 +1003,20 @@ class ReaderView(MainView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         #: a view outside the tree, e.g. a panel shared by several pages
-        self.panel: HourItem | None = None
+        self._panel: HourItem | None = None
 
     @reactive
     def show(self) -> None:
-        if self.panel is not None:
-            self.shown.text = str(self.panel.hour.value)
+        if self._panel is not None:
+            self.shown.text = str(self._panel.hour.value)
 
 
 def test_a_view_dropped_without_stopping_its_methods_is_collected() -> None:
     panel = HourItem()
     view = ReaderView()
-    view.panel = panel
+    view._panel = panel
     start_reactions(view)
-    assert reactive_inputs(view) == {"show": ["panel.hour.value"]}
+    assert reactive_inputs(view) == {"show": ["_panel.hour.value"]}
     reference = weakref.ref(view)
 
     del view
@@ -1035,14 +1039,14 @@ class SharedReaderView(ReaderView):
 
 def test_the_inputs_name_a_view_outside_the_tree_by_its_class_and_a_collected_one() -> None:
     view = SharedReaderView()
-    view.panel = HourItem()
+    view._panel = HourItem()
     start_reactions(view)
     assert reactive_inputs(view) == {
         "show_shared": ["LabelRowSliderView.value"],
-        "show": ["panel.hour.value"],
+        "show": ["_panel.hour.value"],
     }
 
-    view.panel = None  # not a field: the method doesn't run again
+    view._panel = None  # not a field: the method doesn't run again
     gc.collect()
 
     assert reactive_inputs(view)["show"] == ["value"]
@@ -1053,7 +1057,7 @@ def test_concurrent_sessions_record_only_their_own_reads() -> None:
     blocked.is_on.is_checked = other.is_on.is_checked = True
     entered, proceed = threading.Event(), threading.Event()
     # its method waits mid-run, before its reads, for the other session's work
-    blocked.runs = _WaitingList(entered, proceed)
+    blocked._runs = _WaitingList(entered, proceed)
     thread = threading.Thread(target=start_reactions, args=(blocked,))
     thread.start()
     assert entered.wait(10)
@@ -1144,7 +1148,7 @@ def test_an_ended_web_session_leaves_no_reader_and_is_collected() -> None:
     session_module = pytest.importorskip("composeui.webcore.session")
     panel = HourItem()
     view = ReaderView()
-    view.panel = panel
+    view._panel = panel
     start_reactions(view)
     session = session_module.WebSession(view)
     reference = weakref.ref(view)
