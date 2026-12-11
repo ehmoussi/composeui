@@ -33,6 +33,13 @@ _COOL_TO_WARM = (
     "#dddcdc", "#ecd3c5", "#f5c4ac", "#f7b093", "#f4987a", "#eb7d62", "#dd5f4b", "#ca3b37",
     "#b40426",
 )  # fmt: skip
+#: Google's Turbo at 17 even stops, as matplotlib and ParaView have it: a rainbow from dark blue
+#: through cyan, green and yellow to dark red, without the false bands of light of jet
+_TURBO = (
+    "#30123b", "#4040a2", "#466be3", "#4294ff", "#28bceb", "#18ddc2", "#32f298", "#6dfe62",
+    "#a4fc3c", "#cdec34", "#eecf3a", "#fdac34", "#fb7e21", "#eb500e", "#d02f05", "#a91601",
+    "#7a0403",
+)  # fmt: skip
 #: the brightness above which a background takes black text, else white
 _LIGHT_BACKGROUND = 0.5
 #: the steps of the ticks, times a power of ten: each tick's text then has few digits
@@ -63,7 +70,7 @@ class ColorScale:
     covers `low` to `middle`, and the second half `middle` to `high`, e.g. a diverging
     scale's neutral color on zero.
 
-    `sequential` and `diverging` build the usual scales. The colors are data: the same in
+    `sequential`, `diverging` and `rainbow` build the usual scales. The colors are data: the same in
     every theme.
     """
 
@@ -110,6 +117,11 @@ class ColorScale:
     def sequential(cls, *, low: Optional[float] = None, high: Optional[float] = None) -> ColorScale:
         """Build viridis: dark blue for low values, to yellow for high ones."""
         return cls(_VIRIDIS, low=low, high=high)
+
+    @classmethod
+    def rainbow(cls, *, low: Optional[float] = None, high: Optional[float] = None) -> ColorScale:
+        """Build Turbo, a rainbow: blue for low values, through green and yellow, to red."""
+        return cls(_TURBO, low=low, high=high)
 
     @classmethod
     def diverging(

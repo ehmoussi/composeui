@@ -11,6 +11,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `ColorScale.rainbow()` builds Turbo, a rainbow from dark blue through green and yellow to
+  dark red, as simulation tools show a field, beside `sequential()` and `diverging()`.
+
 - `JobSlots.move_ahead(job, can_pass=...)` moves a job waiting for a slot ahead of the waiting
   jobs ahead of it for which `can_pass` is true, e.g. a user's urgent run ahead of the other
   runs of the same session. The other jobs keep their places, and the jobs whose place

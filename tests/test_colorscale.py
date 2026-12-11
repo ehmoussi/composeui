@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import colorsys
 import math
 import operator
 import sys
@@ -65,6 +66,18 @@ def test_a_scale_without_a_range_takes_the_one_given_and_keeps_its_own_end() -> 
     with pytest.raises(ValueError, match="low <= high"):
         scale.range(11)
     assert ColorScale(["#000000", "#ffffff"]).color(4, low=4, high=4) == "#808080"
+
+
+@pytest.mark.parametrize(
+    ("value", "hues"),
+    [(0.15, (200, 260)), (0.45, (90, 150)), (0.9, (0, 30))],
+)
+def test_a_rainbow_goes_from_blue_through_green_to_red(value: float, hues: tuple[int, int]) -> None:
+    color = ColorScale.rainbow(low=0, high=1).color(value)
+    assert color is not None
+    red, green, blue = (int(color[index : index + 2], 16) / 255 for index in (1, 3, 5))
+    hue = colorsys.rgb_to_hsv(red, green, blue)[0] * 360
+    assert hues[0] <= hue <= hues[1], (color, hue)
 
 
 def test_a_diverging_scale_shows_its_middle_color_on_the_middle_whatever_the_range() -> None:

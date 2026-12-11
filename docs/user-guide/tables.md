@@ -1036,6 +1036,10 @@ scale.color(None)  # None: no color
 
 - **`ColorScale.sequential()`** is viridis: dark blue for low values, to yellow for high
   values. It stays readable in grayscale and with color blindness.
+- **`ColorScale.rainbow()`** is Turbo: dark blue for low values, through cyan, green and
+  yellow, to dark red. It is the rainbow that simulation tools often show, without the false
+  bands of light of the older "jet". Unlike viridis, it isn't readable in grayscale or with
+  color blindness.
 - **`ColorScale.diverging(middle=0)`** is ParaView's "Cool to Warm": blue below `middle`,
   gray on it, and red above it. The blue half covers `low` to `middle`, and the red half
   `middle` to `high`, so `middle` stays gray in any range.
