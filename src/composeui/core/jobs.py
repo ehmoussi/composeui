@@ -641,7 +641,8 @@ class JobSlots:
     """A limit on the jobs that run a block at once, the others waiting in the order they came.
 
     Make it at a module's level: the sessions of a web server share the process, so they
-    share it too, e.g. to run 4 calculations at once for all users. See `slot`.
+    share it too, e.g. to run 4 calculations at once for all users. See `slot`, and
+    `move_ahead` to change the order of the line.
     """
 
     def __init__(self, limit: int) -> None:
@@ -688,6 +689,49 @@ class JobSlots:
             with self._lock:
                 self._holders.discard(job)
                 self._wake_first()
+
+    def move_ahead(self, job: Job[Any, Any], *, can_pass: Callable[[Job[Any, Any]], bool]) -> bool:
+        """Move `job`, waiting for a slot, ahead of the waiting jobs ahead of it that it can pass.
+
+        `job` takes the place of the first waiting job ahead of it for which `can_pass` is true,
+        and those jobs move back one place each, through the places of those jobs only. The
+        other jobs keep their places: e.g. a session's run passes the runs of its session only.
+        The jobs whose place changes get it through their `on_wait`. Return `False`, and change
+        nothing, when `job` doesn't wait, e.g. it holds a slot or ended, or when it passes no
+        job.
+        """
+        with self._lock:
+            ahead = (
+                [each.job for each in self._ahead_of(self._waiters[job])]
+                if job in self._waiters
+                else []
+            )
+        # outside the lock: `can_pass` may take a session's lock, as `on_wait` does
+        passable = {other for other in ahead if can_pass(other)}
+        with self._lock:
+            # the line moved meanwhile: the jobs gone are passed no more, the jobs come keep
+            # their places
+            waiter = self._waiters.get(job)
+            if waiter is None:
+                return False
+            places = [
+                index for index, each in enumerate(self._ahead_of(waiter)) if each.job in passable
+            ]
+            if not places:
+                return False
+            places.append(self._waiting.index(waiter))
+            moved = [self._waiting[index] for index in places]
+            for index, each in zip(places, [moved[-1], *moved[:-1]]):
+                self._waiting[index] = each
+            for each in self._reporters:
+                each.wake.notify()
+            # `job` may be first now, with a slot that the previous first didn't take yet
+            self._wake_first()
+        return True
+
+    def _ahead_of(self, waiter: _Waiter) -> Iterator[_Waiter]:
+        """Return the waiting jobs ahead of `waiter`, the first one first, under the lock."""
+        return itertools.takewhile(lambda each: each is not waiter, self._waiting)
 
     def _take(self, waiter: _Waiter) -> None:
         """Wait, under the lock, until `waiter` is first and a slot is free, then take it.

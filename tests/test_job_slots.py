@@ -167,6 +167,93 @@ def test_a_slot_freed_for_a_first_job_canceled_goes_to_the_next_one_at_once(
     assert line.errors == {}
 
 
+def test_a_job_moved_ahead_passes_the_jobs_it_can_pass_only(
+    runs: Callable[[int], _Runs], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the jobs whose place changes see it at once, not at their next look at their cancel
+    monkeypatch.setattr(jobs, "_SLOT_POLL", _NO_POLL)
+    line = runs(1)
+    line.start("a")
+    line.wait_until(lambda: line.entered == ["a"])
+    own = {line.start("b")}
+    line.wait_until(lambda: line.places["b"] == [1])
+    line.start("c")
+    line.wait_until(lambda: line.places["c"] == [2])
+    moved = line.start("d")
+    line.wait_until(lambda: line.places["d"] == [3])
+
+    # "d" passes "b", of its own, not "c", which keeps its place
+    assert line.slots.move_ahead(moved, can_pass=own.__contains__)
+    line.wait_until(lambda: line.places["d"] == [3, 1] and line.places["b"] == [1, 3])
+    line.release("a")
+    line.wait_until(
+        lambda: (
+            line.entered == ["a", "d"]
+            and line.places["c"] == [2, 1]
+            and line.places["b"] == [1, 3, 2]
+        )
+    )
+    line.release("d")
+    line.wait_until(lambda: line.entered == ["a", "d", "c"] and line.places["b"] == [1, 3, 2, 1])
+    line.release("c")
+    line.wait_until(lambda: line.entered == ["a", "d", "c", "b"])
+    line.end()
+
+    assert line.places == {"a": [], "b": [1, 3, 2, 1], "c": [2, 1], "d": [3, 1]}
+    assert line.errors == {}
+
+
+def test_a_job_that_holds_a_slot_or_passes_no_job_doesn_t_move(
+    runs: Callable[[int], _Runs],
+) -> None:
+    line = runs(1)
+    holder = line.start("a")
+    line.wait_until(lambda: line.entered == ["a"])
+    first = line.start("b")
+    line.wait_until(lambda: line.places["b"] == [1])
+    last = line.start("c")
+    line.wait_until(lambda: line.places["c"] == [2])
+
+    assert not line.slots.move_ahead(holder, can_pass=lambda _other: True)
+    assert not line.slots.move_ahead(first, can_pass=lambda _other: True)
+    assert not line.slots.move_ahead(last, can_pass=lambda _other: False)
+    line.release("a")
+    line.wait_until(lambda: line.entered == ["a", "b"] and line.places["c"] == [2, 1])
+    # "a" left its slot
+    assert not line.slots.move_ahead(holder, can_pass=lambda _other: True)
+    line.release("b")
+    line.wait_until(lambda: line.entered == ["a", "b", "c"])
+    line.end()
+
+    assert line.places == {"a": [], "b": [1], "c": [2, 1]}
+    assert line.errors == {}
+
+
+def test_a_job_that_stops_waiting_while_can_pass_runs_doesn_t_move(
+    runs: Callable[[int], _Runs],
+) -> None:
+    line = runs(1)
+    line.start("a")
+    line.wait_until(lambda: line.entered == ["a"])
+    line.start("b")
+    line.wait_until(lambda: line.places["b"] == [1])
+    canceled = line.start("c")
+    line.wait_until(lambda: line.places["c"] == [2])
+
+    def leave_then_pass(_other: Job[None]) -> bool:
+        canceled.cancel()
+        line.main_view.jobs.wait(_TIMEOUT, until=lambda: "c" in line.errors)
+        return True
+
+    assert not line.slots.move_ahead(canceled, can_pass=leave_then_pass)
+    line.release("a")
+    line.wait_until(lambda: line.entered == ["a", "b"])
+    line.end()
+
+    assert isinstance(line.errors.pop("c"), JobCanceledError)
+    assert line.errors == {}
+
+
 def test_a_job_canceled_doesn_t_take_a_free_slot() -> None:
     slots = JobSlots(1)
     main_view = MainView()
