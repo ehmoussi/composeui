@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `JobSlots.move_ahead(job, can_pass=...)` moves a job waiting for a slot ahead of the waiting
+  jobs ahead of it for which `can_pass` is true, e.g. a user's urgent run ahead of the other
+  runs of the same session. The other jobs keep their places, and the jobs whose place
+  changes report it through their `on_wait`.
+
 - A `Frame` has a `tone`, such as `Tone.ERROR`, which tints its border and its background
   with the theme's color on Qt, Textual and the web, e.g. around an error and its button. The views
   inside keep their own colors. An app's stylesheet changes a tone by its name:

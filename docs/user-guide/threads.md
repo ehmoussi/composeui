@@ -735,6 +735,19 @@ assert main_view.output.text == "Done\n"
 
 - **In line.** When no slot is free, the job waits behind the jobs that came before it. A job
   that gets a slot at once doesn't wait.
+- **Moving ahead.** `move_ahead(job, can_pass=...)` moves a waiting job ahead of the waiting
+  jobs ahead of it for which `can_pass` is true. The job takes the place of the first of them,
+  and they move back one place each, through their own places. The other jobs keep their
+  places. For example, a user's urgent run passes the waiting runs of the same session only,
+  never those of other users:
+
+  ```python
+  SOLVER_RUNS.move_ahead(job, can_pass=lambda other: other in session_runs)
+  ```
+
+  The jobs whose place changes get it through their `on_wait`. `move_ahead` returns `False`
+  and changes nothing when the job doesn't wait, such as a job that holds a slot or ended, or
+  when it passes no job. `can_pass` runs in the calling thread, outside the line's lock.
 - **Its place.** While the job waits, `on_wait` gets its place in the line, from 1, each time
   the place changes. It runs in the thread of the job: report the place with
   `job.report_progress`. Without `on_wait`, the job waits without a report.

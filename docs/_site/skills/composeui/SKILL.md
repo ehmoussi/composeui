@@ -327,6 +327,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   the block once a slot is free, first come first served. `on_wait` gets the job's place in
   the line, in the job's thread. A job canceled while waiting raises `JobCanceledError`.
   Call it only in the job's function, one slot per job.
+  `SLOTS.move_ahead(job, can_pass=...)` moves a waiting job ahead of the waiting jobs it can
+  pass, such as those of its own session; the others keep their places.
   See
   https://ehmoussi.github.io/composeui/user-guide/threads.html#a-limit-on-the-jobs-that-run-at-once
 - **Keep the model out of the views.** The optional model (`Model`, `DatabaseModel`) holds
