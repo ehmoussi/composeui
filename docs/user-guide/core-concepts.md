@@ -43,10 +43,9 @@ When code sets a field of a view (`view.text = "..."`), the view pushes the chan
 its renderer. You do not call `update()` or `refresh()` for normal state changes. To set a field
 from other fields each time they change, write a [reactive method](reactive-methods.md).
 
-If the widget stays the same, check the field name. In a method of a `ContentDialogView`
-subclass, `self.cancel_text = "Close"` creates a new Python attribute without an error.
-A type checker may accept it too. The button keeps its label because the renderer reads
-`reject_text`. To change the label, set `self.reject_text = "Close"`.
+If a widget does not update, check the spelling of the field name. A type checker can
+miss a typo in a view method. For example, `self.is_enable = False` creates a new
+attribute that the renderer ignores. To disable the widget, set `self.is_enabled = False`.
 
 To change a list that a view holds, such as a map's
 `points` or a table's `rows`, set a new list:
