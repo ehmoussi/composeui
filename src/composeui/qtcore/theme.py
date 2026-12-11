@@ -395,9 +395,9 @@ QComboBox::drop-down, QDateTimeEdit::drop-down {{
     subcontrol-origin: padding; subcontrol-position: center right; width: 20px; border: none;
 }}
 QComboBox::down-arrow, QDateTimeEdit::down-arrow, QAbstractSpinBox::down-arrow {{
-    image: url({image_down}); width: 10px; height: 10px;
+    image: url("{image_down}"); width: 10px; height: 10px;
 }}
-QAbstractSpinBox::up-arrow {{ image: url({image_up}); width: 10px; height: 10px; }}
+QAbstractSpinBox::up-arrow {{ image: url("{image_up}"); width: 10px; height: 10px; }}
 QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
     subcontrol-origin: border; width: 18px; border: none;
 }}
@@ -423,9 +423,9 @@ QAbstractItemView::indicator {{
     width: {item_checkbox}; height: {item_checkbox}; border-radius: {item_selector};
 }}
 QCheckBox::indicator:checked, QAbstractItemView::indicator:checked {{
-    image: url({image_check}); background: {primary}; border-color: {primary};
+    image: url("{image_check}"); background: {primary}; border-color: {primary};
 }}
 QCheckBox::indicator:indeterminate, QAbstractItemView::indicator:indeterminate {{
-    image: url({image_dash}); background: {primary}; border-color: {primary};
+    image: url("{image_dash}"); background: {primary}; border-color: {primary};
 }}
 """
