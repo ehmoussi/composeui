@@ -39,11 +39,16 @@ widget tree of the UI, without the toolkit. One app runs on each backend without
 
 ## Views are reactive
 
-When code sets an attribute of a view (`view.text = "..."`), the view pushes the change to
+When code sets a field of a view (`view.text = "..."`), the view pushes the change to
 its renderer. You do not call `update()` or `refresh()` for normal state changes. To set a field
 from other fields each time they change, write a [reactive method](reactive-methods.md).
 
-Only setting an attribute is a change. To change a list that a view holds, such as a map's
+If the widget stays the same, check the field name. In a method of a `ContentDialogView`
+subclass, `self.cancel_text = "Close"` creates a new Python attribute without an error.
+A type checker may accept it too. The button keeps its label because the renderer reads
+`reject_text`. To change the label, set `self.reject_text = "Close"`.
+
+To change a list that a view holds, such as a map's
 `points` or a table's `rows`, set a new list:
 
 ```python
