@@ -23,6 +23,7 @@ from composeui.core._views.meshes import (
     MESH_VIEW_ANGLE,
     FieldColoring,
     FieldColorings,
+    MeshDisplacements,
     MeshFit,
     mesh_fit,
     mesh_surface,
@@ -178,6 +179,8 @@ class MeshViewLike(ViewLike, Protocol):
     field_range: tuple[float, float] | None
     color_scale: ColorScale
     magnitude_text: str
+    deformation: str | None
+    deformation_scale: float
     save_image_text: str
     camera_changed: SignalNoArgs
 
@@ -300,6 +303,16 @@ def _make_field(geometry: Callable[[], _Geometry], coloring: FieldColoring) -> b
     return _field(geometry(), coloring)
 
 
+def _make_deformation(geometry: Callable[[], _Geometry], displacement: NDArray[Any]) -> bytes:
+    """Get how far the deformation moves each point of `geometry`, made first if not kept.
+
+    Little-endian float32 x, y, z, in the order of the geometry's points: the page adds them,
+    times the scale, to the points, so that a change of the scale fetches nothing.
+    """
+    body: bytes = displacement[geometry().used].astype("<f4").tobytes()
+    return body
+
+
 def _vector_field(form: Mapping[str, str], name: str) -> list[float]:
     return [float(component) for component in form.get(name, "").split(",")]
 
@@ -340,6 +353,8 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
                     "field_range",
                     "color_scale",
                     "magnitude_text",
+                    "deformation",
+                    "deformation_scale",
                     "save_image_text",
                 ),
                 self._mark_dirty,
@@ -353,6 +368,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         self._making = threading.Lock()
         #: read under the session's lock only, with the view
         self._colorings = FieldColorings()
+        self._displacements = MeshDisplacements()
         #: the last fit, and what it fits: the box of a large mesh's cells takes a while to find
         #: again, and each change of the view draws the fragment again. Under the session's lock
         self._fit: tuple[Mesh | None, tuple[str, ...], OtherCells, CameraPreset | None, MeshFit] = (
@@ -396,6 +412,30 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
             "table": self._view.color_scale.table(MESH_TABLE_COLORS),
             "nan_colors": [MESH_OTHER_GREY[False], MESH_OTHER_GREY[True]],
         }
+
+    def _shown_deformation(self) -> tuple[str, str, Mesh, NDArray[Any]] | None:
+        """Get the deformation's version, the geometry's, the mesh and its displacement.
+
+        None without a deformation that moves the points.
+        """
+        view = self._view
+        mesh = view.mesh
+        displacement = self._displacements.displacement(mesh, view.deformation)
+        if mesh is None or displacement is None:
+            return None
+        assert view.deformation is not None  # a displacement comes of a field
+        geometry_version = _geometry_version(mesh, view.shown_groups, view.other_cells)
+        # the field's values alone: the scale is the page's to apply
+        parts = [geometry_version, mesh.fields[view.deformation].digest]
+        version = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
+        return version, geometry_version, mesh, displacement
+
+    def _deformation_spec(self) -> dict[str, Any] | None:
+        """Get the deformation's version, which its route gives, and its scale."""
+        shown = self._shown_deformation()
+        if shown is None:
+            return None
+        return {"version": shown[0], "scale": self._view.deformation_scale}
 
     def _legend(self) -> Markup:
         coloring = self._coloring()
@@ -490,6 +530,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
                 else _geometry_version(mesh, view.shown_groups, view.other_cells),
                 "parts": self._parts(),
                 "field": self._field_spec(),
+                "deformation": self._deformation_spec(),
                 "edge_color": view.edge_color,
                 "edge_width": view.edge_width,
                 "line_width": MESH_LINE_WIDTH,
@@ -582,6 +623,24 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
             _make_field,
             functools.partial(self._geometry_at, geometry_version, mesh, groups, view.other_cells),
             coloring,
+        )
+
+    def deformation(self, version: str) -> Callable[[], bytes] | None:
+        """Get what makes the deformation at `version`; None if the view shows another.
+
+        Called under the session's lock, as `geometry` is: the call it gives makes the
+        displacements outside the lock, from the values it took.
+        """
+        view = self._view
+        shown = self._shown_deformation()
+        if shown is None or shown[0] != version:
+            return None
+        _version, geometry_version, mesh, displacement = shown
+        groups = tuple(view.shown_groups)
+        return functools.partial(
+            _make_deformation,
+            functools.partial(self._geometry_at, geometry_version, mesh, groups, view.other_cells),
+            displacement,
         )
 
     @override

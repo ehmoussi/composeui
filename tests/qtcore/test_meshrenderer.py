@@ -794,6 +794,50 @@ def test_a_mesh_view_colors_its_groups_by_a_field_through_the_scale_s_table(qtbo
     assert widget.legend.isHidden()
 
 
+def _x_spans(widget: Any) -> list[tuple[float, float]]:
+    """Get the lowest and the highest x of the points that each actor draws."""
+    spans = []
+    for actor in widget.actors:
+        actor.GetMapper().Update()
+        bounds = actor.GetMapper().GetInput().GetBounds()
+        spans.append((round(bounds[0], 6), round(bounds[1], 6)))
+    return spans
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_a_mesh_view_moves_its_points_by_a_deformation_times_its_scale(qtbot: QtBot) -> None:
+    view, widget = _shown_mesh(qtbot)
+    fit = widget._fit  # noqa: SLF001 (what the camera fits at the canvas's width)
+    view.mesh.mesh = _fielded_cubes()
+    # the displacement is x along x: a point at x moves to x + scale * x
+    view.mesh.deformation = "Displacement"
+    view.mesh.deformation_scale = 0.5
+    assert _x_spans(widget) == [(0, 3)]
+    # the scale alone: the same actors, a large mesh's surfaces take a while to make again
+    actors = list(widget.actors)
+    view.mesh.deformation_scale = 1
+    assert widget.actors == actors
+    assert _x_spans(widget) == [(0, 4)]
+    # the fit stays the mesh's as it is
+    assert widget._fit == fit  # noqa: SLF001
+    # the groups drawn again, the field shown on them: both deformed
+    view.mesh.shown_groups = ["right"]
+    view.mesh.shown_field = "Cell"
+    assert _x_spans(widget) == [(2, 4), (0, 2)]
+    assert _field_scalars(widget.actors[0]) == [1.0] * 6
+    view.mesh.shown_groups = []
+    # a field on the cells, and a mesh without the field: the points where they are
+    view.mesh.deformation = "Cell"
+    assert _x_spans(widget) == [(0, 2)]
+    view.mesh.deformation = "Displacement"
+    view.mesh.mesh = _two_cubes()
+    assert _x_spans(widget) == [(0, 2)]
+    view.mesh.mesh = _fielded_cubes()
+    assert _x_spans(widget) == [(0, 4)]
+    view.mesh.deformation = None
+    assert _x_spans(widget) == [(0, 2)]
+
+
 def _colors_in(image: QImage, top: int, bottom: int) -> list[QColor]:
     """Get the colors of every other pixel of `image`'s rows from `top` to `bottom`."""
     return [

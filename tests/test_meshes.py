@@ -13,7 +13,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from composeui.core._views.meshes import field_coloring, mesh_fit, mesh_surface
+from composeui.core._views.meshes import field_coloring, mesh_displacement, mesh_fit, mesh_surface
 from composeui.core.colorscale import ColorScale
 from composeui.core.view import (
     CameraPreset,
@@ -314,7 +314,7 @@ def test_a_fit_fills_the_view_with_the_groups_shown_alone_and_else_with_the_mesh
         MeshCamera(position=(5, 4, 3), focal_point=(0, 0, 0), view_up=(0, 1, 0)),
     ],
 )
-def test_a_mesh_view_state_keeps_its_camera_groups_and_field_but_not_its_mesh_or_range(
+def test_a_mesh_view_state_keeps_its_camera_groups_field_and_deformation_but_not_its_mesh(
     tmp_path: Path, camera: MeshCamera | CameraPreset | None
 ) -> None:
     original = MeshMainView()
@@ -328,6 +328,8 @@ def test_a_mesh_view_state_keeps_its_camera_groups_and_field_but_not_its_mesh_or
     original.mesh.shown_field = "Displacement"
     original.mesh.shown_component = 1
     original.mesh.field_range = (0, 1)
+    original.mesh.deformation = "Displacement"
+    original.mesh.deformation_scale = 50
     path = tmp_path / "mesh.json"
     original.save_state(path)
     saved = json.loads(path.read_text())["views"]["mesh"]
@@ -340,6 +342,7 @@ def test_a_mesh_view_state_keeps_its_camera_groups_and_field_but_not_its_mesh_or
     assert restored.mesh.shown_groups == ["volume"]
     assert restored.mesh.other_cells is OtherCells.HIDDEN
     assert (restored.mesh.shown_field, restored.mesh.shown_component) == ("Displacement", 1)
+    assert (restored.mesh.deformation, restored.mesh.deformation_scale) == ("Displacement", 50)
     assert restored.mesh.field_range is None
     assert restored.mesh.mesh is None
     assert restored.mesh.edges
@@ -736,6 +739,44 @@ def test_a_field_of_one_component_is_named_alone_and_one_without_values_has_no_r
     assert np.isnan(coloring.positions).all()
     assert field_coloring(mesh, None, None, None, ColorScale.sequential()) is None
     assert field_coloring(None, "Temperature", None, None, ColorScale.sequential()) is None
+
+
+def test_a_deformation_moves_the_points_by_a_field_of_2_or_3_components_on_the_points() -> None:
+    # in the plane: z doesn't move; a point without a value stays
+    np.testing.assert_array_equal(
+        mesh_displacement(_DISPLACED, "Displacement"),
+        [[0, 0, 0], [3, 4, 0], [0, 1, 0], [5, -12, 0]],
+    )
+    spatial = _with_field("Move", [[1, 2, 3], [4, 5, 6], [7, 8, 9], [np.nan, np.nan, 1]])
+    np.testing.assert_array_equal(
+        mesh_displacement(spatial, "Move"), [[1, 2, 3], [4, 5, 6], [7, 8, 9], [0, 0, 1]]
+    )
+    # without NaN, the field's own values: no copy for each session that shows it
+    whole = _with_field("Move", [[1, 2, 3], [4, 5, 6], [7, 8, 9], [0, 0, 1]])
+    assert mesh_displacement(whole, "Move") is whole.fields["Move"].values
+
+
+@pytest.mark.parametrize(
+    ("mesh", "name"),
+    [
+        (None, "Displacement"),
+        (_DISPLACED, None),
+        (_DISPLACED, "Missing"),
+        (_with_field("Temperature", [1.0, 2.0, 3.0, 4.0]), "Temperature"),
+        (_with_field("Strain", [[1, 2, 3, 4]] * 4), "Strain"),
+        (_with_field("Load", [[1, 2, 3]], on=FieldLocation.CELLS), "Load"),
+    ],
+)
+def test_a_deformation_without_a_field_of_2_or_3_components_on_the_points_moves_none(
+    mesh: Optional[Mesh], name: Optional[str]
+) -> None:
+    assert mesh_displacement(mesh, name) is None
+
+
+@pytest.mark.parametrize("scale", [math.inf, math.nan])
+def test_a_mesh_view_refuses_a_deformation_scale_that_is_not_finite(scale: float) -> None:
+    with pytest.raises(ValueError, match="give a finite number"):
+        MeshView(deformation_scale=scale)
 
 
 def test_a_field_of_an_empty_mesh_has_no_positions_and_no_range() -> None:

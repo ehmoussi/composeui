@@ -437,6 +437,14 @@ def _documented_examples(card: str) -> list[Example]:
             web_target=card,
             web_ready='[data-mesh][aria-busy="false"]',
         ),
+        Example(
+            "mesh-deformation",
+            partial(guide.sample, "meshes", "Deformation", "view"),
+            backends=("web",),
+            window=(700, 690),
+            web_target=card,
+            web_ready='[data-mesh][aria-busy="false"]',
+        ),
     ]
 
 

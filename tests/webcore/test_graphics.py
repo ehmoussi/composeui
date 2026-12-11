@@ -589,6 +589,87 @@ def test_a_change_of_field_changes_the_field_s_version_but_not_the_geometry_s(
     assert beam_client.get(address, params={"version": versions[-1]}).status_code == 404
 
 
+def _deformation_body(client: TestClient, view: MeshView) -> tuple[Any, Any]:
+    """Get the geometry's points and the displacements that the page fetches at their versions."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's)
+
+    widget = _widget_id(view.renderer)
+    spec = _mesh_spec(client, view)
+    geometry = client.get(f"/_composeui/widget/{widget}/mesh", params={"version": spec["version"]})
+    response = client.get(
+        f"/_composeui/widget/{widget}/mesh-deformation",
+        params={"version": spec["deformation"]["version"]},
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/octet-stream"
+    assert response.headers["cache-control"] == "private, max-age=31536000, immutable"
+    points, _parts = _decode(geometry.content)
+    return points, np.frombuffer(response.content, dtype="<f4").reshape(-1, 3)
+
+
+def test_the_deformation_route_gives_a_displacement_per_point_in_the_geometry_s_order(
+    beam: BeamMainView, beam_client: TestClient
+) -> None:
+    import numpy as np  # noqa: PLC0415 (the mesh extra's)
+
+    beam.beam.mesh = _fielded_pair()
+    beam.beam.deformation = "Displacement"
+    beam.beam.deformation_scale = 10
+    # the right cube's points only: not the mesh's order
+    beam.beam.shown_groups = ["right"]
+    beam.beam.other_cells = OtherCells.HIDDEN
+    assert _mesh_spec(beam_client, beam.beam)["deformation"]["scale"] == 10
+    points, displacement = _deformation_body(beam_client, beam.beam)
+    assert sorted(set(points[:, 0].tolist())) == [1, 2]
+    # x along x, in the plane: the page multiplies it by the scale
+    expected = np.column_stack([points[:, 0], np.zeros(len(points)), np.zeros(len(points))])
+    assert displacement.tolist() == expected.tolist()
+
+
+def test_a_change_of_deformation_scale_keeps_the_versions_and_another_field_changes_its_own(
+    beam: BeamMainView, beam_client: TestClient
+) -> None:
+    import numpy as np  # noqa: PLC0415 (the mesh extra's)
+
+    view = beam.beam
+    view.mesh = mesh = _fielded_pair()
+    view.deformation = "Displacement"
+    widget = _widget_id(view.renderer)
+    address = f"/_composeui/widget/{widget}/mesh-deformation"
+    first = _mesh_spec(beam_client, view)
+    # the scale alone: the page moves the points by the values it has
+    view.deformation_scale = 3
+    spec = _mesh_spec(beam_client, view)
+    assert (spec["version"], spec["deformation"]) == (
+        first["version"],
+        {"version": first["deformation"]["version"], "scale": 3},
+    )
+    # the same surfaces, other values: another version
+    view.mesh = Mesh(
+        mesh.points,
+        mesh.cells,
+        {name: list(numbers) for name, numbers in mesh.groups.items()},
+        {"Displacement": MeshField(np.ones((len(mesh.points), 3)), on=FieldLocation.POINTS)},
+    )
+    spec = _mesh_spec(beam_client, view)
+    assert spec["version"] == first["version"]
+    assert spec["deformation"]["version"] != first["deformation"]["version"]
+    params = {"version": first["deformation"]["version"]}
+    assert beam_client.get(address, params=params).status_code == 404
+    params = {"version": spec["deformation"]["version"]}
+    assert beam_client.get(address, params=params).status_code == 200
+    stranger = _Browser(beam_client.app)
+    assert stranger.get(address, params=params).status_code == 404
+    label = _widget_id(beam.controls.camera.renderer)
+    label_address = f"/_composeui/widget/{label}/mesh-deformation"
+    assert beam_client.get(label_address, params=params).status_code == 404
+    # no field that moves the points: none to fetch
+    for name in [None, "Missing"]:
+        view.deformation = name
+        assert _mesh_spec(beam_client, view)["deformation"] is None
+        assert beam_client.get(address, params=params).status_code == 404
+
+
 def test_a_field_asked_while_its_surfaces_are_made_waits_for_them_rather_than_make_them_again(
     beam: BeamMainView, beam_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -1,6 +1,8 @@
 /* mesh views (see `WebMeshRenderer`): vtk.js draws each `[data-mesh]` element from its JSON
    and from the surfaces that the session's route gives at the JSON's version. A field's
-   positions on its color scale come from a route of their own, at a version of their own. The page loads
+   positions on its color scale come from a route of their own, at a version of their own, and
+   so does how far a deformation moves each point: the script moves the points by it times the
+   JSON's scale, so that a change of the scale fetches nothing. The page loads
    this script and vtk.js only once it shows its first mesh, from a swap too (see `page.js`),
    which then calls `sync` at each change of the page.
 
@@ -151,7 +153,10 @@
     }
     entry.counts = header.parts;
     var points = vtk.Common.Core.vtkPoints.newInstance();
-    points.setData(new Float32Array(buffer, offset, header.points * 3), 3);
+    entry.base = new Float32Array(buffer, offset, header.points * 3);
+    points.setData(entry.base, 3);
+    entry.points = points;
+    entry.moved = null; // the points where the geometry has them
     offset += header.points * 12;
     removeParts(entry);
     entry.parts = header.parts.map(function (counts, index) {
@@ -200,6 +205,7 @@
     var isDark = (Math.max.apply(null, background) + Math.min.apply(null, background)) / 2 <
       LIGHT;
     entry.renderer.setBackground(background.map(function (value) { return value / 255; }));
+    movePoints(entry);
     // the field's values and table set again only when what they are made of changes: a swap
     // of the fragment, such as a camera's post answered, would send them to the GPU again
     var colored = JSON.stringify([
@@ -227,6 +233,70 @@
       }
     });
     entry.window.getRenderWindow().render();
+  }
+  /* the points moved by the deformation times its scale, or where the geometry has them while
+     no deformation shows, or its values or the surfaces at their versions are not here yet */
+  /** @param {MeshEntry} entry */
+  function movePoints(entry) {
+    var spec = entry.spec.deformation;
+    var base = entry.base;
+    if (base === null || entry.points === null) return;
+    var deformation = entry.deformation;
+    /** @type {Float32Array | null} */
+    var displacement = null;
+    var scale = 0;
+    var moved = null;
+    if (spec !== null && deformation !== null && deformation.version === spec.version &&
+        entry.version === entry.spec.version) {
+      displacement = deformation.displacement;
+      scale = spec.scale;
+      moved = JSON.stringify([entry.version, spec.version, scale]);
+    }
+    if (moved === entry.moved) return; // the same points: not sent to the GPU again
+    entry.moved = moved;
+    var data = base;
+    if (displacement !== null) {
+      data = new Float32Array(base.length);
+      for (var index = 0; index < base.length; index++) {
+        data[index] = /** @type {number} */ (base[index]) +
+          scale * /** @type {number} */ (displacement[index]);
+      }
+    }
+    entry.points.setData(data, 3); // which tells the parts' mappers
+    // the moved points may stand past the clipping range of the points before
+    entry.renderer.resetCameraClippingRange();
+  }
+  /* the deformation's values at the spec's version, fetched when it changes */
+  /** @param {MeshEntry} entry */
+  function loadDeformation(entry) {
+    var deformation = entry.spec.deformation;
+    if (deformation === null) {
+      entry.deformationLoading = null;
+      entry.deformation = null;
+      return;
+    }
+    var version = deformation.version;
+    if (entry.deformation !== null && entry.deformation.version === version) return;
+    if (version === entry.deformationLoading || entry.deformationFailures >= MAX_FAILURES) {
+      return;
+    }
+    entry.deformationLoading = version;
+    window.ComposeUI.fetch("/_composeui/widget/" + entry.id + "/mesh-deformation?version=" +
+      encodeURIComponent(version)).then(function (response) {
+      if (!response.ok) throw new Error("Deformation unavailable");
+      return response.arrayBuffer();
+    }).then(function (buffer) {
+      // a later version asked since, or the widget left the page: dropped
+      if (entry.deformationLoading !== version) return;
+      entry.deformationLoading = null;
+      entry.deformationFailures = 0;
+      entry.deformation = {version: version, displacement: new Float32Array(buffer)};
+      paint(entry);
+    }).catch(function () {
+      if (entry.deformationLoading !== version) return;
+      entry.deformationLoading = null;
+      entry.deformationFailures += 1;
+    });
   }
   /* the field's colors from 0 to 1, and the grey of no value; null while the field shown is
      not drawn: none, or its positions or the surfaces at their versions not here yet */
@@ -636,6 +706,10 @@
     if (spec.version !== entry.spec.version) entry.failures = 0;
     if ((spec.field === null ? null : spec.field.version) !==
         (entry.spec.field === null ? null : entry.spec.field.version)) entry.fieldFailures = 0;
+    if ((spec.deformation === null ? null : spec.deformation.version) !==
+        (entry.spec.deformation === null ? null : entry.spec.deformation.version)) {
+      entry.deformationFailures = 0;
+    }
     entry.text = text;
     entry.spec = spec;
     // the user's moves off while disabled; the keys check the spec
@@ -658,6 +732,7 @@
     paint(entry);
     load(entry);
     loadField(entry);
+    loadDeformation(entry);
   }
   /** @param {HTMLElement} element @param {string} id */
   function create(element, id) {
@@ -680,7 +755,8 @@
       renderer: view.getRenderer(), spec: JSON.parse(text), text: "", parts: [],
       version: null, loading: null, failures: 0, camera: null, timer: undefined, moves: 0,
       isMoving: false, isDragging: false, isFitted: false, counts: null, field: null, fieldLoading: null,
-      fieldFailures: 0, colored: null, axes: null,
+      fieldFailures: 0, colored: null, axes: null, base: null, points: null, moved: null,
+      deformation: null, deformationLoading: null, deformationFailures: 0,
       observer: new ResizeObserver(function () {
         if (container.clientWidth === 0 || container.clientHeight === 0) return;
         // a fitted camera fits the new width; the user's camera stays, also while it moves
@@ -719,6 +795,7 @@
     entry.isDeleted = true;
     entry.loading = null;
     entry.fieldLoading = null;
+    entry.deformationLoading = null;
     // before the timer's clear: a drag of the axes that it ends starts a post's timer
     showAxes(entry, false);
     clearTimeout(entry.timer);
@@ -756,6 +833,7 @@
       } else {
         load(entry); // again after a failure
         loadField(entry);
+        loadDeformation(entry);
       }
     });
     meshes.forEach(function (entry, id) {

@@ -177,6 +177,8 @@ class QtMeshDescriptionRenderer(QtWidgetRenderer[MeshDescriptionLike, QMeshDescr
                         "camera",
                         "height",
                         "save_image_text",
+                        "deformation",
+                        "deformation_scale",
                     ),
                     self._ignore,
                 ),

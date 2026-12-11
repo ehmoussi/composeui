@@ -243,12 +243,12 @@ def show_result(view: MeshView, path: str) -> None:
   VTK's `vtkCameraOrientationWidget`, whose minus dots are as bright as the plus ones, and the
   web an SVG over the canvas.
 - **Height.** `height` is in pixels, 400 by default.
-- **State.** The study saves `camera`, `shown_groups`, `other_cells`, `shown_field` and
-  `shown_component`. A saved `None` or `CameraPreset` fits the mesh again. The study doesn't
-  save `mesh`, `edges`, `edge_width`, `edge_color`, `orientation_axes`, `height`,
-  `field_range`, `color_scale`, the title or the description. After a study opens, build the
-  mesh again from the model. An app that picks a scale for each field sets `color_scale` again
-  too.
+- **State.** The study saves `camera`, `shown_groups`, `other_cells`, `shown_field`,
+  `shown_component`, `deformation` and `deformation_scale`. A saved `None` or `CameraPreset`
+  fits the mesh again. The study doesn't save `mesh`, `edges`, `edge_width`, `edge_color`,
+  `orientation_axes`, `height`, `field_range`, `color_scale`, the title or the description.
+  After a study opens, build the mesh again from the model. An app that picks a scale for each
+  field sets `color_scale` again too.
 
 ## Fields
 
@@ -323,6 +323,68 @@ view = MeshView(
   components, for example "Displacement (DZ)" or "Displacement (Magnitude)". `magnitude_text`
   holds the text of the magnitude, "Magnitude" in English, as ComposeUI's other texts.
 
+## Deformation
+
+The view can draw the mesh deformed by a field on its points, such as the displacement that a
+solver computes. A displacement is often small beside the mesh: a scale magnifies it, so that
+the deformed shape shows.
+
+![A cantilever beam bent down by 30 times its displacement, in a rainbow by it, with the legend](../images/guide/mesh-deformation-web.png)
+
+```python
+import numpy as np
+
+from composeui.core.colorscale import ColorScale
+from composeui.core.view import CellType, FieldLocation, Mesh, MeshCamera, MeshField, MeshView
+
+nx, ny, nz = 21, 5, 5  # points along x, y and z: 20 by 4 by 4 cubes
+x, y, z = np.meshgrid(np.arange(nx), np.arange(ny), np.arange(nz), indexing="ij")
+points = np.column_stack([x.ravel(), y.ravel(), z.ravel()])
+i, j, k = (
+    axis.ravel()
+    for axis in np.meshgrid(np.arange(nx - 1), np.arange(ny - 1), np.arange(nz - 1), indexing="ij")
+)
+# a hexahedron's corners in VTK's order: the bottom face, then the top one
+corners = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+hexahedra = np.column_stack([((i + dx) * ny + j + dy) * nz + k + dz for dx, dy, dz in corners])
+# clamped at x = 0 and loaded at its free end, which goes 0.2 down
+along = points[:, 0] / (nx - 1)
+sag = -0.1 * along**2 * (3 - along)
+displacement = np.column_stack([np.zeros_like(sag), np.zeros_like(sag), sag])
+beam = Mesh(
+    points,
+    {CellType.HEXAHEDRON: hexahedra},
+    fields={"Displacement": MeshField(displacement, on=FieldLocation.POINTS)},
+)
+view = MeshView(
+    title="Cantilever beam",
+    mesh=beam,
+    shown_field="Displacement",  # colored by its magnitude
+    color_scale=ColorScale.rainbow(),
+    deformation="Displacement",
+    deformation_scale=30,  # the free end 6 down, 1.5 times the beam's height
+    # from the side of the free end, above it: the bend and the section
+    camera=MeshCamera(position=(34, -26, 16), focal_point=(10, 2, -1)),
+)
+```
+
+- **The deformation.** `deformation` is `None` by default: the view draws the points where the
+  mesh has them. With the name of a field on the points, of 2 or 3 components, the view moves
+  each point by the field's value times `deformation_scale`. A field of 2 components moves the
+  points in x and y. A point without a value (NaN) stays where it is.
+- **A field that can't deform.** A name that the mesh doesn't have, a field on the cells, or a
+  field of 1 or of more than 3 components draws the mesh as it is, without an error.
+- **The scale.** `deformation_scale` is 1 by default: the true displacement. It must be finite.
+  0 draws the mesh as it is, and a negative scale moves the points the other way. A change of
+  the scale alone makes no surface again: the view moves the points that it draws, so a slider
+  can set it.
+- **With a field and groups.** The deformation moves the cells of the shown groups and the other
+  cells. A field colors the deformed mesh as it colors the mesh. The deformation and the field
+  shown can be the same field or two others.
+- **The fit.** The automatic fit and the preset views fit the mesh as it is, not deformed: the
+  view doesn't move when the scale changes. A large scale can move the mesh past the edges of the
+  view. The user then zooms out, or the app sets `camera` again.
+
 ## The image of the view
 
 A Save Image button beside the title saves what the view shows as a PNG file, for a report.
@@ -356,7 +418,9 @@ the other built-in text. A disabled view disables its button too.
   browser keeps the surface: the server sends it again only when `mesh`, `shown_groups` or
   `other_cells` changes. A field sends a number of 4 bytes per point or per face of the
   surface, apart from the surface: a change of the field shown, its component or its range
-  sends the field again, not the surface. Without a GPU, as in a virtual machine, the browser
+  sends the field again, not the surface. A deformation sends 12 bytes per point of the surface,
+  apart from the surface too, and a change of its scale sends nothing: the browser moves the
+  points. Without a GPU, as in a virtual machine, the browser
   turns such a mesh slowly.
 - **Textual** doesn't show a `MeshView`. The other views of the app still show.
 

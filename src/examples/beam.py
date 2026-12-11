@@ -5,10 +5,12 @@ picks the groups to show in color, and how the other cells show: in a transparen
 opaque one, or not at all. It also turns the cells' edges on and off, and changes the beam's
 length, which makes a new mesh: the view fits it unless the user moved the camera. It colors
 the beam by a field instead of its groups: the displacement of its points under the load, by
-component or its magnitude, or the bending stress of its cells, through a diverging scale. The
-user rotates the beam with the left button, pans with the middle one and zooms with the wheel;
-the sidebar shows the camera once the move ends, and fits the beam again on a click. Qt and the
-web draw the mesh, with the `vtk` extra on Qt and the `mesh` extra on the web.
+component or its magnitude, or the bending stress of its cells, through a diverging scale. It
+shows the beam bent by the displacement, magnified by a slider's scale: the sag of its tip, a
+fraction of a cell, grows to a few cells. The user rotates the beam with the left button, pans
+with the middle one and zooms with the wheel; the sidebar shows the camera once the move ends,
+and fits the beam again on a click. Qt and the web draw the mesh, with the `vtk` extra on Qt
+and the `mesh` extra on the web.
 """
 
 from __future__ import annotations
@@ -138,6 +140,16 @@ class BeamControls(SidebarView):
         value=-1,
         is_enabled=False,
     )
+    deformed: CheckBoxView = child(CheckBoxView, text="Deformed")
+    #: what the displacement is multiplied by: the tip sags by a hundredth of the beam's length
+    scale: LabelRowSliderView = child(
+        LabelRowSliderView,
+        label="Deformation scale",
+        minimum=1,
+        maximum=100,
+        value=20,
+        is_enabled=False,
+    )
     fit: ButtonView = child(ButtonView, text="Fit the beam")
     camera: LabelView = child(LabelView, text="Rotate the beam to see the camera here")
 
@@ -153,6 +165,7 @@ class BeamMainView(DashboardView):
         description="A beam of hexahedra, clamped at x = 0 and loaded at its free end",
         shown_groups=["fixed", "load"],
         height=600,
+        deformation_scale=20,
     )
 
     @override
@@ -165,6 +178,8 @@ class BeamMainView(DashboardView):
         self.controls.length.value_changed.connect(self._change_length)
         self.controls.field.value_changed.connect(self._show_field)
         self.controls.component.value_changed.connect(self._show_component)
+        self.controls.deformed.toggled.connect(self._deform)
+        self.controls.scale.value_changed.connect(self._scale_deformation)
         self.controls.fit.clicked.connect(self._fit)
         self.beam.camera_changed.connect(self._show_camera)
 
@@ -200,6 +215,13 @@ class BeamMainView(DashboardView):
 
     def _show_component(self, value: Optional[int]) -> None:
         self.beam.shown_component = None if value is None or value < 0 else value
+
+    def _deform(self, is_checked: bool) -> None:
+        self.beam.deformation = "Displacement" if is_checked else None
+        self.controls.scale.is_enabled = is_checked
+
+    def _scale_deformation(self, scale: int) -> None:
+        self.beam.deformation_scale = scale
 
     def _fit(self) -> None:
         self.beam.camera = None

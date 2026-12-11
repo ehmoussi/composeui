@@ -66,7 +66,7 @@ options, such as `--language` and `-f FILE`.
 | [`dataexplorer.py`](../src/examples/dataexplorer.py) | web | A user's CSV or Parquet file: an upload, a summary, a large table of any columns, and the rows shown exported |
 | [`figureviewer.py`](../src/examples/figureviewer.py) | web | An image from a file, and a Matplotlib figure that a slider redraws in a task |
 | [`batman.py`](../src/examples/batman.py) | qt | Series colors, fills, and clicks on a chart |
-| [`beam.py`](../src/examples/beam.py) | qt | A 3D mesh in VTK or vtk.js: its groups in color, the other cells transparent, its edges, a new mesh, its fields with a legend, and the user's camera |
+| [`beam.py`](../src/examples/beam.py) | qt | A 3D mesh in VTK or vtk.js: its groups in color, the other cells transparent, its edges, a new mesh, its fields with a legend, its deformation, and the user's camera |
 | [`webhello.py`](../src/examples/webhello.py) | web only | A form on the web backend, built with `WebApplication` |
 | [`textual_demo.py`](../src/examples/textual_demo.py) | textual | A small form in a terminal |
 
@@ -104,7 +104,8 @@ The other examples each show one topic:
   dataframe, in a large table.
 - [Figure viewer](#figure-viewer): an analysis's own Matplotlib figure, redrawn by a slider.
 - [Batman](#batman): the look of a chart, and clicks on it.
-- [Cantilever beam](#cantilever-beam): a 3D mesh, its groups, its fields, and its camera.
+- [Cantilever beam](#cantilever-beam): a 3D mesh, its groups, its fields, its deformation, and
+  its camera.
 - [Web hello](#web-hello): an app that only the web shows.
 - [Textual demo](#textual-demo): an app in a terminal.
 
@@ -819,6 +820,8 @@ It shows:
   of its points under the load, or by the bending stress of its cells, with the legend of the
   scale. "Component" picks DX, DY, DZ or the magnitude of the displacement. The stress takes a
   diverging scale: blue in compression, red in tension.
+- [deformation](user-guide/meshes.md#deformation): "Deformed" bends the beam by its
+  displacement, and "Deformation scale" magnifies it, 20 times by default.
 - [the user's camera](user-guide/meshes.md#camera-groups-and-edges): when the user stops
   rotating the beam, the sidebar shows where the camera is. "Fit the beam" sets `camera` to
   `None`.
