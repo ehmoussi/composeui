@@ -10,6 +10,7 @@ from composeui.core.view import (
     STRETCH,
     Align,
     ButtonView,
+    FileUploadView,
     HorizontalView,
     LabelView,
     MainView,
@@ -232,3 +233,29 @@ class AlignedMainView(MainView):
     end: EndNote = Factory(EndNote)
     shared: SharedCenteredNote = Factory(SharedCenteredNote)
     beside_hidden: CenteredNoteBesideHiddenTable = Factory(CenteredNoteBesideHiddenTable)
+
+
+@define_view
+class ImportButtons(HorizontalView):
+    """A file upload among buttons, as wide as its own button: it shows no name."""
+
+    add: ButtonView = Factory(ButtonView)
+    upload: FileUploadView = attrs.field(factory=FileUploadView, metadata={STRETCH: 0})
+    edit: ButtonView = Factory(ButtonView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.add.text = "Add"
+        self.upload.extensions = {"Machine": (".json",)}
+        self.upload.browse_text = "Import"
+        self.upload.empty_text = ""
+        self.edit.text = "Edit"
+
+
+@define_view
+class ImportMainView(MainView):
+    app_title = "Machines"
+    extension = ".machines"
+
+    buttons: ImportButtons = Factory(ImportButtons)

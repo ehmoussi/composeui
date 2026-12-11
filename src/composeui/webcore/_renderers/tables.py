@@ -1381,7 +1381,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             '<button id="{widget_id}" type="button" class="btn btn-xs btn-soft"'
             ' aria-label="{label}" title="{label}" data-file-browse{disabled}>…</button>'
             # emptied once sent: picking the same file again is a change too
-            '<input type="file" name="file"{accept} class="hidden" tabindex="-1"'
+            '<input type="file" name="file"{accept} hidden tabindex="-1"'
             ' aria-hidden="true" hx-post="/_composeui/widget/{table_id}/file"'
             """ hx-vals='{values}' hx-encoding="multipart/form-data" hx-trigger="change\""""
             ' hx-swap="none" data-clear-after-post autocomplete="off"{disabled}></span>'
