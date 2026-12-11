@@ -11,6 +11,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- On Qt and the web, hold Shift and drag across a `ChartView` to select an x range.
+  Its `range_selected` signal emits the lower and upper values.
+
 - A `MeshView` draws its mesh deformed by a field on its points, such as a displacement:
   `deformation` names the field, and `deformation_scale` magnifies it, on Qt and the web. A
   change of the scale alone draws again without making the surfaces again, and the web sends

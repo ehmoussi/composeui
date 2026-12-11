@@ -51,6 +51,7 @@ class ChartViewLike(ViewLike, Protocol):
     horizontal: bool
     save_image_text: str
     clicked: Signal[float, float]
+    range_selected: Signal[float, float]
     height: int | None
 
 
@@ -203,7 +204,8 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
     them in place (`data-chart-version`).
 
     A click on the plot, rather than the end of a drag, posts its point: `clicked` emits
-    it. Its corner downloads its image as a report's figure, in the format picked beside.
+    it. A drag with Shift posts the x range to `range_selected` and keeps the zoom.
+    Its corner downloads its image as a report's figure, in the format picked beside.
     Matplotlib draws it from the view's data at the user's zoom (see `image`), the same
     file as Qt saves. Without matplotlib, the page draws a PNG of what it shows instead.
     """
@@ -342,6 +344,15 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
 
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        if event == "range" and self.is_enabled:
+            try:
+                low, high = float(form["low"]), float(form["high"])
+            except (KeyError, ValueError):
+                raise UnsupportedEventError(self, event) from None
+            if not (math.isfinite(low) and math.isfinite(high) and low < high):
+                raise UnsupportedEventError(self, event)
+            self._view.range_selected.emit(low, high)
+            return
         # a click on the plot (see `charts.js`), at a point in the axes' values
         if event != "click" or not self.is_enabled:
             super().dispatch(event, form)

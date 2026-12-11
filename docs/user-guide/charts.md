@@ -416,6 +416,18 @@ click with.
 yellow and black, and says whether a click was on the bat
 (`uv run python -m examples.batman --backend web`, or `qt`).
 
+## Select an x range
+
+On Qt and the web, hold Shift and drag with the left mouse button across a `ChartView`.
+A band shows the selected range. Release the button to emit `range_selected` once.
+The chart keeps its zoom. Textual does not support this gesture.
+
+The signal gives two floats in the units of the x axis, lower value first, even on a log axis.
+For example, use the two times to filter a table of measurements. The limits can fall between
+points. For categories, the values are positions along the category axis. With horizontal bars,
+drag vertically along that axis. A drag of 3 pixels or less along the x axis emits no range,
+and a Shift-click does not emit `clicked`.
+
 ## Pie charts
 
 A `PieChartView` shows the parts of a total, for example the expenses of a budget by

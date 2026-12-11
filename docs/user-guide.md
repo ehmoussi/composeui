@@ -152,6 +152,7 @@ not in the package: run them from a clone of the repository (see
   - [Colors, fill, steps, and height](user-guide/charts.md#colors-fill-steps-and-height)
   - [What each backend draws](user-guide/charts.md#what-each-backend-draws)
   - [Clicks on a chart](user-guide/charts.md#clicks-on-a-chart)
+  - [Select an x range](user-guide/charts.md#select-an-x-range)
   - [Pie charts](user-guide/charts.md#pie-charts)
   - [Heatmaps](user-guide/charts.md#heatmaps)
   - [Report images](user-guide/charts.md#report-images)

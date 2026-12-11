@@ -15,6 +15,7 @@ from qtpy.QtGui import (
     QColor,
     QFont,
     QHelpEvent,
+    QMouseEvent,
     QPalette,
 )
 from qtpy.QtWidgets import (
@@ -22,6 +23,7 @@ from qtpy.QtWidgets import (
     QFileDialog,
     QMainWindow,
     QMenu,
+    QRubberBand,
     QToolTip,
     QWidget,
 )
@@ -808,6 +810,97 @@ def test_the_chart_is_as_tall_as_its_view_says(qtbot: QtBot) -> None:
     view.chart.height = None  # as tall as the layout makes it again
     assert (chart.minimumHeight(), chart.maximumHeight()) == (0, 16777215)
     qtbot.waitUntil(lambda: chart.height() > 250)
+
+
+def test_shift_drag_follows_the_categories_of_horizontal_bars(qtbot: QtBot) -> None:
+    view, chart = _chart_page_chart(qtbot, "pickups")
+    view.router.chart.pickups.height = 400
+    box = _view_box(chart)
+    qtbot.waitUntil(lambda: box.viewRange()[0][1] >= 65 and box.height() > 200)
+    ranges: list[tuple[float, float]] = []
+    view.router.chart.pickups.range_selected.connect(lambda low, high: ranges.append((low, high)))
+    start = chart.mapFromScene(box.mapViewToScene(QPointF(30, 0)))
+    end = chart.mapFromScene(box.mapViewToScene(QPointF(30, 2)))
+    button = Qt.MouseButton.LeftButton
+    shift = Qt.KeyboardModifier.ShiftModifier
+    # Starting outside the plot leaves the gesture to pyqtgraph.
+    qtbot.mousePress(chart.viewport(), button, shift, pos=QPoint(2, 2))
+    qtbot.mouseMove(chart.viewport(), pos=end)
+    qtbot.mouseRelease(chart.viewport(), button, pos=end)
+    assert not ranges
+    qtbot.mousePress(chart.viewport(), button, shift, pos=start)
+    qtbot.mouseMove(chart.viewport(), pos=end)
+    qtbot.mouseRelease(chart.viewport(), button, pos=end)
+    assert ranges == [pytest.approx((0, 2), abs=0.02)]
+
+
+def test_shift_drag_selects_the_log_axis_without_panning(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    qtbot.waitExposed(chart.window())
+    view.chart.series = [Series.line("Decay", [1, 10, 100], [3, 2, 1])]
+    view.chart.x = attrs.evolve(view.chart.x, scale=Scale.LOG)
+    box = _view_box(chart)
+    qtbot.waitUntil(lambda: 2 <= box.viewRange()[0][1] < 3)
+    shown = box.viewRange()
+    ranges: list[tuple[float, float]] = []
+    view.chart.range_selected.connect(lambda low, high: ranges.append((low, high)))
+    start = chart.mapFromScene(box.mapViewToScene(QPointF(1.5, 2)))
+    end = chart.mapFromScene(box.mapViewToScene(QPointF(0.5, 1)))
+    button = Qt.MouseButton.LeftButton
+    for target in (start + QPoint(2, 0), end):
+        qtbot.mousePress(chart.viewport(), button, Qt.KeyboardModifier.ShiftModifier, pos=start)
+        qtbot.mouseMove(chart.viewport(), pos=target)
+        assert not ranges
+        qtbot.mouseRelease(chart.viewport(), button, pos=target)
+    assert ranges == [pytest.approx((10**0.5, 10**1.5), rel=0.02)]
+    assert box.viewRange() == shown
+
+
+def _send_mouse(
+    chart: QChart,
+    kind: QEvent.Type,
+    pos: QPoint,
+    buttons: Qt.MouseButton,
+    modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
+) -> None:
+    """Send a mouse event to the chart without QTest, which remembers the pressed buttons."""
+    button = Qt.MouseButton.NoButton if kind is QEvent.Type.MouseMove else Qt.MouseButton.LeftButton
+    point = QPointF(pos)
+    event = QMouseEvent(
+        kind, point, chart.viewport().mapToGlobal(point), button, buttons, modifiers
+    )
+    QApplication.sendEvent(chart.viewport(), event)
+
+
+def test_a_shift_drag_whose_release_never_came_selects_no_range(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    qtbot.waitExposed(chart.window())
+    box = _view_box(chart)
+    ranges: list[tuple[float, float]] = []
+    view.chart.range_selected.connect(lambda low, high: ranges.append((low, high)))
+    start = chart.mapFromScene(box.sceneBoundingRect().center())
+    end = start + QPoint(60, 0)
+    left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+    press, move, release = (
+        QEvent.Type.MouseButtonPress,
+        QEvent.Type.MouseMove,
+        QEvent.Type.MouseButtonRelease,
+    )
+    shift = Qt.KeyboardModifier.ShiftModifier
+    # A dialog takes the release: the pointer then moves with no button.
+    _send_mouse(chart, press, start, left, shift)
+    _send_mouse(chart, move, end, left)
+    band = chart.viewport().findChild(QRubberBand)
+    assert band is not None
+    assert band.isVisible()
+    _send_mouse(chart, move, end + QPoint(10, 0), none)
+    assert not band.isVisible()
+    _send_mouse(chart, release, end, none)
+    # A menu takes the release: the next press comes without a move between.
+    _send_mouse(chart, press, start, left, shift)
+    _send_mouse(chart, press, end, left)
+    _send_mouse(chart, release, end, none)
+    assert not ranges
 
 
 def test_a_click_with_the_left_button_alone_emits_its_point(qtbot: QtBot) -> None:
