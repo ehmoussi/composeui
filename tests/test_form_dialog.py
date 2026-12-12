@@ -12,6 +12,7 @@ from typing_extensions import override
 
 from composeui.core.view import (
     DialogButtonView,
+    DialogKind,
     ExpanderView,
     FormDialogView,
     FormView,
@@ -330,6 +331,16 @@ def test_default_and_explicit_empty_forms_accept_and_emit_the_answer(
 
     assert not dialog.is_visible
     assert answers == [True]
+
+
+def test_a_form_dialog_is_always_a_confirmation() -> None:
+    # a message's Escape accepts it: it would send a form the user only left
+    with pytest.raises(ValueError, match="a form is confirmed"):
+        FormDialogView(kind=DialogKind.MESSAGE)
+    dialog = FormDialogView()
+    with pytest.raises(ValueError, match="a form is confirmed"):
+        dialog.kind = DialogKind.MESSAGE
+    assert dialog.kind is DialogKind.CONFIRM
 
 
 def test_ok_can_be_pressed_only_while_every_check_shown_passes() -> None:

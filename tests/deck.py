@@ -10,6 +10,7 @@ from typing_extensions import override
 from composeui.core.view import (
     ButtonView,
     ContentDialogView,
+    DialogKind,
     LanguageMenu,
     MainView,
     TextEditorView,
@@ -69,6 +70,8 @@ class ScriptMainView(MainView):
         lambda: ContentDialogView(
             content=TextEditorView(text=SCRIPT, export_filename="run.sh", is_read_only=True),
             title="Script",
+            kind=DialogKind.MESSAGE,  # to read only: Close alone
+            accept_text="Close",
         )
     )
 

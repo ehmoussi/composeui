@@ -434,7 +434,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
 - **Use a content dialog for a dialog that is not a form**, such as a table to pick from:
   subclass `ContentDialogView[YourView]` with `content: YourView = attrs.Factory(YourView)`.
   The app sets `is_accept_enabled`. To keep the dialog open on OK, override `accept()` and
-  call `super().accept()` only to close it. See
+  call `super().accept()` only to close it. For a view to read only, set
+  `kind=DialogKind.MESSAGE` (OK alone, Escape accepts) and `accept_text="Close"`. See
   https://ehmoussi.github.io/composeui/user-guide/organizing-the-window.html#content-dialogs
 - **Give a dialog buttons of its own**, such as Apply, as `DialogButtonView` fields of a
   form or content dialog: a click leaves the dialog open unless `closes=True`, and waits for

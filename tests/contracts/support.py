@@ -184,3 +184,15 @@ class Driver(Protocol):
         Of a form row, its `part`'s. Of an action, its toolbar button's.
         """
         ...
+
+    def dialog_buttons(self, view: View) -> list[str]:
+        """Read the texts of the answering buttons that `view`'s dialog shows.
+
+        Its rejecting and accepting buttons, not its own: a message's accepting one alone.
+        In no order: Qt places them as the platform does.
+        """
+        ...
+
+    async def press_escape(self, view: View) -> None:
+        """Press Escape in `view`'s dialog, open."""
+        ...
