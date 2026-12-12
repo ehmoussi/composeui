@@ -262,6 +262,30 @@ async def test_a_field_reports_the_user_s_text_not_the_code_s_and_finishes_editi
 
 
 @pytest.mark.asyncio
+async def test_a_path_field_outside_a_form_keeps_to_its_roots_once_shown(
+    driver: Driver, tmp_path: Path
+) -> None:
+    view = _FieldsMainView()
+    field = view.path
+
+    async with driver.open(view):
+        async with driver.by_code():
+            field.server_roots = (tmp_path,)
+            field.restrict_to_roots = True
+            field.normalize_text = lambda text: text.replace("~studies", str(tmp_path))
+            view.set_language("fr")  # its message translated, which no field shows
+        await driver.type(field, "~studies/flows.csv")
+        assert (driver.shown_text(field), field.path) == (
+            "~studies/flows.csv",
+            tmp_path / "flows.csv",
+        )
+        async with driver.by_code():
+            field.text = str(tmp_path.parent)
+        # no row to say why: only `path` refuses it
+        assert field.path is None
+
+
+@pytest.mark.asyncio
 async def test_a_read_only_editor_takes_no_typing_and_is_left_with_tab(driver: Driver) -> None:
     view = _FieldsMainView()
     view.deck.text = "P ncpus 2"

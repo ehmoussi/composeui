@@ -225,7 +225,7 @@ def test_a_file_path_is_typed_or_picked_in_qt_s_dialog_and_reloaded(
     assert not field.reload_button.isVisible()
 
 
-def test_a_file_path_s_dialog_opens_in_its_first_server_root_and_can_leave_it(
+def test_a_file_path_s_dialog_opens_in_its_first_server_root_and_can_leave_it_unless_kept(
     qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     view = StudyFileMainView()
@@ -246,7 +246,12 @@ def test_a_file_path_s_dialog_opens_in_its_first_server_root_and_can_leave_it(
 
     assert asked == [str(tmp_path / "studies")]
     # the app's own machine: a file outside the roots is the field's path too
-    assert view.study.path == tmp_path / "elsewhere.py"
+    assert (view.study.path, view.study.log_message) == (tmp_path / "elsewhere.py", "")
+    # kept to the roots: the file picked outside them is refused, and the row says why
+    view.study.server_roots = (tmp_path / "studies",)
+    view.study.restrict_to_roots = True
+    qtbot.mouseClick(field.browse_button, Qt.MouseButton.LeftButton)
+    assert (view.study.path, view.study.log_message) == (None, view.study.outside_roots_text)
 
 
 def test_a_file_path_s_dialog_opens_in_its_base_folder_and_shows_its_files_relative(

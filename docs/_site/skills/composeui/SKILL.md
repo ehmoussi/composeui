@@ -233,7 +233,9 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
 - **Pick a file on the server with `server_roots`** when the app needs the file where it is,
   not a copy: on the web, a file path input otherwise uploads a copy. The web lists only
   the files in those folders, and `path` is `None` for a path typed outside them: read
-  `path`, not `text`. A table's path cell takes them too:
+  `path`, not `text`. A form row then says why under the field (`outside_roots_text`).
+  `restrict_to_roots=True` keeps Qt and Textual to the roots too, and `normalize_text`
+  rewrites the typed text before `path` reads it. A table's path cell takes them too:
   `CellWidget.file_path(extensions, server_roots=(...))`; the web refuses a path typed
   outside them. A `FolderPathInputView` takes a folder, and a `SavePathInputView` a file to
   save, the same way; on the web, without `server_roots`, their path is typed. Give only

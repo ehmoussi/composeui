@@ -532,8 +532,8 @@ class DataForm(FormView):
 - **`browse_text`** and **`reload_text`** name the two buttons in a tooltip and for a screen
   reader. The catalogs translate them.
 
-The state saves `text` and `has_reload`, but not `extensions`, `server_roots`, `base_folder`, or
-`upload_folder`, which the app sets.
+The state saves `text` and `has_reload`, but not `extensions`, `server_roots`,
+`restrict_to_roots`, `base_folder`, `normalize_text`, or `upload_folder`, which the app sets.
 
 What the "…" button opens:
 
@@ -563,7 +563,6 @@ already. Give the field `server_roots`, the folders whose files the web lists:
 
 ```python
 from pathlib import Path
-from typing import Optional
 
 from composeui.core.view import FormView, LabelRowFilePathInputView, child, define_view
 
@@ -577,17 +576,9 @@ class StudyForm(FormView):
         label="Study",
         extensions={"Code_Aster": (".export",)},
         server_roots=(STUDIES,),
+        # Qt and Textual keep to the roots too
+        restrict_to_roots=True,
     )
-
-    def __attrs_post_init__(self) -> None:
-        super().__attrs_post_init__()
-        self.study.set_validator(self._check_study, self.study.text_edited)
-
-    def _check_study(self) -> Optional[str]:
-        # `path` is None for a path typed outside the roots
-        if self.study.text != "" and self.study.path is None:
-            return f"Pick a study in {STUDIES}."
-        return None
 ```
 
 - **What the web lists.** The "…" button opens a dialog with the folders and the files of
@@ -601,15 +592,28 @@ class StudyForm(FormView):
 - **The path picked.** A file's item puts the file's path on the server in the field, and
   `path_picked` emits it. The web copies nothing, so the files beside it stay beside it.
 - **A typed path.** The user can still type any path of the server. On the web, `path` is
-  `None` for a path outside the roots, symbolic links followed. Read `path`, not `text`, and
-  show why it is `None`, as `_check_study` does above.
+  `None` for a path outside the roots, symbolic links followed. Read `path`, not `text`.
+- **The row's message.** When the user leaves the field or picks a path outside the roots, a
+  form row shows `outside_roots_text` under the field. The row's own check (`set_validator`)
+  runs only for a path inside the roots. Without one, the row's message is the roots' alone:
+  the next check clears a message that the app wrote. A form dialog's OK refuses the row
+  while the message shows. A field outside a form, such as a `FilePathInputView`, shows no
+  message: its `path` is `None`.
 - **Qt and Textual** open their dialogs in the first root while the field is empty. The user
-  can leave the roots: the app runs on the user's own machine.
+  can leave the roots: the app runs on the user's own machine. With `restrict_to_roots`,
+  Qt and Textual keep to the roots as the web does, for a path typed or picked. Set it when
+  the app serves the same folders to the users of each backend.
 - **The texts** of the dialog are `parent_folder_text`, `cancel_text`, `unreadable_folder_text`,
-  and `partial_folder_text`. The catalogs translate them.
+  and `partial_folder_text`, and the row's message is `outside_roots_text`. The catalogs
+  translate them.
 
 Every user of a web app sees the names of the folders and files in the roots. Give only the
 folders that every user may see.
+
+The checks of the field are in `composeui.core.view`, for the app's own paths, such as a
+table's path cells. `is_within_roots(path, roots)` tells whether a path is in one of the
+roots, symbolic links and `..` followed. `path_of_text(text, base_folder)` reads a typed text
+as the field does, and `text_of_path(path, base_folder)` writes a path as the field shows it.
 
 ### Relative paths
 
@@ -642,8 +646,8 @@ class MeshForm(FormView):
   reads as `~/studies/beam/inputs/model.med`. An absolute path reads as it is.
 - **A picked path inside `base_folder`** shows relative to it, and one outside it shows whole.
   `path_picked` emits the whole path in both cases.
-- **The roots check the whole path.** On the web, `path` is `None` for a relative path that
-  leads out of `server_roots`, with `..` or a symbolic link.
+- **The roots check the whole path.** On the web, or with `restrict_to_roots`, `path` is `None`
+  for a relative path that leads out of `server_roots`, with `..` or a symbolic link.
 - **The "…" button** opens its dialog in `base_folder` while the field is empty, rather than
   in the first root. On the web, `base_folder` must be inside the roots, else the dialog opens
   as it would without it.
@@ -652,6 +656,36 @@ class MeshForm(FormView):
 
 `FolderPathInputView` and `SavePathInputView` take `base_folder` too. The state does not save
 it: the app sets it, for example from the study that it opens.
+
+### Typed text rewritten
+
+Give the field `normalize_text`, a function that rewrites the typed text before `path` reads
+it. For example, an app under WSL reads a Windows path as the path of its Linux mount:
+
+```python
+from pathlib import PureWindowsPath
+
+from composeui.core.view import FormView, LabelRowFilePathInputView, child, define_view
+
+
+def linux_mount_text(text: str) -> str:
+    # C:\studies becomes /mnt/c/studies; a Linux path stays as it is
+    windows = PureWindowsPath(text)
+    if not windows.drive.endswith(":"):
+        return text
+    return "/".join(["/mnt", windows.drive[0].lower(), *windows.parts[1:]])
+
+
+@define_view
+class StudyForm(FormView):
+    study: LabelRowFilePathInputView = child(
+        LabelRowFilePathInputView, label="Study", normalize_text=linux_mount_text
+    )
+```
+
+The field still shows the text as the user typed it. `path`, the check of the roots and
+`base_folder` read the rewritten text. After a pick, the field holds the path that the dialog
+gave, and `path` reads it through `normalize_text` too: return a path of the system as it is.
 
 ## File upload
 

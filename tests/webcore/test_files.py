@@ -748,7 +748,9 @@ def test_a_file_path_with_server_roots_keeps_to_them_whatever_the_page_sends(
         ("a\0b", None),
     ]:
         handle_event(field, "change", {"value": typed})
-        assert study.path == path, typed
+        # the row says why: the web keeps to the roots without `restrict_to_roots`
+        message = "" if path else study.outside_roots_text
+        assert (study.path, study.log_message) == (path, message), typed
 
 
 def test_a_path_that_lists_the_server_s_files_refuses_an_upload_its_page_never_sends(

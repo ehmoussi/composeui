@@ -142,6 +142,9 @@ from composeui.core._views.files import (
     SavePathInputView,
     StreamContent,
     UploadedFile,
+    is_within_roots,
+    path_of_text,
+    text_of_path,
 )
 from composeui.core._views.forms import (
     FormLabelRowView,
@@ -504,10 +507,13 @@ __all__ = [
     "find_in_lines",
     "format_date",
     "grid_cell",
+    "is_within_roots",
     "join_text",
     "notify_renderer",
     "parse_date",
+    "path_of_text",
     "replace_cell",
+    "text_of_path",
 ]
 
 

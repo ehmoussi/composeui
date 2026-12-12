@@ -82,6 +82,7 @@ not in the package: run them from a clone of the repository (see
   - [File path input](user-guide/widgets.md#file-path-input)
     - [Files on the server](user-guide/widgets.md#files-on-the-server)
     - [Relative paths](user-guide/widgets.md#relative-paths)
+    - [Typed text rewritten](user-guide/widgets.md#typed-text-rewritten)
   - [File upload](user-guide/widgets.md#file-upload)
     - [Several files at once](user-guide/widgets.md#several-files-at-once)
     - [Files dropped on an area](user-guide/widgets.md#files-dropped-on-an-area)

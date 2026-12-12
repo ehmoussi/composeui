@@ -124,6 +124,10 @@ _SERVER_LIST_TEXTS = (
 )
 
 
+#: what `path` reads and the message a form row's log shows, which the field doesn't show
+_PATH_CHECKS = ("restrict_to_roots", "normalize_text", "outside_roots_text")
+
+
 class _QtPathInputRenderer(QtWidgetRenderer[TPathView, QFilePathField]):
     """A field typing a path, then a "…" button opening one of Qt's dialogs (`ask`)."""
 
@@ -139,6 +143,8 @@ class _QtPathInputRenderer(QtWidgetRenderer[TPathView, QFilePathField]):
                 # read by the dialog each time it opens
                 "server_roots": lambda _view, _rendered_object, _value: None,
                 "base_folder": lambda _view, _rendered_object, _value: None,
+                # read by `path`; a form row's log shows the message
+                **dict.fromkeys(_PATH_CHECKS, lambda _view, _rendered_object, _value: None),
                 # the web's list of the server's files only
                 **dict.fromkeys(_SERVER_LIST_TEXTS, lambda _view, _rendered_object, _value: None),
             }
