@@ -80,15 +80,15 @@ class Frame:
     A tone, e.g. ``Frame(title="Error", tone=Tone.ERROR)``, gives the frame's border and
     background its color in the theme. The views inside keep their own.
 
-    On the web, ``Frame(card=True)`` draws the frame as a card: a background and a shadow
-    as well as the border, e.g. for the sections of a page without a card around it
-    (`PageView.has_card`). Qt and Textual draw it as any other frame.
+    ``Frame(card=True)`` marks the frame as a card, e.g. for the sections of a page without a
+    card around it (`PageView.has_card`). Each backend draws it as any other frame; a web
+    stylesheet selects it by ``[data-cui-card]``.
     """
 
     title: str = ""
     #: the color of its border and background, e.g. an error's: None for a plain border
     tone: Optional[Tone] = None
-    #: whether the web draws it as a card, with a background and a shadow
+    #: whether it is a card, which a web stylesheet selects by ``[data-cui-card]``
     card: bool = False
 
     def translated(self, translate: Translate) -> Frame:
