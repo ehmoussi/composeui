@@ -19,7 +19,7 @@ from typing_extensions import override
 from composeui.core.colorscale import text_color
 from composeui.core.signal import Signal, SignalNoArgs
 from composeui.textualcore.widgets.composeenlarge import Enlargeable
-from composeui.textualcore.widgets.composefiltertable import ComposeFilterBar
+from composeui.textualcore.widgets.composefiltertable import ComposeFilterBar, mark_in_column
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -328,6 +328,21 @@ class ComposeDataFilterTable(Enlargeable, Vertical):
     DEFAULT_CSS = """
     ComposeDataFilterTable {
         height: 1fr;
+        /* as tall as its rows, at most the screen: see `mark_in_column` */
+        &.-in-column {
+            height: auto;
+            & > ComposeSourceTable {
+                height: auto;
+                max-height: 100vh;
+            }
+        }
+        &.-maximized {
+            height: 1fr;
+            & > ComposeSourceTable {
+                height: 1fr;
+                max-height: 100%;
+            }
+        }
         & > Static.empty {
             color: $text-muted;
             text-align: center;
@@ -349,3 +364,8 @@ class ComposeDataFilterTable(Enlargeable, Vertical):
         yield self.bar
         yield self.table
         yield self.empty
+
+    # Textual runs a message's handler of each class of the MRO: `Enlargeable`'s runs too
+    @override
+    def on_mount(self) -> None:
+        mark_in_column(self)

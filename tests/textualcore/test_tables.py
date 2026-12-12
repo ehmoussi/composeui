@@ -15,6 +15,7 @@ from rich.color import Color
 from rich.style import Style
 from textual.app import App
 from textual.binding import Binding
+from textual.containers import VerticalScroll
 from textual.coordinate import Coordinate
 from textual.screen import ModalScreen
 from textual.widgets import (
@@ -28,14 +29,23 @@ from composeui.core._views.tables import SOURCE_TABLE_WINDOW
 from composeui.core.application import _add_reference_to_signals
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    ButtonView,
     CellStyle,
     CellWidget,
     EditRefusedError,
     ListSource,
     MainView,
+    Orientation,
+    PageView,
+    Router,
     SelectionMode,
     SourceTableView,
+    SplitterView,
     T,
+    TableView,
+    VerticalView,
+    View,
+    child,
     define_view,
     replace_cell,
 )
@@ -90,8 +100,6 @@ if TYPE_CHECKING:
     from textual.binding import BindingType
     from textual.pilot import Pilot
     from textual.screen import Screen
-
-    from composeui.core.view import TableView
 
 from tests.growth import growth
 from tests.textualcore.support import (
@@ -2018,3 +2026,139 @@ async def test_a_link_cell_has_a_link_s_color_in_each_theme() -> None:
         light, shown = cell_and_link_colors()
         assert light == shown
         assert box.table.cursor_coordinate == Coordinate(1, 1)  # not drawn from scratch
+
+
+def _long_table() -> TableView:
+    """Get a table of more rows than a terminal has lines, that the user can enlarge."""
+    return TableView(can_enlarge=True, headers=["Run"], rows=[[f"run {row}"] for row in range(200)])
+
+
+def _long_source_table() -> SourceTableView:
+    """Get a large table of more rows than a terminal has lines, that the user can enlarge."""
+    return SourceTableView(
+        can_enlarge=True,
+        source=ListSource(
+            Room, {"name": "Room"}, [Room(f"room {row}", 20.0) for row in range(200)]
+        ),
+    )
+
+
+#: a table of each kind, each drawn by its own widget
+_LONG_TABLES = pytest.mark.parametrize("make_table", [_long_table, _long_source_table])
+
+
+@define_view
+class _TableColumn(VerticalView):
+    table: View = Factory(TableView)
+    cancel: ButtonView = child(ButtonView, text="Cancel")
+
+
+@define_view
+class _RunsPage(PageView):
+    route = "runs"
+    page_title = "Runs"
+
+    runs: _TableColumn = Factory(_TableColumn)
+    details: ButtonView = child(ButtonView, text="Details")
+
+
+@define_view
+class _RunsRouter(Router):
+    runs: _RunsPage = Factory(_RunsPage)
+
+
+@define_view
+class _RunsMainView(MainView):
+    router: _RunsRouter = Factory(_RunsRouter)
+
+
+@define_view
+class _TableAloneMainView(MainView):
+    table: View = Factory(TableView)
+
+
+@define_view
+class _TableOverButton(SplitterView):
+    orientation = Orientation.VERTICAL
+
+    table: View = Factory(TableView)
+    run: ButtonView = child(ButtonView, text="Run")
+
+
+@define_view
+class _SplitterMainView(MainView):
+    splitter: _TableOverButton = Factory(_TableOverButton)
+
+
+@pytest.mark.asyncio
+@_LONG_TABLES
+async def test_a_page_scrolls_to_the_view_under_a_long_table_in_a_column(
+    make_table: Callable[[], View],
+) -> None:
+    view = _RunsMainView(router=_RunsRouter(runs=_RunsPage(runs=_TableColumn(table=make_table()))))
+    app = _app_of(view)
+    table = _widget(view.router.runs.runs.table)
+    details = _widget(view.router.runs.details)
+    async with app.run_test(size=(80, 30)) as pilot:
+        scroll = app.screen.query_one(VerticalScroll)
+        # laid out with its rows: the end to scroll to is the page's whole height
+        await _wait_until(pilot, lambda: table.region.height >= scroll.region.height)
+        scroll.scroll_end(animate=False)
+        await _wait_until(pilot, lambda: scroll.region.contains_region(details.region))
+
+
+@pytest.mark.asyncio
+@_LONG_TABLES
+async def test_a_long_table_alone_in_the_window_takes_the_window_s_height(
+    make_table: Callable[[], View],
+) -> None:
+    view = _TableAloneMainView(table=make_table())
+    app = _app_of(view)
+    table = _widget(view.table)
+    async with app.run_test(size=(80, 30)) as pilot:
+        scroll = app.screen.query_one(VerticalScroll)
+        await _wait_until(pilot, lambda: table.region.height == scroll.region.height)
+
+
+@pytest.mark.asyncio
+@_LONG_TABLES
+async def test_an_enlarged_long_table_of_a_column_shows_its_rows_above_the_footer(
+    make_table: Callable[[], View],
+) -> None:
+    view = _RunsMainView(router=_RunsRouter(runs=_RunsPage(runs=_TableColumn(table=make_table()))))
+    app = _app_of(view)
+    widget = _widget(view.router.runs.runs.table)
+    assert isinstance(widget, (ComposeFilterTable, ComposeDataFilterTable))
+    async with app.run_test(size=(80, 30)) as pilot:
+        await _wait_until(pilot, lambda: widget.table.region.area > 0)
+        widget.table.focus()
+        await pilot.press("f")
+        # as tall as the enlarged widget, not as the screen: the footer would hide its last line
+        await _wait_until(
+            pilot,
+            lambda: (
+                app.screen.maximized is widget
+                and widget.table.region.height == widget.region.height
+                and widget.region.contains_region(widget.table.region)
+            ),
+        )
+
+
+@pytest.mark.asyncio
+@_LONG_TABLES
+async def test_a_long_table_in_a_splitter_s_pane_shows_its_rows_in_the_pane(
+    make_table: Callable[[], View],
+) -> None:
+    view = _SplitterMainView(splitter=_TableOverButton(table=make_table()))
+    app = _app_of(view)
+    widget = _widget(view.splitter.table)
+    assert isinstance(widget, (ComposeFilterTable, ComposeDataFilterTable))
+    async with app.run_test(size=(80, 30)) as pilot:
+        # the pane is shorter than the screen: the table scrolls its rows in it
+        await _wait_until(
+            pilot,
+            lambda: (
+                0 < widget.region.height < app.screen.size.height
+                and widget.table.region.height == widget.region.height
+            ),
+        )

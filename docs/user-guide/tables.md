@@ -27,6 +27,10 @@ runs: RecordTableView[Run] = child(
   the records are your own classes, which ComposeUI can't watch. Set new `records`, with a new
   record made by `attrs.evolve`.
 - **Selection.** Read `selected_record`, or `selected_records`.
+- **Height on Textual.** In a page, a tab, or a column, the table is as tall as its rows, but
+  not taller than the terminal. It scrolls its other rows, and the page scrolls to the views
+  under the table. Where the window sets its height, such as alone in the window or in a pane
+  of a vertical `SplitterView`, the table is not taller than that height.
 - **Activation.** Connect to `row_activated` to open a row: a double click, or Enter, emits the
   row's index in `rows`. A double click on a cell that edits, or on a button or a link, does not. On
   Textual and the web, Enter also selects the row first.
@@ -838,6 +842,8 @@ What each backend shows:
   - "Export CSV…", above the rows and in their context menu, asks where to save the file.
   - While a job orders the rows, the cursor over them is busy.
 - **Textual** draws the headers on the first line, then only the lines on screen.
+  - In a page, a tab, or a column, the table is as tall as its rows, but not taller than the
+    terminal, as a table of records. Elsewhere, it takes all the free lines.
   - A cursor marks a row. The arrow keys, Page Up, Page Down, Home, and End move it.
   - Space selects the row of the cursor, and Shift+Space or Shift+click a range. Enter or
     a double click activates the row.
