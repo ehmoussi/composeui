@@ -815,7 +815,9 @@ What each backend does:
 ### Files dropped on an area
 
 Set `drop_area=True` to show the view as an area that takes the files the user drops on it, with
-the button inside. Use it for the first step of a task, such as the files of a new study.
+the button inside. Use it for the first step of a task, such as the files of a new study. On the
+web, the area is a row: an icon, its texts, and the button at its end. Its texts already say what
+to drop, so it shows no `empty_text`, only the files' names once it holds some.
 
 ![An outlined upload area contains a Choose files button](../images/guide/file-drop-area-web.png)
 
@@ -1277,7 +1279,7 @@ A slider takes at most 2,147,483,647 steps from `minimum` to `maximum`, as many 
 count. A range of more steps raises `ValueError`. To widen a range that way, set a larger `step`
 first, then the new `maximum`. This applies to every slider, the range sliders too.
 
-The track shows in the accent color up to the handle. Set `is_filled` to `False` when the value is
+The track is filled up to the handle. Set `is_filled` to `False` when the value is
 a position and not an amount, for example a balance from -1 to 1. The track then shows the same
 on both sides of the handle. On Qt, a style that never fills the track, such as `Windows`, looks
 the same with both values.
