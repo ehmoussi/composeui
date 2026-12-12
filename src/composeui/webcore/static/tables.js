@@ -3,10 +3,12 @@
 (function () {
   /* a double click on a table's row, or Enter, activates it, unless on a cell's field,
      widget or editable text; a row with `data-activate-on-click`, a click without Ctrl,
-     Shift or Meta instead of the double click, whose second click does nothing. Posted
-     after the click or Enter selecting it, so the server handles it after (see
-     `webcore/order.py`); not from the row, which htmx would make wait
-     for its selection's answer, then drop, the answer swapping the row out. Captured, as
+     Shift or Meta instead of the double click, whose second click does nothing. On a row
+     with `data-expand-on-click`, that click expands or collapses the row's detail instead,
+     if it has one (its button), and the double click does nothing: Enter still activates
+     it. Posted after the click or Enter selecting it, so the server handles it after (see
+     `webcore/order.py`); not from the row, which htmx would make wait for its selection's
+     answer, then drop, the answer swapping the row out. Captured, as
      `page.js`'s Enter, which runs first: it dispatches the `activate` selecting the row. */
   document.addEventListener("keydown", function (event) {
     var target = /** @type {Element} */ (event.target);
@@ -49,15 +51,21 @@
   function activateRow(target, how) {
     var row = rowOf(target);
     if (row === null) return;
-    var onClick = "activateOnClick" in row.dataset;
+    var expands = "expandOnClick" in row.dataset;
+    var onClick = expands || "activateOnClick" in row.dataset;
     if ((how === "click" && !onClick) || (how === "dblclick" && onClick)) return;
+    var event = "activate_row";
+    if (how === "click" && expands) {
+      if (row.querySelector(":scope > td > button[aria-expanded]") === null) return; // no detail
+      event = "toggle_detail";
+    }
     var body = /** @type {HTMLElement} */ (row.parentElement);
-    /* the rows' version: the server opens the row selected if the select posted before
-       gave new rows */
+    /* the rows' version: the server opens (or expands) the row selected if the select
+       posted before gave new rows */
     var version = how === "dblclick" ? firstVersion(body) : body.dataset.version;
     htmx.ajax("post", /** @type {string} */ (row.getAttribute("hx-post")), {
       source: body,
-      values: {event: "activate_row", row: row.dataset.activate, version: version},
+      values: {event: event, row: row.dataset.activate, version: version},
       swap: "none"
     });
   }

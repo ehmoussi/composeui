@@ -13,12 +13,14 @@ from typing import TYPE_CHECKING, Any, Callable, ClassVar, Final
 
 import attrs
 from markupsafe import Markup, escape
-from typing_extensions import Protocol, override
+from typing_extensions import Protocol, assert_never, override
 
 from composeui.core._views.files import is_within_roots
 from composeui.core._views.tables import (
     PLAIN_CELL,
+    ClickAction,
     SourceTableByPosition,
+    click_action,
     split_pattern,
 )
 from composeui.core.colorscale import text_color
@@ -105,6 +107,7 @@ class TableViewLike(ViewLike, Protocol):
     selection_changed: Signal[list[int]]
     row_activated: Signal[int]
     activates_on_click: bool
+    expands_on_click: bool
     editable_columns: list[int]
     cell_edited: Signal[int, int, str]
     cell_widgets: dict[int, CellWidget]
@@ -126,6 +129,7 @@ class TableViewLike(ViewLike, Protocol):
     def row_has_detail(self, row: int) -> bool: ...
     def expanded_details(self) -> dict[int, View]: ...
     def toggle_detail(self, row: int) -> None: ...
+    def toggle_selected_detail(self) -> None: ...
 
     def refusing(self, message: str) -> contextlib.AbstractContextManager[None]: ...
     def edit_cell(
@@ -579,7 +583,9 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
     Selecting several, the table is a grid whose rows are each selected or not
     (`aria-selected`), and a click adds or removes its row. A double click on a row, or
     Enter, then activates it, posted by `tables.js`; with `activates_on_click`, a click
-    instead of a double click (`data-activate-on-click`).
+    instead of a double click (`data-activate-on-click`). With `expands_on_click`, a click
+    instead expands or collapses the row's detail, posted with the rows' version as
+    activating it is, and a double click does nothing more (`data-expand-on-click`).
 
     Double clicking a cell of `editable_columns`, or pressing F2 on its row (see
     `tables.js`), edits it. The table comes back with a field in the cell, named by its
@@ -649,6 +655,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 "file_texts": self._mark_dirty,
                 "selection_mode": self._mark_dirty,
                 "activates_on_click": self._part_marker("body"),
+                "expands_on_click": self._part_marker("body"),
                 "rows": self._refresh_rows,
                 "sortable_columns": self._mark_dirty,
                 "filterable_columns": self._mark_dirty,
@@ -1082,7 +1089,12 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             widget_id=self.widget_id,
             index=index,
             selected=selected,
-            on_click=_on_click(self._view.activates_on_click),
+            on_click=_click_marker(
+                click_action(
+                    activates=self._view.activates_on_click,
+                    expands=self._view.expands_on_click,
+                )
+            ),
             cells=cells,
         )
 
@@ -1566,6 +1578,10 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             self._view.row_activated.emit(row)
 
     def _toggle_detail(self, form: Mapping[str, str]) -> None:
+        if "version" in form and form["version"] != str(self._version):
+            # a click on the row, not its button: as in `_activate_row`
+            self._view.toggle_selected_detail()
+            return
         row = self._posted_row(form)
         if row is not None:
             self._view.toggle_detail(row)
@@ -1796,6 +1812,17 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
 def _on_click(activates: bool) -> Markup:
     """Mark a row that a click activates, for `tables.js`."""
     return Markup(" data-activate-on-click") if activates else Markup()
+
+
+def _click_marker(action: ClickAction) -> Markup:
+    """Mark a row as what a click on it does, for `tables.js`."""
+    if action is ClickAction.NONE:
+        return Markup()
+    if action is ClickAction.ACTIVATE:
+        return Markup(" data-activate-on-click")
+    if action is ClickAction.EXPAND:
+        return Markup(" data-expand-on-click")
+    assert_never(action)
 
 
 class SourceTableViewLike(ViewLike, Protocol):

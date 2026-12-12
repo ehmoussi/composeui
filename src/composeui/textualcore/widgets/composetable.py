@@ -13,7 +13,7 @@ from textual.widgets import DataTable, Input, Label, OptionList
 from typing_extensions import override
 
 from composeui.core._views.files import with_extension
-from composeui.core._views.tables import PLAIN_CELL
+from composeui.core._views.tables import PLAIN_CELL, ClickAction
 from composeui.core.signal import Signal, SignalNoArgs
 from composeui.core.view import (
     CHECKED_TEXTS,
@@ -159,8 +159,9 @@ class ComposeTable(DataTable[Text]):
     the user changes them, re-emitting `DataTable`'s messages through a plain composeui
     `Signal` a renderer can connect to (see `ComposeRadioSet`). `row_activated` emits a
     row on Enter, after its selection, and on a double click that edits or clicks nothing.
-    With `activates_on_click`, a click without Ctrl or Shift on such a cell emits it, after
-    selecting the row, and the double click doesn't emit it again.
+    With `click_action`, a click without Ctrl or Shift on such a cell emits it, or else
+    `detail_toggled` if the row has a detail, after selecting the row; the double click
+    then doesn't emit it again, nor `row_activated`.
 
     The user edits the cells of `editable_columns` in a `ComposeRowEditor`: F2 opens it
     on the cursor's row, a double click on the clicked cell's. It types paths too, whose
@@ -217,6 +218,8 @@ class ComposeTable(DataTable[Text]):
         self.row_activated: Signal[int] = Signal()
         #: the user's gesture opened its row, which new rows moved: the selection says where
         self.selected_activated: SignalNoArgs = SignalNoArgs()
+        #: the user's click expanded or collapsed its row, which new rows moved: as above
+        self.selected_toggled: SignalNoArgs = SignalNoArgs()
         self.cell_edited: Signal[int, int, str] = Signal()
         self.header_clicked: Signal[int] = Signal()
         self.cell_clicked: Signal[int, int] = Signal()
@@ -227,8 +230,8 @@ class ComposeTable(DataTable[Text]):
         self.detail_rows: frozenset[int] = frozenset()
         self.expanded_rows: frozenset[int] = frozenset()
         self.editable_columns: list[int] = []
-        #: whether a click activates a row too, instead of a double click
-        self.activates_on_click = False
+        #: what a click does beside selecting a row, instead of a double click
+        self.click_action = ClickAction.NONE
         self.cell_widgets: dict[int, CellWidget] = {}
         #: the widget of each cell, by its row and column; `cell_widgets` are the columns'
         self.widget_of: Callable[[int, int], CellWidget | None] = lambda _row, _column: None
@@ -481,23 +484,33 @@ class ComposeTable(DataTable[Text]):
             self._open_clicked(event, row, version)
 
     def _open_clicked(self, event: events.Click, row: int, version: int) -> None:
-        """Open the row clicked, as `activates_on_click` says, if its rows are still those shown.
+        """Act on the row clicked, as `click_action` says, if its rows are still those shown.
 
         `version` is the rows' version as the click came. When the click's selection, or its
         first click's, gave new rows, the click opens the row selected, and stops
         `DataTable`'s own click handler, which would select the row now under the pointer.
         """
-        if self.activates_on_click:
+        if self.click_action is not ClickAction.NONE:
             if event.chain == 1 and not (event.ctrl or event.shift):
                 # selected first, as Enter does; `DataTable`'s click then moves no cursor
                 self.move_cursor(row=row, animate=False)
                 self._select(row)
-                if not self._activate(row, version):
+                if not self._act(row, version):
                     event.prevent_default()
             elif self._version != self._click_version:
                 event.prevent_default()  # its first click opened the row
         elif event.chain == _DOUBLE_CLICK and not self._activate(row, self._click_version):
             event.prevent_default()
+
+    def _act(self, row: int, version: int) -> bool:
+        """Open the row a click acted on, or expand it, as `_activate` says for opening."""
+        if self.click_action is ClickAction.ACTIVATE:
+            return self._activate(row, version)
+        if self._version == version:
+            self.detail_toggled.emit(row)  # the view ignores a row without a detail
+            return True
+        self.selected_toggled.emit()
+        return False
 
     def _activate(self, row: int, version: int) -> bool:
         """Emit the row a gesture opened, or else where the selection moved it.

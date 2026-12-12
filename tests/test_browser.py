@@ -7643,15 +7643,19 @@ def _heatmap_ranges(figure: Locator) -> list[float]:
 
 
 class _OrdersApp(WebApplication[OrdersMainView]):
-    """Orders whose rows open at a click: the status bar says which opened."""
+    """Orders whose rows open (or expand) at a click: the status bar says which opened."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, expands: bool = False) -> None:
         super().__init__(build_main_view=OrdersMainView)
+        self._expands = expands
 
     @override
     def setup_session(self, main_view: OrdersMainView) -> None:
         main_view.status_bar.timeout = 0
-        main_view.orders.activates_on_click = True
+        if self._expands:
+            main_view.orders.expands_on_click = True
+        else:
+            main_view.orders.activates_on_click = True
 
         def opened(row: int) -> None:
             main_view.status_bar.message = f"Opened {main_view.orders.records[row].number}"
@@ -7688,6 +7692,49 @@ def test_a_row_s_button_shows_its_detail_whose_clicks_stay_in_it(browser: Browse
             page.keyboard.press("Enter")
         expect(pump).to_have_count(0)
         expect(status_bar).to_have_text("")
+
+
+def test_a_click_on_a_row_expands_it_once_unless_on_its_button_or_without_a_detail(
+    browser: Browser,
+) -> None:
+    with (
+        _serve(_OrdersApp(expands=True).create_starlette_app()) as url,
+        browser.new_context(base_url=url) as context,
+    ):
+        page = context.new_page()
+        posted: list[str] = []  # the rows' toggles and openings, in order
+
+        def note(request: PageRequest) -> None:
+            event = parse_qs(request.post_data or "").get("event", [""])[0]
+            if event in ("toggle_detail", "activate_row"):
+                posted.append(event)
+
+        page.on("request", note)
+        page.goto("/")
+        martin = page.get_by_role("row").filter(has_text="Martin").first
+        dupont = page.get_by_role("row").filter(has_text="Dupont").first
+        bernard = page.get_by_role("row").filter(has_text="Bernard").first
+        pump = page.get_by_role("row", name="Pump 2", exact=True)
+        valve = page.get_by_role("row", name="Valve 4", exact=True)
+        status_bar = page.locator("footer")
+
+        martin.get_by_text("101").click()  # selected, then expanded
+        expect(pump).to_be_visible()
+        expect(martin).to_have_attribute("aria-current", "true")
+        with _posted(page):  # its button reports its click, and expands nothing
+            martin.get_by_role("button", name="Call").click()
+        expect(pump).to_be_visible()
+        bernard.get_by_text("103").dblclick()  # its first click expands it, only
+        expect(valve).to_be_visible()
+        dupont.get_by_text("102").click()  # no detail: only selected
+        expect(dupont).to_have_attribute("aria-current", "true")
+        with _posted(page):  # Enter still opens the row; posted after the clicks' posts
+            page.keyboard.press("Enter")
+        expect(status_bar).to_have_text("Opened 102")
+        # none for the double click's second click, nor for 102's row
+        assert posted == ["toggle_detail", "toggle_detail", "activate_row"]
+        expect(pump).to_be_visible()
+        expect(valve).to_be_visible()
 
 
 def test_a_row_s_menu_opens_by_its_button_or_the_menu_key_and_moves_by_arrows(

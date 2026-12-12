@@ -109,6 +109,28 @@ class SelectionMode(enum.Enum):
     MULTIPLE = enum.auto()
 
 
+class ClickAction(enum.Enum):
+    """What a click on a row's cell that edits or clicks nothing does, beside selecting it.
+
+    The backends' choice, from `activates_on_click` and `expands_on_click` (see
+    `click_action`): a double click then doesn't do it again, nor open the row.
+    """
+
+    #: nothing more: a double click opens the row
+    NONE = enum.auto()
+    #: it opens the row (`row_activated`)
+    ACTIVATE = enum.auto()
+    #: it expands or collapses the row's detail, if it has one
+    EXPAND = enum.auto()
+
+
+def click_action(*, activates: bool, expands: bool) -> ClickAction:
+    """Get what a click on a row does, from the table's `activates_on_click` and expansion."""
+    if activates:
+        return ClickAction.ACTIVATE
+    return ClickAction.EXPAND if expands else ClickAction.NONE
+
+
 def replace_cell(rows: list[list[str]], row: int, column: int, text: str) -> list[list[str]]:
     """Return `rows` with `text` in a cell, as new lists: a row short of it is filled with ""."""
     cells = [*rows[row], *[""] * (column + 1 - len(rows[row]))]
@@ -1036,6 +1058,22 @@ class TableMixin:
             msg = f"Cannot set {name}.selected_rows to {rows}: the table selects a single row."
             raise ValueError(msg)
 
+    def _check_activates_on_click(self, _attribute: attrs.Attribute[Any], activates: bool) -> None:
+        if activates and self.expands_on_click:
+            msg = (
+                f"Cannot set {type(self).__name__}.activates_on_click to True: a click expands"
+                " the rows (expands_on_click). Set expands_on_click to False first."
+            )
+            raise ValueError(msg)
+
+    def _check_expands_on_click(self, _attribute: attrs.Attribute[Any], expands: bool) -> None:
+        if expands and self.activates_on_click:
+            msg = (
+                f"Cannot set {type(self).__name__}.expands_on_click to True: a click opens"
+                " the rows (activates_on_click). Set activates_on_click to False first."
+            )
+            raise ValueError(msg)
+
     def _check_header_groups(
         self, _attribute: attrs.Attribute[Any], groups: list[HeaderGroup]
     ) -> None:
@@ -1198,7 +1236,13 @@ class TableMixin:
     #: the user opened a row (a double click, Enter): its index in `rows`
     row_activated: Signal[int] = attrs.Factory(Signal[int])
     #: whether a click opens a row too, instead of a double click: the app's, not a study's
-    activates_on_click: bool = attrs.field(default=False, metadata={OMIT: True})
+    activates_on_click: bool = attrs.field(
+        default=False, validator=[_check_activates_on_click], metadata={OMIT: True}
+    )
+    #: whether a click expands or collapses a row's detail too (`RecordTableView`): the app's
+    expands_on_click: bool = attrs.field(
+        default=False, validator=[_check_expands_on_click], metadata={OMIT: True}
+    )
     editable_columns: list[int] = attrs.Factory(list[int])
     cell_edited: Signal[int, int, str] = attrs.Factory(Signal[int, int, str])
     #: `rows` holds the user's edit: its row, its column and the cell's text
@@ -1555,6 +1599,16 @@ class TableMixin:
     def toggle_detail(self, row: int) -> None:
         """Expand or collapse a row's detail, as the user's click does: no row has one here."""
 
+    def toggle_selected_detail(self) -> None:
+        """Expand or collapse the detail of the row selected, the only one, as a click did.
+
+        For a click whose selection's callbacks gave new rows: the row it selected has
+        moved, or is gone and nothing is selected. Selecting several, nothing says which row
+        the click meant, and nothing changes.
+        """
+        if self.selection_mode is SelectionMode.SINGLE and len(self.selected_rows) == 1:
+            self.toggle_detail(self.selected_rows[0])
+
     def _cell_text(self, row: int, column: int) -> str:
         cells = self.rows[row]
         return cells[column] if column < len(cells) else ""
@@ -1745,16 +1799,20 @@ class RecordTableView(TableView, Generic[RecordT]):
     record's parts. A subclass builds a record's detail (`build_detail`), and `has_detail`
     says which records have one: all of them by default. Such a row starts with a button,
     whose click expands or collapses it without selecting or opening it, and
-    `expanded_changed` emits the rows expanded. `expanded_rows` holds them, and the app sets
-    them too. A detail is built when its row first expands, and kept while collapsed, so
-    it keeps what the user did in it. New records keep each record's detail and expansion,
-    told by its key (`detail_key`), as `ListView` keeps its views: a changed record keeps
-    its detail if `update_detail` shows the change in it, else it gets a new one. A record
-    the user edited in the table keeps both under its new key, and an edit giving it another
-    record's key is refused. The search finds a row by its detail's text too (`detail_text`).
-    The details and the expansion are the app's, not study data: never saved, loaded or
-    reset. On Textual, whose tables show only text, the details show under the table, each
-    with its row's text as its title.
+    `expanded_changed` emits the rows expanded. With `expands_on_click`, a click on a cell
+    that doesn't edit or click selects the row and expands or collapses it too, and the
+    double click does it once, opening nothing: Enter still opens the row. A click with Ctrl
+    or Shift only selects. A click does one thing: `expands_on_click` and
+    `activates_on_click` can't both be set. `expanded_rows` holds the rows expanded, and the
+    app sets them too. A detail is built when its row first expands, and kept while
+    collapsed, so it keeps what the user did in it. New records keep each record's detail
+    and expansion, told by its key (`detail_key`), as `ListView` keeps its views: a changed
+    record keeps its detail if `update_detail` shows the change in it, else it gets a new
+    one. A record the user edited in the table keeps both under its new key, and an edit
+    giving it another record's key is refused. The search finds a row by its detail's text
+    too (`detail_text`). The details and the expansion are the app's, not study data: never
+    saved, loaded or reset. On Textual, whose tables show only text, the details show under
+    the table, each with its row's text as its title.
     """
 
     def _reconcile_columns(

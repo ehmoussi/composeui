@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from typing_extensions import Protocol, override
 
-from composeui.core._views.tables import SourceTableByPosition
+from composeui.core._views.tables import SourceTableByPosition, click_action
 from composeui.core.registry import RendererType
 from composeui.core.renderer import ViewLike
 from composeui.core.view import ActionView, CellKind, SelectionMode, SeparatorAction
@@ -239,6 +239,8 @@ class TableViewLike(ViewLike, Protocol):
     shown_rows: list[int]
     selection_changed: Signal[list[int]]
     row_activated: Signal[int]
+    activates_on_click: bool
+    expands_on_click: bool
     editable_columns: list[int]
     cell_edited: Signal[int, int, str]
     cell_widgets: dict[int, CellWidget]
@@ -255,6 +257,7 @@ class TableViewLike(ViewLike, Protocol):
     def row_has_detail(self, row: int) -> bool: ...
     def expanded_details(self) -> dict[int, View]: ...
     def toggle_detail(self, row: int) -> None: ...
+    def toggle_selected_detail(self) -> None: ...
     def open_row_menu(self, row: int) -> bool: ...
 
     def edit_cell(
@@ -297,6 +300,7 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
                 "filter_texts": self._refresh_filter_texts,
                 "selection_mode": self._refresh_selection_mode,
                 "activates_on_click": self._refresh_activates_on_click,
+                "expands_on_click": self._refresh_expands_on_click,
                 # shown with `shown_rows`, which the view always sends next
                 "rows": lambda _view, _table, _value: None,
                 "sortable_columns": self._refresh_sort,
@@ -341,6 +345,7 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
             table.selected_rows_changed.connect(self._update_selected_rows)
             table.row_activated.connect(self._activate_row)
             table.selected_activated.connect(self._view.activate_selected)
+            table.selected_toggled.connect(self._view.toggle_selected_detail)
             table.cell_edited.connect(self._update_cell)
             table.cell_clicked.connect(self._click_cell)
             table.check_all_clicked.connect(self._check_all)
@@ -427,9 +432,20 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
 
     @staticmethod
     def _refresh_activates_on_click(
-        _view: TableViewLike, rendered_object: ComposeFilterTable, value: bool
+        view: TableViewLike, rendered_object: ComposeFilterTable, value: bool
     ) -> None:
-        rendered_object.table.activates_on_click = value
+        # the view's field changes after its renderer hears of it
+        rendered_object.table.click_action = click_action(
+            activates=value, expands=view.expands_on_click
+        )
+
+    @staticmethod
+    def _refresh_expands_on_click(
+        view: TableViewLike, rendered_object: ComposeFilterTable, value: bool
+    ) -> None:
+        rendered_object.table.click_action = click_action(
+            activates=view.activates_on_click, expands=value
+        )
 
     @staticmethod
     def _refresh_selection_mode(

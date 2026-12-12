@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Callable, Optional
 
 from qtpy.QtCore import QEvent, QObject, QPoint, QRect
 from qtpy.QtGui import QColor, QMouseEvent, QPainter, QPalette
@@ -21,7 +21,8 @@ class QRowHover(QObject):
     A hand cursor would say that a click opens the row, but it stays shown on Wayland once
     the table hides under the pointer: the row has a light tint of the highlight color
     instead. The table calls `paint` after painting its rows. The pointer's moves repaint a
-    row only when it changes rows.
+    row only when it changes rows. Only the rows that `tints` accepts are tinted: those a
+    click acts on. The table calls `follow` when they change.
     """
 
     def __init__(self, table: QTableView) -> None:
@@ -30,10 +31,12 @@ class QRowHover(QObject):
         self._is_active = False
         #: where the pointer is in the viewport; None: outside it
         self._position: Optional[QPoint] = None
-        #: the row under the pointer, -1 for none
+        #: the row under the pointer, -1 for none or one not tinted
         self.row = -1
+        #: whether a row is tinted under the pointer
+        self.tints: Callable[[int], bool] = _every_row
         # the rows move under a pointer that stays still
-        table.verticalScrollBar().valueChanged.connect(self._follow)
+        table.verticalScrollBar().valueChanged.connect(self.follow)
 
     def set_active(self, *, is_active: bool) -> None:
         if is_active == self._is_active:
@@ -48,22 +51,25 @@ class QRowHover(QObject):
             self._position = None  # seen last while active: no longer followed
         # the moves without a button come only while the table asks for them
         viewport.setMouseTracking(is_active)
-        self._follow()
+        self.follow()
 
     @override
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if isinstance(event, QMouseEvent) and event.type() == QEvent.Type.MouseMove:
             self._position = event.position().toPoint()
-            self._follow()
+            self.follow()
         elif event.type() == QEvent.Type.Leave:
             self._position = None
-            self._follow()
+            self.follow()
         return False
 
-    def _follow(self) -> None:
+    def follow(self) -> None:
+        """Tint the row under the pointer, if `tints` accepts it, and no other."""
         row = -1
         if self._position is not None:
             row = self._table.rowAt(self._position.y())
+            if row >= 0 and not self.tints(row):
+                row = -1
         if row != self.row:
             self._repaint(self.row)
             self.row = row
@@ -90,3 +96,7 @@ class QRowHover(QObject):
             painter.fillRect(self._rect(self.row), color)
         finally:
             painter.end()
+
+
+def _every_row(_row: int) -> bool:
+    return True

@@ -2103,6 +2103,100 @@ def test_a_row_s_arrow_shows_its_detail_under_its_cells_without_selecting_the_ro
     assert _is_under_cells(table, 0, box, cells)
 
 
+def _shown_orders(view: OrdersMainView, qtbot: QtBot) -> QTextTableView:
+    """Show the orders' window, its table expanding on a click, and get the table."""
+    view.orders.expands_on_click = True
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(700, 500)
+    window.show()
+    qtbot.waitExposed(window)
+    return _table(view.orders)
+
+
+def test_a_click_expands_a_row_with_expands_on_click_unless_on_a_button_or_held(
+    qtbot: QtBot,
+) -> None:
+    view = OrdersMainView()
+    orders = view.orders
+    table = _shown_orders(view, qtbot)
+    events: list[tuple[str, object]] = []
+    orders.selection_changed.connect(lambda rows: events.append(("selected", rows)))
+    orders.expanded_changed.connect(lambda rows: events.append(("expanded", rows)))
+    orders.row_activated.connect(lambda row: events.append(("activated", row)))
+    orders.cell_clicked.connect(lambda row, _column: events.append(("clicked", row)))
+
+    def click(
+        row: int, column: int, modifier: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier
+    ) -> None:
+        center = table.visualRect(table.model().index(row, column)).center()
+        qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, modifier, center)
+
+    click(0, 1)  # the client: selected, then expanded
+    assert events == [("selected", [0]), ("expanded", [0])]
+    click(0, 1)  # again, on the row selected: collapsed
+    assert events[2:] == [("expanded", [])]
+    click(2, 1)  # its first click expands the row, the double click nothing more
+    center = table.visualRect(table.model().index(2, 1)).center()
+    qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
+    assert events[3:] == [("selected", [2]), ("expanded", [2])]
+    click(1, 1)  # a row without a detail: only selected
+    click(0, 2)  # the text of the Call button's cell: only selected, as a click on it
+    click(0, 1, Qt.KeyboardModifier.ControlModifier)  # held: only (un)selected
+    assert events[5:] == [("selected", [1]), ("selected", [0]), ("selected", [])]
+    table.setFocus()
+    qtbot.keyClick(table, Qt.Key.Key_Return)  # Enter still opens the row
+    assert events[8:] == [("activated", 0)]
+    assert orders.expanded_rows == [2]
+
+
+def test_only_the_rows_a_click_expands_are_tinted_under_the_pointer(qtbot: QtBot) -> None:
+    view = OrdersMainView()
+    table = _shown_orders(view, qtbot)
+    viewport = table.viewport()
+
+    def shade(row: int) -> str:
+        """Read the color at the row's right end, past its text."""
+        y = table.rowViewportPosition(row) + table.rowHeight(row) // 2
+        return viewport.grab().toImage().pixelColor(viewport.width() - 3, y).name()
+
+    def hover(row: int) -> None:
+        y = table.rowViewportPosition(row) + table.rowHeight(row) // 2
+        qtbot.mouseMove(viewport, QPoint(viewport.width() // 2, y))
+
+    # QTest keeps the buttons that another test left pressed: a move would drag
+    for button in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton):
+        qtbot.mouseRelease(table.horizontalHeader(), button, pos=QPoint(5, 5))
+    plain = [shade(0), shade(1)]
+    hover(0)
+    assert shade(0) not in plain
+    hover(1)  # 102's row, without a detail: a click only selects it
+    assert [shade(0), shade(1)] == plain
+    view.orders.records = [*ORDERS[:1], ORDERS[2], ORDERS[1]]  # 103's row under the pointer
+    assert shade(1) not in plain
+
+
+def test_a_row_expanded_after_its_selection_s_callback_gave_new_rows_is_the_row_selected(
+    qtbot: QtBot,
+) -> None:
+    view = OrdersMainView()
+    orders = view.orders
+    table = _shown_orders(view, qtbot)
+
+    def reverse() -> None:
+        orders.records = list(reversed(orders.records))
+
+    orders.selection_changed.connect(reverse)
+    center = table.visualRect(table.model().index(0, 1)).center()
+    # 101's row: its press selects it, which moves it to the end. The click expands it, and
+    # the double click nothing more
+    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
+    qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
+    assert [orders.records[row].number for row in orders.expanded_rows] == [101]
+    assert [orders.records[row].number for row in orders.selected_rows] == [101]
+
+
 def test_a_right_click_on_a_row_pops_its_menu_up_under_the_pointer(qtbot: QtBot) -> None:
     view = OrderMenusMainView()
     view.orders.order_menu.open_order.shortcut = "Ctrl+D"

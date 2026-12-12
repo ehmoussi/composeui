@@ -48,7 +48,7 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import override
 
-from composeui.core._views.tables import PLAIN_CELL
+from composeui.core._views.tables import PLAIN_CELL, ClickAction
 from composeui.core.view import (
     CHECKED_TEXTS,
     CellKind,
@@ -760,10 +760,11 @@ class QTextTableView(QTableView):
     code stays silent. The user edits a cell of `set_editable_columns` with a double click
     or F2, and `cell_edited` emits its row, column and new text once the editor has closed.
     `row_activated` emits a row on Enter, also on macOS, whose Enter would edit the cell
-    instead, and on a double click that edits nothing. With `set_activates_on_click`, a
-    click without Ctrl or Shift on a cell that edits or clicks nothing emits it, after the
-    click has selected the row, and the double click doesn't emit it again. The row under
-    the pointer is then tinted (see `QRowHover`).
+    instead, and on a double click that edits nothing. `set_click_action` makes a click
+    without Ctrl or Shift on a cell that edits or clicks nothing emit it, or else
+    `detail_toggled` if the row has a detail, after the click has selected the row; the
+    double click then doesn't emit it again, nor `row_activated`. The row under the pointer
+    is then tinted, if the click acts on it (see `QRowHover`).
     `header_clicked` emits the column whose header the user clicked; the header shows the
     order `set_sort_indicator` gives, the table never sorting its rows itself.
 
@@ -788,6 +789,8 @@ class QTextTableView(QTableView):
     row_activated = Signal(int)
     #: the user's gesture opened its row, which new rows moved: the selection says where
     selected_activated = Signal()
+    #: the user's click expanded or collapsed its row, which new rows moved: as above
+    selected_toggled = Signal()
     cell_edited = Signal(int, int, str)
     header_clicked = Signal(int)
     cell_clicked = Signal(int, int)
@@ -842,8 +845,9 @@ class QTextTableView(QTableView):
         #: the cells with a running mark, which `_animation` turns
         self._running_marks: list[tuple[int, int]] = []
         self._animation = QMarkAnimation(self)
-        self._activates_on_click = False
+        self._click_action = ClickAction.NONE
         self._hover = QRowHover(self)
+        self._hover.tints = self._click_acts
         # Qt's double click activates: not again once its first click has
         self._is_double_click = False
         #: the rows' version at the press, and whether a click there opens its row: new
@@ -853,9 +857,18 @@ class QTextTableView(QTableView):
         self.activated.connect(self._activate)
         self.clicked.connect(self._activate_clicked)
 
-    def set_activates_on_click(self, *, activates: bool) -> None:
-        self._activates_on_click = activates
-        self._hover.set_active(is_active=activates)
+    def set_click_action(self, action: ClickAction) -> None:
+        self._click_action = action
+        self._hover.set_active(is_active=action is not ClickAction.NONE)
+        self._hover.follow()
+
+    def _click_acts(self, row: int) -> bool:
+        """Tell whether a click on `row` does more than select it."""
+        if self._click_action is ClickAction.EXPAND:
+            header = self.verticalHeader()
+            assert isinstance(header, QDetailHeader)
+            return row in header.detail_rows
+        return self._click_action is ClickAction.ACTIVATE
 
     @override
     def paintEvent(self, event: QPaintEvent) -> None:
@@ -881,7 +894,7 @@ class QTextTableView(QTableView):
         painter.end()
 
     def _activate(self, index: QModelIndex) -> None:
-        if not (self._activates_on_click and self._is_double_click):
+        if not (self._click_action is not ClickAction.NONE and self._is_double_click):
             self.row_activated.emit(index.row())
 
     def _opens(self, index: QModelIndex) -> bool:
@@ -894,8 +907,12 @@ class QTextTableView(QTableView):
         )
 
     def _activate_clicked(self, index: QModelIndex) -> None:
-        if self._activates_on_click and not _is_held() and self._opens(index):
+        if _is_held() or not self._opens(index) or not self._click_acts(index.row()):
+            return
+        if self._click_action is ClickAction.ACTIVATE:
             self.row_activated.emit(index.row())
+        else:
+            self.detail_toggled.emit(index.row())
 
     @override
     def mousePressEvent(self, event: QMouseEvent) -> None:
@@ -909,11 +926,13 @@ class QTextTableView(QTableView):
         if (
             self._press_opens
             and self._model.version != self._press_version
-            and self._activates_on_click
             and event.button() == Qt.MouseButton.LeftButton
             and not _is_held()
         ):
-            self.selected_activated.emit()
+            if self._click_action is ClickAction.ACTIVATE:
+                self.selected_activated.emit()
+            elif self._click_action is ClickAction.EXPAND:
+                self.selected_toggled.emit()
         self._press_opens = False  # once: not again at a double click's release
 
     @override
@@ -921,7 +940,7 @@ class QTextTableView(QTableView):
         if self._model.version != self._press_version:
             # new rows since its first click: Qt's press would select the row now under
             # the pointer. The first click opened the row with the option, else this does
-            if not self._activates_on_click and self._opens(
+            if self._click_action is ClickAction.NONE and self._opens(
                 self.indexAt(event.position().toPoint())
             ):
                 self.selected_activated.emit()
@@ -1126,6 +1145,7 @@ class QTextTableView(QTableView):
         header = self.verticalHeader()
         assert isinstance(header, QDetailHeader)
         header.detail_rows, header.expanded, header.texts = rows, frozenset(details), texts
+        self._hover.follow()  # the rows a click expands
         viewport = self.viewport()
         assert viewport is not None
         for widget in self._details.values():
