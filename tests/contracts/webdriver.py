@@ -302,6 +302,17 @@ class WebDriver:
             renderer = renderer.get_renderer(part)
         return _element(self._page(), _widget_id(renderer)).attributes.get("title") or ""
 
+    def dialog_buttons(self, view: View) -> list[str]:
+        finder = _AnswerFinder(_widget_id(view.renderer))
+        finder.feed(self._page())
+        return finder.answers
+
+    async def press_escape(self, view: View) -> None:
+        # the browser closes the dialog, and htmx posts the `cancel` it triggers on
+        dialog = _element(self._page(), _widget_id(view.renderer)).attributes
+        if dialog.get("hx-trigger") == "cancel":
+            self._send(view, json.loads(dialog["hx-vals"] or "{}"))
+
     def _crumbs(self, view: View) -> list[tuple[str, Optional[dict[str, str]]]]:
         """Find the crumbs of `view`'s breadcrumb: each one's text, and its link's post."""
         assert self._client is not None
@@ -456,6 +467,43 @@ class _CrumbFinder(HTMLParser):
         if self._depth > 2 and self.crumbs:
             text, values = self.crumbs[-1]
             self.crumbs[-1] = (text + data, values)
+
+
+class _AnswerFinder(HTMLParser):
+    """Find the texts of the answering buttons of a dialog, by its id, in order."""
+
+    def __init__(self, element_id: str) -> None:
+        super().__init__()
+        self._element_id = element_id
+        self._depth = 0  # the tags open in the dialog, from it
+        self._answer_depth = 0  # the tags open in an answering button, from it
+        self.answers: list[str] = []
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+        attributes = dict(attrs)
+        if self._depth == 0 and attributes.get("id") != self._element_id:
+            return
+        self._depth += 1
+        if self._answer_depth > 0:
+            self._answer_depth += 1
+        elif tag == "button":
+            event = json.loads(attributes.get("hx-vals") or "{}").get("event")
+            if event in ("accept", "reject"):
+                self._answer_depth = 1
+                self.answers.append("")
+
+    @override
+    def handle_endtag(self, tag: str) -> None:
+        if self._depth > 0:
+            self._depth -= 1
+        if self._answer_depth > 0:
+            self._answer_depth -= 1
+
+    @override
+    def handle_data(self, data: str) -> None:
+        if self._answer_depth > 0:
+            self.answers[-1] += data
 
 
 class _LineFinder(HTMLParser):

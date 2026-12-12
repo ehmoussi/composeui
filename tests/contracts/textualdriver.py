@@ -16,6 +16,7 @@ from composeui.core.application import _add_reference_to_signals
 from composeui.core.registry import RendererType
 from composeui.core.renderer import RendererContainer
 from composeui.textualcore._renderers.actions import TextualActionRenderer
+from composeui.textualcore._renderers.dialogs import TextualFormDialogRenderer
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composechecklist import ComposeCheckList, ComposeMultiComboBox
@@ -39,6 +40,7 @@ if TYPE_CHECKING:
     from textual.widgets.tree import TreeNode
 
     from composeui.core.view import ComboBoxView, MainView, TableMixin, View
+    from composeui.textualcore.widgets.composeformdialog import ComposeFormDialog
 
 
 class TextualDriver:
@@ -292,6 +294,16 @@ class TextualDriver:
             or (isinstance(part, Label) and not part.has_class("-separator"))
         ]
 
+    def dialog_buttons(self, view: View) -> list[str]:
+        screen = _form_screen(view)
+        buttons = (screen.reject_button, screen.accept_button)
+        return [str(button.label) for button in buttons if button.display]
+
+    async def press_escape(self, view: View) -> None:
+        assert self._pilot is not None
+        assert self._pilot.app.screen is _form_screen(view)
+        await self._press("escape")
+
     async def click_crumb(self, view: View, text: str) -> None:
         assert self._pilot is not None
         breadcrumb = _widget(view)
@@ -394,3 +406,10 @@ def _labels(node: TreeNode[Any]) -> tuple[str, ...]:
     parent = node.parent
     above = () if parent is None or parent.parent is None else _labels(parent)
     return (*above, str(node.label))
+
+
+def _form_screen(view: View) -> ComposeFormDialog:
+    renderer = view.renderer
+    assert isinstance(renderer, TextualFormDialogRenderer)
+    assert renderer.form_screen is not None
+    return renderer.form_screen

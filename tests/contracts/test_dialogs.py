@@ -1,0 +1,80 @@
+"""The rules of the dialogs on every backend: their buttons, and what Escape answers."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+from attrs import Factory
+
+from composeui.core.view import ContentDialogView, DialogKind, LabelView, MainView, define_view
+
+if TYPE_CHECKING:
+    from tests.contracts.support import Driver
+
+
+@define_view
+class _ExportMainView(MainView):
+    export: ContentDialogView[LabelView] = Factory(
+        lambda: ContentDialogView(
+            content=LabelView(text="P actions make_etude"),
+            title="Export",
+            kind=DialogKind.MESSAGE,
+            accept_text="Close",
+        )
+    )
+
+
+def _answers(dialog: ContentDialogView[LabelView]) -> list[str]:
+    answers: list[str] = []
+    dialog.accepted.connect(lambda: answers.append("accepted"))
+    dialog.rejected.connect(lambda: answers.append("rejected"))
+    return answers
+
+
+@pytest.mark.asyncio
+async def test_a_content_dialog_of_kind_message_shows_ok_alone_and_escape_accepts_it(
+    driver: Driver,
+) -> None:
+    view = _ExportMainView()
+    dialog = view.export
+    answers = _answers(dialog)
+    async with driver.open(view):
+        async with driver.by_code():
+            dialog.open()
+        assert driver.dialog_buttons(dialog) == ["Close"]
+
+        await driver.press_escape(dialog)
+        assert not dialog.is_visible
+        assert answers == ["accepted"]
+
+
+@pytest.mark.asyncio
+async def test_a_content_dialog_shows_cancel_again_once_a_confirmation(driver: Driver) -> None:
+    view = _ExportMainView()
+    dialog = view.export
+    answers = _answers(dialog)
+    async with driver.open(view):
+        async with driver.by_code():
+            dialog.open()
+            dialog.kind = DialogKind.CONFIRM
+        assert sorted(driver.dialog_buttons(dialog)) == ["Cancel", "Close"]
+
+        await driver.press_escape(dialog)  # a confirmation's Escape rejects it
+        assert not dialog.is_visible
+        assert answers == ["rejected"]
+
+
+@pytest.mark.asyncio
+async def test_escape_leaves_a_message_whose_ok_is_disabled_open(driver: Driver) -> None:
+    view = _ExportMainView()
+    dialog = view.export
+    answers = _answers(dialog)
+    async with driver.open(view):
+        async with driver.by_code():
+            dialog.is_accept_enabled = False
+            dialog.open()
+
+        await driver.press_escape(dialog)  # it accepts, which OK disabled refuses
+        assert dialog.is_visible
+        assert answers == []

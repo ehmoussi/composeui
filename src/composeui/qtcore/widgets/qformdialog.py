@@ -16,8 +16,8 @@ class QFormDialog(QDialog):
     """A modal dialog: its text, its form, its checks' message, then its buttons, OK and Cancel.
 
     It reports the user's answer without closing (`answered_ok`, `answered_cancel`, and
-    `dismissed` for its window closed): its view closes it, and stays open when its
-    form refuses OK. Escape is Cancel, as in any dialog.
+    `dismissed` for Escape or its window closed): its view closes it, and stays open when
+    its form refuses OK. A message hides Cancel, and Escape accepts it: its view decides.
     """
 
     answered_ok = QtSignal()
@@ -35,7 +35,7 @@ class QFormDialog(QDialog):
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
         self.buttons.accepted.connect(self.accept)
-        self.buttons.rejected.connect(self.reject)
+        self.buttons.rejected.connect(self.answered_cancel.emit)
         self._layout.addWidget(self.buttons)
 
     @property
@@ -68,7 +68,7 @@ class QFormDialog(QDialog):
 
     @override
     def reject(self) -> None:
-        self.answered_cancel.emit()
+        self.dismissed.emit()  # Escape: no button
 
     @override
     def closeEvent(self, event: QCloseEvent) -> None:

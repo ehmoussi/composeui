@@ -773,6 +773,11 @@ class OpenStudyDialog(ContentDialogView[FolderView]):
   `super().accept()` only to close the dialog. Above, OK on a folder shows that folder.
 - **The answer** comes through `accepted` or `rejected`. Escape, Cancel, or closing the
   window of the dialog rejects it.
+- **A view to read only.** When the user has nothing to answer, for example a read-only text
+  editor, set `kind=DialogKind.MESSAGE`. The dialog then shows OK alone, and Escape or
+  closing its window accepts it. Give OK a name such as `accept_text="Close"`. While OK is
+  disabled, Escape leaves the dialog open. A form dialog is always a confirmation: it
+  refuses `DialogKind.MESSAGE`.
 - **The content is not study data.** As for any dialog, saving, opening, and New leave it
   alone, the rows of a table too.
 

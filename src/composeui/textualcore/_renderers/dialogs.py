@@ -158,7 +158,8 @@ class TextualFormDialogRenderer(TextualDialogRenderer):
         self.form_screen: ComposeFormDialog | None = None
         self._refresh_dispatcher["is_accept_enabled"] = self._refresh_is_accept_enabled
         self._refresh_dispatcher["has_failing_check"] = self._refresh_has_failing_check
-        self._refresh_dispatcher["is_destructive"] = self._refresh_kind
+        # OK stays the primary button: a form or a message ignores it
+        self._refresh_dispatcher["is_destructive"] = self._noop
 
     @override
     def render(self) -> None:
@@ -234,8 +235,12 @@ class TextualFormDialogRenderer(TextualDialogRenderer):
         self.form_screen.text_label.display = value != ""
 
     @override
-    def _refresh_kind(self, _view: DialogView, _rendered_object: DialogView, _value: Any) -> None:
-        pass  # always OK and Cancel: a form is confirmed or not
+    def _refresh_kind(
+        self, _view: DialogView, _rendered_object: DialogView, value: DialogKind
+    ) -> None:
+        # hidden, not disabled: Escape reads the rejecting button's state
+        assert self.form_screen is not None
+        self.form_screen.reject_button.display = value is DialogKind.CONFIRM
 
     @override
     def _refresh_accept_text(

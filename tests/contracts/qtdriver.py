@@ -30,6 +30,7 @@ from composeui.core.renderer import RendererContainer
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
 from composeui.qtcore.widgets.qconsole import QSearchField
+from composeui.qtcore.widgets.qformdialog import QFormDialog
 from composeui.qtcore.widgets.qrangeslider import QRangeSlider
 from composeui.qtcore.widgets.qtexteditor import QTextEditor
 from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox, _SearchPopup
@@ -286,6 +287,15 @@ class QtDriver:
         widget = renderer.qt_object  # an action's `QAction`, which its toolbar button shows
         assert widget is not None
         return str(widget.toolTip())
+
+    def dialog_buttons(self, view: View) -> list[str]:
+        dialog = _widget(view)
+        assert isinstance(dialog, QFormDialog)
+        buttons = (dialog.cancel_button, dialog.ok_button)
+        return [button.text() for button in buttons if button.isVisible()]
+
+    async def press_escape(self, view: View) -> None:
+        self._qtbot.keyClick(_widget(view), Qt.Key.Key_Escape)
 
     def _open_search(self, field: QValueComboBox[object]) -> _SearchPopup:
         """Open the list with a search of `field` by a click, unless it's open."""

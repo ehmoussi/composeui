@@ -15,6 +15,10 @@ backends' modules included, can change in any release without an entry here.
   each cell, such as a size in bytes as "3.4 KiB". The column still sorts and filters by the
   value.
 
+- A content dialog can show a view to read only, with OK alone: `ContentDialogView` takes
+  `kind=DialogKind.MESSAGE`, on Qt, Textual and the web. Escape accepts it. Before, its kind was
+  always a confirmation, with OK and Cancel. A form dialog refuses `DialogKind.MESSAGE`.
+
 - `MainView.session_restored` is emitted once a session opens again where the user left it, on
   a reload and as a web session comes back from disk (`session_idle`, `session_folder`): after
   `loaded`, with the `SESSION` fields and `state_filepath` set again. A callback of `loaded`

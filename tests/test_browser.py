@@ -4881,6 +4881,61 @@ def test_a_text_editor_in_a_dialog_scrolls_its_long_lines_sideways_beside_their_
     page.close()
 
 
+def test_escape_closes_a_content_dialog_of_kind_message_once_accepted(
+    browser: Browser, script_base_url: str
+) -> None:
+    page = browser.new_page(base_url=script_base_url)
+    page.goto("/")
+    dialog = page.get_by_role("dialog", name="Script")
+    with _posted(page):
+        page.get_by_role("button", name="Show script").click()
+    expect(dialog).to_be_visible()
+    expect(dialog.locator(".modal-action button")).to_have_text(["Close"])
+
+    # the browser leaves it open: the server's answer closes it
+    with _posted(page):
+        page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+
+    with _posted(page):
+        page.get_by_role("button", name="Show script").click()
+    with _posted(page):
+        dialog.get_by_role("button", name="Close").click()
+    expect(dialog).to_be_hidden()
+    page.close()
+
+
+class _UnreadScriptApp(WebApplication[ScriptMainView]):
+    """The script's dialog, its Close disabled: its Escape accepts, which is refused."""
+
+    def __init__(self) -> None:
+        super().__init__(build_main_view=ScriptMainView)
+
+    @override
+    def setup_session(self, main_view: ScriptMainView) -> None:
+        main_view.script.is_accept_enabled = False
+
+
+def test_escape_leaves_a_content_dialog_of_kind_message_open_while_refused(
+    browser: Browser,
+) -> None:
+    with _serve(_UnreadScriptApp().create_starlette_app()) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+        dialog = page.get_by_role("dialog", name="Script")
+        with _posted(page):
+            page.get_by_role("button", name="Show script").click()
+        expect(dialog).to_be_visible()
+
+        for _ in range(3):  # the browser refuses only the first `cancel` by itself
+            with _posted(page):
+                page.keyboard.press("Escape")
+            expect(dialog).to_have_js_property("open", value=True)
+        expect(dialog).to_be_visible()
+        context.close()
+
+
 def test_a_table_row_is_selected_by_click_or_enter_and_keeps_the_focus(
     horizontal_page: Page,
 ) -> None:

@@ -190,7 +190,9 @@ class WebFormDialogRenderer(WebDialogRenderer):
     The dialog itself, swapped while open, would take back what the user is typing.
     Unlike a message's, OK doesn't close the dialog in the browser: the form may refuse
     it, the dialog then staying open with its checks shown. The server swaps it closed
-    once accepted. Cancel and Escape close it first, as for any dialog.
+    once accepted. Cancel and Escape close it first, as for any dialog. A content dialog
+    of kind message has OK alone, and its Escape accepts: as OK, it stays open in the
+    browser until the server swaps it closed.
     """
 
     _role = "form_dialog"
@@ -222,12 +224,18 @@ class WebFormDialogRenderer(WebDialogRenderer):
         title_id = f"{self.widget_id}-title"
         text_id = f"{self.widget_id}-text"
         disabled = "" if self.is_enabled else " disabled"
-        reject = self._button_html("reject", view.reject_text, "btn", disabled, is_focused=False)
+        is_confirm = view.kind is DialogKind.CONFIRM
+        reject = (
+            self._button_html("reject", view.reject_text, "btn", disabled, is_focused=False)
+            if is_confirm
+            else ""
+        )
+        # a message's Escape accepts, which its checks may refuse: open until the answer
         cancel = (
             Markup(
                 ' hx-post="/_composeui/widget/{}" hx-trigger="cancel"'
-                """ hx-vals='{{"event": "dismiss"}}'"""
-            ).format(self.widget_id)
+                """ hx-vals='{{"event": "dismiss"}}'{}"""
+            ).format(self.widget_id, "" if is_confirm else Markup(" data-keep-open"))
             if self.is_enabled
             else " data-keep-open"
         )

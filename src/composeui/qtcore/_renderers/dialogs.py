@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sys
-from typing import Any
 
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QAbstractButton, QMessageBox, QPushButton
@@ -153,7 +152,8 @@ class QtFormDialogRenderer(QtWidgetRenderer[OkCancelDialogView, QFormDialog]):
                 "title": self._refresh_dialog_title,
                 "text": self._refresh_text,
                 "kind": self._refresh_kind,
-                "is_destructive": self._refresh_kind,
+                # OK stays the default button: a form or a message ignores it
+                "is_destructive": lambda _view, _dialog, _value: None,
                 "accept_text": self._refresh_accept_text,
                 "reject_text": self._refresh_reject_text,
                 "is_accept_enabled": self._refresh_is_accept_enabled,
@@ -195,9 +195,10 @@ class QtFormDialogRenderer(QtWidgetRenderer[OkCancelDialogView, QFormDialog]):
 
     @staticmethod
     def _refresh_kind(
-        _view: OkCancelDialogView, _rendered_object: QFormDialog, _value: Any
+        _view: OkCancelDialogView, rendered_object: QFormDialog, value: DialogKind
     ) -> None:
-        pass  # always OK and Cancel: its view is confirmed or not, and Enter submits it
+        # Enter submits either: a form is confirmed or not, a message has OK alone
+        rendered_object.cancel_button.setVisible(value is DialogKind.CONFIRM)
 
     @staticmethod
     def _refresh_accept_text(

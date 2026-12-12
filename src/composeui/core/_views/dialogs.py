@@ -268,6 +268,8 @@ class OkCancelDialogView(DialogView):
     tells the user something else there, e.g. that Apply saved the changes.
     """
 
+    #: a confirmation by default, OK and Cancel; a message shows OK alone (`ContentDialogView`)
+    kind: DialogKind = attrs.field(default=DialogKind.CONFIRM)
     #: whether OK can be pressed, as the app or the form says; a failing check also stops it
     is_accept_enabled: bool = attrs.field(default=True)
     #: a check of the dialog's own failed when last run (`validate`)
@@ -297,7 +299,6 @@ class OkCancelDialogView(DialogView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.kind = DialogKind.CONFIRM
         self.log_view.is_visible = False
         for button in self.buttons:
             button._answer_click = functools.partial(self.click, button)  # noqa: SLF001 (the dialog's answer to the button)
@@ -449,6 +450,14 @@ class TypedFormDialogView(OkCancelDialogView, Generic[FormT]):
 
     _renderer_key = "form_dialog"
 
+    def _check_kind(self, _attribute: attrs.Attribute[Any], kind: DialogKind) -> None:
+        # a message's Escape accepts it: it would send a form the user only left
+        if kind is not DialogKind.CONFIRM:
+            msg = f"Cannot set {type(self).__name__}.kind to {kind}: a form is confirmed."
+            raise ValueError(msg)
+
+    #: always a confirmation: a form is confirmed or not
+    kind: DialogKind = attrs.field(default=DialogKind.CONFIRM, validator=[_check_kind])
     form: FormT = attrs.field()
 
     @override
@@ -519,7 +528,9 @@ class ContentDialogView(OkCancelDialogView, Generic[ContentT]):
 
     Pass the view as ``content``, or give a subclass its typed ``content`` default. Its
     `text` shows above it. The app sets `is_accept_enabled`, e.g. once a row is selected:
-    OK can't be pressed before. The answer comes through `accepted` or `rejected`. A
+    OK can't be pressed before. The answer comes through `accepted` or `rejected`. A view
+    to read only, with nothing to answer, sets `kind` to `DialogKind.MESSAGE`: OK shows
+    alone, e.g. as Close (`accept_text`), and Escape accepts too, unless OK is disabled. A
     button of the content acts without closing the dialog. To keep it open on OK too,
     e.g. to show the folder selected rather than open it, a subclass overrides `accept`
     and calls ``super().accept()`` only to close it.
