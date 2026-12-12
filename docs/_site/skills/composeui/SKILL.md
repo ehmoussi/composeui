@@ -276,7 +276,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `migrate_state`. Older versions of the app then refuse the new studies. A load sets the
   fields without emitting their signals: connect `MainView.loaded`, emitted as the app
   starts and after New and Open, to give again what a study does not hold, such as a large
-  table's source.
+  table's source. A reload and a woken web session emit `loaded` before the `SESSION` fields
+  are back, then `MainView.session_restored` after them: give there what depends on them.
   See https://ehmoussi.github.io/composeui/user-guide/building-views.html#saving-and-loading-state
 - **Override `MainView.build_initial_view` if the constructor needs arguments.** Return a
   new view of the same class with its starting values, without reusing live child views.
@@ -284,8 +285,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
 - **Ask before replacing the study.** New, Open and Exit ask before they lose unsaved
   changes. An action of the app's own that replaces the study calls
   `main_view.ask_discard_changes(proceed)`, which calls `proceed()` at once when nothing is
-  lost. What the app does on its own as the study starts (setup, `loaded`, and the jobs they
-  start) is not a change; a job the user starts is.
+  lost. What the app does on its own as the study starts (setup, `loaded`, `session_restored`,
+  and the jobs they start) is not a change; a job the user starts is.
   See https://ehmoussi.github.io/composeui/user-guide/building-views.html#unsaved-changes
 - **Autosave on the desktop** with `autosave = True` on the main view: Qt and
   Textual save the unsaved work every `autosave_interval` seconds, and offer to restore it

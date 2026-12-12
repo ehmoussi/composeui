@@ -844,6 +844,15 @@ so a callback connected only to those does not run. On New and Open, a model rea
 The app's own command-line options apply after `loaded` (see
 [Command-line options of your own](#command-line-options-of-your-own)).
 
+When a session opens again where the user left it, the main view emits `loaded` before the
+`SESSION` fields are set, and then `session_restored` after them. This happens on a
+[reload](running-the-app.md#reloading-the-app-on-a-change), and when a web session comes back
+from disk: after `session_idle`, or after a restart with `session_folder`.
+`state_filepath` is set again before `session_restored` too. Connect `session_restored` to give
+again what depends on where the user was, such as a file that the user had opened, kept in a
+`SESSION` field. The main view never emits it after New or Open, nor when the saved session no
+longer fits the app and is dropped.
+
 If your main view's constructor needs arguments, pass `run` a function that supplies them.
 ComposeUI calls that function at startup on Qt and Textual, and for each new session on the web.
 
@@ -893,10 +902,10 @@ data: a write that puts a value back is a change too. A model of your own with d
 `data_version` as its data changes.
 
 What the app does on its own as the study starts is not a change: its setup, the callbacks of
-`loaded`, its command-line options, and the jobs they start, such as a download of the data a
-chart shows. The next start gives the same again. A job's result is the user's change when the
-user started the job, such as with a button, or when the user changed the study before the
-result arrived.
+`loaded` and `session_restored`, its command-line options, and the jobs they start, such as a
+download of the data a chart shows. The next start gives the same again. A session restored
+with changes not saved still has them. A job's result is the user's change when the user started
+the job, such as with a button, or when the user changed the study before the result arrived.
 
 - **`has_unsaved_changes()`** tells whether the study has changes.
 - **`ask_discard_changes(proceed)`** calls `proceed()` at once when the study has no changes,

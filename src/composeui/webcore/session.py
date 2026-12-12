@@ -383,11 +383,11 @@ class WebSession(RenderTarget):
 
         Not while it's at work: a job, a file the page hasn't fetched, a long request. Nor
         while it shows what its views' state and its model's data don't hold: a dialog's
-        question, a large table's source given since `loaded`, a console's text or an
-        uploaded file in a view that the session doesn't keep (`session_views`), such as a
-        `ListView`'s. Nor when the app says so (`MainView.can_hibernate`). A task that only
-        waits for its next run doesn't count: waking emits `loaded`, whose callbacks start it
-        again.
+        question, a large table's source given since `loaded` or `session_restored`, a
+        console's text or an uploaded file in a view that the session doesn't keep
+        (`session_views`), such as a `ListView`'s. Nor when the app says so
+        (`MainView.can_hibernate`). A task that only waits for its next run doesn't count:
+        waking emits `loaded`, whose callbacks start it again.
         """
         with self.lock:
             main_view = self.main_view
@@ -558,10 +558,12 @@ class WebSession(RenderTarget):
     def open_saved(self, directory: Path) -> None:
         """Open what `save_to` saved, if it still fits the main view (else it's dropped)."""
         with self.lock, collect_dirty():  # the whole page is sent next: drop the fragments
-            load_reloaded_state(self.main_view, self.model, directory)
             self._uploads = _saved_uploads(directory / _UPLOADS_NAME, self._uploads_folder)
-            self._hold_saved_uploads()
-            self._note_loaded_sources()
+            # before `session_restored`: its callbacks read the uploads that the views hold
+            load_reloaded_state(
+                self.main_view, self.model, directory, before_restored=self._hold_saved_uploads
+            )
+            self._note_loaded_sources()  # also those that `session_restored` gave
 
     def _hold_saved_uploads(self) -> None:
         """Make each field's saved upload its upload again, if it's ours; else it holds none.

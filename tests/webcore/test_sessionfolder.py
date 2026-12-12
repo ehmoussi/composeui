@@ -761,15 +761,24 @@ def _point_through_a_link(saved: Path, inputs: tuple[Path, ...], tmp_path: Path)
 def test_a_restored_upload_view_holds_only_files_that_its_session_kept(
     change: Callable[[Path, tuple[Path, ...], Path], None], tmp_path: Path
 ) -> None:
-    """Never a file that the session doesn't own, which its next upload would remove."""
+    """Never a file that the session doesn't own, which its next upload would remove.
+
+    Nor does `session_restored` see one.
+    """
     folder = tmp_path / "sessions"
     store = _store(folder, lambda: (_RunMainView(), None))
     session_id, session = _created(store)
     inputs = _give_inputs(session, "mesh.med", "loads.csv")
     store.keep_all()
     change(folder / session_id / "session.json", inputs, tmp_path)
+    seen: list[tuple[UploadedFile, ...]] = []
 
-    next_server = _store(folder, lambda: (_RunMainView(), None))
+    def build() -> tuple[MainView, None]:
+        main_view = _RunMainView()
+        main_view.session_restored.connect(lambda: seen.append(main_view.inputs.files))
+        return main_view, None
+
+    next_server = _store(folder, build)
     restored = next_server.get(session_id)
     assert restored is not None
     assert isinstance(restored.main_view, _RunMainView)
@@ -777,6 +786,7 @@ def test_a_restored_upload_view_holds_only_files_that_its_session_kept(
     next_server.drop(session_id)
 
     assert files == ()
+    assert seen == [()]
 
 
 def test_a_restored_upload_view_keeps_the_app_s_own_file(tmp_path: Path) -> None:

@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `MainView.session_restored` is emitted once a session opens again where the user left it, on
+  a reload and as a web session comes back from disk (`session_idle`, `session_folder`): after
+  `loaded`, with the `SESSION` fields and `state_filepath` set again. A callback of `loaded`
+  reads them before they are back.
+
 - On the web, a page can show its content without the card around it, on the window's
   background: `PageView.has_card = False`, or `MainView.has_card = False` for the whole app.
   `Frame(card=True)` draws a frame as a card, with a background and a shadow, such as for each
