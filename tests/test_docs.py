@@ -163,6 +163,27 @@ def test_the_user_guide_names_each_public_view() -> None:
     assert [name for name in views if re.search(rf"\b{name}\b", guide) is None] == []
 
 
+def test_each_view_of_the_widget_catalog_has_a_preview(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("numpy")  # the mesh view's sample
+    monkeypatch.syspath_prepend(str(DOCS))
+    previews = importlib.import_module("widget_previews")
+    failed = []
+    # the views that `make widget-screenshots` takes, as `docs/screenshots.py` lists them
+    for name in view.__all__:
+        view_type = getattr(view, name)
+        if not (isinstance(view_type, type) and issubclass(view_type, view.View)):
+            continue
+        key = getattr(view_type, "_field_renderer_key", None) or view_type._renderer_key  # noqa: SLF001 (what the screenshots read)
+        if key is None:
+            continue
+        try:
+            previews.preview_factory(name, view_type, key)()
+        except Exception as error:  # noqa: BLE001 (each view that fails, not the first)
+            failed.append(f"{name}: {error!r}")
+
+    assert failed == []
+
+
 @pytest.mark.parametrize(("guide", "heading"), GUIDES.items())
 def test_each_guide_lists_its_pages_and_sections(guide: str, heading: str) -> None:
     index = (DOCS / f"{guide}.md").read_text(encoding="utf-8")
