@@ -92,9 +92,9 @@ class _Panel(View):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.loader = self.build_task(_double)
-        self.loader.show_state(self.status, views=[self.result])
-        self.loader.disables(self.result)  # a callback holding the view
+        self._loader = self.build_task(_double)
+        self._loader.show_state(self.status, views=[self.result])
+        self._loader.disables(self.result)  # a callback holding the view
 
 
 @define_view
@@ -104,8 +104,8 @@ class _Row(View):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.loader = self.build_task(_sleep_until_canceled)
-        self.loader.show_state(self.status, loading_text="Waiting")
+        self._loader = self.build_task(_sleep_until_canceled)
+        self._loader.show_state(self.status, loading_text="Waiting")
 
 
 @define_view
@@ -136,14 +136,14 @@ class _SolverView(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.release = threading.Event()
-        self.solver = self.jobs.task(self._solve)
-        self.solver.disables(self.study)
-        self.solver.disables(self.open_button, enabled_if=lambda: self.path.text != "")
-        self.solver.cancel_with(self.stop)
+        self._release = threading.Event()
+        self._solver = self.jobs.task(self._solve)
+        self._solver.disables(self.study)
+        self._solver.disables(self.open_button, enabled_if=lambda: self.path.text != "")
+        self._solver.cancel_with(self.stop)
 
     def _solve(self, _job: Job[None]) -> None:
-        assert self.release.wait(5)
+        assert self._release.wait(5)
 
 
 def test_a_job_s_result_is_emitted_with_what_its_callbacks_ask_for(
@@ -569,12 +569,12 @@ class _CopyMainView(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.copy = self.build_task(_report_each)
-        self.shown: list[int | None] = []
+        self._copy = self.build_task(_report_each)
+        self._shown: list[int | None] = []
 
     @reactive
     def show_progress(self) -> None:
-        self.shown.append(self.copy.progress)
+        self._shown.append(self._copy.progress)
 
 
 def test_progress_reported_while_the_main_thread_is_busy_reaches_it_at_once(
@@ -585,20 +585,20 @@ def test_progress_reported_while_the_main_thread_is_busy_reaches_it_at_once(
     main_view.render(RendererType.QT)
     start_reactions(main_view)
     values: list[int] = []
-    main_view.copy.progress_reported.connect(values.append)
+    main_view._copy.progress_reported.connect(values.append)  # noqa: SLF001 (the test view's own task)
     reported, release = threading.Event(), threading.Event()
     try:
-        main_view.copy.start(3, reported, release)
+        main_view._copy.start(3, reported, release)  # noqa: SLF001 (the test view's own task)
         assert reported.wait(5)  # the main thread ran no event meanwhile
         assert values == []
         qtbot.waitUntil(lambda: len(values) == 3)
     finally:
         release.set()
-    qtbot.waitUntil(lambda: not main_view.copy.is_running)
+    qtbot.waitUntil(lambda: not main_view._copy.is_running)  # noqa: SLF001 (the test view's own task)
 
     assert values == [1, 2, 3]  # each one
     # its first run, the start, once for the three reports, the outcome
-    assert main_view.shown == [None, None, 3, 3]
+    assert main_view._shown == [None, None, 3, 3]  # noqa: SLF001 (the test view's record)
 
 
 def test_a_callback_raising_doesn_t_stop_what_the_job_handed_over_after_it(
@@ -1059,14 +1059,14 @@ def test_opening_a_study_saved_during_a_run_enables_the_task_s_views_as_no_run_g
     tmp_path: Path,
 ) -> None:
     view = _SolverView()
-    view.solver.start()
+    view._solver.start()  # noqa: SLF001 (the test view's own task)
     try:
         view.save_state(tmp_path / "study.json")
     finally:
-        view.release.set()
+        view._release.set()  # noqa: SLF001 (the test view's own task)
         view.jobs.wait()
     view.load_state(tmp_path / "study.json")
-    assert not view.solver.is_running
+    assert not view._solver.is_running  # noqa: SLF001 (the test view's own task)
     assert (view.study.is_enabled, view.open_button.is_enabled, view.stop.is_enabled) == (
         True,
         True,
@@ -1175,12 +1175,12 @@ def test_a_views_tasks_built_before_or_after_its_main_view_run_with_its_jobs() -
         assert model is app.model
         outcomes.append(result)
 
-    panel.loader.finished.connect(finished)
+    panel._loader.finished.connect(finished)  # noqa: SLF001 (the test view's own task)
     later.finished.connect(finished)
     # `show_state` followed the task before its view was in a main view
     assert panel.status.is_visible
     assert not panel.result.is_visible
-    panel.loader.start(3)
+    panel._loader.start(3)  # noqa: SLF001 (the test view's own task)
     later.start(4)
     app.main_view.jobs.wait()
     assert sorted(outcomes) == [6, 8]
@@ -1191,8 +1191,8 @@ def test_a_views_tasks_built_before_or_after_its_main_view_run_with_its_jobs() -
 def test_a_task_of_a_view_in_no_main_view_refuses_to_start() -> None:
     panel = _Panel()
     with pytest.raises(RuntimeError, match="its view isn't in a main view"):
-        panel.loader.start(1)
-    assert not panel.loader.is_running
+        panel._loader.start(1)  # noqa: SLF001 (the test view's own task)
+    assert not panel._loader.is_running  # noqa: SLF001 (the test view's own task)
 
 
 def test_removing_a_list_row_cancels_its_tasks_run_and_drops_its_outcome() -> None:
@@ -1206,12 +1206,12 @@ def test_removing_a_list_row_cancels_its_tasks_run_and_drops_its_outcome() -> No
     outcomes: list[None] = []
     slept: list[bool] = []
     for row in (removed, last):
-        row.loader.finished.connect(outcomes.append)
-        assert row.loader.start(slept)
+        row._loader.finished.connect(outcomes.append)  # noqa: SLF001 (the test view's own task)
+        assert row._loader.start(slept)  # noqa: SLF001 (the test view's own task)
     main_view.rows.items = [2]  # a running row and an idle one
     assert running == [True]  # the last row's run goes on
-    assert not removed.loader.is_running
-    assert last.loader.is_running
+    assert not removed._loader.is_running  # noqa: SLF001 (the test view's own task)
+    assert last._loader.is_running  # noqa: SLF001 (the test view's own task)
     main_view.rows.items = []
     assert running == [True, False]
     workers_over = threading.Event()
@@ -1225,7 +1225,7 @@ def test_removing_a_list_row_cancels_its_tasks_run_and_drops_its_outcome() -> No
     assert removed.status.text == "Waiting"
     for row in (removed, last, idle):
         with pytest.raises(RuntimeError, match="its view isn't in a main view"):
-            row.loader.start(slept)
+            row._loader.start(slept)  # noqa: SLF001 (the test view's own task)
 
 
 def test_a_row_removed_by_a_callback_of_drop_hears_no_more_of_its_task() -> None:
@@ -1234,13 +1234,13 @@ def test_a_row_removed_by_a_callback_of_drop_hears_no_more_of_its_task() -> None
     (row,) = main_view.rows.item_views
     assert isinstance(row, _Row)
     heard: list[bool] = []
-    row.loader.changed.connect(lambda: heard.append(True))
+    row._loader.changed.connect(lambda: heard.append(True))  # noqa: SLF001 (the test view's own task)
 
     def remove_the_row() -> None:
         main_view.rows.items = []
 
     # the panel's task, adopted before the row's, hears of the drop first
-    main_view.panel.loader.changed.connect(remove_the_row)
+    main_view.panel._loader.changed.connect(remove_the_row)  # noqa: SLF001 (the test view's own task)
     main_view.jobs.drop()
     assert heard == []
 

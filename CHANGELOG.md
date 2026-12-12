@@ -442,6 +442,13 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- A view refuses a name that it doesn't declare, a field or a property of its class, with an
+  `AttributeError` that names the close fields. Before, a field's name mistyped, such as
+  `self.cancel_text` for `reject_text`, kept the value and changed nothing on the screen, without
+  an error. An app that keeps a value of its own on a view, such as
+  `self.loader = self.jobs.task(work)`, now gives it a name that starts with `_`:
+  `self._loader`.
+
 - On the web, a table's cell keeps its text on one line, and ends it with "…" past 20rem, as
   Qt does past its column's width. A long path no longer widens its column, and a long text no
   longer makes its row tall. On hover, a tooltip shows a text that was cut.

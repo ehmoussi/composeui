@@ -493,19 +493,19 @@ class TripsPage(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.loader = self.jobs.task(_read_trips)
-        self.loader.start()
+        self._loader = self.jobs.task(_read_trips)
+        self._loader.start()
 
     @reactive
     def fill(self) -> None:
-        if self.loader.result is not None:
-            fill_filters(self, self.loader.result)
+        if self._loader.result is not None:
+            fill_filters(self, self._loader.result)
 
     @reactive
     def show_trips(self) -> None:
-        if self.loader.result is not None:
+        if self._loader.result is not None:
             # the main view itself: its filters wherever they are, and nothing else read
-            show_frame(self.table, filtered(self.loader.result, self))
+            show_frame(self.table, filtered(self._loader.result, self))
 
 
 def test_a_reactive_method_filters_with_the_main_view_and_shows_the_rows_in_its_table() -> None:
@@ -522,7 +522,7 @@ def test_a_reactive_method_filters_with_the_main_view_and_shows_the_rows_in_its_
     assert "filters.bases.selected" in inputs
     filters = ("bases", "riders", "panel.days", "panel.distances")
     assert all(
-        name == "loader" or name.startswith(tuple(f"filters.{f}." for f in filters))
+        name == "_loader" or name.startswith(tuple(f"filters.{f}." for f in filters))
         for name in inputs
     )
 

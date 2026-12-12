@@ -72,9 +72,9 @@ Try these changes separately in the order example:
 
 Only public view fields and [task state](#slow-work-in-a-task) can be inputs. Signals and
 `renderer` do not count. A helper or property can read a field on behalf of the method.
-Private fields, plain attributes, model data, and global variables are not inputs. To react
-to a model change, connect a callback to the model's signal. In the callback, set a view
-field or start a task.
+Private fields, attributes whose names start with `_`, model data, and global variables are
+not inputs. To react to a model change, connect a callback to the model's signal. In the
+callback, set a view field or start a task.
 
 If the method has not run yet, ComposeUI has no inputs to track. `Application` starts it for
 you. If you build a view on its own, call `start_reactions(view)` from
@@ -228,20 +228,20 @@ class PickupsView(MainView):
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.counter = self.jobs.task(count_pickups)
+        self._counter = self.jobs.task(count_pickups)
 
     @reactive
     def load_count(self) -> None:
-        self.counter.start_latest(self.hour.value)
+        self._counter.start_latest(self.hour.value)
 
     @reactive
     def show_count(self) -> None:
-        if self.counter.is_running:
+        if self._counter.is_running:
             self.count.text = "Loading…"
-        elif self.counter.error is not None:
+        elif self._counter.error is not None:
             self.count.text = "Could not load pickups"
-        elif self.counter.has_result:
-            self.count.text = f"{self.counter.result} pickups"
+        elif self._counter.has_result:
+            self.count.text = f"{self._counter.result} pickups"
         else:
             self.count.text = "No count yet"
 
@@ -270,7 +270,7 @@ result.
   task raises `ReactiveLoopError`: the start would change the state the method just read.
 - **Check what each method watches.** In this example,
   [`reactive_inputs(main_view)`](#debug-a-methods-inputs) lists `hour.value` for `load_count`
-  and `counter` for `show_count`.
+  and `_counter` for `show_count`.
 - **A reset does not restart the task.** New and Open clear the task's result. If the hour
   does not change, `load_count` does not run just because the task was reset. If you need a
   query for every study, start it from a

@@ -130,7 +130,7 @@ def test_a_user_unchecks_a_base_on_the_web_and_downloads_the_rows_shown() -> Non
         (page,) = views
         for _ in range(600):  # the page's poller: it brings the job's result to the views
             client.get("/_composeui/jobs")
-            if page.loader.has_result:
+            if page._loader.has_result:  # noqa: SLF001 (the example keeps its job)
                 break
             time.sleep(0.05)
         # the job's thread set the result under the session's lock, and its reactive methods
@@ -186,7 +186,7 @@ def test_four_web_sessions_read_the_csv_once_and_each_filters_its_own_rows(
         for client, page in zip(clients, views):
             for _ in range(600):  # the page's poller: it brings the job's result to the views
                 client.get("/_composeui/jobs")
-                if page.loader.has_result:
+                if page._loader.has_result:  # noqa: SLF001 (the example keeps its job)
                     break
                 time.sleep(0.05)
             # the job's thread set the result under the session's lock, and its reactive

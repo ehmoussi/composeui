@@ -39,6 +39,7 @@ from composeui.core.view import (
     CheckListView,
     ComboBoxView,
     ConsoleView,
+    ContentDialogView,
     DownloadedFile,
     DownloadView,
     FilePathInputView,
@@ -70,6 +71,7 @@ from composeui.core.view import (
     TreeView,
     TypedFormDialogView,
     UploadedFile,
+    VerticalView,
     View,
     child,
     define_view,
@@ -115,6 +117,44 @@ def test_a_view_s_own_on_setattr_hooks_run_before_its_renderer_hears(
     view.text = "  Ready  "
 
     assert view.text == "Ready"
+
+
+@define_view
+class _MistypedDialog(ContentDialogView[VerticalView]):
+    """A dialog that names its Cancel button's text wrong."""
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.cancel_text = "Close"
+
+
+@define_view
+class _CountingDialog(ContentDialogView[VerticalView]):
+    """A dialog whose code counts its answers Cancel, a value of its own."""
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self._rejections = 0
+        self.rejected.connect(self._count)
+
+    def _count(self) -> None:
+        self._rejections += 1
+
+
+def test_a_view_refuses_a_public_name_it_doesn_t_declare_and_names_the_close_ones() -> None:
+    with pytest.raises(AttributeError) as refused:
+        _MistypedDialog(content=VerticalView())
+
+    message = str(refused.value)
+    assert "_MistypedDialog has no field 'cancel_text'" in message
+    assert "'reject_text'" in message
+    assert "'_cancel_text'" in message
+    # a name that starts with "_" is the view's code's own
+    dialog = _CountingDialog(content=VerticalView())
+    dialog.rejected.emit()
+    assert dialog._rejections == 1  # noqa: SLF001 (the value that the dialog's code keeps)
 
 
 def test_a_language_menu_has_no_action_for_a_language_it_doesn_t_offer() -> None:
@@ -1179,11 +1219,11 @@ class _RunsMainView(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.gate = threading.Event()
+        self._gate = threading.Event()
         self.export.content = self.archive
 
     def archive(self) -> bytes:
-        self.gate.wait(10)
+        self._gate.wait(10)
         return b"zip"
 
 
@@ -1213,7 +1253,7 @@ def test_a_download_view_is_enabled_only_while_its_condition_holds_and_no_file_i
         making = download.is_enabled
         main_view.run.text = ""
     finally:
-        main_view.gate.set()
+        main_view._gate.set()  # noqa: SLF001 (the test view's event)
         main_view.jobs.wait()
     made_without_run = download.is_enabled
     download.enabled_if = lambda: True
@@ -1241,19 +1281,19 @@ class _PreparedMainView(MainView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.threads: list[str] = []
+        self._threads: list[str] = []
         self.export.prepare = self.selected_run
         self.export.content = self.archive
 
     def selected_run(self) -> tuple[str, int]:
-        self.threads.append(threading.current_thread().name)
+        self._threads.append(threading.current_thread().name)
         if not self.run.text:
             msg = "Select a run"
             raise ValueError(msg)
         return self.run.text, 2
 
     def archive(self, run: str, parts: int) -> DownloadedFile:
-        self.threads.append(threading.current_thread().name)
+        self._threads.append(threading.current_thread().name)
         return DownloadedFile(f"{run}.zip", b"zip" * parts, "application/zip")
 
 
@@ -1268,8 +1308,8 @@ def test_a_download_view_s_prepare_reads_the_views_on_the_main_thread_for_its_co
     main_view.export.clicked.emit()
     main_view.jobs.wait()
 
-    assert main_view.threads[0] == threading.main_thread().name
-    assert (main_view.threads[1] != main_view.threads[0]) is in_job
+    assert main_view._threads[0] == threading.main_thread().name  # noqa: SLF001 (the test view's record)
+    assert (main_view._threads[1] != main_view._threads[0]) is in_job  # noqa: SLF001 (the test view's record)
     assert [(file.filename, file.content) for file in main_view.downloads] == [
         ("run-1.zip", b"zipzip")
     ]
@@ -1290,7 +1330,7 @@ def test_a_download_view_s_prepare_refuses_the_click_with_its_error_as_notificat
     main_view.export.clicked.emit()
     main_view.jobs.wait()
 
-    assert main_view.threads == []  # content never ran
+    assert main_view._threads == []  # content never ran  # noqa: SLF001 (the test view's record)
     assert main_view.downloads == []
     assert (main_view.notification.message, main_view.notification.kind) == (
         str(error),

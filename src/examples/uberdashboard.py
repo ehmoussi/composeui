@@ -90,22 +90,22 @@ class UberDashboardMainView(DashboardView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.loader = self.jobs.task(read_pickups)
-        self.loader.show_state(
+        self._loader = self.jobs.task(read_pickups)
+        self._loader.show_state(
             self.status,
             views=[self.summary, self.by_hour, self.pickups_map, self.table, self.download_rows],
         )
-        self.loader.start()
+        self._loader.start()
 
     @reactive
     def fill(self) -> None:
-        pickups = self.loader.result
+        pickups = self._loader.result
         if pickups is not None:
             fill_filters(self, pickups)
 
     @reactive
     def show_pickups(self) -> None:
-        pickups = self.loader.result
+        pickups = self._loader.result
         if pickups is None:
             return
         rows: pl.DataFrame = filtered(pickups, self)

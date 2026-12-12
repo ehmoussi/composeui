@@ -7,6 +7,7 @@ import contextvars
 import copy
 import datetime
 import decimal
+import difflib
 import enum
 import logging
 import re
@@ -611,6 +612,34 @@ def _fix_collections_on_set(_cls: type, fields: list[Any]) -> list[Any]:
     return fixed
 
 
+def _refuse_undeclared(cls: type[Any]) -> None:
+    """Make `cls` refuse a public name that it doesn't declare, such as a field's name mistyped.
+
+    Its fields and the attributes of its class, such as a property, take a value; so does a
+    name that starts with "_", which the view's own code keeps. Else, the value would be kept
+    and never shown, without an error, and mypy takes a name set in a method as declared.
+    """
+    # attrs's, which runs the fields' hooks: `define_view` gives every class some
+    set_field = cls.__dict__["__setattr__"]
+    fields = frozenset(f.name for f in attrs.fields(cls))
+
+    def set_attribute(view: View, name: str, value: Any) -> None:
+        if name in fields or name.startswith("_") or hasattr(type(view), name):
+            set_field(view, name, value)
+            return
+        public = sorted(field for field in fields if not field.startswith("_"))
+        matches = difflib.get_close_matches(name, public, n=3, cutoff=0.5)
+        close = ", ".join(repr(field) for field in matches)
+        msg = (
+            f"{type(view).__name__} has no field {name!r}"
+            + (f" (close: {close})" if close else "")
+            + f". If only the view's code uses it, name it '_{name}'."
+        )
+        raise AttributeError(msg)
+
+    type.__setattr__(cls, "__setattr__", set_attribute)
+
+
 _ClassT = TypeVar("_ClassT", bound=type)
 
 
@@ -630,6 +659,10 @@ def define_view(
     `attrs.define`. The fields are keyword-only. Hooks of its own (``on_setattr``) run
     after the validators, before the renderer hears the change. A field whose default makes
     a `Signal` makes it on its first read, and its `repr` leaves it out.
+
+    A view of the class refuses a name that it doesn't declare, such as a field's name
+    mistyped, with an `AttributeError`. A name that starts with ``_`` is the view's code's
+    own: no renderer shows it, and the study doesn't save it.
 
     `renderer_key` names the renderer that shows the view, for a view that a package outside
     ComposeUI adds with its renderers (see `composeui.core.registry`).
@@ -656,6 +689,8 @@ def define_view(
                 raise TypeError(msg)
             if factory is not None and not isinstance(defined.__dict__.get(f.name), _LazySignal):
                 type.__setattr__(defined, f.name, _LazySignal(f.name, factory))
+        # before the reactive methods take the class's `__setattr__`, which they call
+        _refuse_undeclared(defined)
         register_view_class(defined)
         return defined
 

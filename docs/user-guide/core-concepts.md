@@ -82,6 +82,28 @@ Their own lists and dicts, such as a series' `x`, raise a `TypeError` on a chang
 Make a new item instead, for example with `attrs.evolve(series, x=..., y=...)`. A copy of
 the item, or of its list, keeps that rule. `list(series.x)` is a plain list that you can change.
 
+### Fields and attributes
+
+A view takes a value only for a name that it declares: a field, such as `text`, or a
+property of its class. A name that it doesn't declare, such as a field's name mistyped, raises
+an `AttributeError` that names the close fields. The mistake shows at once, also in a method of
+the view, where mypy takes the name as a new attribute:
+
+```python
+from composeui.core.view import ContentDialogView, VerticalView
+
+dialog = ContentDialogView(content=VerticalView())
+dialog.reject_text = "Close"
+try:
+    dialog.cancel_text = "Close"  # not a field of the dialog
+except AttributeError as error:
+    print(error)  # ContentDialogView has no field 'cancel_text' (close: ..., 'reject_text')...
+```
+
+To keep a value that only the view's code uses, such as a [task](threads.md) or the model,
+give it a name that starts with `_`, such as `self._loader`. No renderer shows it, and the
+study doesn't save it.
+
 ## Signals inject arguments
 
 `Signal.connect` and `Application.connect` read the callback's parameter names. When a

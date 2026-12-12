@@ -53,9 +53,9 @@ class SettingsMainView(MainView):
         super().__attrs_post_init__()
         #: each answer of the dialog, by its signal: "apply", "discard", "accepted" or
         #: "rejected"; not a field: the test's record, not the view's state
-        self.answers: list[str] = []
+        self._answers: list[str] = []
         dialog = self.settings
-        dialog.apply.clicked.connect(lambda: self.answers.append("apply"))
-        dialog.discard.clicked.connect(lambda: self.answers.append("discard"))
-        dialog.accepted.connect(lambda: self.answers.append("accepted"))
-        dialog.rejected.connect(lambda: self.answers.append("rejected"))
+        dialog.apply.clicked.connect(lambda: self._answers.append("apply"))
+        dialog.discard.clicked.connect(lambda: self._answers.append("discard"))
+        dialog.accepted.connect(lambda: self._answers.append("accepted"))
+        dialog.rejected.connect(lambda: self._answers.append("rejected"))

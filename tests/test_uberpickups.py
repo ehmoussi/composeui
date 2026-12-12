@@ -129,8 +129,8 @@ def _select_hour(
     slider = _qt_field(view.filters.hour, qt_widgets.QSlider)
     slider.setValue(hour)
     # the hour's points come from a job
-    assert view.points.is_running
-    qtbot.waitUntil(lambda: not view.points.is_running)
+    assert view._points.is_running  # noqa: SLF001 (the example's job)
+    qtbot.waitUntil(lambda: not view._points.is_running)  # noqa: SLF001 (the example's job)
     assert view.pickups_map.points == expected_points
     # the chart keeps every hour's pickups, and marks the hour picked
     assert view.pickups_chart.series[0].y == [*([0] * 11), 1, 0, 1, *([0] * 10)]
@@ -171,10 +171,10 @@ def test_visibility_follows_loading_and_real_checkbox_clicks(
             assert status.isVisibleTo(window) == (not loaded)
             assert table.isVisibleTo(window) == raw
 
-        qtbot.waitUntil(lambda: not view.loader.is_running)
+        qtbot.waitUntil(lambda: not view._loader.is_running)  # noqa: SLF001 (the example's job)
         assert_visibility(loaded=True, raw=False)
         # once the rows are read, the map shows the slider's hour
-        qtbot.waitUntil(lambda: not view.points.is_running)
+        qtbot.waitUntil(lambda: not view._points.is_running)  # noqa: SLF001 (the example's job)
         assert view.pickups_map.points == [MapPoint(latitude=40.7, longitude=-73.9)]
 
         checkbox.click()
@@ -254,10 +254,10 @@ def test_on_the_web_the_rows_read_after_the_page_shows_the_chart_and_the_map(
         view = views[-1]
 
         def finished() -> None:
-            if not view.loader.is_running:
+            if not view._loader.is_running:  # noqa: SLF001 (the example's job)
                 done.set()
 
-        view.loader.changed.connect(finished, now=True)
+        view._loader.changed.connect(finished, now=True)  # noqa: SLF001 (the example's job)
         assert done.wait(10)
         response = client.get("/_composeui/jobs")
         visibility = _VisibilityParser()
@@ -281,7 +281,7 @@ def test_on_the_web_the_rows_read_after_the_page_shows_the_chart_and_the_map(
         assert isinstance(hour, RendererContainer)
         for renderer in (view.filters.show_raw_data.renderer, hour.get_renderer("field")):
             assert widget_id_of(renderer) in page.ids
-        assert view.loader.error is None
+        assert view._loader.error is None  # noqa: SLF001 (the example's job)
 
 
 @pytest.mark.parametrize(

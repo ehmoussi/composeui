@@ -349,10 +349,10 @@ class _RecordView(View):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.shown: list[int] = []
+        self._shown: list[int] = []
 
     def show(self, value: int, *, main_view: MainView) -> None:
-        self.shown.append(value)
+        self._shown.append(value)
 
 
 def test_a_view_s_method_is_no_longer_called_once_the_view_is_gone() -> None:
@@ -362,7 +362,7 @@ def test_a_view_s_method_is_no_longer_called_once_the_view_is_gone() -> None:
     record = _RecordView()
     changed.connect(record.show)
     changed.emit(1)
-    shown = record.shown
+    shown = record._shown  # noqa: SLF001 (the test view's record)
     del record
     gc.collect()
 

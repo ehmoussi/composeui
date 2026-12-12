@@ -66,21 +66,21 @@ class DataExplorerMainView(DashboardView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         # a new file replaces the one being read, at once
-        self.loader = self.jobs.task(read_table, debounce=0.0)
+        self._loader = self.jobs.task(read_table, debounce=0.0)
         self.upload.uploaded.connect(self._read)
 
     def _read(self, file: UploadedFile) -> None:
-        self.loader.start_latest(file)
+        self._loader.start_latest(file)
 
     @reactive
     def show_state(self) -> None:
-        has_table = self.loader.has_result and self.loader.error is None
+        has_table = self._loader.has_result and self._loader.error is None
         self.summary.is_visible = has_table
         self.table.is_visible = has_table
-        if self.loader.is_running:
+        if self._loader.is_running:
             self.status.text = "Reading the file..."
-        elif self.loader.error is not None:
-            self.status.text = f"Can't read the file: {self.loader.error}"
+        elif self._loader.error is not None:
+            self.status.text = f"Can't read the file: {self._loader.error}"
         elif has_table:
             self.status.text = "Filter the rows, then export those shown as CSV."
         else:
@@ -88,7 +88,7 @@ class DataExplorerMainView(DashboardView):
 
     @reactive
     def show_table(self) -> None:
-        table = self.loader.result
+        table = self._loader.result
         if table is not None:
             frame, file = table
             self.summary.rows.value = f"{frame.height:,}"

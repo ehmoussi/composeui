@@ -41,7 +41,7 @@ def test_a_move_of_the_slider_shows_the_figure_of_its_value(
     main_view.frequency.value_changed.emit(7)
     main_view.jobs.wait()
 
-    assert main_view.drawing.error is None
+    assert main_view._drawing.error is None  # noqa: SLF001 (the example keeps its job)
     assert main_view.wave.image != first
 
 

@@ -266,7 +266,7 @@ def test_a_dialog_s_own_buttons_and_check_show_in_qt_and_act_on_their_clicks(
     assert dialog.isVisible()
     qtbot.mouseClick(discard, Qt.MouseButton.LeftButton)
     assert not dialog.isVisible()
-    assert view.answers == ["apply", "discard"]
+    assert view._answers == ["apply", "discard"]  # noqa: SLF001 (the test view's record)
 
 
 def test_escape_closes_the_restore_question_and_keeps_the_work_for_later(qtbot: QtBot) -> None:
