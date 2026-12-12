@@ -1,0 +1,1364 @@
+{
+  "environment": {
+    "commit": "dd76f952",
+    "python": "3.9.25",
+    "machine": "x86_64",
+    "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.35",
+    "cpus": 16
+  },
+  "method": {
+    "rows": 1000000,
+    "projects": 100,
+    "sessions": 50,
+    "actions": 30,
+    "repeat": 2,
+    "client_processes": 4,
+    "reads": "reading",
+    "page_query": "rows",
+    "switch_interval": 0.02,
+    "service_seconds": 0.05,
+    "workloads": {
+      "mixed": [
+        "page",
+        "page",
+        "project",
+        "page",
+        "review",
+        "page",
+        "page",
+        "project",
+        "page",
+        "review"
+      ],
+      "read": [
+        "page",
+        "page",
+        "project",
+        "page",
+        "page",
+        "page",
+        "page",
+        "project",
+        "page",
+        "page"
+      ]
+    },
+    "command": "uv run --extra web python benchmarks/concurrent_reads.py"
+  },
+  "summary": {
+    "mixed_1_tokens": {
+      "requests_per_s": 141.58346755387407,
+      "server_cpu_ms_per_request": 7.195367166666667,
+      "median_ms": 350.85647474988946,
+      "p95_ms": 395.3673499991055,
+      "server_step_median_ms": {
+        "acquire": 0.01710150036160485,
+        "execute": 0.08820724997349316,
+        "fetchall": 0.07848649966035737,
+        "page_callback": 0.3913735004061891,
+        "project_callback": 17.870962499728194,
+        "review_callback": 0.1558104995638132
+      },
+      "server_step_p95_ms": {
+        "acquire": 0.024313499125128146,
+        "execute": 18.002180000621593,
+        "fetchall": 0.11817949962278362,
+        "page_callback": 0.9076085007109214,
+        "project_callback": 20.404570500431873,
+        "review_callback": 0.4684470004576724
+      },
+      "slowest_over_fastest_session": 1.0322981310688453
+    },
+    "mixed_4_tokens": {
+      "requests_per_s": 215.8343212204444,
+      "server_cpu_ms_per_request": 8.899180566666667,
+      "median_ms": 227.70100175011976,
+      "p95_ms": 266.5899344992795,
+      "server_step_median_ms": {
+        "acquire": 0.01821375008148607,
+        "execute": 0.9561635001773539,
+        "fetchall": 4.408596749726712,
+        "page_callback": 7.580680249702709,
+        "project_callback": 28.894686000057845,
+        "review_callback": 1.9468442501420213
+      },
+      "server_step_p95_ms": {
+        "acquire": 0.029952499971841462,
+        "execute": 21.7405344992585,
+        "fetchall": 17.9395655004555,
+        "page_callback": 20.25928249986464,
+        "project_callback": 43.252753999695415,
+        "review_callback": 6.328127499727998
+      },
+      "slowest_over_fastest_session": 1.0323308767764057
+    },
+    "mixed_8_tokens": {
+      "requests_per_s": 106.3614251423738,
+      "server_cpu_ms_per_request": 16.70418713333333,
+      "median_ms": 474.49306225007604,
+      "p95_ms": 538.3823869997286,
+      "server_step_median_ms": {
+        "acquire": 0.019102500118606258,
+        "execute": 4.4751922505383845,
+        "fetchall": 70.4935697494875,
+        "page_callback": 77.67956649968255,
+        "project_callback": 100.35643125002025,
+        "review_callback": 6.670623499758221
+      },
+      "server_step_p95_ms": {
+        "acquire": 0.030358999538293574,
+        "execute": 24.233095500676427,
+        "fetchall": 86.74124099979963,
+        "page_callback": 92.86345899909065,
+        "project_callback": 118.38026500026899,
+        "review_callback": 13.798306999888155
+      },
+      "slowest_over_fastest_session": 1.0354752332242552
+    },
+    "mixed_40_tokens": {
+      "requests_per_s": 111.15135645654672,
+      "server_cpu_ms_per_request": 16.3301115,
+      "median_ms": 497.76831400004085,
+      "p95_ms": 574.0689730000668,
+      "server_step_median_ms": {
+        "acquire": 0.01643249970584293,
+        "execute": 18.856890249480784,
+        "fetchall": 333.3475924996492,
+        "page_callback": 362.93450525045046,
+        "project_callback": 400.6943137505914,
+        "review_callback": 46.28756250031074
+      },
+      "server_step_p95_ms": {
+        "acquire": 0.02901399966503959,
+        "execute": 36.85523050080519,
+        "fetchall": 390.1255704995492,
+        "page_callback": 412.3886349998429,
+        "project_callback": 450.05871250032214,
+        "review_callback": 123.26538900015294
+      },
+      "slowest_over_fastest_session": 1.0425523004839365
+    },
+    "read_1_tokens": {
+      "requests_per_s": 130.87166498614485,
+      "server_cpu_ms_per_request": 7.6743920333333335,
+      "median_ms": 360.43463975011036,
+      "p95_ms": 509.7706320002544,
+      "server_step_median_ms": {
+        "acquire": 0.016747499557823176,
+        "execute": 0.08406450024267542,
+        "fetchall": 0.076021499808121,
+        "page_callback": 0.37627950086971396,
+        "project_callback": 16.97699625037785
+      },
+      "server_step_p95_ms": {
+        "acquire": 0.027570999918680172,
+        "execute": 16.836363999573223,
+        "fetchall": 0.11676150006678654,
+        "page_callback": 0.5922479995206231,
+        "project_callback": 25.747655000486702
+      },
+      "slowest_over_fastest_session": 1.056532675490845
+    },
+    "read_4_tokens": {
+      "requests_per_s": 198.71405759188036,
+      "server_cpu_ms_per_request": 9.122075866666666,
+      "median_ms": 245.95513050007867,
+      "p95_ms": 287.1325434998653,
+      "server_step_median_ms": {
+        "acquire": 0.01824074979595025,
+        "execute": 0.6617144995288982,
+        "fetchall": 4.600418749760138,
+        "page_callback": 7.445036500030255,
+        "project_callback": 28.700044499601063
+      },
+      "server_step_p95_ms": {
+        "acquire": 0.028647999897657428,
+        "execute": 20.324394999988726,
+        "fetchall": 16.81922200077679,
+        "page_callback": 19.088255499809748,
+        "project_callback": 41.968761001044186
+      },
+      "slowest_over_fastest_session": 1.0388354493905014
+    },
+    "read_8_tokens": {
+      "requests_per_s": 92.85810987723166,
+      "server_cpu_ms_per_request": 18.316730533333335,
+      "median_ms": 534.4535314998211,
+      "p95_ms": 582.6748495001084,
+      "server_step_median_ms": {
+        "acquire": 0.019037249785469612,
+        "execute": 4.087161750248924,
+        "fetchall": 68.51467324986515,
+        "page_callback": 74.88257475006321,
+        "project_callback": 96.85011200008375
+      },
+      "server_step_p95_ms": {
+        "acquire": 0.02848350050044246,
+        "execute": 21.97453900043911,
+        "fetchall": 80.95562200014683,
+        "page_callback": 86.37732000079268,
+        "project_callback": 109.55254649979906
+      },
+      "slowest_over_fastest_session": 1.0349762837449163
+    },
+    "read_40_tokens": {
+      "requests_per_s": 94.58364719853907,
+      "server_cpu_ms_per_request": 18.378579000000002,
+      "median_ms": 522.8955042503003,
+      "p95_ms": 592.2609365006792,
+      "server_step_median_ms": {
+        "acquire": 0.01774024985934375,
+        "execute": 19.0293367504637,
+        "fetchall": 349.95719000016834,
+        "page_callback": 375.396905499656,
+        "project_callback": 408.3871227499003
+      },
+      "server_step_p95_ms": {
+        "acquire": 0.029381501008174382,
+        "execute": 34.71513699969364,
+        "fetchall": 398.49087499987945,
+        "page_callback": 420.9417174997725,
+        "project_callback": 457.8447939993566
+      },
+      "slowest_over_fastest_session": 1.0374949860718155
+    }
+  },
+  "runs": {
+    "mixed_1_tokens": [
+      {
+        "requests_per_s": 143.76238910006606,
+        "server_cpu_ms_per_request": 7.1114815333333325,
+        "median_ms": 347.93038750012784,
+        "p95_ms": 381.2962449992483,
+        "by_action": {
+          "review": {
+            "count": 300,
+            "median_ms": 350.842280499819,
+            "p95_ms": 382.0943209993857,
+            "total_ms": 104018.21767800175
+          },
+          "project": {
+            "count": 300,
+            "median_ms": 348.9108909998322,
+            "p95_ms": 381.7039500008832,
+            "total_ms": 103113.55518699747
+          },
+          "page": {
+            "count": 900,
+            "median_ms": 346.6186004998235,
+            "p95_ms": 379.4346790000418,
+            "total_ms": 307935.19407499477
+          }
+        },
+        "session_seconds": {
+          "min": 10.138410866999038,
+          "median": 10.301272300500386,
+          "max": 10.469567324998934
+        },
+        "server_steps": {
+          "review_callback": {
+            "count": 300,
+            "median_ms": 0.15679149964853423,
+            "p95_ms": 0.6947490001039114,
+            "total_ms": 65.49101400196378
+          },
+          "acquire": {
+            "count": 1500,
+            "median_ms": 0.015966000319167506,
+            "p95_ms": 0.022337999325827695,
+            "total_ms": 24.622226983410656
+          },
+          "execute": {
+            "count": 1500,
+            "median_ms": 0.08694499956618529,
+            "p95_ms": 17.88915100041777,
+            "total_ms": 5419.9372790080815
+          },
+          "fetchall": {
+            "count": 1500,
+            "median_ms": 0.07800099956511986,
+            "p95_ms": 0.10858499990717974,
+            "total_ms": 110.20320097850345
+          },
+          "page_callback": {
+            "count": 1200,
+            "median_ms": 0.38732200027880026,
+            "p95_ms": 0.6278790006035706,
+            "total_ms": 515.2684029653756
+          },
+          "project_callback": {
+            "count": 300,
+            "median_ms": 17.81447799930902,
+            "p95_ms": 20.11906000007002,
+            "total_ms": 5447.008071980235
+          }
+        },
+        "checks": {
+          "reviews": 300,
+          "authors": 50,
+          "per_author_as_sent": true,
+          "reviews_on_another_project": 0,
+          "labels_out_of_step": 0
+        }
+      },
+      {
+        "requests_per_s": 139.4045460076821,
+        "server_cpu_ms_per_request": 7.279252800000001,
+        "median_ms": 353.7825619996511,
+        "p95_ms": 409.4384549989627,
+        "by_action": {
+          "page": {
+            "count": 900,
+            "median_ms": 352.46659599943087,
+            "p95_ms": 406.4069300002302,
+            "total_ms": 315930.64512099774
+          },
+          "review": {
+            "count": 300,
+            "median_ms": 355.9895449998294,
+            "p95_ms": 412.459241999386,
+            "total_ms": 106467.73946999201
+          },
+          "project": {
+            "count": 300,
+            "median_ms": 355.9855034991415,
+            "p95_ms": 410.68141699906846,
+            "total_ms": 106462.25343499464
+          }
+        },
+        "session_seconds": {
+          "min": 10.4192171149989,
+          "median": 10.56333687949882,
+          "max": 10.751931009001055
+        },
+        "server_steps": {
+          "acquire": {
+            "count": 1500,
+            "median_ms": 0.018237000404042192,
+            "p95_ms": 0.026288998924428597,
+            "total_ms": 27.561375016375678
+          },
+          "execute": {
+            "count": 1500,
+            "median_ms": 0.08946950038080104,
+            "p95_ms": 18.115209000825416,
+            "total_ms": 5510.934462035948
+          },
+          "fetchall": {
+            "count": 1500,
+            "median_ms": 0.07897199975559488,
+            "p95_ms": 0.1277739993383875,
+            "total_ms": 137.80764705006732
+          },
+          "page_callback": {
+            "count": 1200,
+            "median_ms": 0.395425000533578,
+            "p95_ms": 1.1873380008182721,
+            "total_ms": 584.5048729825066
+          },
+          "review_callback": {
+            "count": 300,
+            "median_ms": 0.1548294994790922,
+            "p95_ms": 0.24214500081143342,
+            "total_ms": 50.86629499965056
+          },
+          "project_callback": {
+            "count": 300,
+            "median_ms": 17.927447000147367,
+            "p95_ms": 20.690081000793725,
+            "total_ms": 5512.066730994775
+          }
+        },
+        "checks": {
+          "reviews": 300,
+          "authors": 50,
+          "per_author_as_sent": true,
+          "reviews_on_another_project": 0,
+          "labels_out_of_step": 0
+        }
+      }
+    ],
+    "mixed_4_tokens": [
+      {
+        "requests_per_s": 217.79643747558623,
+        "server_cpu_ms_per_request": 8.754281333333333,
+        "median_ms": 224.06793250047485,
+        "p95_ms": 265.8353659990098,
+        "by_action": {
+          "page": {
+            "count": 900,
+            "median_ms": 221.7814739988171,
+            "p95_ms": 260.2504839996982,
+            "total_ms": 200731.00787102705
+          },
+          "review": {
+            "count": 300,
+            "median_ms": 213.66287599994394,
+            "p95_ms": 248.2807699998375,
+            "total_ms": 64413.98241400566
+          },
+          "project": {
+            "count": 300,
+            "median_ms": 242.8869115001362,
+            "p95_ms": 282.2164030003478,
+            "total_ms": 73599.56799101383
+          }
+        },
+        "session_seconds": {
+          "min": 6.656069396998646,
+          "median": 6.773048238999763,
+          "max": 6.878340631001265
+        },
+        "server_steps": {
+          "acquire": {
+            "count": 1500,
+            "median_ms": 0.018690499928197823,
+            "p95_ms": 0.031090999982552603,
+            "total_ms": 29.317607963093906
+          },
+          "execute": {
+            "count": 1500,
+            "median_ms": 1.0275960003127693,
+            "p95_ms": 21.49147399904905,
+            "total_ms": 7548.568460919341
+          },
+          "fetchall": {
+            "count": 1500,
+            "median_ms": 4.383060500003921,
+            "p95_ms": 16.75635500032513,
+            "total_ms": 8616.255886012368
+          },
+          "page_callback": {
+            "count": 1200,
+            "median_ms": 7.464381999852776,
+            "p95_ms": 19.163556999046705,
+            "total_ms": 10302.008547017977
+          },
+          "review_callback": {
+            "count": 300,
+            "median_ms": 1.9069014997512568,
+            "p95_ms": 6.246704999284702,
+            "total_ms": 744.099681982334
+          },
+          "project_callback": {
+            "count": 300,
+            "median_ms": 29.03457150023314,
+            "p95_ms": 42.387794999740436,
+            "total_ms": 9046.900450013709
+          }
+        },
+        "checks": {
+          "reviews": 300,
+          "authors": 50,
+          "per_author_as_sent": true,
+          "reviews_on_another_project": 0,
+          "labels_out_of_step": 0
+        }
+      },
+      {
+        "requests_per_s": 213.87220496530256,
+        "server_cpu_ms_per_request": 9.0440798,
+        "median_ms": 231.33407099976466,
+        "p95_ms": 267.34450299954915,
+        "by_action": {
+          "page": {
+            "count": 900,
+            "median_ms": 230.4435395008113,
+            "p95_ms": 259.7447030002513,
+            "total_ms": 204975.84801599078
+          },
+          "review": {
+            "count": 300,
+            "median_ms": 221.67512649957644,
+            "p95_ms": 248.17670000084036,
+            "total_ms": 65891.14879497356
+          },
+          "project": {
+            "count": 300,
+            "median_ms": 250.04907849961455,
+            "p95_ms": 285.9704439997586,
+            "total_ms": 74643.78600401142
+          }
+        },
+        "session_seconds": {
+          "min": 6.792808681000679,
+          "median": 6.908078857500186,
+          "max": 7.005206128000282
+        },
+        "server_steps": {
+          "acquire": {
+            "count": 1500,
+            "median_ms": 0.017737000234774314,
+            "p95_ms": 0.02881399996113032,
+            "total_ms": 31.20356899307808
+          },
+          "execute": {
+            "count": 1500,
+            "median_ms": 0.8847310000419384,
+            "p95_ms": 21.989594999467954,
+            "total_ms": 7562.762852998276
+          },
+          "fetchall": {
+            "count": 1500,
+            "median_ms": 4.434132999449503,
+            "p95_ms": 19.122776000585873,
+            "total_ms": 9300.062764976246
+          },
+          "page_callback": {
+            "count": 1200,
+            "median_ms": 7.6969784995526425,
+            "p95_ms": 21.355008000682574,
+            "total_ms": 10913.96870299468
+          },
+          "review_callback": {
+            "count": 300,
+            "median_ms": 1.986787000532786,
+            "p95_ms": 6.4095500001712935,
+            "total_ms": 712.1573859949422
+          },
+          "project_callback": {
+            "count": 300,
+            "median_ms": 28.75480049988255,
+            "p95_ms": 44.117712999650394,
+            "total_ms": 9162.726276996182
+          }
+        },
+        "checks": {
+          "reviews": 300,
+          "authors": 50,
+          "per_author_as_sent": true,
+          "reviews_on_another_project": 0,
+          "labels_out_of_step": 0
+        }
+      }
+    ],
+    "mixed_8_tokens": [
+      {
+        "requests_per_s": 101.90036250256989,
+        "server_cpu_ms_per_request": 17.473197466666665,
+        "median_ms": 491.8531040002563,
+        "p95_ms": 572.5937269999122,
+        "by_action": {
+          "review": {
+            "count": 300,
+            "median_ms": 419.3368360001841,
+            "p95_ms": 487.54513499989116,
+            "total_ms": 125943.83048901182
+          },
+          "page": {
+            "count": 900,
+            "median_ms": 495.37769200014736,
+            "p95_ms": 572.5937269999122,
+            "total_ms": 445681.30027000373
+          },
+          "project": {
+            "count": 300,
+            "median_ms": 516.4727135006615,
+            "p95_ms": 592.5217740004882,
+            "total_ms": 155735.48831299195
+          }
+        },
+        "session_seconds": {
+          "min": 14.270668826000474,
+          "median": 14.542459493999559,
+          "max": 14.773212713000248
+        },
+        "server_steps": {
+          "execute": {
+            "count": 1499,
+            "median_ms": 4.6139770001900615,
+            "p95_ms": 25.74595300029614,
+            "total_ms": 12526.765331009301
+          },
+          "acquire": {
+            "count": 1496,
+            "median_ms": 0.02067600053123897,
+            "p95_ms": 0.03568300053302664,
+            "total_ms": 57.43788198196853
+          },
+          "review_callback": {
+            "count": 300,
+            "median_ms": 6.749398499778181,
+            "p95_ms": 13.734452000790043,
+            "total_ms": 2283.0498770090344
+          },
+          "fetchall": {
+            "count": 1500,
+            "median_ms": 72.91827199969703,
+            "p95_ms": 92.02927099977387,
+            "total_ms": 91661.79132098478
+          },
+          "page_callback": {
+            "count": 1200,
+            "median_ms": 80.27760649929405,
+            "p95_ms": 98.95755699835718,
+            "total_ms": 97358.79546301294
+          },
+          "project_callback": {
+            "count": 300,
+            "median_ms": 103.3969515001445,
+            "p95_ms": 126.792134000425,
+            "total_ms": 31566.48552499246
+          }
+        },
+        "checks": {
+          "reviews": 300,
+          "authors": 50,
+          "per_author_as_sent": true,
+          "reviews_on_another_project": 0,
+          "labels_out_of_step": 0
+        }
+      },
+      {
+        "requests_per_s": 110.8224877821777,
+        "server_cpu_ms_per_request": 15.935176799999999,
+        "median_ms": 457.1330204998958,
+        "p95_ms": 504.17104699954507,
+        "by_action": {
+          "review": {
+            "count": 300,
+            "median_ms": 390.48627450029016,
+            "p95_ms": 426.79782199957117,
+            "total_ms": 116010.51733399981
+          },
+          "page": {
+            "count": 900,
+            "median_ms": 460.13169399975595,
+            "p95_ms": 500.039595999624,
+            "total_ms": 409292.6692389956
+          },
+          "project": {
+            "count": 300,
+            "median_ms": 478.6829434997344,
+            "p95_ms": 517.9126010007167,
+            "total_ms": 141928.96758901406
+          }
+        },
+        "session_seconds": {
+          "min": 13.0623210570011,
+          "median": 13.365720773499561,
+          "max": 13.529107102000125
+        },
+        "server_steps": {
+          "acquire": {
+            "count": 1500,
+            "median_ms": 0.017528999705973547,
+            "p95_ms": 0.025034998543560505,
+            "total_ms": 48.59112097801699
+          },
+          "execute": {
+            "count": 1500,
+            "median_ms": 4.336407500886708,
+            "p95_ms": 22.720238001056714,
+            "total_ms": 11466.886590016657
+          },
+          "review_callback": {
+            "count": 300,
+            "median_ms": 6.591848499738262,
+            "p95_ms": 13.862161998986267,
+            "total_ms": 2181.3930879998225
+          },
+          "fetchall": {
+            "count": 1500,
+            "median_ms": 68.06886749927799,
+            "p95_ms": 81.45321099982539,
+            "total_ms": 83503.07045504087
+          },
+          "page_callback": {
+            "count": 1200,
+            "median_ms": 75.08152650007105,
+            "p95_ms": 86.76936099982413,
+            "total_ms": 88675.48586595512
+          },
+          "project_callback": {
+            "count": 300,
+            "median_ms": 97.315910999896,
+            "p95_ms": 109.96839600011299,
+            "total_ms": 28971.256276989152
+          }
+        },
+        "checks": {
+          "reviews": 300,
+          "authors": 50,
+          "per_author_as_sent": true,
+          "reviews_on_another_project": 0,
+          "labels_out_of_step": 0
+        }
+      }
+    ],
+    "mixed_40_tokens": [
+      {
+        "requests_per_s": 109.60216170179609,
+        "server_cpu_ms_per_request": 16.455610999999998,
+        "median_ms": 507.0294030001605,
+        "p95_ms": 583.1933659992501,
+        "by_action": {
+          "review": {
+            "count": 300,
+            "median_ms": 180.73729400020966,
+            "p95_ms": 246.84892400000535,
+            "total_ms": 54723.119684995254
+          },
+          "page": {
+            "count": 900,
+            "median_ms": 512.0740430002115,
+            "p95_ms": 571.1680280001019,
+            "total_ms": 458100.31707205233
+          },
+          "project": {
+            "count": 300,
+            "median_ms": 544.8479835004036,
+            "p95_ms": 612.3374569997395,
+            "total_ms": 163088.48532600678
+          }
+        },
+        "session_seconds": {
+          "min": 13.165680768001039,
+          "median": 13.536368653499267,
+          "max": 13.68216038600076
+        },
+        "server_steps": {
+          "acquire": {
+            "count": 1500,
+            "median_ms": 0.017209999896294903,
+            "p95_ms": 0.031105999369174242,
+            "total_ms": 764.148758009469
+          },
+          "execute": {
+            "count": 1500,
+            "median_ms": 19.218915999772435,
+            "p95_ms": 37.31332300048962,
+            "total_ms": 31488.99850694943
+          },
+          "review_callback": {
+            "count": 300,
+            "median_ms": 45.634542000698275,
+            "p95_ms": 109.75163200055249,
+            "total_ms": 15837.341704002029
+          },
+          "fetchall": {
+            "count": 1500,
+            "median_ms": 343.99333849978575,
+            "p95_ms": 395.2467899998737,
+            "total_ms": 420178.51937205344
+          },
+          "page_callback": {
+            "count": 1200,
+            "median_ms": 372.59626450031647,
+            "p95_ms": 417.1853999996529,
+            "total_ms": 441977.6888629949
+          },
+          "project_callback": {
+            "count": 300,
+            "median_ms": 409.85442550027074,
+            "p95_ms": 456.0937639998883,
+            "total_ms": 121316.56646699957
+          }
+        },
+        "checks": {
+          "reviews": 300,
+          "authors": 50,
+          "per_author_as_sent": true,
+          "reviews_on_another_project": 0,
+          "labels_out_of_step": 0
+        }
+      },
+      {
+        "requests_per_s": 112.70055121129734,
+        "server_cpu_ms_per_request": 16.204612,
+        "median_ms": 488.50722499992116,
+        "p95_ms": 564.9445800008834,
+        "by_action": {
+          "review": {
+            "count": 300,
+            "median_ms": 189.54839600064588,
+            "p95_ms": 277.6856010004849,
+            "total_ms": 57490.0155340074
+          },
+          "page": {
+            "count": 900,
+            "median_ms": 493.9801914997588,
+            "p95_ms": 552.411372998904,
+            "total_ms": 440572.78651397064
+          },
+          "project": {
+            "count": 300,
+            "median_ms": 529.1307469997264,
+            "p95_ms": 597.1379019993037,
+            "total_ms": 158882.71892998274
+          }
+        },
+        "session_seconds": {
+          "min": 12.720349707999048,
+          "median": 13.193794397499914,
+          "max": 13.303900373999568
+        },
+        "server_steps": {
+          "acquire": {
+            "count": 1500,
+            "median_ms": 0.015654999515390955,
+            "p95_ms": 0.02692199996090494,
+            "total_ms": 834.3285679966357
+          },
+          "execute": {
+            "count": 1500,
+            "median_ms": 18.494864499189134,
+            "p95_ms": 36.397138001120766,
+            "total_ms": 30507.36473699908
+          },
+          "review_callback": {
+            "count": 300,
+            "median_ms": 46.94058299992321,
+            "p95_ms": 136.77914599975338,
+            "total_ms": 17475.109439992593
+          },
+          "fetchall": {
+            "count": 1500,
+            "median_ms": 322.7018464995126,
+            "p95_ms": 385.0043509992247,
+            "total_ms": 398508.35397002083
+          },
+          "page_callback": {
+            "count": 1200,
+            "median_ms": 353.27274600058445,
+            "p95_ms": 407.59187000003294,
+            "total_ms": 419781.03102798195
+          },
+          "project_callback": {
+            "count": 300,
+            "median_ms": 391.53420200091205,
+            "p95_ms": 444.02366100075596,
+            "total_ms": 116145.64616701682
+          }
+        },
+        "checks": {
+          "reviews": 300,
+          "authors": 50,
+          "per_author_as_sent": true,
+          "reviews_on_another_project": 0,
+          "labels_out_of_step": 0
+        }
+      }
+    ],
+    "read_1_tokens": [
+      {
+        "requests_per_s": 134.88725661507712,
+        "server_cpu_ms_per_request": 7.5723234,
+        "median_ms": 367.4040040004911,
+        "p95_ms": 403.1620400000975,
+        "by_action": {
+          "page": {
+            "count": 1200,
+            "median_ms": 367.2693970011096,
+            "p95_ms": 403.1620400000975,
+            "total_ms": 436157.27668903855
+          },
+          "project": {
+            "count": 300,
+            "median_ms": 367.5152430005255,
+            "p95_ms": 403.8471740004752,
+            "total_ms": 109685.40286699681
+          }
+        },
+        "session_seconds": {
+          "min": 10.732238481999957,
+          "median": 10.886963882499913,
+          "max": 11.1115132240011
+        },
+        "server_steps": {
+          "acquire": {
+            "count": 1800,
+            "median_ms": 0.017350000234728213,
+            "p95_ms": 0.024762999601080082,
+            "total_ms": 32.263977051115944
+          },
+          "execute": {
+            "count": 1800,
+            "median_ms": 0.08646150035929168,
+            "p95_ms": 16.937627999141114,
+            "total_ms": 5252.770920025796
+          },
+          "fetchall": {
+            "count": 1800,
+            "median_ms": 0.07541049944848055,
+            "p95_ms": 0.10731200018199161,
+            "total_ms": 122.75369999406394
+          },
+          "page_callback": {
+            "count": 1500,
+            "median_ms": 0.3800230006163474,
+            "p95_ms": 0.508080000145128,
+            "total_ms": 585.2247010279825
+          },
+          "project_callback": {
+            "count": 300,
+            "median_ms": 17.137690500931058,
+            "p95_ms": 20.388777000334812,
+            "total_ms": 5291.189233023033
+          }
+        },
+        "checks": {
+          "reviews": 0,
+          "authors": 0,
+          "per_author_as_sent": true,
+          "reviews_on_another_project": 0,
+          "labels_out_of_step": 0
+        }
+      },
+      {
+        "requests_per_s": 126.85607335721257,
+        "server_cpu_ms_per_request": 7.776460666666666,
+        "median_ms": 353.4652754997296,
+        "p95_ms": 616.3792240004113,
+        "by_action": {
+          "page": {
+            "count": 1200,
+            "median_ms": 352.2729090000212,
+            "p95_ms": 616.3792240004113,
+            "total_ms": 453938.4065290033
+          },
+          "project": {
+            "count": 300,
+            "median_ms": 356.82763349996094,
+            "p95_ms": 659.391911000057,
+            "total_ms": 115095.650690002
+          }
+        },
+        "session_seconds": {
+          "min": 10.942686678001337,
+          "median": 11.439312178501496,
+          "max": 11.793213457000093
+        },
+        "server_steps": {
+          "acquire": {
+            "count": 1800,
+            "median_ms": 0.016144998880918138,
+            "p95_ms": 0.030379000236280262,
+            "total_ms": 30.734584011952393
+          },
+          "execute": {
+            "count": 1800,
+            "median_ms": 0.08166750012605917,
+            "p95_ms": 16.735100000005332,
+            "total_ms": 5572.747535969029
+          },
+          "fetchall": {
+            "count": 1800,
+            "median_ms": 0.07663250016776146,
+            "p95_ms": 0.12621099995158147,
+            "total_ms": 131.89167900782195
+          },
+          "page_callback": {
+            "count": 1500,
+            "median_ms": 0.3725360011230805,
+            "p95_ms": 0.6764159988961183,
+            "total_ms": 609.2695470051694
+          },
+          "project_callback": {
+            "count": 300,
+            "median_ms": 16.816301999824645,
+            "p95_ms": 31.106533000638592,
+            "total_ms": 5621.486825015381
+          }
+        },
+        "checks": {
+          "reviews": 0,
+          "authors": 0,
+          "per_author_as_sent": true,
+          "reviews_on_another_project": 0,
+          "labels_out_of_step": 0
+        }
+      }
+    ],
+    "read_4_tokens": [
+      {
+        "requests_per_s": 199.59412040622655,
+        "server_cpu_ms_per_request": 9.1181082,
+        "median_ms": 247.20790950050286,
+        "p95_ms": 278.7511269998504,
+        "by_action": {
+          "page": {
+            "count": 1200,
+            "median_ms": 243.3602315004464,
+            "p95_ms": 267.26645499911683,
+            "total_ms": 290149.65530596237
+          },
+          "project": {
+            "count": 300,
+            "median_ms": 266.1700770004245,
+            "p95_ms": 291.60511400004907,
+            "total_ms": 79431.6308689813
+          }
+        },
+        "session_seconds": {
+          "min": 7.225538661999963,
+          "median": 7.3971445590004805,
+          "max": 7.50859106200005
+        },
+        "server_steps": {
+          "acquire": {
+            "count": 1800,
+            "median_ms": 0.017540499356982764,
+            "p95_ms": 0.02750100065895822,
+            "total_ms": 33.38773899668013
+          },
+          "execute": {
+            "count": 1800,
+            "median_ms": 0.6458059988290188,
+            "p95_ms": 20.287383000322734,
+            "total_ms": 7477.576984965708
+          },
+          "fetchall": {
+            "count": 1800,
+            "median_ms": 4.593726999701175,
+            "p95_ms": 16.504511000675848,
+            "total_ms": 10592.072384963103
+          },
+          "page_callback": {
+            "count": 1500,
+            "median_ms": 7.358019500316004,
+            "p95_ms": 18.8081019987294,
+            "total_ms": 12473.869184997966
+          },
+          "project_callback": {
+            "count": 300,
+            "median_ms": 28.622029500184,
+            "p95_ms": 40.853657001207466,
+            "total_ms": 8921.136377020957
+          }
+        },
+        "checks": {
+          "reviews": 0,
+          "authors": 0,
+          "per_author_as_sent": true,
+          "reviews_on_another_project": 0,
+          "labels_out_of_step": 0
+        }
+      },
+      {
+        "requests_per_s": 197.83399477753417,
+        "server_cpu_ms_per_request": 9.126043533333332,
+        "median_ms": 244.70235149965447,
+        "p95_ms": 295.51395999988017,
+        "by_action": {
+          "page": {
+            "count": 1200,
+            "median_ms": 240.12849100017775,
+            "p95_ms": 290.3515990001324,
+            "total_ms": 292662.02565995627
+          },
+          "project": {
+            "count": 300,
+            "median_ms": 261.6111040006217,
+            "p95_ms": 315.51959599892143,
+            "total_ms": 79650.31978400657
+          }
+        },
+        "session_seconds": {
+          "min": 7.29325915499976,
+          "median": 7.451856925500579,
+          "max": 7.574027873999512
+        },
+        "server_steps": {
+          "acquire": {
+            "count": 1800,
+            "median_ms": 0.018941000234917738,
+            "p95_ms": 0.029794999136356637,
+            "total_ms": 36.768529025721364
+          },
+          "execute": {
+            "count": 1800,
+            "median_ms": 0.6776230002287775,
+            "p95_ms": 20.36140699965472,
+            "total_ms": 7503.289354997833
+          },
+          "fetchall": {
+            "count": 1800,
+            "median_ms": 4.6071104998191,
+            "p95_ms": 17.133933000877732,
+            "total_ms": 10800.037038983646
+          },
+          "page_callback": {
+            "count": 1500,
+            "median_ms": 7.5320534997445066,
+            "p95_ms": 19.368409000890097,
+            "total_ms": 12759.422040011486
+          },
+          "project_callback": {
+            "count": 300,
+            "median_ms": 28.778059499018127,
+            "p95_ms": 43.083865000880905,
+            "total_ms": 8894.08368298973
+          }
+        },
+        "checks": {
+          "reviews": 0,
+          "authors": 0,
+          "per_author_as_sent": true,
+          "reviews_on_another_project": 0,
+          "labels_out_of_step": 0
+        }
+      }
+    ],
+    "read_8_tokens": [
+      {
+        "requests_per_s": 92.41773963828129,
+        "server_cpu_ms_per_request": 18.388044066666666,
+        "median_ms": 537.9388029996335,
+        "p95_ms": 575.4349090002506,
+        "by_action": {
+          "page": {
+            "count": 1200,
+            "median_ms": 533.9970300001369,
+            "p95_ms": 566.7252949988324,
+            "total_ms": 634166.6618929921
+          },
+          "project": {
+            "count": 300,
+            "median_ms": 557.610498500253,
+            "p95_ms": 591.7227830013871,
+            "total_ms": 165495.75195502077
+          }
+        },
+        "session_seconds": {
+          "min": 15.661316994999652,
+          "median": 16.00328328500018,
+          "max": 16.222077026999614
+        },
+        "server_steps": {
+          "acquire": {
+            "count": 1800,
+            "median_ms": 0.020143499568803236,
+            "p95_ms": 0.029523000193876214,
+            "total_ms": 63.552133993653115
+          },
+          "execute": {
+            "count": 1800,
+            "median_ms": 4.047317500408099,
+            "p95_ms": 22.05769800093549,
+            "total_ms": 12765.945164022924
+          },
+          "fetchall": {
+            "count": 1800,
+            "median_ms": 69.15413549995719,
+            "p95_ms": 80.28155499960121,
+            "total_ms": 104323.21562898869
+          },
+          "page_callback": {
+            "count": 1500,
+            "median_ms": 75.39436699971702,
+            "p95_ms": 85.70779100045911,
+            "total_ms": 110979.1241389612
+          },
+          "project_callback": {
+            "count": 300,
+            "median_ms": 97.10196949981764,
+            "p95_ms": 109.56605199862679,
+            "total_ms": 28973.303274007776
+          }
+        },
+        "checks": {
+          "reviews": 0,
+          "authors": 0,
+          "per_author_as_sent": true,
+          "reviews_on_another_project": 0,
+          "labels_out_of_step": 0
+        }
+      },
+      {
+        "requests_per_s": 93.29848011618202,
+        "server_cpu_ms_per_request": 18.245417,
+        "median_ms": 530.9682600000087,
+        "p95_ms": 589.9147899999662,
+        "by_action": {
+          "page": {
+            "count": 1200,
+            "median_ms": 526.4814349993685,
+            "p95_ms": 582.0321159990272,
+            "total_ms": 627976.0510030391
+          },
+          "project": {
+            "count": 300,
+            "median_ms": 551.5180030006377,
+            "p95_ms": 608.064308999019,
+            "total_ms": 164023.14159100025
+          }
+        },
+        "session_seconds": {
+          "min": 15.54434725200008,
+          "median": 15.843891912500112,
+          "max": 16.075142371000766
+        },
+        "server_steps": {
+          "acquire": {
+            "count": 1800,
+            "median_ms": 0.01793100000213599,
+            "p95_ms": 0.027444000807008706,
+            "total_ms": 49.65690400240419
+          },
+          "execute": {
+            "count": 1800,
+            "median_ms": 4.12700600008975,
+            "p95_ms": 21.89137999994273,
+            "total_ms": 12661.752780011739
+          },
+          "fetchall": {
+            "count": 1800,
+            "median_ms": 67.87521099977312,
+            "p95_ms": 81.62968900069245,
+            "total_ms": 103507.78190595884
+          },
+          "page_callback": {
+            "count": 1500,
+            "median_ms": 74.3707825004094,
+            "p95_ms": 87.04684900112625,
+            "total_ms": 110152.64691694938
+          },
+          "project_callback": {
+            "count": 300,
+            "median_ms": 96.59825450034987,
+            "p95_ms": 109.53904100097134,
+            "total_ms": 28692.26495402836
+          }
+        },
+        "checks": {
+          "reviews": 0,
+          "authors": 0,
+          "per_author_as_sent": true,
+          "reviews_on_another_project": 0,
+          "labels_out_of_step": 0
+        }
+      }
+    ],
+    "read_40_tokens": [
+      {
+        "requests_per_s": 93.07872649228626,
+        "server_cpu_ms_per_request": 18.559809,
+        "median_ms": 530.1629175000926,
+        "p95_ms": 608.7792840007751,
+        "by_action": {
+          "page": {
+            "count": 1200,
+            "median_ms": 523.9205120005863,
+            "p95_ms": 594.0713750005671,
+            "total_ms": 628272.6256760252
+          },
+          "project": {
+            "count": 300,
+            "median_ms": 562.3291280007834,
+            "p95_ms": 635.6868689999828,
+            "total_ms": 169178.93147700306
+          }
+        },
+        "session_seconds": {
+          "min": 15.405165432999638,
+          "median": 15.983039184000518,
+          "max": 16.11021613199955
+        },
+        "server_steps": {
+          "acquire": {
+            "count": 1800,
+            "median_ms": 0.01813650033000158,
+            "p95_ms": 0.032192001526709646,
+            "total_ms": 983.9351629925659
+          },
+          "execute": {
+            "count": 1800,
+            "median_ms": 19.232558500334562,
+            "p95_ms": 35.17460500006564,
+            "total_ms": 37151.56869200837
+          },
+          "fetchall": {
+            "count": 1800,
+            "median_ms": 354.87572100009857,
+            "p95_ms": 408.6314489995857,
+            "total_ms": 541373.5341820193
+          },
+          "page_callback": {
+            "count": 1500,
+            "median_ms": 381.0096944998804,
+            "p95_ms": 431.5542429994821,
+            "total_ms": 569550.6165399456
+          },
+          "project_callback": {
+            "count": 300,
+            "median_ms": 414.0868534996116,
+            "p95_ms": 467.2825739999098,
+            "total_ms": 124630.15789900965
+          }
+        },
+        "checks": {
+          "reviews": 0,
+          "authors": 0,
+          "per_author_as_sent": true,
+          "reviews_on_another_project": 0,
+          "labels_out_of_step": 0
+        }
+      },
+      {
+        "requests_per_s": 96.08856790479187,
+        "server_cpu_ms_per_request": 18.197349000000003,
+        "median_ms": 515.628091000508,
+        "p95_ms": 575.7425890005834,
+        "by_action": {
+          "page": {
+            "count": 1200,
+            "median_ms": 510.2381989991045,
+            "p95_ms": 562.8941330014641,
+            "total_ms": 609762.3303280452
+          },
+          "project": {
+            "count": 300,
+            "median_ms": 539.9873810001736,
+            "p95_ms": 600.6737500010786,
+            "total_ms": 162678.32745699707
+          }
+        },
+        "session_seconds": {
+          "min": 15.163491048999276,
+          "median": 15.484453960500105,
+          "max": 15.606610872000601
+        },
+        "server_steps": {
+          "acquire": {
+            "count": 1800,
+            "median_ms": 0.017343999388685916,
+            "p95_ms": 0.02657100048963912,
+            "total_ms": 1077.9722900042543
+          },
+          "execute": {
+            "count": 1800,
+            "median_ms": 18.826115000592836,
+            "p95_ms": 34.25566899932164,
+            "total_ms": 36254.410136985825
+          },
+          "fetchall": {
+            "count": 1800,
+            "median_ms": 345.0386590002381,
+            "p95_ms": 388.3503010001732,
+            "total_ms": 520324.8680940178
+          },
+          "page_callback": {
+            "count": 1500,
+            "median_ms": 369.78411649943155,
+            "p95_ms": 410.3291920000629,
+            "total_ms": 547774.7081970156
+          },
+          "project_callback": {
+            "count": 300,
+            "median_ms": 402.687392000189,
+            "p95_ms": 448.40701399880345,
+            "total_ms": 119555.51171198204
+          }
+        },
+        "checks": {
+          "reviews": 0,
+          "authors": 0,
+          "per_author_as_sent": true,
+          "reviews_on_another_project": 0,
+          "labels_out_of_step": 0
+        }
+      }
+    ]
+  }
+}

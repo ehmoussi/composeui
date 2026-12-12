@@ -3,8 +3,9 @@
 These benchmarks measure the example apps against the [budgets](../ROADMAP.md#budgets) of the
 roadmap, what a web session costs as an app grows, the web backend against other Python
 frameworks, what saving idle web sessions to disk gives, what the sessions in memory cost
-each request, and what a click that changes many widgets costs on the web. They are not part
-of the test suite.
+each request, what a click that changes many widgets costs on the web, and what reads of a
+shared SQLite database cost when many callbacks run at once. They are not part of the test
+suite.
 
 Run a benchmark before and after work on speed, or when someone reports a slow case. No schedule
 refreshes the results: each result names its commit.
@@ -997,4 +998,186 @@ Each value is the median of 3 runs. The busiest client process took at most 42% 
   timed each collection, and are not in the result files.
 - **An app of one input.** A larger page takes longer to render each answer, so the cost of the
   checks is a smaller share of each request.
+- **Without a browser.** The times leave out the browser's work.
+
+## The concurrent reads benchmark
+
+[`concurrent_reads.py`](concurrent_reads.py) measures the web backend when many callbacks read
+a shared SQLite database at once ([issue #502](https://github.com/ehmoussi/composeui/issues/502)).
+A Uvicorn server serves an app in a process of its own. Its `shared` database has a million
+items in 100 projects, with an index on `(project, id DESC)`, and a table of reviews. Each
+session shows a page of 25 items of its project in a `TableView`. Its buttons do these actions:
+
+- **Turn the page:** read the next 25 items, 6 columns, ordered by `id`.
+- **Change the project:** count the project's items and failures, and average their values,
+  then read its first page.
+- **Add a review:** write a review of the first item shown, by the session's browser.
+- **Ask a service:** wait 50 ms, as a call to another server would (`time.sleep`).
+
+The client opens 50 sessions, each with a browser of its own, and warms each one with a page
+turn. Then each session sends 30 actions, each as soon as its previous answer comes, from 4
+processes. Each session starts at its own place in a sequence of 10 actions. Each workload has
+its own sequence:
+
+| Workload | Page turns | Project changes | Reviews | Service calls |
+| --- | ---: | ---: | ---: | ---: |
+| `mixed` | 6 | 2 | 2 | 0 |
+| `read` | 8 | 2 | 0 | 0 |
+| `write` | 2 | 1 | 7 | 0 |
+| `slow_io` | 5 | 1 | 1 | 3 |
+
+The server runs every callback in AnyIO's default pool of threads (`run_in_threadpool`). The
+benchmark sets the pool's size: 1, 4, 8 or 40 threads, 40 being AnyIO's default. The callbacks
+read in one of two ways:
+
+- **`connection()`**, as `SqliteTable.fetch` does: the queries of every session take turns.
+- **`reading()`**, as the windows of a `SqliteSource` do: each thread reads on a connection of
+  its own, during the other threads' queries.
+
+The server times each callback, and in each query, the wait for its connection, the
+`execute`, and the `fetchall`. It also gives its own CPU time over the run. After each run, the
+benchmark checks that every review is in the database once, by its author, on an item of its
+project, and that each session's label shows its own reviews only.
+
+### Run the concurrent reads benchmark
+
+It needs `uv`:
+
+```bash
+uv run --extra web python benchmarks/concurrent_reads.py \
+    --output benchmarks/results/concurrent-reads-<commit>.json
+```
+
+The first run writes the database to `~/.cache/composeui-bench/concurrent-reads.sqlite`, and
+the next runs use it again. The defaults run each workload with 1, 4, 8 and 40 threads,
+twice, in about 10 minutes: in the order 1, 4, 8, 40, then 40, 8, 4, 1. `--reads reading` reads
+on a connection of each thread. `--page-query json` reads each page as one JSON text, in one
+step of SQLite. `--switch-interval` sets the server's `sys.setswitchinterval`. `--tokens`,
+`--workloads`, `--sessions`, `--actions`, `--repeat` and `--client-processes` change the rest.
+
+To run it on a free-threaded Python, give it an environment of its own, so that `uv` leaves the
+project's `.venv` alone:
+
+```bash
+UV_PROJECT_ENVIRONMENT=.venv-314t uv run --python 3.14t --extra web --no-dev --with httpx2 \
+    python benchmarks/concurrent_reads.py --reads reading
+```
+
+A free-threaded Python turns the GIL back on to import a module that needs it. The results
+give the server's state in `server_gil_enabled`.
+
+### Concurrent reads results
+
+The results come from `dd76f952` on Linux in WSL2, with 16 CPUs. Each value is the mean of 2
+runs:
+
+- [`results/concurrent-reads-connection.json`](results/concurrent-reads-connection.json):
+  Python 3.9, `connection()`;
+- [`results/concurrent-reads-reading.json`](results/concurrent-reads-reading.json): Python
+  3.9, `reading()`;
+- [`results/concurrent-reads-reading-json.json`](results/concurrent-reads-reading-json.json):
+  Python 3.9, `reading()`, a page in one JSON text;
+- [`results/concurrent-reads-switch-0.5ms.json`](results/concurrent-reads-switch-0.5ms.json)
+  and [`results/concurrent-reads-switch-20ms.json`](results/concurrent-reads-switch-20ms.json):
+  Python 3.9, `reading()`, switch intervals of 0.5 ms and 20 ms;
+- [`results/concurrent-reads-py313.json`](results/concurrent-reads-py313.json) and
+  [`results/concurrent-reads-py313-json.json`](results/concurrent-reads-py313-json.json):
+  Python 3.13, `reading()`, rows and JSON;
+- [`results/concurrent-reads-py314t.json`](results/concurrent-reads-py314t.json): Python
+  3.14.9 free-threaded, `reading()`, with the GIL off in every run.
+
+Every run passed its checks.
+
+The `mixed` workload on Python 3.9, by the size of the pool. "Fetch" is the median time of a
+query's `fetchall`, and "Wait" the median wait for a connection:
+
+| Threads | Requests/s, `connection()` | Requests/s, `reading()` | CPU ms/request, `connection()` | CPU ms/request, `reading()` | p95, `connection()` | p95, `reading()` | Wait, `connection()` | Fetch, `reading()` |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 131 | 139 | 7.7 | 7.4 | 567 ms | 409 ms | 0.03 ms | 0.08 ms |
+| 4 | 139 | 219 | 7.8 | 8.8 | 405 ms | 268 ms | 11.9 ms | 4.1 ms |
+| 8 | 141 | 112 | 7.7 | 15.7 | 406 ms | 492 ms | 37.7 ms | 68 ms |
+| 40 | 144 | 112 | 7.5 | 16.2 | 571 ms | 576 ms | 229 ms | 332 ms |
+
+The `mixed` workload with `reading()` and 40 threads, in each case:
+
+| Case | Requests/s | CPU ms/request | p95 | Fetch |
+| --- | ---: | ---: | ---: | ---: |
+| Python 3.9 | 112 | 16.2 | 576 ms | 332 ms |
+| Python 3.9, switch interval 0.5 ms | 105 | 21.1 | 620 ms | 245 ms |
+| Python 3.9, switch interval 20 ms | 111 | 16.3 | 574 ms | 333 ms |
+| Python 3.9, a page in one JSON text | 271 | 8.3 | 231 ms | 0.77 ms |
+| Python 3.13 | 128 | 13.8 | 498 ms | 312 ms |
+| Python 3.13, a page in one JSON text | 398 | 6.0 | 162 ms | 6.4 ms |
+| Python 3.14t, without the GIL | 738 | 10.8 | 145 ms | 0.10 ms |
+
+The `mixed` workload with `reading()`, with and without the GIL, by the size of the pool:
+
+| Threads | Requests/s, 3.13 | Requests/s, 3.14t | p95, 3.13 | p95, 3.14t | Fetch, 3.13 | Fetch, 3.14t |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 158 | 224 | 488 ms | 250 ms | 0.08 ms | 0.05 ms |
+| 4 | 291 | 644 | 204 ms | 97 ms | 4.2 ms | 0.06 ms |
+| 8 | 121 | 792 | 483 ms | 88 ms | 65 ms | 0.08 ms |
+| 40 | 128 | 738 | 498 ms | 145 ms | 312 ms | 0.10 ms |
+
+The `slow_io` workload with `reading()`, in requests per second:
+
+| Threads | Python 3.9 | Python 3.14t |
+| ---: | ---: | ---: |
+| 1 | 51 | 54 |
+| 4 | 178 | 215 |
+| 8 | 230 | 423 |
+| 40 | 140 | 1,010 |
+
+A separate probe, without the server, ran the page query in a loop on Python 3.13, in threads
+with a connection each, and timed each row. Its results are not in the result files:
+
+| Readers | Other threads | Queries/s | Median wait for a row |
+| --- | --- | ---: | ---: |
+| 1 thread | none | 10,725 | 0.002 ms |
+| 4 threads | none | 677 | 0.009 ms |
+| 40 threads | none | 154 | 10 ms |
+| 1 thread | 4 that run Python only | under 1 | 78 ms |
+| 40 processes | none | 87,446 | 0.003 ms |
+| 40 threads, Python 3.14t | none | 95,129 | 0.003 ms |
+
+With 1 reader and 4 threads that run Python only, the median wait for a row follows the switch
+interval: 78 ms at 5 ms, 9.4 ms at 0.5 ms, and 2.4 ms at 0.05 ms.
+
+### Concurrent reads findings
+
+- **Python's lock (the GIL), not SQLite, makes the reads slow.** Python's `sqlite3` module lets
+  the other threads run during each step of SQLite: once per row. After each step, the reading
+  thread waits to take the GIL back. 40 processes read 87,446 queries a second, and 40 threads
+  of a free-threaded Python 95,129. 40 threads with the GIL read 154.
+- **Threads that run Python make each row wait for the switch interval.** A thread that runs
+  Python, such as one that renders a page's HTML, gives the GIL up only when Python makes it,
+  every 5 ms. A query of 0.08 ms then takes about 2 s.
+- **Readers alone slow each other down too.** Each handover of the GIL wakes a thread through
+  the operating system. 4 threads read 16 times fewer queries than 1 thread. The switch interval
+  changes this little.
+- **The cost grows with the steps of a query and the threads that run at once.** A page of 25
+  rows in one JSON text takes one step: the `fetchall` falls from 332 ms to 0.77 ms. SQLite's
+  JSON rounds real numbers to 15 digits, though: `0.1 + 0.2` gives `0.3`.
+- **`connection()` moves the wait.** Its queries take turns, so a `fetchall` stays short, but
+  each query waits for its turn: 229 ms with 40 threads.
+- **A small pool helps the reads, and hurts the callbacks that wait.** With `reading()` and the
+  GIL, 4 threads give the most requests in the `mixed`, `read` and `write` workloads. With the
+  `slow_io` workload, 8 threads give the most: 230 requests per second, against 51 with 1.
+- **Without the GIL, the effect goes.** On Python 3.14t, the requests per second grow with the
+  threads up to 8, and a `fetchall` stays at 0.1 ms with 40. With `slow_io`, 40 threads give
+  1,010 requests per second. The CPU time of a request grows with the threads, from 5.0 ms to
+  10.8 ms, as more of them run at once.
+- **ComposeUI's large tables read this way.** The windows of a `SqliteSource` read through
+  `reading()`, row by row.
+
+### Concurrent reads limits
+
+- **One machine.** The results come from WSL2, with 2 runs of each case. The client and the
+  server share the machine. Windows is not measured.
+- **Python 3.14t against 3.13.** The server was not measured on Python 3.14 with the GIL. The
+  probe gave the same times on Python 3.9, 3.13 and 3.14 with the GIL.
+- **The web extra only.** The free-threaded runs installed the `web` extra, without Qt, VTK
+  or Polars.
+- **One step of the probe is not explained.** A `time.sleep(0)` in place of each row also lets
+  the other threads run, but costs about 20 times less than a row of SQLite.
 - **Without a browser.** The times leave out the browser's work.
