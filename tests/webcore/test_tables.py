@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import json
 import sys
@@ -21,6 +22,7 @@ from composeui.core._views.tables import SOURCE_TABLE_WINDOW
 from composeui.core.model import RefusedError
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    CellStyle,
     CellWidget,
     EditRefusedError,
     SelectionMode,
@@ -35,6 +37,7 @@ from composeui.webcore.webrenderer import (
     handle_event,
 )
 from examples.studyinputs import INPUT_FOLDER, OUTPUT_FILE, PATH, StudyInputsMainView
+from tests.growth import growth
 from tests.studyfiles import StudyFilesTableMainView, StudyPathsMainView
 from tests.tables import (
     ORDERS,
@@ -54,7 +57,7 @@ from tests.tables import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     if sys.version_info >= (3, 11):
         import httpx2 as httpx
@@ -778,6 +781,65 @@ def test_a_table_s_cells_and_headers_look_as_the_view_says() -> None:
             "badge" in str(attributes.get("class"))
             for _, attributes in _element(page, f"{table_id}-row-0").descendants
         )
+
+
+class _StyledApp(WebApplication[StyledTablesMainView]):
+    """The styled tables, each session's main view kept in `views`."""
+
+    def __init__(self) -> None:
+        super().__init__(build_main_view=StyledTablesMainView)
+        self.views: list[StyledTablesMainView] = []
+
+    @override
+    def setup_session(self, main_view: StyledTablesMainView) -> None:
+        self.views.append(main_view)
+
+
+def test_a_short_row_shows_its_styled_cell_past_its_end_wherever_the_sort_puts_it() -> None:
+    app = _StyledApp()
+    with _Browser(app.create_starlette_app()) as client:
+        client.get("/")
+        (view,) = app.views
+        runs = view.runs
+        runs.rows = [["Mesh", "Done"], ["Load"]]
+        runs.cell_styles = {(1, 1): CellStyle(background="#dc2626")}
+        runs.sortable_columns = [0]
+        # the short row shown first: its style is at another position than its row
+        runs.sort_column = 0
+        page = client.get("/").text
+        table_id = _widget_id(runs.renderer)
+        assert runs.shown_rows == [1, 0]
+        cells = [
+            attributes
+            for tag, attributes in _element(page, f"{table_id}-row-1").descendants
+            if tag == "td"
+        ]
+        assert len(cells) == 2
+        assert cells[1]["style"] == "background-color: #dc2626; color: #ffffff"
+
+
+def test_a_table_styled_on_every_row_renders_in_a_time_that_grows_with_its_rows() -> None:
+    app = _StyledApp()
+    starlette_app = app.create_starlette_app()
+    with contextlib.ExitStack() as stack:
+
+        def render(size: int) -> Callable[[], object]:
+            # a session each: each size its own table
+            client = stack.enter_context(_Browser(starlette_app))
+            client.get("/")
+            runs = app.views[-1].runs
+            runs.rows = [[f"Run {row}", "Done"] for row in range(size)]
+            runs.cell_styles = {(row, 1): CellStyle(background="#dc2626") for row in range(size)}
+            table_id = _widget_id(runs.renderer)
+
+            def get() -> None:
+                page = client.get("/").text
+                assert f"{table_id}-row-{size - 1}" in page
+
+            return get
+
+        # each row searching all the styles for its own grows with the square of the rows
+        assert growth(render, 1500) < 6
 
 
 def test_a_table_s_cell_widgets_post_their_edits_and_clicks() -> None:
