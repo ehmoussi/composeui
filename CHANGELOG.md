@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- A `HorizontalView` and a `VerticalView` take `FILL`, on Qt, Textual and the web: a row or a
+  column whose field has `FILL` takes its column's spare height, and gives it to its views with
+  `FILL`, such as a log beside a list of runs. A row fills only when one of its views takes a
+  share of its width. Before, `FILL` on them raised a `TypeError`.
+
 - `RecordTableView.expands_on_click`: a click anywhere on a row expands or collapses its detail,
   as its arrow does, and selects the row, on Qt, Textual and the web. A click on a cell that
   edits, on a button or on a link, or with Ctrl or Shift, does what it did. It can't be set with

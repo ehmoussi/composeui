@@ -802,8 +802,11 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   view keeps its 16rem under the tab bar, inside the page's card. A splitter that fills keeps
   its 16rem in the box of its panes, which can query the splitter's width: stacked, in a
   narrow splitter, each pane that fills keeps 16rem and the boxes around them grow with them.
-  The view at the end of the boxes scrolls on its own (`min-height: 0`), so a long log never
-  grows the page.
+  A `VerticalView` that fills gives its view a box too, and a `HorizontalView` that fills marks
+  the cell of each view that fills (`data-fill`), as tall as the row and at least 16rem. Their
+  boxes are as tall as their content too: a row's views that don't fill, or its cells stacked
+  on a narrow screen, make the page scroll rather than overflow the card. The view at the end
+  of the boxes scrolls on its own (`min-height: 0`), so a long log never grows the page.
 - **An enlarged view** (`can_enlarge`) is enlarged by the browser alone: the server never
   knows it, and sends the view as it does in its place. `page.js` makes the view's element a
   manual popover (`showPopover`), in the top layer, over the whole window

@@ -601,6 +601,25 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   flex: 1 1 0;
   min-height: 0;
 }
+/* a row or a column that fills: a column from its root down to its views, framed or not. Its
+   renderer makes each cell of a view that fills as tall as the row, and at least 16rem. Unlike
+   a view that fills, each box down to the views is at least as tall as their own heights:
+   with less room, the page scrolls rather than the views overlap. A column's view that fills
+   has its own `.cui-fill` box. */
+.cui-fill:has(> :is([data-cui="horizontal"], [data-cui="vertical"])) {
+  min-height: auto;
+}
+[data-fill] > :is([data-cui="horizontal"], [data-cui="vertical"]),
+[data-fill] > [data-cui="horizontal"][data-cui-frame] > div {
+  display: flex;
+  flex-direction: column;
+  min-height: auto;
+}
+[data-fill] > [data-cui="horizontal"] > div,
+[data-fill] > [data-cui-frame] > div,
+[data-fill] > [data-cui="horizontal"][data-cui-frame] > div > div {
+  flex: 1 1 0;
+}
 /* a tab's views scroll in its panel when they're taller */
 [data-fill] > [data-cui="tabs"] > [role="tabpanel"] > [data-cui="tab_page"] {
   overflow: auto;

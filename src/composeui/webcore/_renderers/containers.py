@@ -5,12 +5,12 @@ from __future__ import annotations
 import math
 from abc import abstractmethod
 from collections import deque
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, Final, TypeVar
 
 from markupsafe import Markup
 from typing_extensions import assert_never, override
 
-from composeui.core._views.base import filled_view
+from composeui.core._views.base import filled_view, filled_views, may_fill
 from composeui.core._views.dialogs import dialogs_in
 from composeui.core.registry import RendererType
 from composeui.core.view import (
@@ -203,6 +203,18 @@ _WIDE_JUSTIFY = {
 _WIDE_ITEMS = {Align.START: "", Align.CENTER: " @2xl:items-center", Align.END: " @2xl:items-end"}
 
 
+#: a cell of a row whose views take shares of its width
+_CELL: Final = Markup(
+    '<div class="{}has-[>[hidden]]:hidden @2xl:flex-(--share)" style="--share: {}">{}</div>'
+)
+#: a cell of a view that fills a row that fills: as tall as the row, whatever its alignment,
+#: and some height when the row has little, or stacks on a narrow screen: the page scrolls then
+_FILLED_CELL: Final = Markup(
+    '<div data-fill class="min-h-64 self-stretch {}has-[>[hidden]]:hidden @2xl:flex-(--share)"'
+    ' style="--share: {}">{}</div>'
+)
+
+
 class WebHorizontalRenderer(_WebLayoutRenderer[HorizontalView]):
     """Views side by side, each as wide as its share of the row.
 
@@ -219,6 +231,8 @@ class WebHorizontalRenderer(_WebLayoutRenderer[HorizontalView]):
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
         stretched_views = self._view.stretched_views
+        # a view that can't fill raises here, even in a row that doesn't fill
+        filled = {id(view) for view in filled_views(self._view)}
         if not any(stretch > 0 for _, stretch in stretched_views):
             # as wide as their content, up to the row's width, where a label wraps: a
             # container query would measure them as 0 wide
@@ -232,27 +246,32 @@ class WebHorizontalRenderer(_WebLayoutRenderer[HorizontalView]):
             )
             align = _JUSTIFY[self._view.align] + _ITEMS[self._view.vertical_align]
             return self._layout_html(cells, f"flex flex-wrap gap-6{align}", oob=oob)
-        cells = Markup("").join(
-            Markup(
-                '<div class="{}has-[>[hidden]]:hidden @2xl:flex-(--share)" style="--share: {}">'
-                "{}</div>"
-            ).format(
-                *(
-                    ("min-w-0 ", f"{stretch} 1 0%")
-                    if stretch > 0
-                    # no share: as wide as its content, narrower only down to its content's
-                    # own minimum: a row of buttons within wraps rather than overflows
-                    else ("", "0 1 auto")
-                ),
-                _view_html(view),
+        shared_cells: list[Markup] = []
+        for view, stretch in stretched_views:
+            if not _is_shown(view):
+                continue
+            # a view fills only in a row that fills: else the page would grow for it
+            fills = self.fills and id(view) in filled
+            if fills:
+                assert isinstance(view.renderer, WebRenderer)  # a view that can fill
+                view.renderer.fills = True
+            shared_cells.append(
+                (_FILLED_CELL if fills else _CELL).format(
+                    *(
+                        ("min-w-0 ", f"{stretch} 1 0%")
+                        if stretch > 0
+                        # no share: as wide as its content, narrower only down to its
+                        # content's own minimum: a row of buttons within wraps rather than
+                        # overflows
+                        else ("", "0 1 auto")
+                    ),
+                    _view_html(view),
+                )
             )
-            for view, stretch in stretched_views
-            if _is_shown(view)
-        )
         # stacked on a narrow screen, at the column's left as a page's views
         align = _WIDE_JUSTIFY[self._view.align] + _WIDE_ITEMS[self._view.vertical_align]
         content = Markup('<div class="flex flex-col gap-6 @2xl:flex-row{}">{}</div>').format(
-            align, cells
+            align, Markup("").join(shared_cells)
         )
         return self._layout_html(content, "@container", oob=oob)
 
@@ -264,9 +283,10 @@ class WebVerticalRenderer(_WebLayoutRenderer[VerticalView]):
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
-        content = Markup("").join(
-            _view_html(view) for view in self._view.children_views if _is_shown(view)
-        )
+        # checked in any column, as on the other backends
+        filled = filled_view(self._view)
+        # a view fills only in a column that fills: else the page would grow for it
+        content = _column_html(self._view.children_views, filled if self.fills else None)
         return self._layout_html(content, "flex flex-col gap-6", oob=oob)
 
 
@@ -336,7 +356,7 @@ class WebSplitterRenderer(WebRenderer[SplitterView]):
             if pane.is_visible:
                 before += size
             # in a splitter that fills, a view that can fill takes its pane's height
-            fills = self.fills and pane.can_fill and isinstance(pane.renderer, WebRenderer)
+            fills = self.fills and may_fill(pane) and isinstance(pane.renderer, WebRenderer)
             if fills:
                 assert isinstance(pane.renderer, WebRenderer)
                 pane.renderer.fills = True

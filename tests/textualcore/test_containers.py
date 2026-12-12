@@ -946,3 +946,32 @@ async def test_a_splitter_and_a_tab_s_console_fill_their_pages() -> None:
 
         view.router.navigate("tabs")
         await _wait_until(pilot, lambda: box.log_view.size.height > 40)
+
+
+@pytest.mark.asyncio
+async def test_a_row_and_a_column_that_fill_give_the_page_s_rows_to_their_views_that_fill() -> None:
+    view = PanesMainView()
+    view.router.navigate("runs")
+    app = _app_of(view)
+    row = view.router.runs.row
+    history = _widget(row.history.log)
+    log = _widget(row.run.tabs.log.log)
+    assert isinstance(history, ComposeConsoleBox)
+    assert isinstance(log, ComposeConsoleBox)
+    count, outcome, steps = (_widget(v) for v in (row.count, row.run.outcome, row.run.steps))
+
+    async with app.run_test(size=(120, 60)) as pilot:
+        # the history beside the chosen run, the log under its outcome and steps: each down
+        # to the screen's bottom, but the bars'
+        await _wait_until(pilot, lambda: log.log_view.size.height > 30)
+        assert log.region.bottom > 55
+        assert history.log_view.size.height > 45
+        # the other views keep their own heights, the steps' two nodes too
+        assert (count.size.height, outcome.size.height, steps.size.height) == (1, 1, 2)
+
+        # on a page that the same row doesn't fill, nor do its views
+        view.router.navigate("rows")
+        other = _widget(view.router.rows.row.history.log)
+        assert isinstance(other, ComposeConsoleBox)
+        await _wait_until(pilot, lambda: other.size.height > 0)
+        assert other.log_view.size.height < 10

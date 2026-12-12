@@ -80,9 +80,11 @@ OMIT = "omit"
 #: width, against its siblings' (its view's `default_stretch` when unset); 0 keeps it
 #: as wide as its content
 STRETCH = "stretch"
-#: Field metadata key for a view field of a column (the main view's, a page's, a tab's):
-#: the view takes the column's height that the other views leave, and scrolls within it;
-#: only a view whose class allows it (`View.can_fill`), at most one per column
+#: Field metadata key for a view field of a column (the main view's, a page's, a tab's, a
+#: `VerticalView`): the view takes the column's height that the other views leave, and
+#: scrolls within it; only a view whose class allows it (`View.can_fill`), at most one per
+#: column. In a `HorizontalView`, each pane marked takes the row's height. A row or a
+#: column passes its height on only when its own field is marked too
 FILL = "fill"
 #: Field metadata key for a view field of a `GridView`: its cell, a `GridPosition` (or a
 #: tuple of its values)
@@ -828,6 +830,13 @@ class View:
     def _keep_model(self, model: Optional[Model]) -> None:
         """Keep `model` for the views that the view builds later (see `set_references`)."""
 
+    def _may_fill(self) -> bool:
+        """Tell whether the view may take a column's spare height (`FILL`): its `can_fill`.
+
+        A view that can fill only in some layouts, such as a row, tells which.
+        """
+        return self.can_fill
+
     def _shows_view(self, _child: View) -> bool:
         """Tell whether `child`, one of its views, shows while the view does: yes by default.
 
@@ -958,26 +967,48 @@ def _check_height(view: View, _attribute: attrs.Attribute[Any], height: Optional
         raise ValueError(msg)
 
 
+def may_fill(view: View) -> bool:
+    """Tell whether `view` may take a column's spare height (`FILL`)."""
+    return view._may_fill()  # noqa: SLF001 (View's hook for this)
+
+
+def _filled_fields(view: View) -> list[tuple[str, View]]:
+    """Get the fields of `view` that take its spare height (`FILL`), named, with their views.
+
+    Raise a TypeError for a view that can't fill.
+    """
+    filled: list[tuple[str, View]] = []
+    for f in view_fields(type(view)):
+        if not f.metadata.get(FILL, False):
+            continue
+        name = f"{type(view).__name__}.{f.name}"
+        child_view = getattr(view, f.name)
+        if not isinstance(child_view, View) or not may_fill(child_view):
+            msg = f"{name} can't take the spare height (FILL): its view can't fill"
+            raise TypeError(msg)
+        filled.append((name, child_view))
+    return filled
+
+
+def filled_views(row: View) -> list[View]:
+    """Get the views of `row`'s fields that take the row's height (`FILL`), in order.
+
+    Raise a TypeError for a view that can't fill.
+    """
+    return [child_view for _, child_view in _filled_fields(row)]
+
+
 def filled_view(column: View) -> Optional[View]:
     """Get the view of `column`'s fields that takes the column's spare height (`FILL`).
 
     None when no field asks for it. Raise a TypeError for a view that can't fill, or for a
     second one: a column has a single height to spare.
     """
-    filled: Optional[View] = None
-    for f in view_fields(type(column)):
-        if not f.metadata.get(FILL, False):
-            continue
-        view = getattr(column, f.name)
-        name = f"{type(column).__name__}.{f.name}"
-        if not isinstance(view, View) or not view.can_fill:
-            msg = f"{name} can't take the spare height (FILL): its view can't fill"
-            raise TypeError(msg)
-        if filled is not None:
-            msg = f"{name} can't take the spare height (FILL): another field of the column does"
-            raise TypeError(msg)
-        filled = view
-    return filled
+    filled = _filled_fields(column)
+    if len(filled) > 1:
+        msg = f"{filled[1][0]} can't take the spare height (FILL): another field of the column does"
+        raise TypeError(msg)
+    return filled[0][1] if filled else None
 
 
 @define_view

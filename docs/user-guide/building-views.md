@@ -227,21 +227,65 @@ class RunView(MainView):
     log: ConsoleView = attrs.field(factory=ConsoleView, metadata={FILL: True})
 ```
 
-- **Where.** `FILL` applies to a field of a main view, a page, or a tab, at most one per
-  column. The other views keep their own heights.
+- **Where.** `FILL` applies to a field of a main view, a page, a tab, or a `VerticalView`, at
+  most one per column. In a `HorizontalView`, it applies to each field that fills the row. The
+  other views keep their own heights.
 - **Which views.** A `ConsoleView`, a `TextEditorView`, a `MeshView`, an `ImageView`, a
-  `SplitterView`, or a `TabView`. Another view, or a second `FILL` in the same column, raises a
-  `TypeError` when the view is shown.
+  `SplitterView`, a `TabView`, a `VerticalView`, or a `HorizontalView` where a view takes a
+  share of the width. Another view, or a second `FILL` in the same column, raises a `TypeError`
+  when the view is shown.
 - **Its height.** The view gives up its own `height`. An image grows to the height, in its
   proportions.
 - **Panes and tabs.** The panes of a `SplitterView` that fills are as tall as it. On Qt and the
   web, a view of this list in a pane fills its pane. In a `TabView` that fills, a tab's field
   with `FILL` fills the tab.
+- **Rows and columns.** A `HorizontalView` or a `VerticalView` passes its height on only when
+  its own field has `FILL`, down to the view that fills. In a row that fills, each view with
+  `FILL` is as tall as the row. A row or a column that doesn't fill ignores the `FILL` of its
+  views.
 - **A short window.** Under a least height (16rem on the web, 8 rows on Textual), the view keeps
   it, and the page scrolls.
 
 Qt gives the view the column's spare height, and Textual the rows that are left. The web makes
-each element from the window down to the view a column that grows.
+each element from the window down to the view a column that grows. On the web, a row that fills
+and stacks on a narrow screen keeps at least 16rem for each view that fills, and the page
+scrolls.
+
+For example, a list of runs beside the chosen run, whose log fills the window under the run's
+outcome:
+
+```python
+import attrs
+
+from composeui.core.view import (
+    FILL,
+    ConsoleView,
+    HorizontalView,
+    LabelView,
+    MainView,
+    TableView,
+    VerticalView,
+    child,
+    define_view,
+)
+
+
+@define_view
+class ChosenRun(VerticalView):
+    outcome: LabelView = child(LabelView, text="Finished")
+    log: ConsoleView = attrs.field(factory=ConsoleView, metadata={FILL: True})
+
+
+@define_view
+class RunsRow(HorizontalView):
+    runs: TableView = child(TableView, headers=["Run"])
+    run: ChosenRun = attrs.field(factory=ChosenRun, metadata={FILL: True})
+
+
+@define_view
+class RunsView(MainView):
+    row: RunsRow = attrs.field(factory=RunsRow, metadata={FILL: True})
+```
 
 ### Enlarge a view
 
