@@ -475,6 +475,12 @@ backends' modules included, can change in any release without an entry here.
   `FileUploadView` with `drop_area` is a row: an icon, its texts, and the button at its end, in
   a dashed hairline. It shows its files' names once it holds some, and no `empty_text` before.
 
+- The charts' series and a pie's slices take eight muted colors, the same on every backend,
+  each stepped for the light or the dark theme and told apart with color blindness too. On
+  the web, they no longer take the theme's colors, such as `primary` and `warning`: a `Theme`
+  changes no series' color. On the web, a chart, a pie chart and a heat map have a frame of
+  their own, a hairline around their title, plot and legend.
+
 - On the web, a table's cell keeps its text on one line, and ends it with "…" past 20rem, as
   Qt does past its column's width. A long path no longer widens its column, and a long text no
   longer makes its row tall. On hover, a tooltip shows a text that was cut.

@@ -236,6 +236,12 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   of stacked bars and histograms are in the version: `charts.js` builds their bases and bins from
   the points once, when it draws them. Each series' `whole` flag is in the version too: a series
   whose values stop being whole numbers is drawn again.
+- **A chart's colors.** The series take the stylesheet's `--cui-series-0` to `--cui-series-7`,
+  a copy of `chartcolors.SERIES_COLORS` that a test checks: as CSS variables, they follow the
+  light or the dark theme, as the browser or the header's Theme menu picks it, without the
+  server. `charts.js` resolves them each time it draws a chart, and so does a theme's change. The
+  theme's roles, such as `primary`, are for the page: in a monochrome theme, several series
+  would be the same ink.
 - **A chart's bars.** The server places the bars: the JSON of a chart holds each bar series'
   offset and width (`ChartView.bar_slots`), and the room between two bars' x. A series of
   another kind takes no room, so a line stands at the categories, over the bars. Without

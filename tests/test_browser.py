@@ -5727,6 +5727,8 @@ def test_a_chart_draws_its_series_with_their_legend(chart_page: Page) -> None:
     expect(figure.get_by_role("img")).to_have_attribute(
         "aria-label", "Pressure Drop: D = 50 mm against Flow Rate (L/s); Pump: 20 kPa"
     )
+    # in a frame of its own: the figure, its title and its legend inside
+    assert figure.evaluate("figure => getComputedStyle(figure).borderTopWidth") == "1px"
 
 
 def test_the_chart_script_loads_only_once_a_chart_shows(page: Page, chart_pages_page: Page) -> None:
@@ -5949,6 +5951,36 @@ def test_the_chart_follows_the_theme(chart_page: Page) -> None:
     assert _x_range(chart_page) == [0.5, 1]  # rebuilt at the same zoom
 
 
+def test_a_chart_s_series_take_the_series_colors_of_the_theme_in_use(chart_page: Page) -> None:
+    def first_stroke() -> object:
+        return chart_page.evaluate(
+            """() => {
+                const chart = ComposeUI.charts.drawn.values().next().value;
+                const stroke = chart.series[1].stroke;
+                return typeof stroke === "function" ? stroke(chart, 1) : stroke;
+            }"""
+        )
+
+    def rgb(color: str) -> str:
+        red, green, blue = (int(color[i : i + 2], 16) for i in (1, 3, 5))
+        return f"rgb({red}, {green}, {blue})"
+
+    chart_page.emulate_media(color_scheme="light")
+    chart_page.goto("/")
+    chart_page.get_by_role("button", name="Add Curve").click()
+    expect(chart_page.locator(".u-legend")).to_contain_text("D = 50 mm")
+    # the series' own colors, not the theme's ink
+    assert first_stroke() == rgb(series_color(0, is_dark=False))
+
+    chart_page.get_by_role("button", name="Theme").click()
+    chart_page.get_by_role("button", name="Dark").click()
+    chart_page.wait_for_function(
+        "color => { const chart = ComposeUI.charts.drawn.values().next().value;"
+        " return chart.series[1].stroke(chart, 1) === color; }",
+        arg=rgb(series_color(0, is_dark=True)),
+    )
+
+
 def test_the_chart_follows_its_element_s_width(chart_page: Page) -> None:
     chart_page.set_viewport_size({"width": 1200, "height": 900})
     chart_page.goto("/")
@@ -5994,6 +6026,7 @@ def test_a_bar_chart_draws_its_bars_by_category(chart_pages_page: Page) -> None:
     expect(energy.locator("canvas")).to_have_count(1)
     expect(energy.locator(".u-legend")).to_contain_text("Cooling")
 
+    energy.scroll_into_view_if_needed()  # the mouse reaches only what the window shows
     box = energy.locator(".u-over").bounding_box()
     assert box is not None
     # the middle of the bedroom's group: its heating bar, and no cooling

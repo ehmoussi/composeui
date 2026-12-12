@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from composeui.core.chartcolors import SERIES_COLORS
 from composeui.core.theme import (
     DEFAULT_DARK,
     DEFAULT_LIGHT,
@@ -124,6 +125,19 @@ def test_the_colors_judged_in_place_of_composeui_s_are_its_stylesheet_s() -> Non
 def test_the_shapes_qt_takes_for_those_a_theme_leaves_out_are_the_stylesheet_s() -> None:
     for name in ("composeui", "composeui-dark"):
         assert _theme_variables(name, "(radius-[a-z]+|border)") == DEFAULT_SHAPES
+
+
+def test_the_web_s_series_colors_are_the_other_backends_s() -> None:
+    source = _APP_CSS.read_text(encoding="utf-8")
+
+    def series(selector: str) -> tuple[str, ...]:
+        block = re.search(re.escape(selector) + r" \{(.*?)\}", source, re.DOTALL)
+        assert block is not None
+        return tuple(re.findall(r"--cui-series-\d: (#[0-9a-f]{6});", block[1]))
+
+    assert series(":root") == SERIES_COLORS[False]
+    assert series('[data-theme="composeui-dark"]') == SERIES_COLORS[True]
+    assert series(":root:not([data-theme])") == SERIES_COLORS[True]  # the browser's dark
 
 
 @pytest.mark.parametrize(
