@@ -406,9 +406,14 @@ class WebBreadcrumbRenderer(WebRenderer[BreadcrumbView]):
 INTERNAL_ROUTE: Final = "_composeui"
 
 
+def _router_of(main_view: MainView) -> Router | None:
+    """Get the main view's router; None without one."""
+    return next((view for view in main_view.children_views if isinstance(view, Router)), None)
+
+
 def check_routes(main_view: MainView) -> None:
     """Raise `ValueError` if a page of the main view's router has an address the backend uses."""
-    router = next((view for view in main_view.children_views if isinstance(view, Router)), None)
+    router = _router_of(main_view)
     if any(page.route == INTERNAL_ROUTE for page in (router.pages if router else [])):
         msg = f"The web backend uses the address of the route {INTERNAL_ROUTE!r}: rename it."
         raise ValueError(msg)
@@ -511,6 +516,9 @@ class WebMainRenderer(MainRenderer[MainView, str]):
         #: set by `MainView.log_out()`; the session's next answer sends the page to `logout_url`
         self.is_logging_out = False
         self._target: RenderTarget | None = None
+        #: found at render, not at each event: a main view's children can't be replaced once
+        #: rendered, and a reload renders a new main view
+        self._router: Router | None = None
         self._refresh_dispatcher.update(
             dict.fromkeys(
                 (
@@ -530,7 +538,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
     @property
     def router(self) -> Router | None:
         """The main view's router, whose pages have addresses; None without one."""
-        return next((view for view in self._view.children_views if isinstance(view, Router)), None)
+        return self._router
 
     @override
     def render(self) -> None:
@@ -538,6 +546,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
             self._rendered_object = f"cui-{id(self._view)}-main"
             self._target = _RENDER_TARGET.get()
         check_routes(self._view)
+        self._router = _router_of(self._view)
         # the children are rendered first: hand the Open actions the file type they load
         views: list[View] = list(self._view.children_views)
         while len(views) > 0:

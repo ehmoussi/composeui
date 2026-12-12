@@ -459,6 +459,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- On the web, an event no longer searches all the children of the main view for its router:
+  its cost no longer grows with them. A click on a main view of 10,000 labels takes 48 µs on
+  the server rather than 2.2 ms.
+
 - On the web, a click that changes many widgets takes less time on the server: about 15% less
   for 100 or 400 labels, and 8–11% less for a form of mixed fields. The root tag of a widget
   shown without a tooltip or an Enlarge button is written in one step.
