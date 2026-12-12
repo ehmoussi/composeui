@@ -203,7 +203,7 @@ declare global {
      scale's colors from 0 to 1, and the grey of no value in the light theme, then the dark one */
   interface MeshFieldSpec {
     version: string;
-    on: "points" | "cells";
+    on: "points" | "cells" | "corners";
     table: string[];
     nan_colors: [string, string];
   }
@@ -253,6 +253,12 @@ declare global {
     faces: any;
     edges: any | null;
     lines: any | null;
+    /* the points of its triangles and of its segments, among the geometry's */
+    triangles: Uint32Array;
+    segments: Uint32Array;
+    /* whether its faces and lines have points of their own, a copy per corner, which a field
+       on the cells' corners colors: else they share the geometry's */
+    ownCorners: boolean;
   }
   interface MeshEntry {
     id: string;

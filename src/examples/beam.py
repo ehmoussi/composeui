@@ -5,11 +5,11 @@ picks the groups to show in color, and how the other cells show: in a transparen
 opaque one, or not at all. It also turns the cells' edges on and off, and changes the beam's
 length, which makes a new mesh: the view fits it unless the user moved the camera. It colors
 the beam by a field instead of its groups: the displacement of its points under the load, by
-component or its magnitude, or the bending stress of its cells, through a diverging scale. It
-shows the beam bent by the displacement, magnified by a slider's scale: the sag of its tip, a
-fraction of a cell, grows to a few cells. The user rotates the beam with the left button, pans
-with the middle one and zooms with the wheel; the sidebar shows the camera once the move ends,
-and fits the beam again on a click. Qt and the web draw the mesh, with the `vtk` extra on Qt
+component or its magnitude, or the bending stress at its cells' corners, through a diverging
+scale. It shows the beam bent by the displacement, magnified by a slider's scale: the sag of its
+tip, a fraction of a cell, grows to a few cells. The user rotates the beam with the left button,
+pans with the middle one and zooms with the wheel; the sidebar shows the camera once the move
+ends, and fits the beam again on a click. Qt and the web draw the mesh, with the `vtk` extra on Qt
 and the `mesh` extra on the web.
 """
 
@@ -77,16 +77,17 @@ def beam(length: int) -> Mesh:
             "load": numbers[i == length - 1],
             "top": numbers[k == HEIGHT - 1],
         },
-        _fields(points, points[hexahedra].mean(axis=1), length),
+        _fields(points, hexahedra, length),
     )
 
 
-def _fields(points: Any, centers: Any, length: int) -> dict[str, MeshField]:
+def _fields(points: Any, hexahedra: Any, length: int) -> dict[str, MeshField]:
     """Get the beam's fields under a load down at its free end, as beam theory gives them.
 
     "Displacement" is on the points: the beam bends down, and its sections turn with it.
-    "Stress" is on the cells: the bending stress along x, in tension above the beam's middle and
-    in compression below it, highest at the clamped end.
+    "Stress" is on the cells' corners, as a solver's ELNO field: the bending stress along x, in
+    tension above the beam's middle and in compression below it, highest at the clamped end.
+    Each cell takes it at its own middle along x: from one cell to the next, it jumps.
     """
     x, z = points[:, 0], points[:, 2] - HEIGHT / 2
     tip = TIP_DEFLECTION * length
@@ -94,13 +95,16 @@ def _fields(points: Any, centers: Any, length: int) -> dict[str, MeshField]:
     sag = -tip * x**2 * (3 * length - x) / (2 * length**3)
     slope = -tip * 3 * x * (2 * length - x) / (2 * length**3)
     displacement = np.column_stack([-z * slope, np.zeros_like(x), sag])
-    above = (centers[:, 2] - HEIGHT / 2) / (HEIGHT / 2)  # -1 at the bottom, 1 at the top
-    stress = ROOT_STRESS * above * (length - centers[:, 0]) / length
+    corners = points[hexahedra]  # a row per cell, its corners' x, y and z
+    above = (corners[:, :, 2] - HEIGHT / 2) / (HEIGHT / 2)  # -1 at the bottom, 1 at the top
+    middle = corners[:, :, 0].mean(axis=1, keepdims=True)
+    # a row per corner of each cell, the cells in turn
+    stress = (ROOT_STRESS * above * (length - middle) / length).ravel()
     return {
         "Displacement": MeshField(
             displacement, on=FieldLocation.POINTS, component_names=["DX", "DY", "DZ"]
         ),
-        "Stress": MeshField(stress, on=FieldLocation.CELLS),
+        "Stress": MeshField(stress, on=FieldLocation.CORNERS),
     }
 
 

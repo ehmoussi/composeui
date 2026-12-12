@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from composeui.core.colorscale import ColorScale
-from composeui.core.view import MeshCamera, OtherCells
+from composeui.core.view import CellType, MeshCamera, OtherCells
 from examples.beam import HEIGHT, WIDTH, BeamMainView, beam
 
 
@@ -67,12 +67,18 @@ def test_the_beam_bends_down_from_its_clamped_end_in_tension_above_its_middle() 
     # the sections turn: the top stretches along x, the bottom shortens
     assert (displacement[(x == 6) & (z == HEIGHT), 0] > 0).all()
     assert (displacement[(x == 6) & (z == 0), 0] < 0).all()
-    stress = mesh.fields["Stress"].values
+    # a row per cell, a value per corner
+    stress = mesh.fields["Stress"].values.reshape(-1, 8)
     assert (stress[mesh.groups["top"]] > 0).all()
     clamped = mesh.groups["fixed"]
     assert stress[clamped].min() < 0
     # the highest at the clamped end
-    assert abs(stress).argmax() in set(clamped.tolist())
+    assert abs(stress).max(axis=1).argmax() in set(clamped.tolist())
+    # at a point that two cells along x share, the clamped one's stress is higher
+    hexahedra = mesh.cells[CellType.HEXAHEDRON]
+    top = hexahedra[clamped[-1]][5]  # the corner at dx = 1, dz = 1 of the top clamped cell
+    (next_cell,) = [cell for cell in mesh.groups["top"] if hexahedra[cell][4] == top]
+    assert stress[clamped[-1], 5] > stress[next_cell, 4] > 0
 
 
 def test_the_sidebar_colors_the_whole_beam_by_a_field_and_its_component() -> None:

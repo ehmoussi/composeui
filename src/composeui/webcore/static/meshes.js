@@ -164,10 +164,14 @@
       take(counts[0]); // each triangle's cell: for picking, not drawn
       var edges = take(counts[1] * 2);
       var segments = take(counts[2] * 2);
+      /** @type {MeshPart} */
       var part = {
         faces: addActor(entry, points, triangles, 3),
         edges: counts[1] > 0 ? addActor(entry, points, edges, 2) : null,
-        lines: counts[2] > 0 ? addActor(entry, points, segments, 2) : null
+        lines: counts[2] > 0 ? addActor(entry, points, segments, 2) : null,
+        triangles: triangles,
+        segments: segments,
+        ownCorners: false
       };
       part.faces.getProperty().setInterpolationToFlat();
       var look = entry.spec.parts[index];
@@ -263,8 +267,60 @@
       }
     }
     entry.points.setData(data, 3); // which tells the parts' mappers
+    entry.parts.forEach(function (part) {
+      if (part.ownCorners) setOwnCorners(part, data);
+    });
     // the moved points may stand past the clipping range of the points before
     entry.renderer.resetCameraClippingRange();
+  }
+  /* a part's faces and lines with a point of their own at each corner, from the points
+     `data`: a field on the cells' corners gives two cells that share a point their own value
+     there, which a shared point can't show */
+  /** @param {MeshPart} part @param {Float32Array} data */
+  function setOwnCorners(part, data) {
+    [[part.faces, part.triangles, 3], [part.lines, part.segments, 2]].forEach(function (item) {
+      var actor = item[0];
+      if (actor === null) return;
+      var indices = /** @type {Uint32Array} */ (item[1]);
+      var size = /** @type {number} */ (item[2]);
+      var corners = new Float32Array(indices.length * 3);
+      for (var corner = 0; corner < indices.length; corner++) {
+        var point = /** @type {number} */ (indices[corner]) * 3;
+        corners[corner * 3] = /** @type {number} */ (data[point]);
+        corners[corner * 3 + 1] = /** @type {number} */ (data[point + 1]);
+        corners[corner * 3 + 2] = /** @type {number} */ (data[point + 2]);
+      }
+      var polyData = actor.getMapper().getInputData();
+      if (part.ownCorners) {
+        polyData.getPoints().setData(corners, 3);
+        return;
+      }
+      var points = vtk.Common.Core.vtkPoints.newInstance();
+      points.setData(corners, 3);
+      polyData.setPoints(points);
+      var sequence = new Uint32Array(indices.length);
+      for (var index = 0; index < sequence.length; index++) sequence[index] = index;
+      (size === 3 ? polyData.getPolys() : polyData.getLines()).setData(cellArray(sequence, size));
+      polyData.modified();
+    });
+    part.ownCorners = true;
+  }
+  /* a part's faces and lines on the geometry's points again */
+  /** @param {MeshEntry} entry @param {MeshPart} part */
+  function shareCorners(entry, part) {
+    if (!part.ownCorners) return;
+    [[part.faces, part.triangles, 3], [part.lines, part.segments, 2]].forEach(function (item) {
+      var actor = item[0];
+      if (actor === null) return;
+      var size = /** @type {number} */ (item[2]);
+      var polyData = actor.getMapper().getInputData();
+      polyData.setPoints(entry.points);
+      (size === 3 ? polyData.getPolys() : polyData.getLines()).setData(
+        cellArray(/** @type {Uint32Array} */ (item[1]), size)
+      );
+      polyData.modified();
+    });
+    part.ownCorners = false;
   }
   /* the deformation's values at the spec's version, fetched when it changes */
   /** @param {MeshEntry} entry */
@@ -337,27 +393,39 @@
   function colorByField(entry, part, index, table) {
     var actors = [part.faces, part.lines];
     if (table === null || entry.field === null) {
+      shareCorners(entry, part);
       actors.forEach(function (actor) {
         if (actor !== null) actor.getMapper().setScalarVisibility(false);
       });
       return;
     }
     var positions = entry.field.positions;
-    var onPoints = /** @type {MeshFieldSpec} */ (entry.spec.field).on === "points";
+    var on = /** @type {MeshFieldSpec} */ (entry.spec.field).on;
+    if (on === "points") {
+      shareCorners(entry, part);
+      setScalars(part.faces.getMapper(), table, positions, true);
+      if (part.lines !== null) setScalars(part.lines.getMapper(), table, positions, true);
+      return;
+    }
+    // per cell, one per triangle and segment; per corner, 3 per triangle and 2 per segment:
+    // each part's triangles, then its segments, part after part
+    var perTriangle = on === "corners" ? 3 : 1;
+    var perSegment = on === "corners" ? 2 : 1;
     var counts = /** @type {[number, number, number][]} */ (entry.counts);
-    // one per cell: each part's triangles, then its segments, part after part
     var start = 0;
     for (var before = 0; before < index; before++) {
-      start += /** @type {[number, number, number]} */ (counts[before])[0] +
-        /** @type {[number, number, number]} */ (counts[before])[2];
+      var other = /** @type {[number, number, number]} */ (counts[before]);
+      start += other[0] * perTriangle + other[2] * perSegment;
     }
     var own = /** @type {[number, number, number]} */ (counts[index]);
-    setScalars(part.faces.getMapper(), table,
-      onPoints ? positions : positions.subarray(start, start + own[0]), onPoints);
+    var middle = start + own[0] * perTriangle;
+    if (on === "corners") setOwnCorners(part, entry.points.getData());
+    else shareCorners(entry, part);
+    var onPoints = on === "corners";
+    setScalars(part.faces.getMapper(), table, positions.subarray(start, middle), onPoints);
     if (part.lines !== null) {
       setScalars(part.lines.getMapper(), table,
-        onPoints ? positions : positions.subarray(start + own[0], start + own[0] + own[2]),
-        onPoints);
+        positions.subarray(middle, middle + own[2] * perSegment), onPoints);
     }
   }
   /* the field's positions at the spec's version, fetched when it changes */

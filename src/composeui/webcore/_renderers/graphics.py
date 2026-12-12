@@ -10,7 +10,7 @@ import threading
 from typing import TYPE_CHECKING, Any, Callable, Final, NamedTuple
 
 from markupsafe import Markup
-from typing_extensions import Protocol, override
+from typing_extensions import Protocol, assert_never, override
 
 from composeui.core._views.meshes import (
     MESH_AMBIENT,
@@ -25,6 +25,7 @@ from composeui.core._views.meshes import (
     FieldColorings,
     MeshDisplacements,
     MeshFit,
+    corner_numbers,
     mesh_fit,
     mesh_surface,
 )
@@ -200,6 +201,10 @@ class _Geometry(NamedTuple):
     used: NDArray[Any]
     #: each part's cell of each triangle, then of each segment, in the body's order
     cells: list[NDArray[Any]]
+    #: where each part's triangles and segments are in the body: the offset of the triangles'
+    #: points, in bytes, and their count of triangles, then the same of the segments. A field
+    #: on the cells' corners reads them back, rather than the geometry keep them twice
+    places: list[tuple[int, int, int, int]]
 
 
 def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _Geometry:
@@ -248,17 +253,24 @@ def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _
         header,
         mesh.points[used].astype("<f4").tobytes(),
     ]
+    places: list[tuple[int, int, int, int]] = []
+    offset = sum(map(len, blocks))
     for surface, part_edges in zip(surfaces, edges):
-        blocks += [
+        part = [
             numbered(surface.triangles),
             surface.triangle_cells.astype("<u4").tobytes(),
             numbered(part_edges),
             numbered(surface.segments),
         ]
+        segments_at = offset + sum(map(len, part[:3]))
+        places.append((offset, len(surface.triangles), segments_at, len(surface.segments)))
+        offset += sum(map(len, part))
+        blocks += part
     return _Geometry(
         b"".join(blocks),
         used,
         [np.concatenate([s.triangle_cells, s.segment_cells]) for s in surfaces],
+        places,
     )
 
 
@@ -280,11 +292,12 @@ def _field_version(
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
 
 
-def _field(geometry: _Geometry, coloring: FieldColoring) -> bytes:
+def _field(geometry: _Geometry, mesh: Mesh, coloring: FieldColoring) -> bytes:
     """Get a field's positions on the scale, as the page's script reads them.
 
-    Little-endian float32, NaN where there is no value: one per point of the geometry, or one
-    per triangle, then per segment, of each part in turn.
+    Little-endian float32, NaN where there is no value: one per point of the geometry; or, of
+    each part in turn, one per triangle, then per segment; or one per corner of each triangle,
+    then of each segment, which the script draws with points of their own.
     """
     import numpy as np  # noqa: PLC0415 (the mesh extra's: a mesh view comes with it)
 
@@ -292,15 +305,41 @@ def _field(geometry: _Geometry, coloring: FieldColoring) -> bytes:
     values: NDArray[Any]
     if coloring.on is FieldLocation.POINTS:
         values = positions[geometry.used]
-    else:
+    elif coloring.on is FieldLocation.CELLS:
         values = np.concatenate([np.zeros(0)] + [positions[cells] for cells in geometry.cells])
+    elif coloring.on is FieldLocation.CORNERS:
+        values = np.concatenate(
+            [np.zeros(0)]
+            + [
+                positions[_part_corners(geometry, mesh, cells, place)]
+                for cells, place in zip(geometry.cells, geometry.places)
+            ]
+        )
+    else:
+        assert_never(coloring.on)
     body: bytes = values.astype("<f4").tobytes()
     return body
 
 
-def _make_field(geometry: Callable[[], _Geometry], coloring: FieldColoring) -> bytes:
+def _part_corners(
+    geometry: _Geometry, mesh: Mesh, cells: NDArray[Any], place: tuple[int, int, int, int]
+) -> NDArray[Any]:
+    """Get the cells' corner of each corner of a part's triangles, then of its segments."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: a mesh view comes with it)
+
+    triangles_at, triangle_count, segments_at, segment_count = place
+    triangles = np.frombuffer(geometry.body, "<u4", triangle_count * 3, triangles_at)
+    segments = np.frombuffer(geometry.body, "<u4", segment_count * 2, segments_at)
+    points = geometry.used[np.concatenate([triangles, segments])]
+    corner_cells = np.concatenate(
+        [np.repeat(cells[:triangle_count], 3), np.repeat(cells[triangle_count:], 2)]
+    )
+    return corner_numbers(mesh, corner_cells, points)
+
+
+def _make_field(geometry: Callable[[], _Geometry], mesh: Mesh, coloring: FieldColoring) -> bytes:
     """Get a field's positions in the order of `geometry`, made first if not kept."""
-    return _field(geometry(), coloring)
+    return _field(geometry(), mesh, coloring)
 
 
 def _make_deformation(geometry: Callable[[], _Geometry], displacement: NDArray[Any]) -> bytes:
@@ -622,6 +661,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         return functools.partial(
             _make_field,
             functools.partial(self._geometry_at, geometry_version, mesh, groups, view.other_cells),
+            mesh,
             coloring,
         )
 

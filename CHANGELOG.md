@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- A mesh's field can have a value per corner of each cell, `FieldLocation.CORNERS`, such as
+  a MED file's ELNO stress: two cells that share a point each show their own value there, on
+  Qt and the web. `Mesh.from_medcoupling` reads a field on each cell's nodes (`ON_GAUSS_NE`)
+  as one, without the other nodes of a cell of higher order.
+
 - On Qt and the web, hold Shift and drag across a `ChartView` to select an x range.
   Its `range_selected` signal emits the lower and upper values.
 

@@ -817,9 +817,10 @@ It shows:
 - [a new mesh](user-guide/meshes.md#the-mesh-and-its-groups): the slider makes a beam of
   another length, which the view fits unless the user moved the camera.
 - [fields](user-guide/meshes.md#fields): "Color by" colors the whole beam by the displacement
-  of its points under the load, or by the bending stress of its cells, with the legend of the
-  scale. "Component" picks DX, DY, DZ or the magnitude of the displacement. The stress takes a
-  diverging scale: blue in compression, red in tension.
+  of its points under the load, or by the bending stress at the
+  [corners of its cells](user-guide/meshes.md#values-at-the-corners-of-each-cell), with the
+  legend of the scale. "Component" picks DX, DY, DZ or the magnitude of the displacement. The
+  stress takes a diverging scale: blue in compression, red in tension.
 - [deformation](user-guide/meshes.md#deformation): "Deformed" bends the beam by its
   displacement, and "Deformation scale" magnifies it, 20 times by default.
 - [the user's camera](user-guide/meshes.md#camera-groups-and-edges): when the user stops
