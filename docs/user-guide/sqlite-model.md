@@ -246,14 +246,22 @@ bob.close()
   the new sessions don't see each other's writes.
 - **Writes take turns.** The threads of every session take turns on its connection, as the
   threads of one session do. `reading` reads without waiting, during a write too.
-- **Every session follows.** After a commit, the tables' `changed` is emitted in the session
-  that wrote, as for a `per_session` database. Each other session then gets it on its own main
-  thread, with the changes made meanwhile together. On the web, the page asks for them every 2
-  seconds, and shows them. These asks don't keep the session: after `session_idle` or
-  `session_ttl` without the user's own request, the page stops asking and says so. It shows the
-  changes at the user's next request, such as a click. To keep the session while its page is
-  open, see `MainView.keeps_live` in
-  [Serve the app to other users](running-the-app.md#serve-the-app-to-other-users).
+- **Every session follows.** After a commit, the tables' `changed` is emitted at once in the
+  session that wrote, as for a `per_session` database. A write runs no code of the other
+  sessions, and costs the same however many sessions are open. Each other session emits the
+  `changed` of the tables that changed at its next request, such as a click, on its own
+  thread. It emits each table's `changed` once, however many writes were made since. On the
+  web, the page also asks for the changes every 2 seconds, and shows them. These asks don't
+  keep the session: after `session_idle` or `session_ttl` without the user's own request, the
+  page stops asking and says so. It shows the changes at the user's next request. To keep the
+  session while its page is open, see `MainView.keeps_live` in
+  [Serve the app to other users](running-the-app.md#serve-the-app-to-other-users). A model
+  that no app shows, such as in a test, emits them at `Jobs.wait`.
+- **Not a sync of users' edits.** `changed` says that a table changed: the session reads it
+  again. Two users can edit the same row: the last write wins, unless a constraint refuses it
+  (`RefusedError`). To refuse a write based on rows that changed since the user read them,
+  check a version column in the write's `WHERE`. Only the sessions of one process follow each
+  other: another process that writes to the same file tells none of them.
 - **Text that other users wrote.** A spreadsheet runs a cell that starts with `=`, `+`, `-` or
   `@` as a formula. A table's Export CSV writes a `'` before such a character, at the start of
   a text or after a `;` or a carriage return, so that the spreadsheet reads it as text (see

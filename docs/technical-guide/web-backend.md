@@ -134,7 +134,11 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   A response whose event starts or ends the jobs swaps the poller in, as it does the page's
   marker.
 - **Other sessions' changes.** A session whose model holds a `shared` database that sessions
-  write to gets the other sessions' writes outside any request (`Jobs.follows_others`). While
+  write to follows the other sessions' writes (`Jobs.follows_others`). A write only counts
+  itself, per table, in the shared store: it calls no code of another session, and takes no
+  other session's lock, so its cost doesn't grow with the sessions. Each session compares the
+  counts with those it saw, under its own lock, at each event (`_respond`), poll and full page
+  (`_catch_up`), and emits the `changed` of each table that moved, once. While
   no job runs and no task repeats, its poller fetches `/_composeui/jobs?follow` every
   `FOLLOW_POLL_MS` (`follows_only`). This fetch isn't the user's. It takes the session with
   `SessionStore.peek`, which neither wakes a session on disk nor counts as a use, and counts a

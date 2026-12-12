@@ -539,6 +539,8 @@ class WebSession(RenderTarget):
         """
         with self.lock:
             assert isinstance(self.main_view.renderer, WebMainRenderer)  # rendered when built
+            with batch():
+                self._catch_up()
             self.take_pending()  # the whole page shows them
             self._address = self._shown()  # the page's own: it loads at its address
             return self.main_view.renderer.page_html(
@@ -987,8 +989,10 @@ class WebSession(RenderTarget):
             language, title = main_view.language, main_view.title
             poller = jobs_poller(main_view.jobs)
             with collect_dirty() as dirty:
-                # the reactive methods run once for all of the event's changes
+                # the reactive methods run once for all of the event's changes, and of the
+                # other sessions' since the last request, which it reads
                 with batch():
+                    self._catch_up()
                     apply()
                 # e.g. New: once the reactive methods have run too
                 if self._is_loaded_again:
@@ -1191,11 +1195,20 @@ class WebSession(RenderTarget):
         (e.g. a job's `finished` callback).
         """
         with self.lock:
-            pending = render_dirty(self.take_pending())
+            with collect_dirty() as dirty, batch():
+                self._catch_up()
+            pending = render_dirty({**self.take_pending(), **dirty})
             self._remove_replaced_uploads()
             downloads = self._downloads_marker()
             poller = jobs_poller(self.main_view.jobs)
             return poller + pending + downloads, self._moved_to()
+
+    def _catch_up(self) -> None:
+        """Emit the other sessions' changes since the last request, e.g. a shared database's.
+
+        Here, on the session's request: a write in another session calls no code of this one.
+        """
+        self.main_view.jobs._catch_up()  # noqa: SLF001 (the session takes them at its requests)
 
     def follow(self) -> tuple[str, str | None, bool] | None:
         """Render what `poll_jobs` does, for a poller that only follows other sessions.
