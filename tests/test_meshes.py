@@ -13,7 +13,13 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from composeui.core._views.meshes import field_coloring, mesh_displacement, mesh_fit, mesh_surface
+from composeui.core._views.meshes import (
+    corner_numbers,
+    field_coloring,
+    mesh_displacement,
+    mesh_fit,
+    mesh_surface,
+)
 from composeui.core.colorscale import ColorScale
 from composeui.core.view import (
     CameraPreset,
@@ -122,11 +128,17 @@ def test_a_field_refuses_values_it_cannot_color_by(
             "on the mesh's 4 points",
         ),
         ({"t": MeshField([1.0, 2.0], on=FieldLocation.CELLS)}, ValueError, "on the mesh's 1 cells"),
+        # a value per corner of each cell: 4 for a tetrahedron
+        (
+            {"t": MeshField([1.0, 2.0, 3.0], on=FieldLocation.CORNERS)},
+            ValueError,
+            "of 3 values on the mesh's 4 cell corners",
+        ),
         ({"": MeshField([1.0], on=FieldLocation.CELLS)}, ValueError, "an empty name"),
         ({"t": [1.0]}, TypeError, "give a MeshField"),
     ],
 )
-def test_a_mesh_refuses_a_field_of_another_count_of_points_or_cells(
+def test_a_mesh_refuses_a_field_of_another_count_of_points_cells_or_corners(
     fields: dict[str, Any], error: type[Exception], message: str
 ) -> None:
     with pytest.raises(error, match=message):
@@ -765,6 +777,8 @@ def test_a_deformation_moves_the_points_by_a_field_of_2_or_3_components_on_the_p
         (_with_field("Temperature", [1.0, 2.0, 3.0, 4.0]), "Temperature"),
         (_with_field("Strain", [[1, 2, 3, 4]] * 4), "Strain"),
         (_with_field("Load", [[1, 2, 3]], on=FieldLocation.CELLS), "Load"),
+        # as many corners as points: still not a value per point
+        (_with_field("Stress", [[1, 2, 3]] * 4, on=FieldLocation.CORNERS), "Stress"),
     ],
 )
 def test_a_deformation_without_a_field_of_2_or_3_components_on_the_points_moves_none(
@@ -777,6 +791,25 @@ def test_a_deformation_without_a_field_of_2_or_3_components_on_the_points_moves_
 def test_a_mesh_view_refuses_a_deformation_scale_that_is_not_finite(scale: float) -> None:
     with pytest.raises(ValueError, match="give a finite number"):
         MeshView(deformation_scale=scale)
+
+
+def test_a_point_of_a_cell_gives_that_cell_s_corner_at_it_numbered_after_the_cells_before() -> None:
+    points = [(0, 0, 0), (1, 0, 0), (2, 0, 0), (0, 1, 0), (1, 1, 0), (2, 1, 0), (0, 0, 1)]
+    mesh = Mesh(
+        points,
+        {
+            # corners 0 to 7: two quads that share the points 1 and 4
+            CellType.QUAD: [[0, 1, 4, 3], [1, 2, 5, 4]],
+            # corners 8 to 10: a triangle that holds its point 6 twice
+            CellType.TRIANGLE: [[6, 0, 6]],
+            # corners 11 and 12
+            CellType.LINE: [[3, 4]],
+        },
+    )
+    cells = [0, 1, 0, 1, 2, 2, 3, 3]
+    shown = [1, 1, 4, 4, 0, 6, 3, 4]
+    assert corner_numbers(mesh, cells, shown).tolist() == [1, 4, 2, 7, 9, 8, 11, 12]
+    assert corner_numbers(mesh, [], []).tolist() == []
 
 
 def test_a_field_of_an_empty_mesh_has_no_positions_and_no_range() -> None:
@@ -1120,7 +1153,7 @@ class _MedField(NamedTuple):
 
 
 #: MEDCoupling's places of a field's values (`ON_*`)
-_ON_CELLS, _ON_NODES, _ON_GAUSS_NE = 0, 1, 3
+_ON_CELLS, _ON_NODES, _ON_GAUSS_PT, _ON_GAUSS_NE = 0, 1, 2, 3
 #: MEDCoupling's types of cells (`NORM_*`)
 _POINT1, _SEG2, _TRI3, _QUAD4, _POLYGON, _TETRA4, _PYRA5, _TETRA10 = 0, 1, 3, 4, 5, 14, 15, 20
 
@@ -1195,12 +1228,52 @@ def test_a_medcoupling_field_has_values_on_the_nodes_or_on_its_level_s_cells_onl
     assert _values(alone, "P") == [[4], [6]]
 
 
+def test_a_medcoupling_field_on_each_cell_s_nodes_keeps_its_corners_values_in_vtk_s_order() -> None:
+    volume: list[tuple[int, ...]] = [
+        (_TETRA10, 0, 1, 6, 2, *[8] * 6),  # its corners in MED's order, then its mid-side points
+        (_PYRA5, 0, 3, 2, 1, 8),
+        (_POINT1, 5),
+    ]
+    file_mesh = _MedFileUMesh(
+        [*_CUBE, (0.5, 0.5, 0.5)], {0: (volume, {}), -1: ([(_QUAD4, 0, 1, 2, 3)], {})}
+    )
+    # the value at each node: its cell's number times 100, plus its place among the cell's nodes
+    places = [range(10), range(5), range(1)]
+    values = [
+        [100.0 * cell + place, -place] for cell, nodes in enumerate(places) for place in nodes
+    ]
+    sief = _MedField("SIEF", _ON_GAUSS_NE, values, ["SIXX [Pa]", "SIYY [Pa]"])
+    mesh = Mesh.from_medcoupling(file_mesh, fields=[sief])
+    field = mesh.fields["SIEF"]
+    assert field.on is FieldLocation.CORNERS
+    assert field.component_names == ("SIXX", "SIYY")
+    # MEDCoupling's types in order: the pyramid's before the tetrahedron's
+    assert list(mesh.cells) == [CellType.PYRAMID, CellType.TETRA, CellType.QUAD]
+    # the corners in VTK's order, without the mid-side points; the vertex left out; the quad of
+    # the level under, without values
+    assert _values(mesh, "SIEF") == [
+        *([100.0 + place, -float(place)] for place in (0, 3, 2, 1, 4)),
+        *([float(place), -float(place)] for place in (0, 1, 3, 2)),
+        *[None] * 4,
+    ]
+
+
 @pytest.mark.parametrize(
     ("fields", "message"),
     [
         (
+            [_MedField("SIGM", _ON_GAUSS_PT, np.ones((9, 2)), ["SIXX", "SIYY"])],
+            "'SIGM' of MEDCoupling's ON_GAUSS_PT values: give a field on the nodes, the cells or"
+            " each cell's nodes",
+        ),
+        (
+            # the tetrahedron's 4 nodes, the pyramid's 5 and the vertex's 1
             [_MedField("SIEF", _ON_GAUSS_NE, np.ones((9, 2)), ["SIXX", "SIYY"])],
-            "'SIEF' of MEDCoupling's ON_GAUSS_NE values: give a field on the nodes or the cells",
+            "'SIEF' of 9 values on the 10 nodes of the cells of level 0",
+        ),
+        (
+            [_MedField("SIEF", _ON_GAUSS_NE, np.ones((4, 2)), [""] * 2, dimension=1)],
+            "'SIEF' on the cells of level -2: the mesh has none",
         ),
         ([_MedField("F", 9, [1.0], [""])], "'F' of MEDCoupling's type 9 values"),
         (
@@ -1388,6 +1461,43 @@ def test_a_med_result_file_gives_its_fields_on_the_cells_that_have_them(
         assert mesh.fields[depl_name].values.tolist() == (2 * mesh.points).tolist()
         assert mesh.fields[depl_name].component_names == ("DX", "DY", "DZ")
         assert mesh.fields[temp_name].component_names == ("T",)
+
+
+def test_a_med_file_s_field_on_each_cell_s_nodes_read_with_medcoupling_follows_the_corners(
+    tmp_path: Path,
+) -> None:
+    mc = pytest.importorskip("medcoupling")
+    path = str(tmp_path / "result.med")
+    volume, order = _write_med_block(mc, path)
+    connectivity = volume.getNodalConnectivity().toNumPyArray()
+    index = volume.getNodalConnectivityIndex().toNumPyArray()
+    # at each node of each cell, in MED's order: the cell's place in the file times 1000, plus
+    # the node's point
+    values = np.concatenate(
+        [
+            1000.0 * cell + connectivity[index[cell] + 1 : index[cell + 1]]
+            for cell in range(len(index) - 1)
+        ]
+    )
+    sief = mc.MEDCouplingFieldDouble(mc.ON_GAUSS_NE, mc.ONE_TIME)
+    sief.setName("SIEF")
+    sief.setMesh(volume)
+    sief.setTime(0.0, 0, -1)
+    sief.setArray(mc.DataArrayDouble(values))
+    mc.WriteFieldUsingAlreadyWrittenMesh(path, sief)
+
+    mesh = Mesh.from_medcoupling(
+        mc.MEDFileUMesh.New(path), fields=[mc.ReadField(path, "SIEF", 0, -1)]
+    )
+    cells = [tuple(cell) for indices in mesh.cells.values() for cell in indices.tolist()]
+    corners = iter(mesh.fields["SIEF"].values.tolist())
+    by_cell = {cell: [next(corners) for _point in cell] for cell in cells}
+    # each corner's value at its cell's own point, the cubes' in VTK's order; none on the quads
+    expected = {
+        cell: [1000.0 * place + point for point in cell] for place, cell in enumerate(order)
+    }
+    assert {cell: by_cell[cell] for cell in expected} == expected
+    assert all(np.isnan(by_cell[tuple(face)]).all() for face in _bottom().tolist())
 
 
 def test_a_structured_medcoupling_mesh_and_a_line_s_points_give_their_cells_and_groups(

@@ -174,17 +174,22 @@ def show_result(view: MeshView, path: str) -> None:
     the last, not its iteration. Use it to read several fields of a large file.
 
   A field keeps its name, and its components keep their names without their units. A field
-  on the cells of a level has values on that level's cells only.
+  on the cells of a level has values on that level's cells only. A field on each cell's nodes
+  (`ON_GAUSS_NE`), such as a MED file's ELNO field, becomes a field on the
+  [cells' corners](#values-at-the-corners-of-each-cell). It keeps the values of each cell's
+  corners only, not those of the other nodes of a cell of higher order.
 - **mefikit.** The fields become fields of the mesh. mefikit has fields on the cells only:
   its MED reader leaves out the fields on the points. It makes a field per time step, such as
   `TEMP_step_1_time_1.5`.
 - **PyVista.** The arrays of numbers of `point_data` and `cell_data` become fields, except
   VTK's own arrays, whose names start with `vtk`, such as `vtkOriginalCellIds`.
-- **Several values per cell.** A mesh holds a value per point or per cell. A field with a
-  value per corner or per Gauss point of each cell, such as a MED file's ELNO or ELGA field,
-  is left out. Such a field named in `fields`, or given to `Mesh.from_medcoupling`, raises a
-  `ValueError`. To show one, compute a value per cell, such as the largest, with NumPy, and
-  add a `MeshField` of it.
+- **Several values per cell.** A mesh holds a value per point, per cell, or per corner of each
+  cell. `Mesh.from_medcoupling` reads a MED file's ELNO field, with a value per node of each
+  cell. meshlane gives it as an array of several values per cell, as it gives a field per
+  Gauss point (ELGA), and doesn't tell them apart. Such a field named in `fields` raises a
+  `ValueError`: read an ELNO field with MEDCoupling. A field per Gauss point, given to
+  `Mesh.from_medcoupling` too, raises a `ValueError`. To show one, compute a value per cell,
+  such as the largest, with NumPy, and add a `MeshField` of it.
 
 ## Camera, groups, and edges
 
@@ -252,8 +257,8 @@ def show_result(view: MeshView, path: str) -> None:
 
 ## Fields
 
-A field holds values on the points or on the cells of a mesh, such as a temperature or a
-displacement. The view colors the mesh by one field, through a
+A field holds values on the points, on the cells, or on the corners of each cell of a mesh,
+such as a temperature, a displacement or a stress. The view colors the mesh by one field, through a
 [color scale](tables.md#color-scales), and shows the scale's legend under the mesh.
 
 ![The beam is colored by the DZ component of its displacement](../images/guide/mesh-field-web.png)
@@ -295,14 +300,16 @@ view = MeshView(
 ```
 
 - **A field.** `MeshField(values, on=...)` takes an array of shape (n,), a value per point or
-  cell, or (n, k), k components per point or cell. `on` is `FieldLocation.POINTS` or
-  `FieldLocation.CELLS`. NaN means "no value". A value that isn't a number, or that is
-  infinite, raises an error. The field copies the values and makes them read-only.
+  cell, or (n, k), k components per point or cell. `on` is `FieldLocation.POINTS`,
+  `FieldLocation.CELLS` or `FieldLocation.CORNERS` (see
+  [Values at the corners of each cell](#values-at-the-corners-of-each-cell)). NaN means
+  "no value". A value that isn't a number, or that is infinite, raises an error. The field
+  copies the values and makes them read-only.
 - **Its components.** `component_names` names each component in the legend. By default, a field
   of 2 or 3 components names them X, Y and Z, and another field 0, 1, 2 and so on.
 - **The mesh's fields.** `Mesh(..., fields=...)` maps a name to each `MeshField`. A field of
-  another count of values than the mesh's points or cells raises an error. To change a field,
-  assign a new `Mesh`.
+  another count of values than the mesh's points, cells or cells' corners raises an error. To
+  change a field, assign a new `Mesh`.
 - **The field shown.** `shown_field` is `None` by default: the view shows the groups' colors.
   With a name, the view colors the mesh by that field. A name that the mesh doesn't have shows
   the mesh in grey, without a legend.
@@ -322,6 +329,50 @@ view = MeshView(
 - **The legend.** The legend names the field, and its component for a field of several
   components, for example "Displacement (DZ)" or "Displacement (Magnitude)". `magnitude_text`
   holds the text of the magnitude, "Magnitude" in English, as ComposeUI's other texts.
+
+### Values at the corners of each cell
+
+A solver often computes a value at each node of each cell, such as a stress, and two cells
+that share a point give it two values there: a MED file's ELNO field holds them. A field on
+the points would keep one value per point, a mean that hides the jump between the cells and
+lowers a peak. A field on `FieldLocation.CORNERS` keeps a value per corner of each cell.
+
+![A beam colored by its bending stress at its cells' corners: it changes over each cell's height and steps from one cell to the next](../images/guide/mesh-corner-field-web.png)
+
+```python
+import numpy as np
+
+from composeui.core.view import CellType, FieldLocation, Mesh, MeshField, MeshView
+
+points = [(x, y, 0) for x in range(3) for y in range(2)]
+quads = [[0, 2, 3, 1], [2, 4, 5, 3]]  # two squares that share the points 2 and 3
+# a row per corner of each quad: the quads in turn, each one's corners in its points' order
+stress = np.array([80, 120, 120, 80, 30, 50, 50, 30])
+view = MeshView(
+    title="Plate",
+    mesh=Mesh(
+        points,
+        {CellType.QUAD: quads},
+        fields={"Stress": MeshField(stress, on=FieldLocation.CORNERS)},
+    ),
+    shown_field="Stress",
+)
+```
+
+- **The order of the values.** The values have a row per corner of each cell: the cells in the
+  mesh's order, across the kinds of cells of `cells`, and the corners of each cell in the order
+  of its points. A cell has as many corners as points, such as 3 for a triangle and 8 for a
+  hexahedron, so the field needs no offset of each cell's first value.
+- **The colors.** On Qt and the web, each face of the surface takes its own cell's values at its
+  corners, which the view interpolates across the face. At a point that two cells share, each cell
+  shows its own value: a jump between two cells shows as a change of color along their edge. The
+  mesh's points stay shared: the view copies the points of the faces drawn only, while a field on
+  the corners shows.
+- **Deformation.** A field on the corners can't deform the mesh (see
+  [Deformation](#deformation)). It colors a deformed mesh as the other fields do.
+
+The [beam example](../../src/examples/beam.py) has its bending stress on the corners of its
+cells.
 
 ## Deformation
 
@@ -372,8 +423,9 @@ view = MeshView(
   mesh has them. With the name of a field on the points, of 2 or 3 components, the view moves
   each point by the field's value times `deformation_scale`. A field of 2 components moves the
   points in x and y. A point without a value (NaN) stays where it is.
-- **A field that can't deform.** A name that the mesh doesn't have, a field on the cells, or a
-  field of 1 or of more than 3 components draws the mesh as it is, without an error.
+- **A field that can't deform.** A name that the mesh doesn't have, a field on the cells or
+  their corners, or a field of 1 or of more than 3 components draws the mesh as it is, without
+  an error.
 - **The scale.** `deformation_scale` is 1 by default: the true displacement. It must be finite.
   0 draws the mesh as it is, and a negative scale moves the points the other way. A change of
   the scale alone makes no surface again: the view moves the points that it draws, so a slider
@@ -418,10 +470,11 @@ the other built-in text. A disabled view disables its button too.
   browser keeps the surface: the server sends it again only when `mesh`, `shown_groups` or
   `other_cells` changes. A field sends a number of 4 bytes per point or per face of the
   surface, apart from the surface: a change of the field shown, its component or its range
-  sends the field again, not the surface. A deformation sends 12 bytes per point of the surface,
-  apart from the surface too, and a change of its scale sends nothing: the browser moves the
-  points. Without a GPU, as in a virtual machine, the browser
-  turns such a mesh slowly.
+  sends the field again, not the surface. A field on the cells' corners sends a number per
+  corner of each face: a surface of 2,000,000 triangles sends 24 MB, which the server makes in
+  about 0.3 s. A deformation sends 12 bytes per point of the surface, apart from the surface
+  too, and a change of its scale sends nothing: the browser moves the points. Without a GPU, as
+  in a virtual machine, the browser turns such a mesh slowly.
 - **Textual** doesn't show a `MeshView`. The other views of the app still show.
 
 | Qt | Web |

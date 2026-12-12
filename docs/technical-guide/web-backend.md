@@ -392,14 +392,21 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   surface.
 - **The field's route.** `GET /_composeui/widget/{id}/mesh-field?version=...` gives the
   positions as float32, one per point of the geometry, or one per triangle, then per segment,
-  of each part, in the geometry's order. The session's lock and the cache headers are those of
+  of each part, in the geometry's order. A field on the cells' corners gives 3 per triangle,
+  then 2 per segment: each one's cell's value at its point, which `corner_numbers` finds. The
+  geometry keeps where each part's triangles and segments are in its body, and reads them
+  back, rather than keep them twice. The session's lock and the cache headers are those of
   the geometry's route. The renderer keeps the coloring, and picks the positions from it again
   at each request. A change of the scale's colors keeps the positions and their version.
 - **The field on the page.** `meshes.js` fetches the positions when the field's version
   changes. It draws them once both the field and the geometry are at the JSON's versions,
   whichever arrives first. The parts of the groups, or the whole mesh, map them through a
   lookup table, interpolated before the mapping, as on Qt. The part of the other cells keeps
-  its grey. The script sets the positions on the actors again only when the geometry, the
+  its grey. For a field on the cells' corners, the script gives each colored part's faces and
+  lines points of their own, a copy of the geometry's at each corner, moved with them by a
+  deformation: two faces that share a point show their own values there. Qt does the same
+  with the surface that VTK finds (`_own_corners` in `qmesh.py`). The edges keep the shared
+  points. The script sets the positions on the actors again only when the geometry, the
   field, the scale's table or the theme changes: vtk.js sends them to the GPU again, and a
   swap such as a camera's answer changes none of them. The legend is HTML under the canvas,
   made by the same function as a `ColorLegendView`'s.

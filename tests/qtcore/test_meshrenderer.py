@@ -81,9 +81,17 @@ def _two_cubes() -> Mesh:
 
 
 def _fielded_cubes() -> Mesh:
-    """Get `_two_cubes`, a displacement along x on its points and its cells' numbers."""
+    """Get `_two_cubes`, a displacement along x on its points and its cells' numbers.
+
+    And on the cells' corners, each cell's number times 100 plus the corner's point.
+    """
     cubes = _two_cubes()
     x = [point[0] for point in cubes.points.tolist()]
+    corners = [
+        100 * cell + point
+        for cell, points in enumerate(cubes.cells[CellType.HEXAHEDRON].tolist())
+        for point in points
+    ]
     return Mesh(
         cubes.points,
         cubes.cells,
@@ -91,6 +99,7 @@ def _fielded_cubes() -> Mesh:
         {
             "Displacement": MeshField([[value, 0] for value in x], on=FieldLocation.POINTS),
             "Cell": MeshField([0, 1], on=FieldLocation.CELLS),
+            "Corner": MeshField(corners, on=FieldLocation.CORNERS),
         },
     )
 
@@ -794,6 +803,38 @@ def test_a_mesh_view_colors_its_groups_by_a_field_through_the_scale_s_table(qtbo
     assert widget.legend.isHidden()
 
 
+def _corner_values(actor: Any) -> list[tuple[int, int, int]]:
+    """Get the cube of each corner of each face that an actor draws, its point, and its value.
+
+    The value is the field's position on the scale times 1000. Each face has points of its own:
+    no point is drawn by two faces.
+    """
+    from vtkmodules.util.numpy_support import vtk_to_numpy  # noqa: PLC0415 (with a display only)
+
+    mapper = actor.GetMapper()
+    mapper.Update()
+    data = mapper.GetInput()
+    points = vtk_to_numpy(data.GetPoints().GetData())
+    values = vtk_to_numpy(data.GetPointData().GetArray(mapper.GetArrayName()))
+    corners = []
+    drawn: list[int] = []
+    for cells, is_line in ((data.GetLines(), True), (data.GetPolys(), False)):
+        offsets = vtk_to_numpy(cells.GetOffsetsArray()).tolist()
+        connectivity = vtk_to_numpy(cells.GetConnectivityArray()).tolist()
+        drawn += connectivity
+        for start, end in zip(offsets, offsets[1:]):
+            face = connectivity[start:end]
+            # the line is cell 2; the left cube's faces have their points at x = 0 or 1, the
+            # right one's at 1 or 2
+            cell = 2 if is_line else int(points[face, 0].max() > 1.5)
+            corners += [
+                (cell, round(float(points[point] @ [4, 2, 1])), round(float(values[point]) * 1000))
+                for point in face
+            ]
+    assert sorted(drawn) == list(range(len(points)))
+    return corners
+
+
 def _x_spans(widget: Any) -> list[tuple[float, float]]:
     """Get the lowest and the highest x of the points that each actor draws."""
     spans = []
@@ -802,6 +843,48 @@ def _x_spans(widget: Any) -> list[tuple[float, float]]:
         bounds = actor.GetMapper().GetInput().GetBounds()
         spans.append((round(bounds[0], 6), round(bounds[1], 6)))
     return spans
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_a_mesh_view_colors_each_face_by_its_own_cell_s_values_at_its_corners(qtbot: QtBot) -> None:
+    view, widget = _shown_mesh(qtbot)
+    cubes = _fielded_cubes()
+    # and a line along the cubes' edge, cell 2: its corners after the cubes'
+    view.mesh.mesh = Mesh(
+        cubes.points,
+        {**cubes.cells, CellType.LINE: [[0, 8]]},
+        fields={
+            "Corner": MeshField(
+                [*cubes.fields["Corner"].values.tolist(), 200, 208], on=FieldLocation.CORNERS
+            ),
+            "Displacement": cubes.fields["Displacement"],
+            "Cell": MeshField([0, 1, 2], on=FieldLocation.CELLS),
+        },
+    )
+    view.mesh.field_range = (0, 1000)
+    view.mesh.shown_field = "Corner"
+    corners = _corner_values(widget.actors[0])
+    # the line and the outer faces, 5 a cube: each corner has its own cell's value at its point
+    assert len(corners) == 2 + 10 * 4
+    assert all(value == 100 * cell + point for cell, point, value in corners)
+    # the points that the cubes share, 4 to 7, with a value of each cube
+    shared = {value for _cell, point, value in corners if point in range(4, 8)}
+    assert shared == {4, 5, 6, 7, 104, 105, 106, 107}
+    # moved by a deformation, and in other colors: still at their own values
+    view.mesh.deformation = "Displacement"
+    actors = list(widget.actors)
+    view.mesh.color_scale = ColorScale(["#00ff00", "#0000ff"])
+    assert widget.actors == actors
+    assert _x_spans(widget) == [(0, 4)]
+    moved = _corner_values(widget.actors[0])
+    assert [value for *_, value in moved] == [value for *_, value in corners]
+    # a field on the cells: the faces share their points again
+    view.mesh.field_range = None
+    view.mesh.shown_field = "Cell"
+    mapper = widget.actors[0].GetMapper()
+    mapper.Update()
+    assert mapper.GetInput().GetNumberOfPoints() == 12
+    assert _field_scalars(widget.actors[0]) == [1.0] + [0.0] * 5 + [0.5] * 5
 
 
 @pytest.mark.usefixtures("vtk_shown")

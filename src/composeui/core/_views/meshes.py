@@ -11,7 +11,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Optional, Protocol, Union
 
 import attrs
-from typing_extensions import TypeIs, override
+from typing_extensions import TypeIs, assert_never, override
 
 from composeui.core._views.base import (
     _COLOR_PATTERN,
@@ -27,7 +27,7 @@ from composeui.core.signal import SignalNoArgs
 from composeui.core.translation import T
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
     from numpy.typing import ArrayLike, NDArray
 
@@ -86,10 +86,13 @@ def _read_only(array: NDArray[Any]) -> NDArray[Any]:
 
 
 class FieldLocation(enum.Enum):
-    """Where a mesh's field has its values: a value per point, or per cell."""
+    """Where a mesh's field has its values: per point, per cell, or per corner of each cell."""
 
     POINTS = "points"
     CELLS = "cells"
+    #: a value per corner of each cell, such as a MED file's ELNO field: two cells that share a
+    #: point each have their own value there
+    CORNERS = "corners"
 
 
 #: the default names of the components of a field of 2 or 3 components
@@ -97,11 +100,14 @@ _AXES: Final = ("X", "Y", "Z")
 
 
 class MeshField:
-    """Values on a mesh's points or cells, such as a temperature or a displacement.
+    """Values on a mesh's points, cells or cells' corners, such as a temperature or a stress.
 
-    `values` is an array of shape (n,), a value per point or cell, or (n, k), k components
-    per point or cell, such as a displacement's x, y and z. NaN means "no value": the view
-    draws it in grey. `on` says whether there is a value per point or per cell. `component_names`
+    `values` is an array of shape (n,), a value per point, cell or corner, or (n, k), k
+    components each, such as a displacement's x, y and z. NaN means "no value": the view
+    draws it in grey. `on` says where the values are. On `FieldLocation.CORNERS`, there is a
+    row per corner of each cell: the cells in the mesh's order, and the corners of each cell in
+    the order of its points. A cell has as many corners as its kind has points, such as 3 for a
+    triangle and 8 for a hexahedron: no offsets to give. `component_names`
     names each component in the legend: X, Y and Z by default for 2 or 3 components, else 0, 1,
     2 and so on. The field copies the values and makes them read-only.
     """
@@ -157,7 +163,7 @@ class MeshField:
 
     @property
     def on(self) -> FieldLocation:
-        """Get where the field has its values: on the points or on the cells."""
+        """Get where the field has its values: on the points, the cells or the cells' corners."""
         return self._on
 
     @property
@@ -206,9 +212,9 @@ class Mesh:
     each `CellType` to an array of shape (m, k): a row per cell, the indices of its k points,
     in the order of VTK and meshio. The cells are numbered across the kinds, in the order of
     `cells`. A group maps its name to the numbers of its cells, e.g. the faces where a load
-    applies. `fields` maps a name to a `MeshField`, values on the points or the cells, which a
-    `MeshView` colors the mesh by. The mesh copies the arrays and makes them read-only: assign a
-    new mesh to change it. `from_meshlane`, `from_medcoupling`, `from_mefikit`,
+    applies. `fields` maps a name to a `MeshField`, values on the points, the cells or their
+    corners, which a `MeshView` colors the mesh by. The mesh copies the arrays and makes them
+    read-only: assign a new mesh to change it. `from_meshlane`, `from_medcoupling`, `from_mefikit`,
     `from_pyvista` and `from_vtk` make a mesh of the mesh of another library.
 
     It needs NumPy, which the `mesh` extra installs.
@@ -263,10 +269,16 @@ class Mesh:
         if not isinstance(field, MeshField):
             msg = f"Cannot make the field {name!r} of a {type(field).__name__}: give a MeshField."
             raise TypeError(msg)
-        on_points = field.on is FieldLocation.POINTS
-        count = len(self._points) if on_points else cell_count
+        if field.on is FieldLocation.POINTS:
+            count, where = len(self._points), "points"
+        elif field.on is FieldLocation.CELLS:
+            count, where = cell_count, "cells"
+        elif field.on is FieldLocation.CORNERS:
+            count = sum(len(indices) * kind.point_count for kind, indices in self._cells.items())
+            where = "cell corners"
+        else:
+            assert_never(field.on)
         if len(field.values) != count:
-            where = "points" if on_points else "cells"
             msg = (
                 f"Cannot make the field {name!r} of {len(field.values)} values on the mesh's"
                 f" {count} {where}."
@@ -443,13 +455,16 @@ class Mesh:
     ) -> Mesh:
         """Make a mesh of a MEDCoupling mesh, such as a `MEDCouplingUMesh` or a `MEDFileUMesh`.
 
-        `fields` are fields on the mesh's nodes or cells, a `MEDCouplingFieldDouble` each, such
+        `fields` are fields on the mesh's nodes, cells, or each cell's nodes (MED's ELNO, a
+        field on `FieldLocation.CORNERS`), a `MEDCouplingFieldDouble` each, such
         as ``ReadField(path, name, iteration, order)`` reads, or
         ``MEDFileFields.New(path)[name][step].field(mesh)`` gives, ``step`` the position of the
         step, such as -1 for the last. A `MEDFileFields` itself raises a `TypeError`. A field
         keeps its name, and its components their names without the unit. A field on the cells
         of a level of a `MEDFileUMesh` has values on that level's cells, and NaN on the other
-        levels' cells. A field on Gauss points or on each cell's nodes raises a `ValueError`.
+        levels' cells. A field on each cell's nodes keeps the values of the cell's corners only,
+        not those of a cell of higher order's other nodes. A field on Gauss points raises a
+        `ValueError`.
 
         A `MEDFileUMesh`, such as ``MEDFileUMesh.New(path)`` reads, gives the cells of each of its
         levels, the faces of a volume mesh too, and its groups of cells. A structured mesh, such
@@ -479,8 +494,10 @@ class Mesh:
         groups: dict[str, list[NDArray[Any]]] = {}
         #: the number of the first cell, the count of cells and the name of each level
         spans: dict[int, tuple[int, int, str]] = {}
+        level_meshes: dict[int, MedCouplingUMeshLike] = {}
         first = 0
         for level, where, level_mesh, level_groups in levels:
+            level_meshes[level] = level_mesh
             count = _medcoupling_parts(level_mesh, first, parts)
             for name, numbers in level_groups.items():
                 groups.setdefault(name, []).append(_in_block(name, numbers, first, count, where))
@@ -507,17 +524,18 @@ class Mesh:
             if kind == _ON_NODES:
                 on, values = FieldLocation.POINTS, field.getArray().toNumPyArray()
             elif kind == _ON_CELLS:
-                level = (
-                    field.getMesh().getMeshDimension() - mesh.getMeshDimension()
-                    if _is_med_file_mesh(mesh)
-                    else 0
-                )
+                level = _field_level(mesh, field)
                 on, values = FieldLocation.CELLS, _level_values(name, field, spans, level, first)
+            elif kind == _ON_CELL_NODES:
+                level = _field_level(mesh, field)
+                _check_level(name, spans, level)
+                values = _corner_values(name, field, level_meshes[level], spans[level], first)
+                on = FieldLocation.CORNERS
             else:
                 values_of = _MEDCOUPLING_FIELD_NAMES.get(kind, f"type {kind}")
                 msg = (
                     f"Cannot make the field {name!r} of MEDCoupling's {values_of} values: give a"
-                    " field on the nodes or the cells."
+                    " field on the nodes, the cells or each cell's nodes."
                 )
                 raise ValueError(msg)
             infos = field.getArray().getInfoOnComponents()
@@ -893,12 +911,12 @@ _MEDCOUPLING_KINDS: Final = {
 _MEDCOUPLING_NAMES: Final = {5: "NORM_POLYGON", 32: "NORM_QPOLYG", 31: "NORM_POLYHED"}
 #: `renum` of `MEDFileUMesh.getGroupArr`: the numbers of a group's cells in their level
 _IN_LEVEL: Final = False
-#: where a MEDCoupling field has its values (its `TypeOfField`): on the cells, or the nodes
-_ON_CELLS, _ON_NODES = 0, 1
+#: where a MEDCoupling field has its values (its `TypeOfField`): on the cells, the nodes, or
+#: each cell's nodes (ON_GAUSS_NE, MED's ELNO)
+_ON_CELLS, _ON_NODES, _ON_CELL_NODES = 0, 1, 3
 #: the names of the other places, for the error
 _MEDCOUPLING_FIELD_NAMES: Final = {
     2: "ON_GAUSS_PT",
-    3: "ON_GAUSS_NE",
     4: "ON_NODES_KR",
     5: "ON_NODES_FE",
 }
@@ -1140,10 +1158,24 @@ def _medcoupling_parts(mesh: MedCouplingUMeshLike, first: int, parts: list[_Part
 
     Each cell is its type followed by its points in the connectivity, from its index there.
     """
-    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
-
     connectivity = mesh.getNodalConnectivity().toNumPyArray()
     starts = mesh.getNodalConnectivityIndex().toNumPyArray()[:-1]
+    for kind, numbers, corners in _medcoupling_blocks(connectivity, starts):
+        indices = connectivity[starts[numbers, None] + 1 + corners]
+        parts.append((kind, indices, numbers + first))
+    return len(starts)
+
+
+def _medcoupling_blocks(
+    connectivity: NDArray[Any], starts: NDArray[Any]
+) -> Iterator[tuple[CellType, NDArray[Any], NDArray[Any]]]:
+    """Get each kind of cells of a MEDCoupling mesh, the numbers of its cells and its corners.
+
+    The corners are the places of a cell's corners among its nodes, in VTK's order. A vertex
+    has none: it is left out.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
     types = connectivity[starts]
     for code in np.unique(types).tolist():
         if code not in _MEDCOUPLING_KINDS:
@@ -1151,11 +1183,8 @@ def _medcoupling_parts(mesh: MedCouplingUMeshLike, first: int, parts: list[_Part
             raise _unknown_cells(cells)
         kind = _MEDCOUPLING_KINDS[code]
         if kind is not None:
-            numbers = np.flatnonzero(types == code)
             corners = _MED_CORNERS.get(kind, tuple(range(kind.point_count)))
-            indices = connectivity[starts[numbers, None] + 1 + np.array(corners)]
-            parts.append((kind, indices, numbers + first))
-    return len(starts)
+            yield kind, np.flatnonzero(types == code), np.array(corners)
 
 
 def _without_unit(info: str) -> str:
@@ -1170,10 +1199,61 @@ def _level_values(
     count: int,
 ) -> NDArray[Any]:
     """Get the values of a field on the cells of `level`, on the mesh's `count` cells."""
+    _check_level(name, spans, level)
+    return _block_values(name, [spans[level]], [field.getArray().toNumPyArray()], count)
+
+
+def _field_level(
+    mesh: Union[MedCouplingUMeshLike, MedCouplingStructuredLike, MedFileMeshLike],
+    field: MedCouplingFieldLike,
+) -> int:
+    """Get the level of a `MEDFileUMesh` whose cells a field is on, 0 for another mesh."""
+    if _is_med_file_mesh(mesh):
+        return field.getMesh().getMeshDimension() - mesh.getMeshDimension()
+    return 0
+
+
+def _check_level(name: str, spans: Mapping[int, tuple[int, int, str]], level: int) -> None:
     if level not in spans:
         msg = f"Cannot make the field {name!r} on the cells of level {level}: the mesh has none."
         raise ValueError(msg)
-    return _block_values(name, [spans[level]], [field.getArray().toNumPyArray()], count)
+
+
+#: the most corners that a cell has: a hexahedron's
+_MOST_CORNERS: Final = 8
+
+
+def _corner_values(
+    name: str,
+    field: MedCouplingFieldLike,
+    level_mesh: MedCouplingUMeshLike,
+    span: tuple[int, int, str],
+    count: int,
+) -> NDArray[Any]:
+    """Get the values of a field on each node of the cells of a level, at each cell's corners.
+
+    A row per cell of the mesh's `count` cells, its corners' values in VTK's order and NaN
+    after them, as `_gathered` reads a field on the corners: NaN on the other levels' cells.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    first, _count, where = span
+    values = np.asarray(field.getArray().toNumPyArray())
+    connectivity = level_mesh.getNodalConnectivity().toNumPyArray()
+    index = level_mesh.getNodalConnectivityIndex().toNumPyArray()
+    # a cell's nodes follow its type in the connectivity
+    sizes = np.diff(index) - 1
+    if len(values) != sizes.sum():
+        msg = (
+            f"Cannot make the field {name!r} of {len(values)} values on the {sizes.sum()} nodes"
+            f" of the cells of {where}."
+        )
+        raise ValueError(msg)
+    offsets = np.concatenate([[0], np.cumsum(sizes)[:-1]]).astype(np.int64)
+    corner_values = np.full((count, _MOST_CORNERS, *values.shape[1:]), np.nan)
+    for _kind, numbers, corners in _medcoupling_blocks(connectivity, index[:-1]):
+        corner_values[first + numbers, : len(corners)] = values[offsets[numbers, None] + corners]
+    return corner_values
 
 
 #: meshio's and meshlane's own point and cell data: the families of a MED file's points and cells
@@ -1219,7 +1299,9 @@ class _SourceField(NamedTuple):
 
     #: where the field has its values
     on: FieldLocation
-    #: a value or a row of values per point or cell, NaN for a cell without a value
+    #: a value or a row of values per point or cell, NaN for a cell without a value; on the
+    #: corners, a row per cell of its corners' values, in the mesh's order of the corners, then
+    #: NaN up to `_MOST_CORNERS`
     values: NDArray[Any]
     #: the name of each component, None for the default names
     component_names: Optional[Sequence[str]]
@@ -1274,7 +1356,8 @@ def _block_values(
         if array.ndim > _TABLE:
             msg = (
                 f"Cannot make the field {name!r} of several values per cell of {block_name},"
-                " such as a MED file's ELNO or ELGA field: give a value per point or cell."
+                " such as a MED file's ELNO or ELGA field: give a value per point or cell, or"
+                " read an ELNO field with MEDCoupling, which from_medcoupling takes."
             )
             raise ValueError(msg)
         if len(array) != size:
@@ -1323,24 +1406,41 @@ def _gathered(
     cells: dict[CellType, NDArray[Any]] = {}
     #: the number in the other library of each of the mesh's cells, in the mesh's order
     sources: list[NDArray[Any]] = [np.zeros(0, dtype=np.int64)]
+    #: the same, per kind
+    kind_sources: list[tuple[CellType, NDArray[Any]]] = []
     first = 0
     for kind, kind_parts in kinds.items():
         cells[kind] = np.concatenate([corners for corners, _numbers in kind_parts])
         numbers = np.concatenate([numbers for _corners, numbers in kind_parts])
         renumbered[numbers] = np.arange(first, first + len(numbers))
         sources.append(numbers)
+        kind_sources.append((kind, numbers))
         first += len(numbers)
     mesh_groups: dict[str, NDArray[Any]] = {}
     for name, arrays in groups.items():
         numbers = renumbered[np.concatenate([np.zeros(0, dtype=np.int64), *arrays])]
         mesh_groups[name] = numbers[numbers >= 0]
     source_numbers = np.concatenate(sources)
+
+    def values_of(field: _SourceField) -> NDArray[Any]:
+        if field.on is FieldLocation.POINTS:
+            return field.values
+        if field.on is FieldLocation.CELLS:
+            cell_values: NDArray[Any] = field.values[source_numbers]
+            return cell_values
+        if field.on is FieldLocation.CORNERS:
+            components = field.values.shape[2:]
+            return np.concatenate(
+                [np.zeros((0, *components))]
+                + [
+                    field.values[numbers, : kind.point_count].reshape(-1, *components)
+                    for kind, numbers in kind_sources
+                ]
+            )
+        assert_never(field.on)
+
     mesh_fields = {
-        name: MeshField(
-            field.values if field.on is FieldLocation.POINTS else field.values[source_numbers],
-            on=field.on,
-            component_names=field.component_names,
-        )
+        name: MeshField(values_of(field), on=field.on, component_names=field.component_names)
         for name, field in fields.items()
     }
     return Mesh(points, cells, mesh_groups, mesh_fields)
@@ -1430,6 +1530,37 @@ def mesh_surface(mesh: Mesh, numbers: ArrayLike) -> MeshSurface:
         segments=np.concatenate(segments).astype(np.int64),
         segment_cells=np.concatenate(segment_cells),
     )
+
+
+def corner_numbers(mesh: Mesh, cells: ArrayLike, points: ArrayLike) -> NDArray[Any]:
+    """Get the number of the corner of each of `cells` at its point of `points`.
+
+    The corners are numbered as the rows of a field on `FieldLocation.CORNERS`: a cell's
+    corners after those of the cells before it. Each point is one of its cell's points: a
+    backend draws each face with the values of its own cell's corners. A cell that holds its
+    point twice gives the first corner there.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    cell_numbers = np.asarray(cells, dtype=np.int64).reshape(-1)
+    point_numbers = np.asarray(points, dtype=np.int64).reshape(-1)
+    corners = np.zeros(len(cell_numbers), dtype=np.int64)
+    first_cell = first_corner = 0
+    for kind, indices in mesh.cells.items():
+        size = kind.point_count
+        inside = (cell_numbers >= first_cell) & (cell_numbers < first_cell + len(indices))
+        local = cell_numbers[inside] - first_cell
+        point = point_numbers[inside]
+        # the place of the point among its cell's points, a place at a time: a table of each
+        # cell's points would take 8 times the memory of the corners. The last one set wins,
+        # so a point held twice takes its first place
+        place = np.zeros(len(local), dtype=np.int64)
+        for corner in range(size - 1, -1, -1):
+            place[indices[local, corner] == point] = corner
+        corners[inside] = first_corner + local * size + place
+        first_cell += len(indices)
+        first_corner += len(indices) * size
+    return corners
 
 
 def _pair_keys(first: NDArray[Any], second: NDArray[Any]) -> NDArray[Any]:
@@ -1695,8 +1826,9 @@ def mesh_displacement(mesh: Optional[Mesh], name: Optional[str]) -> Optional[NDA
     """Get how far the field `name` moves each point of `mesh`, of shape (n, 3); None for none.
 
     None without a mesh or a name, and for a field that the mesh doesn't have, a field on its
-    cells, or one of other than 2 or 3 components: a mesh view then draws the points where they
-    are. A field of 2 components moves the points in x and y. A point without a value stays.
+    cells or their corners, or one of other than 2 or 3 components: a mesh view then draws the
+    points where they are. A field of 2 components moves the points in x and y. A point without
+    a value stays.
     """
     import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 
@@ -1822,7 +1954,8 @@ class MeshView(EnlargeMixin, View):
     color_scale: ColorScale = attrs.field(factory=ColorScale.sequential, metadata={OMIT: True})
     #: the name of the field on the points, of 2 or 3 components, that moves each point by its
     #: value times `deformation_scale`; None: the points where the mesh has them. A name that
-    #: the mesh doesn't have, a field on the cells or of another count of components moves none
+    #: the mesh doesn't have, a field on the cells or their corners, or of another count of
+    #: components, moves none
     deformation: Optional[str] = attrs.field(default=None)
     #: what the deformation's values are multiplied by, to see a small one; 0 moves no point
     deformation_scale: float = attrs.field(

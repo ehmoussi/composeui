@@ -140,21 +140,28 @@ def _fielded_pair() -> Mesh:
     """Get `_pair` and a line along its edge, with a field on its points and one on its cells.
 
     The points' field is the point's x, then 0, as a displacement along x; the cells' is the
-    cell's number.
+    cell's number; the corners' is the cell's number times 100, plus the corner's point.
     """
     pair = _pair()
     import numpy as np  # noqa: PLC0415 (the mesh extra's)
 
     x = pair.points[:, 0]
+    cells = {**pair.cells, CellType.LINE: np.array([[0, 4]])}
+    corners = [
+        100 * cell + point
+        for cell, points in enumerate(row for indices in cells.values() for row in indices)
+        for point in points.tolist()
+    ]
     return Mesh(
         pair.points,
-        {**pair.cells, CellType.LINE: [[0, 4]]},
+        cells,
         {name: list(numbers) for name, numbers in pair.groups.items()},
         {
             "Displacement": MeshField(
                 np.column_stack([x, np.zeros_like(x)]), on=FieldLocation.POINTS
             ),
             "Cell": MeshField([0, 1, 2], on=FieldLocation.CELLS),
+            "Corner": MeshField(corners, on=FieldLocation.CORNERS),
         },
     )
 
@@ -546,6 +553,28 @@ def test_the_field_route_gives_a_position_per_triangle_then_segment_of_each_part
         expected += [cell / 2 for cell in cells.tolist()] + [1.0] * len(segments)
     assert [len(segments) for *_, segments in parts] == [0, 1]
     assert positions.tolist() == expected
+
+
+def test_the_field_route_gives_each_triangle_and_segment_its_cell_s_values_at_its_corners(
+    beam: BeamMainView, beam_client: TestClient
+) -> None:
+    import numpy as np  # noqa: PLC0415 (the mesh extra's)
+
+    beam.beam.mesh = _fielded_pair()
+    beam.beam.shown_field = "Corner"
+    beam.beam.field_range = (0.0, 1000.0)
+    beam.beam.shown_groups = []  # one part: the faces of both cubes, and the line
+    (points, parts), positions = _field_body(beam_client, beam.beam)
+    # the mesh's number of each point of the geometry: its x, y and z of 0 to 2, 0 or 1
+    numbers = (points @ [4, 2, 1]).round().astype(int)
+    ((triangles, cells, _edges, segments),) = parts
+    expected = [100 * cell + numbers[point] for row, cell in zip(triangles, cells) for point in row]
+    # the line, cell 2
+    expected += [200 + numbers[point] for point in segments.reshape(-1)]
+    assert positions.tolist() == (np.array(expected) / 1000).astype("<f4").tolist()
+    # the points between the cubes, 4 to 7, on faces of both: each face with its own cube's values
+    shared = {value for value in expected if value % 100 in range(4, 8)}
+    assert shared == {4, 5, 6, 7, 104, 105, 106, 107, 204}
 
 
 def test_a_change_of_field_changes_the_field_s_version_but_not_the_geometry_s(

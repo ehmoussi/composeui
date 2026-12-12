@@ -21,7 +21,7 @@ from qtpy.QtGui import (
 )
 from qtpy.QtOpenGLWidgets import QOpenGLWidget
 from qtpy.QtWidgets import QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
-from typing_extensions import override
+from typing_extensions import assert_never, override
 from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray, vtk_to_numpy
 from vtkmodules.vtkCommonCore import (
     VTK_UNSIGNED_CHAR,
@@ -40,8 +40,10 @@ from vtkmodules.vtkCommonDataModel import (
     VTK_WEDGE,
     vtkCellArray,
     vtkDataObject,
+    vtkPolyData,
     vtkUnstructuredGrid,
 )
+from vtkmodules.vtkCommonExecutionModel import vtkTrivialProducer
 from vtkmodules.vtkFiltersCore import vtkExtractCells
 from vtkmodules.vtkFiltersGeneral import vtkWarpVector
 from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter
@@ -69,6 +71,7 @@ from composeui.core._views.meshes import (
     MESH_OTHER_GREY,
     MESH_OTHER_OPACITY,
     MESH_TABLE_COLORS,
+    corner_numbers,
 )
 from composeui.core.chartcolors import series_color
 from composeui.core.view import CellType, FieldLocation, Mesh, MeshCamera, OtherCells
@@ -79,7 +82,8 @@ from composeui.qtcore.widgets.qplaintext import plain_label
 if TYPE_CHECKING:
     from numpy.typing import NDArray
     from qtpy.QtGui import QOffscreenSurface, QSurface
-    from vtkmodules.vtkCommonDataModel import vtkDataSet
+    from vtkmodules.vtkCommonDataModel import vtkDataSet, vtkDataSetAttributes
+    from vtkmodules.vtkCommonExecutionModel import vtkAlgorithm
 
     from composeui.core._views.meshes import FieldColoring, MeshFit
     from composeui.core.colorscale import ColorScale
@@ -105,6 +109,10 @@ _GROUP_OFFSET = -2.0
 _FIELD_ARRAY = "composeui field"
 #: the name of the array of how far the deformation moves each of the grid's points
 _DEFORMATION_ARRAY = "composeui deformation"
+#: the names of the arrays of the mesh's number of each of the grid's points and cells, which
+#: its surfaces keep: a field on the cells' corners finds each face's corners by them
+_POINT_ARRAY = "composeui point"
+_CELL_ARRAY = "composeui cell"
 
 # VTK's mappers resolve faces at the same depth only in this mode, which is process-wide
 vtkMapper.SetResolveCoincidentTopologyToPolygonOffset()
@@ -139,16 +147,99 @@ def _grid(mesh: Mesh) -> vtkUnstructuredGrid:
 
 
 def _set_field(grid: vtkUnstructuredGrid, coloring: FieldColoring | None) -> None:
-    """Put a field's positions on the scale on the grid's points or cells, or take them off."""
-    for data in (grid.GetPointData(), grid.GetCellData()):
-        data.RemoveArray(_FIELD_ARRAY)
+    """Put a field's positions on the scale on the grid's points or cells, or take them off.
+
+    A field on the cells' corners puts the numbers of the points and cells instead: each
+    surface takes the corners' positions after it is made (`_own_corners`).
+    """
+    for name in (_FIELD_ARRAY, _POINT_ARRAY, _CELL_ARRAY):
+        grid.GetPointData().RemoveArray(name)
+        grid.GetCellData().RemoveArray(name)
     if coloring is not None:
-        array = numpy_to_vtk(coloring.positions.astype(np.float64), deep=True)
-        array.SetName(_FIELD_ARRAY)
-        on_points = coloring.on is FieldLocation.POINTS
-        data = grid.GetPointData() if on_points else grid.GetCellData()
-        data.SetScalars(array)
+        if coloring.on is FieldLocation.POINTS:
+            _add_array(grid.GetPointData(), _FIELD_ARRAY, coloring.positions)
+        elif coloring.on is FieldLocation.CELLS:
+            _add_array(grid.GetCellData(), _FIELD_ARRAY, coloring.positions)
+        elif coloring.on is FieldLocation.CORNERS:
+            _add_array(grid.GetPointData(), _POINT_ARRAY, np.arange(grid.GetNumberOfPoints()))
+            _add_array(grid.GetCellData(), _CELL_ARRAY, np.arange(grid.GetNumberOfCells()))
+        else:
+            assert_never(coloring.on)
     grid.Modified()
+
+
+def _add_array(data: vtkDataSetAttributes, name: str, values: NDArray[Any]) -> None:
+    array = numpy_to_vtk(values, deep=True)
+    array.SetName(name)
+    data.AddArray(array)
+
+
+def _map_field(mapper: vtkPolyDataMapper, table: vtkLookupTable, on: FieldLocation) -> None:
+    """Color the mapper's surface by a field's positions on the scale, through `table`."""
+    # the positions interpolated across a face, then colored: not the corners' colors blended,
+    # which would muddy them
+    mapper.SetLookupTable(table)
+    mapper.UseLookupTableScalarRangeOn()
+    mapper.InterpolateScalarsBeforeMappingOn()
+    mapper.SetColorModeToMapScalars()
+    mapper.SelectColorArray(_FIELD_ARRAY)
+    if on is FieldLocation.POINTS:
+        mapper.SetScalarModeToUsePointFieldData()
+    elif on is FieldLocation.CELLS:
+        mapper.SetScalarModeToUseCellFieldData()
+    elif on is FieldLocation.CORNERS:
+        # a point per corner (`_own_corners`)
+        mapper.SetScalarModeToUsePointFieldData()
+    else:
+        assert_never(on)
+
+
+def _own_corners(surface: vtkPolyData, mesh: Mesh, positions: NDArray[Any]) -> vtkPolyData:
+    """Get `surface` with a point of its own at each corner of each face and line.
+
+    Each point takes its corner's position on the scale, of `positions`, a position per corner
+    of the mesh's cells: two cells that share a point each have their own value there, which a
+    shared point can't show. The deformation's array follows the points.
+    """
+    point_numbers = vtk_to_numpy(surface.GetPointData().GetArray(_POINT_ARRAY))
+    cell_numbers = vtk_to_numpy(surface.GetCellData().GetArray(_CELL_ARRAY))
+    coordinates = vtk_to_numpy(surface.GetPoints().GetData())
+    displacement = surface.GetPointData().GetArray(_DEFORMATION_ARRAY)
+    output = vtkPolyData()
+    taken: list[NDArray[Any]] = [np.zeros(0, dtype=np.int64)]
+    corner_cells: list[NDArray[Any]] = [np.zeros(0, dtype=np.int64)]
+    # a surface of a mesh's cells has lines and polygons, its cells in that order
+    first_cell = surface.GetNumberOfVerts()
+    first_point = 0
+    for cells, put in (
+        (surface.GetLines(), output.SetLines),
+        (surface.GetPolys(), output.SetPolys),
+    ):
+        offsets = vtk_to_numpy(cells.GetOffsetsArray()).astype(np.int64)
+        connectivity = vtk_to_numpy(cells.GetConnectivityArray()).astype(np.int64)
+        count = len(offsets) - 1
+        sizes = np.diff(offsets)
+        corner_cells.append(np.repeat(cell_numbers[first_cell : first_cell + count], sizes))
+        taken.append(connectivity)
+        own = vtkCellArray()
+        own.SetData(
+            numpy_to_vtkIdTypeArray(offsets, deep=True),
+            numpy_to_vtkIdTypeArray(
+                np.arange(first_point, first_point + len(connectivity), dtype=np.int64), deep=True
+            ),
+        )
+        put(own)
+        first_cell += count
+        first_point += len(connectivity)
+    corners = np.concatenate(taken)
+    points = vtkPoints()
+    points.SetData(numpy_to_vtk(coordinates[corners], deep=True))
+    output.SetPoints(points)
+    numbers = corner_numbers(mesh, np.concatenate(corner_cells), point_numbers[corners])
+    _add_array(output.GetPointData(), _FIELD_ARRAY, positions[numbers])
+    if displacement is not None:
+        _add_array(output.GetPointData(), _DEFORMATION_ARRAY, vtk_to_numpy(displacement)[corners])
+    return output
 
 
 def _set_displacement(grid: vtkUnstructuredGrid, displacement: NDArray[Any] | None) -> None:
@@ -580,14 +671,22 @@ class QMesh(QWidget):
     ) -> None:
         surface = vtkDataSetSurfaceFilter()
         surface.SetInputData(data)
+        mesh, coloring = self._shown[0], self._shown[3]
+        table = self.lookup_table if color is not None else None
+        drawn: vtkAlgorithm = surface
+        if table is not None and coloring is not None and coloring.on is FieldLocation.CORNERS:
+            assert mesh is not None  # a coloring has a mesh
+            surface.Update()
+            drawn = vtkTrivialProducer()
+            drawn.SetOutput(_own_corners(surface.GetOutput(), mesh, coloring.positions))
         mapper = vtkPolyDataMapper()
         displacement, deformation_scale = self._deformation
         if displacement is None:
-            mapper.SetInputConnection(surface.GetOutputPort())
+            mapper.SetInputConnection(drawn.GetOutputPort())
         else:
             # after the surface: a change of the scale moves its points only, not the cells'
             warp = vtkWarpVector()
-            warp.SetInputConnection(surface.GetOutputPort())
+            warp.SetInputConnection(drawn.GetOutputPort())
             warp.SetInputArrayToProcess(
                 0, 0, 0, vtkDataObject.FIELD_ASSOCIATION_POINTS, _DEFORMATION_ARRAY
             )
@@ -605,20 +704,9 @@ class QMesh(QWidget):
         prop.SetAmbient(MESH_AMBIENT)
         prop.SetDiffuse(1 - MESH_AMBIENT)
         prop.SetEdgeVisibility(self._edges and color is not None)
-        mapper.SetScalarVisibility(color is not None and self.lookup_table is not None)
-        if color is not None and self.lookup_table is not None:
-            # the positions interpolated across a face, then colored: not the corners' colors
-            # blended, which would muddy them
-            mapper.SetLookupTable(self.lookup_table)
-            mapper.UseLookupTableScalarRangeOn()
-            mapper.InterpolateScalarsBeforeMappingOn()
-            mapper.SetColorModeToMapScalars()
-            mapper.SelectColorArray(_FIELD_ARRAY)
-            on_points = self._shown[3] is not None and self._shown[3].on is FieldLocation.POINTS
-            if on_points:
-                mapper.SetScalarModeToUsePointFieldData()
-            else:
-                mapper.SetScalarModeToUseCellFieldData()
+        mapper.SetScalarVisibility(table is not None and coloring is not None)
+        if table is not None and coloring is not None:
+            _map_field(mapper, table, coloring.on)
         if color is None:
             if other_cells is OtherCells.TRANSPARENT:
                 prop.SetOpacity(MESH_OTHER_OPACITY)

@@ -1797,6 +1797,135 @@ _COUNT_FIELD_ARRAYS = """() => {
 
 
 @define_view
+class _CornerMeshMainView(MainView):
+    mesh: MeshView = child(
+        MeshView,
+        title="Two blocks",
+        description="Two blocks side by side",
+        camera=CameraPreset.FRONT,
+        edges=False,
+        shown_field="Stress",
+        color_scale=ColorScale(["#ff0000", "#00ff00"]),
+    )
+    group: ButtonView = child(ButtonView, text="Show each block")
+    stretch: ButtonView = child(ButtonView, text="Stretch")
+    along: ButtonView = child(ButtonView, text="Color along x")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.group.clicked.connect(self._group)
+        self.stretch.clicked.connect(self._stretch)
+        self.along.clicked.connect(self._along)
+
+    def _along(self) -> None:
+        self.mesh.shown_field = "Stretch"
+        self.mesh.shown_component = 0
+
+    def _group(self) -> None:
+        self.mesh.shown_groups = ["left", "right"]
+
+    def _stretch(self) -> None:
+        self.mesh.deformation_scale = 0.5
+        self.mesh.deformation = "Stretch"
+
+
+def _corner_mesh_app() -> Starlette:
+    """Get an app of two blocks along x: a stress of 0 at the left one's corners, 1 at the other's.
+
+    Their shared points have both values: the left block red up to them, the right one green.
+    """
+    np = pytest.importorskip("numpy")  # the mesh extra's
+
+    def build() -> _CornerMeshMainView:
+        main_view = _CornerMeshMainView()
+        points = np.array([(x, y, z) for x in range(3) for y in range(2) for z in range(2)], float)
+        blocks = [[x * 4 + offset for offset in (0, 4, 6, 2, 1, 5, 7, 3)] for x in range(2)]
+        main_view.mesh.mesh = Mesh(
+            points,
+            {CellType.HEXAHEDRON: blocks},
+            {"left": [0], "right": [1]},
+            {
+                "Stress": MeshField([0.0] * 8 + [1.0] * 8, on=FieldLocation.CORNERS),
+                "Stretch": MeshField(points * [1, 0, 0], on=FieldLocation.POINTS),
+            },
+        )
+        return main_view
+
+    return WebApplication(build_main_view=build).create_starlette_app()
+
+
+def _middle_row_hues(region: Locator) -> list[str]:
+    """Get the hue of each pixel of the canvas's middle row: red, green, mixed or none."""
+    image = pytest.importorskip("PIL.Image")
+    pixels = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
+    row = pixels.height // 2
+    hues = []
+    for column in range(pixels.width):
+        red, green, blue = pixels.getpixel((column, row))
+        if red > max(green, blue) + 60:
+            hues.append("red")
+        elif green > max(red, blue) + 60:
+            hues.append("green")
+        elif min(red, green) > blue + 40:  # red and green blended: yellow or olive
+            hues.append("mixed")
+        else:
+            hues.append("none")
+    return hues
+
+
+def test_a_field_on_the_cells_corners_gives_each_cell_its_own_values_at_its_shared_points(
+    browser: Browser,
+) -> None:
+    with _serve(_corner_mesh_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Two blocks")
+        expect(region).to_have_attribute("aria-busy", "false")
+        reds: list[int] = []
+
+        def split_at_the_shared_face() -> None:
+            hues = [hue for hue in _middle_row_hues(region) if hue != "none"]
+            # the red block, then the green one: no blend across the face between them
+            assert hues.count("mixed") <= 2, hues
+            red, green = hues.count("red"), hues.count("green")
+            assert red > 20, hues
+            assert green > 20, hues
+            assert hues.index("green") > len(hues) - hues[::-1].index("red") - 3, hues
+            reds.append(red)
+
+        # one part, the faces of both blocks
+        _eventually(split_at_the_shared_face)
+        # a part per block, each with its own values
+        with _posted(page):
+            page.get_by_role("button", name="Show each block").click()
+        expect(region).to_have_attribute("aria-busy", "false")
+        _eventually(split_at_the_shared_face)
+        # stretched along x by half: the faces with points of their own move with the others,
+        # the left block from x = 0 to 1.5, on the canvas still
+        with _posted(page):
+            page.get_by_role("button", name="Stretch").click()
+        before = reds[-1]
+
+        def wider() -> None:
+            split_at_the_shared_face()
+            assert reds[-1] > before * 1.3, (reds[-1], before)
+
+        _eventually(wider)
+        # a field on the points: the faces on the shared points again, red to green along x
+        with _posted(page):
+            page.get_by_role("button", name="Color along x").click()
+
+        def blended() -> None:
+            hues = [hue for hue in _middle_row_hues(region) if hue != "none"]
+            assert hues[0] == "red", hues
+            assert hues[-1] == "green", hues
+            assert hues.count("mixed") > 20, hues
+
+        _eventually(blended)
+
+
+@define_view
 class _BentMeshMainView(MainView):
     mesh: MeshView = child(
         MeshView,
