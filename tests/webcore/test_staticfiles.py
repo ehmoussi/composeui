@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import mimetypes
 import re
 import sys
 from pathlib import Path
@@ -83,6 +84,22 @@ def test_only_the_address_of_the_current_content_is_kept_without_asking_again(
         again = client.get(other, headers={"If-None-Match": response.headers["ETag"]})
         assert again.status_code == 304
         assert again.content == b""
+
+
+def test_the_stylesheet_s_font_is_kept_without_asking_again(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stylesheet names the font by its content, as the page names the stylesheet."""
+    match = re.search(rb"url\((hanken-grotesk\.woff2\?v=[0-9a-f]+)\)", _STYLESHEET)
+    assert match is not None
+    # a system without a table of media types, as Windows: Python's own doesn't know a font
+    monkeypatch.setattr(mimetypes, "guess_type", lambda *_args, **_kwargs: (None, None))
+
+    response = client.get(f"/_composeui/static/{match.group(1).decode()}")
+
+    assert response.status_code == 200
+    assert response.headers["Content-Type"] == "font/woff2"
+    assert response.headers["Cache-Control"] == "public, max-age=31536000, immutable"
 
 
 def test_a_range_of_a_static_file_comes_as_it_is_on_disk(client: TestClient) -> None:

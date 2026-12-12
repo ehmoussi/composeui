@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Optional, cast
 
 from qtpy.QtCore import QObject, Qt, Signal, Slot
-from qtpy.QtGui import QColor, QFont, QFontInfo, QGuiApplication, QPalette
+from qtpy.QtGui import QColor, QFont, QFontDatabase, QFontInfo, QGuiApplication, QPalette
 from typing_extensions import assert_never
 
 from composeui.core._files import scratch_directory
 from composeui.core.theme import (
+    DEFAULT_FONT,
     MIN_CONTRAST,
     colors_of,
     contrast,
@@ -27,6 +29,9 @@ if TYPE_CHECKING:
 
     from composeui.core.theme import Theme
 
+#: ComposeUI's font, a file per weight: Qt takes a single weight of a variable font, and
+#: makes its bold up
+_FONT_FOLDER = Path(__file__).parents[1] / "fonts"
 #: how much of the text's color a placeholder or a disabled text keeps
 _FAINT_ALPHA = 0.6
 _DISABLED_ALPHA = 0.4
@@ -56,7 +61,9 @@ class AppTheme(QObject):
         self.rules = OwnRules()
         # the native styles of Windows and macOS draw some widgets without the palette
         app.setStyle("Fusion")
-        families = [] if theme.font is None else font_families(theme.font)
+        if theme.font is None:
+            _load_default_font()
+        families = font_families(DEFAULT_FONT if theme.font is None else theme.font)
         if families:
             font = app.font()
             font.setFamilies(families)
@@ -119,6 +126,14 @@ class AppTheme(QObject):
 
 #: the theme of the running app, if it has one
 _current: Optional[AppTheme] = None
+
+
+def _load_default_font() -> None:
+    """Give the app ComposeUI's font, once."""
+    if font_families(DEFAULT_FONT)[0] in QFontDatabase.families():
+        return
+    for path in sorted(_FONT_FOLDER.glob("*.ttf")):
+        QFontDatabase.addApplicationFont(str(path))
 
 
 def apply_theme(app: QApplication, theme: Theme, stylesheet: str = "") -> AppTheme:
