@@ -138,7 +138,9 @@ Every behavior change needs a test in `tests/`.
   even when visible assertions pass. An expected exception needs a narrow, explained
   allowance in its test, not a disabled guard.
 - A change that makes work grow more slowly with its size gets a test of `growth`
-  (`tests/growth.py`). It times the work at a size and at 4 times the size, in turn, and
+  (`tests/growth.py`) when the old cost is a clear part of what the user waits for, at the
+  sizes that apps reach. A smaller gain gets its measurement in the pull request, not a
+  test. `growth` times the work at a size and at 4 times the size, in turn, and
   gives the ratio, which doesn't depend on the machine: about 4 for work that grows with its
   size, about 16 for work that grows with its square. For work that must not grow, time it
   at 16 times the size (`factor=16`). Never compare a time with a fixed limit: a slow CI
