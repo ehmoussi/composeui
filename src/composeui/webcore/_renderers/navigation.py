@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import deque
 from typing import TYPE_CHECKING, Any, Callable, Final
 
 from markupsafe import Markup
@@ -650,9 +651,9 @@ class WebMainRenderer(MainRenderer[MainView, str]):
     def _dialogs_html(self) -> Markup:
         """Render every dialog of the tree, outside the pages hiding their content."""
         dialogs: list[str] = []
-        views: list[View] = list(self._view.children_views)
+        views: deque[View] = deque(self._view.children_views)
         while len(views) > 0:
-            view = views.pop(0)
+            view = views.popleft()
             views.extend(view.children_views)
             if isinstance(view, DialogView) and isinstance(view.renderer, WebDialogRenderer):
                 dialogs.append(view.renderer.to_html())
