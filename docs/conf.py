@@ -100,11 +100,14 @@ html_context = {
 html_extra_path = ["_site"]
 # the default icon of the apps (`MainView.app_icon`)
 html_favicon = "../src/composeui/images/composeui.svg"
-# the logos already hold the name, so the sidebar doesn't repeat it under them
+# the logos already hold the name, so the sidebar doesn't repeat it under them; ComposeUI's
+# ink for the site's accents, and its info color for the links, which stand out from the text
 html_theme_options = {
     "light_logo": "composeui-logo-light.svg",
     "dark_logo": "composeui-logo-dark.svg",
     "sidebar_hide_name": True,
+    "light_css_variables": {"color-brand-primary": "#141615", "color-brand-content": "#2f5f8a"},
+    "dark_css_variables": {"color-brand-primary": "#f1f3f0", "color-brand-content": "#86aad6"},
 }
 
 # the guides link to the repository's files (`../src/examples/pipeform.py`), which the site
