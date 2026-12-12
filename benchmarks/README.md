@@ -2,8 +2,9 @@
 
 These benchmarks measure the example apps against the [budgets](../ROADMAP.md#budgets) of the
 roadmap, what a web session costs as an app grows, the web backend against other Python
-frameworks, what saving idle web sessions to disk gives, and what the sessions in memory cost
-each request. They are not part of the test suite.
+frameworks, what saving idle web sessions to disk gives, what the sessions in memory cost
+each request, and what a click that changes many widgets costs on the web. They are not part
+of the test suite.
 
 Run a benchmark before and after work on speed, or when someone reports a slow case. No schedule
 refreshes the results: each result names its commit.
@@ -601,6 +602,46 @@ The results come from Python 3.9.23 on the same machine as above, for two versio
   page 25% less time, as only the shown page is built.
 - **A page that shows every view takes as long as before.** Its time goes to building the views
   and their HTML: 1.1 MiB of HTML for 65 sections.
+
+## The many changes benchmark
+
+[`many_changes.py`](many_changes.py) measures a click that changes many widgets on the web. Each
+of its apps has one button, and each click changes N widgets:
+
+- **Labels.** N labels, each given a new text.
+- **Form.** N / 5 rows of the session size benchmark's row. Each click gives the label, the text
+  input, the int input and the checkbox of each row a new value, so it changes 4 widgets of 5.
+
+Starlette's test client sends the clicks to one warm session, in the benchmark's own process.
+The time of a click is the whole request: the event, the callback, and the fragments rendered.
+The benchmark gives the median of 15 rounds of 20 clicks, in wall time and in CPU time.
+
+### Run the many changes benchmark
+
+```bash
+uv run python benchmarks/many_changes.py --output benchmarks/results/many-changes-<commit>.json
+```
+
+`--widgets` chooses the values of N (100 and 400 by default). It takes about 20 s.
+
+### Many changes results
+
+The results come from Python 3.9.23 on the same machine as above, for two versions:
+
+- **`8d168094`:** before the change, in
+  [`results/many-changes-8d168094.json`](results/many-changes-8d168094.json).
+- **Plain root tag:** with the root tag of a widget shown without a tooltip or an Enlarge button
+  written in one step, in
+  [`results/many-changes-plain-root.json`](results/many-changes-plain-root.json).
+
+| App | Fragments | CPU, `8d168094` | CPU, plain root tag | Saved |
+| --- | ---: | ---: | ---: | ---: |
+| 100 labels | 100 | 5.25 ms | 4.42 ms | 16% |
+| 400 labels | 400 | 14.99 ms | 12.68 ms | 15% |
+| Form, 100 widgets | 80 | 5.26 ms | 4.85 ms | 8% |
+| Form, 400 widgets | 320 | 16.16 ms | 14.34 ms | 11% |
+
+The two versions ran in turn, twice. The second runs gave the same savings within 2 points.
 
 ## The frameworks benchmark
 

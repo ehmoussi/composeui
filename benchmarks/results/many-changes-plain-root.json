@@ -1,0 +1,39 @@
+{
+  "environment": {
+    "composeui": "0.4.1.dev228+g7580cf458.d20261209",
+    "commit": "fa0b433a6540b05797840dc6c8ea08d7a90c4b80",
+    "python": "3.9.23",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.35",
+    "processor": "x86_64",
+    "cpus": 16,
+    "change": "the root tag written in one step, on top of this commit"
+  },
+  "labels": {
+    "100": {
+      "click_ms": 4.345436400035396,
+      "cpu_ms": 4.4244249999999985,
+      "response_kib": 14.541015625,
+      "fragments": 100
+    },
+    "400": {
+      "click_ms": 12.3538233000545,
+      "cpu_ms": 12.679219999999969,
+      "response_kib": 58.486328125,
+      "fragments": 400
+    }
+  },
+  "form": {
+    "100": {
+      "click_ms": 4.754142450019572,
+      "cpu_ms": 4.850740000000009,
+      "response_kib": 24.833984375,
+      "fragments": 80
+    },
+    "400": {
+      "click_ms": 13.96898829998463,
+      "cpu_ms": 14.343874999999962,
+      "response_kib": 99.365234375,
+      "fragments": 320
+    }
+  }
+}
