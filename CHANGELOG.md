@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `RecordTableView.expands_on_click`: a click anywhere on a row expands or collapses its detail,
+  as its arrow does, and selects the row, on Qt, Textual and the web. A click on a cell that
+  edits, on a button or on a link, or with Ctrl or Shift, does what it did. It can't be set with
+  `activates_on_click`.
+
 - A `Column` of a `RecordTableView` takes `text`, a function that shows the field's value in
   each cell, such as a size in bytes as "3.4 KiB". The column still sorts and filters by the
   value.

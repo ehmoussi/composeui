@@ -1810,6 +1810,75 @@ async def test_a_row_s_arrow_shows_its_detail_under_the_table_without_selecting_
 
 
 @pytest.mark.asyncio
+async def test_a_click_expands_a_row_with_expands_on_click_unless_on_a_button_or_held() -> None:
+    view = OrdersMainView()
+    orders = view.orders
+    orders.expands_on_click = True
+    app = _app_of(view)
+    events: list[tuple[str, object]] = []
+    orders.selection_changed.connect(lambda rows: events.append(("selected", rows)))
+    orders.expanded_changed.connect(lambda rows: events.append(("expanded", rows)))
+    orders.row_activated.connect(lambda row: events.append(("activated", row)))
+    orders.cell_clicked.connect(lambda row, _column: events.append(("clicked", row)))
+
+    async with app.run_test(size=(80, 40)) as pilot:
+        await pilot.pause()
+        box = _widget(orders)
+        assert isinstance(box, ComposeFilterTable)
+        table = box.table
+        line = table.render_line(1).text
+        client, call = line.index("Martin"), line.rindex("Martin")
+
+        await pilot.click(table, offset=(client, 1))  # selected, then expanded
+        await pilot.pause()
+        assert events == [("selected", [0]), ("expanded", [0])]
+        assert _detail_titles(box) == ["▾ 101  Martin  Martin"]
+        # again, on the row selected: collapsed (elsewhere in the cell: not a double click)
+        await pilot.click(table, offset=(client + 1, 1))
+        await pilot.pause()
+        assert events[2:] == [("expanded", [])]
+        await pilot.double_click(table, offset=(client, 3))  # its first click only
+        await pilot.pause()
+        assert events[3:] == [("selected", [2]), ("expanded", [2])]
+        await pilot.click(table, offset=(client, 2))  # a row without a detail: only selected
+        await pilot.click(table, offset=(call, 1))  # the Call button: clicked, not expanded
+        await pilot.click(table, offset=(client + 2, 1), control=True)  # held: only selected
+        await pilot.pause()
+        assert events[5:] == [("selected", [1]), ("clicked", 0), ("selected", [0])]
+        table.focus()
+        await pilot.press("enter")  # Enter still opens the row
+        await pilot.pause()
+        assert events[8:] == [("activated", 0)]
+        assert orders.expanded_rows == [2]
+
+
+@pytest.mark.asyncio
+async def test_a_row_expanded_after_its_selection_gave_new_rows_is_the_row_selected() -> None:
+    view = OrdersMainView()
+    orders = view.orders
+    orders.expands_on_click = True
+    app = _app_of(view)
+
+    def reverse() -> None:
+        orders.records = list(reversed(orders.records))
+
+    orders.selection_changed.connect(reverse)
+
+    async with app.run_test(size=(80, 40)) as pilot:
+        await pilot.pause()
+        box = _widget(orders)
+        assert isinstance(box, ComposeFilterTable)
+        table = box.table
+        client = table.render_line(1).text.index("Martin")
+        # 101's row: its selection moves it to the end. The click expands it, and the double
+        # click nothing more
+        await pilot.double_click(table, offset=(client, 1))
+        await pilot.pause()
+        assert [orders.records[row].number for row in orders.expanded_rows] == [101]
+        assert [orders.records[row].number for row in orders.selected_rows] == [101]
+
+
+@pytest.mark.asyncio
 async def test_a_row_expanded_before_the_app_starts_shows_its_detail() -> None:
     view = OrdersMainView()
     view.orders.expanded_rows = [0, 2]

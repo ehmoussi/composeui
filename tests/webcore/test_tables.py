@@ -1931,6 +1931,77 @@ def test_a_row_s_button_shows_its_detail_in_a_row_under_it() -> None:
         assert emitted == [[0]]
 
 
+def _orders_client() -> tuple[_Browser, list[OrdersMainView]]:
+    """Get a browser of the orders' app, and the list its session's main view goes in."""
+    views: list[OrdersMainView] = []
+
+    class OrdersApp(WebApplication[OrdersMainView]):
+        @override
+        def setup_session(self, main_view: OrdersMainView) -> None:
+            views.append(main_view)
+
+    app = OrdersApp(build_main_view=OrdersMainView)
+    return _Browser(app.create_starlette_app()), views
+
+
+def test_a_table_s_rows_are_marked_for_tables_js_once_a_click_expands_them() -> None:
+    browser, views = _orders_client()
+    with browser as client:
+        page = client.get("/").text
+        (view,) = views
+        orders = view.orders
+        table_id = _widget_id(orders.renderer)
+
+        def marks(markup: str) -> list[tuple[bool, bool]]:
+            rows = (_element(markup, f"{table_id}-row-{row}").attributes for row in range(3))
+            return [
+                ("data-expand-on-click" in row, "data-activate-on-click" in row) for row in rows
+            ]
+
+        assert marks(page) == [(False, False)] * 3
+        orders.expands_on_click = True
+        # every row, 102's too: a double click opens none, as with `activates_on_click`
+        assert marks(client.get("/").text) == [(True, False)] * 3
+
+
+def test_a_row_expanded_on_a_page_older_than_its_selection_s_new_rows_is_the_row_selected() -> None:
+    browser, views = _orders_client()
+    with browser as client:
+        client.get("/")
+        (view,) = views
+        orders = view.orders
+        orders.expands_on_click = True
+        table_id = _widget_id(orders.renderer)
+        url = f"/_composeui/widget/{table_id}"
+
+        def click(row: str) -> None:
+            """Post a click's select, then its toggle, as the page drew the rows before."""
+            version = _version(client.get("/").text, f"{table_id}-body")
+            client.post(url, data={"event": "select", "row": row})
+            client.post(url, data={"event": "toggle_detail", "row": row, "version": version})
+
+        def expanded() -> list[int]:
+            return [orders.records[row].number for row in orders.expanded_rows]
+
+        click("0")  # the rows unchanged: 101's row
+        assert expanded() == [101]
+
+        def reverse() -> None:
+            orders.records = list(reversed(orders.records))
+
+        orders.selection_changed.connect(reverse)
+        click("0")  # 101's row again, which its selection moves to the end
+        assert expanded() == []
+        assert [orders.records[row].number for row in orders.selected_rows] == [101]
+
+        # selecting several, nothing says which row the click meant, though it selects one
+        orders.selection_mode = SelectionMode.MULTIPLE
+        orders.selected_rows = []
+        click("0")
+        assert len(orders.selected_rows) == 1
+        assert expanded() == []
+
+
 def test_a_row_s_menu_refuses_an_entry_its_list_no_longer_offers() -> None:
     views: list[OrderMenusMainView] = []
 

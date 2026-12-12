@@ -38,7 +38,9 @@ runs: RecordTableView[Run] = child(
   `row_activated` emits. A double click emits once, for its first click. A click on a cell
   that edits, on a button or on a link does not open the row. A click with Ctrl or Shift only
   selects. The app sets the option: a study does not save it. To show that a click opens the
-  row, Qt tints the row under the pointer, and the web shows a hand pointer.
+  row, Qt tints the row under the pointer, and the web shows a hand pointer. In a table whose
+  rows expand, a click can expand the row instead (see
+  [Details under a row](#details-under-a-row)): set one of the two options, not both.
 - **Edits.** The table parses an edited cell into the type of its field, through the `cattrs`
   converter of the views. In an enum's cell, the user types a member's value as the cell
   shows it, such as `1` or `red`, not the member's name. `record_edited` emits the old and
@@ -445,6 +447,15 @@ class OrdersMainView(MainView):
 - **Which rows expand.** `has_detail` says which records have a detail: all of them by
   default. A row with a detail starts with an arrow. A click on the arrow expands or collapses
   the row, and doesn't select or open it.
+- **Expand on a click.** Set `expands_on_click = True` to expand or collapse a row with a click
+  anywhere on it, as its arrow does. The click selects the row too, so the keys go on from it.
+  A double click expands or collapses the row once, and opens nothing: Enter still opens the
+  row. A click on a cell that edits, on a button or on a link, or with Ctrl or Shift, does what
+  it does without the option. A click on a row without a detail only selects it. When a
+  `selection_changed` callback gives new records, the row selected expands, wherever it moved.
+  A click does one thing: setting `expands_on_click` and `activates_on_click` together raises
+  a `ValueError`. The app sets the option: a study does not save it. Qt tints the row under the
+  pointer if it has a detail.
 - **The rows expanded.** `expanded_rows` holds the indexes in `records` of the rows expanded.
   The app sets it to expand rows itself. `expanded_changed` emits the new list when the user
   expands or collapses a row, not when the app sets it. `detail_view(row)` gives a row's detail,

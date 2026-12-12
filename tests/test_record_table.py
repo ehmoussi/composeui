@@ -604,6 +604,20 @@ def test_an_edit_giving_a_record_another_record_s_key_is_refused_and_says_why(
     assert [order.number for order in orders.records] == [104, 102, 103]
 
 
+def test_a_click_either_opens_or_expands_a_row_not_both(orders_view: OrdersMainView) -> None:
+    orders = orders_view.orders
+    orders.expands_on_click = True
+    with pytest.raises(ValueError, match="Set expands_on_click to False first"):
+        orders.activates_on_click = True
+    orders.expands_on_click = False
+    orders.activates_on_click = True
+    with pytest.raises(ValueError, match="Set activates_on_click to False first"):
+        orders.expands_on_click = True
+    assert (orders.activates_on_click, orders.expands_on_click) == (True, False)
+    with pytest.raises(ValueError, match=r"Cannot set OrdersTableView\.\w+_on_click to True"):
+        OrdersTableView(activates_on_click=True, expands_on_click=True)
+
+
 def test_the_search_finds_a_row_by_its_detail_s_text(orders_view: OrdersMainView) -> None:
     orders = orders_view.orders
     orders.search = "VALVE"
