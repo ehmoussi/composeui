@@ -3422,7 +3422,11 @@ class SourceTableByPosition:
 
     @property
     def filterable_columns(self) -> list[int]:
-        return [column for column, _header in self.bar_columns(self._view.filterable_columns)]
+        # positions only: no header to translate
+        filterable = set(self._view.filterable_columns)
+        return [
+            position for position, name in enumerate(self._view.column_names) if name in filterable
+        ]
 
     @property
     def sort(self) -> Optional[tuple[int, bool]]:
@@ -3437,11 +3441,13 @@ class SourceTableByPosition:
 
         Takes the names, as a renderer refreshes them before the view holds them.
         """
-        names = self._view.column_names
+        # the headers translated once: not once for each column
+        headers = self._view.headers
+        filterable = set(filterable_columns)
         return [
-            (names.index(name), self._view.header(name))
-            for name in names
-            if name in filterable_columns
+            (position, headers[position])
+            for position, name in enumerate(self._view.column_names)
+            if name in filterable
         ]
 
     def chips(self, filters: dict[str, str]) -> list[tuple[int, str, str, str]]:
@@ -3449,15 +3455,21 @@ class SourceTableByPosition:
 
         Each its position, the chip's text, the text typed and the header.
         """
-        names = self._view.column_names
+        # the headers translated once: not once for each chip
+        headers = self._view.headers
         return [
             (
-                names.index(name),
-                self._view.filter_chip(name),
+                position,
+                _filter_chip(
+                    self._view.filter_texts,
+                    headers[position],
+                    self._view.filters[name],
+                    takes_pattern=self._view.filter_takes_pattern(name),
+                ),
                 filters[name],
-                self._view.header(name),
+                headers[position],
             )
-            for name in names
+            for position, name in enumerate(self._view.column_names)
             if name in filters
         ]
 

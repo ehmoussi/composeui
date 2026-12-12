@@ -33,6 +33,7 @@ from composeui.core.view import (
     child,
     define_view,
 )
+from tests.growth import growth
 from tests.tables import MillionSource
 
 if TYPE_CHECKING:
@@ -500,6 +501,34 @@ def test_a_new_source_drops_the_settings_of_columns_it_does_not_have(
     by_position = SourceTableByPosition(table)
     by_position.add_filter(0, "s00")  # as the bar's Add: the other filters stay
     assert table.filters == {"value": ">1", "name": "s00"}
+
+
+class _WideSource(CountingSource):
+    """A source of no rows, and of `width` columns."""
+
+    def __init__(self, width: int) -> None:
+        super().__init__([])
+        self._wide = tuple(SourceColumn(f"c{index}", f"Column {index}") for index in range(width))
+
+    @property
+    @override
+    def columns(self) -> Sequence[SourceColumn]:
+        return self._wide
+
+
+def test_a_filter_bar_of_every_column_builds_in_a_time_that_grows_with_the_columns() -> None:
+    def build(width: int) -> Callable[[], object]:
+        table = SourceTableView(source=_WideSource(width))
+        names = table.column_names
+        by_position = SourceTableByPosition(table)
+
+        def bar() -> None:
+            assert by_position.bar_columns(names)[-1] == (width - 1, f"Column {width - 1}")
+
+        return bar
+
+    # each column's header found among all the headers, translated, grows with their square
+    assert growth(build, 300) < 8
 
 
 def test_a_double_click_activates_the_row_at_its_position(table: SourceTableView) -> None:
