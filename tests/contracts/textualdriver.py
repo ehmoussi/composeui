@@ -28,6 +28,7 @@ from composeui.textualcore.widgets.composeradioset import ComposeRadioSet
 from composeui.textualcore.widgets.composerange import ComposeRangeSlider
 from composeui.textualcore.widgets.composeslider import ComposeSlider
 from composeui.textualcore.widgets.composesourcetable import ComposeDataFilterTable
+from composeui.textualcore.widgets.composetable import ComposeRowEditor
 from composeui.textualcore.widgets.composetexteditor import ComposeTextEditorBox
 from composeui.textualcore.widgets.composetree import ComposeTree
 from tests.textualcore.support import _widget
@@ -276,6 +277,19 @@ class TextualDriver:
         # the header's line, then a line per row
         await self._pilot.click(table, offset=(x + 1, position + 1))
         await self._pilot.pause()
+
+    async def type_cell(self, view: View, position: int, column: int, text: str) -> None:
+        assert self._pilot is not None
+        widget = _widget(view)
+        assert isinstance(widget, ComposeFilterTable)
+        # the row's cursor shown, by a click on its first cell, which edits nothing
+        await self.click_cell(view, position, 0)
+        await self._press("f2")  # the row's editor, a box per typed cell
+        editor = self._pilot.app.screen
+        assert isinstance(editor, ComposeRowEditor)
+        await self._focus(editor.inputs[column])
+        keys = [{" ": "space"}.get(key, key) for key in text]
+        await self._press("ctrl+shift+a", *keys, "enter")
 
     async def click_link(self, view: View) -> None:
         link = _widget(view)

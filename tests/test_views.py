@@ -776,6 +776,29 @@ def test_a_path_by_kind_cell_takes_its_row_s_kind_s_widget_and_base_folder(tmp_p
         CellWidget.path_by(1, {"Notes": CellWidget.combobox()})
 
 
+def test_a_path_by_kind_cell_s_kinds_keep_to_their_roots_and_normalize_as_the_column_says() -> None:
+    def column_s(text: str) -> str:
+        return text.replace("C:", "/mnt/c")
+
+    def own(text: str) -> str:
+        return text.replace("D:", "/mnt/d")
+
+    column = CellWidget.path_by(
+        0,
+        {"input": CellWidget.file_path(), "output": CellWidget.folder_path(normalize_text=own)},
+        restrict_to_roots=True,
+        normalize_text=column_s,
+    )
+
+    inputs, outputs = column.for_row(["input"]), column.for_row(["output"])
+
+    assert inputs is not None
+    assert outputs is not None
+    assert (inputs.restrict_to_roots, inputs.normalize_text) == (True, column_s)
+    # a kind's own `normalize_text`
+    assert (outputs.restrict_to_roots, outputs.normalize_text) == (True, own)
+
+
 def test_saving_the_summary_asks_before_replacing_a_file_unless_the_picker_did(
     tmp_path: Path,
 ) -> None:

@@ -1,4 +1,4 @@
-"""The rules of the tables that every backend follows: their colored columns, their row menus."""
+"""The rules of the tables that every backend follows: colored columns, row menus, path cells."""
 
 from __future__ import annotations
 
@@ -8,12 +8,14 @@ import attrs
 import pytest
 
 from composeui.core.colorscale import ColorScale
-from composeui.core.view import ListSource
+from composeui.core.view import CellWidget, ListSource, MainView, TableView, define_view
 from tests.colorscales import SAMPLES, ColoredTablesMainView
 from tests.links import LinksMainView
 from tests.tables import ORDERS, OrderMenusMainView
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from composeui.core.view import RecordTableView, SourceTableView
     from tests.colorscales import Sample
     from tests.contracts.support import Driver
@@ -140,3 +142,72 @@ async def test_a_link_cell_shows_the_page_of_its_row(driver: Driver) -> None:
             router.runs.runs.sort_column = 0
         await driver.click_cell(router.runs.runs, 1, 1)
         assert (router.current_route, router.current_query) == ("run", {"run": "7"})
+
+
+@define_view
+class _PathCellsMainView(MainView):
+    files: TableView = attrs.Factory(
+        lambda: TableView(headers=["Name", "File"], rows=[["Mesh", ""]], editable_columns=[1])
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_path_cell_takes_the_normalized_text_of_a_path_in_its_roots(
+    driver: Driver, tmp_path: Path
+) -> None:
+    root = tmp_path / "studies"
+    view = _PathCellsMainView()
+    table = view.files
+    normalized: list[str] = []
+
+    def normalize(text: str) -> str:
+        normalized.append(text)
+        if text.startswith("~other"):
+            msg = "~other isn't mounted."
+            raise ValueError(msg)
+        return text.replace("~studies", str(root)).removeprefix("./")
+
+    table.cell_widgets = {
+        1: CellWidget.file_path(
+            server_roots=(root,), base_folder=root, restrict_to_roots=True, normalize_text=normalize
+        )
+    }
+    edits: list[str] = []
+    table.cell_edited.connect(lambda _row, _column, text: edits.append(text))
+    outside = "Can't take {}: it isn't in the folders this column lists."
+
+    async with driver.open(view):
+        # refused, as typed or as `normalize_text` gives it: the cell keeps its text
+        for typed, message in (
+            # on Windows, on the drive of `base_folder`
+            ("/etc/passwd", outside.format(root / "/etc/passwd")),
+            ("~studies/../flows.csv", outside.format(root / ".." / "flows.csv")),
+            ("~other/beam.comm", "~other isn't mounted."),
+        ):
+            await driver.type_cell(table, 0, 1, typed)
+            assert (table.rows, edits, view.notification.message) == (
+                [["Mesh", ""]],
+                [],
+                message,
+            ), typed
+        # taken as `normalize_text` gives it: relative to `base_folder` if it is
+        await driver.type_cell(table, 0, 1, "~studies/beam/beam.comm")
+        await driver.type_cell(table, 0, 1, "beam/beam.export")
+        # as `normalize_text` returns it, its separators kept
+        assert edits == [f"{root}/beam/beam.comm", "beam/beam.export"]
+        assert table.rows == [["Mesh", "beam/beam.export"]]
+        # rewritten to the cell's text: no edit
+        await driver.type_cell(table, 0, 1, "./beam/beam.export")
+        assert (len(edits), table.rows) == (2, [["Mesh", "beam/beam.export"]])
+        # once for each text the user typed, never for the app's
+        async with driver.by_code():
+            table.rows = [["Mesh", "~studies/beam"]]
+        assert normalized == [
+            "/etc/passwd",
+            "~studies/../flows.csv",
+            "~other/beam.comm",
+            "~studies/beam/beam.comm",
+            "beam/beam.export",
+            "./beam/beam.export",
+        ]
+        assert table.rows == [["Mesh", "~studies/beam"]]

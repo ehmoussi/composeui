@@ -166,6 +166,14 @@ class Driver(Protocol):
         """
         ...
 
+    async def type_cell(self, view: View, position: int, column: int, text: str) -> None:
+        """Type `text` over the text of a cell of `view`'s table, then Enter.
+
+        The cell at `position` among the rows shown, in `column`, an editable one. The row's
+        first cell is a plain one, which a click selects.
+        """
+        ...
+
     async def click_link(self, view: View) -> None:
         """Click `view`'s link, as a plain click: no key held."""
         ...

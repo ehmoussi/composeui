@@ -704,6 +704,50 @@ async def test_a_table_s_file_path_picker_opens_in_its_first_server_root(tmp_pat
 
 
 @pytest.mark.asyncio
+async def test_a_table_s_file_path_picked_outside_its_server_roots_is_refused_if_restricted(
+    tmp_path: Path,
+) -> None:
+    root, share = tmp_path / "studies", tmp_path / "share"
+    root.mkdir()
+    view = StudyFilesTableMainView()
+    view.inputs.cell_widgets = {
+        1: CellWidget.file_path(
+            server_roots=(root,),
+            restrict_to_roots=True,
+            normalize_text=lambda text: text.replace(str(share), str(root)),
+        )
+    }
+    _add_reference_to_signals(view, None)  # as the app does: the refusal's notification
+    app = _app_of(view)
+    box = _widget(view.inputs)
+    assert isinstance(box, ComposeFilterTable)
+    table = box.table
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        x = next(iter(table.columns.values())).get_render_width(table) + 1
+
+        async def pick(path: Path) -> None:
+            await pilot.click(table, offset=(x, 1))
+            await pilot.pause()
+            app.screen.dismiss(path)  # as the picker's Open does
+            await pilot.pause()
+
+        await pick(tmp_path / "elsewhere.export")
+        # the cell shows its text again, not the path picked
+        assert (view.inputs.rows[0], table.get_row_at(0)[1].plain) == (["Mesh", ""], " [\u2026]")
+        assert view.notification.message == (
+            f"Can't take {tmp_path / 'elsewhere.export'}: it isn't in the folders this column"
+            " lists."
+        )
+        await pick(share / "beam.export")
+        # the cell shows the text `normalize_text` gives, not the path picked
+        taken = str(root / "beam.export")
+        assert view.inputs.rows[0] == ["Mesh", taken]
+        assert table.get_row_at(0)[1].plain == f"{taken} [\u2026]"
+
+
+@pytest.mark.asyncio
 async def test_a_table_s_path_by_kind_opens_the_picker_of_each_row_s_kind_from_the_study(
     tmp_path: Path,
 ) -> None:
