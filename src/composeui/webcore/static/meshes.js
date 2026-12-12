@@ -979,8 +979,9 @@
     }
     return canvas;
   }
-  /* the legend as the page shows it: the title, a bar of the colors, the ticks under it,
-     the bar inset by half the widest tick, so that the end ticks stay inside */
+  /* the legend as the page shows it: centered under the mesh (a card centers what a figure
+     holds), the title, a bar of the colors, the ticks under it, the bar inset by half the
+     widest tick, so that the end ticks stay inside */
   /**
    * @param {CanvasRenderingContext2D} context
    * @param {NonNullable<MeshImageSpec["legend"]>} legend
@@ -993,13 +994,15 @@
     var inset = legend.marks.reduce(function (widest, mark) {
       return Math.max(widest, context.measureText(mark[1]).width);
     }, 0) / 2;
-    var barLeft = inset;
-    var barWidth = Math.min(width, IMAGE_LEGEND_WIDTH * scale) - 2 * inset;
+    var legendWidth = Math.min(width, IMAGE_LEGEND_WIDTH * scale);
+    var legendLeft = (width - legendWidth) / 2;
+    var barLeft = legendLeft + inset;
+    var barWidth = legendWidth - 2 * inset;
     var barTop = top + 34 * scale;
     var barHeight = 16 * scale;
     context.font = "600 " + 14 * scale + "px system-ui, sans-serif";
     context.textAlign = "left";
-    context.fillText(legend.title, 0, top + 20 * scale);
+    context.fillText(legend.title, legendLeft, top + 20 * scale);
     // evenly spaced, as CSS's linear-gradient spaces them
     var gradient = context.createLinearGradient(barLeft, 0, barLeft + barWidth, 0);
     var last = Math.max(1, legend.colors.length - 1);
