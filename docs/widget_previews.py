@@ -322,6 +322,14 @@ def _samples() -> dict[str, Callable[[], v.View]]:
         "MainView": SampleRouter,
         "MeshView": lambda: v.MeshView(title="Cantilever beam", mesh=beam(10), height=250),
         "Router": SampleRouter,
+        "LinkView": lambda: v.LinkView(text="North wing", route="wing"),
+        "BreadcrumbView": lambda: v.BreadcrumbView(
+            crumbs=(
+                v.Crumb("Rooms", route="rooms"),
+                v.Crumb("North wing", route="wing"),
+                v.Crumb("Studio"),
+            )
+        ),
         "SidebarView": lambda: SampleSidebar(title="Filter rooms"),
         "TableView": functools.partial(_table, v.TableView),
         "RecordTableView": functools.partial(_table, v.RecordTableView),
