@@ -796,7 +796,14 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   that grows, whatever the page shown, as navigating swaps only the router. A tab or a pane
   gets a box only in a view that fills (`WebRenderer.fills`), so the page grows only for a box
   that it can fill: a tab's field with `FILL`, in tabs that don't fill, gets none. Its view
-  still checks the field (`filled_view`), as on the other backends.
+  still checks the field (`filled_view`), as on the other backends. The box keeps 16rem, and
+  the page scrolls when less room is left. Tabs that fill, whose shown tab holds a view that
+  fills, have the boxes down to that view's own box as tall as their content instead: the
+  view keeps its 16rem under the tab bar, inside the page's card. A splitter that fills keeps
+  its 16rem in the box of its panes, which can query the splitter's width: stacked, in a
+  narrow splitter, each pane that fills keeps 16rem and the boxes around them grow with them.
+  The view at the end of the boxes scrolls on its own (`min-height: 0`), so a long log never
+  grows the page.
 - **An enlarged view** (`can_enlarge`) is enlarged by the browser alone: the server never
   knows it, and sends the view as it does in its place. `page.js` makes the view's element a
   manual popover (`showPopover`), in the top layer, over the whole window

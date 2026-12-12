@@ -672,6 +672,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, tabs or a splitter with `FILL` that don't fit in the window make the page scroll.
+  Before, a view that fills in the shown tab ended below the page's card on a short window,
+  and the stacked panes of a narrow splitter covered the status bar.
+
 - On Textual, the page scrolls to the views under a long table in a page, a tab, or a
   `VerticalView`. Before, the table took more lines than the page had, and the views under it
   stayed out of reach. There, a table is now as tall as its rows, but not taller than the
