@@ -459,6 +459,12 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- ComposeUI's colors and shapes: ink on a cool gray paper, without a color of its own, in
+  place of the indigo palette, so that the app's data and states carry the colors. The status
+  colors are muted and each reads as a text on the page, rounder corners and no shadows. They
+  are the colors a `Theme` takes for those it leaves out, on every backend. On Qt, a status
+  color is a label's text color when it reads on the window and the fields.
+
 - On the web, a table's cell keeps its text on one line, and ends it with "…" past 20rem, as
   Qt does past its column's width. A long path no longer widens its column, and a long text no
   longer makes its row tall. On hover, a tooltip shows a text that was cut.

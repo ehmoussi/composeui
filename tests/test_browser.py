@@ -1713,7 +1713,7 @@ def test_a_mesh_s_image_shows_it_light_and_twice_as_large_under_a_dark_page(
         # the title above the mesh, the legend under it
         assert saved.height > round(canvas["height"] * 2) + 100
         # the light theme's background, under the page's dark one
-        assert saved.getpixel((saved.width - 2, saved.height // 2)) == (255, 255, 255)
+        assert saved.getpixel((saved.width - 2, saved.height // 2)) == (245, 246, 244)
         # the title in dark text above the mesh
         assert any(max(pixel) < 100 for pixel in saved.crop((0, 0, saved.width, 56)).getdata())
         mesh = saved.crop((0, 60, saved.width, saved.height - 150))
@@ -1743,7 +1743,7 @@ def test_a_mesh_s_image_shows_it_light_and_twice_as_large_under_a_dark_page(
                 "button => { button.click(); window.ComposeUI.meshes.repaint(); }"
             )
         saved = image.open(download_info.value.path()).convert("RGB")
-        assert saved.getpixel((saved.width - 2, saved.height // 2)) == (255, 255, 255)
+        assert saved.getpixel((saved.width - 2, saved.height // 2)) == (245, 246, 244)
         # without a title: a name of its own, and the image starts at the mesh
         with _posted(page):
             page.get_by_role("button", name="Remove the title").click()
