@@ -42,6 +42,7 @@ from composeui.core.view import (
 from composeui.webcore._renderers.actions import _between_items
 from composeui.webcore._renderers.files import _PATH_KINDS, _FilesTexts, _ServerFiles
 from composeui.webcore.changes import _DIRTY
+from composeui.webcore.markup import Html
 from composeui.webcore.serverfiles import resolve_roots
 from composeui.webcore.webrenderer import (
     _MARK_ICONS,
@@ -78,7 +79,7 @@ _MENU_SEPARATOR: Final = Markup('<li role="separator"><hr class="my-1 border-bas
 #: `tables.js`)
 _TEXT_CELL: Final = "max-w-80 truncate"
 #: a cell of text alone, as `_cell_html` writes it: most cells, written in one step
-_PLAIN_TEXT_CELL: Final = Markup('<td class="{}">{{}}</td>').format(_TEXT_CELL)
+_PLAIN_TEXT_CELL: Final = Html('<td class="{}">{{}}</td>').format(_TEXT_CELL)
 
 #: a badge's color by its role, the theme's (whole names: `make css` finds them here); the
 #: neutral one the text's own
@@ -220,7 +221,7 @@ class WebFilterBarRenderer(WebRenderer[TView]):
         rest would switch the parser to a table's rules for what follows, mangling the
         next fragments, e.g. another table swapped whole.
         """
-        return Markup("<template>{}</template>").format(markup) if oob else markup
+        return Html("<template>{}</template>").format(markup) if oob else markup
 
     @property
     @abstractmethod
@@ -292,14 +293,14 @@ class WebFilterBarRenderer(WebRenderer[TView]):
 
     def _post(self, values: Mapping[str, str | int]) -> Markup:
         """Get the attributes posting an event of the table, without swapping its element back."""
-        return Markup(
+        return Html(
             """ hx-post="/_composeui/widget/{}" hx-vals='{}'"""
             ' hx-swap="none"'
         ).format(self.widget_id, json.dumps(values))
 
     def _count_html(self, *, oob: bool = False) -> Markup:
         text = self._count_text()
-        return Markup(
+        return Html(
             '<span id="{widget_id}-count" class="ms-auto text-sm opacity-70"'
             ' aria-live="polite"{oob}>{text}</span>'
         ).format(widget_id=self.widget_id, oob=self._oob(oob=oob), text=text)
@@ -315,15 +316,15 @@ class WebFilterBarRenderer(WebRenderer[TView]):
         bar_id = f"{self.widget_id}-bar"
         if len(self._filterable_columns()) == 0:
             if not self._can_enlarge:
-                return Markup('<div id="{}" hidden{}></div>').format(bar_id, self._oob(oob=oob))
+                return Html('<div id="{}" hidden{}></div>').format(bar_id, self._oob(oob=oob))
             # no search: the bar holds only the button enlarging the table
-            return Markup(
+            return Html(
                 '<div id="{}" class="flex items-center justify-end gap-2"{}>{}</div>'
             ).format(bar_id, self._oob(oob=oob), self._enlarge_html())
         texts = self._filtered.filter_texts
         disabled = "" if self.is_enabled else " disabled"
         search_label = texts.get("search", "")
-        search = Markup(
+        search = Html(
             '<label class="input input-sm w-56">'
             '{search_icon}<input id="{widget_id}-search" type="search"'
             ' name="search" value="{search}"'
@@ -347,7 +348,7 @@ class WebFilterBarRenderer(WebRenderer[TView]):
         )
         if self._editor is None:
             focus = " autofocus" if self._focus_add_filter else ""
-            editor = Markup(
+            editor: Markup = Html(
                 '<button id="{widget_id}-add-filter" type="button"'
                 ' class="btn btn-sm btn-soft"{post}'
                 "{focus}{disabled}>{get}</button>"
@@ -365,14 +366,14 @@ class WebFilterBarRenderer(WebRenderer[TView]):
         )
         clear = ""
         if len(self._filtered.filters) >= 2:  # noqa: PLR2004 (a clear button for two filters or more)
-            clear = Markup(
+            clear = Html(
                 '<button type="button" class="btn btn-sm btn-ghost"{post}{disabled}>{get}</button>'
             ).format(
                 post=self._post({"event": "clear_filters"}),
                 disabled=disabled,
                 get=texts.get("clear", ""),
             )
-        return Markup(
+        return Html(
             '<div id="{bar_id}" role="search" class="flex flex-wrap items-center gap-2"'
             "{oob}>{search}{editor}{chips}{clear}{count_html}{enlarge}</div>"
         ).format(
@@ -396,7 +397,7 @@ class WebFilterBarRenderer(WebRenderer[TView]):
         # slashes are the pattern's only where a pattern is taken: else the text as typed
         text, is_pattern = split_pattern(typed) if takes_pattern else (typed, False)
         options = Markup("").join(
-            Markup(
+            Html(
                 '<option value="{option}"'
                 ' data-placeholder="{filter_placeholder}"'
                 ' data-pattern-placeholder="{pattern_placeholder}"'
@@ -417,7 +418,7 @@ class WebFilterBarRenderer(WebRenderer[TView]):
         placeholder = self._filtered.filter_placeholder(chosen, is_pattern=is_pattern)
         # a checkbox drawn as a button: on, the value is a regular expression; the page
         # shows it only for a column a pattern filters, and hints at what to type
-        pattern = Markup(
+        pattern = Html(
             '<label class="btn btn-sm btn-soft font-mono has-checked:btn-primary"'
             ' title="{pattern_label}" data-filter-pattern{value}>'
             '<input type="checkbox" name="pattern" value="1" class="sr-only"'
@@ -427,7 +428,7 @@ class WebFilterBarRenderer(WebRenderer[TView]):
             value="" if takes_pattern else " hidden",
             value2=" checked" if is_pattern else "",
         )
-        return Markup(
+        return Html(
             '<form id="{widget_id}-editor" class="flex flex-wrap items-center gap-2"'
             "{post}>"
             '<select name="column" class="select select-sm w-auto" data-filter-column'
@@ -466,7 +467,7 @@ class WebFilterBarRenderer(WebRenderer[TView]):
         """Render the editor's message, why its text can't filter; the page marks the field."""
         error = self._editor_error
         hidden = "" if error else " hidden"
-        return Markup(
+        return Html(
             '<span id="{widget_id}-value-error" class="text-sm text-error"'
             ' data-log="error"{hidden}{oob}>{value}</span>'
         ).format(widget_id=self.widget_id, hidden=hidden, oob=self._oob(oob=oob), value=error or "")
@@ -480,7 +481,7 @@ class WebFilterBarRenderer(WebRenderer[TView]):
         disabled = "" if self.is_enabled else " disabled"
         focus = " autofocus" if self._focused_chip == column else ""
         # named by its text, the filter; the pencil and the tooltip say it edits it
-        return Markup(
+        return Html(
             '<span class="badge badge-soft badge-primary gap-1 pe-0">'
             '<button id="{widget_id}-chip-{column}" type="button"'
             ' class="inline-flex cursor-pointer items-center gap-1 hover:underline"'
@@ -784,7 +785,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             widget is not None and widget.kind.is_path and widget.server_roots
             for widget in self._path_widgets()
         )
-        return Markup(
+        return Html(
             '<div {root_attributes} class="flex flex-col gap-2">'
             "{bar_html}"
             '<div class="overflow-x-auto rounded-box border border-base-300" data-enlarge-body>'
@@ -887,11 +888,13 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         groups = [group for group in self._view.header_groups if group.column < len(headers)]
         span = Markup(' rowspan="2"') if len(groups) > 0 else ""
         # the corner over the rows' headers, and over the details' buttons
-        top = [Markup("<td{}></td>").format(span)] if len(self._view.row_headers) > 0 else []
+        top: list[Markup] = (
+            [Html("<td{}></td>").format(span)] if len(self._view.row_headers) > 0 else []
+        )
         if self._has_details():
-            top.insert(0, Markup("<td{}></td>").format(span))
+            top.insert(0, Html("<td{}></td>").format(span))
         bottom = []
-        corner = [Markup("<td{}></td>").format(span)] if self._view.row_menu is not None else []
+        corner = [Html("<td{}></td>").format(span)] if self._view.row_menu is not None else []
         for column in range(len(headers)):
             group = self._view.header_group(column)
             if group is None:
@@ -900,16 +903,16 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             if group.column == column:
                 columns = min(group.column_count, len(headers) - column)
                 top.append(
-                    Markup('<th colspan="{}" scope="colgroup" class="text-center">{}</th>').format(
+                    Html('<th colspan="{}" scope="colgroup" class="text-center">{}</th>').format(
                         columns, group.text
                     )
                 )
             bottom.append(self._header_html(column, ""))
-        rows = Markup("<tr>{}</tr>").format(Markup("").join([*top, *corner])) + (
-            Markup("<tr>{}</tr>").format(Markup("").join(bottom)) if groups else ""
+        rows = Html("<tr>{}</tr>").format(Markup("").join([*top, *corner])) + (
+            Html("<tr>{}</tr>").format(Markup("").join(bottom)) if groups else ""
         )
         return self._table_part(
-            Markup('<thead id="{widget_id}-head"{oob}>{rows}</thead>').format(
+            Html('<thead id="{widget_id}-head"{oob}>{rows}</thead>').format(
                 widget_id=self.widget_id, oob=self._oob(oob=oob), rows=rows
             ),
             oob=oob,
@@ -921,14 +924,14 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         box = self._check_all_html(column)
         if column not in self._view.sortable_columns:
             if box == "":
-                return Markup("<th{}>{}</th>").format(span, header)
-            return Markup(
+                return Html("<th{}>{}</th>").format(span, header)
+            return Html(
                 '<th{span}><span class="flex items-center gap-2">{box}{header}</span></th>'
             ).format(span=span, box=box, header=header)
         order = self._view.sort_descending if self._view.sort_column == column else None
         arrow = {None: "", False: " ▲", True: " ▼"}[order]
         disabled = "" if self.is_enabled else " disabled"
-        return Markup(
+        return Html(
             '<th{span} aria-sort="{ARIA_SORT}" class="p-0">'
             '<span class="flex items-center{value}">{box}'
             '<button type="button" class="btn btn-ghost btn-sm flex-1 justify-start'
@@ -981,11 +984,11 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         )
         if len(shown) == 0 and len(self._view.rows) > 0:
             no_match = self._view.filter_texts.get("no_match", "")
-            rows = Markup(
-                '<tr><td colspan="{}" class="text-center opacity-70">{}</td></tr>'
-            ).format(columns, no_match)
+            rows = Html('<tr><td colspan="{}" class="text-center opacity-70">{}</td></tr>').format(
+                columns, no_match
+            )
         return self._table_part(
-            Markup(
+            Html(
                 '<tbody id="{widget_id}-body" data-version="{version}"{oob}>{rows}</tbody>'
             ).format(
                 widget_id=self.widget_id, version=self._version, oob=self._oob(oob=oob), rows=rows
@@ -1001,7 +1004,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         state = {True: " checked", False: "", None: " data-indeterminate"}[is_checked]
         disabled = "" if self.is_enabled and column in self._view.editable_columns else " disabled"
         # its own id, so htmx gives it the focus back when the head is swapped
-        return Markup(
+        return Html(
             '<input id="{widget_id}-check-all-{column}" type="checkbox"'
             ' class="checkbox checkbox-sm" aria-label="{headers}" name="checked" value="on"'
             "{state}{post}"
@@ -1062,7 +1065,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         )
         if len(self._view.row_headers) > 0:
             header = self._view.row_headers[index] if index < len(self._view.row_headers) else ""
-            cells = Markup('<th scope="row">{}</th>{}').format(header, cells)
+            cells = Html('<th scope="row">{}</th>{}').format(header, cells)
         if self._has_details():
             cells = self._expander_html(index) + cells
         if self._view.row_menu is not None:
@@ -1070,12 +1073,14 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
 
         is_selected = index in looks.selected
         if self._is_multiple():
-            selected = Markup(' aria-selected="{}"').format("true" if is_selected else "false")
+            selected: Markup = Html(' aria-selected="{}"').format(
+                "true" if is_selected else "false"
+            )
         else:
             selected = Markup(' aria-current="true"') if is_selected else Markup()
         if not self.is_enabled:
-            return Markup("<tr{}>{}</tr>").format(selected, cells)
-        return Markup(
+            return Html("<tr{}>{}</tr>").format(selected, cells)
+        return Html(
             '<tr id="{widget_id}-row-{index}" class="cursor-pointer" tabindex="0"'
             '{selected} hx-post="/_composeui/widget/{widget_id}"'
             # a click or Enter, not from a cell's field or widget, which takes its own
@@ -1105,12 +1110,12 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         is_expanded = row in self._view.expanded_details()
         text = self._view.collapse_text if is_expanded else self._view.expand_text
         controls = (
-            Markup(' aria-controls="{}-detail-{}"').format(self.widget_id, row)
+            Html(' aria-controls="{}-detail-{}"').format(self.widget_id, row)
             if is_expanded
             else Markup()
         )
         # its own id, so htmx gives it the focus back when the body is swapped
-        return Markup(
+        return Html(
             '<td class="w-0 px-1"><button id="{widget_id}-expand-{row}" type="button"'
             ' class="btn btn-ghost btn-xs btn-square"'
             ' aria-expanded="{expanded}" aria-label="{text}" title="{text}"{controls}'
@@ -1135,7 +1140,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         if self._menu_cell_template is None or self._menu_cell_template[0] != key:
             # the button's own id, so htmx gives it the focus back, and `tables.js` shows
             # its list again, when its cell or the body is swapped
-            template = Markup(
+            template = Html(
                 '<td id="{widget_id}-menu-cell-{{row}}" class="w-0 px-1"{{oob}}>'
                 "<div data-row-menu>"
                 '<button id="{widget_id}-menu-{{row}}" type="button"{{anchor}}'
@@ -1155,7 +1160,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             row=row,
             oob=self._oob(oob=oob),
             # the list is placed by its button: one list at a time, one name per table
-            anchor=Markup(' style="anchor-name: --{}-menu"').format(self.widget_id)
+            anchor=Html(' style="anchor-name: --{}-menu"').format(self.widget_id)
             if is_menu_row
             else Markup(),
             list=self._menu_list_html() if is_menu_row else Markup(),
@@ -1177,7 +1182,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         ]
         # a popover, over the page: the table's frame cuts what overflows it. Under its
         # button, or over it, where the window has no room under it.
-        return Markup(
+        return Html(
             '<ul role="menu" tabindex="-1" popover class="dropdown dropdown-end menu my-1'
             ' w-max min-w-40 rounded-box border border-base-300 bg-base-100 p-2 shadow-lg"'
             ' style="position-anchor: --{widget_id}-menu; position-try-fallbacks: flip-block">'
@@ -1191,11 +1196,11 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         """Render an entry of the menu, posting its place in the menu and the opening's number."""
         check = "✓ " if entry.is_checkable and entry.is_checked else ""
         if not (self.is_enabled and entry.is_enabled):
-            return Markup(
+            return Html(
                 '<li class="menu-disabled"><button type="button" role="menuitem" disabled>'
                 "{}{}</button></li>"
             ).format(check, entry.text)
-        return Markup(
+        return Html(
             '<li><button type="button" role="menuitem"{post}>{check}{text}</button></li>'
         ).format(
             post=self._post(
@@ -1222,7 +1227,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         """Render the row of an expanded row's detail, across the columns; "" for another row."""
         if detail is None:
             return Markup()
-        return Markup(
+        return Html(
             '<tr id="{widget_id}-detail-{row}" data-cui="detail">'
             '<td colspan="{columns}" class="bg-base-200 p-3">{content}</td></tr>'
         ).format(widget_id=self.widget_id, row=row, columns=columns, content=_view_html(detail))
@@ -1246,7 +1251,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         """Render a cell: its mark, then its text, widget or field, as `style` says."""
 
         def post(event: str) -> Markup:
-            return Markup(
+            return Html(
                 ' hx-post="/_composeui/widget/{widget_id}" hx-swap="none"'
                 """ hx-vals='{{"event": "{event}", "row": "{row}", "column": "{column}"}}'"""
             ).format(widget_id=self.widget_id, event=event, row=row, column=column)
@@ -1262,23 +1267,23 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             content = self._widget_html(row, column, text, widget, is_disabled=not style.is_enabled)
             # a disabled widget is grayed already
             look = self._look(attrs.evolve(style, is_enabled=True))
-            edit = Markup(' data-edit hx-trigger="dblclick"{}').format(post("start_edit"))
-            return Markup("<td{}{}>{}</td>").format(
+            edit = Html(' data-edit hx-trigger="dblclick"{}').format(post("start_edit"))
+            return Html("<td{}{}>{}</td>").format(
                 look, edit if is_typed else Markup(), self._marked(style, content)
             )
         if not is_typed:
-            return Markup("<td{}>{}</td>").format(
+            return Html("<td{}>{}</td>").format(
                 self._look(style, _TEXT_CELL), self._badged(style, text)
             )
         if self._editing != (row, column):
-            return Markup('<td{look} data-edit hx-trigger="dblclick"{post}>{marked}</td>').format(
+            return Html('<td{look} data-edit hx-trigger="dblclick"{post}>{marked}</td>').format(
                 look=self._look(style, _TEXT_CELL),
                 post=post("start_edit"),
                 marked=self._badged(style, text),
             )
         header = self._view.headers[column]
         # its own id, so htmx gives it the focus back when the table is swapped
-        return Markup(
+        return Html(
             '<td{look}><input id="{widget_id}-cell-{row}-{column}"'
             ' type="text"'
             ' class="input input-ghost input-sm w-full min-w-0" name="text" data-cell'
@@ -1301,24 +1306,24 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         """Get the attributes giving a cell its colors, grayed if disabled, and its rows' span."""
         if not style.is_enabled:
             classes = f"{classes} opacity-50".strip()
-        attributes = Markup(' class="{}"').format(classes) if classes else Markup()
+        attributes = Html(' class="{}"').format(classes) if classes else Markup()
         if style.background is not None:
-            attributes += Markup(' style="background-color: {}; color: {}"').format(
+            attributes += Html(' style="background-color: {}; color: {}"').format(
                 style.background, style.text_color
             )
         if style.row_span > 1:
-            attributes += Markup(' rowspan="{}"').format(style.row_span)
+            attributes += Html(' rowspan="{}"').format(style.row_span)
         return attributes
 
     def _badged(self, style: CellStyle, text: str) -> Markup:
         """Put a cell's text, after its mark, in its badge, if any."""
         if style.mark is not None:
             # the mark's row is a flex box: its text cut there, as the cell's
-            text = Markup('<span class="min-w-0 truncate">{}</span>').format(text)
+            text = Html('<span class="min-w-0 truncate">{}</span>').format(text)
         if style.badge is None:
             return self._marked(style, text)
         classes = f"badge badge-sm cui-cell-badge {_BADGE_CLASSES[style.badge]}".strip()
-        return Markup('<span class="{}">{}</span>').format(classes, self._marked(style, text))
+        return Html('<span class="{}">{}</span>').format(classes, self._marked(style, text))
 
     def _marked(self, style: CellStyle, content: str) -> Markup:
         """Put the cell's mark, if any, before its content, named for screen readers."""
@@ -1326,7 +1331,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             return escape(content)
         icon, color = _MARK_ICONS[style.mark]
         text = self._view.mark_text(style.mark)
-        return Markup(
+        return Html(
             '<span class="flex items-center gap-1"><span class="shrink-0 {color}" role="img"'
             ' aria-label="{text}" title="{text}">{icon}</span>{content}</span>'
         ).format(color=color, text=text, icon=_icon(icon), content=content)
@@ -1342,7 +1347,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         widget_id = f"{self.widget_id}-cell-{row}-{column}"
         if widget.kind is CellKind.CHECK_BOX:
             checked = " checked" if self._view.is_checked(row, column) else ""
-            return Markup(
+            return Html(
                 '<input id="{widget_id}" type="checkbox" class="checkbox checkbox-sm"'
                 ' name="checked" value="on" aria-label="{header}"{checked}'
                 '{post} hx-trigger="change"'
@@ -1357,12 +1362,12 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         if widget.kind is CellKind.COMBOBOX:
             options = [*widget.options, *([] if text in widget.options else [text])]
             choices = Markup("").join(
-                Markup('<option value="{option}"{value}>{option}</option>').format(
+                Html('<option value="{option}"{value}>{option}</option>').format(
                     option=option, value=" selected" if option == text else ""
                 )
                 for option in options
             )
-            return Markup(
+            return Html(
                 '<select id="{widget_id}" class="select select-sm w-full min-w-24" name="text"'
                 ' aria-label="{header}"{post}'
                 ' hx-trigger="change" autocomplete="off"{value}>'
@@ -1382,18 +1387,18 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             {"event": "click_cell", **values, **({"address": address} if address else {})}
         )
         if is_link and address and not disabled:
-            return Markup(
+            return Html(
                 '<a id="{widget_id}" class="link link-primary"{link}{click}>{text}</a>'
             ).format(widget_id=widget_id, link=link_attributes(address), click=click, text=text)
         if is_link:
-            return Markup(
+            return Html(
                 '<button id="{widget_id}" type="button" class="link'
                 ' link-primary"{click}{disabled}>{text}</button>'
             ).format(widget_id=widget_id, click=click, disabled=disabled, text=text)
         if widget.kind.is_path:
             return self._path_html(row, column, text, widget, is_editable=is_editable)
         label = f"{self._view.headers[column]}: {widget.text}"
-        return Markup(
+        return Html(
             '<span class="flex items-center gap-2"><span class="flex-1">{text}'
             '</span><button id="{widget_id}" type="button" class="btn btn-xs btn-soft"'
             ' aria-label="{label}" title="{label}"{click}{disabled}>'
@@ -1421,7 +1426,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         types = ",".join(_file_types(widget.extensions))
         disabled = "" if is_editable else " disabled"
         if widget.server_roots:
-            return Markup(
+            return Html(
                 '<span class="flex items-center gap-2"><span class="flex-1">{text}</span>'
                 '<button id="{widget_id}" type="button" class="btn btn-xs btn-soft"'
                 ' aria-label="{label}" title="{label}"{browse}{disabled}>…</button></span>'
@@ -1434,7 +1439,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             )
         if widget.kind is not CellKind.FILE_PATH:
             return escape(text)
-        return Markup(
+        return Html(
             '<span class="flex items-center gap-2"><span class="flex-1">{text}</span>'
             '<button id="{widget_id}" type="button" class="btn btn-xs btn-soft"'
             ' aria-label="{label}" title="{label}" data-file-browse{disabled}>…</button>'
@@ -1448,7 +1453,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             widget_id=widget_id,
             label=label,
             disabled=disabled,
-            accept=Markup(' accept="{}"').format(types) if types else "",
+            accept=Html(' accept="{}"').format(types) if types else "",
             table_id=self.widget_id,
             values=json.dumps(self._cell_values(row, column)),
         )
@@ -1965,7 +1970,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
 
     @override
     def _whole_html(self, *, oob: bool) -> Markup:
-        return Markup(
+        return Html(
             '<div {root_attributes} class="flex flex-col gap-2">{bar_html}'
             "{export_html}{frame_html}{copied_html}</div>"
         ).format(
@@ -1980,7 +1985,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         """Render the link downloading the rows shown as CSV; nothing without a file name."""
         if self._view.export_filename is None:
             return Markup()
-        return Markup(
+        return Html(
             # a plain link: htmx can't start a download
             '<a class="btn btn-ghost btn-xs self-end" href="{url}" download>{export}</a>'
         ).format(
@@ -2078,7 +2083,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         once, out of band or in the whole table: the page waits for no other.
         """
         copied, self._copied = self._copied, None
-        return Markup(
+        return Html(
             '<pre id="{widget_id}-copied" hidden data-copied{answer}'
             ' hx-post="/_composeui/widget/{widget_id}"'
             """ hx-trigger="copy-rows" hx-vals='{{"event": "copy"}}' hx-swap="none"{oob}>"""
@@ -2099,7 +2104,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         view = self._view
         order = view.sort_descending if view.sort_column == name else None
         arrow = {None: "", False: " ▲", True: " ▼"}[order]
-        return Markup(
+        return Html(
             '<th scope="col" aria-sort="{aria_sort}" class="p-0">'
             '<button type="button" class="btn btn-ghost btn-sm w-full justify-start'
             ' font-semibold"{post}{disabled}{autofocus}>'
@@ -2119,10 +2124,12 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         """Render a row: its position, then its cells; a click or Enter selects it."""
         is_selected = self._view.is_selected(row_id)
         if self._view.selection_mode is SelectionMode.MULTIPLE:
-            selected = Markup(' aria-selected="{}"').format("true" if is_selected else "false")
+            selected: Markup = Html(' aria-selected="{}"').format(
+                "true" if is_selected else "false"
+            )
         else:
             selected = Markup(' aria-current="true"') if is_selected else Markup()
-        content = Markup(
+        content = Html(
             '<th scope="row" class="tabular-nums whitespace-nowrap">{position}</th>{cells}'
         ).format(
             position=f"{position + 1:,}",
@@ -2133,10 +2140,10 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             ),
         )
         if not self.is_enabled:
-            return Markup('<tr class="h-9" aria-rowindex="{}"{} data-window-row>{}</tr>').format(
+            return Html('<tr class="h-9" aria-rowindex="{}"{} data-window-row>{}</tr>').format(
                 position + 2, selected, content
             )
-        return Markup(
+        return Html(
             '<tr class="h-9 cursor-pointer" tabindex="0" aria-rowindex="{index}"'
             '{selected}{autofocus} data-window-row hx-post="/_composeui/widget/{widget_id}"'
             """ hx-trigger="activate" hx-vals='{vals}'"""
@@ -2158,8 +2165,8 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
     def _source_cell_html(cell: str, color: str | None) -> Markup:
         """Render a cell: on its column's color, if any, its text black or white on it."""
         if color is None:
-            return Markup('<td class="{}">{}</td>').format(_TEXT_CELL, cell)
-        return Markup('<td class="{}" style="background-color: {}; color: {}">{}</td>').format(
+            return Html('<td class="{}">{}</td>').format(_TEXT_CELL, cell)
+        return Html('<td class="{}" style="background-color: {}; color: {}">{}</td>').format(
             _TEXT_CELL, color, text_color(color), cell
         )
 
@@ -2174,7 +2181,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             self._header_html(name, header, is_focused=name == focused)
             for name, header in zip(view.column_names, view.headers)
         )
-        return Markup(
+        return Html(
             '<div id="{widget_id}-frame" class="max-h-[36rem] overflow-y-auto rounded-box'
             ' border border-base-300" tabindex="0"'
             " data-virtual-scroll data-enlarge-body{oob}>"
@@ -2205,13 +2212,13 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         width = len(view.headers) + 1
         if len(rows) == 0:
             empty = view.filter_texts.get("no_match", "") if view.count_text else ""
-            body = Markup(
-                '<tr><td colspan="{}" class="text-center opacity-70">{}</td></tr>'
-            ).format(width, empty or view.texts.get("empty", ""))
+            body = Html('<tr><td colspan="{}" class="text-center opacity-70">{}</td></tr>').format(
+                width, empty or view.texts.get("empty", "")
+            )
         else:
             focused_row, self._focused_row = self._focused_row, None
             before, after = self._fillers(start, len(rows))
-            body = Markup("{before}{rows}{after}").format(
+            body = Html("{before}{rows}{after}").format(
                 before=self._filler_html(before, width),
                 rows=Markup("").join(
                     self._row_html(
@@ -2222,7 +2229,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
                 after=self._filler_html(after, width),
             )
         return self._table_part(
-            Markup('<tbody id="{}-rows" data-version="{}"{}>{}</tbody>').format(
+            Html('<tbody id="{}-rows" data-version="{}"{}>{}</tbody>').format(
                 self.widget_id,
                 self._version,
                 Markup(' hx-swap-oob="true"') if oob else Markup(),
@@ -2250,6 +2257,6 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         """Render a row standing for rows not drawn, `height` rows' heights tall."""
         if height <= 0:
             return Markup()
-        return Markup(
+        return Html(
             '<tr aria-hidden="true" style="height: calc(2.25rem * {})"><td colspan="{}"></td></tr>'
         ).format(f"{height:.3f}", width)

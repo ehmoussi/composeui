@@ -9,6 +9,7 @@ from markupsafe import Markup, escape
 
 from composeui import __version__
 from composeui.core._views.files import MAX_DROP_ENTRIES
+from composeui.webcore.markup import Html
 from composeui.webcore.rendertarget import TAB_QUERY
 from composeui.webcore.staticfiles import static_digest
 from composeui.webcore.uploads import MAX_UPLOAD_FILES
@@ -110,7 +111,7 @@ NO_LINKS: Final = Markup()
 def page_marker(language: str, title: str, *, oob: bool = False) -> Markup:
     """Get the element telling the page's script its `<html lang>` and `<title>`."""
     swap = Markup(' hx-swap-oob="true"') if oob else Markup()
-    return Markup('<div id="cui-page" data-language="{}" data-title="{}"{} hidden></div>').format(
+    return Html('<div id="cui-page" data-language="{}" data-title="{}"{} hidden></div>').format(
         language, title, swap
     )
 
@@ -180,7 +181,7 @@ def get_notice_page(  # noqa: PLR0913 (each is a part of the page)
     It looks like the app's page: its title, its icon at the address `icon`, ComposeUI's
     stylesheet and the app's of `style_links`. It has no script.
     """
-    content = Markup(
+    content = Html(
         '<main data-cui="notice" class="mx-auto flex min-h-screen max-w-md items-center px-4">'
         '<div role="alert" class="card w-full border border-base-300 bg-base-100 shadow-md">'
         '<div class="card-body gap-4">'
@@ -196,7 +197,7 @@ def get_notice_page(  # noqa: PLR0913 (each is a part of the page)
     return _NOTICE_PAGE.substitute(
         {
             "title": escape(title),
-            "icon_link": Markup('<link rel="icon" href="{}" />').format(icon) if icon else "",
+            "icon_link": Html('<link rel="icon" href="{}" />').format(icon) if icon else "",
             "language": escape(language),
             "css_url": _STATIC_URLS["css_url"],
             "style_links": style_links,
@@ -256,13 +257,11 @@ def jobs_poller(jobs: Jobs, *, oob: bool = False) -> Markup:
     delay_ms = jobs_poll_delay(jobs)
     url = "/_composeui/jobs" + (f"?{FOLLOW_QUERY}" if follows_only(jobs) else "")
     poll = (
-        Markup(' hx-get="{}" hx-trigger="load delay:{}ms" hx-swap="outerHTML"').format(
-            url, delay_ms
-        )
+        Html(' hx-get="{}" hx-trigger="load delay:{}ms" hx-swap="outerHTML"').format(url, delay_ms)
         if delay_ms is not None
         else Markup()
     )
-    return Markup('<div id="cui-jobs"{}{} hidden></div>').format(poll, swap)
+    return Html('<div id="cui-jobs"{}{} hidden></div>').format(poll, swap)
 
 
 def follow_stopped_notice(message: str, link: str, link_text: str) -> Markup:
@@ -270,7 +269,7 @@ def follow_stopped_notice(message: str, link: str, link_text: str) -> Markup:
 
     Visible, in a corner: the page stopped showing other sessions' changes without the user.
     """
-    return Markup(
+    return Html(
         '<div id="cui-jobs" class="toast toast-end z-50">'
         '<div role="status" class="alert alert-info alert-soft text-sm">'
         '<span>{}</span><a class="link" href="{}">{}</a></div></div>'
@@ -291,7 +290,7 @@ def reload_poller(instance: str | None) -> Markup:
     """
     if instance is None:
         return Markup()
-    return Markup(
+    return Html(
         '<div id="cui-reload" hx-get="/_composeui/reload?instance={}" hx-trigger="every {}ms"'
         ' hx-swap="none" hidden></div>'
     ).format(instance, RELOAD_POLL_MS)
@@ -324,7 +323,7 @@ def get_page(  # noqa: PLR0913 (each is a part of the page)
     return _PAGE.substitute(
         {
             "title": escape(title),
-            "icon_link": Markup('<link rel="icon" href="{}" />').format(icon) if icon else "",
+            "icon_link": Html('<link rel="icon" href="{}" />').format(icon) if icon else "",
             "content": content,
             "language": escape(language),
             "page_marker": page_marker(language, title),
@@ -338,10 +337,10 @@ def get_page(  # noqa: PLR0913 (each is a part of the page)
             "session_field": SESSION_TAG_FIELD,
             "tab_attribute": Markup("")
             if tab is None
-            else Markup(' data-session-tab="{}"').format(tab),
+            else Html(' data-session-tab="{}"').format(tab),
             "tab_field": Markup("")
             if tab is None
-            else Markup('<input type="hidden" name="{}" value="{}" autocomplete="off">').format(
+            else Html('<input type="hidden" name="{}" value="{}" autocomplete="off">').format(
                 TAB_QUERY, tab
             ),
             "save_form": SAVE_FORM_ID,

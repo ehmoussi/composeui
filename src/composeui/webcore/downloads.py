@@ -20,6 +20,7 @@ from typing import Callable, NamedTuple, Optional, Union
 from markupsafe import Markup
 
 from composeui.core.view import DownloadedFile, StreamContent
+from composeui.webcore.markup import Html
 
 #: the most files kept for one session: the oldest goes past it
 MAX_DOWNLOADS = 16
@@ -137,16 +138,16 @@ def downloads_marker(
     """
     swap = Markup(' hx-swap-oob="true"') if oob else Markup()
     links = Markup("").join(
-        Markup(
+        Html(
             '<a href="{href}" target="_blank" rel="noopener"'
             ' data-ticket="{ticket}" data-open hidden class="alert alert-info link">{url}</a>'
         ).format(href=url(f"/_composeui/open/{ticket}"), ticket=ticket, url=kept.url)
         if isinstance(kept, OpenedUrl)
-        else Markup('<a href="{href}" download="{name}" data-ticket="{ticket}"></a>').format(
+        else Html('<a href="{href}" download="{name}" data-ticket="{ticket}"></a>').format(
             href=url(f"/_composeui/download/{ticket}"), ticket=ticket, name=kept.filename
         )
         for ticket, kept in tickets
     )
-    return Markup('<div id="cui-downloads"{} class="toast toast-end z-50" hidden>{}</div>').format(
+    return Html('<div id="cui-downloads"{} class="toast toast-end z-50" hidden>{}</div>').format(
         swap, links
     )

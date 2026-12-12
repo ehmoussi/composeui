@@ -224,8 +224,9 @@ docs/            # user guide, examples guide, technical guide; Sphinx site (con
   without the widget reporting it. Qt blocks the widget's signals in `refresh_attribute`, but
   not a child widget's, such as a date field's line edit. Textual sets the value under
   `prevent(...)` through a widget method, such as `ComposeInput.set_value`.
-- In `webcore`, build HTML with `Markup(template).format(...)`, which escapes every value,
-  never an f-string (see the `web-security` skill).
+- In `webcore`, build HTML with `Html(template).format(...)` (`webcore/markup.py`), which
+  escapes every value, never an f-string (see the `web-security` skill). `Html` is a `Markup`
+  that reads each template once: `Markup(template).format` reads it again at each call.
 - The page's scripts in `webcore/static/` are classic scripts with JSDoc types, each one
   closure that shares only `window.ComposeUI`. Put a feature's
   code in the script of its domain (`page.js`, `tables.js`, `charts.js`, `maps.js`).

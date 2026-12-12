@@ -26,6 +26,7 @@ from composeui.core.view import (
     View,
 )
 from composeui.webcore._renderers.controls import _BUTTON_CLASSES
+from composeui.webcore.markup import Html
 from composeui.webcore.page import SAVE_FORM_ID
 
 if TYPE_CHECKING:
@@ -131,18 +132,18 @@ class WebMenuRenderer(WebRenderer[Menu]):
         title = self._view.title
         if len(buttons) == 0:
             # a chevron: it opens a menu, unlike the header buttons next to it
-            trigger = Markup(
+            trigger = Html(
                 '<div tabindex="0" role="button" class="btn btn-ghost btn-sm gap-1 pr-2"'
                 ' aria-haspopup="menu">'
                 '{}<span class="opacity-60">{}</span></div>'
             ).format(title, _icon("chevron"))
         else:
-            trigger = Markup(
+            trigger = Html(
                 '<div tabindex="0" role="button" class="btn btn-ghost btn-sm btn-square"'
                 ' aria-label="{title}" title="{title}">{more_icon}</div>'
             ).format(title=title, more_icon=_icon("more"))
         dropdown = (
-            Markup(
+            Html(
                 '<div class="dropdown dropdown-end">'
                 "{}"
                 # as wide as its longest item, its text and shortcut on one line
@@ -153,7 +154,7 @@ class WebMenuRenderer(WebRenderer[Menu]):
             if len(items) > 0
             else ""
         )
-        return Markup(
+        return Html(
             '<div id="{widget_id}"{oob_attribute} data-cui="{role}" class="flex items-center'
             ' gap-1">{join}{dropdown}</div>'
         ).format(
@@ -241,7 +242,7 @@ class WebActionRenderer(WebRenderer[ActionView]):
     def to_html(self, *, oob: bool = False) -> Markup:
         self._is_shown = True
         if self.placement is Placement.OMITTED:
-            return Markup("<span {} hidden></span>").format(self._root_attributes(oob=oob))
+            return Html("<span {} hidden></span>").format(self._root_attributes(oob=oob))
         if self.placement is Placement.BUTTON:
             return self._button_html(oob=oob)
         if self.placement is Placement.PAGE:
@@ -253,26 +254,26 @@ class WebActionRenderer(WebRenderer[ActionView]):
         shortcut = _web_shortcut(view.shortcut)
         # the shortcut a hint, lighter than the action's text and kept apart from it
         kbd = (
-            Markup('<kbd class="ml-6 font-sans text-xs text-base-content/50">{}</kbd>').format(
+            Html('<kbd class="ml-6 font-sans text-xs text-base-content/50">{}</kbd>').format(
                 shortcut[0]
             )
             if shortcut
             else ""
         )
-        label = Markup(
+        label = Html(
             '<span class="flex items-center gap-2'
             ' whitespace-nowrap">{file_icon}{check}{text}</span>{kbd}'
         ).format(file_icon=_file_icon(view.icon), check=check, text=view.text, kbd=kbd)
-        key = Markup(' data-shortcut="{}"').format(shortcut[1]) if shortcut else ""
+        key = Html(' data-shortcut="{}"').format(shortcut[1]) if shortcut else ""
         # `is_enabled`: an entry of a disabled menu button is disabled with it
         if not self.is_enabled:
-            item = Markup(
+            item: Markup = Html(
                 '<button type="button" class="justify-between" disabled>{}</button>'
             ).format(label)
         else:
             item = self._active_html(Markup('class="justify-between"'), label, key)
         menu_disabled = "" if self.is_enabled else Markup(' class="menu-disabled"')
-        return Markup("<li {root_attributes}{menu_disabled}>{item}</li>").format(
+        return Html("<li {root_attributes}{menu_disabled}>{item}</li>").format(
             root_attributes=self._root_attributes(oob=oob), menu_disabled=menu_disabled, item=item
         )
 
@@ -306,13 +307,13 @@ class WebActionRenderer(WebRenderer[ActionView]):
                 icon = _icon("new")
             else:
                 icon = _icon("open" if isinstance(view, OpenFileAction) else "save")
-        attributes = Markup('{root_attributes} class="btn btn-sm {style}"').format(
+        attributes = Html('{root_attributes} class="btn btn-sm {style}"').format(
             root_attributes=self._root_attributes(oob=oob), style=style
         )
-        label = Markup('{}<span class="toolbar-label">{}</span>').format(icon, text)
+        label = Html('{}<span class="toolbar-label">{}</span>').format(icon, text)
         if not view.is_enabled:
-            return Markup('<button {} type="button" disabled>{}</button>').format(attributes, label)
-        key = Markup(' data-shortcut="{}"').format(shortcut[1]) if shortcut else ""
+            return Html('<button {} type="button" disabled>{}</button>').format(attributes, label)
+        key = Html(' data-shortcut="{}"').format(shortcut[1]) if shortcut else ""
         return self._active_html(attributes, label, key)
 
     def _tool_html(self, *, oob: bool) -> Markup:
@@ -325,22 +326,18 @@ class WebActionRenderer(WebRenderer[ActionView]):
         shortcut = _web_shortcut(view.shortcut)
         text = view.text
         icon = _file_icon(view.icon)
-        label = (
-            Markup('{}<span class="toolbar-label">{}</span>').format(icon, text) if icon else text
-        )
+        label = Html('{}<span class="toolbar-label">{}</span>').format(icon, text) if icon else text
         is_checked = view.is_checkable and view.is_checked
         active = " btn-active" if is_checked else ""
         pressed = (
-            Markup(' aria-pressed="{}"').format(str(is_checked).lower())
-            if view.is_checkable
-            else ""
+            Html(' aria-pressed="{}"').format(str(is_checked).lower()) if view.is_checkable else ""
         )
-        attributes = Markup(
-            '{root_attributes} class="btn btn-ghost btn-sm{active}"{pressed}'
-        ).format(root_attributes=self._root_attributes(oob=oob), active=active, pressed=pressed)
+        attributes = Html('{root_attributes} class="btn btn-ghost btn-sm{active}"{pressed}').format(
+            root_attributes=self._root_attributes(oob=oob), active=active, pressed=pressed
+        )
         if not self.is_enabled:
-            return Markup('<button {} type="button" disabled>{}</button>').format(attributes, label)
-        key = Markup(' data-shortcut="{}"').format(shortcut[1]) if shortcut else ""
+            return Html('<button {} type="button" disabled>{}</button>').format(attributes, label)
+        key = Html(' data-shortcut="{}"').format(shortcut[1]) if shortcut else ""
         return self._active_html(attributes, label, key)
 
     def _page_link_html(self, *, oob: bool) -> Markup:
@@ -354,18 +351,18 @@ class WebActionRenderer(WebRenderer[ActionView]):
         shortcut = _web_shortcut(view.shortcut)
         text = view.text
         icon = _file_icon(view.icon)
-        label = Markup("{}{}").format(icon, text)
+        label = Html("{}{}").format(icon, text)
         gap = " gap-2" if icon else ""
         classes = f"tab tab-active{gap}" if is_current else f"tab{gap}"
         current = Markup(' aria-current="page"') if is_current else ""
         if not view.is_enabled:
-            return Markup(
+            return Html(
                 '<a {root_attributes} class="tab tab-disabled{gap}"'
                 ' aria-disabled="true">{label}</a>'
             ).format(root_attributes=self._root_attributes(oob=oob), gap=gap, label=label)
-        key = Markup(' data-shortcut="{}"').format(shortcut[1]) if shortcut else ""
+        key = Html(' data-shortcut="{}"').format(shortcut[1]) if shortcut else ""
         # a link a click with Ctrl opens in a new tab (`link_attributes`)
-        return Markup(
+        return Html(
             '<a {root_attributes} class="{classes}"{link}{current}'
             ' hx-post="/_composeui/widget/{widget_id}"'
             """ hx-vals='{{"event": "triggered"}}' hx-swap="none"{key}>{label}</a>"""
@@ -384,7 +381,7 @@ class WebActionRenderer(WebRenderer[ActionView]):
         view = self._view
         if isinstance(view, (SaveAction, SaveAsAction)):
             # it fires the action, so it posts the page's form, a download as answer
-            return Markup(
+            return Html(
                 '<button {attributes} type="submit" form="{SAVE_FORM_ID}" name="trigger"'
                 ' value="{widget_id}" {CLOSE_DROPDOWN}{key}>{label}</button>'
             ).format(
@@ -396,8 +393,8 @@ class WebActionRenderer(WebRenderer[ActionView]):
                 label=label,
             )
         if isinstance(view, OpenFileAction):
-            accept = "" if self.accept is None else Markup(' accept="{}"').format(self.accept)
-            return Markup(
+            accept = "" if self.accept is None else Html(' accept="{}"').format(self.accept)
+            return Html(
                 '<label {attributes}>{label}<input type="file" name="file"{accept}'
                 ' hidden hx-post="/_composeui/state" hx-encoding="multipart/form-data"'
                 """ hx-trigger="change" hx-vals='{{"trigger": "{widget_id}"}}'"""
@@ -412,9 +409,9 @@ class WebActionRenderer(WebRenderer[ActionView]):
             )
         if isinstance(view, PickFileAction):
             types = ",".join(self.file_types)
-            accept = Markup(' accept="{}"').format(types) if types else ""
+            accept = Html(' accept="{}"').format(types) if types else ""
             # emptied once sent: picking the same file again is a change too
-            return Markup(
+            return Html(
                 '<label {attributes}>{label}<input type="file" name="file"{accept}'
                 ' hidden hx-post="/_composeui/widget/{widget_id}/file"'
                 ' hx-encoding="multipart/form-data" hx-trigger="change" hx-swap="none"'
@@ -428,7 +425,7 @@ class WebActionRenderer(WebRenderer[ActionView]):
                 CLOSE_DROPDOWN=_CLOSE_DROPDOWN,
                 key=key,
             )
-        return Markup(
+        return Html(
             '<button {attributes} type="button"'
             """ hx-post="/_composeui/widget/{widget_id}" hx-vals='{{"event": "triggered"}}'"""
             ' hx-swap="none" {CLOSE_DROPDOWN}{key}>{label}</button>'
@@ -479,11 +476,11 @@ class WebSeparatorRenderer(WebRenderer[SeparatorAction]):
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
         if self.is_in_toolbar:
-            return Markup(
+            return Html(
                 '<div {} role="separator"'
                 ' aria-orientation="vertical" class="mx-1 h-5 w-px bg-base-300"></div>'
             ).format(self._root_attributes(oob=oob))
-        return Markup('<li {} role="separator"><hr class="my-1 border-base-300 p-0"></li>').format(
+        return Html('<li {} role="separator"><hr class="my-1 border-base-300 p-0"></li>').format(
             self._root_attributes(oob=oob)
         )
 
@@ -517,17 +514,17 @@ class WebMenuButtonRenderer(WebRenderer[MenuButtonView]):
         # a focusable `div`, as daisyUI asks: Safari doesn't focus a clicked button, and
         # the dropdown opens while its trigger has the focus
         trigger = (
-            Markup(
+            Html(
                 '<div tabindex="0" role="button" class="btn {variant} gap-1 pr-3"'
                 ' aria-haspopup="menu">{text}<span class="opacity-60">{chevron}</span></div>'
             )
             if self.is_enabled
-            else Markup(
+            else Html(
                 '<div role="button" class="btn {variant} btn-disabled gap-1 pr-3"'
                 ' aria-disabled="true">{text}<span class="opacity-60">{chevron}</span></div>'
             )
         ).format(variant=variant, text=view.text, chevron=_icon("chevron"))
-        return Markup(
+        return Html(
             # `data-fit-dropdown`: the page's script keeps the list within the window
             '<div {root_attributes} data-variant="{kind}" data-fit-dropdown'
             ' class="dropdown self-start">'
@@ -574,8 +571,8 @@ class WebToolBarRenderer(WebRenderer[ToolBar]):
             ]
         )
         title = self._view.title
-        label = Markup(' aria-label="{}"').format(title) if title else ""
-        return Markup(
+        label = Html(' aria-label="{}"').format(title) if title else ""
+        return Html(
             '<div {root_attributes} role="toolbar"{label} class="flex items-center'
             ' gap-1">{join}</div>'
         ).format(

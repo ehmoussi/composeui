@@ -477,6 +477,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- The web backend writes its HTML faster. A window of 200 rows of a large table takes 5.7 ms
+  to render rather than 10.3 ms, and a server that shows a table of 25 rows at each click
+  spends 12% less CPU time per request.
+
 - On the web, an event no longer searches all the children of the main view for its router:
   its cost no longer grows with them. A click on a main view of 10,000 labels takes 48 µs on
   the server rather than 2.2 ms.

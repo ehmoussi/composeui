@@ -296,8 +296,10 @@ files, and delete `js/vendor/`.
   without the widget reporting it. Qt blocks the widget's signals in `refresh_attribute`, but
   not the signals of a child widget, such as the line edit of a date field. Textual sets the
   value under `prevent(...)` through a method of the widget, such as `ComposeInput.set_value`.
-- In `webcore`, build HTML with `Markup(template).format(...)` from `markupsafe`, which
-  escapes every value that is not `Markup` itself, never with an f-string.
+- In `webcore`, build HTML with `Html(template).format(...)` from `webcore/markup.py`, which
+  escapes every value that is not `Markup` itself, never with an f-string. `Html` is a
+  `Markup` that reads each template once: `Markup(template).format` reads it again at each
+  call.
 - The page's scripts in `webcore/static/` are classic scripts with JSDoc types, each one
   closure that shares only `window.ComposeUI`. Put a feature's
   code in the script of its domain (`page.js`, `tables.js`, `charts.js`, `maps.js`).

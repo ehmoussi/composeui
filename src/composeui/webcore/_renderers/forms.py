@@ -10,6 +10,7 @@ from typing_extensions import override
 from composeui.core.renderer import RendererContainer
 from composeui.core.view import FormLabelRowView, FormView, GroupFormView
 from composeui.webcore.changes import _DIRTY
+from composeui.webcore.markup import Html
 from composeui.webcore.webrenderer import WebRenderer, _fragment, _icon, _view_html
 
 
@@ -52,8 +53,8 @@ class WebFormLabelRenderer(WebRenderer[FormLabelRowView]):
         field = self._field_renderer()
         # a radio group or a checkbox is a `<div>`, which isn't labelable: its
         # `aria-labelledby` names it instead
-        target = Markup(' for="{}"').format(field.widget_id) if field.is_labelable else ""
-        return Markup(
+        target = Html(' for="{}"').format(field.widget_id) if field.is_labelable else ""
+        return Html(
             '<div {root_attributes} class="flex items-center gap-1">'
             '<label id="{text_id}"{target}'
             ' class="label text-sm font-medium text-base-content"'
@@ -74,7 +75,7 @@ class WebFormLabelRenderer(WebRenderer[FormLabelRowView]):
         """
         if not self.has_help():
             return Markup()
-        return Markup(
+        return Html(
             '<button type="button" popovertarget="{help_id}"'
             ' class="inline-flex cursor-pointer rounded-full text-base-content/40'
             " transition-colors hover:text-primary focus-visible:text-primary"
@@ -131,7 +132,7 @@ class WebFormRenderer(WebRenderer[FormView]):
         # its rows and its other views, e.g. a table; a view this backend doesn't support:
         # empty
         rows = Markup("").join(_view_html(view) for view in self._view.content_views)
-        return Markup(
+        return Html(
             "<fieldset {root_attributes}"
             ' class="{classes}"{disabled}>{legend}{rows}{fragment}</fieldset>'
         ).format(
@@ -161,7 +162,7 @@ class WebGroupFormRenderer(WebFormRenderer):
             classes="fieldset form-grid min-w-0 gap-4 rounded-box border border-base-300"
             " bg-base-200 p-4",
             legend=(
-                Markup(
+                Html(
                     '<legend class="fieldset-legend px-1 text-sm font-semibold text-primary">'
                     "{}</legend>"
                 ).format(title)

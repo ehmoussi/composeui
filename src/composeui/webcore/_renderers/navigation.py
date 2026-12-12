@@ -31,6 +31,7 @@ from composeui.core.view import (
 )
 from composeui.webcore.downloads import Downloads, OpenedUrl, downloads_marker
 from composeui.webcore.icons import icon_url
+from composeui.webcore.markup import Html
 from composeui.webcore.page import (
     NO_LINKS,
     get_page,
@@ -90,7 +91,7 @@ class WebSidebarRenderer(WebRenderer[SidebarView]):
     def to_html(self, *, oob: bool = False) -> Markup:
         title = self._view.title
         heading = (
-            Markup('<h2 class="font-semibold text-primary">{}</h2>').format(title) if title else ""
+            Html('<h2 class="font-semibold text-primary">{}</h2>').format(title) if title else ""
         )
         content = Markup("").join(
             _view_html(view) for view in self._view.children_views if _is_shown(view)
@@ -98,7 +99,7 @@ class WebSidebarRenderer(WebRenderer[SidebarView]):
         name = title or self._view.toggle_text
         retracted = "" if self._view.is_expanded else " data-retracted"
         # bottom padding keeps the last view clear of the fixed status bar
-        aside = Markup(
+        aside = Html(
             '<aside {root_attributes}{retracted} aria-label="{name}"'
             ' class="cui-sidebar flex min-h-full w-80 max-w-[85vw] flex-col gap-6 border-r'
             ' border-base-300 bg-base-100 p-4 pb-20">{heading}{content}</aside>'
@@ -122,7 +123,7 @@ class WebSidebarRenderer(WebRenderer[SidebarView]):
         text = self._view.toggle_text
         # posted by the page's script on a wide screen only, once the column has changed,
         # with whether it is now expanded
-        return Markup(
+        return Html(
             '<button id="{widget_id}-toggle" type="button"{swap}'
             ' class="btn btn-ghost btn-square btn-sm"'
             ' data-sidebar-toggle="{drawer_id}" aria-controls="{widget_id}"'
@@ -152,7 +153,7 @@ class WebSidebarRenderer(WebRenderer[SidebarView]):
 
     def drawer_html(self, content: str) -> Markup:
         """Lay out `content`, the pages' column, beside the sidebar, in a drawer on a phone."""
-        return Markup(
+        return Html(
             '<div class="cui-drawer drawer lg:drawer-open">'
             '<input id="{drawer_id}" type="checkbox" class="drawer-toggle"'
             ' tabindex="-1" aria-hidden="true">'
@@ -258,11 +259,11 @@ class WebRouterRenderer(WebRenderer[Router]):
             assert isinstance(page.renderer, WebRenderer)  # a page's, which the web has
             if page.route == self._view.current_route:
                 slots.append(
-                    Markup('<div data-route="{route}">{to_html}</div>').format(
+                    Html('<div data-route="{route}">{to_html}</div>').format(
                         route=page.route, to_html=page.renderer.to_html()
                     )
                 )
-        return Markup("<div {}>{}</div>").format(
+        return Html("<div {}>{}</div>").format(
             self._root_attributes(oob=oob), Markup("").join(slots)
         )
 
@@ -273,7 +274,7 @@ class WebRouterRenderer(WebRenderer[Router]):
             if isinstance(page.action.renderer, WebActionRenderer)
         )
         # a row of its own under the brand on a narrow screen, next to it on a wider one
-        return Markup(
+        return Html(
             '<nav aria-label="Pages" data-cui="page_tabs" class="tabs tabs-box tabs-sm order-last'
             ' w-full flex-nowrap overflow-x-auto sm:order-none sm:w-auto">{}</nav>'
         ).format(links)
@@ -297,12 +298,12 @@ class WebLinkRenderer(WebRenderer[LinkView]):
         view = self._view
         # its text and address too: a stale page's link may no longer be the same
         values = {"event": "click", "text": view.text, "address": view.address}
-        post = Markup(
+        post = Html(
             """ hx-post="/_composeui/widget/{}" hx-vals='{}'"""
             ' hx-swap="none"'
         ).format(self.widget_id, json.dumps(values))
         if view.address and self.is_enabled:
-            return Markup(
+            return Html(
                 '<a {root_attributes} class="link link-primary self-start"{link}{post}>{text}</a>'
             ).format(
                 root_attributes=self._root_attributes(oob=oob),
@@ -311,7 +312,7 @@ class WebLinkRenderer(WebRenderer[LinkView]):
                 text=view.text,
             )
         disabled = "" if self.is_enabled else " disabled"
-        return Markup(
+        return Html(
             '<button {root_attributes} type="button" class="link link-primary self-start"'
             "{post}{disabled}>{text}</button>"
         ).format(
@@ -348,7 +349,7 @@ class WebBreadcrumbRenderer(WebRenderer[BreadcrumbView]):
         items: list[Markup] = []
         for index, crumb in enumerate(crumbs):
             if index == len(crumbs) - 1:
-                last = Markup('<li><span aria-current="page">{}</span></li>')
+                last = Html('<li><span aria-current="page">{}</span></li>')
                 items.append(last.format(crumb.text))
                 continue
             # the crumb's text and address too: a stale page's crumb may no longer be there
@@ -358,25 +359,25 @@ class WebBreadcrumbRenderer(WebRenderer[BreadcrumbView]):
                 "text": crumb.text,
                 "address": crumb.address,
             }
-            post = Markup(
+            post = Html(
                 """ hx-post="/_composeui/widget/{}" hx-vals='{}'"""
                 ' hx-swap="none"'
             ).format(self.widget_id, json.dumps(values))
             if crumb.address and self.is_enabled:
                 items.append(
-                    Markup('<li><a class="link link-primary"{}{}>{}</a></li>').format(
+                    Html('<li><a class="link link-primary"{}{}>{}</a></li>').format(
                         link_attributes(crumb.address), post, crumb.text
                     )
                 )
             else:
                 disabled = "" if self.is_enabled else " disabled"
                 items.append(
-                    Markup(
+                    Html(
                         '<li><button type="button" class="link link-primary"{}{}>{}</button></li>'
                     ).format(post, disabled, crumb.text)
                 )
         # daisyUI's breadcrumbs draw a separator between the items
-        return Markup(
+        return Html(
             '<nav {root_attributes} aria-label="{label}" class="breadcrumbs text-sm">'
             "<ul>{items}</ul></nav>"
         ).format(
@@ -450,7 +451,7 @@ def _theme_choice(scheme: ColorScheme) -> str:
 
 def _theme_toggle(title: str, *, oob: bool = False) -> Markup:
     swap = Markup(' hx-swap-oob="true"') if oob else ""
-    return Markup(
+    return Html(
         '<div id="{id}"{swap} tabindex="0" role="button"'
         ' class="theme-toggle btn btn-ghost btn-sm btn-square"'
         ' aria-label="{title}" title="{title}">{icons}</div>'
@@ -459,7 +460,7 @@ def _theme_toggle(title: str, *, oob: bool = False) -> Markup:
 
 def _theme_text(scheme: ColorScheme, text: str, *, oob: bool = False) -> Markup:
     swap = Markup(' hx-swap-oob="innerHTML"') if oob else ""
-    return Markup('<span id="{}"{}>{}</span>').format(
+    return Html('<span id="{}"{}>{}</span>').format(
         _THEME_TEXT_IDS.format(scheme.value), swap, text
     )
 
@@ -477,12 +478,12 @@ def theme_menu_html(tr: Callable[[str], str], *, oob: bool = False) -> Markup:
         )
     # picked by `page.js`, which also closes the dropdown
     options = Markup("").join(
-        Markup(
+        Html(
             '<li><button type="button" class="theme-option" data-theme-option="{}">{}</button></li>'
         ).format(_theme_choice(scheme), _theme_text(scheme, text))
         for scheme, text in texts
     )
-    return Markup(
+    return Html(
         '<div class="dropdown dropdown-end">{}'
         '<ul tabindex="0" class="menu dropdown-content z-30 mt-2 w-40 rounded-box border'
         ' border-base-300 bg-base-100 p-2 shadow-lg">{}</ul></div>'
@@ -605,7 +606,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
         target = self._target
         # bottom padding keeps the last row clear of the fixed status bar; the notification
         # goes above the card, outside it: it isn't the page's content
-        main = Markup(
+        main = Html(
             # as wide as it may be, also as a column's item when a view fills the page
             '<main data-cui="content" class="mx-auto w-full {} px-4 pt-8 pb-20">'
             "{}"
@@ -629,7 +630,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
         return get_page(
             self._view.title,
             # sticky: the menus stay at hand however long the form is
-            Markup(
+            Html(
                 '<header data-cui="header" class="navbar sticky top-0 z-20 min-h-14{wrap} gap-3'
                 " border-b border-base-300"
                 ' bg-base-100 px-4">'
@@ -692,10 +693,10 @@ class WebMainRenderer(MainRenderer[MainView, str]):
         email = (
             Markup("")
             if user.email is None
-            else Markup('<li class="menu-title truncate normal-case">{}</li>').format(user.email)
+            else Html('<li class="menu-title truncate normal-case">{}</li>').format(user.email)
         )
         swap = Markup(' hx-swap-oob="true"') if oob else ""
-        return Markup(
+        return Html(
             '<div id="cui-user-menu"{swap} data-cui="user-menu" class="dropdown dropdown-end">'
             '<div tabindex="0" role="button" class="btn btn-ghost btn-sm max-w-48 gap-2">'
             '{icon}<span class="truncate">{name}</span></div>'
@@ -717,12 +718,12 @@ class WebMainRenderer(MainRenderer[MainView, str]):
         title = self._view.title
         url = self._app_icon_url()
         badge = (
-            Markup(
+            Html(
                 '<span aria-hidden="true" class="grid size-8 shrink-0 place-items-center'
                 ' rounded-field bg-primary text-sm font-bold text-primary-content">{}</span>'
             ).format(title.strip()[:1].upper())
             if url is None
-            else Markup(
+            else Html(
                 '<img src="{}" alt="" aria-hidden="true" class="size-8 shrink-0 object-contain">'
             ).format(url)
         )
@@ -730,7 +731,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
         return (
             # on a narrow screen, the title gives way to the header's buttons rather than
             # pushing them to a row of their own
-            Markup(
+            Html(
                 '<div id="cui-brand"{swap} data-cui="brand" class="flex min-w-0 flex-1 basis-0'
                 ' items-center gap-2 sm:flex-none sm:basis-auto">'
                 "{badge}"

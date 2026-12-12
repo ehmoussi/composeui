@@ -13,6 +13,7 @@ from composeui.core._views.files import is_within_roots, upload_summary, with_ex
 from composeui.core.renderer import ViewLike
 from composeui.core.view import CellKind
 from composeui.webcore._renderers.inputs import InputViewLike, _WebTextFieldRenderer
+from composeui.webcore.markup import Html
 from composeui.webcore.serverfiles import (
     has_extension,
     is_item_name,
@@ -246,7 +247,7 @@ class _ServerFiles:
         """Get the dialog, hidden while closed or disabled."""
         is_open = self.is_open and is_enabled
         title_id = f"{self.dialog_id}-title"
-        return Markup(
+        return Html(
             '<dialog id="{dialog_id}" class="modal" data-dialog{hidden}{swap}'
             ' aria-labelledby="{title_id}" hx-trigger="cancel"{close}>'
             '<div class="modal-box flex flex-col gap-3">'
@@ -305,7 +306,7 @@ class _ServerFiles:
                     message = texts.partial_folder
         # swapped with the list: the folder it picks is the one the list shows
         action = self._action_html(texts, oob=True) if oob else ""
-        return Markup(
+        return Html(
             '<div id="{dialog_id}-list" class="flex flex-col gap-3"{swap}>'
             '<p class="break-all font-mono text-sm">{folder}</p>{message}'
             '<ul class="menu max-h-96 w-full flex-nowrap overflow-y-auto">{items}</ul>'
@@ -316,7 +317,7 @@ class _ServerFiles:
             swap=Markup(' hx-swap-oob="true"') if oob else "",
             folder="" if folder is None else str(folder),
             message=(
-                Markup('<p role="status" class="text-sm text-warning">{}</p>').format(message)
+                Html('<p role="status" class="text-sm text-warning">{}</p>').format(message)
                 if message
                 else ""
             ),
@@ -328,7 +329,7 @@ class _ServerFiles:
         """Get the box of the file's name, Enter saving it, or the question to replace it."""
         name_id = f"{self.dialog_id}-name"
         if self._replacing is not None:
-            return Markup(
+            return Html(
                 '<div role="alert" class="flex flex-col gap-2"><p>{question}</p>'
                 '<div class="flex justify-end gap-2"><button type="button" class="btn"'
                 "{keep} autofocus>{cancel}</button>"
@@ -341,7 +342,7 @@ class _ServerFiles:
                 replace=self._post({"event": "browse-replace"}),
                 replace_text=texts.replace,
             )
-        return Markup(
+        return Html(
             '<label class="flex flex-col gap-1" for="{name_id}">{label}'
             '<input id="{name_id}" class="input w-full" type="text" name="name" value="{name}"'
             ' autocomplete="off"{invalid}{post} hx-trigger="enter-key"></label>'
@@ -361,7 +362,7 @@ class _ServerFiles:
         if self.kind == "file":
             return Markup()
         is_folder = self.kind == "folder"
-        return Markup(
+        return Html(
             '<button id="{dialog_id}-action" type="button" class="btn btn-primary"{swap}'
             "{post}{include}{closes}{disabled}>{text}</button>"
         ).format(
@@ -370,7 +371,7 @@ class _ServerFiles:
             post=self._post({"event": "browse-choose" if is_folder else "browse-save"}),
             # a folder is picked at once; a file to save may be refused, or exist
             include=(
-                Markup("") if is_folder else Markup(' hx-include="#{}-name"').format(self.dialog_id)
+                Markup("") if is_folder else Html(' hx-include="#{}-name"').format(self.dialog_id)
             ),
             closes=" data-close-dialog" if is_folder else "",
             disabled=" disabled" if self._folder is None or self._replacing else "",
@@ -380,7 +381,7 @@ class _ServerFiles:
     def _item_html(self, event: str, name: str, text: str, icon: str, *, is_first: bool) -> Markup:
         # a file's closes the dialog first, as a dialog's answer does
         closes = " data-close-dialog" if event == "browse-file" else ""
-        return Markup(
+        return Html(
             '<li><button type="button"{post}{closes}{autofocus}>{icon}'
             '<span class="break-all">{text}</span></button></li>'
         ).format(
@@ -392,7 +393,7 @@ class _ServerFiles:
         )
 
     def _post(self, values: Mapping[str, str]) -> Markup:
-        return Markup(""" hx-post="/_composeui/widget/{}" hx-vals='{}' hx-swap="none\"""").format(
+        return Html(""" hx-post="/_composeui/widget/{}" hx-vals='{}' hx-swap="none\"""").format(
             self._widget_id, json.dumps(values)
         )
 
@@ -514,7 +515,7 @@ class _WebPathInputRenderer(_WebTextFieldRenderer[TPathView]):
         disabled = "" if self.is_enabled else " disabled"
         if self._view.server_roots:
             focuses, self._focuses_browse = self._focuses_browse, False
-            browse = Markup(
+            browse = Html(
                 '<button id="{widget_id}-browse" type="button" class="btn btn-square"'
                 ' aria-label="{text}" title="{text}" hx-post="/_composeui/widget/{widget_id}"'
                 """ hx-vals='{{"event": "browse"}}' hx-swap="none"{autofocus}{disabled}>"""
@@ -525,10 +526,10 @@ class _WebPathInputRenderer(_WebTextFieldRenderer[TPathView]):
                 autofocus=" autofocus" if focuses else "",
                 disabled=disabled,
             )
-            picker = browse + self._files_html(oob=False)
+            picker: Markup = browse + self._files_html(oob=False)
         else:
             picker = self._picker_html(disabled)
-        return Markup(
+        return Html(
             '<div {root_attributes} class="flex gap-1" data-file-path>'
             '<input id="{widget_id}-field"{row_attributes}'
             ' class="input w-full" type="text" name="value"'
@@ -667,7 +668,7 @@ class WebFilePathInputRenderer(_WebPathInputRenderer[FilePathInputViewLike]):
     @override
     def _picker_html(self, disabled: str) -> Markup:
         types = ",".join(self.file_types)
-        return Markup(
+        return Html(
             '<button id="{widget_id}-browse" type="button" class="btn btn-square"'
             ' aria-label="{browse}" title="{browse}" data-file-browse{disabled}>…</button>'
             # emptied once sent: picking the same file again is a change too
@@ -679,7 +680,7 @@ class WebFilePathInputRenderer(_WebPathInputRenderer[FilePathInputViewLike]):
             widget_id=self.widget_id,
             browse=self._view.browse_text,
             disabled=disabled,
-            accept=Markup(' accept="{}"').format(types) if types else "",
+            accept=Html(' accept="{}"').format(types) if types else "",
         )
 
     @override
@@ -687,7 +688,7 @@ class WebFilePathInputRenderer(_WebPathInputRenderer[FilePathInputViewLike]):
         if not self._view.has_reload:
             return Markup()
         reload = self._view.reload_text
-        return Markup(
+        return Html(
             '<button id="{widget_id}-reload" type="button" class="btn btn-square"'
             ' aria-label="{reload}" title="{reload}" hx-post="/_composeui/widget/{widget_id}"'
             """ hx-vals='{{"event": "reload"}}' hx-swap="none"{disabled}>"""
@@ -870,7 +871,7 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
     def _name_html(self, *, oob: bool = False) -> Markup:
         # beside the button, its space only once it has a name: an empty name takes no room
         # in a row of buttons. Not hidden: a live region must be shown to be read out.
-        return Markup('<span id="{}-name"{} aria-live="polite"{}>{}</span>').format(
+        return Html('<span id="{}-name"{} aria-live="polite"{}>{}</span>').format(
             self.widget_id,
             Markup() if self._view.drop_area else Markup(' class="ms-2 empty:ms-0"'),
             Markup(' hx-swap-oob="true"') if oob else Markup(),
@@ -885,7 +886,7 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
             return self._name_html(oob=True)
         disabled = "" if self.is_enabled else " disabled"
         types = ",".join(self.file_types)
-        return Markup(
+        return Html(
             '<div {root_attributes}{row_attributes} role="group"{area_attributes}>{area_texts}'
             '<button type="button" class="btn" data-file-browse{disabled}>{browse}</button>'
             # emptied once sent: picking the same file again is a change too. Hidden by its
@@ -904,7 +905,7 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
             disabled=disabled,
             browse=self._view.browse_text,
             multiple=Markup(" multiple") if self._view.multiple else "",
-            accept=Markup(' accept="{}"').format(types) if types else "",
+            accept=Html(' accept="{}"').format(types) if types else "",
             widget_id=self.widget_id,
             uploading=self._view.uploading_text,
             name=self._name_html(),
@@ -925,11 +926,11 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
         if not view.drop_area:
             return Markup()
         hint = (
-            Markup('<span class="text-sm opacity-70">{}</span>').format(view.drop_hint_text)
+            Html('<span class="text-sm opacity-70">{}</span>').format(view.drop_hint_text)
             if view.drop_hint_text
             else Markup()
         )
-        return Markup('<span class="font-semibold">{}</span>{}').format(view.drop_text, hint)
+        return Html('<span class="font-semibold">{}</span>{}').format(view.drop_text, hint)
 
     @property
     def files(self) -> tuple[UploadedFile, ...]:
