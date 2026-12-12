@@ -1512,43 +1512,65 @@ def test_a_session_used_while_another_is_saved_stays_in_memory() -> None:
 
 
 @define_view
-class _LoadedNotesMainView(MainView):
-    """A large table whose source the app gives again on each `loaded`, as a study opens."""
+class _NotesMainView(MainView):
+    """A large table whose source the app gives on a signal, not in the study."""
 
     notes: SourceTableView = Factory(SourceTableView)
+
+    def _show_notes(self) -> None:
+        self.notes.source = ListSource(_Note, {"text": "Note"}, [_Note("from the study")])
+
+
+@define_view
+class _LoadedNotesMainView(_NotesMainView):
+    """The notes given again on each `loaded`, as a study opens."""
 
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.loaded.connect(self._show_notes)
 
-    def _show_notes(self) -> None:
-        self.notes.source = ListSource(_Note, {"text": "Note"}, [_Note("from the study")])
+
+@define_view
+class _RestoredNotesMainView(_NotesMainView):
+    """The notes given again on `session_restored`, as the session wakes."""
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.session_restored.connect(self._show_notes)
 
 
-class _IdleNotesApp(WebModelApplication[_LoadedNotesMainView, _ReleasedModel]):
-    """`_LoadedNotesMainView` served, its sessions saved to disk once idle on the test's clock."""
+class _IdleNotesApp(WebModelApplication[_NotesMainView, _ReleasedModel]):
+    """Notes served, their sessions saved to disk once idle on the test's clock."""
 
-    def __init__(self) -> None:
+    def __init__(self, build_main_view: Callable[[], _NotesMainView]) -> None:
         super().__init__(
-            build_main_view=_LoadedNotesMainView,
+            build_main_view=build_main_view,
             build_model=_ReleasedModel,
             settings=_IDLE,
         )
-        self.session_views: list[_LoadedNotesMainView] = []
+        self.session_views: list[_NotesMainView] = []
         self.models: list[_ReleasedModel] = []
 
     @override
-    def setup_model(self, main_view: _LoadedNotesMainView, model: _ReleasedModel) -> None:
+    def setup_model(self, main_view: _NotesMainView, model: _ReleasedModel) -> None:
         self.session_views.append(main_view)
         self.models.append(model)
 
 
-@pytest.mark.parametrize("loads_by", ["wake", "new"])
+@pytest.mark.parametrize(
+    ("build_main_view", "loads_by"),
+    [
+        (_LoadedNotesMainView, "wake"),
+        (_LoadedNotesMainView, "new"),
+        (_RestoredNotesMainView, "wake"),
+    ],
+)
 def test_a_session_whose_table_source_a_study_gives_again_goes_to_disk_again(
-    loads_by: str,
+    build_main_view: Callable[[], _NotesMainView], loads_by: str
 ) -> None:
-    app = _IdleNotesApp()
+    app = _IdleNotesApp(build_main_view)
     clock = _Clock()
     with (
         mock.patch.object(session_module, "time", clock),

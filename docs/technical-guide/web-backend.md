@@ -686,7 +686,8 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
 
   **Save conditions.** A new large-table source prevents a save if the app set it after the
   last `loaded`. The session records these sources after a request that emitted `loaded`,
-  including its reactive methods. It also records them after `open_saved` and Open.
+  including its reactive methods. It also records them after `open_saved`, once
+  `session_restored`'s callbacks gave theirs, and after Open.
   The save includes the initial state for comparison with changed code (`code_edits`) only
   when the store uses a `--reload` server's directory or a session folder. Otherwise the same
   code opens the state. A field whose default changes on every build, such as a date, could look

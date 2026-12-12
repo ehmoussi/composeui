@@ -228,11 +228,15 @@ def test_a_state_that_no_longer_fits_is_dropped_with_the_language_it_was_shown_i
     save_reloaded_state(previous, None)
     changed = _CountMainView()
 
+    restored: list[str] = []
+    changed.session_restored.connect(lambda: restored.append("restored"))
+
     load_reloaded_state(changed, None)
 
     assert "is dropped" in caplog.text
     assert changed.language == "en"  # as the app starts
     assert changed.count == 0
+    assert restored == []  # the session starts anew: nothing of the user's is back
 
 
 @define_view
@@ -407,6 +411,43 @@ def test_a_reload_shows_the_tabs_shown_but_one_that_the_code_removed(tmp_path: P
     assert (reloaded.tabs.current_index, reloaded.more.current_index) == (2, 1)
     assert (edited.tabs.current_index, edited.more.current_index) == (0, 1)
     assert edited.added.current_index == 1  # as the code starts it
+
+
+def test_a_reload_emits_session_restored_after_loaded_once_the_session_s_fields_are_back(
+    tmp_path: Path,
+) -> None:
+    previous = _TwoTabsMainView()
+    previous.tabs.current_index = 2
+    previous.state_filepath = tmp_path / "pipes.json"
+    save_reloaded_state(previous, None, tmp_path)
+    reloaded = _TwoTabsMainView()
+    seen: list[object] = []
+    reloaded.loaded.connect(lambda: seen.append("loaded"))
+    reloaded.session_restored.connect(
+        lambda: seen.append((reloaded.tabs.current_index, reloaded.state_filepath))
+    )
+
+    load_reloaded_state(reloaded, None, tmp_path)
+
+    assert seen == ["loaded", (2, tmp_path / "pipes.json")]
+
+
+@pytest.mark.parametrize("unsaved", [False, True])
+def test_what_session_restored_sets_is_no_change_of_the_user_s(
+    tmp_path: Path, unsaved: bool
+) -> None:
+    previous = _CountMainView()
+    previous._mark_saved()  # noqa: SLF001 (as the app's start does)
+    if unsaved:
+        previous.count = 1
+    save_reloaded_state(previous, None, tmp_path)
+    reloaded = _CountMainView()
+    reloaded.session_restored.connect(lambda: setattr(reloaded, "count", 5))
+
+    load_reloaded_state(reloaded, None, tmp_path)
+
+    assert reloaded.count == 5
+    assert reloaded.has_unsaved_changes() is unsaved
 
 
 def test_only_composeui_s_own_code_needs_a_new_process(tmp_path: Path) -> None:

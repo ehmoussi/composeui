@@ -28,12 +28,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from composeui.core._files import hold_scratch, scratch_directory
+from composeui.core._views.base import made_signal
 from composeui.core._views.main import _RELOADED_STATE, load_session_data, session_data
+from composeui.core.jobs import starting_study
 from composeui.core.model import InvalidStateError
 from composeui.core.study import open_study, save_study
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator, Sequence
+    from collections.abc import Callable, Generator, Iterator, Sequence
     from types import FrameType
 
     from composeui.core.model import Model
@@ -284,12 +286,18 @@ def save_reloaded_state(
 
 
 def load_reloaded_state(
-    main_view: MainView, model: Model | None, directory: Path | None = None
+    main_view: MainView,
+    model: Model | None,
+    directory: Path | None = None,
+    *,
+    before_restored: Callable[[], None] | None = None,
 ) -> None:
     """Open the state the previous run saved, if any and if it still fits the app.
 
     From `directory`, else the one the supervisor shares with the app. A field whose initial
-    value changed in the code takes the new value, not the one saved.
+    value changed in the code takes the new value, not the one saved. The main view emits
+    `loaded` as the study opens, then `session_restored` once its other fields are set
+    again, after `before_restored`.
     """
     directory = _state_directory() if directory is None else directory
     if not (directory / _STUDY_NAME).exists():
@@ -334,11 +342,19 @@ def load_reloaded_state(
         and isinstance(study_file[1], int)
         else None
     )
-    if session.get("unsaved") is True:
-        main_view._mark_unsaved()  # noqa: SLF001 (the study opened is the scratch save's)
     views = session.get("views")
     if isinstance(views, dict):
         load_session_data(main_view, views)
+    if before_restored is not None:
+        before_restored()
+    if made_signal(main_view, "session_restored") is not None:  # else none sets anything
+        # what its callbacks set and start is the session's start, as `loaded`'s, not the
+        # user's change
+        with starting_study(main_view.jobs):
+            main_view.session_restored.emit()
+        main_view._mark_saved()  # noqa: SLF001 (as `open_study` does after `loaded`)
+    if session.get("unsaved") is True:
+        main_view._mark_unsaved()  # noqa: SLF001 (the study opened is the scratch save's)
 
 
 def _with_code_edits(saved: dict[str, Any], previous: Any, code: dict[str, Any]) -> dict[str, Any]:

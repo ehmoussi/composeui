@@ -490,6 +490,10 @@ class MainView(View):
     #: study of ``-f`` or a new one, and after New and Open (after `Model.loaded`). The app
     #: gives again then what a study doesn't hold, such as the source of a large table
     loaded: SignalNoArgs = attrs.Factory(SignalNoArgs)
+    #: emitted once a session saved and opened again is where the user left it: after
+    #: `loaded`, with the `SESSION` fields, such as the tab shown, set again. On a reload
+    #: and as a web session wakes from disk; never after New or Open
+    session_restored: SignalNoArgs = attrs.Factory(SignalNoArgs)
     #: the study file last opened or saved, and its modification time then (``st_mtime_ns``):
     #: Save asks before it writes over a file changed on disk since. None: not known
     _study_file: Optional[tuple[str, int]] = attrs.field(

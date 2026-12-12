@@ -627,16 +627,17 @@ Read this section before other people use the app, on a network or behind a reve
   consoles, and the `SESSION` fields (see
   [Saving and loading state](building-views.md#saving-and-loading-state)). What a callback set
   and a study doesn't hold, such as a label's text, an image or a table's `cell_styles`, comes
-  back only if the app gives it again on `loaded`. Sessions on disk don't count in
-  `max_sessions`. At most 10 000 are on disk (`max_saved_sessions`): past it, idle sessions stay
-  in memory. A session on disk ends after `session_ttl` too, and the server removes the sessions
-  on disk when it stops.
+  back only if the app gives it again on `loaded`, or on `session_restored` for what depends on
+  the `SESSION` fields. Sessions on disk don't count in `max_sessions`. At most 10 000 are on
+  disk (`max_saved_sessions`): past it, idle sessions stay in memory. A session on disk ends
+  after `session_ttl` too, and the server removes the sessions on disk when it stops.
 - **A session stays in memory while it holds what it can't save.** It stays while:
   - a job runs, or a request is in progress;
   - the page has a file of `MainView.download` to fetch, or a page of `open_url` to open;
   - a dialog is open;
-  - a large table shows a source that the app gave other than on `loaded`, for example from a
-    file that the user chose (a source given on `loaded` comes back as the session wakes);
+  - a large table shows a source that the app gave other than on `loaded` or
+    `session_restored`, for example from a file that the user chose (a source given on one of
+    them comes back as the session wakes);
   - a console holds text, or an upload view holds a file, in a
     [list of views](organizing-the-window.md#a-list-of-views);
   - `MainView.can_hibernate` returns False. Override it when a session holds something that its
