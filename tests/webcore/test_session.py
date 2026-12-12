@@ -73,6 +73,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
+    from starlette.applications import Starlette
+
     from composeui.core.jobs import Job
     from composeui.core.registry import RendererType
 
@@ -214,8 +216,8 @@ class _SharedGuestbook(DatabaseModel):
     book: _SharedBook
 
 
-def test_a_browser_s_write_to_a_shared_database_shows_in_another_s_page_as_it_follows() -> None:
-    models: list[_SharedGuestbook] = []
+def _guestbook_server() -> tuple[Starlette, list[HelloMainView]]:
+    """Get a server whose sessions sign a shared book, and each session's main view."""
     views: list[HelloMainView] = []
 
     # a database of its own: the process keeps one per class, with its rows, past the test
@@ -224,10 +226,6 @@ def test_a_browser_s_write_to_a_shared_database_shows_in_another_s_page_as_it_fo
 
     class Guestbook(_SharedGuestbook):
         book = shared(OwnBook)
-
-    def build_model() -> _SharedGuestbook:
-        models.append(Guestbook())
-        return models[-1]
 
     class GuestbookApp(WebModelApplication[HelloMainView, _SharedGuestbook]):
         @override
@@ -241,7 +239,7 @@ def test_a_browser_s_write_to_a_shared_database_shows_in_another_s_page_as_it_fo
         model.book.signatures.changed.connect(show)
 
     app = GuestbookApp(
-        build_main_view=HelloMainView, build_model=build_model, setup_model=show_signatures
+        build_main_view=HelloMainView, build_model=Guestbook, setup_model=show_signatures
     )
     name = app.main_view.form.name
 
@@ -249,24 +247,56 @@ def test_a_browser_s_write_to_a_shared_database_shows_in_another_s_page_as_it_fo
     def sign(*, view: NameRowView, model: _SharedGuestbook) -> None:
         model.book.signatures.add(view.text)
 
-    web = app.create_starlette_app()
+    return app.create_starlette_app(), views
+
+
+def test_a_browser_s_write_to_a_shared_database_shows_in_another_s_page_as_it_follows() -> None:
+    web, views = _guestbook_server()
     with _Browser(web) as alice, _Browser(web) as bob:
         alice.get("/")
         poller = _element(bob.get("/").text, "cui-jobs").attributes
         alice_view, bob_view = views
-        bob_told = threading.Event()
-        # after the session's own callback, under its lock: its views have changed
-        models[1].book.signatures.changed.connect(bob_told.set)
+        shown = bob_view.summary.text
 
         field_id = _field_id(alice_view.form.name)
         alice.post(f"/_composeui/widget/{field_id}", data={"value": "Alice", "event": "change"})
-        assert bob_told.wait(30)
+        assert bob_view.summary.text == shown  # the write ran no code of bob's session
 
         # what bob's page asks for, every FOLLOW_POLL_MS, with no job running
         assert poller["hx-trigger"] == f"load delay:{FOLLOW_POLL_MS}ms"
         polled = bob.get(str(poller["hx-get"])).text
         assert _swapped(polled, _widget_id(bob_view.summary.renderer)).text == "Alice"
         assert _element(polled, "cui-jobs").attributes["hx-get"] == poller["hx-get"]  # on
+
+
+def test_a_browser_s_write_to_a_shared_database_shows_in_another_s_next_event() -> None:
+    web, views = _guestbook_server()
+    with _Browser(web) as alice, _Browser(web) as bob:
+        alice.get("/")
+        bob.get("/")
+        alice_view, bob_view = views
+        field_id = _field_id(alice_view.form.name)
+        alice.post(f"/_composeui/widget/{field_id}", data={"value": "Alice", "event": "change"})
+
+        # bob picks a style, which writes nothing: its answer has the write, before any poll
+        style_id = _field_id(bob_view.form.style)
+        answer = bob.post(
+            f"/_composeui/widget/{style_id}", data={style_id: "FORMAL", "event": "change"}
+        ).text
+        assert _swapped(answer, _widget_id(bob_view.summary.renderer)).text == "Alice"
+
+
+def test_a_browser_s_write_to_a_shared_database_shows_in_another_s_page_loaded_again() -> None:
+    web, views = _guestbook_server()
+    with _Browser(web) as alice, _Browser(web) as bob:
+        alice.get("/")
+        bob.get("/")
+        alice_view, bob_view = views
+        field_id = _field_id(alice_view.form.name)
+        alice.post(f"/_composeui/widget/{field_id}", data={"value": "Alice", "event": "change"})
+
+        page = bob.get("/").text  # e.g. bob's reload: the page shows what changed since
+        assert _element(page, _widget_id(bob_view.summary.renderer)).text == "Alice"
 
 
 @define_view

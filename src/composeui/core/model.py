@@ -11,8 +11,6 @@ if TYPE_CHECKING:
 
     from typing_extensions import Unpack
 
-    from composeui.core.view import MainView
-
 __all__ = ["InvalidStateError", "Model", "RefusedError"]
 
 
@@ -96,12 +94,15 @@ class Model:
         """
         return None
 
-    def _set_main_view(self, main_view: MainView) -> None:
-        """Know the main view of the model's session, which the app gives it once wired."""
-
     def _follows_others(self) -> bool:
         """Tell whether other sessions' writes reach this one, e.g. a shared database's."""
         return False
+
+    def _catch_up(self) -> None:
+        """Emit the changes other sessions made since the last call, e.g. to a shared database.
+
+        On the session's own thread, at its requests: no other session's write calls it.
+        """
 
     def loaded(self) -> None:
         """React once New or Open has put both the views and the data in place.

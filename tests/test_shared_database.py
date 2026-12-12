@@ -15,17 +15,15 @@ import weakref
 import zipfile
 from contextlib import closing
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Optional, Union
+from typing import Any, Callable, Optional, Union
 
 import pytest
 from attrs import Factory
 from typing_extensions import override
 
-from composeui.core import sqlitemodel
 from composeui.core.application import ModelApplication
 from composeui.core.jobs import Job
 from composeui.core.model import InvalidStateError
-from composeui.core.registry import RendererType
 from composeui.core.sqlitemodel import (
     DatabaseModel,
     ReadOnlyDatabaseError,
@@ -36,9 +34,6 @@ from composeui.core.sqlitemodel import (
     table,
 )
 from composeui.core.view import LabelView, MainView, define_view
-
-if TYPE_CHECKING:
-    from pytestqt.qtbot import QtBot
 
 #: seconds a test waits at most for a thread or a process
 _TIMEOUT = 30.0
@@ -105,167 +100,141 @@ def _pickups_model(
     return PickupsModel
 
 
-class _Seen:
-    """What a session's views would show at each notice, for a test to wait on."""
+class _Shows:
+    """An app whose summary shows the shared names, and how many times it showed them."""
 
-    def __init__(self, model: _BookModel) -> None:
-        self._model = model
-        self._condition = threading.Condition()
-        self.texts: list[list[str]] = []
-        model.book.names.changed.connect(self._told)
+    def __init__(self, model_type: type[_BookModel]) -> None:
+        self.app, self.threads = _book_app(model_type)
+        self.main_view = self.app.main_view
+        self.model = self.app.model
+        self.shown = self.main_view.summary.text
+        self.calls = 0
+        self.model.book.names.changed.connect(self._count)
 
-    def _told(self) -> None:
-        texts = self._model.book.names.texts()
-        with self._condition:
-            self.texts.append(texts)
-            self._condition.notify_all()
+    def _count(self) -> None:
+        self.calls += 1
 
-    def wait_for(self, text: str) -> None:
-        """Wait until a notice shows `text`: the notices taken before it are over."""
-        with self._condition:
-            assert self._condition.wait_for(
-                lambda: any(text in texts for texts in self.texts), _TIMEOUT
-            )
+    def take(self) -> str:
+        """Take the other sessions' writes, as a request does, and get the summary."""
+        self.main_view.jobs.wait()
+        return self.main_view.summary.text
 
 
-def _wait_for_notices(database: SqliteDatabase) -> None:
-    """Wait until the sessions are told of the changes made so far: their threads are over."""
-    name = f"composeui-{type(database).__name__}-notices"
-    for thread in threading.enumerate():
-        if thread.name == name:
-            thread.join(_TIMEOUT)
-            assert not thread.is_alive()
-
-
-def test_a_write_in_one_session_is_read_and_told_in_the_other_on_another_thread() -> None:
+def test_a_write_in_one_session_is_read_at_once_and_told_in_the_other_at_its_request() -> None:
     model_type = _book_model()
-    with closing(model_type()) as alice, closing(model_type()) as bob:
-        told: list[tuple[str, bool]] = []
+    bob = _Shows(model_type)
+    with closing(model_type()) as alice, closing(bob.model):
+        alice_told: list[bool] = []
         alice.book.names.changed.connect(
-            lambda: told.append(("alice", threading.current_thread() is threading.main_thread()))
+            lambda: alice_told.append(threading.current_thread() is threading.main_thread())
         )
-        bob.book.names.changed.connect(
-            lambda: told.append(("bob", threading.current_thread() is threading.main_thread()))
-        )
-        seen = _Seen(bob)
 
         alice.book.names.add("Ada")
         alice.study.names.add("mine")
-        assert bob.book.names.texts() == ["Ada"]
-        assert bob.study.names.texts() == []  # each session's own database stays its own
-        seen.wait_for("Ada")
-        alice.book.names.add("Bob")  # in a later notice: the first one is over
-        seen.wait_for("Bob")
+        assert bob.model.book.names.texts() == ["Ada"]  # read at once
+        assert bob.model.study.names.texts() == []  # each session's own database stays its own
+        assert alice_told == [True]  # the writer's at once, in its thread
+        assert (bob.main_view.summary.text, bob.calls) == (bob.shown, 0)  # bob's not yet
 
-        # the writer at once, in its thread, and once; the other on a thread holding no lock
-        assert told == [("alice", True), ("bob", False)] * 2
+        assert bob.take() == "Ada"
+        assert bob.threads == [threading.main_thread()]  # on its own thread
+
+
+def test_a_write_starts_no_thread_and_runs_no_code_of_the_other_sessions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A thread or a callback per session would cost each write more as the sessions grow."""
+    model_type = _book_model()
+    others = [_Shows(model_type) for _ in range(4)]
+    started: list[str] = []
+    start = threading.Thread.start
+
+    def counted(thread: threading.Thread) -> None:
+        started.append(thread.name)
+        start(thread)
+
+    with closing(model_type()) as alice:
+        try:
+            monkeypatch.setattr(threading.Thread, "start", counted)
+            alice.book.names.add("Ada")
+            monkeypatch.setattr(threading.Thread, "start", start)
+
+            assert started == []
+            assert [other.calls for other in others] == [0] * 4
+            assert [other.take() for other in others] == ["Ada"] * 4
+        finally:
+            for other in others:
+                other.model.close()
+
+
+def test_the_writes_made_before_a_request_are_told_once() -> None:
+    model_type = _book_model()
+    bob = _Shows(model_type)
+    with closing(model_type()) as alice, closing(bob.model):
+        for text in ("a", "b", "c"):
+            alice.book.names.add(text)
+
+        assert bob.take() == "a, b, c"
+        assert bob.calls == 1
+        assert bob.take() == "a, b, c"  # nothing new
+        assert bob.calls == 1
+
+
+def test_a_session_s_own_write_is_not_told_again_but_another_s_before_it_is() -> None:
+    model_type = _book_model()
+    bob = _Shows(model_type)
+    with closing(model_type()) as alice, closing(bob.model):
+        bob.model.book.names.add("mine")
+        assert bob.calls == 1  # at once, as its write commits
+        assert bob.take() == "mine"
+        assert bob.calls == 1  # not again at its request
+
+        alice.book.names.add("hers")
+        bob.model.book.names.add("mine again")  # after hers, which bob hasn't taken yet
+        assert bob.calls == 2
+        assert bob.take() == "mine, hers, mine again"
+        assert bob.calls == 3  # hers, which its own write's emit may have missed
 
 
 def test_a_closed_session_is_no_longer_told_nor_kept() -> None:
     model_type = _book_model()
-    with closing(model_type()) as alice, closing(model_type()) as carol:
-        bob = model_type()
-        bob_told, bob_released = threading.Event(), threading.Event()
-        bob_calls: list[None] = []
-        seen = _Seen(carol)
+    bob = _Shows(model_type)
+    with closing(model_type()) as alice:
+        alice.book.names.add("before")
+        bob.model.close()
+        alice.book.names.add("after")
 
-        def tell_bob() -> None:  # holds the notices back while the test closes bob
-            bob_calls.append(None)
-            bob_told.set()
-            assert bob_released.wait(_TIMEOUT)
-
-        bob.book.names.changed.connect(tell_bob)
-
-        alice.book.names.add("first")
-        assert bob_told.wait(_TIMEOUT)
-        alice.book.names.add("pending")  # to tell bob once the first notice is over
-        bob.close()
-        bob_released.set()
-        alice.book.names.add("after")  # tells bob no more
-        seen.wait_for("after")
-        _wait_for_notices(alice.book)  # bob's pending one included
-
-        assert len(bob_calls) == 1
+        assert bob.take() == bob.shown  # told neither
+        assert bob.calls == 0
         with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
-            bob.book.names.texts()
+            bob.model.book.names.texts()
         with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
-            bob.book.ready(Job(lambda _job, callback: callback()))
+            bob.model.book.ready(Job(lambda _job, callback: callback()))
         # a session dropped unclosed goes too: the shared database doesn't hold it
         dropped = weakref.ref(model_type())
         gc.collect()
         assert dropped() is None
 
 
-def test_a_session_busy_with_a_notice_holds_back_no_other_session_s() -> None:
-    model_type = _book_model()
-    with closing(model_type()) as alice, closing(model_type()) as bob:
-        carol = model_type()
-        bob_busy, bob_released = threading.Event(), threading.Event()
-
-        def busy() -> None:  # e.g. a web session whose lock a long request holds
-            bob_busy.set()
-            assert bob_released.wait(_TIMEOUT)
-
-        bob.book.names.changed.connect(busy)
-        seen = _Seen(carol)
-        try:
-            alice.book.names.add("first")
-            assert bob_busy.wait(_TIMEOUT)
-            alice.book.names.add("second")  # while bob is still busy with the first
-            seen.wait_for("second")
-        finally:
-            bob_released.set()
-            carol.close()
-            _wait_for_notices(alice.book)
-
-
-def test_a_notice_whose_thread_can_t_start_leaves_the_write_done_and_the_next_one_told(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    model_type = _book_model()
-    app, _ = _book_app(model_type)
-    bob = app.model
-    with closing(model_type()) as alice, closing(bob):
-        start = threading.Thread.start
-
-        def fail(_thread: threading.Thread) -> None:
-            msg = "can't start new thread"
-            raise RuntimeError(msg)
-
-        monkeypatch.setattr(threading.Thread, "start", fail)
-        with caplog.at_level(logging.ERROR, logger="COMPOSEUI"):
-            alice.book.names.add("committed")  # raises nothing: the write is done
-        monkeypatch.setattr(threading.Thread, "start", start)
-        assert bob.book.names.texts() == ["committed"]
-        assert [record.getMessage() for record in caplog.records] == [
-            "Telling a session of a change failed"
-        ]
-
-        alice.book.names.add("next")
-        app.main_view.jobs.wait()  # expects no notice of the thread that didn't start
-        assert app.main_view.summary.text == "committed, next"
-
-
 def test_a_session_whose_callback_fails_is_still_told_of_the_next_changes(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     model_type = _book_model()
-    with closing(model_type()) as alice, closing(model_type()) as bob:
-        bob_calls = threading.Semaphore(0)
+    bob = _Shows(model_type)
+    with closing(model_type()) as alice, closing(bob.model):
 
         def fail() -> None:
-            bob_calls.release()
             msg = "a callback's bug"
             raise RuntimeError(msg)
 
-        bob.book.names.changed.connect(fail)
+        bob.model.book.names.changed.connect(fail)
 
         with caplog.at_level(logging.ERROR, logger="COMPOSEUI"):
             for text in ("first", "second"):
                 alice.book.names.add(text)
-                assert bob_calls.acquire(timeout=_TIMEOUT)
-            _wait_for_notices(alice.book)  # its second failure logged
+                bob.take()
 
+        assert bob.calls == 2  # before the failing callback, at each request
         failures = [record for record in caplog.records if record.exc_info is not None]
         assert [record.getMessage() for record in failures] == [
             "Telling a session of a change failed"
@@ -515,12 +484,12 @@ def test_a_kept_file_opened_again_waits_for_no_late_write_and_is_told_of_it(
     try:
         assert writing.wait(_TIMEOUT)
         alice.close()  # its last session: the file closes once the write ends
-        with closing(model_type()) as bob:
+        bob = _Shows(model_type)
+        with closing(bob.model):
             assert writer.is_alive()  # opened while the write is held, not once it gave up
-            seen = _Seen(bob)
             release.set()
             writer.join(_TIMEOUT)
-            seen.wait_for("late")
+            assert bob.take() == "late"  # a write on the closed file is on the one opened again
     finally:
         release.set()
         writer.join(_TIMEOUT)
@@ -838,92 +807,20 @@ def test_jobs_follow_other_sessions_while_their_model_holds_a_shared_database_th
     assert not MainView().jobs.follows_others  # no model
 
 
-@pytest.mark.parametrize("closed", [False, True])
-def test_jobs_wait_waits_for_a_notice_on_its_way_as_the_jobs_end(
-    monkeypatch: pytest.MonkeyPatch, *, closed: bool
-) -> None:
-    """The notice is still on its way once the last job's result is emitted.
-
-    Closed meanwhile, the session is told no more: the wait ends without it.
-    """
+def test_jobs_wait_tells_a_write_made_while_it_waits() -> None:
+    """E.g. a test that starts a job, and reads a page once the job is over."""
     model_type = _book_model()
-    app, _ = _book_app(model_type)
-    main_view = app.main_view
-    held, released = threading.Event(), threading.Event()
-    deliver = sqlitemodel._deliver  # noqa: SLF001 (holds the notice before it is posted)
+    bob = _Shows(model_type)
+    jobs = bob.main_view.jobs
+    go = threading.Event()
+    with closing(model_type()) as alice, closing(bob.model):
 
-    def held_deliver(handle: Any, indices: set[int]) -> None:
-        held.set()
-        assert released.wait(_TIMEOUT)
-        deliver(handle, indices)
+        def write(_job: Job[None, None]) -> None:
+            assert go.wait(_TIMEOUT)
+            alice.book.names.add("Ada")
 
-    monkeypatch.setattr(sqlitemodel, "_deliver", held_deliver)
-
-    def release() -> None:
-        if closed:
-            app.model.close()
-        released.set()
-
-    shown = main_view.summary.text
-    with closing(model_type()) as writer:
-        try:
-            writer.book.names.add("Ada")
-            job = main_view.jobs.start(lambda _job: held.wait(_TIMEOUT))
-            job.finished.connect(release)
-            main_view.jobs.wait()
-            assert released.is_set()  # by the job's callback: the notice was on its way
-            assert main_view.summary.text == (shown if closed else "Ada")
-        finally:
-            released.set()
-            app.model.close()
-
-
-def test_on_qt_another_session_s_write_shows_on_the_main_thread_once_rendered(
-    qtbot: QtBot,
-) -> None:
-    pytest.importorskip("qtpy")
-    model_type = _book_model()
-    app, threads = _book_app(model_type)
-    main_view = app.main_view
-    with closing(model_type()) as writer, closing(model_type()) as witness:
-        seen = _Seen(witness)
-        shown = main_view.summary.text
-        try:
-            # told before the window shows: it waits, as a job's result does
-            writer.book.names.add("Ada")
-            seen.wait_for("Ada")
-            writer.book.names.add("Bob")
-            seen.wait_for("Bob")
-            _wait_for_notices(writer.book)  # the app's too, which wait for the window
-            assert main_view.summary.text == shown
-            main_view.render(RendererType.QT)
-            qtbot.waitUntil(lambda: main_view.summary.text == "Ada, Bob")
-            writer.book.names.add("Cy")
-            qtbot.waitUntil(lambda: main_view.summary.text == "Ada, Bob, Cy")
-            assert set(threads) == {threading.main_thread()}
-        finally:
-            app.model.close()
-
-
-@pytest.mark.asyncio
-async def test_on_textual_another_session_s_write_shows_on_the_app_s_thread() -> None:
-    pytest.importorskip("textual")
-    model_type = _book_model()
-    app_views, threads = _book_app(model_type)
-    main_view = app_views.main_view
-    main_view.render(RendererType.TEXTUAL)
-    textual_app = getattr(main_view.renderer, "app", None)
-    assert textual_app is not None
-    with closing(model_type()) as writer:
-        try:
-            async with textual_app.run_test() as pilot:
-                await pilot.pause()
-                writer.book.names.add("Ada")
-                for _ in range(200):  # the store's thread hands it over, then the app runs it
-                    await pilot.pause(0.05)
-                    if main_view.summary.text == "Ada":
-                        break
-                assert main_view.summary.text == "Ada"
-                assert set(threads) == {threading.main_thread()}
-        finally:
-            app_views.model.close()
+        jobs.start(write)
+        # set by the wait itself, once it took what came before it: the write comes after
+        jobs.start(lambda _job: None).finished.connect(lambda _result: go.set())
+        jobs.wait()
+        assert bob.main_view.summary.text == "Ada"

@@ -459,6 +459,13 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- A write to a `shared` database no longer runs code of the other sessions, nor starts a
+  thread for each of them: its cost no longer grows with the open sessions. Each other session
+  emits the tables' `changed` at its next request, on the web also at its page's poll, once
+  per table, however many writes were made since. A model that no app shows, such as in a
+  test, emits them at `Jobs.wait`, no longer on a thread of its own; Qt and Textual, which
+  show one session per process, no longer follow another app's session in the same process.
+
 - On the web, a table's cell keeps its text on one line, and ends it with "…" past 20rem, as
   Qt does past its column's width. A long path no longer widens its column, and a long text no
   longer makes its row tall. On hover, a tooltip shows a text that was cut.

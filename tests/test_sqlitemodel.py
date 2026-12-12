@@ -728,6 +728,7 @@ atexit.register(write)
 def test_a_closed_model_reads_nothing_more_apart_as_its_connection() -> None:
     model = PartsModel()
     model.close()
+    model.close()  # e.g. by its app and by its web session: the second closes nothing more
 
     for connection in (model.study.parts.connection, model.study.parts.reading):
         with pytest.raises(sqlite3.ProgrammingError, match="closed database"), connection():

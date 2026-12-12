@@ -81,10 +81,6 @@ def current_job() -> Job[Any, Any] | None:
     return job
 
 
-def _nothing() -> None:
-    """Do nothing: queued only to wake `Jobs.wait`."""
-
-
 def _as_main_thread(callback: Callable[[], None]) -> None:
     """Call `callback` as the main thread does, wherever the backend runs it.
 
@@ -1212,9 +1208,6 @@ class Jobs:
         # until then, so none waits forever or overtakes one queued before it
         self._handed_over = False
         self._results_lock = threading.Lock()
-        #: the posts of no job on their way, e.g. another session's write told by a thread:
-        #: `wait` waits for them too (`_expect_post`)
-        self._expected_posts = 0
         # what the jobs handed to a toolkit whose main thread hasn't called it yet, each with
         # a drain posted; the first drain to run calls all those waiting
         self._waiting: collections.deque[tuple[Job[Any, Any], Callable[[], None]]] = (
@@ -1298,7 +1291,7 @@ class Jobs:
     def follows_others(self) -> bool:
         """Tell whether other sessions' changes reach this one, e.g. a shared database's writes.
 
-        They reach the main thread as the jobs' results do, outside any request on the web.
+        The session takes them at its requests (`_catch_up`): its web page asks for them.
         """
         model = None if self._model is None else self._model()
         return model is not None and model._follows_others()  # noqa: SLF001 (its session's model)
@@ -1469,7 +1462,7 @@ class Jobs:
         Use it for a main view that no toolkit shows, e.g. in a test. Its jobs' results wait
         for this call, which emits them on its own thread, as a toolkit would on its main one.
         It also emits the tables' ``changed`` of a `shared` database that another session
-        wrote to before this call, with or without a job running.
+        wrote to, as a web session's request does: before each result, and before it returns.
         With `until`, it emits the results one by one and returns once `until()` is true,
         e.g. ``until=lambda: not task.is_running``, the other jobs still running: the results
         that come after it wait for a later call.
@@ -1481,8 +1474,9 @@ class Jobs:
             msg = "Jobs.wait is for a main view no toolkit shows: its event loop emits them"
             raise RuntimeError(msg)
         deadline = time.monotonic() + timeout
-        # with `until`, also wait with no job running: a repeating task's next run or another
-        # session's write can still come, and make it true
+        self._catch_up()
+        # with `until`, also wait with no job running: a repeating task's next run can still
+        # come, and make it true
         while not until() if until is not None else self._has_results_to_come():
             remaining = deadline - time.monotonic()
             try:
@@ -1493,11 +1487,23 @@ class Jobs:
                 else:
                     msg = f"{len(self._running)} jobs still running after {timeout} s"
                 raise TimeoutError(msg) from None
+            self._catch_up()
             emit()
+        self._catch_up()
+
+    def _catch_up(self) -> None:
+        """Emit, here, the changes other sessions made since the last call (`Model._catch_up`).
+
+        E.g. a shared database's writes: each session takes them on its own thread, at its
+        own requests, and a write calls no other session's code.
+        """
+        model = None if self._model is None else self._model()
+        if model is not None:
+            model._catch_up()  # noqa: SLF001 (its session's model)
 
     def _has_results_to_come(self) -> bool:
         """Get whether a job runs, or a result is on its way or queued, for `wait`."""
-        return self.is_running or self._expected_posts > 0 or not self._results.empty()
+        return self.is_running or not self._results.empty()
 
     def _run(
         self,
@@ -1553,8 +1559,8 @@ class Jobs:
     def _post(self, callback: Callable[[], None]) -> None:
         """Have `callback`, of no job, called on the main thread, without waiting for it.
 
-        E.g. another session's change to a shared database. Queued as the jobs' results are
-        until the main view is rendered.
+        E.g. a repeating task's next run. Queued as the jobs' results are until the main view
+        is rendered.
         """
         main_view = self._main_view()
         with self._results_lock:
@@ -1566,18 +1572,6 @@ class Jobs:
                 return
         # outside the lock: a web session's renderer takes the session's lock
         renderer.post_on_main_thread(functools.partial(_as_main_thread, callback))
-
-    def _expect_post(self) -> None:
-        """Count a post of no job on its way (`_post`), until `_expected_post_over`."""
-        with self._results_lock:
-            self._expected_posts += 1
-
-    def _expected_post_over(self) -> None:
-        """Uncount a post of `_expect_post`, posted or not: e.g. its session closed meanwhile."""
-        with self._results_lock:
-            self._expected_posts -= 1
-            if self._expected_posts == 0 and not self._handed_over:
-                self._results.put(_nothing)  # wakes `wait`, maybe waiting for it
 
     def _drain(self) -> None:
         """Call, in order, all that the jobs handed over and the main thread hasn't called yet.

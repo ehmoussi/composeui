@@ -68,8 +68,7 @@ if TYPE_CHECKING:
     from attrs import AttrsInstance
     from typing_extensions import TypeAlias, Unpack
 
-    from composeui.core.jobs import Job, Jobs
-    from composeui.core.view import MainView
+    from composeui.core.jobs import Job
 
     #: a query's parameters: by position, or by name
     Parameters: TypeAlias = Union[Sequence[Any], Mapping[str, Any]]
@@ -1330,8 +1329,8 @@ class SqliteDatabase:
         calling another's) joins the outer transaction. If the block changed rows,
         `changing`'s `changed` is emitted after the commit. For a block in a job's thread, it
         is emitted on the main thread (see `Job.call_on_main_thread`), where the views it
-        refreshes are. For a `shared` database, it is emitted in the other sessions too,
-        each on its own main thread.
+        refreshes are. For a `shared` database, the other sessions emit it too, each at its
+        next request (see `shared`).
 
         The threads take turns, those of every session for a `shared` database. A `shared`
         database opened `read_only` reads here as `reading` does, and refuses a write
@@ -1820,9 +1819,10 @@ def shared(
 
     E.g. ``crm = shared(Crm, location=Path("crm.sqlite"))``. The process opens it once, as
     the first model is built, and runs its migrations then. Each model's attribute is the
-    session's handle on it, of the database's class: a write in one session emits its
-    tables' `changed` in every other one, on its own main thread. The study neither saves
-    nor opens it, and New leaves it alone.
+    session's handle on it, of the database's class. A write in one session emits its
+    tables' `changed` there at once. Every other session emits them at its next request,
+    on the web also at its page's poll, or at `Jobs.wait`: once per table, however many
+    writes. The study neither saves nor opens it, and New leaves it alone.
 
     With a `location`, the database is kept in that file, across the process's runs: `fill`
     fills it only when the file doesn't exist yet. The process closes the file once no
@@ -1933,10 +1933,12 @@ class DatabaseModel(Model):
         ]
 
     @override
-    def _set_main_view(self, main_view: MainView) -> None:
-        # the shared databases tell this session's views of the other sessions' writes
+    def _catch_up(self) -> None:
+        # the other sessions' writes since the last call: one `changed` per table, however
+        # many writes
         for handle in self._handles:
-            handle.jobs = weakref.ref(main_view.jobs)
+            for table in handle.catch_up():
+                _emit_logged(table)
 
     @override
     def _follows_others(self) -> bool:
@@ -2006,6 +2008,9 @@ class _Generation:
         self.holders = 0
         #: closed once forgotten and no longer held: a handle can't bind to it
         self.closed = False
+        #: the commits that changed each table, by its index, for a file of its own (a
+        #: temporary one); a kept file's are the store's (`_SharedStore.versions`)
+        self.versions: dict[int, int] = {}
 
 
 class _Fill(SharedData["_Generation", Any]):
@@ -2052,11 +2057,12 @@ class _SharedStore:
         #: the file of the next sessions, for a database without `fill` (else `_Fill.kept`)
         self._current: _Generation | None = None
         self._fill = _Fill(self) if self.database_type.fill is not SqliteDatabase.fill else None
-        # the changes to tell other sessions, by handle, while a thread of its own tells it:
-        # it holds no other lock while it waits for its session's, and a busy session (e.g.
-        # a long web request) delays no other one
-        self._notices = threading.Lock()
-        self._pending: dict[_Handle, set[int]] = {}
+        # the sessions read them at their own requests (`changed_since`): a write calls no
+        # other session's code, and costs the same however many sessions are open
+        self._versions_lock = threading.Lock()
+        #: the commits that changed each table of a kept file, by its index: its files
+        #: opened again are the same file (`versions`)
+        self._kept_versions: dict[int, int] = {}
 
     def attach(self, handle: _Handle) -> None:
         """Count a session's new handle, bound to the current file unless it needs a fill."""
@@ -2112,6 +2118,14 @@ class _SharedStore:
     def _bind(self, handle: _Handle, generation: _Generation) -> None:
         handle.generation = generation
         generation.holders += 1
+        with self._versions_lock:  # the writes before it are in the file it reads
+            handle.seen = dict(self.versions(generation))
+
+    def versions(self, generation: _Generation) -> dict[int, int]:
+        """Get the commits that changed each table of `generation`'s file, under the lock."""
+        # a kept file's generations are the same file: a write on a closed one, e.g. by a
+        # job of a session that ended, is also on the one opened again
+        return generation.versions if self.location is None else self._kept_versions
 
     def _kept(self) -> _Generation | None:
         """Get the file of the next sessions, if there is one yet."""
@@ -2169,83 +2183,34 @@ class _SharedStore:
             raise
         return _Generation(core, engine)
 
-    def tell(self, writer: _Handle, generation: _Generation, indices: set[int]) -> None:
-        """Have the other sessions on `generation`'s file emit the `changed` of these tables."""
-        with self._lock:
-            # a kept file's generations are the same file: a write on a closed one, e.g. by a
-            # job of a session that ended, is also on the one opened again
-            others = [
-                handle
-                for handle in self._handles
-                if handle is not writer
-                and handle.generation is not None
-                and (self.location is not None or handle.generation is generation)
-            ]
-        if len(others) == 0:
-            return
-        with self._notices:
-            # a session told already gets these with the changes its thread hasn't told yet
-            untold = [handle for handle in others if handle not in self._pending]
-            for handle in others:
-                self._pending.setdefault(handle, set()).update(indices)
-            # counted before this write returns: the session's `Jobs.wait` waits for them
-            expecting = [(handle, _expect_post(handle)) for handle in untold]
-        for handle, jobs in expecting:
-            # a daemon: the process doesn't wait for it to end
-            thread = threading.Thread(
-                target=self._tell_session,
-                args=(handle, jobs),
-                name=f"composeui-{self.database_type.__name__}-notices",
-                daemon=True,
-            )
-            try:
-                thread.start()
-            except RuntimeError:
-                # e.g. no thread left: the write is done, and the session is told the next one
-                with self._notices:
-                    del self._pending[handle]
-                _expected_post_over(jobs)
-                LOGGER.exception("Telling a session of a change failed")
+    def wrote(self, writer: _Handle, generation: _Generation, indices: set[int]) -> None:
+        """Count a commit of `writer` that changed these tables, for the other sessions."""
+        with self._versions_lock:
+            versions = self.versions(generation)
+            for index in indices:
+                before = versions.get(index, 0)
+                versions[index] = before + 1
+                # its session emitted its own: unless another session's write came first
+                if writer.seen.get(index, 0) == before:
+                    writer.seen[index] = before + 1
 
-    def _tell_session(self, handle: _Handle, jobs: weakref.ReferenceType[Jobs] | None) -> None:
-        """Tell a session its tables changed, the changes made meanwhile together, until none.
-
-        The thread keeps the handle until then, not its session (`_Handle.deliver`).
-        """
-        try:
-            while True:
-                with self._notices:
-                    indices = self._pending[handle]
-                    if len(indices) == 0:  # all told: the next change starts another thread
-                        del self._pending[handle]
-                        return
-                    self._pending[handle] = set()
-                _deliver(handle, indices)
-        finally:
-            _expected_post_over(jobs)
+    def changed_since(self, handle: _Handle, generation: _Generation) -> set[int]:
+        """Get the tables that other sessions changed since `handle` last asked."""
+        with self._versions_lock:
+            versions = self.versions(generation)
+            changed = {
+                index for index, count in versions.items() if handle.seen.get(index, 0) != count
+            }
+            for index in changed:
+                handle.seen[index] = versions[index]
+        return changed
 
 
-def _expect_post(handle: _Handle) -> weakref.ReferenceType[Jobs] | None:
-    """Have the jobs of `handle`'s session expect a post, if it has an app: get them."""
-    jobs = None if handle.jobs is None else handle.jobs()
-    if jobs is None:
-        return None
-    jobs._expect_post()  # noqa: SLF001 (counted for `Jobs.wait`)
-    return weakref.ref(jobs)
-
-
-def _expected_post_over(jobs: weakref.ReferenceType[Jobs] | None) -> None:
-    """Have `jobs`, of `_expect_post`, no longer expect the post."""
-    live = None if jobs is None else jobs()
-    if live is not None:
-        live._expected_post_over()  # noqa: SLF001 (counted for `Jobs.wait`)
-
-
-def _deliver(handle: _Handle, indices: set[int]) -> None:
-    """Tell a session its tables changed, logging what its callbacks raise."""
+def _emit_logged(table: SqliteTable) -> None:
+    """Emit another session's change to `table`, logging what a callback raises."""
     try:
-        handle.deliver(indices)
-    except Exception:  # a session's callback: its next changes are still told
+        table.changed.emit()
+    except Exception:  # a callback's: the next tables' and changes are still emitted
         LOGGER.exception("Telling a session of a change failed")
 
 
@@ -2280,8 +2245,9 @@ class _Handle:
         #: the file it reads and writes, once bound (`_SharedStore.attach`, `ready`)
         self.generation: _Generation | None = None
         self.closed = False
-        #: its session's jobs, which hand the other sessions' changes to its main thread
-        self.jobs: weakref.ReferenceType[Jobs] | None = None
+        #: the commits that changed each table, by its index, as its session last took them
+        #: (`catch_up`)
+        self.seen: dict[int, int] = {}
 
     @property
     def read_only(self) -> bool:
@@ -2343,32 +2309,23 @@ class _Handle:
                 raise ReadOnlyDatabaseError(msg) from error
 
     def _committed(self, generation: _Generation, changed: list[SqliteTable]) -> None:
-        """Emit this session's `changed`, and have the other sessions emit theirs."""
+        """Emit this session's `changed`, and count the write for the other sessions."""
         if len(changed) == 0:
             return
-        _emit(changed)
         owner = self._owner()
         assert owner is not None  # its write's own database
         tables = owner._tables  # noqa: SLF001 (its own database's)
-        self._store.tell(self, generation, {tables.index(table) for table in changed})
+        self._store.wrote(self, generation, {tables.index(table) for table in changed})
+        _emit(changed)
 
-    def deliver(self, indices: set[int]) -> None:
-        """Emit the `changed` of another session's write, on this session's main thread."""
-        owner = self._owner()
-        if owner is None or self.closed:
-            return
-        tables = [owner._tables[index] for index in sorted(indices)]  # noqa: SLF001 (its own database's)
-
-        def emit() -> None:
-            # a web session ended meanwhile runs it no more (`call_in_session`)
-            for table in tables:
-                table.changed.emit()
-
-        jobs = None if self.jobs is None else self.jobs()
-        if jobs is None:  # no app: as a write of its own outside a job
-            emit()
-        else:
-            jobs._post(emit)  # noqa: SLF001 (the session's main thread)
+    def catch_up(self) -> list[SqliteTable]:
+        """Get its tables that other sessions changed since the last call."""
+        owner, generation = self._owner(), self.generation
+        if generation is None:  # closed, or not filled yet: it reads nothing
+            return []
+        assert owner is not None  # its model holds both
+        indices = self._store.changed_since(self, generation)
+        return [owner._tables[index] for index in sorted(indices)]  # noqa: SLF001 (its own database's)
 
     def ready(self, job: Job[Any, Any]) -> None:
         if self.closed:
