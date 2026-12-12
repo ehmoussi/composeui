@@ -334,9 +334,11 @@ docs/            # user guide, examples guide, technical guide; Sphinx site (con
   even when visible assertions pass. An expected exception needs a narrow, explained
   allowance in its test, not a disabled guard.
 - A change that makes work grow more slowly with its size gets a test of `growth`
-  (`tests/growth.py`): the ratio of the work's times at a size and at 4 times the size
-  (16 times for work that must not grow), which doesn't depend on the machine. Never compare
-  a time with a fixed limit. See the `performance` skill ("Test").
+  (`tests/growth.py`) when the old cost is a clear part of what the user waits for, at the
+  sizes that apps reach: the ratio of the work's times at a size and at 4 times the size
+  (16 times for work that must not grow), which doesn't depend on the machine. A smaller gain
+  gets its measurement in the pull request, not a test. Never compare a time with a fixed
+  limit. See the `performance` skill ("Test").
 - Use a Hypothesis property test when two implementations must agree (`SqliteSource` or
   `DataFrameSource` and `ListSource`) or for a rule of a pure function; not for rendered
   widgets or the browser, too slow for many inputs. Draw from small pools of values, so that

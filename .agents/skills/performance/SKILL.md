@@ -23,8 +23,17 @@ Ask of each piece of code: how many times does it run, and on how much data?
 - **Know the complexity.** A loop over the rows is fine; a loop over the rows inside a loop over
   the rows, the selection or the columns is not. Hidden loops count: `list.index`, `in` or
   `count` on a list, `sorted` in a loop, a `list.pop(0)`, a string built with `+=`.
+- **Follow each call inside a loop.** A property or a small helper that builds a list or walks
+  a collection is a loop too, and nothing at the call shows it. Called once per item, it makes
+  the loop's cost the square of its size. Read it once before the loop, and pass the result.
+- **Give each item its part, not the whole.** A function called once per item must not get the
+  whole collection and filter it for its item. Group the collection once, by the key that
+  the items look up (a `dict` of lists, the largest value per key), and pass each item its
+  part.
 - **Choose the structure for the lookup.** A `dict` or a `set` to find an item, `bisect` on a
-  sorted list, a `deque` for a queue. Build the index once, outside the loop.
+  sorted list, a `deque` for a queue. Build the index once, outside the loop. A field that the
+  API keeps as an ordered list, such as a selection or a list of ids, stays a list: for its
+  membership tests, build a `set` of it once per pass.
 - **Let the data's engine do the work.** A SQL query, a Polars or pandas expression, a NumPy
   operation runs in C over the whole column. A Python loop over a frame's rows converts each
   value to a Python object first. Filter, sort and group in the engine, and bring back only
@@ -108,6 +117,10 @@ Ask of each piece of code: how many times does it run, and on how much data?
   not worth more lines.
 - **A faster wrong answer.** A speed-up keeps the output the same, ties, empty values and
   duplicates included.
+- **A count of operations, not a time.** A step that runs in C, such as moving a reference or
+  comparing two integers, costs about 100 times less than a step of Python. Half a million
+  references that `list.pop(0)` moves take less than a millisecond. Time the work before you
+  call a quadratic cost a problem.
 
 ## Measure
 
@@ -119,6 +132,9 @@ Ask of each piece of code: how many times does it run, and on how much data?
    same output.
 3. **At the sizes that apps reach,** and at 4 times that size, to see how the cost grows. The
    example [`largetable.py`](../../../src/examples/largetable.py) has a million rows.
+   Size every dimension, not only the rows: the columns, the selected rows, the styled cells,
+   the expanded details, the children of a view. The worst case is often "all": every row
+   selected, every row styled, every column filterable.
 4. **The whole operation that the user waits for,** not only the function that changed. For a
    page that updates all the time, count the updates a second that the page shows, not only
    the server's response time: the browser's work, such as drawing a chart again, can cost
@@ -135,7 +151,8 @@ A test that compares a time with a fixed limit fails on a slow CI runner (Window
 - **How the time grows.** `growth` (`tests/growth.py`) times the work at a size and at 4
   times the size, in turn, and gives the ratio. Work that grows with its size gives about 4,
   with its square about 16: assert `< 8`. Pick a size where the old code is clearly past the
-  limit, and check the output in the timed function.
+  limit, and check the output in the timed function. Grow each dimension that the work loops
+  over, to its worst case: a test with one selected row doesn't see a loop over the selection.
 - **Work that must not grow with the size**, such as a window read from a large frame, gives
   about 1. Old code that grows with the size gives about 3.5 at 4 times the size, too close:
   a ratio of 1 measured 2.85 on macOS. Time it at 16 times the size (`factor=16`), where the
@@ -150,8 +167,10 @@ A test that compares a time with a fixed limit fails on a slow CI runner (Window
   their traceback, as `tests/test_source_table.py` does.
 - **A cache's correctness.** Change the input, and check that the output follows: hover,
   change the series, hover again, and see the new values.
-- **No test of a constant factor.** A change that makes work faster by a factor, not by how it
-  grows, gets its measurement in the pull request, not a test.
+- **No test of a small gain.** A change that makes work faster by a factor, not by how it
+  grows, gets its measurement in the pull request, not a test. So does a change of how the
+  work grows when the old cost is a small part of what the user waits for, at the sizes that
+  apps reach: a test would need a size that no app reaches to fail on the old code.
 
 Break each test as the `test-audit` skill says: it must fail on the code before the change.
 The `repeat` and `slow` jobs of CI run a changed test module 20 times on Windows, the slowest
@@ -163,7 +182,9 @@ For each loop, event handler, query or cache in the change, ask:
 
 1. How many times does it run, and on how many items, at the sizes that apps reach?
 2. Does it grow faster than the data: a search, a copy or a query inside a loop?
-3. Does it run on the app's thread for longer than about 100 ms?
-4. What empties each cache, and which test shows it?
-5. What does it hold in memory, for each session?
-6. Is a speed-up measured, on the whole operation, with the same output?
+3. What does each call in the loop do? Follow the properties and helpers that it calls once
+   per item: does one of them build a list, or get a whole collection to filter?
+4. Does it run on the app's thread for longer than about 100 ms?
+5. What empties each cache, and which test shows it?
+6. What does it hold in memory, for each session?
+7. Is a speed-up measured, on the whole operation, with the same output?
