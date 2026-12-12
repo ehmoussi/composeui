@@ -20,6 +20,7 @@ from composeui.core.view import (
     RangeSliderMixin,
     SliderMixin,
 )
+from composeui.webcore.markup import Html
 from composeui.webcore.webrenderer import WebRenderer
 
 if TYPE_CHECKING:
@@ -64,7 +65,7 @@ class WebCheckBoxRenderer(WebRenderer[CheckBoxViewLike]):
         checked = " checked" if self._view.is_checked else ""
         disabled = "" if self.is_enabled else " disabled"
         # an unchecked box posts no value at all: `checked` is told apart by its presence
-        return Markup(
+        return Html(
             '<div {root_attributes}{row_attributes} role="group"'
             ' class="flex">'
             '<label class="label cursor-pointer gap-2 text-base-content">'
@@ -130,7 +131,7 @@ class WebButtonRenderer(WebRenderer[ButtonViewLike]):
         disabled = "" if self.is_enabled else " disabled"
         variant = _BUTTON_CLASSES[self._view.variant]
         # `self-start`: as wide as its text, not the page's whole column
-        return Markup(
+        return Html(
             '<button {root_attributes} type="button" data-variant="{kind}"'
             ' class="btn {variant} self-start"'
             """ hx-post="/_composeui/widget/{widget_id}" hx-vals='{{"event": "click"}}'"""
@@ -219,10 +220,8 @@ class WebProgressBarRenderer(WebRenderer[ProgressBarViewLike]):
     def to_html(self, *, oob: bool = False) -> Markup:
         value, maximum = self._view.value, self._view.maximum
         clamped = ProgressBarView.clamp(value, maximum)
-        progress = (
-            "" if maximum is None else Markup(' value="{}" max="{}"').format(clamped, maximum)
-        )
-        return Markup('<progress {} class="progress progress-primary w-full"{}></progress>').format(
+        progress = "" if maximum is None else Html(' value="{}" max="{}"').format(clamped, maximum)
+        return Html('<progress {} class="progress progress-primary w-full"{}></progress>').format(
             self._root_attributes(oob=oob), progress
         )
 
@@ -278,7 +277,7 @@ class WebSliderRenderer(WebRenderer[SliderViewLike]):
         )
         disabled = "" if self.is_enabled else " disabled"
         input_id = f"{self.widget_id}-input"
-        return Markup(
+        return Html(
             '<div {root_attributes} class="cui-slider"'
             ' style="--slider-digits: {digits}">'
             '<input id="{input_id}"{row_attributes} type="range" data-slider'
@@ -399,7 +398,7 @@ class WebRangeSliderRenderer(WebRenderer[RangeSliderViewLike]):
         )
         disabled = "" if self.is_enabled else " disabled"
         inputs = Markup("").join(
-            Markup(
+            Html(
                 '<input id="{widget_id}-{name}" type="range" class="range range-primary"'
                 ' name="{name}" min="0" max="{last}" step="1" value="{position}"'
                 ' aria-label="{label}" aria-valuetext="{text}" data-range-end="{name}"'
@@ -421,7 +420,7 @@ class WebRangeSliderRenderer(WebRenderer[RangeSliderViewLike]):
                 ("low", "high"), positions, (view.low_text, view.high_text), texts
             )
         )
-        return Markup(
+        return Html(
             '<div {root_attributes}{row_attributes} role="group" class="cui-slider"'
             ' style="--slider-digits: {digits}">'
             '<div class="cui-range-track" data-first="{minimum}" data-step="{step}"'

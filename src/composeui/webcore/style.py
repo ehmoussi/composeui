@@ -12,6 +12,7 @@ from markupsafe import Markup
 from starlette.responses import FileResponse, PlainTextResponse, Response
 
 from composeui.core._stylesheets import COMMENT, IMPORT, SCHEME, URL
+from composeui.webcore.markup import Html
 
 if TYPE_CHECKING:
     from starlette.requests import Request
@@ -145,7 +146,7 @@ class StyleFiles:
 
 
 def _link(url: str) -> Markup:
-    return Markup('<link href="{}" rel="stylesheet" type="text/css" />\n').format(url)
+    return Html('<link href="{}" rel="stylesheet" type="text/css" />\n').format(url)
 
 
 def theme(request: Request) -> Response:

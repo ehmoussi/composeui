@@ -31,6 +31,7 @@ from composeui.core.view import (
 )
 from composeui.webcore._renderers.dialogs import WebDialogRenderer
 from composeui.webcore.changes import _DIRTY
+from composeui.webcore.markup import Html
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -117,7 +118,7 @@ class WebPageRenderer(_BuiltWhenShown[PageView]):
             [view for view in self._view.content_views if not isinstance(view, DialogView)],
             filled_view(self._view),
         )
-        return Markup(
+        return Html(
             '<section {root_attributes} data-width="{lower}"{card} class="flex flex-col'
             ' gap-6">{content}</section>'
         ).format(
@@ -144,9 +145,9 @@ class _WebLayoutRenderer(WebRenderer[TLayout]):
         attributes = self._root_attributes(oob=oob)
         frame = self._view.frame
         if frame is None:
-            return Markup('<div {} class="{}">{}</div>').format(attributes, classes, content)
+            return Html('<div {} class="{}">{}</div>').format(attributes, classes, content)
         legend = (
-            Markup(
+            Html(
                 '<legend class="max-w-full wrap-anywhere px-1 text-sm font-semibold">{}</legend>'
             ).format(str(frame.title))
             if frame.title
@@ -156,10 +157,10 @@ class _WebLayoutRenderer(WebRenderer[TLayout]):
         tone = (
             Markup("")
             if frame.tone is None
-            else Markup(' data-cui-tone="{}"').format(frame.tone.name.lower())
+            else Html(' data-cui-tone="{}"').format(frame.tone.name.lower())
         )
         # The fieldset is the swap root; the inner div still measures its own width.
-        return Markup(
+        return Html(
             '<fieldset {} data-cui-frame{} class="min-w-0 rounded-box border p-4 {}">'
             '{}<div class="{}">{}</div></fieldset>'
         ).format(attributes, tone, _frame_classes(frame), legend, classes, content)
@@ -204,12 +205,12 @@ _WIDE_ITEMS = {Align.START: "", Align.CENTER: " @2xl:items-center", Align.END: "
 
 
 #: a cell of a row whose views take shares of its width
-_CELL: Final = Markup(
+_CELL: Final = Html(
     '<div class="{}has-[>[hidden]]:hidden @2xl:flex-(--share)" style="--share: {}">{}</div>'
 )
 #: a cell of a view that fills a row that fills: as tall as the row, whatever its alignment,
 #: and some height when the row has little, or stacks on a narrow screen: the page scrolls then
-_FILLED_CELL: Final = Markup(
+_FILLED_CELL: Final = Html(
     '<div data-fill class="min-h-64 self-stretch {}has-[>[hidden]]:hidden @2xl:flex-(--share)"'
     ' style="--share: {}">{}</div>'
 )
@@ -237,7 +238,7 @@ class WebHorizontalRenderer(_WebLayoutRenderer[HorizontalView]):
             # as wide as their content, up to the row's width, where a label wraps: a
             # container query would measure them as 0 wide
             cells = Markup("").join(
-                Markup(
+                Html(
                     '<div class="min-w-0 max-w-full has-[>[hidden]]:hidden" style="flex: none">'
                     "{}</div>"
                 ).format(_view_html(view))
@@ -270,7 +271,7 @@ class WebHorizontalRenderer(_WebLayoutRenderer[HorizontalView]):
             )
         # stacked on a narrow screen, at the column's left as a page's views
         align = _WIDE_JUSTIFY[self._view.align] + _WIDE_ITEMS[self._view.vertical_align]
-        content = Markup('<div class="flex flex-col gap-6 @2xl:flex-row{}">{}</div>').format(
+        content = Html('<div class="flex flex-col gap-6 @2xl:flex-row{}">{}</div>').format(
             align, Markup("").join(shared_cells)
         )
         return self._layout_html(content, "@container", oob=oob)
@@ -338,7 +339,7 @@ class WebSplitterRenderer(WebRenderer[SplitterView]):
             pane_id = f"{self.widget_id}-pane-{index}"
             if index > 0:
                 cells.append(
-                    Markup(
+                    Html(
                         '<div class="cui-splitter-border" role="separator"'
                         ' aria-orientation="{border_orientation}" aria-controls="{pane_id}"'
                         ' aria-label="{border_text}" aria-valuemin="0"'
@@ -361,7 +362,7 @@ class WebSplitterRenderer(WebRenderer[SplitterView]):
                 assert isinstance(pane.renderer, WebRenderer)
                 pane.renderer.fills = True
             cells.append(
-                Markup(
+                Html(
                     '<div id="{pane_id}" data-pane{fill} class="{pane_class}" style="--share:'
                     ' {size} 1 0%">{to_html}</div>'
                 ).format(
@@ -373,11 +374,11 @@ class WebSplitterRenderer(WebRenderer[SplitterView]):
                 )
             )
         if is_vertical:
-            return Markup(
+            return Html(
                 '<div {} data-splitter><div class="flex h-128 flex-col">{}</div></div>'
             ).format(self._root_attributes(oob=oob), Markup("").join(cells))
         # the splitter's own width is queried from its root, the panes laid out inside it
-        return Markup(
+        return Html(
             '<div {} class="@container" data-splitter>'
             '<div class="flex flex-col gap-6 @2xl:flex-row @2xl:gap-0">'
             "{}</div></div>"
@@ -437,7 +438,7 @@ class WebExpanderRenderer(WebRenderer[ExpanderView]):
         )
         # `toggle` also fires when the server swaps it in open: posting the state the
         # server already has, which `dispatch` ignores
-        return Markup(
+        return Html(
             "<details {root_attributes}{is_open}"
             ' class="collapse collapse-arrow rounded-box border border-base-300 bg-base-100"'
             ' hx-post="/_composeui/widget/{widget_id}" hx-trigger="toggle"'
@@ -505,7 +506,7 @@ class WebListRenderer(WebRenderer["ListView[Any]"]):
 
     def _item_html(self, view: View) -> Markup:
         content = _view_html(view)
-        return Markup('<div id="{}">{}</div>').format(self._item_id(view), content)
+        return Html('<div id="{}">{}</div>').format(self._item_id(view), content)
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
@@ -518,14 +519,14 @@ class WebListRenderer(WebRenderer["ListView[Any]"]):
                 return self._changes_html(sent, views)
         items = Markup("").join(self._item_html(view) for view in views)
         # `cui-list`: its expanders join in one box (see `css/app.css`)
-        return Markup('<div {} class="cui-list flex flex-col gap-3">{}</div>').format(
+        return Html('<div {} class="cui-list flex flex-col gap-3">{}</div>').format(
             self._root_attributes(oob=oob), items
         )
 
     def _changes_html(self, sent: list[View], views: list[View]) -> Markup:
         """Delete the items gone and put each new one after its neighbour, in order."""
         fragments = [
-            Markup('<div id="{}" hx-swap-oob="delete"></div>').format(self._item_id(view))
+            Html('<div id="{}" hx-swap-oob="delete"></div>').format(self._item_id(view))
             for view in sent
             if view not in views
         ]
@@ -538,7 +539,7 @@ class WebListRenderer(WebRenderer["ListView[Any]"]):
                 else f"afterbegin:#{self.widget_id}"
             )
             fragments.append(
-                Markup('<div hx-swap-oob="{}">{}</div>').format(place, self._item_html(view))
+                Html('<div hx-swap-oob="{}">{}</div>').format(place, self._item_html(view))
             )
         return Markup("").join(fragments)
 
@@ -611,7 +612,7 @@ class WebTabPageRenderer(_BuiltWhenShown[TabPage]):
             if self.is_current
             else Markup()
         )
-        return Markup('<div {} class="flex flex-col gap-6">{}</div>').format(
+        return Html('<div {} class="flex flex-col gap-6">{}</div>').format(
             self._root_attributes(oob=oob), content
         )
 
@@ -633,7 +634,7 @@ def _tab_badge(badge: str) -> Markup:
     """Get a tab's badge after its title; the space keeps the two words apart in its name."""
     if badge == "":
         return Markup()
-    return Markup(' <span class="badge badge-sm badge-neutral">{}</span>').format(badge)
+    return Html(' <span class="badge badge-sm badge-neutral">{}</span>').format(badge)
 
 
 class WebTabsRenderer(WebRenderer[TabView]):
@@ -699,7 +700,7 @@ class WebTabsRenderer(WebRenderer[TabView]):
 
     def _label_html(self, index: int, tab: TabPage, *, oob: bool) -> Markup:
         """Get the label of the tab at `index`: its title, then its badge."""
-        return Markup('<span id="{}-tab-{}-label"{}>{}{}</span>').format(
+        return Html('<span id="{}-tab-{}-label"{}>{}{}</span>').format(
             self.widget_id,
             index,
             Markup(' hx-swap-oob="true"') if oob else Markup(),
@@ -730,7 +731,7 @@ class WebTabsRenderer(WebRenderer[TabView]):
             disabled = "" if tab.is_enabled and self.is_enabled else " disabled"
             # only the current tab in the tab order: the arrow keys move between them
             tabs.append(
-                Markup(
+                Html(
                     '<button type="button" role="tab" id="{tab_id}" aria-controls="{panel_id}"'
                     ' aria-selected="{lower}" tabindex="{value}"'
                     ' class="tab{active}" data-tab hx-post="/_composeui/widget/{widget_id}"'
@@ -751,7 +752,7 @@ class WebTabsRenderer(WebRenderer[TabView]):
                 )
             )
             panels.append(
-                Markup(
+                Html(
                     '<div role="tabpanel" id="{panel_id}"'
                     ' aria-labelledby="{tab_id}"{value}>{to_html}</div>'
                 ).format(
@@ -761,7 +762,7 @@ class WebTabsRenderer(WebRenderer[TabView]):
                     to_html=tab.renderer.to_html(),
                 )
             )
-        return Markup(
+        return Html(
             '<div {root_attributes} class="flex flex-col gap-4">'
             '<div role="tablist" class="tabs tabs-border">{join}</div>'
             "{join2}</div>"
@@ -814,7 +815,7 @@ class WebGridRenderer(_WebLayoutRenderer[GridView]):
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
         cells = Markup("").join(
-            Markup(
+            Html(
                 '<div class="min-w-0 has-[>[hidden]]:hidden @2xl:[grid-area:var(--area)]"'
                 ' style="--area: {value} / {value2} / span {row_span} / span {column_span}">'
                 "{to_html}</div>"
@@ -829,7 +830,7 @@ class WebGridRenderer(_WebLayoutRenderer[GridView]):
             if _is_shown(view)
         )
         columns = f"repeat({self._view.column_count}, minmax(0, 1fr))"
-        content = Markup(
+        content = Html(
             '<div class="grid grid-cols-1 items-start gap-6 @2xl:grid-cols-(--columns)"'
             ' style="--columns: {columns}">{cells}</div>'
         ).format(columns=columns, cells=cells)

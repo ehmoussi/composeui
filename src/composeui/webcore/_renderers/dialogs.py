@@ -9,6 +9,7 @@ from markupsafe import Markup
 from typing_extensions import assert_never, override
 
 from composeui.core.view import DialogKind, DialogView, OkCancelDialogView
+from composeui.webcore.markup import Html
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -89,11 +90,11 @@ class WebDialogRenderer(WebRenderer[DialogView]):
             return self._dialog_html(oob=True)
         if swap is _Swap.ADD:
             # at the end of the page, with the dialogs drawn with it
-            return Markup('<div hx-swap-oob="beforeend:#app">{}</div>').format(
+            return Html('<div hx-swap-oob="beforeend:#app">{}</div>').format(
                 self._dialog_html(oob=False)
             )
         if swap is _Swap.DELETE:
-            return Markup('<div id="{}" hx-swap-oob="delete"></div>').format(self.widget_id)
+            return Html('<div id="{}" hx-swap-oob="delete"></div>').format(self.widget_id)
         assert_never(swap)
 
     def _dialog_html(self, *, oob: bool) -> Markup:
@@ -119,7 +120,7 @@ class WebDialogRenderer(WebRenderer[DialogView]):
         )
         # a disabled dialog can't be closed: its answer would be ignored
         cancel = (
-            Markup(
+            Html(
                 ' hx-post="/_composeui/widget/{}" hx-trigger="cancel"'
                 """ hx-vals='{{"event": "dismiss"}}'"""
             ).format(self.widget_id)
@@ -127,12 +128,12 @@ class WebDialogRenderer(WebRenderer[DialogView]):
             else " data-keep-open"
         )
         title = (
-            Markup('<h2 id="{}" class="text-lg font-bold">{}</h2>').format(title_id, view.title)
+            Html('<h2 id="{}" class="text-lg font-bold">{}</h2>').format(title_id, view.title)
             if view.title
             else ""
         )
-        labelledby = Markup(' aria-labelledby="{}"').format(title_id) if view.title else ""
-        return Markup(
+        labelledby = Html(' aria-labelledby="{}"').format(title_id) if view.title else ""
+        return Html(
             '<dialog {root_attributes} class="modal" data-dialog'
             '{labelledby} aria-describedby="{text_id}"{cancel} hx-swap="none">'
             '<div class="modal-box">{title}'
@@ -154,7 +155,7 @@ class WebDialogRenderer(WebRenderer[DialogView]):
     ) -> Markup:
         # the dialog's own `close`, not `cancel`: no dismissal posted on top of the answer
         autofocus = " autofocus" if is_focused else ""
-        return Markup(
+        return Html(
             '<button type="button" class="{classes}" hx-post="/_composeui/widget/{widget_id}"'
             """ hx-vals='{{"event": "{event}"}}'"""
             " data-close-dialog{autofocus}{disabled}>"
@@ -232,7 +233,7 @@ class WebFormDialogRenderer(WebDialogRenderer):
         )
         # a message's Escape accepts, which its checks may refuse: open until the answer
         cancel = (
-            Markup(
+            Html(
                 ' hx-post="/_composeui/widget/{}" hx-trigger="cancel"'
                 """ hx-vals='{{"event": "dismiss"}}'{}"""
             ).format(self.widget_id, "" if is_confirm else Markup(" data-keep-open"))
@@ -240,21 +241,21 @@ class WebFormDialogRenderer(WebDialogRenderer):
             else " data-keep-open"
         )
         title = (
-            Markup('<h2 id="{}" class="text-lg font-bold">{}</h2>').format(title_id, view.title)
+            Html('<h2 id="{}" class="text-lg font-bold">{}</h2>').format(title_id, view.title)
             if view.title
             else ""
         )
         text = (
-            Markup('<p id="{}" class="whitespace-pre-line">{}</p>').format(text_id, view.text)
+            Html('<p id="{}" class="whitespace-pre-line">{}</p>').format(text_id, view.text)
             if view.text
             else ""
         )
-        labelledby = Markup(' aria-labelledby="{}"').format(title_id) if view.title else ""
-        describedby = Markup(' aria-describedby="{}"').format(text_id) if view.text else ""
+        labelledby = Html(' aria-labelledby="{}"').format(title_id) if view.title else ""
+        describedby = Html(' aria-describedby="{}"').format(text_id) if view.text else ""
         form_html = _view_html(view.content)
         log_html = _view_html(view.log_view)
         buttons = Markup("").join(_view_html(button) for button in view.buttons)
-        return Markup(
+        return Html(
             '<dialog {root_attributes} class="modal" data-dialog'
             '{labelledby}{describedby}{cancel} hx-swap="none">'
             '<div class="modal-box flex flex-col gap-4">{title}{text}{form_html}{log_html}'
@@ -277,7 +278,7 @@ class WebFormDialogRenderer(WebDialogRenderer):
     def _accept_html(self, *, oob: bool) -> Markup:
         swap = Markup(' hx-swap-oob="true"') if oob else ""
         disabled = "" if self.is_enabled and self._form_view.can_accept else " disabled"
-        return Markup(
+        return Html(
             '<button id="{accept_id}" type="button" class="btn btn-primary"{swap}'
             ' hx-post="/_composeui/widget/{widget_id}"'
             """ hx-vals='{{"event": "accept"}}'{disabled}>"""

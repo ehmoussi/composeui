@@ -26,6 +26,7 @@ from composeui.core.view import (
     HeatmapView,
     PieChartView,
 )
+from composeui.webcore.markup import Html
 from composeui.webcore.rendertarget import TAB_QUERY
 from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer
 
@@ -401,7 +402,7 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
         if not chartimage.is_available():
             # no matplotlib: the page draws what it shows, as a PNG
             name = chartimage.image_name(self._view.title, "png")
-            return Markup(
+            return Html(
                 '<button type="button" class="btn btn-ghost btn-xs" data-chart-png="{}">'
                 "{} (PNG)</button>"
             ).format(name, text)
@@ -412,7 +413,7 @@ def _figure_caption(title: str) -> Markup:
     """Get a figure's title, in the middle of its row; an empty span without one."""
     if title == "":
         return Markup('<span class="flex-1"></span>')
-    return Markup(
+    return Html(
         '<figcaption class="min-w-0 flex-1 text-center font-semibold">{}</figcaption>'
     ).format(title)
 
@@ -429,11 +430,11 @@ def _image_download_html(url: str, text: str) -> Markup:
     changes with the format and the zoom.
     """
     options = Markup("").join(
-        Markup('<option value="{}">{}</option>').format(image_format, image_format.upper())
+        Html('<option value="{}">{}</option>').format(image_format, image_format.upper())
         for image_format in ("pdf", "svg", "png")
     )
     # a plain link: htmx can't start a download. The page's script adds the zoom
-    return Markup(
+    return Html(
         '<div class="join">'
         '<select class="select select-xs join-item w-auto" aria-label="Image format"'
         " data-chart-format>{options}</select>"
@@ -463,10 +464,10 @@ def _figure_html(  # noqa: PLR0913 (the parts of a figure, each by its name)
     if height is None:
         height_attributes = Markup(' class="h-72 w-full"')
     else:
-        height_attributes = Markup(' class="w-full" style="height: {}px"').format(int(height))
+        height_attributes = Html(' class="w-full" style="height: {}px"').format(int(height))
     if version is not None:
-        height_attributes += Markup(' data-chart-version="{}"').format(version)
-    return Markup(
+        height_attributes += Html(' data-chart-version="{}"').format(version)
+    return Html(
         # a column: a card's figures are rows of images otherwise (daisyUI's `card`)
         '<figure {root_attributes} class="flex w-full flex-col gap-2">'
         '<div class="flex w-full items-center gap-2">{caption}{corner}</div>'
@@ -547,7 +548,7 @@ class WebPieChartRenderer(WebRenderer[PieChartViewLike]):
             if chartimage.is_available()
             else Markup()
         )
-        return Markup(
+        return Html(
             '<figure {root_attributes} class="flex w-full flex-col gap-2">'
             '<div class="flex w-full items-center gap-2">{caption}{save_image_html}{enlarge}</div>'
             '<div class="flex w-full flex-wrap items-center justify-center gap-4"'
@@ -563,7 +564,7 @@ class WebPieChartRenderer(WebRenderer[PieChartViewLike]):
             description=self._description(drawn),
             side=side,
             paths=Markup("").join(
-                Markup(
+                Html(
                     '<path d="{d}" style="fill: {fill}; stroke: var(--color-base-100);'
                     ' stroke-width: 0.01"><title>{name}: {text}</title></path>'
                 ).format(
@@ -575,7 +576,7 @@ class WebPieChartRenderer(WebRenderer[PieChartViewLike]):
                 for part in drawn
             ),
             legend=Markup("").join(
-                Markup(
+                Html(
                     '<li class="flex items-center gap-2">'
                     '<span class="size-3 shrink-0 rounded-sm" style="background: {fill}"></span>'
                     "<span>{name}: {text}</span></li>"
@@ -605,10 +606,10 @@ def _image_form_html(widget_id: str, text: str, target: RenderTarget | None) -> 
     a page of pies alone doesn't load (see `charts.js`). The route only reads.
     """
     options = Markup("").join(
-        Markup('<option value="{}">{}</option>').format(image_format, image_format.upper())
+        Html('<option value="{}">{}</option>').format(image_format, image_format.upper())
         for image_format in ("pdf", "svg", "png")
     )
-    return Markup(
+    return Html(
         '<form class="join" method="get" action="/_composeui/widget/{widget_id}/image">'
         '<select class="select select-xs join-item w-auto" name="format"'
         ' aria-label="Image format">{options}</select>'
@@ -620,7 +621,7 @@ def _image_form_html(widget_id: str, text: str, target: RenderTarget | None) -> 
         # a form's get takes its fields, not its action's query
         tab=Markup("")
         if target is None or target.tab is None
-        else Markup('<input type="hidden" name="{}" value="{}">').format(TAB_QUERY, target.tab),
+        else Html('<input type="hidden" name="{}" value="{}">').format(TAB_QUERY, target.tab),
         text=text,
     )
 
@@ -795,7 +796,7 @@ class WebHeatmapRenderer(WebRenderer[HeatmapViewLike]):
     def to_html(self, *, oob: bool = False) -> Markup:
         view = self._view
         span = HeatmapView.color_range(view.grid, view.color_scale)
-        legend = Markup('<div class="flex w-full flex-col gap-1">{}</div>').format(
+        legend = Html('<div class="flex w-full flex-col gap-1">{}</div>').format(
             color_legend_html(view.color_scale, view.legend_title, *(span or (None, None)))
         )
         # matplotlib draws the image: no download without it
@@ -842,7 +843,7 @@ class WebColorLegendRenderer(WebRenderer[ColorLegendViewLike]):
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
         view = self._view
-        return Markup('<div {root_attributes} class="flex flex-col gap-1">{legend}</div>').format(
+        return Html('<div {root_attributes} class="flex flex-col gap-1">{legend}</div>').format(
             root_attributes=self._root_attributes(oob=oob),
             legend=color_legend_html(view.scale, view.title, view.low, view.high),
         )
@@ -857,19 +858,19 @@ def color_legend_html(
     """
     marks = ColorLegendView.marks(scale, low, high)
     title_html = (
-        Markup('<div class="text-sm font-semibold">{}</div>').format(title)
+        Html('<div class="text-sm font-semibold">{}</div>').format(title)
         if title != ""
         else Markup()
     )
     ticks = Markup("").join(
-        Markup(
+        Html(
             '<span class="absolute -translate-x-1/2 whitespace-nowrap" style="left: {}%">{}</span>'
         ).format(f"{position * 100:.3f}", text)
         for position, text in marks
     )
     # inset by half the widest tick's text: the end ticks, centered on the ends, stay inside
     inset = max((len(text) for _, text in marks), default=0) / 2
-    return Markup(
+    return Html(
         "{title}"
         '<div class="flex flex-col gap-1 text-xs" style="padding-inline: {inset}ch">'
         '<div class="h-4 w-full rounded-sm" role="img" aria-label="{label}" data-color-bar'

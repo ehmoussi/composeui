@@ -53,6 +53,7 @@ from composeui.core.view import (
 )
 from composeui.webcore._renderers.charts import color_legend_html
 from composeui.webcore._renderers.content import _ROLE_MARKUP
+from composeui.webcore.markup import Html
 from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer
 
 if TYPE_CHECKING:
@@ -115,7 +116,7 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
             if view.tiles
             else Markup()
         )
-        return Markup(
+        return Html(
             '<figure {root} class="flex w-full flex-col gap-2">{caption}'
             '<div data-map="{spec}" data-widget="{widget}" data-enlarge-body role="region"'
             ' aria-label="{title}" tabindex="0" style="height:{height}px;position:relative;'
@@ -134,8 +135,8 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
         """Get the map's title, with the button enlarging it at its end if it has one."""
         enlarge = self._enlarge_html()
         if enlarge == "":
-            return Markup("<figcaption>{}</figcaption>").format(self._view.title)
-        return Markup(
+            return Html("<figcaption>{}</figcaption>").format(self._view.title)
+        return Html(
             '<div class="flex w-full items-center gap-2">'
             '<figcaption class="min-w-0 flex-1">{}</figcaption>{}</div>'
         ).format(self._view.title, enlarge)
@@ -481,7 +482,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         if coloring is None or coloring.title == "":
             return Markup()
         # the full width, up to a bar's: a card centers a figure's children, at their own width
-        return Markup(
+        return Html(
             '<div class="flex w-full flex-col gap-1" style="max-width:32rem" data-mesh-legend>'
             "{}</div>"
         ).format(
@@ -584,8 +585,8 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
             allow_nan=False,
             separators=(",", ":"),
         )
-        label = Markup(' aria-label="{}"').format(view.title) if view.title else Markup()
-        return Markup(
+        label = Html(' aria-label="{}"').format(view.title) if view.title else Markup()
+        return Html(
             '<figure {root} class="flex w-full flex-col gap-2">'
             '<div class="flex w-full items-center gap-2">{caption}'
             '<button type="button" class="btn btn-ghost btn-xs" data-mesh-png{disabled}>'
@@ -597,7 +598,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         ).format(
             legend=self._legend(),
             root=self._root_attributes(oob=oob),
-            caption=Markup('<figcaption class="min-w-0 flex-1">{}</figcaption>').format(view.title)
+            caption=Html('<figcaption class="min-w-0 flex-1">{}</figcaption>').format(view.title)
             if view.title
             else Markup('<span class="flex-1"></span>'),
             save_image_text=view.save_image_text,
@@ -757,7 +758,7 @@ class WebDrawingRenderer(WebRenderer[DrawingViewLike]):
         bounds = DrawingView.shown_bounds(view.shapes, view.bounds)
         width, height = bounds[2] - bounds[0], bounds[3] - bounds[1]
         shown_height = _DRAWING_HEIGHT if view.height is None else int(view.height)
-        return Markup(
+        return Html(
             '<div {root_attributes} style="width: min(100%, {width}px);'
             ' aspect-ratio: {ratio}; margin-inline: auto">'
             '<svg role="img" aria-label="{description}" width="100%" height="100%"'
@@ -800,7 +801,7 @@ class WebDrawingRenderer(WebRenderer[DrawingViewLike]):
         width, height = bounds[2] - bounds[0], bounds[3] - bounds[1]
         # one `viewBox` a shape: a later text or head is drawn over an earlier line, in order.
         # Its overflow stays hidden: what is out of the bounds doesn't cover the page
-        return Markup(
+        return Html(
             '<svg viewBox="0 0 {width} {height}" preserveAspectRatio="none">{element}</svg>'
         ).format(width=_svg_number(width), height=_svg_number(height), element=element)
 
@@ -832,32 +833,28 @@ class WebDrawingRenderer(WebRenderer[DrawingViewLike]):
 
         if isinstance(shape, LineShape):
             (x1, y1), (x2, y2) = local(shape.start), local(shape.end)
-            return Markup('<line x1="{}" y1="{}" x2="{}" y2="{}" {}/>').format(
-                x1, y1, x2, y2, paint
-            )
+            return Html('<line x1="{}" y1="{}" x2="{}" y2="{}" {}/>').format(x1, y1, x2, y2, paint)
         if isinstance(shape, CircleShape):
             x, y = local(shape.center)
             radius = _svg_number(shape.radius)
-            return Markup('<circle cx="{}" cy="{}" r="{}" {}/>').format(x, y, radius, paint)
+            return Html('<circle cx="{}" cy="{}" r="{}" {}/>').format(x, y, radius, paint)
         points = " ".join(",".join(local(point)) for point in shape.points)
         tag = "polygon" if isinstance(shape, PolygonShape) else "polyline"
-        return Markup('<{} points="{}" {}/>').format(tag, points, paint)
+        return Html('<{} points="{}" {}/>').format(tag, points, paint)
 
     @staticmethod
     def _stroke(shape: Shape, fill: str = "none") -> Markup:
         """Get the attributes that paint a shape's line."""
         assert not isinstance(shape, TextShape)  # has no line
         dashes = _DRAWING_DASHES[shape.style]
-        return Markup(
+        return Html(
             'stroke="{color}" fill="{fill}" stroke-width="{width}"'
             ' vector-effect="non-scaling-stroke"{dashes}'
         ).format(
             color=shape.color or "currentColor",
             fill=fill,
             width=_DRAWING_LINE_WIDTHS[shape.weight],
-            dashes=Markup("")
-            if dashes is None
-            else Markup(' stroke-dasharray="{}"').format(dashes),
+            dashes=Markup("") if dashes is None else Html(' stroke-dasharray="{}"').format(dashes),
         )
 
     def _tick_html(
@@ -868,7 +865,7 @@ class WebDrawingRenderer(WebRenderer[DrawingViewLike]):
         bounds: tuple[float, float, float, float],
     ) -> Markup:
         x, y = self._percent(end, bounds)
-        return Markup(
+        return Html(
             '<svg x="{x}" y="{y}" overflow="visible">'
             '<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" {paint}/></svg>'
         ).format(
@@ -918,7 +915,7 @@ class WebDrawingRenderer(WebRenderer[DrawingViewLike]):
         left, right = DrawingView.arrow_head(tail, (0.0, 0.0), _DRAWING_ARROW_HEAD)
         corners = f"0,0 {_svg_number(left[0])},{_svg_number(left[1])}"
         corners += f" {_svg_number(right[0])},{_svg_number(right[1])}"
-        return Markup(
+        return Html(
             '<svg x="{x}" y="{y}" overflow="visible"><polygon points="{corners}" fill="{color}"/>'
             "</svg>"
         ).format(x=x, y=y, corners=corners, color=shape.color or "currentColor")
@@ -931,7 +928,7 @@ class WebDrawingRenderer(WebRenderer[DrawingViewLike]):
     ) -> Markup:
         x, y = self._percent(shape.position, bounds)
         classes = _ROLE_MARKUP[shape.role][1]
-        return Markup(
+        return Html(
             '<text x="{x}" y="{y}" dx="{dx}" dy="{dy}" text-anchor="{anchor}"'
             ' dominant-baseline="central"'
             ' font-size="{size}" fill="{color}"{classes}>{text}</text>'
@@ -944,6 +941,6 @@ class WebDrawingRenderer(WebRenderer[DrawingViewLike]):
             size=_DRAWING_FONT_SIZE,
             color=shape.color or "currentColor",
             # a label's of this role: its size, its weight, and the `currentColor` of `fill`
-            classes=Markup(' class="{}"').format(classes) if classes else Markup(),
+            classes=Html(' class="{}"').format(classes) if classes else Markup(),
             text=shape.text,
         )

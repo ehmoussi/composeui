@@ -75,8 +75,11 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
 ## Requests and updates
 
 - **htmx requests and responses.** The browser sends htmx requests to Starlette. Renderers build
-  HTML without a template engine. `Markup.format()` escapes plain strings and preserves
-  fragments already marked as `Markup`. Do not mark user input as safe HTML.
+  HTML without a template engine. `Html.format()` (`webcore/markup.py`) escapes plain strings
+  and preserves fragments already marked as `Markup`, as `Markup.format()` does. It splits
+  each template once and keeps it, where `Markup.format()` reads the template again with
+  `string.Formatter` at each call: more than half of the rendering of a table of 200 rows. Do
+  not mark user input as safe HTML.
 - **The renderers' modules.** `webrenderer.py` holds the base `WebRenderer` and the helpers that the
   renderers share, such as `_view_html` and the icons. Each family of renderers has its module in
   `_renderers/`: `inputs.py` (text, numbers, dates), `controls.py` (check boxes, buttons, sliders),

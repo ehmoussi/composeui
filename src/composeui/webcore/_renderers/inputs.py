@@ -16,6 +16,7 @@ from composeui.core._views.inputs import MAX_HIGHLIGHT_SIZE, date_hint, highligh
 from composeui.core.renderer import ViewLike
 from composeui.core.view import DateRangeInputMixin, parse_date
 from composeui.webcore.changes import _DIRTY
+from composeui.webcore.markup import Html
 from composeui.webcore.webrenderer import WebRenderer, _icon
 
 if TYPE_CHECKING:
@@ -44,7 +45,7 @@ class _WebTextFieldRenderer(WebRenderer[TTextField]):
         # reset the caret); everything else arrives out of band. `queue all` keeps a
         # `change` from being dropped behind an in-flight debounced edit.
         disabled = "" if self.is_enabled else " disabled"
-        return Markup(
+        return Html(
             "<input {root_attributes}{row_attributes}"
             ' class="input w-full" type="text"'
             ' name="value" value="{text}"'
@@ -137,7 +138,7 @@ class WebTextAreaRenderer(WebInputRenderer):
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
         disabled = "" if self.is_enabled else " disabled"
-        return Markup(
+        return Html(
             "<textarea {root_attributes}{row_attributes}"
             ' class="textarea w-full" rows="4"'
             ' name="value" placeholder="{placeholder}"'
@@ -222,7 +223,7 @@ class WebTextEditorRenderer(WebTextAreaRenderer):
         disabled = "" if self.is_enabled else " disabled"
         read_only = " readonly" if view.is_read_only else ""
         line_count = view.text.count("\n") + 1
-        return Markup(
+        return Html(
             '<div {root_attributes} class="cui-editor">'
             '<div class="cui-editor-bar">{file_icon}'
             '<span id="{widget_id}-name" class="cui-editor-name">{filename}</span>'
@@ -271,7 +272,7 @@ class WebTextEditorRenderer(WebTextAreaRenderer):
             save=view.texts.get("save", ""),
             save_icon=_icon("save", "size-3.5"),
             numbers=Markup("").join(
-                Markup("<span>{}</span>").format(number) for number in range(1, line_count + 1)
+                Html("<span>{}</span>").format(number) for number in range(1, line_count + 1)
             ),
             colors=self._colors_html(oob=False),
             placeholder=view.placeholder,
@@ -294,7 +295,7 @@ class WebTextEditorRenderer(WebTextAreaRenderer):
     def _colors_html(self, *, oob: bool) -> Markup:
         """Render the text under the field, each colored part in a `<span>` of its kind."""
         swap = Markup(' hx-swap-oob="true"') if oob else Markup()
-        return Markup(
+        return Html(
             '<pre id="{}-colors" class="cui-editor-colors" aria-hidden="true"{}>'
             # the parser drops a new line just after the tag, as `<textarea>`'s
             "\n{}</pre>"
@@ -312,17 +313,17 @@ class WebTextEditorRenderer(WebTextAreaRenderer):
             pieces: list[Markup] = []
             position = 0
             for start, end, kind in parts:
-                pieces.append(Markup("{}").format(line[position:start]))
+                pieces.append(Html("{}").format(line[position:start]))
                 pieces.append(
-                    Markup('<span class="cui-hl-{}">{}</span>').format(kind, line[start:end])
+                    Html('<span class="cui-hl-{}">{}</span>').format(kind, line[start:end])
                 )
                 position = end
-            pieces.append(Markup("{}").format(line[position:]))
+            pieces.append(Html("{}").format(line[position:]))
             lines.append(Markup("").join(pieces))
         # a line per block, ended by its new line but the last: a phone wraps a line on
         # several rows, which its number takes the height of (`page.js`)
-        ended = [Markup("{}\n").format(line) for line in lines[:-1]] + lines[-1:]
-        shown = Markup("").join(Markup("<span>{}</span>").format(line) for line in ended)
+        ended = [Html("{}\n").format(line) for line in lines[:-1]] + lines[-1:]
+        shown = Markup("").join(Html("<span>{}</span>").format(line) for line in ended)
         self._colored = (key, shown)
         return shown
 
@@ -442,7 +443,7 @@ class WebFloatInputRenderer(_WebNumberFieldRenderer[FloatInputViewLike]):
 
     @override
     def _extra_attributes(self) -> Markup:
-        return Markup(' inputmode="decimal" pattern="{}"').format(_DECIMAL_PATTERN)
+        return Html(' inputmode="decimal" pattern="{}"').format(_DECIMAL_PATTERN)
 
 
 class IntInputViewLike(_NumberFieldViewLike, Protocol):
@@ -467,7 +468,7 @@ class WebIntInputRenderer(_WebNumberFieldRenderer[IntInputViewLike]):
 
     @override
     def _extra_attributes(self) -> Markup:
-        return Markup(' inputmode="numeric" pattern="{}"').format(_INTEGER_PATTERN)
+        return Html(' inputmode="numeric" pattern="{}"').format(_INTEGER_PATTERN)
 
 
 class DateInputViewLike(TextFieldViewLike, Protocol):
@@ -521,16 +522,16 @@ def _date_field_html(
     disabled = "" if owner.is_enabled else " disabled"
     pick = view.pick_text
     limits = Markup("").join(
-        Markup(' {}="{}"').format(name, limit.isoformat())
+        Html(' {}="{}"').format(name, limit.isoformat())
         for name, limit in (("min", view.minimum), ("max", view.maximum))
         if limit is not None
     )
     picked = "" if value is None else value.isoformat()
     calendar_id = f"{field_id}-calendar"
-    field_vals = Markup(" hx-vals='{}'").format(json.dumps(dict(vals))) if vals else Markup()
+    field_vals = Html(" hx-vals='{}'").format(json.dumps(dict(vals))) if vals else Markup()
     return (
         # daisyUI's field around both, its colors, focus ring and invalid border theirs
-        Markup(
+        Html(
             '<div {root_attributes} class="input relative w-full pe-1">'
             '<input id="{field_id}-field"{row_attributes}'
             ' class="min-w-0 grow" type="text" name="value"'
@@ -758,7 +759,7 @@ class WebDateRangeInputRenderer(WebRenderer[DateRangeInputViewLike]):
         is_whole, self._is_whole_dirty = self._is_whole_dirty or not oob or not parts, False
         if not is_whole:
             return Markup("").join(self._end_html(index, oob=True) for index in sorted(parts))
-        return Markup(
+        return Html(
             '<div {root_attributes}{row_attributes} role="group"'
             ' class="flex items-center gap-2">{start}<span aria-hidden="true">{dash}</span>'
             "{end}</div>"
@@ -778,10 +779,8 @@ class WebDateRangeInputRenderer(WebRenderer[DateRangeInputViewLike]):
             view,
             _DateField(field_id, view.value[index], text, {"end": str(index)}),
             self,
-            Markup('id="{}"{}').format(
-                field_id, Markup(' hx-swap-oob="true"') if oob else Markup()
-            ),
-            Markup(' aria-label="{}"').format(text),
+            Html('id="{}"{}').format(field_id, Markup(' hx-swap-oob="true"') if oob else Markup()),
+            Html(' aria-label="{}"').format(text),
         )
 
     @override

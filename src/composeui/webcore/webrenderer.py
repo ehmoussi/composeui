@@ -42,6 +42,7 @@ from composeui.core.view import (
 )
 from composeui.webcore.changes import _DIRTY, collect_dirty
 from composeui.webcore.icons import icon_url
+from composeui.webcore.markup import Html
 from composeui.webcore.rendertarget import (
     _RENDER_TARGET,
     RenderTarget,
@@ -60,8 +61,8 @@ TView = TypeVar("TView", bound=ViewLike)
 _ID_PATTERN = re.compile(r'\sid="([^"]+)"')
 # the root attributes of most fragments, formatted at once: a format per attribute and their
 # join took a fifth to a quarter of the time to render many plain widgets
-_PLAIN_ROOT: Final = Markup('id="{}" data-cui="{}"')
-_PLAIN_OOB_ROOT: Final = Markup('id="{}" hx-swap-oob="true" data-cui="{}"')
+_PLAIN_ROOT: Final = Html('id="{}" data-cui="{}"')
+_PLAIN_OOB_ROOT: Final = Html('id="{}" hx-swap-oob="true" data-cui="{}"')
 
 
 class UnsupportedEventError(Exception):
@@ -264,14 +265,14 @@ class WebRenderer(Renderer[TView, str]):
         title = self._title()
         if self._view.is_visible and not title and not self._can_enlarge:
             return (_PLAIN_OOB_ROOT if oob else _PLAIN_ROOT).format(self.widget_id, self._role)
-        attributes = [Markup('id="{}"').format(self.widget_id)]
+        attributes: list[Markup] = [Html('id="{}"').format(self.widget_id)]
         if not self._view.is_visible:
             attributes.append(Markup("hidden"))
         if oob:
             attributes.append(Markup('hx-swap-oob="true"'))
-        attributes.append(Markup('data-cui="{}"').format(self._role))
+        attributes.append(Html('data-cui="{}"').format(self._role))
         if title:
-            attributes.append(Markup('title="{}"').format(title))
+            attributes.append(Html('title="{}"').format(title))
         if self._can_enlarge:
             # what the page's script lifts over the page (`page.js`)
             attributes.append(Markup("data-enlargeable"))
@@ -300,7 +301,7 @@ class WebRenderer(Renderer[TView, str]):
         if not self._can_enlarge:
             return Markup()
         view = cast("EnlargeMixin", self._view)
-        return Markup(
+        return Html(
             '<button type="button" class="btn btn-ghost btn-xs" data-enlarge'
             ' data-enlarge-text="{enlarge}" data-restore-text="{restore}">{enlarge}</button>'
         ).format(enlarge=view.enlarge_text, restore=view.restore_text)
@@ -324,12 +325,12 @@ class WebRenderer(Renderer[TView, str]):
                 if label is not None and label.has_help()
                 else log.widget_id
             )
-            attributes.append(Markup('aria-describedby="{}"').format(described_by))
+            attributes.append(Html('aria-describedby="{}"').format(described_by))
             if isinstance(self._view, FormRowView) and self._view.is_invalid:
                 attributes.append(Markup('aria-invalid="true"'))
         if not self.is_labelable and label is not None:
-            attributes.append(Markup('aria-labelledby="{}"').format(label.text_id))
-        return Markup("").join(Markup(" {}").format(attribute) for attribute in attributes)
+            attributes.append(Html('aria-labelledby="{}"').format(label.text_id))
+        return Markup("").join(Html(" {}").format(attribute) for attribute in attributes)
 
     def _row_renderer(self, part: str) -> WebRenderer[Any] | None:
         """Get another renderer of the view's row, e.g. its "log", if it has one."""
@@ -367,7 +368,7 @@ def link_attributes(address: str) -> Markup:
     (``cui-follow``). With a key held, or a middle click, the browser opens the address,
     in a new tab or window.
     """
-    return Markup(' href="{}" data-cui-link hx-trigger="cui-follow"').format(address)
+    return Html(' href="{}" data-cui-link hx-trigger="cui-follow"').format(address)
 
 
 def _file_types(extensions: dict[str, tuple[str, ...]]) -> list[str]:
@@ -395,7 +396,7 @@ def _view_html(view: View) -> Markup:
             ["label", "field", "log"] if isinstance(view, FormLabelRowView) else ["field", "log"]
         )
         # field right before log: the page's stylesheet marks a field followed by an error
-        return Markup('<div data-cui="row" class="flex flex-col gap-1">{}</div>').format(
+        return Html('<div data-cui="row" class="flex flex-col gap-1">{}</div>').format(
             Markup("").join(_fragment(renderer.get_renderer(part)) for part in parts)
         )
     return _fragment(renderer)
@@ -415,7 +416,7 @@ def _column_html(views: Iterable[View], filled: View | None) -> Markup:
         if view is filled and isinstance(renderer, WebRenderer):
             renderer.fills = True
             parts.append(
-                Markup('<div class="cui-fill has-[>[hidden]]:hidden" data-fill>{}</div>').format(
+                Html('<div class="cui-fill has-[>[hidden]]:hidden" data-fill>{}</div>').format(
                     _view_html(view)
                 )
             )
@@ -496,7 +497,7 @@ _MARK_ICONS: Final = {
 
 
 def _icon(name: str, size: str = "size-4") -> Markup:
-    return Markup(
+    return Html(
         '<svg class="{}" viewBox="0 0 24 24" fill="none" stroke="currentColor"'
         ' stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
         "{}</svg>"
@@ -514,10 +515,10 @@ def _file_icon(icon: str | None) -> Markup:
         return Markup()
     if url.endswith(".svg"):
         mask = f"url('{url}') center / contain no-repeat"
-        return Markup(
+        return Html(
             '<span aria-hidden="true" class="size-4 shrink-0 bg-current"'
             ' style="mask: {}; -webkit-mask: {}"></span>'
         ).format(mask, mask)
-    return Markup(
+    return Html(
         '<img src="{}" alt="" aria-hidden="true" class="size-4 shrink-0 object-contain">'
     ).format(url)

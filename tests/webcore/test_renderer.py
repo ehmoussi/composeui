@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import re
+import string
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
@@ -303,10 +304,21 @@ def _is_text_built(node: ast.expr) -> bool:
     )
 
 
+def _is_template(node: ast.expr) -> bool:
+    """Tell whether `node` is a text with a field to fill, which `Html` reads once."""
+    if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+        return False
+    try:
+        return any(field is not None for _, field, _, _ in string.Formatter().parse(node.value))
+    except ValueError:  # braces that no `format` reads
+        return False
+
+
 def test_the_web_backend_builds_its_html_with_markup() -> None:
     """A text put in HTML by an f-string, or built before `Markup`, goes unescaped.
 
-    `Markup(template).format(...)` escapes each value.
+    `Html(template).format(...)` escapes each value. A `Markup` template would work too, but
+    reads its template again at each `format`: more than half of a large table's rendering.
     """
     webcore = Path(__file__).parents[2] / "src/composeui/webcore"
     found: list[str] = []
@@ -326,10 +338,16 @@ def test_the_web_backend_builds_its_html_with_markup() -> None:
                 found.append(f"{path.relative_to(webcore)}:{node.lineno} html.escape")
             elif (
                 isinstance(node, ast.Call)
-                and ast.unparse(node.func) in {"Markup", "markupsafe.Markup"}
+                and ast.unparse(node.func) in {"Markup", "markupsafe.Markup", "Html"}
                 and any(_is_text_built(argument) for argument in node.args)
             ):
                 found.append(f"{path.relative_to(webcore)}:{node.lineno} Markup of a built text")
+            elif (
+                isinstance(node, ast.Call)
+                and ast.unparse(node.func) in {"Markup", "markupsafe.Markup"}
+                and any(_is_template(argument) for argument in node.args)
+            ):
+                found.append(f"{path.relative_to(webcore)}:{node.lineno} Markup template")
     assert found == []
 
 

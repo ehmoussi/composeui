@@ -13,6 +13,7 @@ from composeui.core._views.choices import walk_tree
 from composeui.core.renderer import ViewLike
 from composeui.core.view import TreeView
 from composeui.webcore.changes import _DIRTY
+from composeui.webcore.markup import Html
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -81,7 +82,7 @@ class _WebValuesRenderer(WebRenderer[ValuesViewLike[TValue]], Generic[TValue]):
         self._view.value_changed.emit(value)
 
     def _htmx_attributes(self) -> Markup:
-        return Markup(
+        return Html(
             ' name="{}" hx-post="/_composeui/widget/{}" hx-trigger="change"'
             ' hx-vals=\'{{"event": "change"}}\' hx-swap="none"'
         ).format(self.widget_id, self.widget_id)
@@ -96,7 +97,7 @@ class WebRadioGroupRenderer(_WebValuesRenderer[TValue]):
         selected = self._view.serialize_value()
         disabled = "" if self.is_enabled else " disabled"
         options = Markup("").join(
-            Markup(
+            Html(
                 '<label class="label cursor-pointer gap-2 text-base-content">'
                 '<input type="radio" class="radio radio-sm radio-primary" value="{key}"'
                 "{value}{htmx_attributes}"
@@ -111,7 +112,7 @@ class WebRadioGroupRenderer(_WebValuesRenderer[TValue]):
             )
             for key, label in self._view.options
         )
-        return Markup(
+        return Html(
             '<div {root_attributes}{row_attributes} role="radiogroup" class="flex flex-wrap gap-x-6'
             ' gap-y-2">{options}</div>'
         ).format(
@@ -193,12 +194,12 @@ class WebComboBoxRenderer(_WebValuesRenderer[TValue]):
         # an empty choice only while nothing is selected, as Qt's combobox shows nothing
         empty = Markup('<option value="" selected></option>') if selected is None else ""
         options = Markup("").join(
-            Markup('<option value="{key}"{value}>{label}</option>').format(
+            Html('<option value="{key}"{value}>{label}</option>').format(
                 key=key, value=" selected" if key == selected else "", label=label
             )
             for key, label in self._view.options
         )
-        return Markup(
+        return Html(
             '<select {root_attributes}{row_attributes} class="select w-full"{htmx_attributes}'
             ' autocomplete="off"{disabled}>{empty}{options}</select>'
         ).format(
@@ -211,7 +212,7 @@ class WebComboBoxRenderer(_WebValuesRenderer[TValue]):
         )
 
     def _dropdown_html(self, *, oob: bool) -> Markup:
-        return Markup(
+        return Html(
             # `data-fit-dropdown`: the page's script keeps the list within the window
             '<div {root_attributes} class="dropdown w-full" data-picker data-fit-dropdown'
             ' hx-trigger="list-opened" hx-post="/_composeui/widget/{widget_id}"'
@@ -244,7 +245,7 @@ class WebComboBoxRenderer(_WebValuesRenderer[TValue]):
         # button doesn't take on every browser's click
         selected = self._view.serialize_value()
         label = next((label for key, label in self._view.options if key == selected), "")
-        return Markup(
+        return Html(
             '<div id="{widget_id}-summary" tabindex="{tabindex}" role="button"'
             ' aria-haspopup="listbox"{row_attributes}{labelled_by}'
             ' class="select w-full{disabled_class}"{oob}>{label}</div>'
@@ -266,7 +267,7 @@ class WebComboBoxRenderer(_WebValuesRenderer[TValue]):
         label = cast("WebFormLabelRenderer | None", self._row_renderer("label"))
         if label is None:
             return Markup()
-        return Markup(' aria-labelledby="{}"').format(label.text_id)
+        return Html(' aria-labelledby="{}"').format(label.text_id)
 
     def _option_id(self, key: str) -> str:
         """Get the id of a choice's button: the same as long as its key, for htmx to focus it.
@@ -282,7 +283,7 @@ class WebComboBoxRenderer(_WebValuesRenderer[TValue]):
         # the choices are out of Tab's order, which leaves the list in one press: the arrow
         # keys move through them (`page.js`)
         options = Markup("").join(
-            Markup(
+            Html(
                 '<li role="presentation"><button id="{option_id}" type="button" role="option"'
                 ' tabindex="-1" aria-selected="{is_selected}" class="{active}" name="{widget_id}"'
                 ' value="{key}" hx-post="/_composeui/widget/{widget_id}"'
@@ -300,14 +301,14 @@ class WebComboBoxRenderer(_WebValuesRenderer[TValue]):
             for key, label in shown.options
         )
         more = (
-            Markup(
+            Html(
                 '<li role="presentation" class="px-3 py-1 text-sm italic text-base-content/60">'
                 "{}</li>"
             ).format(shown.more)
             if shown.more != ""
             else Markup()
         )
-        return Markup(
+        return Html(
             '<ul id="{widget_id}-list" role="listbox" class="menu menu-sm w-full max-h-72'
             ' flex-nowrap overflow-y-auto p-0"{oob}>{options}{more}</ul>'
         ).format(
@@ -410,7 +411,7 @@ class WebCheckListRenderer(WebRenderer[MultiValuesViewLike]):
         )
 
     def _whole_html(self, *, oob: bool) -> Markup:
-        return Markup('<div {root_attributes}{row_attributes} role="group">{content}</div>').format(
+        return Html('<div {root_attributes}{row_attributes} role="group">{content}</div>').format(
             root_attributes=self._root_attributes(oob=oob),
             row_attributes=self._row_attributes(),
             content=self._content_html(self._view.shown),
@@ -418,7 +419,7 @@ class WebCheckListRenderer(WebRenderer[MultiValuesViewLike]):
 
     def _content_html(self, shown: ChoicesShown) -> Markup:
         """Render the search field, the check-all box and the list."""
-        return Markup('<div class="flex flex-col gap-2">{search}{all}{list}</div>').format(
+        return Html('<div class="flex flex-col gap-2">{search}{all}{list}</div>').format(
             search=self._search_html(),
             all=self._all_html(shown, oob=False),
             list=self._list_html(shown, oob=False),
@@ -426,7 +427,7 @@ class WebCheckListRenderer(WebRenderer[MultiValuesViewLike]):
 
     def _post(self, values: Mapping[str, str]) -> Markup:
         """Get the attributes posting an event of the view, without swapping its element back."""
-        return Markup(' hx-post="/_composeui/widget/{}" hx-vals=\'{}\' hx-swap="none"').format(
+        return Html(' hx-post="/_composeui/widget/{}" hx-vals=\'{}\' hx-swap="none"').format(
             self.widget_id, json.dumps(values)
         )
 
@@ -439,7 +440,7 @@ class WebCheckListRenderer(WebRenderer[MultiValuesViewLike]):
     def _search_html(self) -> Markup:
         if not self._view.has_search:
             return Markup()
-        return Markup(
+        return Html(
             '<label class="input input-sm w-full">{search_icon}'
             '<input id="{widget_id}-search" type="search" name="search" value="{search}"'
             ' placeholder="{search_text}" aria-label="{search_text}"'
@@ -457,13 +458,13 @@ class WebCheckListRenderer(WebRenderer[MultiValuesViewLike]):
 
     def _all_html(self, shown: ChoicesShown, *, oob: bool) -> Markup:
         if not self._view.has_check_all:
-            return Markup('<span id="{}-all" hidden{}></span>').format(
+            return Html('<span id="{}-all" hidden{}></span>').format(
                 self.widget_id, self._oob(oob=oob)
             )
         # partly checked only through the page's script, which reads `data-indeterminate`
         state = {True: " checked", False: "", None: " data-indeterminate"}[shown.all_checked]
         # its own id, so htmx gives it the focus back when it's swapped
-        return Markup(
+        return Html(
             '<label id="{widget_id}-all" class="label cursor-pointer gap-2 text-base-content'
             ' font-medium"{oob}>'
             '<input id="{widget_id}-all-box" type="checkbox"'
@@ -490,7 +491,7 @@ class WebCheckListRenderer(WebRenderer[MultiValuesViewLike]):
 
     def _list_html(self, shown: ChoicesShown, *, oob: bool) -> Markup:
         boxes = Markup("").join(
-            Markup(
+            Html(
                 '<label class="label cursor-pointer gap-2 text-base-content">'
                 '<input id="{box_id}" type="checkbox" class="checkbox checkbox-sm checkbox-primary"'
                 ' name="checked" value="on"{checked} hx-trigger="change"{post}'
@@ -504,7 +505,7 @@ class WebCheckListRenderer(WebRenderer[MultiValuesViewLike]):
             )
             for key, label, is_checked in shown.options
         )
-        return Markup(
+        return Html(
             '<div id="{widget_id}-list" class="flex max-h-96 flex-col gap-1 overflow-y-auto"'
             "{oob}>{boxes}</div>"
         ).format(widget_id=self.widget_id, oob=self._oob(oob=oob), boxes=boxes)
@@ -558,7 +559,7 @@ class WebMultiComboBoxRenderer(WebCheckListRenderer):
     @override
     def _whole_html(self, *, oob: bool) -> Markup:
         shown = self._view.shown
-        return Markup(
+        return Html(
             # `data-fit-dropdown`: the page's script keeps the list within the window
             '<div {root_attributes} class="dropdown w-full" data-fit-dropdown>{summary}'
             # as wide as its choices, not as the closed list, which a row without shares
@@ -575,7 +576,7 @@ class WebMultiComboBoxRenderer(WebCheckListRenderer):
     def _summary_html(self, shown: ChoicesShown, *, oob: bool) -> Markup:
         # a div, not a button: daisyUI's dropdown opens as it takes the focus, which a
         # button doesn't take on every browser's click
-        return Markup(
+        return Html(
             '<div id="{widget_id}-summary" tabindex="{tabindex}" role="button"'
             '{row_attributes} class="select w-full{disabled_class}"{oob}>{summary}</div>'
         ).format(
@@ -623,7 +624,7 @@ class WebTreeRenderer(WebRenderer[TreeView]):
             path: position for position, (path, _node) in enumerate(walk_tree(self._view.nodes))
         }
         # clipped to a pane too narrow for it, the focus rings at its edges left whole
-        return Markup(
+        return Html(
             '<ul {} class="flex flex-col gap-0.5 overflow-clip [overflow-clip-margin:4px]">{}</ul>'
         ).format(self._root_attributes(oob=oob), self._nodes_html(self._view.nodes, (), positions))
 
@@ -642,7 +643,7 @@ class WebTreeRenderer(WebRenderer[TreeView]):
                 is_expanded = path in self._view.expanded
                 turn = "" if is_expanded else " -rotate-90"
                 # named by its node, which `aria-expanded` says it expands or collapses
-                toggle = Markup(
+                toggle = Html(
                     '<button id="{widget_id}-toggle-{position}" type="button"'
                     ' class="btn btn-ghost btn-xs btn-square"'
                     ' aria-expanded="{lower}" aria-label="{label}"'
@@ -658,7 +659,7 @@ class WebTreeRenderer(WebRenderer[TreeView]):
                     chevron_icon=_icon("chevron", "size-3" + turn),
                 )
                 if is_expanded:
-                    children = Markup(
+                    children = Html(
                         '<ul class="ms-3 flex flex-col gap-0.5 border-s border-base-300 ps-1">'
                         "{}</ul>"
                     ).format(self._nodes_html(node.children, path, positions))
@@ -666,11 +667,9 @@ class WebTreeRenderer(WebRenderer[TreeView]):
             selected = Markup(' aria-current="true"') if is_selected else ""
             variant = "btn-soft btn-primary" if is_selected else "btn-ghost"
             mark_id = f"{self.widget_id}-mark-{position}"
-            described = (
-                "" if node.mark is None else Markup(' aria-describedby="{}"').format(mark_id)
-            )
+            described = "" if node.mark is None else Html(' aria-describedby="{}"').format(mark_id)
             items.append(
-                Markup(
+                Html(
                     '<li><div class="flex items-center gap-1">{toggle}'
                     '<button id="{widget_id}-node-{position}" type="button"'
                     ' class="btn btn-sm {variant} min-w-0 shrink justify-start font-normal"'
@@ -704,18 +703,18 @@ class WebTreeRenderer(WebRenderer[TreeView]):
             for style, is_on in (("font-bold", node.is_bold), ("underline", node.is_underlined))
             if is_on
         ]
-        label = Markup('<span class="{}">{}</span>').format(
+        label = Html('<span class="{}">{}</span>').format(
             " ".join(["truncate", *styles]), node.label
         )
         mark = ""
         if node.mark is not None:
             icon, color = _MARK_ICONS[node.mark]
             text = self._view.mark_text(node.mark)
-            mark = Markup(
+            mark = Html(
                 '<span class="shrink-0 {color}">{icon}</span><span id="{mark_id}"'
                 " hidden>{text}</span>"
             ).format(color=color, icon=_icon(icon), mark_id=mark_id, text=text)
-        return Markup("{file_icon}{label}{mark}").format(
+        return Html("{file_icon}{label}{mark}").format(
             file_icon=_file_icon(node.icon), label=label, mark=mark
         )
 
@@ -724,7 +723,7 @@ class WebTreeRenderer(WebRenderer[TreeView]):
         values = {"event": event, "path": json.dumps(list(path))}
         if event == "toggle":
             values["expanded"] = str(expanded).lower()
-        return Markup(
+        return Html(
             """ hx-post="/_composeui/widget/{}" hx-vals='{}'"""
             ' hx-swap="none"'
         ).format(self.widget_id, json.dumps(values))

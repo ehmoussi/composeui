@@ -12,6 +12,7 @@ from typing_extensions import override
 
 from composeui.core.renderer import ViewLike
 from composeui.core.view import FormRowView, NotificationBar, NotificationPermission, StatusBar
+from composeui.webcore.markup import Html
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -70,10 +71,10 @@ class WebMetricRenderer(WebRenderer[MetricViewLike]):
         if delta is not None:
             color = "badge-success" if delta > 0 else "badge-error" if delta < 0 else "badge-ghost"
             text = MetricView.badge(delta, self._view.delta_text, self._view.delta_format)
-            badge = Markup(
+            badge = Html(
                 '<div class="stat-desc"><span class="badge badge-soft {}">{}</span></div>'
             ).format(color, text)
-        return Markup(
+        return Html(
             '<div {root_attributes} class="stat px-0">'
             '<div class="stat-title">{label}</div>'
             '<div class="stat-value">{value}</div>{badge}</div>'
@@ -115,7 +116,7 @@ class WebLabelRenderer(WebRenderer[LabelViewLike]):
         tag, classes = _ROLE_MARKUP[self._view.role]
         # pre-line keeps the text's line breaks, as Qt and Textual do, and collapses its spaces;
         # wrap-anywhere breaks a word longer than the line, such as a path, as they do too
-        return Markup(
+        return Html(
             '<{tag} {attributes} class="whitespace-pre-line wrap-anywhere {classes}">{text}</{tag}>'
         ).format(
             tag=tag,
@@ -185,11 +186,11 @@ class WebImageRenderer(WebRenderer[ImageViewLike]):
     def to_html(self, *, oob: bool = False) -> Markup:
         content = image_content(self._view.image)
         if content is None or _image_media_type(content) is None:
-            return Markup("<span {}>{}</span>").format(
+            return Html("<span {}>{}</span>").format(
                 self._root_attributes(oob=oob), self._view.description
             )
         height = self._view.height
-        image = Markup(
+        image = Html(
             '<img {} class="max-w-full self-start object-contain object-left" alt="{}" src="{}"{}>'
         )
         parts = (
@@ -197,12 +198,12 @@ class WebImageRenderer(WebRenderer[ImageViewLike]):
             self._url(
                 f"/_composeui/widget/{self.widget_id}/picture?version={_image_version(content)}"
             ),
-            Markup("") if height is None else Markup(' style="height: {}px"').format(int(height)),
+            Markup("") if height is None else Html(' style="height: {}px"').format(int(height)),
         )
         if not self._can_enlarge:
             return image.format(self._root_attributes(oob=oob), *parts)
         # a figure, to hold the button enlarging it over the image
-        return Markup(
+        return Html(
             '<figure {} class="flex flex-col gap-2">'
             '<div class="flex justify-end">{}</div>{}</figure>'
         ).format(
@@ -246,7 +247,7 @@ class WebMarkdownRenderer(WebRenderer[MarkdownViewLike]):
         parser = MarkdownIt("commonmark", {"html": False}).enable("table")
         # markup the parser escaped itself: the text's own HTML is off
         content = Markup(parser.render(self._view.text))  # noqa: S704
-        return Markup('<div {} class="cui-markdown">{}</div>').format(
+        return Html('<div {} class="cui-markdown">{}</div>').format(
             self._root_attributes(oob=oob), content
         )
 
@@ -339,14 +340,14 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
         assert isinstance(self._view, ConsoleView)
         if oob and not is_whole and sent is not None and not is_skipping:
             lines, styles = shown_lines_after(self._view, sent)
-            added = Markup('<span hx-swap-oob="beforebegin:#{}-last">{}</span>').format(
+            added = Html('<span hx-swap-oob="beforebegin:#{}-last">{}</span>').format(
                 self.widget_id, self._lines_html(lines, styles)
             )
             # the line being written was marked: the filter may show it no longer, or now
             is_mark_moved = self._view.mark is not None and self._view.mark[0] >= sent
             mark = self._mark_html(oob=True) if is_mark_moved or not is_mark_sent else Markup()
             return (added if len(lines) > 0 else Markup()) + self._last_html(oob=True) + mark
-        return Markup(
+        return Html(
             '<div {root_attributes} class="flex flex-col gap-2">'
             '<div class="flex flex-wrap items-center gap-1">'
             '<input type="search" id="{widget_id}-search" class="input input-xs w-48"'
@@ -368,7 +369,7 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
             # its own height, past the stylesheet's maximum
             height=Markup("")
             if self._view.height is None
-            else Markup(' style="height: {}px; max-height: none"').format(int(self._view.height)),
+            else Html(' style="height: {}px; max-height: none"').format(int(self._view.height)),
             root_attributes=self._root_attributes(oob=oob),
             widget_id=self.widget_id,
             text_url=self._url(f"/_composeui/widget/{self.widget_id}/text"),
@@ -392,7 +393,7 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
         self, lines: Sequence[str], styles: Sequence[Sequence[tuple[int, int, TextStyle]]]
     ) -> Markup:
         return Markup("").join(
-            Markup("<span>{}\n</span>").format(self._styled_html(line, line_styles))
+            Html("<span>{}\n</span>").format(self._styled_html(line, line_styles))
             for line, line_styles in zip(lines, styles)
         )
 
@@ -401,7 +402,7 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
         assert isinstance(self._view, ConsoleView)
         swap = Markup(' hx-swap-oob="true"') if oob else Markup()
         last = self._styled_html(*shown_last_line(self._view))
-        return Markup('<span id="{}-last"{} data-kept="{}">{}</span>').format(
+        return Html('<span id="{}-last"{} data-kept="{}">{}</span>').format(
             self.widget_id, swap, len(self._view.shown_numbers), last
         )
 
@@ -412,11 +413,11 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
         swap = Markup(' hx-swap-oob="true"') if oob else Markup()
         index = None if view.mark is None else shown_index(view, view.mark[0])
         if view.mark is None or index is None:
-            return Markup('<span id="{}-mark"{} hidden data-console-mark></span>').format(
+            return Html('<span id="{}-mark"{} hidden data-console-mark></span>').format(
                 self.widget_id, swap
             )
         line = view.shown_count - len(view.shown_numbers) + index
-        return Markup(
+        return Html(
             '<span id="{}-mark"{} hidden data-console-mark data-line="{}" data-level="{}"'
             ' data-shows="{}"></span>'
         ).format(self.widget_id, swap, line, view.mark[1].name.lower(), self._mark_shows)
@@ -424,16 +425,16 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
     def _styled_html(self, line: str, styles: Sequence[tuple[int, int, TextStyle]]) -> Markup:
         """Render a line's text, its styled parts in their styles if the view shows them."""
         if not self._view.ansi_colors:
-            return Markup("{}").format(line)
+            return Html("{}").format(line)
         parts: list[Markup] = []
         position = 0
         for start, end, style in styles:
-            parts.append(Markup("{}").format(line[position:start]))
+            parts.append(Html("{}").format(line[position:start]))
             parts.append(
-                Markup('<span style="{}">{}</span>').format(_css_style(style), line[start:end])
+                Html('<span style="{}">{}</span>').format(_css_style(style), line[start:end])
             )
             position = end
-        parts.append(Markup("{}").format(line[position:]))
+        parts.append(Html("{}").format(line[position:]))
         return Markup("").join(parts)
 
     @override
@@ -490,7 +491,7 @@ class WebLogRenderer(WebRenderer[LogViewLike]):
         # `pre-line`: `FormView.validate` joins its messages with newlines.
         # `data-log`, `data-form-error`: the page's stylesheet and script mark the field
         # just before the log as invalid
-        return Markup(
+        return Html(
             '<p {attributes} aria-live="polite" data-log="{lower}" class="text-sm'
             ' whitespace-pre-line {LOG_CLASSES}">{log_message}</p>'
         ).format(
@@ -509,7 +510,7 @@ def _fetch_after(widget_id: str, timeout: float) -> Markup:
     """Get the attributes that fetch the fragment `widget_id` again once `timeout` has passed."""
     # margin: the browser's delay starts after the server's timer did, but not by much
     delay_ms = round((timeout + _AUTO_CLEAR_MARGIN) * 1000)
-    return Markup(
+    return Html(
         ' hx-get="/_composeui/widget/{}" hx-trigger="load delay:{}ms" hx-swap="outerHTML"'
     ).format(widget_id, delay_ms)
 
@@ -561,7 +562,7 @@ class WebNotificationBarRenderer(WebRenderer[NotificationBar]):
         # what `page.js` gives the browser's notifications: it sends a message whose system
         # number is new to it, also once the bar no longer shows it, and asks the permission
         # at a new count of asks
-        attributes += Markup(
+        attributes += Html(
             ' data-system="{}" data-title="{}" data-body="{}" data-permission="{}" data-asks="{}"'
         ).format(
             self._view.system_number,
@@ -571,7 +572,7 @@ class WebNotificationBarRenderer(WebRenderer[NotificationBar]):
             self._view.permission_asks,
         )
         # `number`: a close of a message replaced since comes too late (`dismiss`)
-        return Markup(
+        return Html(
             '<div {attributes} role="{role}"{auto_clear}'
             ' class="alert alert-soft {kind} sticky top-16 z-10 mb-4 flex justify-between text-sm">'
             '<span class="whitespace-pre-line">{message}</span>'
@@ -625,7 +626,7 @@ class WebStatusBarRenderer(WebRenderer[StatusBar]):
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
         # docked like Qt/Textual's status bar; an empty message leaves a quiet empty line
-        return Markup(
+        return Html(
             "<footer {root_attributes}{auto_clear_attributes}"
             ' role="status" aria-live="polite"'
             ' class="status-bar fixed inset-x-0 bottom-0 z-20 flex min-h-9 items-center gap-2'

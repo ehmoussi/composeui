@@ -1,0 +1,85 @@
+"""The web backend's HTML templates: `Html`, a `Markup` that reads each template once.
+
+`Markup.format` reads its template again at each call, with `string.Formatter`, in Python:
+for a table of 200 rows, more than half of its rendering. `Html.format` splits a template
+once, then fills it as `Markup.format` does, each value escaped.
+"""
+
+from __future__ import annotations
+
+import functools
+import string
+from typing import Any, Optional, Union
+
+from markupsafe import Markup, escape
+from typing_extensions import Self, override
+
+_FORMATTER = string.Formatter()
+#: a template's text, then the field that follows it: its position or its name, or None
+#: after the last text
+_Part = tuple[str, Union[int, str, None]]
+
+
+@functools.lru_cache(maxsize=4096)
+def _parts(template: str) -> Optional[tuple[_Part, ...]]:
+    """Split `template` into its texts and fields.
+
+    None for a template that only `Markup.format` fills: with a field that has a format
+    spec, a conversion, an attribute or an index, or that numbers some fields and not others,
+    which `Markup.format` refuses.
+    """
+    parts: list[_Part] = []
+    automatic = 0
+    numbered = False
+    for text, field, spec, conversion in _FORMATTER.parse(template):
+        if field is None:
+            parts.append((text, None))
+        elif spec or conversion is not None or "." in field or "[" in field:
+            return None
+        elif field == "":
+            parts.append((text, automatic))
+            automatic += 1
+        elif field.isdecimal():
+            numbered = True
+            parts.append((text, int(field)))
+        else:
+            parts.append((text, field))
+    if numbered and automatic > 0:
+        return None
+    return tuple(parts)
+
+
+def _escaped(value: Any) -> str:
+    """Get `value` as `Markup.format` writes a field without a format spec."""
+    if hasattr(value, "__html_format__"):
+        text = value.__html_format__("")
+    elif hasattr(value, "__html__"):
+        text = value.__html__()
+    else:
+        # not `str`: an `IntEnum` formats as its number
+        text = format(value, "")
+    return str(escape(text))
+
+
+class Html(Markup):
+    """A template of HTML: `format` fills it as `Markup.format` does, each value escaped.
+
+    E.g. ``Html('<td class="{}">{}</td>').format(style, text)``. Its template is split at
+    its first `format`, and kept for the next ones.
+    """
+
+    __slots__ = ()
+
+    @override
+    def format(self, *args: Any, **kwargs: Any) -> Self:
+        parts = _parts(str(self))
+        if parts is None:
+            return super().format(*args, **kwargs)
+        written: list[str] = []
+        for text, field in parts:
+            written.append(text)
+            if isinstance(field, int):
+                written.append(_escaped(args[field]))
+            elif field is not None:
+                written.append(_escaped(kwargs[field]))
+        return self.__class__("".join(written))
