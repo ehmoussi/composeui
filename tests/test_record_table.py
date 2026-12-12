@@ -683,3 +683,25 @@ def test_a_row_s_menu_refuses_an_entry_a_row_s_list_can_t_show(
     # a file action runs through a form of its own on the web, and a submenu shows on Qt only
     with pytest.raises(TypeError, match=f"SeparatorAction entries, not a {entry}"):
         TableView(row_menu=menu())
+
+
+@pytest.mark.parametrize(
+    ("editable", "widget"),
+    [(True, None), (False, CellWidget.check_box()), (False, CellWidget.combobox())],
+)
+def test_a_column_with_text_that_the_user_would_edit_is_refused(
+    *, editable: bool, widget: Optional[CellWidget]
+) -> None:
+    # the user's text can't go back to the value the text shows
+    with pytest.raises(ValueError, match="'temperature'"):
+        Column("temperature", "Temperature", editable=editable, widget=widget, text=str)
+
+
+def test_a_column_with_text_takes_a_link_or_a_button() -> None:
+    for widget in (CellWidget.link("rooms"), CellWidget.button("Open")):
+        table = RecordTableView[Room](
+            columns=[Column("name", "Room", widget=widget, text=str.upper)],
+            records=[Room("Hall", 19.5)],
+        )
+
+        assert table.rows == [["HALL"]]

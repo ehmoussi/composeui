@@ -444,3 +444,48 @@ def test_the_cell_styles_of_columns_gone_are_left_out() -> None:
     }
 
     assert list(table.shown_cell_styles()) == [(0, 0)]
+
+
+@attrs.frozen
+class _File:
+    name: str
+    size: int
+
+
+def _size_text(size: int) -> str:
+    return f"{size} B" if size < 1024 else f"{size / 1024:.1f} KiB"
+
+
+def _files_table() -> RecordTableView[_File]:
+    table = RecordTableView[_File](
+        columns=[
+            Column("name", T("File")),
+            Column("size", T("Size"), sortable=True, filterable=True, text=_size_text),
+        ]
+    )
+    table.records = [_File("big", 12_582_912), _File("small", 171), _File("mid", 3482)]
+    return table
+
+
+def _file_names(table: RecordTableView[_File]) -> list[str]:
+    return [table.records[row].name for row in table.shown_rows]
+
+
+def test_a_column_with_text_shows_it_and_sorts_by_the_value() -> None:
+    table = _files_table()
+
+    table.sort_column = 1
+
+    # by text, "12288.0 KiB" would come first and "3.4 KiB" last
+    assert [row[1] for row in table.rows] == ["12288.0 KiB", "171 B", "3.4 KiB"]
+    assert _file_names(table) == ["small", "mid", "big"]
+
+
+def test_a_column_with_text_filters_by_the_value_and_is_searched_by_its_text() -> None:
+    table = _files_table()
+
+    table.filters = {1: ">1000"}
+    assert _file_names(table) == ["big", "mid"]
+    table.filters = {}
+    table.search = "kib"
+    assert _file_names(table) == ["big", "mid"]

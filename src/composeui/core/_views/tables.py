@@ -34,7 +34,7 @@ from typing import (
 )
 
 import attrs
-from typing_extensions import override
+from typing_extensions import assert_never, override
 
 from composeui.core._views.actions import (
     ActionView,
@@ -1648,6 +1648,36 @@ class Column:
     widget: Optional[CellWidget] = None
     #: colors each cell by its value; a scale without a range takes the column's numbers'
     color_scale: Optional[ColorScale] = None
+    #: shows the field's value in its cell, e.g. a size in bytes as "3.4 KiB", while the
+    #: column sorts and filters by the value; text built with `T` follows the language
+    text: Optional[Callable[[Any], str]] = None
+
+    def __attrs_post_init__(self) -> None:
+        if self.text is None:
+            return
+        # the user's text can't go back to the value that `text` showed
+        if self.editable:
+            msg = f"Column {self.field!r}: a column with text isn't editable"
+            raise ValueError(msg)
+        if self.widget is not None and _edits_text(self.widget.kind):
+            msg = f"Column {self.field!r}: a column with text has no {self.widget.kind.name} widget"
+            raise ValueError(msg)
+
+
+def _edits_text(kind: CellKind) -> bool:
+    """Tell whether a cell widget of `kind` reads or changes the cell's text as its value."""
+    if kind is CellKind.BUTTON or kind is CellKind.LINK:
+        return False
+    if (
+        kind is CellKind.CHECK_BOX
+        or kind is CellKind.COMBOBOX
+        or kind is CellKind.FILE_PATH
+        or kind is CellKind.FOLDER_PATH
+        or kind is CellKind.SAVE_PATH
+        or kind is CellKind.PATH_BY_KIND
+    ):
+        return True
+    assert_never(kind)
 
 
 def _cell_text(value: Any) -> str:
@@ -1696,7 +1726,8 @@ class RecordTableView(TableView, Generic[RecordT]):
     Build it with its records' type, so a study can save and load them:
     ``child(RecordTableView[Room], columns=[Column("name", T("Room"), editable=True)])``.
     `columns` set the headers and the editable columns. The table formats each field in
-    its cell (`str`, None as an empty cell): assign new `records`, not `rows`.
+    its cell (`str`, None as an empty cell), or as its column's `Column.text` says: assign
+    new `records`, not `rows`.
 
     The user's edit is parsed into the field's type with `CONVERTER`. A cell that doesn't
     parse refuses the edit, and a notification says why. Else `record_edited` emits the
@@ -2115,9 +2146,18 @@ class RecordTableView(TableView, Generic[RecordT]):
         """Build records of `record_type` from their saved data."""
         return cast("list[RecordT]", CONVERTER.structure(data, cast("Any", list)[self.record_type]))
 
-    @staticmethod
-    def _cells(record: Any, columns: Sequence[Column]) -> list[str]:
-        return [_cell_text(getattr(record, column.field)) for column in columns]
+    def _cells(self, record: Any, columns: Sequence[Column]) -> list[str]:
+        # the common case without a call more per cell: it runs for each cell of the table
+        return [
+            _cell_text(getattr(record, column.field))
+            if column.text is None
+            else self._column_text(column.text, getattr(record, column.field))
+            for column in columns
+        ]
+
+    def _column_text(self, text: Callable[[Any], str], value: Any) -> str:
+        """Show `value` as a column's `Column.text` says, translated."""
+        return cast("str", translate_again(text(value), self._tr))
 
     @override
     def _column_type(self, column: int) -> Any:
