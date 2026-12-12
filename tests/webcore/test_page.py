@@ -33,6 +33,7 @@ from composeui.webcore.webrenderer import (
     render_dirty,
 )
 from tests.buildings import styled_site
+from tests.pages import SectionsMainView
 from tests.webcore.support import (
     _action_id,
     _Browser,
@@ -95,6 +96,42 @@ def test_main_view_sets_the_web_content_width_without_a_page(
     main = re.search(r'<main data-cui="content" class="([^"]+)"', response.text)
     assert main is not None
     assert expected_class in main[1].split()
+
+
+def _card_classes(page: str) -> tuple[set[str], set[str]]:
+    """Get the classes of the main view's card and of its body."""
+    card = re.search(r'<div data-cui="card" class="([^"]*)"><div class="([^"]*)">', page)
+    assert card is not None
+    return set(card[1].split()), set(card[2].split())
+
+
+def test_only_a_page_without_a_card_tells_the_main_card_to_clear_its_look() -> None:
+    view = SectionsMainView()
+    app = WebApplication(build_main_view=lambda: view).create_starlette_app()
+    with _Browser(app) as client:
+        inputs = client.get("/").text
+        sections = client.get("/sections").text
+    inputs_page = _element(inputs, _widget_id(view.router.inputs.renderer))
+    sections_page = _element(sections, _widget_id(view.router.sections.renderer))
+    assert "data-card" not in inputs_page.attributes
+    assert sections_page.attributes["data-card"] == "none"
+    # the card stays, for the next page that has one: CSS clears it while this one shows
+    assert _card_classes(sections) == _card_classes(inputs)
+    card, body = _card_classes(sections)
+    assert {"card", "shadow-md"} <= card
+    assert "p-6" in body
+
+
+def test_a_main_view_without_a_card_shows_its_content_on_the_window_s_background(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(MainView, "has_card", False)
+    app = WebApplication(build_main_view=MainView)
+    with _Browser(app.create_starlette_app()) as client:
+        card, body = _card_classes(client.get("/").text)
+    assert not card & {"card", "border", "bg-base-100", "shadow-md"}
+    assert "p-6" not in body
+    assert "gap-6" in body
 
 
 def test_the_browser_never_shows_a_stale_copy_of_the_page(

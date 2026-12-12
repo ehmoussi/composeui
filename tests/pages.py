@@ -8,6 +8,7 @@ from typing_extensions import override
 from composeui.core.view import (
     ButtonView,
     ExpanderView,
+    Frame,
     InputView,
     LabelView,
     MainView,
@@ -84,6 +85,38 @@ class WidePageMainView(MainView):
     extension = ".wide"
 
     results: ResultsPage = Factory(ResultsPage)
+
+
+@define_view
+class StudiesColumn(VerticalView):
+    open_study: ButtonView = child(ButtonView, text="Open")
+
+
+@define_view
+class SectionsPage(PageView):
+    """Sections drawn as cards on the window's background, without a card around them."""
+
+    route = "sections"
+    page_title = "Sections"
+    has_card = False
+
+    studies: StudiesColumn = child(StudiesColumn, frame=Frame(title="My studies", card=True))
+
+
+@define_view
+class SectionsRouter(Router):
+    inputs: InputsPage = Factory(InputsPage)
+    sections: SectionsPage = Factory(SectionsPage)
+
+
+@define_view
+class SectionsMainView(MainView):
+    """A page in the main view's card, and a page of sections without it."""
+
+    app_title = "Sections"
+    extension = ".sections"
+
+    router: SectionsRouter = Factory(SectionsRouter)
 
 
 @define_view

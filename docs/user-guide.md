@@ -108,6 +108,7 @@ not in the package: run them from a clone of the repository (see
   - [Pages](user-guide/organizing-the-window.md#pages)
     - [Links between pages](user-guide/organizing-the-window.md#links-between-pages)
     - [Page width](user-guide/organizing-the-window.md#page-width)
+    - [Sections without a page card](user-guide/organizing-the-window.md#sections-without-a-page-card)
   - [Tabs](user-guide/organizing-the-window.md#tabs)
   - [Resizable panes](user-guide/organizing-the-window.md#resizable-panes)
     - [Panes one above the other](user-guide/organizing-the-window.md#panes-one-above-the-other)

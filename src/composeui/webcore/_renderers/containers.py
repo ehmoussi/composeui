@@ -35,6 +35,8 @@ from composeui.webcore.changes import _DIRTY
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from composeui.core.view import Frame
+
 from composeui.webcore.webrenderer import (
     UnsupportedEventError,
     WebRenderer,
@@ -116,11 +118,13 @@ class WebPageRenderer(_BuiltWhenShown[PageView]):
             filled_view(self._view),
         )
         return Markup(
-            '<section {root_attributes} data-width="{lower}" class="flex flex-col'
+            '<section {root_attributes} data-width="{lower}"{card} class="flex flex-col'
             ' gap-6">{content}</section>'
         ).format(
             root_attributes=self._root_attributes(oob=oob),
             lower=self._view.width.name.lower(),
+            # the main view's card reads it, as its column reads the width
+            card=Markup("") if self._view.has_card else Markup(' data-card="none"'),
             content=content,
         )
 
@@ -158,7 +162,16 @@ class _WebLayoutRenderer(WebRenderer[TLayout]):
         return Markup(
             '<fieldset {} data-cui-frame{} class="min-w-0 rounded-box border p-4 {}">'
             '{}<div class="{}">{}</div></fieldset>'
-        ).format(attributes, tone, _tone_classes(frame.tone), legend, classes, content)
+        ).format(attributes, tone, _frame_classes(frame), legend, classes, content)
+
+
+def _frame_classes(frame: Frame) -> str:
+    """Get the classes of a frame's border, background and shadow."""
+    if not frame.card:
+        return _tone_classes(frame.tone)
+    # a tone's background, or the card's own
+    colors = "border-base-300 bg-base-100" if frame.tone is None else _tone_classes(frame.tone)
+    return f"{colors} shadow-md"
 
 
 def _tone_classes(tone: Tone | None) -> str:

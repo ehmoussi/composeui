@@ -413,6 +413,9 @@ class MainView(View):
 
     #: the web content's default width; a subclass sets it: ``width = PageWidth.WIDE``
     width: ClassVar[PageWidth] = PageWidth.NARROW
+    #: whether the web shows the content in a card; a subclass sets it: ``has_card = False``.
+    #: Without it, no page shows one either.
+    has_card: ClassVar[bool] = True
 
     #: the app's name, in the window's title; a subclass sets it: ``app_title = T("Pipes")``
     app_title: ClassVar[str] = ""
