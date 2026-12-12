@@ -105,6 +105,47 @@ The app sets the order and the filters too: `sort_column`, `sort_descending`, `s
 `selection_changed`, and the edited row always use indexes into `rows`, whatever the
 order. When a search or a filter hides a selected row, the table deselects it.
 
+### A value shown as text
+
+A `Column` with `text` shows each value of its field as the function returns it. The column
+still sorts and filters by the value. For example, a size in bytes shows as "3.4 KiB" and
+sorts as a number:
+
+```python
+import attrs
+
+from composeui.core.view import Column, RecordTableView, T
+
+
+@attrs.frozen
+class File:
+    name: str
+    size: int
+
+
+def size_text(size: int) -> str:
+    return f"{size} B" if size < 1024 else f"{size / 1024:.1f} KiB"
+
+
+files = RecordTableView[File](
+    columns=[
+        Column("name", T("File")),
+        Column("size", T("Size"), sortable=True, filterable=True, text=size_text),
+    ],
+    records=[File("small.txt", 171), File("mesh.med", 3482)],
+)
+assert files.rows == [["small.txt", "171 B"], ["mesh.med", "3.4 KiB"]]
+```
+
+- **Filters.** A filter on the column takes the value, such as `>1000` for the sizes above
+  1000 bytes. The search finds the text that the cells show.
+- **Language.** Text that the function builds with `T`, such as
+  `T("{n} files").format(n=value)`, follows the language. Other text stays as the function
+  wrote it.
+- **No edits.** The user's text can't go back to the value. So a column with `text` refuses
+  `editable=True`, and the widgets that read or change the cell's text: check boxes,
+  comboboxes, and paths. A button or a link shows the text.
+
 ### Widgets in cells
 
 A column can show a widget in each of its cells, such as a check box to keep a variable or

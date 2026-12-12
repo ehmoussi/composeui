@@ -11,6 +11,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- A `Column` of a `RecordTableView` takes `text`, a function that shows the field's value in
+  each cell, such as a size in bytes as "3.4 KiB". The column still sorts and filters by the
+  value.
+
 - `MainView.session_restored` is emitted once a session opens again where the user left it, on
   a reload and as a web session comes back from disk (`session_idle`, `session_folder`): after
   `loaded`, with the `SESSION` fields and `state_filepath` set again. A callback of `loaded`

@@ -485,6 +485,31 @@ def test_a_cell_button_s_text_follows_the_language(
 
 
 @define_view
+class RunsMainView(MainView):
+    extension = ".runs"
+
+    runs: RecordTableView[Run] = child(
+        RecordTableView[Run],
+        columns=[Column("name", T("Run"), text=lambda name: T("Run {name}").format(name=name))],
+    )
+
+
+def test_a_column_s_text_follows_the_language(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "fr.json").write_text(json.dumps({"Run {name}": "Calcul {name}"}), encoding="utf-8")
+    monkeypatch.setattr(RunsMainView, "translations_dir", tmp_path)
+    main_view = RunsMainView()
+    main_view.runs.records = [Run("a")]
+
+    main_view.set_language("fr")
+
+    assert main_view.runs.rows == [["Calcul a"]]
+    main_view.runs.records = [Run("b")]
+    assert main_view.runs.rows == [["Calcul b"]]
+
+
+@define_view
 class TrailMainView(MainView):
     trail: BreadcrumbView = child(
         BreadcrumbView, crumbs=(Crumb(T("Runs"), route="runs"), Crumb("resu.med"))

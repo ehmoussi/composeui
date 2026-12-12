@@ -125,6 +125,7 @@ not in the package: run them from a clone of the repository (see
 - [Tables](user-guide/tables.md)
   - [A table of records](user-guide/tables.md#a-table-of-records)
     - [Sorting and filtering](user-guide/tables.md#sorting-and-filtering)
+    - [A value shown as text](user-guide/tables.md#a-value-shown-as-text)
     - [Widgets in cells](user-guide/tables.md#widgets-in-cells)
     - [Paths by the row's kind](user-guide/tables.md#paths-by-the-rows-kind)
     - [A widget per row](user-guide/tables.md#a-widget-per-row)
