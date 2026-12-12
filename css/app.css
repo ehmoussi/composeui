@@ -81,6 +81,50 @@
   --noise: 0;
 }
 
+/* the charts' series, in order (`chartcolors.SERIES_COLORS`): the same on every backend, and
+   whatever the app's theme, as its colors name roles, not series */
+:root {
+  --cui-series-0: #3a6ea5;
+  --cui-series-1: #d0632b;
+  --cui-series-2: #2a9d8f;
+  --cui-series-3: #b8860b;
+  --cui-series-4: #b5577e;
+  --cui-series-5: #5f8a2e;
+  --cui-series-6: #7563c7;
+  --cui-series-7: #c44536;
+}
+[data-theme="composeui-dark"] {
+  --cui-series-0: #5b8fd0;
+  --cui-series-1: #e07a45;
+  --cui-series-2: #3bb3a3;
+  --cui-series-3: #bf9028;
+  --cui-series-4: #d0739a;
+  --cui-series-5: #7fa84a;
+  --cui-series-6: #9488e0;
+  --cui-series-7: #e0675a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --cui-series-0: #5b8fd0;
+    --cui-series-1: #e07a45;
+    --cui-series-2: #3bb3a3;
+    --cui-series-3: #bf9028;
+    --cui-series-4: #d0739a;
+    --cui-series-5: #7fa84a;
+    --cui-series-6: #9488e0;
+    --cui-series-7: #e0675a;
+  }
+}
+
+/* a chart in a frame of its own: a hairline around its plot, its title and its legend */
+[data-cui="chart"],
+[data-cui="pie_chart"],
+[data-cui="heatmap"] {
+  border: 1px solid var(--color-base-300);
+  border-radius: var(--radius-box);
+  padding: 1rem 1.25rem 1.25rem;
+}
+
 /* one surface: the page and its boxes on base-100, their structure in hairlines; a box
    over the page (a dialog, a menu) keeps its hairline, which alone sets it apart in the dark
    theme, where the veil under it can't be darker than the page */
