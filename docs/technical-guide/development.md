@@ -217,6 +217,29 @@ which the page's policy refuses (see [The mesh view](web-backend.md#the-mesh-vie
 the SHA-256 of the result too.
 It keeps the licenses of deck.gl, vtk.js and uPlot beside their scripts, in `deckgl.LICENSE`,
 `vtk.LICENSE` and `uPlot.LICENSE`, and daisyUI's beside `app.css`, in `daisyui.LICENSE`.
+ComposeUI's font, Hanken Grotesk (SIL Open Font License), is committed too, cut to its Latin
+letters: for the web, one variable file of every weight, `webcore/static/hanken-grotesk.woff2`,
+with its license in `hanken-grotesk.LICENSE`; for Qt, a file per weight in `composeui/fonts/`, as
+Qt takes a single weight of a variable file. They come from Google Fonts' variable file,
+`ofl/hankengrotesk/HankenGrotesk[wght].ttf` of the `google/fonts` repository (SHA-256
+`813b3f8fa0965405669a89b38e51bbefd95eef6b8e20d1cb2d8c10cce062662f`), cut with fontTools:
+
+```bash
+LATIN=U+0000-00FF,U+0100-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6,U+02DA,U+02DC
+LATIN=$LATIN,U+0300-0304,U+0308,U+030A,U+030C,U+0327,U+2000-206F,U+2070-209F,U+20AC
+LATIN=$LATIN,U+2122,U+2190-2199,U+2212,U+2215,U+2248,U+2260,U+2264,U+2265,U+2026
+CUT="pyftsubset HankenGrotesk[wght].ttf --unicodes=$LATIN"
+CUT="$CUT --layout-features=kern,liga,calt,tnum,lnum,case,ccmp,locl,mark,mkmk"
+uvx --from 'fonttools[woff]' $CUT --flavor=woff2 --output-file=hanken-grotesk.woff2
+uvx --from 'fonttools[woff]' $CUT --output-file=latin.ttf
+uvx --from fonttools fonttools varLib.instancer latin.ttf wght=600 --update-name-table \
+  -o HankenGrotesk-SemiBold.ttf
+```
+
+The last line makes one weight: run it for 400 (`Regular`), 500 (`Medium`), 600 and 700
+(`Bold`). A new `hanken-grotesk.woff2` changes its digest, which `css/app.css` names in its
+`@font-face`: a test fails until the two agree.
+
 `make js-check` downloads TypeScript's compiler once into `js/vendor/`, which is not
 committed, as `make css` does Tailwind. It checks the archive's SHA-256 against the one in the
 `Makefile` and `make.ps1`. When you change `TSC_VERSION`, change the SHA-256 values in both

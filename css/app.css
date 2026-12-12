@@ -81,6 +81,20 @@
   --noise: 0;
 }
 
+/* ComposeUI's font (`theme.DEFAULT_FONT`): Hanken Grotesk, its Latin letters, every weight in
+   one variable file. Its address names its content, as the page's other files: the browser
+   keeps it without asking again (a test checks the digest). */
+@font-face {
+  font-family: "Hanken Grotesk";
+  src: url("hanken-grotesk.woff2?v=8cf90d56c7b2c156") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@theme {
+  --font-sans: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
+}
+
 /* the charts' series, in order (`chartcolors.SERIES_COLORS`): the same on every backend, and
    whatever the app's theme, as its colors name roles, not series */
 :root {

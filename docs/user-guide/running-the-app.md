@@ -157,7 +157,8 @@ if __name__ == "__main__":
 
 Each backend shows what it can of the theme:
 
-- **Qt** takes the colors and the font. With a theme, it draws the widgets in its Fusion style:
+- **Qt** takes the colors and the font, ComposeUI's Hanken Grotesk when the theme sets none. With
+  a theme, it draws the widgets in its Fusion style:
   the native styles of Windows and macOS leave out some of the colors. It takes the dark palette
   when the system's color scheme is dark, else the light one, and changes it when the scheme
   changes, unless the user picks Light or Dark (see

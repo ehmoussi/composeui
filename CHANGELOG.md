@@ -481,6 +481,9 @@ backends' modules included, can change in any release without an entry here.
   changes no series' color. On the web, a chart, a pie chart and a heat map have a frame of
   their own, a hairline around their title, plot and legend.
 
+- ComposeUI's font is Hanken Grotesk, which it ships, on the web and on Qt for an app with a
+  `Theme` that sets no `font`.
+
 - On the web, a table's cell keeps its text on one line, and ends it with "…" past 20rem, as
   Qt does past its column's width. A long path no longer widens its column, and a long text no
   longer makes its row tall. On hover, a tooltip shows a text that was cut.
