@@ -20,9 +20,11 @@ from attrs import Factory
 from composeui.core.application import WebSettings
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    ButtonView,
     CellStyle,
     CellWidget,
     Crumb,
+    LabelView,
     MainView,
     PageView,
     Router,
@@ -34,18 +36,20 @@ from composeui.webcore._renderers.navigation import INTERNAL_ROUTE, WebMainRende
 from composeui.webcore.changes import collect_dirty
 from composeui.webcore.page import TAB_HEADER
 from composeui.webcore.rendertarget import TAB_QUERY
+from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import (
     WebRenderer,
     handle_event,
 )
 from examples.webhello import HelloMainView
+from tests.growth import growth
 from tests.links import LinksMainView
 from tests.pages import InputsPage, PagesMainView
 from tests.sidebar import SidebarMainView
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     if sys.version_info >= (3, 11):
@@ -634,3 +638,41 @@ def test_a_crumb_a_stale_page_shows_shows_no_page_but_the_crumbs_as_they_now_are
         "button",
         True,
     )
+
+
+@define_view
+class _ButtonMainView(MainView):
+    button: ButtonView = Factory(ButtonView)
+
+
+def _labels_main_view(size: int) -> type[_ButtonMainView]:
+    """Get a main view without a router, with its button and `size` labels as its children."""
+    fields = {f"label_{index}": Factory(LabelView) for index in range(size)}
+    return define_view(
+        type(
+            f"Labels{size}MainView",
+            (_ButtonMainView,),
+            {
+                "__module__": __name__,
+                "__annotations__": dict.fromkeys(fields, "LabelView"),
+                **fields,
+            },
+        )
+    )
+
+
+def test_an_event_s_work_doesn_t_grow_with_the_main_view_s_children() -> None:
+    def make_clicks(size: int) -> Callable[[], object]:
+        main_view = _labels_main_view(size)()
+        session = WebSession(main_view)
+        button_id = _widget_id(main_view.button.renderer)
+
+        def clicks() -> None:
+            # several clicks: a time long enough to measure
+            for _ in range(20):
+                assert session.handle_event(button_id, "click", {}) == ("", None)
+
+        return clicks
+
+    # each event searching the children for the router grows with them
+    assert growth(make_clicks, 1000, factor=16) < 6
