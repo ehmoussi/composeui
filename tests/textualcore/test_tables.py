@@ -454,6 +454,9 @@ async def test_selecting_every_row_of_a_table_takes_a_time_that_grows_with_its_r
             assert isinstance(table_view.renderer, TextualWidgetRenderer)
             box = table_view.renderer.widget
             assert isinstance(box, ComposeFilterTable)
+            # selected before the first run too: else its `[]` changes nothing, and it does
+            # half the work of the others, which `growth` can compare with a whole one
+            table_view.selected_rows = every
 
             def select() -> None:
                 table_view.selected_rows = []
@@ -463,7 +466,7 @@ async def test_selecting_every_row_of_a_table_takes_a_time_that_grows_with_its_r
             return select
 
         # each row's check looking itself up in the selected rows grows with their square
-        assert growth(select_all, 2500) < 6
+        assert growth(select_all, 4000) < 6
 
 
 @pytest.mark.asyncio

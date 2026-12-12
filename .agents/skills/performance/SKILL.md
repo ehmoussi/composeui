@@ -171,6 +171,11 @@ A test that compares a time with a fixed limit fails on a slow CI runner (Window
 - **A time long enough to measure.** Time several milliseconds of work, such as 10 reads
   rather than one: the other tests' workers disturb a time under a millisecond. Put the limit
   halfway between the new code's ratio and the old one's, and check both.
+- **The same work in each run.** `growth` keeps the shortest time of each size. Prepare,
+  before the first run, the state that each run leaves: a first run that finds less to do
+  gives a shortest time that the other size's runs may not match. A select-all test whose
+  first run found no row selected cleared no checks. Once another worker slowed one size's
+  first run, the test measured a ratio of 8 for work that grows with the rows.
 - **A count that the cost follows.** When the cost is in a count, test the count: the
   selection ranges that a Qt table holds, the queries that a read sends, the fragments that a
   response holds.
