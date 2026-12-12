@@ -57,6 +57,10 @@ backends' modules included, can change in any release without an entry here.
   Qt and the web. `Mesh.from_medcoupling` reads a field on each cell's nodes (`ON_GAUSS_NE`)
   as one, without the other nodes of a cell of higher order.
 
+- `Mesh.from_medcoupling` reads a field on a part of a level's cells, which a MED file's profile
+  lists, such as a strain on one group: on the cells or on each cell's nodes. The level's other
+  cells have NaN and draw in grey. Before, such a field raised a `ValueError`.
+
 - On Qt and the web, hold Shift and drag across a `ChartView` to select an x range.
   Its `range_selected` signal emits the lower and upper values.
 

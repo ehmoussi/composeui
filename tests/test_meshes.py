@@ -7,7 +7,7 @@ import json
 import math
 import pickle
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, NamedTuple, Optional
+from typing import TYPE_CHECKING, Any, NamedTuple, Optional, Union
 
 import pytest
 from hypothesis import given
@@ -1082,6 +1082,20 @@ class _MedCouplingUMesh(NamedTuple):
     def getNodalConnectivityIndex(self) -> _MedArray:  # noqa: N802 (MEDCoupling's name)
         return _MedArray(np.cumsum([0, *map(len, self.cells)]).tolist())
 
+    def areCellsIncludedIn(  # noqa: N802 (MEDCoupling's name)
+        self, other: Any, comparison: int
+    ) -> tuple[bool, _MedArray]:
+        """Get whether each cell of `other` is one of this mesh's, and its number or the count.
+
+        MEDCoupling compares the cells of two meshes that share their points only.
+        """
+        assert other.coords is self.coords, "meshes does not share the same coords"
+        numbers = [
+            self.cells.index(cell) if cell in self.cells else len(self.cells)
+            for cell in other.cells
+        ]
+        return all(number < len(self.cells) for number in numbers), _MedArray(numbers)
+
 
 class _MedFileUMesh(NamedTuple):
     """What a `MEDFileUMesh` has: its levels, and the groups of each, in its numbers of cells."""
@@ -1123,21 +1137,93 @@ class _MedFieldArray(NamedTuple):
         return self.infos
 
 
-class _MedDimension(NamedTuple):
+class _MedFieldMesh(NamedTuple):
+    """What a field's mesh has when the field is on all the cells of a level: their count."""
+
     dimension: int
+    cells: int
 
     def getMeshDimension(self) -> int:  # noqa: N802 (MEDCoupling's name)
         return self.dimension
 
+    def getNumberOfCells(self) -> int:  # noqa: N802 (MEDCoupling's name)
+        return self.cells
+
+    # read only for a field on a part of a level's cells, which the tests read with MEDCoupling
+    def getCoords(self) -> _MedArray:  # noqa: N802 (MEDCoupling's name)
+        raise AssertionError
+
+    def getNodalConnectivity(self) -> _MedArray:  # noqa: N802 (MEDCoupling's name)
+        raise AssertionError
+
+    def getNodalConnectivityIndex(self) -> _MedArray:  # noqa: N802 (MEDCoupling's name)
+        raise AssertionError
+
+    def areCellsIncludedIn(  # noqa: N802 (MEDCoupling's name)
+        self, other: Any, comparison: int
+    ) -> tuple[bool, _MedArray]:
+        raise AssertionError
+
+    def clone(self, deep: bool) -> _MedFieldMesh:
+        raise AssertionError
+
+    def setCoords(self, coords: Any) -> None:  # noqa: N802 (MEDCoupling's name)
+        raise AssertionError
+
+
+class _MedPartMesh:
+    """What the mesh of a field on a part of a level's cells has: points, and these cells.
+
+    Its points are a copy of the level's, as `ReadField` gives them.
+    """
+
+    def __init__(self, coords: Any, cells: list[tuple[int, ...]]) -> None:
+        self.coords = copy.deepcopy(coords)
+        self.cells = cells
+
+    def getMeshDimension(self) -> int:  # noqa: N802 (MEDCoupling's name)
+        return 3
+
+    def getNumberOfCells(self) -> int:  # noqa: N802 (MEDCoupling's name)
+        return len(self.cells)
+
+    def getCoords(self) -> _MedArray:  # noqa: N802 (MEDCoupling's name)
+        return _MedArray(self.coords)
+
+    def getNodalConnectivity(self) -> _MedArray:  # noqa: N802 (MEDCoupling's name)
+        return _MedCouplingUMesh(self.coords, self.cells).getNodalConnectivity()
+
+    def getNodalConnectivityIndex(self) -> _MedArray:  # noqa: N802 (MEDCoupling's name)
+        return _MedCouplingUMesh(self.coords, self.cells).getNodalConnectivityIndex()
+
+    def areCellsIncludedIn(  # noqa: N802 (MEDCoupling's name)
+        self, other: Any, comparison: int
+    ) -> tuple[bool, _MedArray]:
+        return _MedCouplingUMesh(self.coords, self.cells).areCellsIncludedIn(other, comparison)
+
+    def clone(self, deep: bool) -> _MedPartMesh:
+        assert not deep  # a copy that shares the cells: the app's mesh left as it is
+        part = _MedPartMesh([], self.cells)
+        part.coords = self.coords
+        return part
+
+    def setCoords(self, coords: Any) -> None:  # noqa: N802 (MEDCoupling's name)
+        self.coords = coords.values
+
 
 class _MedField(NamedTuple):
-    """What a `MEDCouplingFieldDouble` has: its name, place, values, and its mesh's dimension."""
+    """What a `MEDCouplingFieldDouble` has: its name, place, values, and its mesh.
+
+    Without `part`, its mesh has the `cells` of a level: the 3 of level 0 in `_med_levels`.
+    """
 
     name: str
     place: int
     values: Any
     infos: list[str]
     dimension: int = 3
+    cells: int = 3
+    part: Optional[_MedPartMesh] = None
 
     def getName(self) -> str:  # noqa: N802 (MEDCoupling's name)
         return self.name
@@ -1148,8 +1234,8 @@ class _MedField(NamedTuple):
     def getArray(self) -> _MedFieldArray:  # noqa: N802 (MEDCoupling's name)
         return _MedFieldArray(self.values, self.infos)
 
-    def getMesh(self) -> _MedDimension:  # noqa: N802 (MEDCoupling's name)
-        return _MedDimension(self.dimension)
+    def getMesh(self) -> Union[_MedFieldMesh, _MedPartMesh]:  # noqa: N802 (MEDCoupling's name)
+        return _MedFieldMesh(self.dimension, self.cells) if self.part is None else self.part
 
 
 #: MEDCoupling's places of a field's values (`ON_*`)
@@ -1212,7 +1298,7 @@ def _med_levels() -> _MedFileUMesh:
 def test_a_medcoupling_field_has_values_on_the_nodes_or_on_its_level_s_cells_only() -> None:
     depl = _MedField("DEPL", _ON_NODES, np.ones((9, 3)), ["DX [m]", "DY [m]", "DZ [m]"])
     temp = _MedField("TEMP", _ON_CELLS, [1.0, 2.0, 3.0], [""])
-    pres = _MedField("PRES", _ON_CELLS, [7.0], ["P [Pa]"], dimension=2)
+    pres = _MedField("PRES", _ON_CELLS, [7.0], ["P [Pa]"], dimension=2, cells=1)
     mesh = Mesh.from_medcoupling(_med_levels(), fields=[depl, temp, pres])
     assert mesh.fields["DEPL"].on is FieldLocation.POINTS
     assert mesh.fields["DEPL"].component_names == ("DX", "DY", "DZ")
@@ -1258,9 +1344,52 @@ def test_a_medcoupling_field_on_each_cell_s_nodes_keeps_its_corners_values_in_vt
     ]
 
 
+#: the pyramid of level 0 in `_med_levels`
+_PYRAMID: tuple[int, ...] = (_PYRA5, 0, 3, 2, 1, 8)
+
+
+def test_a_medcoupling_field_on_a_part_of_a_level_s_cells_has_nan_on_the_others() -> None:
+    part = _MedPartMesh(_med_levels().coords, [_PYRAMID])
+    temp = _MedField("TEMP", _ON_CELLS, [7.0], [""], part=part)
+    mesh = Mesh.from_medcoupling(_med_levels(), fields=[temp])
+    assert _values(mesh, "TEMP") == [None, [7], None]  # the tetrahedron and the quad without
+    assert part.coords == _med_levels().coords  # the app's mesh keeps its own points
+    assert part.coords is not _med_levels().coords
+
+
+def test_a_medcoupling_field_on_the_nodes_of_a_part_of_a_level_s_cells_follows_its_corners() -> (
+    None
+):
+    part = _MedPartMesh(_med_levels().coords, [_PYRAMID])
+    sief = _MedField("SIEF", _ON_GAUSS_NE, [[float(place)] for place in range(5)], [""], part=part)
+    mesh = Mesh.from_medcoupling(_med_levels(), fields=[sief])
+    # the tetrahedron without values, the pyramid's corners in VTK's order, the quad without
+    assert _values(mesh, "SIEF") == [*[None] * 4, [0], [3], [2], [1], [4], *[None] * 4]
+
+
 @pytest.mark.parametrize(
     ("fields", "message"),
     [
+        (
+            [
+                _MedField(
+                    "T", _ON_CELLS, [1.0], [""], part=_MedPartMesh(np.ones((9, 3)), [_PYRAMID])
+                )
+            ],
+            "'T' on a part of the cells of level 0: its mesh has other points than level 0",
+        ),
+        (
+            [
+                _MedField(
+                    "T",
+                    _ON_CELLS,
+                    [1.0],
+                    [""],
+                    part=_MedPartMesh(_med_levels().coords, [(_PYRA5, 0, 1, 2, 3, 8)]),
+                )
+            ],
+            "'T' on cells that are not cells of level 0",
+        ),
         (
             [_MedField("SIGM", _ON_GAUSS_PT, np.ones((9, 2)), ["SIXX", "SIYY"])],
             "'SIGM' of MEDCoupling's ON_GAUSS_PT values: give a field on the nodes, the cells or"
@@ -1498,6 +1627,82 @@ def test_a_med_file_s_field_on_each_cell_s_nodes_read_with_medcoupling_follows_t
     }
     assert {cell: by_cell[cell] for cell in expected} == expected
     assert all(np.isnan(by_cell[tuple(face)]).all() for face in _bottom().tolist())
+
+
+def _write_med_profile_field(
+    mc: Any, path: str, place: int, profile: list[int], values: Any
+) -> None:
+    """Write the field "PART" at `place` on the cells of level 0 that `profile` lists."""
+    file_mesh = mc.MEDFileUMesh.New(path)
+    volume = file_mesh.getMeshAtLevel(0)
+    field = mc.MEDCouplingFieldDouble(place, mc.ONE_TIME)
+    field.setName("PART")
+    field.setTime(0.0, 0, -1)
+    keep_points = True  # MED's profile: the cells of the level, on its points
+    part = volume.buildPartOfMySelf(profile, keep_points)
+    part.setName(volume.getName())
+    field.setMesh(part)
+    field.setArray(mc.DataArrayDouble(np.asarray(values, dtype=float)))
+    numbers = mc.DataArrayInt(profile)
+    numbers.setName("profile")
+    file_field = mc.MEDFileField1TS()
+    file_field.setFieldProfile(field, file_mesh, 0, numbers)
+    file_field.write(path, 0)
+
+
+def _read_part_on_the_mesh(mc: Any, path: str) -> Any:
+    return mc.MEDFileFields.New(path)["PART"][0].field(mc.MEDFileUMesh.New(path))
+
+
+def _read_part_alone(mc: Any, path: str) -> Any:
+    # ReadField gives the field's mesh a copy of the level's points
+    return mc.ReadField(path, "PART", 0, -1)
+
+
+@pytest.mark.parametrize("read", [_read_part_on_the_mesh, _read_part_alone])
+def test_a_med_file_s_field_on_a_part_of_a_level_s_cells_has_nan_on_the_others(
+    tmp_path: Path, read: Callable[[Any, str], Any]
+) -> None:
+    mc = pytest.importorskip("medcoupling")
+    path = str(tmp_path / "result.med")
+    _volume, order = _write_med_block(mc, path)
+    # two cells after the first, in another order than the file's
+    _write_med_profile_field(mc, path, mc.ON_CELLS, [5, 2], [[50.0], [20.0]])
+
+    mesh = Mesh.from_medcoupling(mc.MEDFileUMesh.New(path), fields=[read(mc, path)])
+    assert mesh.fields["PART"].on is FieldLocation.CELLS
+    cells = [tuple(cell) for indices in mesh.cells.values() for cell in indices.tolist()]
+    by_cell = dict(zip(cells, _values(mesh, "PART")))
+    expected = dict.fromkeys(by_cell)
+    expected[order[5]], expected[order[2]] = [50.0], [20.0]
+    assert by_cell == expected
+
+
+@pytest.mark.parametrize("read", [_read_part_on_the_mesh, _read_part_alone])
+def test_a_med_file_s_field_on_the_nodes_of_a_part_of_a_level_s_cells_follows_their_corners(
+    tmp_path: Path, read: Callable[[Any, str], Any]
+) -> None:
+    mc = pytest.importorskip("medcoupling")
+    path = str(tmp_path / "result.med")
+    volume, order = _write_med_block(mc, path)
+    connectivity = volume.getNodalConnectivity().toNumPyArray()
+    index = volume.getNodalConnectivityIndex().toNumPyArray()
+    profile = [9, 3]
+    # at each node of each cell of the profile, in MED's order: the node's point
+    values = np.concatenate([connectivity[index[cell] + 1 : index[cell + 1]] for cell in profile])
+    _write_med_profile_field(mc, path, mc.ON_GAUSS_NE, profile, values)
+
+    mesh = Mesh.from_medcoupling(mc.MEDFileUMesh.New(path), fields=[read(mc, path)])
+    assert mesh.fields["PART"].on is FieldLocation.CORNERS
+    cells = [tuple(cell) for indices in mesh.cells.values() for cell in indices.tolist()]
+    corners = iter(mesh.fields["PART"].values.tolist())
+    by_cell = {cell: [next(corners) for _point in cell] for cell in cells}
+    # each corner's value at its cell's own point, in VTK's order; NaN on the other cells
+    assert {cell: by_cell[cell] for cell in (order[9], order[3])} == {
+        cell: [float(point) for point in cell] for cell in (order[9], order[3])
+    }
+    others = set(cells) - {order[9], order[3]}
+    assert all(np.isnan(by_cell[cell]).all() for cell in others)
 
 
 def test_a_structured_medcoupling_mesh_and_a_line_s_points_give_their_cells_and_groups(

@@ -174,7 +174,9 @@ def show_result(view: MeshView, path: str) -> None:
     the last, not its iteration. Use it to read several fields of a large file.
 
   A field keeps its name, and its components keep their names without their units. A field
-  on the cells of a level has values on that level's cells only. A field on each cell's nodes
+  on the cells of a level has values on that level's cells only. A field on a part of a level's
+  cells, which a MED file's profile lists, such as a strain on one group, has NaN on the
+  level's other cells, which the view draws in grey. A field on each cell's nodes
   (`ON_GAUSS_NE`), such as a MED file's ELNO field, becomes a field on the
   [cells' corners](#values-at-the-corners-of-each-cell). It keeps the values of each cell's
   corners only, not those of the other nodes of a cell of higher order.

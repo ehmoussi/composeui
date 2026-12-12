@@ -462,8 +462,10 @@ class Mesh:
         step, such as -1 for the last. A `MEDFileFields` itself raises a `TypeError`. A field
         keeps its name, and its components their names without the unit. A field on the cells
         of a level of a `MEDFileUMesh` has values on that level's cells, and NaN on the other
-        levels' cells. A field on each cell's nodes keeps the values of the cell's corners only,
-        not those of a cell of higher order's other nodes. A field on Gauss points raises a
+        levels' cells. A field on a part of a level's cells, which a MED file's profile lists,
+        has NaN on the level's other cells too: its mesh must have the level's points, as both
+        ways above give it. A field on each cell's nodes keeps the values of the cell's corners
+        only, not those of a cell of higher order's other nodes. A field on Gauss points raises a
         `ValueError`.
 
         A `MEDFileUMesh`, such as ``MEDFileUMesh.New(path)`` reads, gives the cells of each of its
@@ -525,7 +527,9 @@ class Mesh:
                 on, values = FieldLocation.POINTS, field.getArray().toNumPyArray()
             elif kind == _ON_CELLS:
                 level = _field_level(mesh, field)
-                on, values = FieldLocation.CELLS, _level_values(name, field, spans, level, first)
+                _check_level(name, spans, level)
+                values = _level_values(name, field, level_meshes[level], spans[level], first)
+                on = FieldLocation.CELLS
             elif kind == _ON_CELL_NODES:
                 level = _field_level(mesh, field)
                 _check_level(name, spans, level)
@@ -767,6 +771,9 @@ class MedCouplingUMeshLike(Protocol):
     def getCoords(self, /) -> MedCouplingArrayLike: ...  # noqa: N802 (MEDCoupling's name)
     def getNodalConnectivity(self, /) -> MedCouplingArrayLike: ...  # noqa: N802 (MEDCoupling's name)
     def getNodalConnectivityIndex(self, /) -> MedCouplingArrayLike: ...  # noqa: N802 (MEDCoupling's name)
+    def areCellsIncludedIn(  # noqa: N802 (MEDCoupling's name)
+        self, other: MedCouplingUMeshLike, comparison: int, /
+    ) -> tuple[bool, MedCouplingArrayLike]: ...
 
 
 class MedCouplingFieldArrayLike(MedCouplingArrayLike, Protocol):
@@ -775,10 +782,13 @@ class MedCouplingFieldArrayLike(MedCouplingArrayLike, Protocol):
     def getInfoOnComponents(self, /) -> Sequence[str]: ...  # noqa: N802 (MEDCoupling's name)
 
 
-class MedCouplingDimensionLike(Protocol):
-    """A MEDCoupling mesh, of which a field needs only the dimension."""
+class MedCouplingFieldMeshLike(MedCouplingUMeshLike, Protocol):
+    """The mesh of a MEDCoupling field: its cells are read only for a part of a level's cells."""
 
     def getMeshDimension(self, /) -> int: ...  # noqa: N802 (MEDCoupling's name)
+    def getNumberOfCells(self, /) -> int: ...  # noqa: N802 (MEDCoupling's name)
+    def clone(self, deep: bool, /) -> MedCouplingFieldMeshLike: ...
+    def setCoords(self, coords: MedCouplingArrayLike, /) -> None: ...  # noqa: N802 (MEDCoupling's name)
 
 
 class MedCouplingFieldLike(Protocol):
@@ -787,7 +797,7 @@ class MedCouplingFieldLike(Protocol):
     def getName(self, /) -> str: ...  # noqa: N802 (MEDCoupling's name)
     def getTypeOfField(self, /) -> int: ...  # noqa: N802 (MEDCoupling's name)
     def getArray(self, /) -> MedCouplingFieldArrayLike: ...  # noqa: N802 (MEDCoupling's name)
-    def getMesh(self, /) -> MedCouplingDimensionLike: ...  # noqa: N802 (MEDCoupling's name)
+    def getMesh(self, /) -> MedCouplingFieldMeshLike: ...  # noqa: N802 (MEDCoupling's name)
 
 
 class MedCouplingStructuredLike(Protocol):
@@ -1194,13 +1204,61 @@ def _without_unit(info: str) -> str:
 def _level_values(
     name: str,
     field: MedCouplingFieldLike,
-    spans: Mapping[int, tuple[int, int, str]],
-    level: int,
+    level_mesh: MedCouplingUMeshLike,
+    span: tuple[int, int, str],
     count: int,
 ) -> NDArray[Any]:
-    """Get the values of a field on the cells of `level`, on the mesh's `count` cells."""
-    _check_level(name, spans, level)
-    return _block_values(name, [spans[level]], [field.getArray().toNumPyArray()], count)
+    """Get the values of a field on the cells of a level, on the mesh's `count` cells.
+
+    A field on a part of the level's cells has NaN on the others.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    first, size, where = span
+    array = field.getArray().toNumPyArray()
+    field_mesh = field.getMesh()
+    if field_mesh.getNumberOfCells() == size:
+        return _block_values(name, [span], [array], count)
+    numbers = _cells_in_level(name, field_mesh, level_mesh, where)
+    part = _block_values(name, [(0, len(numbers), "the field's mesh")], [array], len(numbers))
+    values = np.full((count, *part.shape[1:]), np.nan)
+    values[first + numbers] = part
+    return values
+
+
+def _cells_in_level(
+    name: str, field_mesh: MedCouplingFieldMeshLike, level_mesh: MedCouplingUMeshLike, where: str
+) -> NDArray[Any]:
+    """Get the numbers in a level of the cells of a field's mesh, a part of the level's cells.
+
+    MEDCoupling reads a field on a part of a level's cells, which a profile lists, on a mesh of
+    these cells and of the level's points, or of a copy of them, as `ReadField` gives it.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    if not np.array_equal(
+        field_mesh.getCoords().toNumPyArray(), level_mesh.getCoords().toNumPyArray()
+    ):
+        msg = (
+            f"Cannot make the field {name!r} on a part of the cells of {where}: its mesh has"
+            f" other points than {where}. Read it with the mesh, such as"
+            " MEDFileFields.New(path)[name][step].field(mesh) does."
+        )
+        raise ValueError(msg)
+    # a copy that shares the field mesh's cells and takes the level's points: MEDCoupling
+    # compares the cells of two meshes of the same points, the user's mesh left as it is
+    shallow = False
+    part = field_mesh.clone(shallow)
+    part.setCoords(level_mesh.getCoords())
+    included, numbers = level_mesh.areCellsIncludedIn(part, _SAME_POINTS)
+    if not included:
+        msg = f"Cannot make the field {name!r} on cells that are not cells of {where}."
+        raise ValueError(msg)
+    return numbers.toNumPyArray()
+
+
+#: `areCellsIncludedIn`'s comparison of two cells: the same points, in any order
+_SAME_POINTS: Final = 2
 
 
 def _field_level(
@@ -1233,26 +1291,37 @@ def _corner_values(
     """Get the values of a field on each node of the cells of a level, at each cell's corners.
 
     A row per cell of the mesh's `count` cells, its corners' values in VTK's order and NaN
-    after them, as `_gathered` reads a field on the corners: NaN on the other levels' cells.
+    after them, as `_gathered` reads a field on the corners: NaN on the other levels' cells, and
+    on the level's cells that a field on a part of them doesn't have.
     """
     import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 
-    first, _count, where = span
+    first, size, where = span
     values = np.asarray(field.getArray().toNumPyArray())
-    connectivity = level_mesh.getNodalConnectivity().toNumPyArray()
-    index = level_mesh.getNodalConnectivityIndex().toNumPyArray()
+    field_mesh = field.getMesh()
+    # the values follow the cells of the field's mesh: the level's, or a part of them
+    in_level: NDArray[Any]
+    if field_mesh.getNumberOfCells() == size:
+        cells, in_level, nodes_of = level_mesh, np.arange(size), f"the cells of {where}"
+    else:
+        in_level = _cells_in_level(name, field_mesh, level_mesh, where)
+        cells, nodes_of = field_mesh, "the cells of the field's mesh"
+    connectivity = cells.getNodalConnectivity().toNumPyArray()
+    index = cells.getNodalConnectivityIndex().toNumPyArray()
     # a cell's nodes follow its type in the connectivity
     sizes = np.diff(index) - 1
     if len(values) != sizes.sum():
         msg = (
             f"Cannot make the field {name!r} of {len(values)} values on the {sizes.sum()} nodes"
-            f" of the cells of {where}."
+            f" of {nodes_of}."
         )
         raise ValueError(msg)
     offsets = np.concatenate([[0], np.cumsum(sizes)[:-1]]).astype(np.int64)
     corner_values = np.full((count, _MOST_CORNERS, *values.shape[1:]), np.nan)
     for _kind, numbers, corners in _medcoupling_blocks(connectivity, index[:-1]):
-        corner_values[first + numbers, : len(corners)] = values[offsets[numbers, None] + corners]
+        corner_values[first + in_level[numbers], : len(corners)] = values[
+            offsets[numbers, None] + corners
+        ]
     return corner_values
 
 
