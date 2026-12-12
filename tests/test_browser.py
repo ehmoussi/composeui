@@ -4434,6 +4434,25 @@ def test_a_slider_shows_its_value_beside_the_track_as_tall_as_a_text_field(
     context.close()
 
 
+def test_a_slider_s_fill_follows_its_handle(browser: Browser, workers_base_url: str) -> None:
+    context = browser.new_context(base_url=workers_base_url)
+    page = context.new_page()
+    page.goto("/")
+    slider = page.get_by_role("slider", name="Workers")
+
+    def fill() -> object:
+        return slider.evaluate("slider => slider.style.getPropertyValue('--slider-fill')")
+
+    assert fill() == "0.25"  # 5 of 2 to 14
+    with _posted(page):
+        slider.press("End")
+    assert fill() == "1"
+    with _posted(page):
+        slider.press("Home")
+    assert fill() == "0"
+    context.close()
+
+
 def test_a_decimal_slider_s_value_keeps_its_decimals_as_its_handle_moves(
     browser: Browser,
 ) -> None:

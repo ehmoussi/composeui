@@ -355,7 +355,8 @@ class FileUploadMixin:
     drop_hint_text: str = attrs.field(default="", metadata={UI_TEXT: True})
     #: the button's text
     browse_text: str = attrs.field(default=T("Choose a file"), metadata={UI_TEXT: True})
-    #: shown beside the button while the view holds no file
+    #: shown beside the button while the view holds no file; not in a drop area on the web,
+    #: whose texts say what to drop
     empty_text: str = attrs.field(default=T("No file chosen"), metadata={UI_TEXT: True})
     #: shown beside the button while the view holds several files, ``{count}`` how many
     files_text: str = attrs.field(default=T("{count} files"), metadata={UI_TEXT: True})

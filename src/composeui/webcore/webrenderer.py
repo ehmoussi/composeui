@@ -476,6 +476,11 @@ _ICONS: Final[dict[str, str]] = {
     "loader-circle": Markup('<path d="M21 12a9 9 0 1 1-6.219-8.56"/>'),
     "clock": Markup('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>'),
     "x": Markup('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
+    # a drop area's: an arrow up out of the logo's empty slot
+    "upload": Markup(
+        '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="M12 16V8"/>'
+        '<path d="m8.5 11.5 3.5-3.5 3.5 3.5"/>'
+    ),
 }
 
 #: a tree node's mark: its icon and its color, as a log's are colored

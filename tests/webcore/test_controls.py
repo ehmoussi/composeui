@@ -136,7 +136,7 @@ def test_a_decimal_range_slider_posts_positions_which_give_exact_steps() -> None
     assert distance.value == (1.5, 2.5)
 
 
-def test_a_slider_without_fill_turns_off_the_range_input_s_fill() -> None:
+def test_a_slider_s_fill_reaches_its_handle_and_a_slider_without_fill_has_none() -> None:
     view = OpacityMainView()
     view.render(RendererType.WEB)
     opacity = view.form.opacity
@@ -147,13 +147,16 @@ def test_a_slider_without_fill_turns_off_the_range_input_s_fill() -> None:
         (range_input,) = [a for tag, a in slider.descendants if tag == "input"]
         return range_input
 
-    assert "style" not in input_attributes()
+    # 0.1 of 0 to 0.3: the first of 3 steps
+    assert "data-filled" in input_attributes()
+    assert input_attributes()["style"] == f"--slider-fill: {1 / 3}"
 
     with collect_dirty() as dirty:
         opacity.is_filled = False
 
     assert list(dirty) == [field.widget_id]
-    assert input_attributes()["style"] == "--range-fill: 0"
+    assert "data-filled" not in input_attributes()
+    assert "style" not in input_attributes()
 
 
 def test_the_checkbox_is_named_by_its_text_and_its_group_by_the_row_label(

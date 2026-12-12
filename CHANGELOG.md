@@ -471,6 +471,10 @@ backends' modules included, can change in any release without an entry here.
   keyboard's focus and a field being typed in have an ink outline of 2px at their edge, in the
   error color for an invalid field. Numbers take figures of one width.
 
+- On the web, a slider has a thin track and a round handle, its fill as thin as its track. A
+  `FileUploadView` with `drop_area` is a row: an icon, its texts, and the button at its end, in
+  a dashed hairline. It shows its files' names once it holds some, and no `empty_text` before.
+
 - On the web, a table's cell keeps its text on one line, and ends it with "…" past 20rem, as
   Qt does past its column's width. A long path no longer widens its column, and a long text no
   longer makes its row tall. On hover, a tooltip shows a text that was cut.

@@ -303,7 +303,14 @@ class WebSliderRenderer(WebRenderer[SliderViewLike]):
             value=value,
             text=self._steps.shown_text(value, minimum, step),
             decimals=self._steps.decimals(minimum, step),
-            fill=Markup() if self._view.is_filled else Markup(' style="--range-fill: 0"'),
+            # the fill up to the handle, as a part of the track that `page.js` keeps in step
+            fill=(
+                Markup(' data-filled style="--slider-fill: {}"').format(
+                    position / last if last else 0
+                )
+                if self._view.is_filled
+                else Markup()
+            ),
             widget_id=self.widget_id,
             disabled=disabled,
         )

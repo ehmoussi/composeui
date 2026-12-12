@@ -299,6 +299,41 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   color: var(--color-error);
 }
 
+/* a slider: a round handle on a thin track; its fill drawn on the track, from the start to
+   the handle (`--slider-fill`, a part from 0 to 1 that `page.js` keeps in step), as
+   daisyUI's own fill, a shadow of the handle, is as thick as the handle */
+.cui-slider .range {
+  --radius-selector: 1rem;
+  --range-p: 0.125rem;
+  --range-thumb-size: 1.125rem;
+  --range-fill: 0;
+  --slider-fill-x: calc(
+    var(--range-thumb-size) / 2 + (100% - var(--range-thumb-size)) * var(--slider-fill, 0)
+  );
+}
+.cui-slider .range::-webkit-slider-runnable-track {
+  height: 0.25rem;
+  border: 0;
+}
+.cui-slider .range::-moz-range-track {
+  height: 0.25rem;
+  border: 0;
+}
+.cui-slider .range[data-filled]::-webkit-slider-runnable-track {
+  background-image: linear-gradient(
+    to right,
+    currentColor var(--slider-fill-x),
+    #0000 var(--slider-fill-x)
+  );
+}
+.cui-slider .range[data-filled]::-moz-range-track {
+  background-image: linear-gradient(
+    to right,
+    currentColor var(--slider-fill-x),
+    #0000 var(--slider-fill-x)
+  );
+}
+
 /* a slider's track, then its value in a slot as wide as its widest (`--slider-digits`,
    set by `WebSliderRenderer`, in digits of one width): the track keeps its length as the
    value changes, and the row is as tall as a text field's (daisyUI's field height) */
@@ -1009,10 +1044,15 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   font-weight: 600;
 }
 
-/* a file upload's drop area while files are dragged over it (`page.js`) */
+/* a file upload's drop area while files are dragged over it (`page.js`): its dashes become a
+   line of ink, and its icon ink too */
 [data-drop-area][data-drag-over] {
-  border-color: var(--color-primary);
-  background-color: color-mix(in oklab, var(--color-primary) 8%, transparent);
+  border-style: solid;
+  border-color: var(--color-base-content);
+  background-color: var(--color-base-200);
+}
+[data-drop-area][data-drag-over] > :first-child {
+  color: var(--color-base-content);
 }
 
 /* a dialog's buttons wrap to a new line rather than spill past its left edge: daisyUI's row
