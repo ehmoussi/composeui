@@ -1170,6 +1170,41 @@ interval: 78 ms at 5 ms, 9.4 ms at 0.5 ms, and 2.4 ms at 0.05 ms.
 - **ComposeUI's large tables read this way.** The windows of a `SqliteSource` read through
   `reading()`, row by row.
 
+### The Python time of a request
+
+[Issue #519](https://github.com/ehmoussi/composeui/issues/519) profiled the requests of the
+`mixed` workload with `connection()`, at `977ee85e`, on Python 3.9. A script outside the
+repository sent them to the app in the server's process, one at a time, without Uvicorn. It
+timed the CPU of each stage. Its results are not in the result files:
+
+| Stage | CPU ms/request | Share |
+| --- | ---: | ---: |
+| SQLite's queries, most of it the project's summary | 3.47 | 64% |
+| `render_dirty`, nearly all of it the table | 0.94 | 17% |
+| The event loop: the middlewares, the routing, the form, gzip, the hop to the thread pool | 0.73 | 13% |
+| The rest of the event: the session's lock, `PostOrder`, the callback, setting `rows` | 0.30 | 6% |
+| All | 5.45 | |
+
+ComposeUI's own Python takes about 1.9 ms of a request, and the table of 25 rows half of it.
+Under `cProfile`, no middleware took more than 0.2 ms. The server's CPU time per request,
+6.55 ms with 1 thread, also holds Uvicorn's HTTP.
+
+Two changes made the table faster: "Escape the values of the web backend's HTML faster", and
+"Write a web table's rows of plain text in one step". The `mixed` workload with `connection()`,
+on Python 3.9, before and after them, the mean of 2 runs each:
+
+- [`results/concurrent-reads-977ee85e.json`](results/concurrent-reads-977ee85e.json): before;
+- [`results/concurrent-reads-plain-rows.json`](results/concurrent-reads-plain-rows.json): after,
+  measured on the pull request's branch.
+
+| Threads | Requests/s, before | Requests/s, after | CPU ms/request, before | CPU ms/request, after | p95, before | p95, after |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 160 | 192 | 6.55 | 5.49 | 348 ms | 277 ms |
+| 4 | 157 | 188 | 7.15 | 5.93 | 357 ms | 290 ms |
+| 40 | 157 | 189 | 7.15 | 5.91 | 520 ms | 434 ms |
+
+Every run passed its checks.
+
 ### Concurrent reads limits
 
 - **One machine.** The results come from WSL2, with 2 runs of each case. The client and the
