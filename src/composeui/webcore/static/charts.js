@@ -31,9 +31,9 @@
     probe.remove();
     return resolved;
   }
-  /* the theme's colors, ordered so neighbours differ in hue: primary and secondary alike
-     are blue to violet */
-  var SERIES_COLORS = ["primary", "warning", "accent", "secondary", "success", "info", "error"];
+  /* the series' colors (`--cui-series-*` of the stylesheet, `chartcolors.SERIES_COLORS`), of
+     the light or the dark theme */
+  var SERIES_COLORS = 8;
   /** @param {string} unit @param {boolean} [whole] @returns {uPlot.Series.Value} */
   function chartValue(unit, whole) {
     return function (chart, value) {
@@ -66,9 +66,9 @@
     }
     var y2 = spec.y2;
     var series = spec.series.map(function (series, index) {
-      // its own color, the same in every theme, or the theme's
+      // its own color, the same in every theme, or the series' of the theme in use
       var color = series.color || resolveColor(
-        element, "var(--color-" + SERIES_COLORS[index % SERIES_COLORS.length] + ")"
+        element, "var(--cui-series-" + (index % SERIES_COLORS) + ")"
       );
       // on its y axis, in its unit
       var side = series.on_y2 && y2 !== undefined ? y2 : spec.y;
@@ -104,8 +104,8 @@
         options.width = 2;
         // down to 0, uPlot's own fill, e.g. a shape
         if (series.fill) options.fill = series.fill_color || color;
-        // past the theme's colors, around again dashed
-        options.dash = index < SERIES_COLORS.length ? undefined : [6, 4];
+        // past the series' colors, around again dashed
+        options.dash = index < SERIES_COLORS ? undefined : [6, 4];
         options.spanGaps = false;
         options.points = { show: false };
         // each value held until the next point; its fill, a step area

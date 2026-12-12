@@ -489,8 +489,9 @@ _WHOLE_LIMIT = 1e15
 class ChartView(EnlargeMixin, View):
     """A chart of results, e.g. a quantity against time or a swept dimension.
 
-    The view holds data and labels. Each backend draws it in its own theme's colors and
-    fonts, unless a series has a color of its own (`Series.color`). Assign a new `series`
+    The view holds data and labels. Each backend draws its series in the same colors, in
+    order, the rest in its own theme's colors and fonts, unless a series has a color of its own
+    (`Series.color`). Assign a new `series`
     list to redraw it, e.g. when a job adds points. The user's zoom stays, where the
     backend has one. On Qt and the web, hold Shift and drag to select an x range.
     `range_selected` emits the lower and upper x values when the user releases the button.
@@ -888,10 +889,10 @@ class DrawnSlice:
     share: float = attrs.field(converter=float)
     start: float = attrs.field(converter=float)
     end: float = attrs.field(converter=float)
-    #: the app's color, as #rrggbb; None: the theme's color at `index`, or, for the
-    #: rest, the theme's neutral color
+    #: the app's color, as #rrggbb; None: the series' color at `index`, or, for the
+    #: rest, a gray
     color: Optional[str]
-    #: its place among the drawn slices, which picks the theme's color
+    #: its place among the drawn slices, which picks the series' color
     index: int
     #: whether it is the slice of the rest (`PieChartView.max_slices`)
     is_rest: bool = False
@@ -947,7 +948,7 @@ class PieChartView(EnlargeMixin, View):
     donut chart.
 
     The legend names each slice, with its value and share. Each backend draws the slices
-    in its own theme's colors, unless a slice has a color of its own (`Slice.color`).
+    in the series' colors of a chart, unless a slice has a color of its own (`Slice.color`).
     Assign a new `slices` list to redraw it, e.g. when a filter changes the total.
     """
 
