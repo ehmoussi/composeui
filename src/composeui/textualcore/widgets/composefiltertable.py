@@ -26,6 +26,22 @@ if TYPE_CHECKING:
 REMOVE = "\u00d7"
 #: after a chip's text: a pencil, as its click edits the filter
 EDIT = "\u270e"
+#: the class of a table whose parent is as tall as its content, such as a page or a column
+IN_COLUMN = "-in-column"
+
+
+def mark_in_column(table: Widget) -> None:
+    """Mark the mounted `table` with `IN_COLUMN` when its parent is as tall as its content.
+
+    The table then takes at most the screen's height, not its parent's. Textual measures
+    such a parent with its widgets in no height, then lays them out in the height measured:
+    a share of it differs between the two, more at each such parent around. The views under
+    the table would end where the page's scrolling can't reach.
+    """
+    parent = table.parent
+    assert parent is not None  # mounted
+    height = parent.styles.height
+    table.set_class(height is not None and height.is_auto, IN_COLUMN)
 
 
 class _ValueInput(Input):
@@ -381,6 +397,12 @@ class ComposeFilterTable(Enlargeable, Vertical):
     DEFAULT_CSS = """
     ComposeFilterTable {
         height: auto;
+        &.-in-column > ComposeTable {
+            max-height: 100vh;
+        }
+        &.-maximized > ComposeTable {
+            max-height: 100%;
+        }
         & > Static.empty {
             color: $text-muted;
             text-align: center;
@@ -418,6 +440,11 @@ class ComposeFilterTable(Enlargeable, Vertical):
         yield self.table
         yield self.empty
         yield self.details
+
+    # Textual runs a message's handler of each class of the MRO: `Enlargeable`'s runs too
+    @override
+    def on_mount(self) -> None:
+        mark_in_column(self)
 
     def show_details(
         self, details: list[tuple[str, Widget]], built: list[Widget]
