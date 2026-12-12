@@ -43,6 +43,11 @@ Ask of each piece of code: how many times does it run, and on how much data?
   pixels. A step that reads every row to show 50 rows costs as much as the whole table.
 - **Don't copy large data without a need.** Each copy of a list of a million rows costs its
   time and its memory. A view attribute that gets a new list pushes it to the renderer.
+- **An action of one session does no work per other session.** A loop over the open sessions,
+  with a message or a thread for each, makes the user who acts wait for every idle session.
+  Record the change once, such as a counter, and let each session catch up at its own next
+  request or poll, as a `shared` database's changes do (#494). Measure at 10, 100 and 1,000
+  open sessions.
 
 ### Work that runs at each event
 
@@ -68,6 +73,12 @@ Ask of each piece of code: how many times does it run, and on how much data?
   cell, one selection range per run of rows rather than per row, one `QtSlot` per signal
   (`_connect` with all its methods). Textual: mount widgets in one call, not one at a time.
   The web: one swap of a fragment, not a request per cell.
+- **Count the steps per fragment on the web.** A response of N changed widgets runs N
+  renderers' `to_html`: a `Markup.format` and a join per attribute cost more than the text
+  they write. Write the common case with one template, and keep the general path for the rest,
+  with the same HTML. `Markup.format` escapes each argument, an empty `Markup()` too: a
+  template with its optional parts as empty arguments was slower than the join it replaced
+  (#491).
 - **Watch the page's size.** On the web, each response is HTML that the browser parses. A
   table or a list sends its window, not all its rows. The page's scripts in
   `webcore/static/` run in the browser: a loop over the DOM at each event is as costly there.
@@ -187,4 +198,5 @@ For each loop, event handler, query or cache in the change, ask:
 4. Does it run on the app's thread for longer than about 100 ms?
 5. What empties each cache, and which test shows it?
 6. What does it hold in memory, for each session?
-7. Is a speed-up measured, on the whole operation, with the same output?
+7. Does one session's action loop over the other sessions, or start work for each?
+8. Is a speed-up measured, on the whole operation, with the same output?
