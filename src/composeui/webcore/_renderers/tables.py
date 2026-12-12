@@ -30,6 +30,7 @@ from composeui.core.view import (
     SEARCH_DELAY_MS,
     ActionView,
     CellKind,
+    CellStyle,
     NodeMark,
     SelectionMode,
     SeparatorAction,
@@ -56,7 +57,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from composeui.core.signal import Signal
-    from composeui.core.view import CellStyle, CellWidget, HeaderGroup, Menu, View
+    from composeui.core.view import CellWidget, HeaderGroup, Menu, View
 
 
 #: the rows of a large table the page draws at once, around those scrolled to
@@ -551,6 +552,20 @@ class WebFilterBarRenderer(WebRenderer[TView]):
         self._filtered.filters = {}
 
 
+@attrs.frozen
+class _BodyLooks:
+    """How a table's shown rows look, found once for its whole body."""
+
+    #: how the shown cells look, by position among the shown rows and column
+    styles: dict[tuple[int, int], CellStyle]
+    #: the cells that a cell spanning rows above covers, by position and column
+    covered: set[tuple[int, int]]
+    #: the last column that `styles` name, by position
+    last_styled: dict[int, int]
+    #: the selected rows, by index in `rows`
+    selected: set[int]
+
+
 class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
     """A table under its filter bar, scrolling sideways on its own when wider than the page.
 
@@ -922,15 +937,21 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
     def _body_html(self, *, oob: bool = False) -> Markup:
         shown = self._view.shown_rows
         styles = self._view.shown_cell_styles()
-        covered = {
-            (position + offset, column)
-            for (position, column), style in styles.items()
-            for offset in range(1, style.row_span)
-        }
         # each position's last styled column, found once: not by each row through all styles
         last_styled: dict[int, int] = {}
         for position, column in styles:
             last_styled[position] = max(column, last_styled.get(position, -1))
+        looks = _BodyLooks(
+            styles=styles,
+            covered={
+                (position + offset, column)
+                for (position, column), style in styles.items()
+                for offset in range(1, style.row_span)
+            },
+            last_styled=last_styled,
+            # a set: each row looks itself up, among up to all the rows
+            selected=set(self._view.selected_rows),
+        )
         has_details = self._has_details()
         details = self._view.expanded_details() if has_details else {}
         columns = (
@@ -942,13 +963,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         # the body holds the entries of the menu's row, as the menu part does
         self._menu_list_row = self._view.menu_row
         rows = Markup("").join(
-            self._row_html(
-                index,
-                position,
-                styles,
-                covered,
-                last_styled=last_styled.get(position, -1),
-            )
+            self._row_html(index, position, looks)
             + self._detail_html(index, details.get(index), columns)
             for position, index in enumerate(shown)
         )
@@ -1001,16 +1016,13 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         self,
         index: int,
         position: int,
-        styles: dict[tuple[int, int], CellStyle],
-        covered: set[tuple[int, int]],
-        *,
-        last_styled: int,
+        looks: _BodyLooks,
     ) -> Markup:
-        """Render a row, at `position` among those shown, as `styles` say its cells look.
+        """Render a row, at `position` among those shown, as `looks` say its cells look.
 
-        The cells `covered` by a cell spanning rows above aren't rendered. `last_styled` is
-        the row's last column that `styles` name, -1 if none. When a row has a detail, every
-        row starts with its detail's button, or an empty cell.
+        The cells that `looks` says are covered by a cell spanning rows above aren't
+        rendered. When a row has a detail, every row starts with its detail's button, or an
+        empty cell.
         """
         row = self._view.rows[index]
         # a row short of an editable cell, a widget's or a styled one's still gets the
@@ -1022,7 +1034,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 for column in range(len(row), len(self._view.headers))
                 if self._view.cell_widget(index, column) is not None
             ),
-            last_styled,
+            looks.last_styled.get(position, -1),
         ]
         width = max(len(row), *(column + 1 for column in widths), 0)
         cells = Markup("").join(
@@ -1030,10 +1042,10 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 index,
                 column,
                 row[column] if column < len(row) else "",
-                styles.get((position, column), PLAIN_CELL),
+                looks.styles.get((position, column), PLAIN_CELL),
             )
             for column in range(width)
-            if (position, column) not in covered
+            if (position, column) not in looks.covered
         )
         if len(self._view.row_headers) > 0:
             header = self._view.row_headers[index] if index < len(self._view.row_headers) else ""
@@ -1043,7 +1055,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         if self._view.row_menu is not None:
             cells += self._menu_cell_html(index)
 
-        is_selected = index in self._view.selected_rows
+        is_selected = index in looks.selected
         if self._is_multiple():
             selected = Markup(' aria-selected="{}"').format("true" if is_selected else "false")
         else:

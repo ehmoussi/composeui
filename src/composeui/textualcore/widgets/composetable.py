@@ -445,8 +445,10 @@ class ComposeTable(DataTable[Text]):
     def set_selected_rows(self, rows: list[int]) -> None:
         self._selected_rows = rows
         if self._is_multiple:
+            # a set: each row looks itself up, among up to all the rows
+            selected = set(rows)
             for row in range(self.row_count):
-                self._show_checked(row)
+                self._show_checked(row, selected)
             return
         self.show_cursor = len(rows) > 0
         if len(rows) > 0:
@@ -752,9 +754,10 @@ class ComposeTable(DataTable[Text]):
             return
         selected = set(self._selected_rows) ^ {row}
         self._selected_rows = sorted(selected)
-        self._show_checked(row)
+        self._show_checked(row, selected)
         self.selected_rows_changed.emit(self._selected_rows)
 
-    def _show_checked(self, row: int) -> None:
-        check = _CHECK if row in self._selected_rows else ""
+    def _show_checked(self, row: int, selected: set[int]) -> None:
+        """Show `row`'s check mark if it's among the `selected` rows, else none."""
+        check = _CHECK if row in selected else ""
         self.update_cell_at(Coordinate(row, 0), Text(check), update_width=True)

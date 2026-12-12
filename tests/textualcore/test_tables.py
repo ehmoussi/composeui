@@ -84,6 +84,8 @@ from tests.tables import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from textual.app import ComposeResult
     from textual.binding import BindingType
     from textual.pilot import Pilot
@@ -91,6 +93,7 @@ if TYPE_CHECKING:
 
     from composeui.core.view import TableView
 
+from tests.growth import growth
 from tests.textualcore.support import (
     _app_of,
     _click_laid_out,
@@ -425,6 +428,42 @@ async def test_a_click_or_enter_adds_or_removes_its_row_in_a_table_selecting_sev
         await pilot.pause()
         assert checked() == ["", "✓"]
         assert emitted == [[1], [1, 2], [2]]
+
+
+@pytest.mark.asyncio
+async def test_selecting_every_row_of_a_table_takes_a_time_that_grows_with_its_rows() -> None:
+    view = StyledTablesMainView()
+    tables = [view.numbers, view.runs]
+    for table_view in tables:
+        table_view.selection_mode = SelectionMode.MULTIPLE
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+
+        def select_all(size: int) -> Callable[[], object]:
+            # a table each: each size its own rows
+            table_view = tables.pop()
+            table_view.row_headers = []
+            table_view.headers = ["Run", "State"]
+            table_view.rows = [[f"Run {row}", "Done"] for row in range(size)]
+            every = list(range(size))
+            assert isinstance(table_view.renderer, TextualWidgetRenderer)
+            box = table_view.renderer.widget
+            assert isinstance(box, ComposeFilterTable)
+
+            def select() -> None:
+                table_view.selected_rows = []
+                table_view.selected_rows = every
+                assert str(box.table.get_cell_at(Coordinate(size - 1, 0))) == "✓"
+
+            return select
+
+        # each row's check looking itself up in the selected rows grows with their square
+        assert growth(select_all, 2500) < 6
 
 
 @pytest.mark.asyncio
