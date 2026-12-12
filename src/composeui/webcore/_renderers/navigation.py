@@ -176,14 +176,9 @@ _MAIN_WIDTHS = (
     " has-[[data-width=wide]:not([hidden],[hidden]_*)]:max-w-6xl"
     " has-[[data-width=full]:not([hidden],[hidden]_*)]:max-w-none"
 )
-#: the main card's classes, which the shown page without a card (`PageView.has_card`) clears
-#: in the same way: a variant per property, in full for Tailwind to find them
-_MAIN_CARD = (
-    "card border border-base-300 bg-base-100 shadow-md"
-    " has-[[data-card=none]:not([hidden],[hidden]_*)]:border-transparent"
-    " has-[[data-card=none]:not([hidden],[hidden]_*)]:bg-transparent"
-    " has-[[data-card=none]:not([hidden],[hidden]_*)]:shadow-none"
-)
+#: the main card's classes: on the page's own surface, the card is its padding, which the
+#: shown page without a card (`PageView.has_card`) clears, in full for Tailwind to find it
+_MAIN_CARD = "card"
 _MAIN_CARD_BODY = "card-body gap-6 p-6 has-[[data-card=none]:not([hidden],[hidden]_*)]:p-0"
 
 
@@ -600,6 +595,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
             # as wide as it may be, also as a column's item when a view fills the page
             '<main data-cui="content" class="mx-auto w-full {} px-4 pt-8 pb-20">'
             "{}"
+            # the page's views on the page itself: no box around them, only theirs
             '<div data-cui="card" class="{}">'
             '<div class="{}">'
             "{}"

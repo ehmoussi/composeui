@@ -81,14 +81,39 @@
   --noise: 0;
 }
 
-/* a faint primary glow at the top of the page, so the card doesn't float on flat grey */
-body {
-  background-image: radial-gradient(
-    60rem 24rem at 50% -6rem,
-    color-mix(in oklch, var(--color-primary) 12%, transparent),
-    transparent
-  );
-  background-repeat: no-repeat;
+/* one surface: the page and its boxes on base-100, their structure in hairlines; a box
+   over the page (a dialog, a menu) keeps its hairline, which alone sets it apart in the dark
+   theme, where the veil under it can't be darker than the page */
+.modal-box {
+  border: 1px solid var(--color-base-300);
+}
+/* figures of one width: a column of numbers lines up, and a value changing doesn't move
+   what follows it */
+html {
+  font-variant-numeric: tabular-nums;
+}
+
+/* the keyboard's focus and the field being typed in: an ink outline at the edge, the
+   logo's empty slot. An invalid field keeps its error color (below). */
+:focus-visible,
+.input:focus-within,
+.select:focus-within,
+.textarea:focus {
+  outline: 2px solid var(--color-base-content);
+  outline-offset: 0;
+  box-shadow: none;
+}
+
+/* a secondary button: a hairline on the page, not daisyUI's gray; its color shows on hover.
+   A soft button of a role, such as a selected segment's, keeps its tint. */
+.btn-soft:not(.btn-primary, .btn-error) {
+  --btn-bg: var(--color-base-100);
+  --btn-border: var(--color-base-300);
+}
+@media (hover: hover) {
+  .btn-soft:not(.btn-primary, .btn-error):hover {
+    --btn-bg: var(--color-base-200);
+  }
 }
 
 /* a group's rows side by side while there is room (e.g. a pipe's radius, width and
@@ -210,7 +235,6 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   height: 0.5rem;
   border-radius: 9999px;
   background-color: var(--color-primary);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--color-primary) 25%, transparent);
 }
 @keyframes status-in {
   from {
@@ -258,6 +282,7 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
 .input:user-invalid {
   --input-color: var(--color-error);
   border-color: var(--color-error);
+  outline-color: var(--color-error);
 }
 /* a radio group's buttons and a checkbox's box, the same way */
 [role="radiogroup"]:has(+ [data-log="error"]:not([hidden])) .radio,
@@ -723,11 +748,10 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   border: 1px solid var(--color-base-300);
   border-radius: var(--radius-box);
   background-color: var(--color-base-100);
-  transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
-}
+  }
 .cui-editor:focus-within {
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary) 18%, transparent);
+  outline: 2px solid var(--color-base-content);
+  outline-offset: -1px;
 }
 .cui-editor-bar {
   display: flex;
@@ -758,7 +782,7 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   font-size: 0.75rem;
 }
 .cui-editor-search:focus {
-  outline: 2px solid color-mix(in oklab, var(--color-primary) 45%, transparent);
+  outline: 2px solid var(--color-base-content);
   outline-offset: 0;
 }
 .cui-editor-matches,

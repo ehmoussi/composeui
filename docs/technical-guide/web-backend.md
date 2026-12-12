@@ -834,13 +834,13 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   in a row without shares, it is as wide as its summary. Its list uses `data-fit-dropdown` too.
   A list wider than its closed list can go past the window's left edge when it opens from the
   right edge: then `page.js` moves it left from the left edge only as far as the window needs.
-- **Notification.** The main view's `notification` is drawn above the page's card, not in it:
-  it isn't the page's content. It is sticky below the header, so a long page doesn't scroll it
-  away. Its close button posts the number of the message it shows (`NotificationBar.number`):
-  a job's callback can replace the message before the page shows the new one, and a close of
-  the old one must not close a message that the user never saw. The same message shown again
-  keeps its number. An information fetches the bar again after its timeout, as the status bar
-  does.
+- **Notification.** The main view's `notification` is drawn above the page's views
+  (`data-cui="card"`), not with them: it isn't the page's content. It is sticky below the header,
+  so a long page doesn't scroll it away. Its close button posts the number of the message it
+  shows (`NotificationBar.number`): a job's callback can replace the message before the page
+  shows the new one, and a close of the old one must not close a message that the user never
+  saw. The same message shown again keeps its number. An information fetches the bar again after
+  its timeout, as the status bar does.
 - **Icons.** An action's `icon` is a file path, as Qt reads it: `icons.py` serves the file at
   `/_composeui/icon/<digest><suffix>`, an address naming its content, cached for good. Only
   image files that a view has named are served, and `icon` is never loaded from a study, so no

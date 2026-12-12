@@ -871,12 +871,13 @@ These are the parts that carry a `data-cui`:
 | `page_tabs` | The tabs of the router's pages, in the header |
 | `sidebar` | The sidebar |
 | `content` | The page's column, under the header |
-| `card` | The box of the page's views, in the column |
+| `card` | The page's views, in the column, on the page itself: it has no box of its own |
 | `row` | A form row, in a form or alone: its label, its field, and its message |
 | The kind of widget | Each widget, such as `button`, `input`, `combobox`, `form`, `group_form`, `table`, `chart`, or `tabs` |
 
 A button also has a `data-variant` that gives its `variant`: `primary`, `secondary`, or
-`danger`. A frame of a `Tone` has a `data-cui-tone` that gives its tone, such as `error`.
+`danger`. A frame of a `Tone` has a `data-cui-tone` that gives its tone, such as `error`, and a
+frame with `card=True` has a `data-cui-card`.
 
 A `WebApplication` or a `WebModelApplication` takes the style as `style=`. The API reference of
 [`WebStyle`](../api/webstyle.md) describes each field.

@@ -18,8 +18,8 @@ backends' modules included, can change in any release without an entry here.
 
 - On the web, a page can show its content without the card around it, on the window's
   background: `PageView.has_card = False`, or `MainView.has_card = False` for the whole app.
-  `Frame(card=True)` draws a frame as a card, with a background and a shadow, such as for each
-  section of such a page. Qt and Textual draw it as any other frame.
+  `Frame(card=True)` marks a frame as a card, such as each section of such a page, which a web
+  stylesheet selects by `[data-cui-card]`. Each backend draws it as any other frame.
 
 - `restrict_to_roots` keeps a path field to its `server_roots` on Qt and Textual too, as on the
   web, for a path typed or picked. A form row of a path field shows `outside_roots_text` under
@@ -464,6 +464,12 @@ backends' modules included, can change in any release without an entry here.
   colors are muted and each reads as a text on the page, rounder corners and no shadows. They
   are the colors a `Theme` takes for those it leaves out, on every backend. On Qt, a status
   color is a label's text color when it reads on the window and the fields.
+
+- On the web, the page and its boxes are one surface, with hairlines between them: the page's
+  views have no card around them, a group of rows no gray background, and a dialog a hairline
+  that sets it apart in the dark theme. A secondary button is a hairline on the page. The
+  keyboard's focus and a field being typed in have an ink outline of 2px at their edge, in the
+  error color for an invalid field. Numbers take figures of one width.
 
 - On the web, a table's cell keeps its text on one line, and ends it with "…" past 20rem, as
   Qt does past its column's width. A long path no longer widens its column, and a long text no

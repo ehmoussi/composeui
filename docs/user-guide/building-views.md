@@ -180,10 +180,12 @@ colors, and so does a frame inside it. The tint follows the theme and its light 
 To show a tone only while it applies, such as an error, set the layout's `is_visible` to `False`
 the rest of the time.
 
-On the web, `Frame(card=True)` draws the frame as a card: a background and a
-shadow, as well as the border. Use it for the sections of a page that has no card around its
-content (see [Sections without a page card](organizing-the-window.md#sections-without-a-page-card)).
-With a tone, the card keeps the tone's colors and adds the shadow. Qt and Textual draw a card
+`Frame(card=True)` marks the frame as a card, such as for the sections of a page that has no
+card around its content (see
+[Sections without a page card](organizing-the-window.md#sections-without-a-page-card)). On the
+web, the page and its boxes are on one surface, and a card is drawn as any other frame: to give
+cards a look of their own, select `[data-cui-card]` in a
+[web stylesheet](running-the-app.md#change-the-look-of-the-web-app). Qt and Textual draw a card
 frame as any other frame.
 
 Qt uses a `QGroupBox`. Textual draws a border with the title on its top edge. The web uses a
@@ -526,7 +528,7 @@ main_view.notify("Can't save to study.pipe: the disk is full.", LogType.ERROR)
 ComposeUI shows its own failures this way, for example when a study fails to open, a table refuses
 an edit, or the model refuses a change (`refusing`). Qt shows a tinted line with an icon of its kind
 above the pages, Textual a bordered line above the content, outside its scrolling, and the web an
-alert above the page's card, kept in view below the header as the page scrolls. The web reads an
+alert above the page's views, kept in view below the header as the page scrolls. The web reads an
 error or a warning out at once to a screen reader, and an information when the reader is idle.
 [`src/examples/markdownviewer.py`](../../src/examples/markdownviewer.py) says in a notification why
 a file can't be read.

@@ -157,7 +157,7 @@ On the web, the page shown sets how wide the content grows. A subclass sets its 
 
 | Narrow page | Wide page | Full-width page |
 | --- | --- | --- |
-| ![A narrow page leaves space on both sides of its card](../images/guide/narrow-page-web.png) | ![A wide page gives the card more room](../images/guide/wide-page-web.png) | ![A full-width page extends the card to the sides of the window](../images/guide/full-page-web.png) |
+| ![A narrow page leaves space on both sides of its views](../images/guide/narrow-page-web.png) | ![A wide page gives its views more room](../images/guide/wide-page-web.png) | ![A full-width page extends its views to the sides of the window](../images/guide/full-page-web.png) |
 
 ```python
 from composeui.core.view import PageWidth
@@ -188,10 +188,10 @@ On Qt and Textual, the window sets the width, and `width` changes nothing.
 
 ### Sections without a page card
 
-On the web, the content of each page is in a card. A page whose sections are cards of their
-own, such as a home page, sets `has_card = False`. Its content is then on the window's
-background, and each section with `Frame(card=True)` is a card (see
-[Frame a layout](building-views.md#frame-a-layout)):
+On the web, the content of each page is in a card: on the page's surface, a margin around the
+content. A page whose sections are cards of their own, such as a home page, sets
+`has_card = False`. Its content then goes to the edges of the page's column, and each section
+with `Frame(card=True)` is a card (see [Frame a layout](building-views.md#frame-a-layout)):
 
 ```python
 from composeui.core.view import Frame, PageView, VerticalView, child, define_view

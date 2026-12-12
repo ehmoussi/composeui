@@ -103,9 +103,9 @@ class Palette:
     e.g. a primary button's text on `primary`; `base_content` is the text on the page.
     """
 
-    #: The background of the boxes, such as the page's card and the fields.
+    #: The background of the page, and of its boxes: the fields, dialogs and menus.
     base_100: Optional[str] = None
-    #: The background of the page, and of a group of rows.
+    #: The background of a recessed part, such as a code block, a console or a hovered item.
     base_200: Optional[str] = None
     #: The borders.
     base_300: Optional[str] = None

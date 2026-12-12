@@ -103,23 +103,14 @@ def test_a_frame_of_a_tone_takes_its_colors_and_a_frame_inside_keeps_its_own(
     assert inside_hook is None
 
 
-@pytest.mark.parametrize(
-    ("tone", "colors"),
-    [(None, {"border-base-300", "bg-base-100"}), (Tone.ERROR, {"border-error", "bg-error/10"})],
-)
-def test_a_card_frame_has_a_shadow_and_a_background_that_a_tone_colors(
-    tone: Tone | None, colors: set[str]
-) -> None:
-    view = TonedFramesMainView(toned=ToneColumn(frame=Frame(title="State", tone=tone, card=True)))
+def test_only_a_card_frame_has_the_name_that_an_app_s_stylesheet_selects_it_by() -> None:
+    view = TonedFramesMainView(toned=ToneColumn(frame=Frame(title="State", card=True)))
     app = WebApplication(build_main_view=lambda: view).create_starlette_app()
     with _Browser(app) as client:
         page = client.get("/").text
-    card = _element(page, _widget_id(view.toned.renderer))
-    classes = set(str(card.attributes.get("class")).split())
-    assert colors | {"shadow-md"} <= classes
-    assert len({name for name in classes if name.startswith("bg-")}) == 1
+    assert "data-cui-card" in _element(page, _widget_id(view.toned.renderer)).attributes
     inside = _element(page, _widget_id(view.toned.details.renderer))
-    assert "shadow-md" not in str(inside.attributes.get("class")).split()
+    assert "data-cui-card" not in inside.attributes
 
 
 def test_a_layout_frame_shows_its_title_as_text_and_is_swapped_when_translated() -> None:
