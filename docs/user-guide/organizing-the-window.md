@@ -186,6 +186,42 @@ page shown with `WIDE` or `FULL` replaces this default, and a `NARROW` page keep
 
 On Qt and Textual, the window sets the width, and `width` changes nothing.
 
+### Sections without a page card
+
+On the web, the content of each page is in a card. A page whose sections are cards of their
+own, such as a home page, sets `has_card = False`. Its content is then on the window's
+background, and each section with `Frame(card=True)` is a card (see
+[Frame a layout](building-views.md#frame-a-layout)):
+
+```python
+from composeui.core.view import Frame, PageView, VerticalView, child, define_view
+
+
+@define_view
+class NewStudyView(VerticalView):
+    pass
+
+
+@define_view
+class StudiesView(VerticalView):
+    pass
+
+
+@define_view
+class HomePage(PageView):
+    route = "home"
+    has_card = False
+
+    new_study: NewStudyView = child(NewStudyView, frame=Frame(title="New study", card=True))
+    studies: StudiesView = child(StudiesView, frame=Frame(title="My studies", card=True))
+```
+
+The card comes back when the user goes to a page that has one. An app without pages sets
+`has_card = False` on its `MainView` subclass. Then no page shows a card, whatever its own
+`has_card` is.
+
+On Qt and Textual, a page has no card, and `has_card` changes nothing.
+
 ## Tabs
 
 A `TabView` shows its views one tab at a time. The user picks a tab from a row of tabs, for

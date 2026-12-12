@@ -180,6 +180,12 @@ colors, and so does a frame inside it. The tint follows the theme and its light 
 To show a tone only while it applies, such as an error, set the layout's `is_visible` to `False`
 the rest of the time.
 
+On the web, `Frame(card=True)` draws the frame as a card: a background and a
+shadow, as well as the border. Use it for the sections of a page that has no card around its
+content (see [Sections without a page card](organizing-the-window.md#sections-without-a-page-card)).
+With a tone, the card keeps the tone's colors and adds the shadow. Qt and Textual draw a card
+frame as any other frame.
+
 Qt uses a `QGroupBox`. Textual draws a border with the title on its top edge. The web uses a
 `<fieldset>` with a `<legend>` for the title. On the web, grids and rows with stretch stack
 when the width inside the frame is less than 42rem. To change the web border,

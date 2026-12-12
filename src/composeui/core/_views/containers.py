@@ -79,11 +79,17 @@ class Frame:
 
     A tone, e.g. ``Frame(title="Error", tone=Tone.ERROR)``, gives the frame's border and
     background its color in the theme. The views inside keep their own.
+
+    On the web, ``Frame(card=True)`` draws the frame as a card: a background and a shadow
+    as well as the border, e.g. for the sections of a page without a card around it
+    (`PageView.has_card`). Qt and Textual draw it as any other frame.
     """
 
     title: str = ""
     #: the color of its border and background, e.g. an error's: None for a plain border
     tone: Optional[Tone] = None
+    #: whether the web draws it as a card, with a background and a shadow
+    card: bool = False
 
     def translated(self, translate: Translate) -> Frame:
         """Get the frame with its title translated again."""
@@ -449,11 +455,17 @@ class PageView(View):
     Its view fields are its content, laid out in a column. `action` is its entry in the
     router's toolbar, which shows the page's `title` and `icon`. The action isn't content.
     It is navigation, not study data: never saved, loaded or reset.
+
+    On the web, the page's content is in a card. A subclass sets ``has_card = False`` to
+    show its content on the window's background instead, e.g. sections drawn as cards of
+    their own (``Frame(card=True)``).
     """
 
     _renderer_key = "page"
     #: how wide the page may grow; a subclass sets it: ``width = PageWidth.WIDE``
     width: ClassVar[PageWidth] = PageWidth.NARROW
+    #: whether the web shows the page in a card; a subclass sets it: ``has_card = False``
+    has_card: ClassVar[bool] = True
     #: names the page in its router; a subclass sets it: ``route = "results"``
     route: ClassVar[str] = ""
     #: the `title` the page starts with: ``page_title = T("Results")``

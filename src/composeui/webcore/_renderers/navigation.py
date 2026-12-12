@@ -176,6 +176,15 @@ _MAIN_WIDTHS = (
     " has-[[data-width=wide]:not([hidden],[hidden]_*)]:max-w-6xl"
     " has-[[data-width=full]:not([hidden],[hidden]_*)]:max-w-none"
 )
+#: the main card's classes, which the shown page without a card (`PageView.has_card`) clears
+#: in the same way: a variant per property, in full for Tailwind to find them
+_MAIN_CARD = (
+    "card border border-base-300 bg-base-100 shadow-md"
+    " has-[[data-card=none]:not([hidden],[hidden]_*)]:border-transparent"
+    " has-[[data-card=none]:not([hidden],[hidden]_*)]:bg-transparent"
+    " has-[[data-card=none]:not([hidden],[hidden]_*)]:shadow-none"
+)
+_MAIN_CARD_BODY = "card-body gap-6 p-6 has-[[data-card=none]:not([hidden],[hidden]_*)]:p-0"
 
 
 def page_path(route: str, query: Mapping[str, str] | None = None) -> str:
@@ -591,8 +600,8 @@ class WebMainRenderer(MainRenderer[MainView, str]):
             # as wide as it may be, also as a column's item when a view fills the page
             '<main data-cui="content" class="mx-auto w-full {} px-4 pt-8 pb-20">'
             "{}"
-            '<div data-cui="card" class="card border border-base-300 bg-base-100 shadow-md">'
-            '<div class="card-body gap-6 p-6">'
+            '<div data-cui="card" class="{}">'
+            '<div class="{}">'
             "{}"
             "</div></div></main>"
         ).format(
@@ -603,6 +612,9 @@ class WebMainRenderer(MainRenderer[MainView, str]):
             }[self._view.width]
             + _MAIN_WIDTHS,
             notification,
+            # without a card, the div stays: an app's stylesheet and the fill rules select it
+            _MAIN_CARD if self._view.has_card else "",
+            _MAIN_CARD_BODY if self._view.has_card else "card-body gap-6 p-0",
             Markup("").join(content),
         )
         return get_page(

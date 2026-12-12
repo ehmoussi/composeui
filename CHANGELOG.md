@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- On the web, a page can show its content without the card around it, on the window's
+  background: `PageView.has_card = False`, or `MainView.has_card = False` for the whole app.
+  `Frame(card=True)` draws a frame as a card, with a background and a shadow, such as for each
+  section of such a page. Qt and Textual draw it as any other frame.
+
 - `restrict_to_roots` keeps a path field to its `server_roots` on Qt and Textual too, as on the
   web, for a path typed or picked. A form row of a path field shows `outside_roots_text` under
   the field for a path outside the roots, on the web too, and runs its own check only for a

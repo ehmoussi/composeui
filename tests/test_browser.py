@@ -127,7 +127,7 @@ from tests.menubutton import MenuButtonMainView
 from tests.meshlight import iso_shares
 from tests.notifications import runs_main_view
 from tests.opening import OpeningMainView
-from tests.pages import PagesMainView, WidePageMainView
+from tests.pages import PagesMainView, SectionsMainView, WidePageMainView
 from tests.piecharts import PiesMainView
 from tests.ranges import RangesMainView
 from tests.sidebar import SidebarMainView
@@ -3153,6 +3153,54 @@ def test_a_wide_page_with_no_router_widens_the_main_column(
     assert wide is not None
     assert narrow is not None
     assert wide["width"] > narrow["width"]
+
+
+@pytest.fixture
+def sections_page(browser: Browser) -> Iterator[Page]:
+    """Open an app with a page in the main card and a page of cards without it."""
+    app = WebApplication(build_main_view=SectionsMainView).create_starlette_app()
+    with _serve(app) as url:
+        context = browser.new_context(base_url=url)
+        yield context.new_page()
+        context.close()
+
+
+def _look(element: Locator) -> dict[str, str]:
+    """Get the border color, background color and shadow that the browser draws."""
+    look: dict[str, str] = element.evaluate(
+        "e => { const s = getComputedStyle(e); return {border: s.borderTopColor,"
+        " background: s.backgroundColor, shadow: s.boxShadow}; }"
+    )
+    return look
+
+
+def test_the_main_card_goes_while_a_page_without_one_shows_and_comes_back_after(
+    sections_page: Page,
+) -> None:
+    page = sections_page
+    page.goto("/")
+    expect(page.get_by_role("textbox")).to_be_visible()
+    card = page.locator('[data-cui="card"]')
+    in_card = _look(card)
+    transparent = "rgba(0, 0, 0, 0)"
+    assert in_card["background"] != transparent
+    assert in_card["border"] != transparent
+
+    with _posted(page):
+        page.get_by_role("link", name="Sections").click()
+    studies = page.get_by_role("group", name="My studies")
+    expect(studies).to_be_visible()
+    bare = _look(card)
+    assert bare["background"] == transparent
+    assert bare["border"] == transparent
+    assert bare["shadow"] != in_card["shadow"]
+    # the section is the card now
+    assert _look(studies)["shadow"] == in_card["shadow"]
+
+    with _posted(page):
+        page.get_by_role("link", name="Inputs").click()
+    expect(page.get_by_role("textbox")).to_be_visible()
+    assert _look(card) == in_card
 
 
 @pytest.fixture
