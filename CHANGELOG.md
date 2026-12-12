@@ -459,6 +459,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- On the web, a click that changes many widgets takes less time on the server: about 15% less
+  for 100 or 400 labels, and 8–11% less for a form of mixed fields. The root tag of a widget
+  shown without a tooltip or an Enlarge button is written in one step.
+
 - A write to a `shared` database no longer runs code of the other sessions, nor starts a
   thread for each of them: its cost no longer grows with the open sessions. Each other session
   emits the tables' `changed` at its next request, on the web also at its page's poll, once

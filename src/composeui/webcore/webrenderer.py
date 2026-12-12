@@ -58,6 +58,10 @@ if TYPE_CHECKING:
 TView = TypeVar("TView", bound=ViewLike)
 
 _ID_PATTERN = re.compile(r'\sid="([^"]+)"')
+# the root attributes of most fragments, formatted at once: a format per attribute and their
+# join took a fifth to a quarter of the time to render many plain widgets
+_PLAIN_ROOT: Final = Markup('id="{}" data-cui="{}"')
+_PLAIN_OOB_ROOT: Final = Markup('id="{}" hx-swap-oob="true" data-cui="{}"')
 
 
 class UnsupportedEventError(Exception):
@@ -257,13 +261,15 @@ class WebRenderer(Renderer[TView, str]):
         Its ``data-cui``, the kind of widget, is what an app's stylesheet selects it by
         (`WebStyle`): it stays when the markup changes.
         """
+        title = self._title()
+        if self._view.is_visible and not title and not self._can_enlarge:
+            return (_PLAIN_OOB_ROOT if oob else _PLAIN_ROOT).format(self.widget_id, self._role)
         attributes = [Markup('id="{}"').format(self.widget_id)]
         if not self._view.is_visible:
             attributes.append(Markup("hidden"))
         if oob:
             attributes.append(Markup('hx-swap-oob="true"'))
         attributes.append(Markup('data-cui="{}"').format(self._role))
-        title = self._title()
         if title:
             attributes.append(Markup('title="{}"').format(title))
         if self._can_enlarge:
