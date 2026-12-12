@@ -740,6 +740,12 @@
     output.value = Number(slider.value).toFixed(
       Number(slider.dataset.decimals),
     );
+    /* the fill up to the handle, as a part of the track (`.cui-slider`) */
+    if ("filled" in slider.dataset) {
+      var span = Number(slider.max) - Number(slider.min);
+      var part = span > 0 ? (Number(slider.value) - Number(slider.min)) / span : 0;
+      slider.style.setProperty("--slider-fill", String(part));
+    }
   });
   /* a range slider's handles, two range inputs on one track: the one dragged stops on the
      other, and the fill and the ends follow, as for a slider; the server hears of them

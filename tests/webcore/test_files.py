@@ -71,6 +71,23 @@ from tests.webcore.support import (
 )
 
 
+def test_a_drop_area_shows_its_icon_and_the_files_name_only_once_it_holds_files() -> None:
+    main_view = DataFileMainView()
+    main_view.status_bar.timeout = 0
+    session = WebSession(main_view)
+    field = _part(main_view.form.shapes, "field")
+    element = _element(field.to_html(), field.widget_id)
+    # its texts say what to drop: no "No file chosen" under them
+    assert (
+        element.text == "Drop files hereThe .shp, .shx and .dbf files, or their folderChoose a file"
+    )
+    assert "svg" in [tag for tag, _ in element.descendants]
+
+    _pick_file(session, field.widget_id, "roads.shp", b"1")
+    element = _element(field.to_html(), field.widget_id)
+    assert element.text.endswith("Choose a fileroads.shp")
+
+
 def test_a_file_upload_holds_its_file_until_the_next_one_or_the_session_s_end() -> None:
     main_view = DataFileMainView()
     main_view.status_bar.timeout = 0

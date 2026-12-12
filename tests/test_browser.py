@@ -1713,7 +1713,7 @@ def test_a_mesh_s_image_shows_it_light_and_twice_as_large_under_a_dark_page(
         # the title above the mesh, the legend under it
         assert saved.height > round(canvas["height"] * 2) + 100
         # the light theme's background, under the page's dark one
-        assert saved.getpixel((saved.width - 2, saved.height // 2)) == (255, 255, 255)
+        assert saved.getpixel((saved.width - 2, saved.height // 2)) == (245, 246, 244)
         # the title in dark text above the mesh
         assert any(max(pixel) < 100 for pixel in saved.crop((0, 0, saved.width, 56)).getdata())
         mesh = saved.crop((0, 60, saved.width, saved.height - 150))
@@ -1743,7 +1743,7 @@ def test_a_mesh_s_image_shows_it_light_and_twice_as_large_under_a_dark_page(
                 "button => { button.click(); window.ComposeUI.meshes.repaint(); }"
             )
         saved = image.open(download_info.value.path()).convert("RGB")
-        assert saved.getpixel((saved.width - 2, saved.height // 2)) == (255, 255, 255)
+        assert saved.getpixel((saved.width - 2, saved.height // 2)) == (245, 246, 244)
         # without a title: a name of its own, and the image starts at the mesh
         with _posted(page):
             page.get_by_role("button", name="Remove the title").click()
@@ -3006,6 +3006,33 @@ def test_a_failing_form_check_marks_the_fields_it_names(pipe_page: Page) -> None
     assert border(main_radius) == valid_border
 
 
+def test_a_focused_field_is_outlined_in_ink_and_an_invalid_one_in_its_error_color(
+    pipe_page: Page,
+) -> None:
+    def outline(field: Locator) -> object:
+        return field.evaluate(
+            "field => ['outlineColor', 'outlineWidth', 'outlineOffset']"
+            ".map(name => getComputedStyle(field)[name])"
+        )
+
+    pipe_page.goto("/")
+    main_radius = pipe_page.get_by_label("Radius").first
+    ink = pipe_page.evaluate("getComputedStyle(document.body).color")
+    main_radius.focus()
+    # at the field's edge, as the logo's empty slot
+    assert outline(main_radius) == [ink, "2px", "0px"]
+
+    # below the incident radius, once left: the form's check marks it invalid
+    main_radius.press("Control+a")
+    main_radius.press_sequentially("5")
+    main_radius.press("Tab")
+    expect(main_radius).to_have_attribute("aria-invalid", "true")
+    main_radius.focus()
+    error = main_radius.evaluate("field => getComputedStyle(field).borderColor")
+    assert error != ink
+    assert outline(main_radius) == [error, "2px", "0px"]
+
+
 def test_checking_and_unchecking_the_box_reaches_the_server(pipe_page: Page) -> None:
     """An unchecked box posts no value: htmx leaves it out, as a form would."""
     pipe_page.goto("/")
@@ -3165,13 +3192,10 @@ def sections_page(browser: Browser) -> Iterator[Page]:
         context.close()
 
 
-def _look(element: Locator) -> dict[str, str]:
-    """Get the border color, background color and shadow that the browser draws."""
-    look: dict[str, str] = element.evaluate(
-        "e => { const s = getComputedStyle(e); return {border: s.borderTopColor,"
-        " background: s.backgroundColor, shadow: s.boxShadow}; }"
-    )
-    return look
+def _padding(element: Locator) -> str:
+    """Get the padding that the browser draws at the element's left."""
+    padding: str = element.evaluate("e => getComputedStyle(e).paddingLeft")
+    return padding
 
 
 def test_the_main_card_goes_while_a_page_without_one_shows_and_comes_back_after(
@@ -3180,27 +3204,21 @@ def test_the_main_card_goes_while_a_page_without_one_shows_and_comes_back_after(
     page = sections_page
     page.goto("/")
     expect(page.get_by_role("textbox")).to_be_visible()
-    card = page.locator('[data-cui="card"]')
-    in_card = _look(card)
-    transparent = "rgba(0, 0, 0, 0)"
-    assert in_card["background"] != transparent
-    assert in_card["border"] != transparent
+    # on the page's surface, the card is its padding
+    body = page.locator('[data-cui="card"] > div')
+    in_card = _padding(body)
+    assert in_card != "0px"
 
     with _posted(page):
         page.get_by_role("link", name="Sections").click()
     studies = page.get_by_role("group", name="My studies")
     expect(studies).to_be_visible()
-    bare = _look(card)
-    assert bare["background"] == transparent
-    assert bare["border"] == transparent
-    assert bare["shadow"] != in_card["shadow"]
-    # the section is the card now
-    assert _look(studies)["shadow"] == in_card["shadow"]
+    assert _padding(body) == "0px"
 
     with _posted(page):
         page.get_by_role("link", name="Inputs").click()
     expect(page.get_by_role("textbox")).to_be_visible()
-    assert _look(card) == in_card
+    assert _padding(body) == in_card
 
 
 @pytest.fixture
@@ -3566,6 +3584,27 @@ def test_a_dialog_opens_as_a_modal_and_closes_on_its_answer(dialogs_page: Page) 
         clear.click()
     expect(dialog).to_be_hidden()
     expect(name).to_be_hidden()
+
+
+def test_a_dialog_keeps_a_hairline_on_the_dark_page(
+    browser: Browser, dialogs_base_url: str
+) -> None:
+    # in the dark theme, the veil can't darken the black page: the hairline sets the box apart
+    context = browser.new_context(base_url=dialogs_base_url, color_scheme="dark")
+    page = context.new_page()
+    page.goto("/")
+    with _posted(page):
+        page.keyboard.press("Alt+Shift+KeyL")  # the Clear action
+    box = page.get_by_role("dialog", name="Clear the name").locator(".modal-box")
+    expect(box).to_be_visible()
+    border = box.evaluate(
+        "box => [getComputedStyle(box).borderTopWidth, getComputedStyle(box).borderTopColor,"
+        " getComputedStyle(box).backgroundColor]"
+    )
+    context.close()
+    width, color, background = border
+    assert width == "1px"
+    assert color != background
 
 
 def test_a_dialog_of_a_record_added_since_the_page_opens_and_goes_with_its_record(
@@ -4392,6 +4431,25 @@ def test_a_slider_shows_its_value_beside_the_track_as_tall_as_a_text_field(
     expect(value).to_have_text("14")
     assert _box(value) == shown  # its slot as wide whatever the value: the track keeps its length
     expect(slider).to_be_focused()  # never swapped back
+    context.close()
+
+
+def test_a_slider_s_fill_follows_its_handle(browser: Browser, workers_base_url: str) -> None:
+    context = browser.new_context(base_url=workers_base_url)
+    page = context.new_page()
+    page.goto("/")
+    slider = page.get_by_role("slider", name="Workers")
+
+    def fill() -> object:
+        return slider.evaluate("slider => slider.style.getPropertyValue('--slider-fill')")
+
+    assert fill() == "0.25"  # 5 of 2 to 14
+    with _posted(page):
+        slider.press("End")
+    assert fill() == "1"
+    with _posted(page):
+        slider.press("Home")
+    assert fill() == "0"
     context.close()
 
 
@@ -5669,6 +5727,8 @@ def test_a_chart_draws_its_series_with_their_legend(chart_page: Page) -> None:
     expect(figure.get_by_role("img")).to_have_attribute(
         "aria-label", "Pressure Drop: D = 50 mm against Flow Rate (L/s); Pump: 20 kPa"
     )
+    # in a frame of its own: the figure, its title and its legend inside
+    assert figure.evaluate("figure => getComputedStyle(figure).borderTopWidth") == "1px"
 
 
 def test_the_chart_script_loads_only_once_a_chart_shows(page: Page, chart_pages_page: Page) -> None:
@@ -5891,6 +5951,36 @@ def test_the_chart_follows_the_theme(chart_page: Page) -> None:
     assert _x_range(chart_page) == [0.5, 1]  # rebuilt at the same zoom
 
 
+def test_a_chart_s_series_take_the_series_colors_of_the_theme_in_use(chart_page: Page) -> None:
+    def first_stroke() -> object:
+        return chart_page.evaluate(
+            """() => {
+                const chart = ComposeUI.charts.drawn.values().next().value;
+                const stroke = chart.series[1].stroke;
+                return typeof stroke === "function" ? stroke(chart, 1) : stroke;
+            }"""
+        )
+
+    def rgb(color: str) -> str:
+        red, green, blue = (int(color[i : i + 2], 16) for i in (1, 3, 5))
+        return f"rgb({red}, {green}, {blue})"
+
+    chart_page.emulate_media(color_scheme="light")
+    chart_page.goto("/")
+    chart_page.get_by_role("button", name="Add Curve").click()
+    expect(chart_page.locator(".u-legend")).to_contain_text("D = 50 mm")
+    # the series' own colors, not the theme's ink
+    assert first_stroke() == rgb(series_color(0, is_dark=False))
+
+    chart_page.get_by_role("button", name="Theme").click()
+    chart_page.get_by_role("button", name="Dark").click()
+    chart_page.wait_for_function(
+        "color => { const chart = ComposeUI.charts.drawn.values().next().value;"
+        " return chart.series[1].stroke(chart, 1) === color; }",
+        arg=rgb(series_color(0, is_dark=True)),
+    )
+
+
 def test_the_chart_follows_its_element_s_width(chart_page: Page) -> None:
     chart_page.set_viewport_size({"width": 1200, "height": 900})
     chart_page.goto("/")
@@ -5936,6 +6026,7 @@ def test_a_bar_chart_draws_its_bars_by_category(chart_pages_page: Page) -> None:
     expect(energy.locator("canvas")).to_have_count(1)
     expect(energy.locator(".u-legend")).to_contain_text("Cooling")
 
+    energy.scroll_into_view_if_needed()  # the mouse reaches only what the window shows
     box = energy.locator(".u-over").bounding_box()
     assert box is not None
     # the middle of the bedroom's group: its heating bar, and no cooling
@@ -6741,13 +6832,15 @@ def test_an_app_s_theme_font_and_stylesheet_restyle_the_page(
     context = browser.new_context(base_url=styled_base_url)
     page = context.new_page()
     card = page.locator('[data-cui="card"]')
+    # the page and its boxes on one surface: the page's background
+    body = page.locator("body")
 
     def style(locator: Locator, name: str) -> object:
         return locator.evaluate(f"element => getComputedStyle(element).{name}")
 
     page.emulate_media(color_scheme="light")
     page.goto("/")
-    assert style(card, "backgroundColor") == "rgb(255, 248, 231)"
+    assert style(body, "backgroundColor") == "rgb(255, 248, 231)"
     assert style(card, "color") == "rgb(26, 26, 26)"
     assert style(card, "borderRadius") == "0px"
     assert style(page.locator('[data-cui="header"]'), "borderBottomWidth") == "4px"
@@ -6758,11 +6851,11 @@ def test_an_app_s_theme_font_and_stylesheet_restyle_the_page(
     # its dark colors, picked by the Theme menu, then by the browser's preference
     page.get_by_role("button", name="Theme").click()
     page.get_by_role("button", name="Dark").click()
-    assert style(card, "backgroundColor") == "rgb(16, 24, 32)"
+    assert style(body, "backgroundColor") == "rgb(16, 24, 32)"
     assert style(card, "borderRadius") == "0px"
     page.get_by_role("button", name="Theme").click()
     page.get_by_role("button", name="System").click()
-    assert style(card, "backgroundColor") == "rgb(255, 248, 231)"
+    assert style(body, "backgroundColor") == "rgb(255, 248, 231)"
     page.emulate_media(color_scheme="dark")
     assert style(card, "color") == "rgb(232, 232, 232)"
     context.close()

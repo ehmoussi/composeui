@@ -869,12 +869,16 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
 
     def _name_html(self, *, oob: bool = False) -> Markup:
         # beside the button, its space only once it has a name: an empty name takes no room
-        # in a row of buttons. Not hidden: a live region must be shown to be read out.
+        # in a row of buttons. Not hidden: a live region must be shown to be read out. A drop
+        # area says what to drop already: its name shows once it holds files.
+        view = self._view
         return Markup('<span id="{}-name"{} aria-live="polite"{}>{}</span>').format(
             self.widget_id,
-            Markup() if self._view.drop_area else Markup(' class="ms-2 empty:ms-0"'),
+            Markup(' class="col-start-2 min-w-0 text-sm text-base-content/70"')
+            if view.drop_area
+            else Markup(' class="ms-2 empty:ms-0"'),
             Markup(' hx-swap-oob="true"') if oob else Markup(),
-            upload_summary(self._view),
+            upload_summary(view) if view.files or not view.drop_area else "",
         )
 
     @override
@@ -887,7 +891,8 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
         types = ",".join(self.file_types)
         return Markup(
             '<div {root_attributes}{row_attributes} role="group"{area_attributes}>{area_texts}'
-            '<button type="button" class="btn" data-file-browse{disabled}>{browse}</button>'
+            '<button type="button" class="btn{browse_classes}" data-file-browse{disabled}>'
+            "{browse}</button>"
             # emptied once sent: picking the same file again is a change too. Hidden by its
             # attribute, as the other file inputs: the browser hides it without the page's
             # stylesheet, and that stylesheet's `[hidden]` rule wins over an app's own
@@ -903,6 +908,10 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
             area_texts=self._area_texts(),
             disabled=disabled,
             browse=self._view.browse_text,
+            # in a drop area, at its end, beside its texts and the file's name
+            browse_classes=" btn-soft col-start-3 row-span-3 row-start-1"
+            if self._view.drop_area
+            else "",
             multiple=Markup(" multiple") if self._view.multiple else "",
             accept=Markup(' accept="{}"').format(types) if types else "",
             widget_id=self.widget_id,
@@ -914,22 +923,28 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
         """Get the root's class: a row, or with `drop_area` the area, marked for the script."""
         if not self._view.drop_area:
             return Markup(' class="flex items-center"')
+        # a row: the icon, the texts and the file's name in a column, the button at the end
         return Markup(
-            ' data-drop-area class="flex flex-col items-center gap-2 p-6 text-center'
-            ' rounded-box border-2 border-dashed border-base-300"'
+            ' data-drop-area class="grid grid-cols-[auto_1fr_auto] items-center gap-x-3.5'
+            ' gap-y-0.5 rounded-box border border-dashed border-base-300 px-4 py-3.5"'
         )
 
     def _area_texts(self) -> Markup:
-        """Get the texts above the button, with `drop_area`: `drop_text`, then the hint."""
+        """Get the icon and texts before the button, with `drop_area`: `drop_text`, the hint."""
         view = self._view
         if not view.drop_area:
             return Markup()
         hint = (
-            Markup('<span class="text-sm opacity-70">{}</span>').format(view.drop_hint_text)
+            Markup(
+                '<span class="col-start-2 min-w-0 text-sm text-base-content/70">{}</span>'
+            ).format(view.drop_hint_text)
             if view.drop_hint_text
             else Markup()
         )
-        return Markup('<span class="font-semibold">{}</span>{}').format(view.drop_text, hint)
+        return Markup(
+            '<span class="row-span-3 row-start-1 text-base-content/55">{}</span>'
+            '<span class="col-start-2 row-start-1 min-w-0 font-medium">{}</span>{}'
+        ).format(_icon("upload", "size-8"), view.drop_text, hint)
 
     @property
     def files(self) -> tuple[UploadedFile, ...]:

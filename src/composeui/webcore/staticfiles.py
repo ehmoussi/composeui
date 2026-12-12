@@ -15,6 +15,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import mimetypes
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import attrs
@@ -25,10 +26,10 @@ from starlette.staticfiles import NotModifiedResponse, StaticFiles
 from typing_extensions import override
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from starlette.types import Scope
 
+#: the media types that Python's own table lacks, for a system without one of its own (Windows)
+_MEDIA_TYPES = {".woff2": "font/woff2"}
 #: a year: the browser keeps the file without asking again
 IMMUTABLE = "public, max-age=31536000, immutable"
 
@@ -84,7 +85,9 @@ class CompressedStaticFiles(StaticFiles):
             # level 9: once per file, off the event loop, for the fewest bytes
             compressed=gzip.compress(content, compresslevel=9, mtime=0),
             digest=static_digest(content),
-            media_type=mimetypes.guess_type(name)[0] or "text/plain",
+            media_type=_MEDIA_TYPES.get(Path(name).suffix)
+            or mimetypes.guess_type(name)[0]
+            or "text/plain",
         )
         return self._files.setdefault(name, file)
 

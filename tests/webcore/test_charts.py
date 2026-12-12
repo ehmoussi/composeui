@@ -750,7 +750,7 @@ def _pie_html(main_view: PiesMainView, name: str) -> tuple[str, str]:
     return renderer.to_html(), renderer.widget_id
 
 
-def test_the_pie_chart_is_an_svg_of_its_slices_in_the_theme_s_colors_and_a_legend() -> None:
+def test_the_pie_chart_is_an_svg_of_its_slices_in_the_series_colors_and_a_legend() -> None:
     main_view = PiesMainView()
     main_view.render(RendererType.WEB)
 
@@ -761,9 +761,9 @@ def test_the_pie_chart_is_an_svg_of_its_slices_in_the_theme_s_colors_and_a_legen
     paths = [attributes for tag, attributes in figure.descendants if tag == "path"]
     fills = [re.search(r"fill: ([^;]+);", path["style"] or "") for path in paths]
     assert [fill.group(1) if fill else None for fill in fills] == [
-        "var(--color-primary)",
-        "var(--color-warning)",
-        "var(--color-accent)",
+        "var(--cui-series-0)",
+        "var(--cui-series-1)",
+        "var(--cui-series-2)",
         # the rest: a gray between the theme's text and background
         "color-mix(in oklab, var(--color-base-content) 35%, var(--color-base-100))",
     ]

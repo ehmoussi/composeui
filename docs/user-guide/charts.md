@@ -361,8 +361,12 @@ terminal has no dashes.
 
 ## Colors, fill, steps, and height
 
-The view holds data and labels. Each backend draws the chart in the colors of its theme,
-with these exceptions:
+The view holds data and labels. Each backend draws the series in the same eight colors, in order,
+each stepped for the light or the dark theme, and told apart with color blindness too. Past the
+eighth series, the colors come around again, dashed. The theme gives the rest: the text, the grid
+and the background. A `Theme` changes no series' color, as its colors name roles such as an
+error, not series. On the web, the chart has a frame of its own: a hairline around its title,
+plot and legend. These are the exceptions:
 
 - **A color of its own.** A series can have a `color` (`"#rrggbb"`), the same in every theme, for
   example the color of a logo.
@@ -459,8 +463,9 @@ expenses: PieChartView = child(
   that the values of a job never make the chart fail.
 - **The legend.** It names each slice with its value and its share, for example "Rent: 500
   (59%)". A value that is a whole number shows without decimals.
-- **Colors.** Each backend colors the slices in the order of its theme's series colors, and the
-  rest in gray. A slice with a `color` of its own, as `#rrggbb`, has that color in every theme.
+- **Colors.** Each backend colors the slices in the order of the series' colors, as a chart's,
+  and the rest in gray. A slice with a `color` of its own, as `#rrggbb`, has that color in every
+  theme.
 - **What a study saves.** The study saves `title` and `slices`. `max_slices`, `hole`, and
   `height` are the app's layout, as for a chart.
 

@@ -158,8 +158,7 @@ class WebGroupFormRenderer(WebFormRenderer):
         title = self._view.title if isinstance(self._view, GroupFormView) else ""
         return self._fieldset(
             oob=oob,
-            classes="fieldset form-grid min-w-0 gap-4 rounded-box border border-base-300"
-            " bg-base-200 p-4",
+            classes="fieldset form-grid min-w-0 gap-4 rounded-box border border-base-300 p-4",
             legend=(
                 Markup(
                     '<legend class="fieldset-legend px-1 text-sm font-semibold text-primary">'

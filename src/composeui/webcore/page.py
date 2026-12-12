@@ -55,7 +55,7 @@ $style_links<script src="$page_url" data-uplot="$uplot_url" data-cally="$cally_u
 <script src="$tables_url"></script>
 </head>
 
-<body class="bg-base-200 min-h-screen" data-max-upload="$max_upload_size"
+<body class="bg-base-100 min-h-screen" data-max-upload="$max_upload_size"
   data-max-upload-files="$max_upload_files" data-max-drop-entries="$max_drop_entries"
   data-session="$session_tag"$tab_attribute
   data-version="$version">
@@ -147,7 +147,7 @@ _NOTICE_PAGE = Template(
     + """<link href="$css_url" rel="stylesheet" type="text/css" />
 $style_links</head>
 
-<body class="bg-base-200 min-h-screen">
+<body class="bg-base-100 min-h-screen">
 $content
 </body>
 
@@ -182,7 +182,7 @@ def get_notice_page(  # noqa: PLR0913 (each is a part of the page)
     """
     content = Markup(
         '<main data-cui="notice" class="mx-auto flex min-h-screen max-w-md items-center px-4">'
-        '<div role="alert" class="card w-full border border-base-300 bg-base-100 shadow-md">'
+        '<div role="alert" class="card w-full border border-base-300 bg-base-100">'
         '<div class="card-body gap-4">'
         '<div class="flex items-center gap-3">'
         '<span class="flex size-9 shrink-0 items-center justify-center rounded-full'

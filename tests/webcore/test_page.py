@@ -118,7 +118,7 @@ def test_only_a_page_without_a_card_tells_the_main_card_to_clear_its_look() -> N
     # the card stays, for the next page that has one: CSS clears it while this one shows
     assert _card_classes(sections) == _card_classes(inputs)
     card, body = _card_classes(sections)
-    assert {"card", "shadow-md"} <= card
+    assert "card" in card
     assert "p-6" in body
 
 

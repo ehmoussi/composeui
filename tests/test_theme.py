@@ -8,8 +8,10 @@ from typing import Any
 
 import pytest
 
+from composeui.core.chartcolors import SERIES_COLORS
 from composeui.core.theme import (
     DEFAULT_DARK,
+    DEFAULT_FONT,
     DEFAULT_LIGHT,
     DEFAULT_SHAPES,
     Palette,
@@ -86,11 +88,16 @@ def test_a_text_color_too_close_to_its_background_is_refused(theme: Any, message
         theme()
 
 
-def test_composeui_s_own_pairs_are_not_judged() -> None:
-    # ComposeUI's own success button is below 4.5:1: not the app's to answer for
-    assert contrast(DEFAULT_LIGHT["success_content"], DEFAULT_LIGHT["success"]) < 4.5
+def test_composeui_s_own_pairs_are_not_judged(monkeypatch: pytest.MonkeyPatch) -> None:
+    # a pair of ComposeUI's below 4.5:1 is not the app's to answer for
+    monkeypatch.setitem(DEFAULT_LIGHT, "success", DEFAULT_LIGHT["success_content"])
 
     Theme(light=Palette(primary="#0b5cad", primary_content="#ffffff"))  # no ValueError
+
+
+def test_each_text_of_composeui_s_palettes_reads_on_its_background() -> None:
+    # each pair set, so each is judged: no ValueError
+    Theme(light=Palette(**DEFAULT_LIGHT), dark=Palette(**DEFAULT_DARK))
 
 
 def _theme_variables(name: str, pattern: str) -> dict[str, str]:
@@ -119,6 +126,25 @@ def test_the_colors_judged_in_place_of_composeui_s_are_its_stylesheet_s() -> Non
 def test_the_shapes_qt_takes_for_those_a_theme_leaves_out_are_the_stylesheet_s() -> None:
     for name in ("composeui", "composeui-dark"):
         assert _theme_variables(name, "(radius-[a-z]+|border)") == DEFAULT_SHAPES
+
+
+def test_the_font_qt_takes_for_a_theme_without_one_is_the_stylesheet_s() -> None:
+    match = re.search(r"--font-sans: ([^;]+);", _APP_CSS.read_text(encoding="utf-8"))
+    assert match is not None
+    assert match[1] == DEFAULT_FONT
+
+
+def test_the_web_s_series_colors_are_the_other_backends_s() -> None:
+    source = _APP_CSS.read_text(encoding="utf-8")
+
+    def series(selector: str) -> tuple[str, ...]:
+        block = re.search(re.escape(selector) + r" \{(.*?)\}", source, re.DOTALL)
+        assert block is not None
+        return tuple(re.findall(r"--cui-series-\d: (#[0-9a-f]{6});", block[1]))
+
+    assert series(":root") == SERIES_COLORS[False]
+    assert series('[data-theme="composeui-dark"]') == SERIES_COLORS[True]
+    assert series(":root:not([data-theme])") == SERIES_COLORS[True]  # the browser's dark
 
 
 @pytest.mark.parametrize(

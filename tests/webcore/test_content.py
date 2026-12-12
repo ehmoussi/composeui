@@ -170,7 +170,7 @@ def test_a_notification_shows_above_the_card_and_a_close_closes_only_the_message
     assert "hidden" not in shown.attributes
     assert shown.attributes["role"] == "alert"
     assert shown.text == "Can't save to a.txt: the disk is full."
-    assert page.index(bar_id) < page.index('class="card ')  # above the page's content
+    assert page.index(bar_id) < page.index('data-cui="card"')  # above the page's content
     replaced = json.loads(_element(page, f"{bar_id}-close").attributes["hx-vals"] or "")
     # meanwhile, a job's callback shows another message, which this page hasn't shown yet
     main_view.notify("Can't open b.txt.", LogType.ERROR)

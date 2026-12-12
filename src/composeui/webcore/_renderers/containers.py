@@ -35,8 +35,6 @@ from composeui.webcore.changes import _DIRTY
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from composeui.core.view import Frame
-
 from composeui.webcore.webrenderer import (
     UnsupportedEventError,
     WebRenderer,
@@ -152,26 +150,18 @@ class _WebLayoutRenderer(WebRenderer[TLayout]):
             if frame.title
             else Markup()
         )
-        # an app's stylesheet selects a tone by its name, not by the classes, not in the API
+        # an app's stylesheet selects a tone by its name, not by the classes, not in the API;
+        # and a card by its own name: on the page's one surface, it is drawn as a frame
         tone = (
             Markup("")
             if frame.tone is None
             else Markup(' data-cui-tone="{}"').format(frame.tone.name.lower())
-        )
+        ) + (Markup(" data-cui-card") if frame.card else Markup(""))
         # The fieldset is the swap root; the inner div still measures its own width.
         return Markup(
             '<fieldset {} data-cui-frame{} class="min-w-0 rounded-box border p-4 {}">'
             '{}<div class="{}">{}</div></fieldset>'
-        ).format(attributes, tone, _frame_classes(frame), legend, classes, content)
-
-
-def _frame_classes(frame: Frame) -> str:
-    """Get the classes of a frame's border, background and shadow."""
-    if not frame.card:
-        return _tone_classes(frame.tone)
-    # a tone's background, or the card's own
-    colors = "border-base-300 bg-base-100" if frame.tone is None else _tone_classes(frame.tone)
-    return f"{colors} shadow-md"
+        ).format(attributes, tone, _tone_classes(frame.tone), legend, classes, content)
 
 
 def _tone_classes(tone: Tone | None) -> str:

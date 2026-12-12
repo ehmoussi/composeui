@@ -15,7 +15,7 @@ from markupsafe import Markup
 from typing_extensions import Protocol, override
 
 from composeui.core import chartimage
-from composeui.core.chartcolors import OVERLAID_OPACITY
+from composeui.core.chartcolors import OVERLAID_OPACITY, SERIES_COLORS
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
     BarMode,
@@ -495,8 +495,8 @@ class PieChartViewLike(ViewLike, Protocol):
     height: int | None
 
 
-#: the theme's colors of the slices, in order: the series' of `charts.js`
-_SLICE_COLORS: Final = ("primary", "warning", "accent", "secondary", "success", "info", "error")
+#: how many colors the slices take in turn: the series' of `charts.js`
+_SLICE_COLORS: Final = len(SERIES_COLORS[False])
 #: the rest's color: a gray between the theme's text and its background
 _REST_FILL: Final = "color-mix(in oklab, var(--color-base-content) 35%, var(--color-base-100))"
 #: the pie's side without a height of the view's: Tailwind's h-72
@@ -631,7 +631,7 @@ def _slice_fill(part: DrawnSlice) -> str:
         return part.color
     if part.is_rest:
         return _REST_FILL
-    return f"var(--color-{_SLICE_COLORS[part.index % len(_SLICE_COLORS)]})"
+    return f"var(--cui-series-{part.index % _SLICE_COLORS})"
 
 
 def _pie_point(turn: float, radius: float) -> str:
