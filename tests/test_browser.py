@@ -1724,15 +1724,22 @@ def test_a_mesh_s_image_shows_it_light_and_twice_as_large_under_a_dark_page(
         }
         # the legend's bar, across a row of its own: red on the left, green on the right
         bar = [
-            (red, green)
-            for red, green, blue in (
-                saved.getpixel((x, saved.height - 50)) for x in range(saved.width)
+            (x, red, green)
+            for x, (red, green, blue) in (
+                (x, saved.getpixel((x, saved.height - 50))) for x in range(saved.width)
             )
             if max(red, green, blue) - min(red, green, blue) > 100
         ]
         assert len(bar) > saved.width // 2
-        assert bar[0][0] > bar[0][1] + 100
-        assert bar[-1][1] > bar[-1][0] + 100
+        assert bar[0][1] > bar[0][2] + 100
+        assert bar[-1][2] > bar[-1][1] + 100
+        # under the mesh where the page shows it: narrower than the mesh, centered
+        shown_bar = page.get_by_role("img", name="Temperature, 0 to 4").bounding_box()
+        assert shown_bar is not None
+        assert shown_bar["width"] < canvas["width"] - 100
+        shown_center = shown_bar["x"] + shown_bar["width"] / 2 - canvas["x"]
+        saved_center = (bar[0][0] + bar[-1][0]) / 2
+        assert abs(saved_center / 2 - shown_center) < 2  # two image pixels per page pixel
         # the page's own view, back in the dark theme
         drawn = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
         assert max(drawn.getpixel((2, 2))) < 80
