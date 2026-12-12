@@ -927,6 +927,10 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             for (position, column), style in styles.items()
             for offset in range(1, style.row_span)
         }
+        # each position's last styled column, found once: not by each row through all styles
+        last_styled: dict[int, int] = {}
+        for position, column in styles:
+            last_styled[position] = max(column, last_styled.get(position, -1))
         has_details = self._has_details()
         details = self._view.expanded_details() if has_details else {}
         columns = (
@@ -938,7 +942,13 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         # the body holds the entries of the menu's row, as the menu part does
         self._menu_list_row = self._view.menu_row
         rows = Markup("").join(
-            self._row_html(index, self._view.rows[index], position, styles, covered)
+            self._row_html(
+                index,
+                position,
+                styles,
+                covered,
+                last_styled=last_styled.get(position, -1),
+            )
             + self._detail_html(index, details.get(index), columns)
             for position, index in enumerate(shown)
         )
@@ -990,16 +1000,19 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
     def _row_html(
         self,
         index: int,
-        row: list[str],
         position: int,
         styles: dict[tuple[int, int], CellStyle],
         covered: set[tuple[int, int]],
+        *,
+        last_styled: int,
     ) -> Markup:
         """Render a row, at `position` among those shown, as `styles` say its cells look.
 
-        The cells `covered` by a cell spanning rows above aren't rendered. When a row has a
-        detail, every row starts with its detail's button, or an empty cell.
+        The cells `covered` by a cell spanning rows above aren't rendered. `last_styled` is
+        the row's last column that `styles` name, -1 if none. When a row has a detail, every
+        row starts with its detail's button, or an empty cell.
         """
+        row = self._view.rows[index]
         # a row short of an editable cell, a widget's or a styled one's still gets the
         # cell, empty
         widths = [
@@ -1009,7 +1022,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 for column in range(len(row), len(self._view.headers))
                 if self._view.cell_widget(index, column) is not None
             ),
-            *(column for shown, column in styles if shown == position),
+            last_styled,
         ]
         width = max(len(row), *(column + 1 for column in widths), 0)
         cells = Markup("").join(
