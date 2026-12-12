@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 from qtpy.QtCore import Qt
-from qtpy.QtGui import QColor, QPalette, QTextCharFormat
+from qtpy.QtGui import QColor, QFont, QFontDatabase, QFontInfo, QPalette, QTextCharFormat
 from qtpy.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -91,6 +91,22 @@ def test_a_theme_of_a_generic_font_leaves_the_app_s_font(
     themed(Theme(font="sans-serif"))
 
     assert app.font().families() == families
+
+
+def test_a_theme_without_a_font_draws_the_app_in_composeui_s_and_its_weights(
+    themed: Callable[[Theme], AppTheme],
+) -> None:
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+
+    themed(Theme())
+
+    assert app.font().families() == ["Hanken Grotesk"]
+    # a file per weight: Qt would make up a bold of one variable file, and no other weight
+    assert set(QFontDatabase.styles("Hanken Grotesk")) >= {"Regular", "Medium", "SemiBold", "Bold"}
+    bold = QFont(app.font())
+    bold.setWeight(QFont.Weight.DemiBold)
+    assert QFontInfo(bold).styleName() == "SemiBold"
 
 
 def test_the_palette_follows_the_system_s_color_scheme(

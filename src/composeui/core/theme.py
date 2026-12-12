@@ -194,6 +194,9 @@ DEFAULT_SHAPES: dict[str, str] = {
     "radius_selector": "0.375rem",
     "border": "1px",
 }
+#: ComposeUI's font, as `css/app.css` sets it (a test checks the copy): on the web, a file of
+#: its own; on Qt, the files of `composeui/fonts`
+DEFAULT_FONT = '"Hanken Grotesk", ui-sans-serif, system-ui, sans-serif'
 #: the text and its background that a reader must tell apart
 _PAIRS = (
     ("base_content", "base_100"),
@@ -262,7 +265,8 @@ class Theme:
     border: Optional[str] = None
     #: The text's font, e.g. ``'"Inter", sans-serif'``: on the web, a font the browser has, or
     #: one that a stylesheet of the `WebStyle` declares with ``@font-face``; on Qt, the first
-    #: font of the list that the system or the folder of the `QtStyle` has.
+    #: font of the list that the system or the folder of the `QtStyle` has. Left out,
+    #: ComposeUI's, Hanken Grotesk, which it ships.
     font: Optional[str] = None
 
     def __attrs_post_init__(self) -> None:
