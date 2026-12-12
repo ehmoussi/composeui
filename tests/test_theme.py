@@ -86,11 +86,16 @@ def test_a_text_color_too_close_to_its_background_is_refused(theme: Any, message
         theme()
 
 
-def test_composeui_s_own_pairs_are_not_judged() -> None:
-    # ComposeUI's own success button is below 4.5:1: not the app's to answer for
-    assert contrast(DEFAULT_LIGHT["success_content"], DEFAULT_LIGHT["success"]) < 4.5
+def test_composeui_s_own_pairs_are_not_judged(monkeypatch: pytest.MonkeyPatch) -> None:
+    # a pair of ComposeUI's below 4.5:1 is not the app's to answer for
+    monkeypatch.setitem(DEFAULT_LIGHT, "success", DEFAULT_LIGHT["success_content"])
 
     Theme(light=Palette(primary="#0b5cad", primary_content="#ffffff"))  # no ValueError
+
+
+def test_each_text_of_composeui_s_palettes_reads_on_its_background() -> None:
+    # each pair set, so each is judged: no ValueError
+    Theme(light=Palette(**DEFAULT_LIGHT), dark=Palette(**DEFAULT_DARK))
 
 
 def _theme_variables(name: str, pattern: str) -> dict[str, str]:
