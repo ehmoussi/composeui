@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import itertools
 import json
@@ -15,7 +14,6 @@ import attrs
 from markupsafe import Markup, escape
 from typing_extensions import Protocol, assert_never, override
 
-from composeui.core._views.files import is_within_roots
 from composeui.core._views.tables import (
     PLAIN_CELL,
     ClickAction,
@@ -24,7 +22,6 @@ from composeui.core._views.tables import (
     split_pattern,
 )
 from composeui.core.colorscale import text_color
-from composeui.core.model import RefusedError
 from composeui.core.registry import RendererType
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
@@ -55,6 +52,7 @@ from composeui.webcore.webrenderer import (
 )
 
 if TYPE_CHECKING:
+    import contextlib
     from collections.abc import Iterable, Iterator, Mapping
     from pathlib import Path
 
@@ -121,6 +119,7 @@ class TableViewLike(ViewLike, Protocol):
     row_menu: Menu | None
     menu_row: int | None
     menu_text: str
+    _keeps_to_roots: bool
 
     @property
     def children_views(self) -> list[View]: ...
@@ -638,6 +637,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
 
     def __init__(self, view: TableViewLike) -> None:
         super().__init__(view)
+        # the user can type any path of the server: a path cell keeps to its roots
+        view._keeps_to_roots = True  # noqa: SLF001
         #: the cell the user is editing, by row and column
         self._editing: tuple[int, int] | None = None
         #: counts the changes of `rows`: a row's index posted from an older page names
@@ -1641,23 +1642,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         cells, text = self._view.rows[cell[0]], form.get("text", "")
         if text == (cells[cell[1]] if cell[1] < len(cells) else ""):
             return
-        widget = self._view.cell_widget(*cell)
-        if widget is not None and widget.kind.is_path and widget.server_roots:
-            path = widget.path(text)
-            if text.strip() != "" and not is_within_roots(path, widget.server_roots):
-                self._refuse_path(path)
-                return
         # unless the app answered with its own rows, which it has marked to show
         self._view.edit_cell(*cell, text, self._assign_rows)
-
-    def _refuse_path(self, path: Path) -> None:
-        """Keep a file path cell's text, typed outside its roots, and say why."""
-        message = self._view.file_texts.get("outside_roots", "")
-        with (
-            contextlib.suppress(RefusedError),
-            self._view.refusing(message.replace("{path}", "{error}")),
-        ):
-            raise RefusedError(str(path))
 
     def _browse(self, event: str, form: Mapping[str, str]) -> None:
         """Open, move or close a path cell's list of the server's files, or pick a path.

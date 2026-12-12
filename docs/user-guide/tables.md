@@ -205,18 +205,28 @@ row its own, see [A widget per row](#a-widget-per-row).
 - **`CellWidget.path_by(kind_column, editors)`** picks the path widget of each row by the
   row's kind (see [Paths by the row's kind](#paths-by-the-rows-kind)).
 
-The three path widgets take `server_roots` and `base_folder`, as the path inputs do (see
-[Relative paths](widgets.md#relative-paths)). With `base_folder`, a relative path in the
-cell names a path in that folder, and a path picked in it shows relative to it.
+The three path widgets take `server_roots`, `restrict_to_roots`, `normalize_text` and
+`base_folder`, as the path inputs do (see [Files on the server](widgets.md#files-on-the-server),
+[Relative paths](widgets.md#relative-paths) and
+[Typed text rewritten](widgets.md#typed-text-rewritten)). With `base_folder`, a relative path in
+the cell names a path in that folder, and a path picked in it shows relative to it.
+
+With `normalize_text`, the cell takes the text that the function returns for the text that the
+user types or picks, such as the Linux mount of a Windows path under WSL. Unlike a path field,
+the cell shows the rewritten text, and `rows` and `cell_edited` hold it. A relative text stays
+relative to `base_folder`. A `ValueError` that the function raises refuses the edit, and a
+notification shows its message. The function never reads the rows that the app sets.
 
 A check box, a combobox, or a path changes its cell only when the column is editable.
 Otherwise it only shows the cell, and the "…" button picks nothing. The change is an edit, as
 when the user types in a cell: `cell_edited` emits it, and on a `RecordTableView`,
 `record_edited` too. The user also types in a path cell, but not in the other cells with a
 widget. On the web, the server resolves `..` and symbolic links in a typed path, and refuses a path
-outside the column's `server_roots`: the cell keeps its text, and a notification says why.
-`file_texts` holds the texts of the list of the server's files and of that message, by what they're
-for.
+outside the column's `server_roots`. With `restrict_to_roots=True`, Qt and Textual refuse it too,
+typed or picked in the dialog. Without it, they take it: the app runs on the user's own machine.
+The roots check the path that `normalize_text` gives. A refused path leaves the cell with its
+text, and a notification says why. `file_texts` holds the texts of the list of the server's files
+and of that message, by what they're for.
 
 A click on a button or a link emits `cell_clicked` with the row and the column. The row
 is an index into `rows`, whatever the order. A link with a route shows its page first.

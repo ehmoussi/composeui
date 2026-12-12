@@ -11,6 +11,12 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `CellWidget.file_path`, `folder_path`, `save_path` and `path_by` take `restrict_to_roots` and
+  `normalize_text`, as the path inputs do. With `restrict_to_roots=True`, Qt and Textual refuse a
+  path outside the cell's `server_roots`, typed or picked, with a notification, as the web does.
+  `normalize_text` rewrites the text that the user types or picks, once: the cell, `rows` and
+  `cell_edited` hold the text it returns, and a `ValueError` it raises refuses the edit.
+
 - A `HorizontalView` and a `VerticalView` take `FILL`, on Qt, Textual and the web: a row or a
   column whose field has `FILL` takes its column's spare height, and gives it to its views with
   `FILL`, such as a log beside a list of runs. A row fills only when one of its views takes a

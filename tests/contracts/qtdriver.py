@@ -11,6 +11,7 @@ from qtpy.QtCore import QCoreApplication, QLocale, QPoint, Qt
 from qtpy.QtGui import QBrush, QContextMenuEvent
 from qtpy.QtWidgets import (
     QAbstractButton,
+    QAbstractItemView,
     QApplication,
     QComboBox,
     QLabel,
@@ -257,6 +258,22 @@ class QtDriver:
         assert isinstance(table, QTableView)
         place = table.visualRect(table.model().index(position, column)).center()
         self._qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=place)
+
+    async def type_cell(self, view: View, position: int, column: int, text: str) -> None:
+        table = _widget(view).findChild(QTableView)
+        assert isinstance(table, QTableView)
+        cell = table.visualRect(table.model().index(position, column))
+        # on its text: a path cell's button is at its end
+        place = QPoint(cell.left() + 4, cell.center().y())
+        self._qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=place)
+        self._qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=place)
+        editor = table.focusWidget()
+        assert isinstance(editor, QLineEdit)
+        editor.selectAll()
+        self._qtbot.keyClicks(editor, text)
+        self._qtbot.keyClick(editor, Qt.Key.Key_Return)
+        # Qt commits the text and closes the editor in a queued call
+        self._qtbot.waitUntil(lambda: table.state() is not QAbstractItemView.State.EditingState)
 
     async def click_link(self, view: View) -> None:
         label = _label(view)

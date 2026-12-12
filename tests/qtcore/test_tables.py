@@ -717,6 +717,46 @@ def test_a_table_s_file_path_dialog_opens_in_its_first_server_root_and_can_leave
     assert view.inputs.rows[0] == ["Mesh", str(tmp_path / "elsewhere.export")]
 
 
+def test_a_table_s_file_path_picked_outside_its_server_roots_is_refused_if_restricted(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root, share = tmp_path / "studies", tmp_path / "share"
+    view = StudyFilesTableMainView()
+    view.inputs.cell_widgets = {
+        1: CellWidget.file_path(
+            server_roots=(root,),
+            restrict_to_roots=True,
+            normalize_text=lambda text: text.replace(str(share), str(root)),
+        )
+    }
+    _add_reference_to_signals(view, None)  # as the app does: the refusal's notification
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 400)
+    window.show()
+    qtbot.waitExposed(window)
+    table = _table(view.inputs)
+    model = table.model()
+    picked = ""
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(lambda *_args: (picked, "")))
+    cell = table.visualRect(model.index(0, 1))
+    button = QPoint(cell.right() - 4, cell.center().y())
+
+    picked = str(tmp_path / "elsewhere.export")
+    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=button)
+    # the cell shows its text again, not the path picked
+    assert (view.inputs.rows[0], model.index(0, 1).data()) == (["Mesh", ""], "")
+    assert view.notification.message == (
+        f"Can't take {picked}: it isn't in the folders this column lists."
+    )
+    picked = str(share / "beam.export")
+    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=button)
+    # the cell shows the text `normalize_text` gives, not the path picked
+    taken = str(root / "beam.export")
+    assert (view.inputs.rows[0], model.index(0, 1).data()) == (["Mesh", taken], taken)
+
+
 def test_a_table_s_path_by_kind_opens_the_dialog_of_each_row_s_kind_from_the_study(
     qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -237,8 +237,9 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `restrict_to_roots=True` keeps Qt and Textual to the roots too, and `normalize_text`
   rewrites the typed text before `path` reads it. A table's path cell takes them too:
   `CellWidget.file_path(extensions, server_roots=(...))`; the web refuses a path typed
-  outside them. A `FolderPathInputView` takes a folder, and a `SavePathInputView` a file to
-  save, the same way; on the web, without `server_roots`, their path is typed. Give only
+  outside them, and the cell, `rows` and `cell_edited` hold the text that
+  `normalize_text` gives. A `FolderPathInputView` takes a folder, and a `SavePathInputView` a
+  file to save, the same way; on the web, without `server_roots`, their path is typed. Give only
   folders that every user of the app may see.
 - **Keep an uploaded file with `upload_folder`**, for example in a study's folder, rather than
   copying the session's copy before it goes: give it to the file path input, or to

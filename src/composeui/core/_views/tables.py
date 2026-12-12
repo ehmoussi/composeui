@@ -70,6 +70,7 @@ from composeui.core._views.files import (
     FORMULA_STARTS,
     _write_csv,
     escaped_formula,
+    is_within_roots,
     path_of_text,
     text_of_path,
 )
@@ -80,7 +81,7 @@ from composeui.core._views.navigation import (
     follow_link,
 )
 from composeui.core.colorscale import ColorScale, text_color
-from composeui.core.model import Model
+from composeui.core.model import Model, RefusedError
 from composeui.core.reactivity import (
     set_value,
 )
@@ -568,7 +569,10 @@ class CellWidget:
     own file, unless no cell holds its path once the edit is over, e.g. refused.
     Its button is enabled only in an editable column. With `server_roots`, the web lists
     the server's files in them instead, and refuses a path typed outside them: the cell
-    keeps its text, and a notification says why. A folder path cell and a save path cell
+    keeps its text, and a notification says why. With `restrict_to_roots`, Qt and Textual
+    refuse a path outside them too, typed or picked. With `normalize_text`, the cell takes
+    the text it returns for the user's, e.g. a Windows path typed under WSL as the path of
+    its Linux mount: `rows` and `cell_edited` hold it. A folder path cell and a save path cell
     pick as `FolderPathInputView` and `SavePathInputView` do: on the web, without
     `server_roots`, their path is typed, and they have no button. With `base_folder`, a
     relative path names a path in that folder, and a path picked in it shows relative to
@@ -594,6 +598,13 @@ class CellWidget:
     #: than uploading a copy; on Qt and Textual, the dialog opens in the first one while
     #: the cell is empty, and the user can leave it (see `FilePathInputMixin.server_roots`)
     server_roots: tuple[Path, ...] = attrs.field(default=(), converter=_to_paths)
+    #: whether a path cell keeps to `server_roots` on Qt and Textual too, as on the web:
+    #: a path outside them, typed or picked, is refused with a notification
+    restrict_to_roots: bool = False
+    #: rewrites the text the user types or picks in a path cell, once, before the roots are
+    #: checked: the cell takes the text it returns, relative to `base_folder` if it is; a
+    #: `ValueError` refuses the edit, its message notified. Never applied to the app's rows
+    normalize_text: Optional[Callable[[str], str]] = None
     #: the folder of a path cell's relative path (see `PathInputMixin.base_folder`)
     base_folder: Optional[Path] = None
     #: the folder that keeps a file path's upload on the web (see
@@ -624,7 +635,8 @@ class CellWidget:
     def for_row(self, cells: Sequence[str]) -> Optional[CellWidget]:
         """Get the widget of a cell of the row `cells`: for `path_by`, its kind's, if any.
 
-        A kind's widget without a `base_folder` or an `upload_folder` takes this one's.
+        A kind's widget without a `base_folder`, an `upload_folder` or a `normalize_text`
+        takes this one's, and keeps to its roots with this one's `restrict_to_roots` too.
         """
         if self.kind is not CellKind.PATH_BY_KIND:
             return self
@@ -632,11 +644,13 @@ class CellWidget:
         editor = self.editors.get(kind)
         if editor is None:
             return None
-        inherited = {
+        inherited: dict[str, Any] = {
             name: getattr(self, name)
-            for name in ("base_folder", "upload_folder")
+            for name in ("base_folder", "upload_folder", "normalize_text")
             if getattr(editor, name) is None and getattr(self, name) is not None
         }
+        if self.restrict_to_roots and not editor.restrict_to_roots:
+            inherited["restrict_to_roots"] = True
         # most rows: the editor itself, not a copy made for each cell drawn
         return attrs.evolve(editor, **inherited) if inherited else editor
 
@@ -681,19 +695,24 @@ class CellWidget:
         }
 
     @classmethod
-    def file_path(
+    def file_path(  # noqa: PLR0913 (a path cell's options, each by its name)
         cls,
         extensions: Optional[dict[str, tuple[str, ...]]] = None,
         text: str = T("Choose a file"),
         server_roots: Iterable[Path] = (),
         base_folder: Optional[Path] = None,
         upload_folder: Optional[Path] = None,
+        *,
+        restrict_to_roots: bool = False,
+        normalize_text: Optional[Callable[[str], str]] = None,
     ) -> CellWidget:
         return cls(
             CellKind.FILE_PATH,
             text=text,
             extensions=dict(extensions or {}),
             server_roots=_to_paths(server_roots),
+            restrict_to_roots=restrict_to_roots,
+            normalize_text=normalize_text,
             base_folder=base_folder,
             upload_folder=upload_folder,
         )
@@ -704,16 +723,21 @@ class CellWidget:
         text: str = T("Choose a folder"),
         server_roots: Iterable[Path] = (),
         base_folder: Optional[Path] = None,
+        *,
+        restrict_to_roots: bool = False,
+        normalize_text: Optional[Callable[[str], str]] = None,
     ) -> CellWidget:
         return cls(
             CellKind.FOLDER_PATH,
             text=text,
             server_roots=_to_paths(server_roots),
+            restrict_to_roots=restrict_to_roots,
+            normalize_text=normalize_text,
             base_folder=base_folder,
         )
 
     @classmethod
-    def save_path(
+    def save_path(  # noqa: PLR0913 (a path cell's options, each by its name)
         cls,
         extensions: Optional[dict[str, tuple[str, ...]]] = None,
         text: str = T("Save as"),
@@ -721,6 +745,8 @@ class CellWidget:
         base_folder: Optional[Path] = None,
         *,
         confirms_overwrite: bool = True,
+        restrict_to_roots: bool = False,
+        normalize_text: Optional[Callable[[str], str]] = None,
     ) -> CellWidget:
         """Get a save path cell: picking a file that exists asks first, nothing is written."""
         return cls(
@@ -728,23 +754,29 @@ class CellWidget:
             text=text,
             extensions=dict(extensions or {}),
             server_roots=_to_paths(server_roots),
+            restrict_to_roots=restrict_to_roots,
+            normalize_text=normalize_text,
             base_folder=base_folder,
             confirms_overwrite=confirms_overwrite,
         )
 
     @classmethod
-    def path_by(
+    def path_by(  # noqa: PLR0913 (a path cell's options, each by its name)
         cls,
         kind_column: int,
         editors: Mapping[str, CellWidget],
         base_folder: Optional[Path] = None,
         upload_folder: Optional[Path] = None,
+        *,
+        restrict_to_roots: bool = False,
+        normalize_text: Optional[Callable[[str], str]] = None,
     ) -> CellWidget:
         """Get a path cell whose widget is that of the row's kind, the text of `kind_column`.
 
         `editors` are file, folder or save path widgets, by kind. A row whose kind has none
-        shows a plain cell. `base_folder` and `upload_folder` are those of the widgets that
-        have none.
+        shows a plain cell. `base_folder`, `upload_folder` and `normalize_text` are those of
+        the widgets that have none. With `restrict_to_roots`, each widget keeps to its own
+        `server_roots`.
         """
         for kind, editor in editors.items():
             if not editor.kind.is_path:
@@ -755,6 +787,8 @@ class CellWidget:
             text="",
             kind_column=kind_column,
             editors=dict(editors),
+            restrict_to_roots=restrict_to_roots,
+            normalize_text=normalize_text,
             base_folder=base_folder,
             upload_folder=upload_folder,
         )
@@ -1304,6 +1338,11 @@ class TableMixin:
     _edited_rows: Optional[list[list[str]]] = attrs.field(
         default=None, init=False, repr=False, metadata={OMIT: True}
     )
+    #: whether path cells keep to their `server_roots`: set by the web, which lists only
+    #: their files
+    _keeps_to_roots: bool = attrs.field(
+        default=False, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
 
     def open_row_menu(self, row: int) -> bool:
         """Open a row's menu as the user does; tell whether to show it.
@@ -1516,6 +1555,17 @@ class TableMixin:
     ) -> Optional[list[list[str]]]:
         """Edit the cell as `edit_cell` does, and get the rows holding the edit, if applied."""
         rows = self.rows
+        widget = self.cell_widget(row, column)
+        if widget is not None and widget.kind.is_path:
+            taken = self._taken_path_text(widget, text)
+            cells = rows[row] if row < len(rows) else []
+            old = cells[column] if column < len(cells) else ""
+            if taken is None or (taken != text and taken == old):
+                # the widget shows the cell's text again, not the user's
+                self.rows = [list(cells) for cells in rows]
+                return None
+            if taken != text:  # a renderer's `assign` leaves the user's text shown
+                text, assign = taken, self._assign_edited
         if not self.emit_cell_edited(row, column, text):
             if self.rows is not rows:  # refused, or answered with the callbacks' rows
                 return None
@@ -1524,6 +1574,34 @@ class TableMixin:
         # most tables' isn't connected: don't make it
         emit_if_made(cast("View", self), "cell_edit_applied", row, column, edited[row][column])
         return edited
+
+    def _taken_path_text(self, widget: CellWidget, text: str) -> Optional[str]:
+        """Get the text a path cell takes for the user's `text`; None if refused, notified.
+
+        `normalize_text` rewrites it once. Where the cell keeps to its `server_roots`, a path
+        outside them is refused.
+        """
+        if widget.normalize_text is not None and text.strip() != "":
+            try:
+                text = widget.normalize_text(text)
+            except ValueError as error:
+                self._notify_error(str(error))
+                return None
+        if text.strip() == "" or not widget.server_roots:
+            return text
+        path = widget.path(text)
+        if (widget.restrict_to_roots or self._keeps_to_roots) and not is_within_roots(
+            path, widget.server_roots
+        ):
+            message = self.file_texts.get("outside_roots", "")
+            self._notify_error(message.replace("{path}", str(path)))
+            return None
+        return text
+
+    def _notify_error(self, message: str) -> None:
+        """Show `message` as an error above the page, as a refused edit's, if shown."""
+        with contextlib.suppress(RefusedError), cast("View", self).refusing("{error}"):
+            raise RefusedError(message)
 
     def _assign_edited(self, rows: list[list[str]]) -> None:
         # as edited, for the selection to stay on its row

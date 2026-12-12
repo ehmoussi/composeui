@@ -283,6 +283,12 @@ class WebDriver:
         cell = _element(page, f"{_widget_id(view.renderer)}-cell-{row}-{column}")
         self._send(view, json.loads(cell.attributes["hx-vals"] or "{}"))
 
+    async def type_cell(self, view: View, position: int, column: int, text: str) -> None:
+        cell = {"row": str(cast("TableMixin", view).shown_rows[position]), "column": str(column)}
+        # the cell's double click shows its field; Enter posts its text
+        self._send(view, {"event": "start_edit", **cell})
+        self._send(view, {"event": "edit", **cell, "text": text})
+
     async def click_link(self, view: View) -> None:
         assert self._client is not None
         link = _element(self._page(), _widget_id(view.renderer))
