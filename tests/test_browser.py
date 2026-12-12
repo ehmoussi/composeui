@@ -3691,6 +3691,28 @@ def test_views_that_fill_take_the_window_s_height_and_keep_some_in_a_short_one(
     assert page.evaluate("document.documentElement.scrollHeight") > 300
 
 
+def test_tabs_and_a_splitter_that_fill_stay_in_their_card_when_the_window_is_too_small(
+    fill_page: Page,
+) -> None:
+    page = fill_page
+    card = page.locator('[data-cui="card"]')
+
+    # a short window: the log keeps its least height under the tab bar, in the card
+    page.set_viewport_size({"width": 1000, "height": 300})
+    page.goto("/tabs")
+    log = _box(page.get_by_role("tabpanel").locator("pre"))
+    assert log["height"] > 200
+    assert log["y"] + log["height"] <= _box(card)["y"] + _box(card)["height"]
+
+    # a narrow window: the panes stack, each keeps its least height, in the card
+    page.set_viewport_size({"width": 500, "height": 700})
+    page.goto("/panes")
+    panes = page.locator("[data-pane]")
+    assert _box(panes.nth(0))["height"] > 200
+    last = _box(panes.last)
+    assert last["y"] + last["height"] <= _box(card)["y"] + _box(card)["height"]
+
+
 def test_a_horizontal_view_shares_the_row_by_stretch(horizontal_page: Page) -> None:
     page = horizontal_page
     page.set_viewport_size({"width": 1000, "height": 600})

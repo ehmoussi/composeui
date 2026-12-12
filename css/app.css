@@ -605,8 +605,43 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
 [data-fill] > [data-cui="tabs"] > [role="tabpanel"] > [data-cui="tab_page"] {
   overflow: auto;
 }
-/* stacked panes of a narrow splitter: each keeps some height */
+/* tabs that fill, whose shown tab holds a view that fills: as for a row, each box down to
+   that view's own box is at least as tall as its content. The view keeps its 16rem under the
+   tab bar, and with less room the page scrolls rather than the view overflows the page. */
+.cui-fill:has(
+    > [data-cui="tabs"]
+      > [role="tabpanel"]:not([hidden])
+      > [data-cui="tab_page"]
+      > .cui-fill
+      > :not([hidden])
+  ) {
+  min-height: auto;
+}
+[data-fill] > [data-cui="tabs"],
+[data-fill] > [data-cui="tabs"] > [role="tabpanel"] {
+  min-height: auto;
+}
+[data-fill]
+  > [data-cui="tabs"]
+  > [role="tabpanel"]
+  > [data-cui="tab_page"]:has(> .cui-fill > :not([hidden])) {
+  min-height: auto;
+  overflow: visible;
+}
+/* a splitter that fills keeps 16rem from the box of its panes, which its width can query.
+   Stacked, in a narrow splitter, each pane that fills keeps 16rem, and the boxes around them
+   are as tall as the panes: the page scrolls rather than the panes overflow it. */
+.cui-fill:has(> [data-cui="splitter"]),
+[data-fill] > [data-cui="splitter"] {
+  min-height: auto;
+}
+[data-fill] > [data-cui="splitter"] > div {
+  min-height: 16rem;
+}
 @container (width < 42rem) {
+  [data-fill] > [data-cui="splitter"] > div {
+    min-height: auto;
+  }
   [data-pane][data-fill] {
     min-height: 16rem;
   }
