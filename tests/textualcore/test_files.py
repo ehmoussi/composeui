@@ -377,7 +377,7 @@ async def test_a_file_path_s_picker_opens_here_on_a_path_typed_halfway_and_cance
 
 
 @pytest.mark.asyncio
-async def test_a_file_path_s_picker_opens_in_its_first_server_root_and_can_leave_it(
+async def test_a_file_path_s_picker_opens_in_its_first_server_root_and_can_leave_it_unless_kept(
     tmp_path: Path,
 ) -> None:
     (tmp_path / "studies").mkdir()
@@ -393,10 +393,17 @@ async def test_a_file_path_s_picker_opens_in_its_first_server_root_and_can_leave
         location = app.screen.query_one(DirectoryNavigation).location
         app.screen.dismiss(tmp_path / "elsewhere.py")  # as the picker's Open does
         await pilot.pause()
+        # the app's own machine: a file outside the roots is the field's path too
+        assert (view.study.path, view.study.log_message) == (tmp_path / "elsewhere.py", "")
+        # kept to the roots: the file picked outside them is refused, and the row says why
+        view.study.server_roots = (tmp_path / "studies",)
+        view.study.restrict_to_roots = True
+        await _open_picker(pilot, field)
+        app.screen.dismiss(tmp_path / "other.py")
+        await pilot.pause()
+        assert (view.study.path, view.study.log_message) == (None, view.study.outside_roots_text)
 
     assert Path(location) == tmp_path / "studies"
-    # the app's own machine: a file outside the roots is the field's path too
-    assert view.study.path == tmp_path / "elsewhere.py"
 
 
 @pytest.mark.asyncio

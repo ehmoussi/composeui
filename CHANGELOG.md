@@ -11,6 +11,13 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `restrict_to_roots` keeps a path field to its `server_roots` on Qt and Textual too, as on the
+  web, for a path typed or picked. A form row of a path field shows `outside_roots_text` under
+  the field for a path outside the roots, on the web too, and runs its own check only for a
+  path inside them. `normalize_text` rewrites the typed text before `path` reads it, such as
+  a Windows path typed under WSL. `composeui.core.view` exports `is_within_roots`,
+  `path_of_text` and `text_of_path`.
+
 - A mesh's field can have a value per corner of each cell, `FieldLocation.CORNERS`, such as
   a MED file's ELNO stress: two cells that share a point each show their own value there, on
   Qt and the web. `Mesh.from_medcoupling` reads a field on each cell's nodes (`ON_GAUSS_NE`)

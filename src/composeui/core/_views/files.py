@@ -98,8 +98,17 @@ class PathInputMixin(InputMixin):
 
     #: the folders of the server that the web's "…" lists, and nothing outside them. On
     #: Qt and Textual, the dialog opens in the first one while the field is empty, and the
-    #: user can leave it.
+    #: user can leave it, unless `restrict_to_roots`.
     server_roots: tuple[Path, ...] = attrs.field(default=(), metadata={OMIT: True})
+    #: whether `path` keeps to `server_roots` on Qt and Textual too, as on the web: e.g. an
+    #: app that serves the same folders to the users of each backend
+    restrict_to_roots: bool = attrs.field(default=False, metadata={OMIT: True})
+    #: rewrites the field's text before `path` reads it, e.g. a Windows path typed under WSL
+    #: into the path of its Linux mount; the field still shows the text as typed. It reads a
+    #: picked path's text too: it returns a path of the system as it is
+    normalize_text: Optional[Callable[[str], str]] = attrs.field(
+        default=None, metadata={OMIT: True}
+    )
     #: the folder of a relative path, e.g. a study's, rather than the process's working
     #: folder: `path` and the check of `server_roots` read the text from it, and the
     #: dialog opens in it while the field is empty. Changed, the text stays, and `path`
@@ -110,6 +119,10 @@ class PathInputMixin(InputMixin):
     cancel_text: str = attrs.field(default=T("Cancel"), metadata={UI_TEXT: True})
     unreadable_folder_text: str = attrs.field(
         default=T("This folder can't be read."), metadata={UI_TEXT: True}
+    )
+    #: a form row's message for a path outside `server_roots`, where `path` keeps to them
+    outside_roots_text: str = attrs.field(
+        default=T("Choose a path in the allowed folders."), metadata={UI_TEXT: True}
     )
     #: the user picked a path with the "…" button, now in the field (relative to
     #: `base_folder` when inside it, but emitted whole); a typed path is reported as any
@@ -124,20 +137,37 @@ class PathInputMixin(InputMixin):
     def path(self) -> Optional[Path]:
         """Get the path the field holds, from `base_folder` if relative; None while empty.
 
-        On the web, with `server_roots`, None too for a path typed outside them, symbolic
-        links and ``..`` followed: the user can type any path of the server.
+        With `server_roots`, on the web or with `restrict_to_roots`, None too for a path
+        typed outside them, symbolic links and ``..`` followed: the user can type any path.
         """
+        path = self._typed_path()
+        return None if path is None or self._is_outside_roots(path) else path
+
+    def _typed_path(self) -> Optional[Path]:
+        """Get the path the text names, `normalize_text` applied, roots unchecked."""
         text = self.text.strip()
-        if text == "":
-            return None
-        path = path_of_text(text, self.base_folder)
-        if (
-            self._keeps_to_roots
-            and self.server_roots
+        if self.normalize_text is not None and text != "":
+            text = self.normalize_text(text).strip()
+        return None if text == "" else path_of_text(text, self.base_folder)
+
+    def _is_outside_roots(self, path: Path) -> bool:
+        """Tell whether `path` is refused: `path` keeps to `server_roots`, and it's outside."""
+        keeps_to_roots = self._keeps_to_roots or self.restrict_to_roots
+        return (
+            keeps_to_roots
+            and bool(self.server_roots)
             and not is_within_roots(path, self.server_roots)
-        ):
+        )
+
+    def _outside_roots_message(self) -> Optional[str]:
+        """Get `outside_roots_text` while the field holds a path that `path` refuses, else None.
+
+        A form row shows it under its field.
+        """
+        path = self._typed_path()
+        if path is None or not self._is_outside_roots(path):
             return None
-        return path
+        return self.outside_roots_text
 
     def path_text(self, path: Path) -> str:
         """Get the text the field shows for `path`: relative to `base_folder` when inside it."""

@@ -452,6 +452,10 @@ _PATH_FIELDS = (
 )
 
 
+#: what `path` reads and the message a form row's log shows, which the field doesn't show
+_PATH_CHECKS = ("restrict_to_roots", "normalize_text", "outside_roots_text")
+
+
 class _WebPathInputRenderer(_WebTextFieldRenderer[TPathView]):
     """A text field typing a path, then a "…" button, and what a subclass adds after it.
 
@@ -472,6 +476,10 @@ class _WebPathInputRenderer(_WebTextFieldRenderer[TPathView]):
         self._refresh_dispatcher.update(dict.fromkeys(self._shown_fields, self._mark_dirty))
         # read as the list opens, and by `path`: the text shown stays the same
         self._refresh_dispatcher["base_folder"] = lambda _view, _rendered_object, _value: None
+        # read by `path`; a form row's log shows the message
+        self._refresh_dispatcher.update(
+            dict.fromkeys(_PATH_CHECKS, lambda _view, _rendered_object, _value: None)
+        )
         # the user can type any path of the server: `path` then keeps to the roots too
         view._keeps_to_roots = True  # noqa: SLF001
         self._server_files: _ServerFiles | None = None

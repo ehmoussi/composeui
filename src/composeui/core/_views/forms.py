@@ -41,6 +41,7 @@ from composeui.core._views.files import (
     FilePathInputMixin,
     FileUploadMixin,
     FolderPathInputMixin,
+    PathInputMixin,
     SavePathInputMixin,
 )
 from composeui.core._views.inputs import (
@@ -256,42 +257,70 @@ class LabelRowFileUploadView(FormLabelRowView, FileUploadMixin):
 
 
 @define_view
-class RowFilePathInputView(FormRowView, FilePathInputMixin):
+class _PathRowView(FormRowView, PathInputMixin):
+    """A form row of a path field: its message says that `path` refuses a path outside the roots.
+
+    The check runs before the row's `validator`, as the user ends typing or picks a path.
+    Without a `validator`, a row with `server_roots` shows only this check's message.
+    """
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.editing_finished.connect(self.run_validator)
+        self.path_picked.connect(self.run_validator)
+
+    @override
+    def run_validator(self, *_args: Any) -> None:
+        """Show `outside_roots_text` for a path outside the roots, else run `validator`."""
+        message = self._outside_roots_message()
+        if message is None and (self.validator is not None or not self.server_roots):
+            super().run_validator()
+            return
+        # the check's own message, computed again each time: a study opened or a New can
+        # have changed the message since the last check
+        self.log_message = message or ""
+        self.log_type = LogType.INFO if message is None else LogType.ERROR
+        emit_if_made(self, "checked")
+
+
+@define_view
+class RowFilePathInputView(_PathRowView, FilePathInputMixin):
     """A row of a form with a file path field, without a label."""
 
     _field_renderer_key = "file_path_input"
 
 
 @define_view
-class LabelRowFilePathInputView(FormLabelRowView, FilePathInputMixin):
+class LabelRowFilePathInputView(FormLabelRowView, _PathRowView, FilePathInputMixin):
     """A row of a form with a label and a file path field."""
 
     _field_renderer_key = "file_path_input"
 
 
 @define_view
-class RowSavePathInputView(FormRowView, SavePathInputMixin):
+class RowSavePathInputView(_PathRowView, SavePathInputMixin):
     """A row of a form with a field of a path to save a file to, without a label."""
 
     _field_renderer_key = "save_path_input"
 
 
 @define_view
-class LabelRowSavePathInputView(FormLabelRowView, SavePathInputMixin):
+class LabelRowSavePathInputView(FormLabelRowView, _PathRowView, SavePathInputMixin):
     """A row of a form with a label and a field of a path to save a file to."""
 
     _field_renderer_key = "save_path_input"
 
 
 @define_view
-class RowFolderPathInputView(FormRowView, FolderPathInputMixin):
+class RowFolderPathInputView(_PathRowView, FolderPathInputMixin):
     """A row of a form with a folder path field, without a label."""
 
     _field_renderer_key = "folder_path_input"
 
 
 @define_view
-class LabelRowFolderPathInputView(FormLabelRowView, FolderPathInputMixin):
+class LabelRowFolderPathInputView(FormLabelRowView, _PathRowView, FolderPathInputMixin):
     """A row of a form with a label and a folder path field."""
 
     _field_renderer_key = "folder_path_input"

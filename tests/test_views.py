@@ -47,6 +47,7 @@ from composeui.core.view import (
     GridPosition,
     GroupFormView,
     InputView,
+    LabelRowFilePathInputView,
     LabelRowParsedInputView,
     LabelView,
     LanguageMenu,
@@ -667,6 +668,72 @@ def test_a_path_field_reads_a_relative_path_from_its_base_folder_and_shows_one_i
     field.text = "inputs/model.med"
     field.base_folder = elsewhere
     assert (field.text, field.path) == ("inputs/model.med", elsewhere / "inputs" / "model.med")
+
+
+def test_a_path_row_with_restrict_to_roots_refuses_a_path_outside_them_with_a_message(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "studies"
+    root.mkdir()
+    row = LabelRowFilePathInputView(server_roots=(root,), text=str(tmp_path / "run.export"))
+    checked: list[str] = []
+
+    def check() -> str | None:
+        checked.append(row.text)
+        return None if row.text.endswith(".export") else "Pick a .export file."
+
+    row.set_validator(check)
+    # by default, the user's own machine on Qt and Textual: outside the roots is a path too
+    row.editing_finished.emit()
+    assert (row.path, row.log_message) == (tmp_path / "run.export", "")
+
+    row.restrict_to_roots = True
+    row.editing_finished.emit()
+    # the roots' message, and the app's check not run on a path it can't read
+    assert (row.path, row.log_message, row.is_invalid) == (None, row.outside_roots_text, True)
+    assert checked == [row.text]
+
+    # a Windows path typed under WSL, read as its mount's: the text stays as typed
+    row.normalize_text = lambda text: text.replace("C:", str(root)).replace("\\", "/")
+    row.text = "C:\\beam\\beam.comm"
+    row.path_picked.emit(root / "beam" / "beam.comm")
+    assert (row.path, row.log_message) == (root / "beam" / "beam.comm", "Pick a .export file.")
+    assert (row.text, checked[-1]) == ("C:\\beam\\beam.comm", row.text)
+
+
+@define_view
+class _StudyRootsMainView(MainView):
+    extension = ".roots"
+
+    study: LabelRowFilePathInputView = Factory(
+        lambda: LabelRowFilePathInputView(restrict_to_roots=True)
+    )
+
+
+def test_a_path_row_without_a_check_of_its_own_shows_the_roots_message_alone_once_opened(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "studies"
+    root.mkdir()
+    view = _StudyRootsMainView()
+    # no roots: no check to run, and the app's own message stays
+    view.study.log_message = "The last run failed."
+    view.study.text = str(tmp_path)
+    view.study.editing_finished.emit()
+    assert view.study.log_message == "The last run failed."
+    view.study.server_roots = (root,)
+    view.study.editing_finished.emit()
+    assert view.study.log_message == view.study.outside_roots_text
+    view.save_state(tmp_path / "study.roots")
+
+    opened = _StudyRootsMainView()
+    opened.study.server_roots = (root,)
+    opened.load_state(tmp_path / "study.roots")
+    # the study keeps the row's message; the next check computes it again
+    assert opened.study.log_message == opened.study.outside_roots_text
+    opened.study.text = str(root)
+    opened.study.editing_finished.emit()
+    assert (opened.study.log_message, opened.study.is_invalid) == ("", False)
 
 
 def test_a_path_by_kind_cell_takes_its_row_s_kind_s_widget_and_base_folder(tmp_path: Path) -> None:
