@@ -75,6 +75,8 @@ _MENU_SEPARATOR: Final = Markup('<li role="separator"><hr class="my-1 border-bas
 #: would widen its column, a long text with spaces make its row tall (whole on hover, see
 #: `tables.js`)
 _TEXT_CELL: Final = "max-w-80 truncate"
+#: a cell of text alone, as `_cell_html` writes it: most cells, written in one step
+_PLAIN_TEXT_CELL: Final = Markup('<td class="{}">{{}}</td>').format(_TEXT_CELL)
 
 #: a badge's color by its role, the theme's (whole names: `make css` finds them here); the
 #: neutral one the text's own
@@ -564,6 +566,8 @@ class _BodyLooks:
     last_styled: dict[int, int]
     #: the selected rows, by index in `rows`
     selected: set[int]
+    #: the editable columns that have a header
+    editable: frozenset[int]
 
 
 class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
@@ -951,6 +955,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             last_styled=last_styled,
             # a set: each row looks itself up, among up to all the rows
             selected=set(self._view.selected_rows),
+            editable=frozenset(self._editable_columns()),
         )
         has_details = self._has_details()
         details = self._view.expanded_details() if has_details else {}
@@ -1028,7 +1033,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         # a row short of an editable cell, a widget's or a styled one's still gets the
         # cell, empty
         widths = [
-            *self._editable_columns(),
+            *looks.editable,
             *(
                 column
                 for column in range(len(row), len(self._view.headers))
@@ -1038,11 +1043,12 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         ]
         width = max(len(row), *(column + 1 for column in widths), 0)
         cells = Markup("").join(
-            self._cell_html(
+            self._body_cell_html(
                 index,
                 column,
                 row[column] if column < len(row) else "",
                 looks.styles.get((position, column), PLAIN_CELL),
+                looks.editable,
             )
             for column in range(width)
             if (position, column) not in looks.covered
@@ -1208,6 +1214,21 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             '<tr id="{widget_id}-detail-{row}" data-cui="detail">'
             '<td colspan="{columns}" class="bg-base-200 p-3">{content}</td></tr>'
         ).format(widget_id=self.widget_id, row=row, columns=columns, content=_view_html(detail))
+
+    def _body_cell_html(
+        self, row: int, column: int, text: str, style: CellStyle, editable: frozenset[int]
+    ) -> Markup:
+        """Render a cell of the body, a cell of text alone in one step: `_cell_html`'s HTML.
+
+        Three `Markup.format` per cell cost more than the text that they write (#501).
+        """
+        if (
+            style is PLAIN_CELL
+            and column not in editable
+            and self._view.cell_widget(row, column) is None
+        ):
+            return _PLAIN_TEXT_CELL.format(text)
+        return self._cell_html(row, column, text, style)
 
     def _cell_html(self, row: int, column: int, text: str, style: CellStyle) -> Markup:
         """Render a cell: its mark, then its text, widget or field, as `style` says."""

@@ -467,6 +467,10 @@ backends' modules included, can change in any release without an entry here.
   for 100 or 400 labels, and 8–11% less for a form of mixed fields. The root tag of a widget
   shown without a tooltip or an Enlarge button is written in one step.
 
+- On the web, a `TableView` writes its rows in less than half the time: 1.2 ms rather than
+  2.9 ms for 25 rows of 6 columns. A cell of text alone, without a style, a widget or an edit,
+  is written in one step.
+
 - A write to a `shared` database no longer runs code of the other sessions, nor starts a
   thread for each of them: its cost no longer grows with the open sessions. Each other session
   emits the tables' `changed` at its next request, on the web also at its page's poll, once
