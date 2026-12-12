@@ -46,6 +46,15 @@ class _Badge:
         return f"<i>badge for {spec!r}</i>"
 
 
+class _Tag(str):
+    """A text that is HTML already, as `__html__` says: escaped as no other `str` is."""
+
+    __slots__ = ()
+
+    def __html__(self) -> str:
+        return str(self)
+
+
 # the pieces of a template: texts, braces kept as text, and fields of every form
 _PIECES = [
     "",
@@ -75,6 +84,8 @@ _VALUES = [
     "&amp;",
     "x",
     Markup("<em>kept</em>"),
+    Html("<em>made</em>"),
+    _Tag("<u>tag</u>"),
     0,
     2.5,
     True,
@@ -111,6 +122,11 @@ def _outcome(template: Markup, args: list[Any], kwargs: dict[str, Any]) -> _Outc
 @example(pieces=["{b}"], args=["x", "x"], kwargs={"a": "", "b": _Badge()})
 # HTML already: `Markup` itself has `__html_format__`, so only this value has `__html__` alone
 @example(pieces=["{}"], args=[_Snippet(), "x"], kwargs={"a": "", "b": ""})
+# found by their type: a subclass of `str` is not a text to escape when it is HTML already
+@example(pieces=["{}"], args=[_Tag("<u>tag</u>"), "x"], kwargs={"a": "", "b": ""})
+@example(pieces=["{}{a}"], args=[Html("<em>made</em>"), "x"], kwargs={"a": 0, "b": ""})
+# a subclass of `int` writes as `format` writes it: an `IntEnum` as its number
+@example(pieces=["{}"], args=[_Level.LOW, "x"], kwargs={"a": "", "b": ""})
 def test_a_template_writes_what_markup_writes(
     pieces: list[str], args: list[Any], kwargs: dict[str, Any]
 ) -> None:

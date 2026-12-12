@@ -487,6 +487,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- The web backend escapes the values of its HTML faster. A table of 25 rows and 6 columns takes
+  0.94 ms to render rather than 1.06 ms.
+
 - The web backend writes its HTML faster. A window of 200 rows of a large table takes 5.7 ms
   to render rather than 10.3 ms, and a server that shows a table of 25 rows at each click
   spends 12% less CPU time per request.

@@ -51,6 +51,13 @@ def _parts(template: str) -> Optional[tuple[_Part, ...]]:
 
 def _escaped(value: Any) -> str:
     """Get `value` as `Markup.format` writes a field without a format spec."""
+    # the values of nearly every field, each found by its type alone: through the two
+    # `hasattr` and their calls, a `Markup` took 4 times as long, a number 3 times (#519)
+    kind = type(value)
+    if kind is str:
+        return str(escape(value))
+    if kind is Markup or kind is Html or kind is int:
+        return str(value)
     if hasattr(value, "__html_format__"):
         text = value.__html_format__("")
     elif hasattr(value, "__html__"):
