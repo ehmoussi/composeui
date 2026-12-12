@@ -484,6 +484,10 @@ backends' modules included, can change in any release without an entry here.
 - ComposeUI's font is Hanken Grotesk, which it ships, on the web and on Qt for an app with a
   `Theme` that sets no `font`.
 
+- ComposeUI's logo: a tall block and a block beside an empty slot, views laid out with room for
+  one more. An app's default icon (`MainView.app_icon`) is the mark on a tile of ink. The web's
+  header draws it in the text's color, which follows the theme picked in its menu.
+
 - On the web, a table's cell keeps its text on one line, and ends it with "…" past 20rem, as
   Qt does past its column's width. A long path no longer widens its column, and a long text no
   longer makes its row tall. On hover, a tooltip shows a text that was cut.

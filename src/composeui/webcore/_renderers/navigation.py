@@ -487,6 +487,16 @@ _USER_ICON: Final = Markup(
 )
 
 
+#: ComposeUI's mark (`images/composeui.svg` without its tile), drawn in the text's color
+_COMPOSEUI_MARK: Final = Markup(
+    '<svg class="size-8 shrink-0" viewBox="0 0 64 64" fill="currentColor" aria-hidden="true">'
+    '<rect x="4" y="4" width="25" height="56" rx="8"/>'
+    '<rect x="35" y="4" width="25" height="25" rx="8"/>'
+    '<rect x="38" y="38" width="19" height="19" rx="5.5" fill="none" stroke="currentColor"'
+    ' stroke-width="6"/></svg>'
+)
+
+
 class WebMainRenderer(MainRenderer[MainView, str]):
     """Renders the whole page; never swapped itself, so its attributes are no-ops."""
 
@@ -700,7 +710,11 @@ class WebMainRenderer(MainRenderer[MainView, str]):
         )
 
     def brand_html(self, *, oob: bool = False) -> Markup:
-        """Show the app's title after its icon, or a badge of its initial without one."""
+        """Show the app's title after its icon, or a badge of its initial without one.
+
+        ComposeUI's own icon is its mark, in the text's color: it follows the theme picked in
+        the header's menu, which an image's own colors can't.
+        """
         title = self._view.title
         url = self._app_icon_url()
         badge = (
@@ -709,6 +723,8 @@ class WebMainRenderer(MainRenderer[MainView, str]):
                 ' rounded-field bg-primary text-sm font-bold text-primary-content">{}</span>'
             ).format(title.strip()[:1].upper())
             if url is None
+            else _COMPOSEUI_MARK
+            if self._view.app_icon == MainView.app_icon
             else Markup(
                 '<img src="{}" alt="" aria-hidden="true" class="size-8 shrink-0 object-contain">'
             ).format(url)

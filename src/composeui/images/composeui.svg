@@ -1,15 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
   <!-- the default icon of an app (`MainView.app_icon`), and the documentation's favicon:
-       ComposeUI's icon without its fan-out lines and view square, which blur when small -->
-  <defs>
-    <linearGradient id="composeui-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#3446a8"/>
-      <stop offset="1" stop-color="#1d1a4f"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="14" fill="url(#composeui-bg)"/>
-  <path d="M33.5 19.9 A14 14 0 1 0 33.5 44.1" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round"/>
-  <circle cx="44.2" cy="14.3" r="4.6" fill="#2fd4c4"/>
-  <circle cx="51.5" cy="32.0" r="4.6" fill="#ffc857"/>
-  <circle cx="44.2" cy="49.7" r="4.6" fill="#ff8fc7"/>
+       ComposeUI's mark on a tile of ink, seen on a light and on a dark title bar or tab alike -->
+  <rect width="64" height="64" rx="14" fill="#141615"/>
+  <g transform="translate(12.2 12.2) scale(0.62)" fill="#f5f6f4">
+    <rect x="4" y="4" width="25" height="56" rx="8"/>
+    <rect x="35" y="4" width="25" height="25" rx="8"/>
+    <rect x="38" y="38" width="19" height="19" rx="5.5" fill="none" stroke="#f5f6f4" stroke-width="6"/>
+  </g>
 </svg>

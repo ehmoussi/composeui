@@ -382,7 +382,7 @@ def test_disabling_a_router_disables_its_pages_but_not_their_links(
 
 
 def test_the_tab_and_the_header_show_the_app_s_icon_composeui_s_by_default(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     page = client.get("/").text
 
@@ -393,6 +393,21 @@ def test_the_tab_and_the_header_show_the_app_s_icon_composeui_s_by_default(
     app_icon = HelloMainView.app_icon
     assert app_icon is not None
     assert icon.content == app_icon.read_bytes()
+    # ComposeUI's in the header: its mark in the text's color, which follows the Theme menu
+    mark = _element(page, "cui-brand").descendants
+    assert ("svg", "currentColor") in [(tag, attributes.get("fill")) for tag, attributes in mark]
+    assert all(tag != "img" for tag, _attributes in mark)
+
+    # the app's own icon, as an image
+    own = tmp_path / "own.svg"
+    own.write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding="utf-8")
+    monkeypatch.setattr(HelloMainView, "app_icon", own)
+    main_view = HelloMainView()
+    main_view.render(RendererType.WEB)
+    assert isinstance(main_view.renderer, WebMainRenderer)
+    page = main_view.renderer.page_html()
+    match = re.search(r'<link rel="icon" href="([^"]+)" />', page)
+    assert match is not None
     assert ("img", match[1]) in [
         (tag, attributes.get("src")) for tag, attributes in _element(page, "cui-brand").descendants
     ]
