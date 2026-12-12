@@ -80,6 +80,11 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   each template once and keeps it, where `Markup.format()` reads the template again with
   `string.Formatter` at each call: more than half of the rendering of a table of 200 rows. Do
   not mark user input as safe HTML.
+- **A table's rows of plain text.** A row whose cells have no style, editor or widget, and that
+  no cell spanning rows above covers, is plain text. `Html.format_each()` writes its cells in one
+  step: one template, filled once for each cell's text. Cell by cell, each cell makes its own
+  `Markup`, which the row's join escapes again. A table of 25 rows and 6 columns renders in
+  0.63 ms rather than 0.94 ms.
 - **The renderers' modules.** `webrenderer.py` holds the base `WebRenderer` and the helpers that the
   renderers share, such as `_view_html` and the icons. Each family of renderers has its module in
   `_renderers/`: `inputs.py` (text, numbers, dates), `controls.py` (check boxes, buttons, sliders),

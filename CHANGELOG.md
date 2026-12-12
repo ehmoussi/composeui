@@ -487,6 +487,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- On the web, a table writes its rows of plain text faster: the cells without a style, an editor
+  or a widget. A table of 25 rows and 6 columns renders in 0.63 ms rather than 0.94 ms. With the
+  faster escape below, a server that shows such a table at each click spends 16% less CPU time
+  per request, and answers 20% more requests a second.
+
 - The web backend escapes the values of its HTML faster. A table of 25 rows and 6 columns takes
   0.94 ms to render rather than 1.06 ms.
 

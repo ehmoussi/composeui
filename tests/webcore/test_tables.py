@@ -25,8 +25,11 @@ from composeui.core.view import (
     CellStyle,
     CellWidget,
     EditRefusedError,
+    MainView,
     SelectionMode,
     TableView,
+    child,
+    define_view,
     replace_cell,
 )
 from composeui.webcore._renderers.tables import WebTableRenderer
@@ -81,6 +84,17 @@ from tests.webcore.support import (
     _swapped,
     _widget_id,
 )
+
+
+@define_view
+class _PartsMainView(MainView):
+    parts: TableView = child(TableView, headers=["Name", "Size", "Drawing"])
+
+
+def _row_tags(renderer: Any, row: int) -> list[tuple[str, dict[str, str | None]]]:
+    """Get the tags and attributes in a row of a table, as the table's HTML has them."""
+    element = _element(renderer.to_html(), f"{_widget_id(renderer)}-row-{row}")
+    return element.descendants
 
 
 @pytest.fixture
@@ -685,6 +699,32 @@ def test_a_record_table_shows_an_edit_as_its_new_record_or_refuses_it() -> None:
         body = rooms.edit("1", "1", "warm")
         assert rooms.texts(body) == ["Hall18False", "Kitchen21.02True"]
         assert escape('Temperature: "warm" isn\'t a valid value') in body
+
+
+def test_a_cell_spanning_rows_covers_the_cells_below_it_in_rows_without_a_style() -> None:
+    view = _PartsMainView()
+    view.render(RendererType.WEB)
+    view.parts.rows = [["Bolt", "8 mm", "B-1"], ["Nut", "6 mm", "N-1"], ["Washer", "4 mm", "W-1"]]
+    view.parts.cell_styles = {(0, 0): CellStyle(row_span=2)}
+
+    covered = _row_tags(view.parts.renderer, 1)
+    below = _row_tags(view.parts.renderer, 2)
+
+    # "Nut" is under "Bolt", which spans its row too
+    assert [tag for tag, _attributes in covered] == ["td", "td"]
+    assert [tag for tag, _attributes in below] == ["td", "td", "td"]
+
+
+def test_a_row_short_of_a_widget_s_column_still_shows_the_widget() -> None:
+    view = _PartsMainView()
+    view.render(RendererType.WEB)
+    view.parts.cell_widgets = {2: CellWidget.button("Open")}
+    view.parts.rows = [["Bolt", "8 mm"]]
+
+    tags = [tag for tag, _attributes in _row_tags(view.parts.renderer, 0)]
+
+    assert tags.count("td") == 3
+    assert "button" in tags
 
 
 def test_a_table_s_cells_and_headers_look_as_the_view_says() -> None:
