@@ -566,6 +566,8 @@ class _BodyLooks:
     styles: dict[tuple[int, int], CellStyle]
     #: the cells that a cell spanning rows above covers, by position and column
     covered: set[tuple[int, int]]
+    #: the positions of the rows that have a cell in `covered`
+    covered_rows: set[int]
     #: the last column that `styles` name, by position
     last_styled: dict[int, int]
     #: the selected rows, by index in `rows`
@@ -956,13 +958,15 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         last_styled: dict[int, int] = {}
         for position, column in styles:
             last_styled[position] = max(column, last_styled.get(position, -1))
+        covered = {
+            (position + offset, column)
+            for (position, column), style in styles.items()
+            for offset in range(1, style.row_span)
+        }
         looks = _BodyLooks(
             styles=styles,
-            covered={
-                (position + offset, column)
-                for (position, column), style in styles.items()
-                for offset in range(1, style.row_span)
-            },
+            covered=covered,
+            covered_rows={position for position, _column in covered},
             last_styled=last_styled,
             # a set: each row looks itself up, among up to all the rows
             selected=set(self._view.selected_rows),
@@ -1041,29 +1045,12 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         empty cell.
         """
         row = self._view.rows[index]
-        # a row short of an editable cell, a widget's or a styled one's still gets the
-        # cell, empty
-        widths = [
-            *looks.editable,
-            *(
-                column
-                for column in range(len(row), len(self._view.headers))
-                if self._view.cell_widget(index, column) is not None
-            ),
-            looks.last_styled.get(position, -1),
-        ]
-        width = max(len(row), *(column + 1 for column in widths), 0)
-        cells = Markup("").join(
-            self._body_cell_html(
-                index,
-                column,
-                row[column] if column < len(row) else "",
-                looks.styles.get((position, column), PLAIN_CELL),
-                looks.editable,
-            )
-            for column in range(width)
-            if (position, column) not in looks.covered
-        )
+        if self._is_plain_row(index, position, looks):
+            # most rows: the text of each cell alone, written in one step, as the cells
+            # one by one write it (#519)
+            cells: Markup = _PLAIN_TEXT_CELL.format_each(row)
+        else:
+            cells = self._cells_html(index, position, looks)
         if len(self._view.row_headers) > 0:
             header = self._view.row_headers[index] if index < len(self._view.row_headers) else ""
             cells = Html('<th scope="row">{}</th>{}').format(header, cells)
@@ -1102,6 +1089,48 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 )
             ),
             cells=cells,
+        )
+
+    def _is_plain_row(self, index: int, position: int, looks: _BodyLooks) -> bool:
+        """Tell whether each cell of a row is its text alone, as `_body_cell_html` writes it.
+
+        A row isn't when one of its cells has a style, an editor or a widget, or when a cell
+        spanning rows above covers one. A widget's column past the row's last cell counts too:
+        the row gets that widget's cell.
+        """
+        columns = max(len(self._view.rows[index]), len(self._view.headers))
+        return (
+            not looks.editable
+            and position not in looks.last_styled
+            and position not in looks.covered_rows
+            and all(self._view.cell_widget(index, column) is None for column in range(columns))
+        )
+
+    def _cells_html(self, index: int, position: int, looks: _BodyLooks) -> Markup:
+        """Render the cells of a row, one by one, as `looks` say they look."""
+        row = self._view.rows[index]
+        # a row short of an editable cell, a widget's or a styled one's still gets the
+        # cell, empty
+        widths = [
+            *looks.editable,
+            *(
+                column
+                for column in range(len(row), len(self._view.headers))
+                if self._view.cell_widget(index, column) is not None
+            ),
+            looks.last_styled.get(position, -1),
+        ]
+        width = max(len(row), *(column + 1 for column in widths), 0)
+        return Markup("").join(
+            self._body_cell_html(
+                index,
+                column,
+                row[column] if column < len(row) else "",
+                looks.styles.get((position, column), PLAIN_CELL),
+                looks.editable,
+            )
+            for column in range(width)
+            if (position, column) not in looks.covered
         )
 
     def _expander_html(self, row: int) -> Markup:

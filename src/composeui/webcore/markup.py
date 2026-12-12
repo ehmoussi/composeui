@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import functools
 import string
-from typing import Any, Optional, Union
+from typing import TYPE_CHECKING, Any, Optional, Union
 
 from markupsafe import Markup, escape
 from typing_extensions import Self, override
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 _FORMATTER = string.Formatter()
 #: a template's text, then the field that follows it: its position or its name, or None
@@ -90,3 +93,19 @@ class Html(Markup):
             elif field is not None:
                 written.append(_escaped(kwargs[field]))
         return self.__class__("".join(written))
+
+    def format_each(self, values: Iterable[Any]) -> Self:
+        """Fill a template of one field once for each of `values`, each value escaped.
+
+        E.g. ``Html("<td>{}</td>").format_each(texts)``: what joining a `format` for each value
+        writes, in one step. Raises `ValueError` for a template with another field, or none.
+        """
+        parts = _parts(str(self)) or ()
+        # the text around the field can come in several parts: one more at each brace kept
+        fields = [index for index, (_text, field) in enumerate(parts) if field is not None]
+        if [parts[index][1] for index in fields] != [0]:
+            message = f"Not a template of one field: {str(self)!r}"
+            raise ValueError(message)
+        before = "".join(text for text, _field in parts[: fields[0] + 1])
+        after = "".join(text for text, _field in parts[fields[0] + 1 :])
+        return self.__class__("".join([before + _escaped(value) + after for value in values]))

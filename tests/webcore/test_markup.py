@@ -5,6 +5,7 @@ from __future__ import annotations
 import enum
 from typing import Any, Union
 
+import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 from markupsafe import Markup
@@ -138,3 +139,33 @@ def test_a_template_writes_what_markup_writes(
     if isinstance(expected, tuple):
         expected = (expected[0], Html)
     assert written == expected
+
+
+_TEXTS = [piece for piece in _PIECES if "{" not in piece or piece in {"{{", "}}"}]
+
+
+@given(
+    before=st.lists(st.sampled_from(_TEXTS), max_size=3),
+    field=st.sampled_from(["{}", "{0}"]),
+    after=st.lists(st.sampled_from(_TEXTS), max_size=3),
+    values=st.lists(st.sampled_from(_VALUES), max_size=4),
+)
+# a template that ends with its field
+@example(before=["<td>"], field="{}", after=[], values=["<script>", _Tag("<u>tag</u>")])
+# braces kept as text: more parts of text around the field
+@example(before=["{{"], field="{}", after=["}}", "<td>"], values=["<script>"])
+def test_a_template_of_one_field_written_for_each_value_writes_their_formats_joined(
+    before: list[str], field: str, after: list[str], values: list[Any]
+) -> None:
+    template = Html("".join([*before, field, *after]))
+
+    written = template.format_each(values)
+
+    assert str(written) == "".join(str(template.format(value)) for value in values)
+    assert type(written) is Html
+
+
+@pytest.mark.parametrize("template", ["<td></td>", "{}{}", "{a}", "{1}", "{:>4}"])
+def test_a_template_written_for_each_value_has_one_field(template: str) -> None:
+    with pytest.raises(ValueError, match="Not a template of one field"):
+        Html(template).format_each(["x"])
