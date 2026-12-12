@@ -29,7 +29,7 @@ from qtpy.QtWidgets import (
 )
 
 from composeui.core.registry import RendererType
-from composeui.core.theme import MIN_CONTRAST, Palette, Theme, contrast
+from composeui.core.theme import MIN_CONTRAST, Palette, Theme, contrast, hex_color
 from composeui.core.view import (
     ButtonVariant,
     ButtonView,
@@ -236,12 +236,18 @@ def test_an_invalid_field_a_danger_button_and_an_error_label_take_the_theme_s_er
     assert label.styleSheet() == ""
 
 
-@pytest.mark.parametrize("color", [None, "#ffffff"])
+@pytest.mark.parametrize(
+    ("color", "text"),
+    [
+        ("#ffffff", "#000000"),
+        # just readable, but no longer once Qt rounds the two colors to #rrggbb
+        ("oklch(53.37% 0.2 140)", "oklch(98% 0.01 250)"),
+    ],
+)
 def test_error_text_has_contrast_on_its_background(
-    qtbot: QtBot, themed: Callable[[Theme], AppTheme], color: str | None
+    qtbot: QtBot, themed: Callable[[Theme], AppTheme], color: str, text: str
 ) -> None:
-    light = Palette(error=color, error_content=None if color is None else "#000000")
-    themed(Theme(light=light))
+    themed(Theme(light=Palette(error=color, error_content=text)))
     button_view = ButtonView(text="Delete", variant=ButtonVariant.DANGER)
     label_view = LabelView(text="Failed", role=TextRole.ERROR)
     for view in (button_view, label_view):
@@ -253,15 +259,14 @@ def test_error_text_has_contrast_on_its_background(
         widget.ensurePolished()
         palette = widget.palette()
         if isinstance(widget, QPushButton):
-            text = palette.color(QPalette.ColorRole.ButtonText).name()
+            shown = palette.color(QPalette.ColorRole.ButtonText).name()
             background = palette.color(QPalette.ColorRole.Button).name()
-            assert contrast(text, background) >= MIN_CONTRAST
-            if color is not None:
-                assert background == color
+            assert contrast(shown, background) >= MIN_CONTRAST
+            assert background == hex_color(color)
         else:
-            text = palette.color(QPalette.ColorRole.WindowText).name()
+            shown = palette.color(QPalette.ColorRole.WindowText).name()
             background = palette.color(QPalette.ColorRole.Window).name()
-            assert contrast(text, background) >= MIN_CONTRAST
+            assert contrast(shown, background) >= MIN_CONTRAST
 
 
 _SHAPED = Theme(
