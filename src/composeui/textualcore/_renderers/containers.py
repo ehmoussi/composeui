@@ -11,7 +11,7 @@ from textual.widget import Widget
 from textual.widgets import TabPane
 from typing_extensions import override
 
-from composeui.core._views.base import filled_view
+from composeui.core._views.base import filled_view, filled_views
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     Align,
@@ -104,6 +104,9 @@ class TextualHorizontalRenderer(_TextualLayoutRenderer[HorizontalView, Widget]):
     don't fit the row's width go on the next line.
     """
 
+    #: its views that take its height when it fills (`FILL`)
+    _filled: list[View]
+
     @override
     def render(self) -> None:
         if self._rendered_object is None:
@@ -124,6 +127,15 @@ class TextualHorizontalRenderer(_TextualLayoutRenderer[HorizontalView, Widget]):
                 self._rendered_object = ComposeFlow(
                     *widgets, align=align, vertical_align=vertical_align
                 )
+            # a view that can't fill raises here, even in a row that doesn't fill
+            self._filled = filled_views(self._view)
+
+    @override
+    def fill(self) -> None:
+        super().fill()
+        for view in self._filled:
+            assert isinstance(view.renderer, TextualWidgetRenderer)  # it rendered the widget
+            view.renderer.fill()
 
 
 class TextualVerticalRenderer(_TextualLayoutRenderer[VerticalView, Vertical]):
@@ -139,6 +151,14 @@ class TextualVerticalRenderer(_TextualLayoutRenderer[VerticalView, Vertical]):
             ]
             self._rendered_object = Vertical(*widgets)
             self._rendered_object.styles.height = "auto"
+            # a view that can't fill, or a second one, raises here, even in a column that
+            # doesn't fill
+            filled_view(self._view)
+
+    @override
+    def fill(self) -> None:
+        super().fill()
+        _fill(self._view)
 
 
 class TextualSplitterRenderer(TextualWidgetRenderer[SplitterView, ComposeSplitter]):

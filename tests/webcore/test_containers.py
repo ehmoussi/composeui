@@ -591,6 +591,28 @@ def test_a_tab_s_view_fills_only_in_tabs_that_fill() -> None:
     assert _filled_ids(view.renderer.page_html()) == []
 
 
+def test_a_row_and_a_column_fill_only_when_their_own_field_fills() -> None:
+    view = PanesMainView()
+    view.render(RendererType.WEB)
+    assert isinstance(view.renderer, WebMainRenderer)
+
+    view.router.navigate("runs")
+    row = view.router.runs.row
+    # the row's count isn't marked: it keeps its own height
+    assert _filled_ids(view.renderer.page_html()) == [
+        _widget_id(row.renderer),
+        _widget_id(row.history.renderer),
+        _widget_id(row.history.log.renderer),
+        _widget_id(row.run.renderer),
+        _widget_id(row.run.tabs.renderer),
+        _widget_id(row.run.tabs.log.log.renderer),
+    ]
+
+    # the same row, on a page it doesn't fill: else the page would grow for its views
+    view.router.navigate("rows")
+    assert _filled_ids(view.renderer.page_html()) == []
+
+
 @define_view
 class _TableTab(TabPage):
     title: str = "Rows"

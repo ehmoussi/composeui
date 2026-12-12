@@ -133,9 +133,15 @@ class HorizontalView(_FramedView):
     top. A subclass sets ``vertical_align = Align.CENTER`` to center it on the row's
     height, or ``Align.END`` to put it at the bottom. On the web, the views stacked on a
     narrow screen stay at the column's left.
+
+    A row whose field is marked `FILL` takes its column's spare height, and gives it to each
+    of its views marked `FILL`, e.g. a log beside a list of runs. The other views keep their
+    own heights. A row that doesn't fill ignores the `FILL` of its views. Only a row where a
+    view takes a share can fill.
     """
 
     _renderer_key = "horizontal"
+    can_fill = True
 
     #: where the views go when none of them takes a share of the row's free width
     align: ClassVar[Align] = Align.START
@@ -150,6 +156,11 @@ class HorizontalView(_FramedView):
             for f, view in _laid_out_fields(self)
         ]
 
+    @override
+    def _may_fill(self) -> bool:
+        # views that keep their own widths, e.g. buttons, go in lines, at the row's top
+        return any(stretch > 0 for _, stretch in self.stretched_views)
+
 
 @define_view
 class VerticalView(_FramedView):
@@ -157,9 +168,14 @@ class VerticalView(_FramedView):
 
     A page is already a column: this one is for a column inside a `HorizontalView`, e.g.
     a table above its buttons, next to another table.
+
+    A column whose field is marked `FILL` takes the height that its own column or row
+    leaves, and gives what its views leave to its view marked `FILL`, as a page does. A
+    column that doesn't fill ignores the `FILL` of its view.
     """
 
     _renderer_key = "vertical"
+    can_fill = True
 
 
 class Orientation(enum.Enum):

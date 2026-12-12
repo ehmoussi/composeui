@@ -980,3 +980,42 @@ def test_a_tab_s_console_fills_the_tabs_that_fill_the_page(qtbot: QtBot) -> None
     assert isinstance(box, QConsoleBox)
 
     qtbot.waitUntil(lambda: box.text.height() > 3 * CONSOLE_HEIGHT)
+
+
+def test_a_row_and_a_column_that_fill_give_the_page_s_height_to_their_views_that_fill(
+    qtbot: QtBot,
+) -> None:
+    view = PanesMainView()
+    view.router.navigate("runs")
+    window = _shown_window(qtbot, view)
+    window.resize(800, 900)  # room for the log under the outcome and the steps
+    row = view.router.runs.row
+    history = _widget(row.history.log)
+    log = _widget(row.run.tabs.log.log)
+    count = _widget(row.count)
+    outcome = _widget(row.run.outcome)
+    steps = _widget(row.run.steps)
+    assert isinstance(history, QConsoleBox)
+    assert isinstance(log, QConsoleBox)
+
+    # the history beside the chosen run, the log under its outcome: each down to the window's
+    # bottom, past its own height
+    qtbot.waitUntil(lambda: log.text.height() > 3 * CONSOLE_HEIGHT)
+    bottom = window.mapFromGlobal(log.mapToGlobal(QPoint(0, log.height()))).y()
+    assert bottom > window.height() - 100
+    assert history.text.height() > 3 * CONSOLE_HEIGHT
+
+    # only the views that fill take the spare height, a tree's that grows too: in a shorter
+    # window, the others keep theirs
+    kept = [widget.height() for widget in (count, outcome, steps)]
+    tall = log.text.height()
+    window.resize(800, 750)
+    qtbot.waitUntil(lambda: log.text.height() < tall - 100)
+    assert [widget.height() for widget in (count, outcome, steps)] == kept
+
+    # on a page that the same row doesn't fill, nor do its views
+    view.router.navigate("rows")
+    other = _widget(view.router.rows.row.history.log)
+    assert isinstance(other, QConsoleBox)
+    qtbot.waitUntil(other.isVisible)
+    assert other.text.height() == CONSOLE_HEIGHT

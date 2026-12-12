@@ -2,8 +2,13 @@
 
 `LogMainView`'s console fills the window under its button, past its own height. On
 `PanesMainView`'s page, a splitter fills the page: its image and its console fill their
-panes, not its label, which can't. On the Tabs page, the tabs fill the page, and the log fills
-its tab. On the Other page, the same tabs don't fill: their log doesn't either, on the web.
+panes, not its label nor its row of buttons, which can't. On the Tabs page, the tabs fill the
+page, and the log fills its tab. On the Other page, the same tabs don't fill: their log doesn't
+either, on the web.
+On the Runs page, a row fills the page: beside its count, which keeps its own height, its
+history and its chosen run fill it. Each is a column: the history's log fills what its title
+leaves, the run's tabs what its outcome and its steps leave. On the Rows page, the same row
+doesn't fill: none of its views does either.
 """
 
 from __future__ import annotations
@@ -14,6 +19,7 @@ from composeui.core.view import (
     FILL,
     ButtonView,
     ConsoleView,
+    HorizontalView,
     ImageView,
     LabelView,
     MainView,
@@ -22,6 +28,9 @@ from composeui.core.view import (
     SplitterView,
     TabPage,
     TabView,
+    TreeNode,
+    TreeView,
+    VerticalView,
     child,
     define_view,
 )
@@ -41,10 +50,17 @@ class LogMainView(MainView):
 
 
 @define_view
+class Actions(HorizontalView):
+    stop: ButtonView = child(ButtonView, text="Stop")
+    again: ButtonView = child(ButtonView, text="Run again")
+
+
+@define_view
 class ImageAndLog(SplitterView):
     picture: ImageView = child(ImageView, description="A plot", height=IMAGE_HEIGHT)
     log: ConsoleView = child(ConsoleView, height=CONSOLE_HEIGHT)
     caption: LabelView = child(LabelView, text="Run 1")
+    actions: Actions = attrs.field(factory=Actions)
 
 
 @define_view
@@ -93,10 +109,50 @@ class OtherPage(PageView):
 
 
 @define_view
+class ChosenRun(VerticalView):
+    outcome: LabelView = child(LabelView, text="Finished")
+    steps: TreeView = child(TreeView, nodes=[TreeNode("Mesh"), TreeNode("Solve")])
+    tabs: RunTabs = attrs.field(factory=RunTabs, metadata={FILL: True})
+
+
+@define_view
+class History(VerticalView):
+    title: LabelView = child(LabelView, text="History")
+    log: ConsoleView = attrs.field(
+        factory=lambda: ConsoleView(height=CONSOLE_HEIGHT), metadata={FILL: True}
+    )
+
+
+@define_view
+class RunsRow(HorizontalView):
+    history: History = attrs.field(factory=History, metadata={FILL: True})
+    count: LabelView = child(LabelView, text="2 runs")
+    run: ChosenRun = attrs.field(factory=ChosenRun, metadata={FILL: True})
+
+
+@define_view
+class RunsPage(PageView):
+    route = "runs"
+    page_title = "Runs"
+
+    row: RunsRow = attrs.field(factory=RunsRow, metadata={FILL: True})
+
+
+@define_view
+class RowsPage(PageView):
+    route = "rows"
+    page_title = "Rows"
+
+    row: RunsRow = attrs.field(factory=RunsRow)
+
+
+@define_view
 class FillRouter(Router):
     panes: PanesPage = attrs.field(factory=PanesPage)
     tabs: TabsPage = attrs.field(factory=TabsPage)
     other: OtherPage = attrs.field(factory=OtherPage)
+    runs: RunsPage = attrs.field(factory=RunsPage)
+    rows: RowsPage = attrs.field(factory=RowsPage)
 
 
 @define_view

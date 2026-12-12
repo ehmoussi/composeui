@@ -3713,6 +3713,37 @@ def test_tabs_and_a_splitter_that_fill_stay_in_their_card_when_the_window_is_too
     assert last["y"] + last["height"] <= _box(card)["y"] + _box(card)["height"]
 
 
+def test_a_row_and_a_column_that_fill_take_the_window_s_height_and_stack_in_a_narrow_one(
+    fill_page: Page,
+) -> None:
+    page = fill_page
+    page.set_viewport_size({"width": 1000, "height": 700})
+    page.goto("/runs")
+    history = page.locator("pre").first
+    log = page.get_by_role("tabpanel").locator("pre")
+    count = page.get_by_text("2 runs")
+
+    # the history beside the chosen run, the log under its outcome: each down to the status
+    # bar's room, the page the window's height
+    expect(log).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollHeight") == 700
+    for pre in (history, log):
+        box = _box(pre)
+        assert box["y"] + box["height"] > 700 - 150
+    # the count keeps its own height, at the row's top
+    assert _box(count)["height"] < 50
+
+    # stacked on a narrow window: each keeps its least height, in order, and the page scrolls
+    page.set_viewport_size({"width": 500, "height": 700})
+    history_box, count_box = _box(history), _box(count)
+    assert history_box["height"] > 200
+    assert _box(log)["height"] > 200
+    assert history_box["y"] + history_box["height"] < count_box["y"]
+    log_box, card_box = _box(log), _box(page.locator('[data-cui="card"]'))
+    assert log_box["y"] + log_box["height"] <= card_box["y"] + card_box["height"]
+    assert page.evaluate("document.documentElement.scrollHeight") > 700
+
+
 def test_a_horizontal_view_shares_the_row_by_stretch(horizontal_page: Page) -> None:
     page = horizontal_page
     page.set_viewport_size({"width": 1000, "height": 600})

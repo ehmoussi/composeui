@@ -24,7 +24,7 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import assert_never, override
 
-from composeui.core._views.base import filled_view
+from composeui.core._views.base import filled_view, filled_views, may_fill
 from composeui.core._views.dialogs import dialogs_in
 from composeui.core.registry import RendererType
 from composeui.core.view import (
@@ -242,6 +242,9 @@ class QtHorizontalRenderer(_QtLayoutRenderer[HorizontalView]):
     don't fit the row's width go on the next line.
     """
 
+    #: its views that take its height when it fills (`FILL`)
+    _filled: list[View]
+
     @override
     def render(self) -> None:
         if self._rendered_object is None:
@@ -278,11 +281,30 @@ class QtHorizontalRenderer(_QtLayoutRenderer[HorizontalView]):
                 self._set_layout_margins(flow)
                 for widget, _ in widgets:
                     flow.addWidget(widget)
+            # a view that can't fill raises here, even in a row that doesn't fill
+            self._filled = filled_views(self._view)
             self.refresh()
+
+    @override
+    def fill(self) -> None:
+        super().fill()
+        assert self._rendered_object is not None  # a row fills once rendered
+        layout = self._rendered_object.layout()
+        assert layout is not None
+        for view in self._filled:
+            widget = _widget_of(view)
+            assert widget is not None  # a view that can fill has a widget
+            assert isinstance(view.renderer, QtWidgetRenderer)
+            view.renderer.fill()
+            # as tall as the row, rather than at its top
+            layout.setAlignment(widget, Qt.AlignmentFlag(0))
 
 
 class QtVerticalRenderer(_QtLayoutRenderer[VerticalView]):
     """Views one above the other, at the top of the column."""
+
+    #: its view that takes its spare height when it fills (`FILL`), if any
+    _filled: list[View]
 
     @override
     def render(self) -> None:
@@ -297,7 +319,25 @@ class QtVerticalRenderer(_QtLayoutRenderer[VerticalView]):
                     layout.addWidget(widget)
             # height to spare, next to a taller view, goes below the views, not between them
             layout.add_spare_space()
+            # a view that can't fill, or a second one, raises here, even in a column that
+            # doesn't fill
+            filled = filled_view(self._view)
+            self._filled = [] if filled is None else [filled]
             self.refresh()
+
+    @override
+    def fill(self) -> None:
+        super().fill()
+        assert self._rendered_object is not None  # a column fills once rendered
+        layout = self._rendered_object.layout()
+        assert isinstance(layout, QColumnLayout)
+        for view in self._filled:
+            widget = _widget_of(view)
+            assert widget is not None  # a view that can fill has a widget
+            assert isinstance(view.renderer, QtWidgetRenderer)
+            view.renderer.fill()
+            # the other views keep their own heights
+            layout.setStretchFactor(widget, 1)
 
 
 class QtSplitterRenderer(QtWidgetRenderer[SplitterView, QComposeSplitter]):
@@ -331,7 +371,7 @@ class QtSplitterRenderer(QtWidgetRenderer[SplitterView, QComposeSplitter]):
         super().fill()
         # a view that can fill takes its pane's height, past a height of its own
         for view in self._view.panes:
-            if view.can_fill and isinstance(view.renderer, QtWidgetRenderer):
+            if may_fill(view) and isinstance(view.renderer, QtWidgetRenderer):
                 view.renderer.fill()
 
     @staticmethod
