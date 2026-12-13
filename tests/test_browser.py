@@ -3194,10 +3194,16 @@ def test_back_leaves_the_runs_chosen_with_replace_in_one_step(browser: Browser) 
                 page.get_by_role("button", name="Submit").click()
             expect(page).to_have_url(f"{url}/inputs?run={run}")
 
+        # Back and Forward change the address first, then reload the page from the server
+        # (no copies of past pages): wait for the page, else the next step stops its reload
         page.go_back()
         expect(page).to_have_url(f"{url}/results")
+        expect(page.get_by_text("Submitted:")).to_be_visible()
+        expect(page.get_by_role("textbox")).to_be_hidden()
         page.go_forward()
         expect(page).to_have_url(f"{url}/inputs?run=3")
+        expect(page.get_by_role("textbox")).to_be_visible()
+        expect(page.get_by_text("Submitted:")).to_be_hidden()
 
 
 def test_a_label_breaks_a_word_longer_than_its_page_rather_than_widening_it(
