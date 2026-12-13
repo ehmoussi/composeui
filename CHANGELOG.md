@@ -487,6 +487,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- An app, and the first session of a web server, start faster and keep less memory. The mark of
+  unsaved changes taken at the start, and a study's first save, make the writer of the views'
+  state once per view class rather than once per view. On the web, the first page of an app of
+  20 pages of 10 rows takes 73 ms rather than 262 ms, and the server keeps 3 MiB less.
+
 - A web app starts about 100 ms faster and takes about 4 MiB less memory: ComposeUI imports
   Narwhals only when the app shares data with `@shared_data`, and its SQLite model only when
   the app uses a database.
