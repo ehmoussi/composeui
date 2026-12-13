@@ -538,14 +538,15 @@ def widget_fragment(request: Request) -> Response:
     session = _session(request)
     if session is None:
         return _gone_reload(request)
-    body = session.fragment(request.path_params["widget_id"])
-    if body is None:
+    fragment = session.fragment(request.path_params["widget_id"])
+    if fragment is None:
         return PlainTextResponse("Unknown widget", status_code=404)
     # what changed outside any request came along, e.g. a job's callback that logged out
     logout_url = session.take_log_out()
     if logout_url is not None:
         return _leave(request, session, logout_url)
-    return HTMLResponse(body, headers=_NO_STORE)
+    body, moved = fragment
+    return HTMLResponse(body, headers=_pushed(session, moved))
 
 
 async def chart_image(request: Request) -> Response:

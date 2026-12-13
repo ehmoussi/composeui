@@ -73,11 +73,12 @@ the Open and Save actions transfer a study file. For request order and session l
   `GET /_composeui/state` downloads the study without marking it as saved. A link can request
   the file without an explicit Save action, and the user may never get the file.
 - **What Save's action changed.** The file can't carry it. `WebSession.trigger_save` keeps the
-  changed views in `pending`, as a job's callback does. It also keeps the language, the title
-  and the jobs' poller as the page shows them (`_unsent_parts`). The next answer sends the
-  changes and the new address. `page.js` asks for them (`GET /_composeui/jobs`) once Save's
-  answer came, which the `cui-saved-` cookie tells. When this request fails, such as to a
-  server that stopped, the changes come with the next answer.
+  changed views in `pending`, as a job's callback does. The next answer sends them, the new
+  address, and the language, the title and the jobs' poller if they changed. See "What the
+  page shows" in [Requests and updates](web-backend.md#requests-and-updates). `page.js` asks
+  for them (`GET /_composeui/jobs`) once Save's answer came, which the `cui-saved-` cookie
+  tells. When this request fails, such as to a server that stopped, the changes come with the
+  next answer.
 
 ## Downloads on the web
 

@@ -373,6 +373,48 @@ def test_save_s_action_shows_what_it_changed_with_the_next_answer(
     assert _swapped(polled.text, "cui-page").attributes["data-language"] == "fr"
 
 
+@pytest.mark.parametrize("asks", ["jobs", "fragment"])
+def test_a_job_s_callback_shows_its_page_and_language_with_the_next_ask(
+    pages_views: list[PagesMainView], pages_client: TestClient, asks: str
+) -> None:
+    """The page asks for what changed between two requests: its poll, or a widget's fragment."""
+    pages_client.get("/")
+    (main_view,) = pages_views
+    submit = main_view.router.inputs.submit
+    release, acted = threading.Event(), threading.Event()
+
+    def work(_job: Job[None]) -> None:
+        release.wait(10)
+
+    def show_results() -> None:
+        main_view.router.navigate("results")
+        main_view.set_language("fr")
+        acted.set()
+
+    def start() -> None:
+        main_view.jobs.start(work).finished.connect(lambda _result: show_results())
+
+    submit.clicked.connect(start)
+    pages_client.post(f"/_composeui/widget/{_widget_id(submit.renderer)}", data={"event": "click"})
+    release.set()
+    status_id = _widget_id(main_view.status_bar.renderer)
+    url = "/_composeui/jobs" if asks == "jobs" else f"/_composeui/widget/{status_id}"
+    answers = []
+    for _ in range(200):  # the job's result, handed to the session at a request
+        was_acted = acted.is_set()
+        answers.append(pages_client.get(url))
+        if was_acted:  # this answer followed the callback
+            break
+        time.sleep(0.05)
+
+    pushed = [
+        answer.headers["hx-push-url"] for answer in answers if "hx-push-url" in answer.headers
+    ]
+    markers = [_find(answer.text, "cui-page") for answer in answers]
+    assert pushed == ["/results"]
+    assert [marker.attributes["data-language"] for marker in markers if marker] == ["fr"]
+
+
 # saved again before any other answer: the page still shows the poller of before the first
 @pytest.mark.parametrize("saves", [1, 2])
 def test_save_s_action_starts_the_poller_of_the_job_it_starts_with_the_next_answer(

@@ -139,6 +139,12 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   A text field handles a user edit inside `stop_refresh()` to avoid replacing the field while
   the user types. If the user leaves a numeric field with text that does not parse, the
   renderer marks the field dirty so the response restores the view's value.
+- **What the page shows.** The session records the language, the title and the jobs' poller as
+  the page last got them (`_page_parts`), and the page's address (`_address`). Each answer
+  sends those that changed since: an event's, a jobs poll's and a widget's fragment's alike.
+  Code can change them between two requests, such as a job's callback, or in a request whose
+  answer is a file, such as Save's action. A comparison with the state at the request's start
+  would miss those changes.
 - **htmx patched for many out-of-band swaps.** htmx 2, up to 2.0.11 at least, fires
   `htmx:oobAfterSwap` after each out-of-band swap on every element that the answer swapped so
   far: an answer of K fragments fires K²/2 events. An answer that changes 1,000 labels took
