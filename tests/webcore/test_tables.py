@@ -878,8 +878,9 @@ def test_a_table_styled_on_every_row_renders_in_a_time_that_grows_with_its_rows(
 
             return get
 
-        # each row searching all the styles for its own grows with the square of the rows
-        assert growth(render, 1500) < 6
+        # at 16 times the rows, work that grows with them takes about 14 times longer, each row
+        # searching all the styles for its own about 64 times
+        assert growth(render, 500, factor=16) < 30
 
 
 def test_a_table_s_cell_widgets_post_their_edits_and_clicks() -> None:
