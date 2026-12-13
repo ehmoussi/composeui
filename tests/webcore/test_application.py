@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import subprocess
 import sys
 import threading
 from typing import TYPE_CHECKING
@@ -56,6 +57,17 @@ from tests.webcore.support import (
     _type_name,
     _widget_id,
 )
+
+
+def test_the_web_application_imports_neither_narwhals_nor_the_sqlite_model() -> None:
+    """Narwhals and the SQLite model take about 100 ms to import: an app that uses them pays."""
+    code = (
+        "import sys\n"
+        "import composeui.webcore.webapplication\n"
+        "loaded = [m for m in ('narwhals', 'composeui.core.sqlitemodel') if m in sys.modules]\n"
+        "assert not loaded, f'the web application imported {loaded}'\n"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)  # noqa: S603 (a command the code builds, no user input)
 
 
 def test_each_browser_gets_its_own_main_view(app: _HelloApp) -> None:
