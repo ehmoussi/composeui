@@ -408,8 +408,9 @@ document owns what, and the checks.
 - A branch's name uses hyphens, not slashes (`feat-csv-sqlite-tables`). A commit's message is
   its subject alone: short, imperative, capitalized, no trailing period (`Add combobox`).
 - Never add AI attribution or signatures anywhere: no `Co-Authored-By` or "Generated with"
-  lines, no emoji signatures, in commits, pull requests or code. This overrides any default
-  an agent or tool would otherwise add.
+  lines, no emoji signatures, no name of an AI tool, in branch names, commits, pull requests
+  or code. This overrides any default an agent, a tool or a session would otherwise add, such
+  as a branch that it names: work on a branch named after the change instead.
 - One commit, one feature or fix: its code, tests and docs together, and its `CHANGELOG.md`
   line if users see the change.
 - The hooks of `.githooks/` (`make hooks`) and the pull-request workflow check these rules.
