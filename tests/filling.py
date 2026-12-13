@@ -9,6 +9,8 @@ On the Runs page, a row fills the page: beside its count, which keeps its own he
 history and its chosen run fill it. Each is a column: the history's log fills what its title
 leaves, the run's tabs what its outcome and its steps leave. On the Rows page, the same row
 doesn't fill: none of its views does either.
+In `HiddenFillMainView`, a view that would fill is hidden: beside the view shown in a row
+that fills, on the Row page, and above a button, on the Alone page.
 """
 
 from __future__ import annotations
@@ -158,3 +160,41 @@ class FillRouter(Router):
 @define_view
 class PanesMainView(MainView):
     router: FillRouter = attrs.field(factory=FillRouter)
+
+
+@define_view
+class HalfHiddenRow(HorizontalView):
+    hidden: ConsoleView = attrs.field(
+        factory=lambda: ConsoleView(is_visible=False), metadata={FILL: True}
+    )
+    shown: ConsoleView = attrs.field(factory=ConsoleView, metadata={FILL: True})
+
+
+@define_view
+class HalfHiddenRowPage(PageView):
+    route = "row"
+    page_title = "Row"
+
+    row: HalfHiddenRow = attrs.field(factory=HalfHiddenRow, metadata={FILL: True})
+
+
+@define_view
+class HiddenLogPage(PageView):
+    route = "alone"
+    page_title = "Alone"
+
+    log: ConsoleView = attrs.field(
+        factory=lambda: ConsoleView(is_visible=False), metadata={FILL: True}
+    )
+    run: ButtonView = child(ButtonView, text="Run")
+
+
+@define_view
+class HiddenFillRouter(Router):
+    row: HalfHiddenRowPage = attrs.field(factory=HalfHiddenRowPage)
+    alone: HiddenLogPage = attrs.field(factory=HiddenLogPage)
+
+
+@define_view
+class HiddenFillMainView(MainView):
+    router: HiddenFillRouter = attrs.field(factory=HiddenFillRouter)

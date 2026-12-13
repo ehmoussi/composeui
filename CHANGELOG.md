@@ -706,6 +706,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, a hidden view with `FILL` leaves its room to the views shown. Before, it kept its
+  share of a row or a splitter that fills, beside the views shown, and its height in a page.
+
 - On the web, tabs or a splitter with `FILL` that don't fit in the window make the page scroll.
   Before, a view that fills in the shown tab ended below the page's card on a short window,
   and the stacked panes of a narrow splitter covered the status bar.

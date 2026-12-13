@@ -106,7 +106,7 @@ from tests.downloading import ReportMainView
 from tests.drawings import DrawingMainView
 from tests.enlarging import CHART_HEIGHT, EnlargeMainView
 from tests.expander import RecordMainView
-from tests.filling import PanesMainView
+from tests.filling import HiddenFillMainView, PanesMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.frames import FramedMainView
 from tests.grid import GridMainView
@@ -271,6 +271,14 @@ def horizontal_base_url() -> Iterator[str]:
 def fill_base_url() -> Iterator[str]:
     """Serve an app whose pages' panes and tabs fill the window, for the whole module."""
     with _serve(WebApplication(build_main_view=PanesMainView).create_starlette_app()) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def hidden_fill_base_url() -> Iterator[str]:
+    """Serve an app whose views that would fill are hidden, for the whole module."""
+    app = WebApplication(build_main_view=HiddenFillMainView).create_starlette_app()
+    with _serve(app) as url:
         yield url
 
 
@@ -3742,6 +3750,47 @@ def test_a_row_and_a_column_that_fill_take_the_window_s_height_and_stack_in_a_na
     log_box, card_box = _box(log), _box(page.locator('[data-cui="card"]'))
     assert log_box["y"] + log_box["height"] <= card_box["y"] + card_box["height"]
     assert page.evaluate("document.documentElement.scrollHeight") > 700
+
+
+@pytest.fixture
+def hidden_fill_page(browser: Browser, hidden_fill_base_url: str) -> Iterator[Page]:
+    """Open the app whose views that would fill are hidden like `page`, in a session of its own."""
+    context = browser.new_context(base_url=hidden_fill_base_url)
+    page = context.new_page()
+    yield page
+    context.close()
+
+
+def test_a_hidden_view_that_fills_leaves_its_share_of_a_row_that_fills(
+    hidden_fill_page: Page,
+) -> None:
+    page = hidden_fill_page
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.goto("/row")
+    shown = page.locator("pre:visible")
+    row = page.locator('[data-cui="horizontal"]')
+
+    # the console shown spans the row, inset alike both sides, and fills its height
+    expect(shown).to_have_count(1)
+    row_box, shown_box = _box(row), _box(shown)
+    assert shown_box["x"] - row_box["x"] < 50
+    assert shown_box["x"] + shown_box["width"] == pytest.approx(
+        row_box["x"] + row_box["width"] - (shown_box["x"] - row_box["x"]), abs=1
+    )
+    assert shown_box["height"] > 300
+
+
+def test_a_hidden_view_that_fills_a_page_leaves_no_room_above_the_next_view(
+    hidden_fill_page: Page,
+) -> None:
+    page = hidden_fill_page
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.goto("/alone")
+    run = page.get_by_role("button", name="Run")
+
+    # the button stands where the hidden console would: at the top of the page's card
+    expect(run).to_be_visible()
+    assert _box(run)["y"] - _box(page.locator('[data-cui="card"]'))["y"] < 100
 
 
 def test_a_horizontal_view_shares_the_row_by_stretch(horizontal_page: Page) -> None:
