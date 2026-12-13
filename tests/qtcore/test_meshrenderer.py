@@ -25,6 +25,7 @@ from composeui.core.registry import RendererType
 from composeui.core.view import (
     FILL,
     CameraPreset,
+    CameraSide,
     CellType,
     FieldLocation,
     LabelView,
@@ -468,7 +469,7 @@ def _same_camera(camera: MeshCamera, other: MeshCamera) -> bool:
 @pytest.mark.usefixtures("vtk_shown")
 def test_a_mesh_view_fits_the_mesh_until_its_camera_is_set(qtbot: QtBot) -> None:
     view, widget = _shown_mesh(qtbot)
-    moves: list[MeshCamera | CameraPreset | None] = []
+    moves: list[MeshCamera | CameraPreset | CameraSide | None] = []
     view.mesh.camera_changed.connect(lambda: moves.append(view.mesh.camera))
     fitted = _fitted(view.mesh, widget)
     assert _same_camera(widget.camera(), fitted)
@@ -532,6 +533,30 @@ def test_a_fitted_mesh_view_fits_its_new_size_and_cells_until_the_user_moves_it(
 
 
 @pytest.mark.usefixtures("vtk_shown")
+def test_a_mesh_view_fits_its_cells_again_from_the_side_the_user_turned_it_to(
+    qtbot: QtBot,
+) -> None:
+    view, widget = _shown_mesh(qtbot)
+    center = widget.canvas.rect().center()
+    qtbot.mousePress(widget.canvas, Qt.MouseButton.LeftButton, pos=center)
+    qtbot.mouseMove(widget.canvas, center + QPoint(60, 30))
+    qtbot.mouseRelease(widget.canvas, Qt.MouseButton.LeftButton, pos=center + QPoint(60, 30))
+    user = view.mesh.camera
+    assert isinstance(user, MeshCamera)
+    view.mesh.shown_groups = ["right"]
+    view.mesh.other_cells = OtherCells.HIDDEN
+    assert _same_camera(widget.camera(), user)
+    view.mesh.fit_camera()
+    fit = mesh_fit(view.mesh.mesh, ["right"], OtherCells.HIDDEN, user.side())
+    assert widget.camera().focal_point == pytest.approx((1.5, 0.5, 0.5))
+    assert _same_camera(widget.camera(), fit.camera(widget.canvas.width() / widget.canvas.height()))
+    # a fit from the user's side: at another width, fitted again
+    widget.resize(250, 450)
+    qtbot.waitUntil(lambda: widget.canvas.width() < 300)
+    assert _same_camera(widget.camera(), fit.camera(widget.canvas.width() / widget.canvas.height()))
+
+
+@pytest.mark.usefixtures("vtk_shown")
 def test_a_mesh_view_shades_each_side_of_a_box_by_its_angle_with_the_lamp(qtbot: QtBot) -> None:
     view, widget = _shown_mesh(qtbot)
     view.mesh.edges = False
@@ -556,7 +581,7 @@ def test_a_user_who_rotates_or_zooms_the_mesh_sets_the_camera_once_the_move_ends
     qtbot: QtBot,
 ) -> None:
     view, widget = _shown_mesh(qtbot)
-    moves: list[MeshCamera | CameraPreset | None] = []
+    moves: list[MeshCamera | CameraPreset | CameraSide | None] = []
     view.mesh.camera_changed.connect(lambda: moves.append(view.mesh.camera))
     center = widget.canvas.rect().center()
     qtbot.mousePress(widget.canvas, Qt.MouseButton.LeftButton, pos=center)
@@ -613,7 +638,7 @@ def _axis_handle(widget: Any, axis: int, *, plus: bool) -> QPoint:
 @pytest.mark.usefixtures("vtk_shown")
 def test_a_user_who_clicks_an_axis_in_the_corner_looks_along_it(qtbot: QtBot) -> None:
     view, widget = _shown_mesh(qtbot)
-    moves: list[MeshCamera | CameraPreset | None] = []
+    moves: list[MeshCamera | CameraPreset | CameraSide | None] = []
     view.mesh.camera_changed.connect(lambda: moves.append(view.mesh.camera))
     fitted = widget.camera()
     view.mesh.orientation_axes = True
@@ -683,7 +708,7 @@ def test_a_mesh_view_follows_a_dark_palette(qtbot: QtBot) -> None:
 @pytest.mark.usefixtures("vtk_shown")
 def test_vtk_s_own_keys_leave_the_mesh_view_as_the_app_set_it(qtbot: QtBot) -> None:
     view, widget = _shown_mesh(qtbot)
-    moves: list[MeshCamera | CameraPreset | None] = []
+    moves: list[MeshCamera | CameraPreset | CameraSide | None] = []
     view.mesh.camera_changed.connect(lambda: moves.append(view.mesh.camera))
     camera = MeshCamera(position=(1, 0.5, 8), focal_point=(1, 0.5, 0.5), view_up=(0, 1, 0))
     view.mesh.camera = camera

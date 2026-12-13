@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `MeshView.fit_camera()` fits the cells drawn again from the side that the user turned the mesh
+  to: after a change of `shown_groups` or `other_cells`, the groups are centered without losing
+  the user's angle. `camera` also takes a `CameraSide(direction=..., view_up=...)`, which fits
+  the cells from any side, and `MeshCamera.side()` gives a camera's side. The type of
+  `MeshView.camera` adds `CameraSide`. A study that saves one doesn't open in an older version.
 - `CellWidget.file_path`, `folder_path`, `save_path` and `path_by` take `restrict_to_roots` and
   `normalize_text`, as the path inputs do. With `restrict_to_roots=True`, Qt and Textual refuse a
   path outside the cell's `server_roots`, typed or picked, with a notification, as the web does.
@@ -714,6 +719,10 @@ backends' modules included, can change in any release without an entry here.
   couldn't give yet, then stopped it.
 
 ### Fixed
+
+- On the web, a mesh view fits its new width again after code sets a fit equal to the camera
+  shown, such as a preset after a click of the user's that didn't move the mesh. Before, the
+  camera stayed at the previous width.
 
 - On the web, a hidden view with `FILL` leaves its room to the views shown. Before, it kept its
   share of a row or a splitter that fills, beside the views shown, and its height in a page.

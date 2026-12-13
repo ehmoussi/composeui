@@ -394,7 +394,6 @@ def test_a_contract_test_changes_a_view_by_code_in_by_code_only() -> None:
 #: with `assert_never` should replace: when you convert one, remove it here
 ENUM_TABLES_LEFT = {
     ("composeui/core/_views/choices.py", "NodeMark"): 1,
-    ("composeui/core/_views/meshes.py", "CameraPreset"): 1,
     ("composeui/core/_views/meshes.py", "CellType"): 3,
     ("composeui/core/_views/tables.py", "ColumnKind"): 1,
     ("composeui/core/_views/tables.py", "FilterOperator"): 2,

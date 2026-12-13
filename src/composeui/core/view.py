@@ -233,6 +233,7 @@ from composeui.core._views.main import (
 )
 from composeui.core._views.meshes import (
     CameraPreset,
+    CameraSide,
     CellType,
     FieldLocation,
     Mesh,
@@ -299,6 +300,7 @@ __all__ = [
     "ButtonVariant",
     "ButtonView",
     "CameraPreset",
+    "CameraSide",
     "CellKind",
     "CellStyle",
     "CellType",

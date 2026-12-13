@@ -224,7 +224,20 @@ def show_result(view: MeshView, path: str) -> None:
   view_up=...)`: where the camera stands, the point it looks at, and the direction that is
   up on screen, (0, 0, 1) by default. `view_up` must point across the line from `position` to
   `focal_point`: for a camera above the mesh, give (0, 1, 0). A new mesh, other groups or
-  another size then keep the camera. To fit the mesh again, set `camera` to `None`.
+  another size then keep the camera. To fit the mesh again, set `camera` to `None`, or call
+  `fit_camera()`.
+- **Fit again from the user's side.** `view.fit_camera()` fits the cells drawn again, from the
+  side that the camera looks from. Call it when the shown groups or `other_cells` change after
+  the user turned the mesh: only the camera's distance and the point it looks at change. It sets
+  `camera` to the camera's `CameraSide`, which `MeshCamera.side()` gives, and the view then fits
+  again as it does for a preset. The fit is on the shown groups with `OtherCells.HIDDEN` only,
+  as the automatic fit is. With `None`, a preset or a side, the view fits already: the call
+  changes nothing. `camera_changed` doesn't emit. As for any fit, a move of the user's that
+  hasn't ended yet wins over it, on each backend: see "The user's camera" below.
+- **Your own side.** Set `camera` to a `CameraSide(direction=..., view_up=...)` to fit the
+  cells from any side: the direction from the cells' center to the camera, of any length, and
+  the direction that is up on screen, (0, 0, 1) by default. `view_up` must point across
+  `direction`. For example, `view.camera = CameraSide(direction=(1, -2, 1))`.
 - **Cameras for a square view.** `MeshView.fitted_camera(mesh)` and
   `MeshView.preset_camera(mesh, preset)` give a `MeshCamera` that shows the whole mesh in a
   view as wide as high: from the side of the automatic fit, or from the side of `preset`. Use
@@ -251,8 +264,9 @@ def show_result(view: MeshView, path: str) -> None:
   web an SVG over the canvas.
 - **Height.** `height` is in pixels, 400 by default.
 - **State.** The study saves `camera`, `shown_groups`, `other_cells`, `shown_field`,
-  `shown_component`, `deformation` and `deformation_scale`. A saved `None` or `CameraPreset`
-  fits the mesh again. The study doesn't save `mesh`, `edges`, `edge_width`, `edge_color`,
+  `shown_component`, `deformation` and `deformation_scale`. A saved `None`, `CameraPreset` or
+  `CameraSide` fits the mesh again. A version of ComposeUI before `CameraSide` doesn't open a
+  study that saved one. The study doesn't save `mesh`, `edges`, `edge_width`, `edge_color`,
   `orientation_axes`, `height`, `field_range`, `color_scale`, the title or the description.
   After a study opens, build the mesh again from the model. An app that picks a scale for each
   field sets `color_scale` again too.
