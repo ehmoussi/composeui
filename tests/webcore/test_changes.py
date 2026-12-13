@@ -15,8 +15,10 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 from composeui.core.view import (
     ButtonView,
+    LabelView,
     MainView,
     TableView,
+    VerticalView,
     child,
     define_view,
 )
@@ -37,7 +39,15 @@ if TYPE_CHECKING:
     from tests.horizontal import HorizontalMainView
     from tests.pages import PagesMainView
 
-from tests.webcore.support import _element, _field_id, _find, _part, _swapped, _widget_id
+from tests.webcore.support import (
+    _contains,
+    _element,
+    _field_id,
+    _find,
+    _part,
+    _swapped,
+    _widget_id,
+)
 
 
 def test_one_keystroke_fans_out_to_the_log_the_summary_and_the_status_bar(
@@ -194,6 +204,36 @@ def test_a_row_added_with_plus_equals_comes_with_the_response() -> None:
     assert response is not None
     table_id = _widget_id(main_view.guests.renderer)
     assert "Ada" in _swapped(response[0], table_id).text
+
+
+@define_view
+class CaptionColumn(VerticalView):
+    caption: LabelView = child(LabelView, text="Ready")
+
+
+@define_view
+class CaptionMainView(MainView):
+    column: CaptionColumn = child(CaptionColumn)
+    disable: ButtonView = child(ButtonView, text="Disable")
+
+
+def test_a_changed_view_alone_in_a_changed_column_is_swapped_once() -> None:
+    main_view = CaptionMainView()
+    session = WebSession(main_view)
+    column, caption = main_view.column, main_view.column.caption
+
+    def disable() -> None:
+        column.is_enabled = False
+        caption.text = "Disabled"
+
+    main_view.disable.clicked.connect(disable)
+    response = session.handle_event(_widget_id(main_view.disable.renderer), "click", {})
+
+    assert response is not None
+    caption_id = _widget_id(caption.renderer)
+    # the column holds one id besides its own, the caption's: the caption comes once, inside it
+    assert response[0].count(f'id="{caption_id}"') == 1
+    assert _contains(_swapped(response[0], _widget_id(column.renderer)), caption_id)
 
 
 def test_a_job_s_finished_callback_starts_the_next_job(
