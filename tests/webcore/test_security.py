@@ -44,16 +44,17 @@ def test_a_browser_cannot_reach_another_sessions_widgets(app: _HelloApp) -> None
     with _Browser(web) as alice, _Browser(web) as mallory:
         alice.get("/")
         mallory.get("/")
-        alice_view = app.session_views[0]
+        alice_view, mallory_view = app.session_views
 
-        # widget ids are guessable (`id()`-based): they must only resolve per session
+        # widget ids are the same in each session: they only resolve in the poster's own
         alice_field = _field_id(alice_view.form.name)
+        assert _field_id(mallory_view.form.name) == alice_field
         response = mallory.post(
             f"/_composeui/widget/{alice_field}", data={"value": "x", "event": "input"}
         )
 
-        assert response.status_code == 404
-        assert alice_view.form.name.text == ""
+        assert response.status_code == 200
+        assert (alice_view.form.name.text, mallory_view.form.name.text) == ("", "x")
         # while the very same id still works for its own session
         _type_name(alice, alice_view, "Alice")
         assert alice_view.form.name.text == "Alice"

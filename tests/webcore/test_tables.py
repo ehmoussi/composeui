@@ -79,6 +79,7 @@ from tests.webcore.support import (
     _field_id,
     _find,
     _listed,
+    _page_tag,
     _pick_cell_file,
     _shows_files,
     _swapped,
@@ -1047,6 +1048,74 @@ def test_a_table_s_file_path_is_uploaded_or_typed_its_copy_kept_while_a_cell_hol
         assert [edit[:2] for edit in edits] == [(0, 1), (1, 1), (0, 1), (1, 1), (1, 1)]
 
 
+def _file_cells(table: TableView) -> None:
+    """Make `table` a row whose second cell takes a CSV file's path, uploaded."""
+    table.headers = ["Input", "File"]
+    table.rows = [["Data", ""]]
+    table.editable_columns = [1]
+    table.cell_widgets = {1: CellWidget.file_path({"CSV": (".csv",)})}
+
+
+@define_view
+class _TwoInputsMainView(MainView):
+    app_title = "Inputs"
+    extension = ".inputs"
+
+    flows: TableView = child(TableView)
+    levels: TableView = child(TableView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        _file_cells(self.flows)
+        _file_cells(self.levels)
+
+
+@define_view
+class _SwappedInputsMainView(MainView):
+    """`_TwoInputsMainView` once its code changed: its tables' fields swapped."""
+
+    app_title = "Inputs"
+    extension = ".inputs"
+
+    levels: TableView = child(TableView)
+    flows: TableView = child(TableView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        _file_cells(self.flows)
+        _file_cells(self.levels)
+
+
+def test_a_cell_s_upload_leaves_the_folders_of_the_session_before_a_reload(
+    tmp_path: Path,
+) -> None:
+    """A ``--reload`` after the code changed: a table can take another's id, and its folder.
+
+    The folder holds the other table's file, which the other table still shows.
+    """
+    before = WebSession(_TwoInputsMainView())
+    assert isinstance(before.main_view, _TwoInputsMainView)
+    _pick_cell_file(before, before.main_view.levels, 0, "levels.csv", b"1,2")
+    levels = Path(before.main_view.levels.rows[0][1])
+    levels_id = _widget_id(before.main_view.levels.renderer)
+    before.save_to(tmp_path)
+    before.suspend()
+    after = WebSession(_SwappedInputsMainView())
+    after.open_saved(tmp_path)
+    assert isinstance(after.main_view, _SwappedInputsMainView)
+    assert _widget_id(after.main_view.flows.renderer) == levels_id
+
+    # the second one removes the folders that no cell holds
+    for content in (b"3,4", b"5,6"):
+        _pick_cell_file(after, after.main_view.flows, 0, "flows.csv", content)
+
+    assert after.main_view.levels.rows[0][1] == str(levels)
+    assert levels.read_bytes() == b"1,2"
+    after.close()
+
+
 def test_a_table_s_file_path_upload_stays_in_the_app_s_folder_under_a_free_name(
     tmp_path: Path,
 ) -> None:
@@ -1656,7 +1725,7 @@ def test_a_large_table_s_link_downloads_its_rows_shown_as_csv(
     page = rooms_data_client.get("/").text
     (main_view,) = rooms_data_views
     table_id = _widget_id(main_view.rooms.renderer)
-    address = f"/_composeui/widget/{table_id}/csv"
+    address = f"/_composeui/widget/{table_id}/csv?session={_page_tag(page)}"
     link = next(
         attributes
         for tag, attributes in _element(page, table_id).descendants
@@ -1678,16 +1747,24 @@ def test_a_large_table_s_link_downloads_its_rows_shown_as_csv(
         "Kitchen,21.5,2",
         "Bedroom,19.5,1",
     ]
-    assert rooms_data_client.get("/_composeui/widget/nothing/csv").status_code == 404
+    assert (
+        rooms_data_client.get(
+            "/_composeui/widget/nothing/csv", params={"session": _page_tag(page)}
+        ).status_code
+        == 404
+    )
+    # a link that names no session's page, which a redirect would save as the file
+    untagged = f"/_composeui/widget/{table_id}/csv"
+    assert rooms_data_client.get(untagged, follow_redirects=False).status_code == 404
 
 
 def test_a_large_table_without_an_export_filename_has_no_link_and_refuses_its_csv(
     rooms_data_views: list[RoomsDataMainView], rooms_data_client: TestClient
 ) -> None:
-    rooms_data_client.get("/")
+    page = rooms_data_client.get("/").text
     (main_view,) = rooms_data_views
     table_id = _widget_id(main_view.rooms.renderer)
-    address = f"/_composeui/widget/{table_id}/csv"
+    address = f"/_composeui/widget/{table_id}/csv?session={_page_tag(page)}"
 
     def links() -> list[str | None]:
         """Post to the open page's table: its answer swaps the table changed meanwhile."""

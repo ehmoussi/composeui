@@ -11,7 +11,8 @@ For uploads, downloads, and streaming, see [File transfers on the web](web-file-
 The web backend renders HTML on the server and updates the page with htmx.
 
 - **The id is the rendered object.** The web has no live widget between two requests. A web
-  renderer's rendered object is the id of its HTML fragment, `cui-{id(view)}-{role}`.
+  renderer's rendered object is the id of its HTML fragment, `cui-{number}-{role}` (see
+  [Widget ids](#widget-ids)).
 - **One main view per session.** Each browser session has its own main view, in a `WebSession`
   (`session.py`). `WebApplication.connect` records each connection, and connects it again on the
   main view of each new session.
@@ -573,6 +574,60 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   post, and swaps the table back. The digest is of the row itself, not a count of the changes of
   `rows`: a job that changes other rows, such as a progress column, refuses no click on this one.
 
+## Widget ids
+
+Each element of the page that the server swaps or posts to has an id, `cui-<number>-<role>`
+(`WebRenderer.render`). A session resolves an id only among its own renderers
+(`RenderTarget.renderers`). A session never gives one id to two views: a page left open in
+another tab of the same session, or a post that arrives late (a hole in `PostOrder`), names a
+view that is gone, and gets 404. It never acts on the view that came after it. Ids made from
+`id()` broke this: Python gives a freed view's address to a new object, so the next record of a
+list took the id of a record deleted.
+
+- **Views in fields.** A view in a field of the main view, at any depth, takes its field's number
+  (`FieldIds`): its place in a breadth-first walk of the app's main view, in decimal, from 1. The
+  app numbers its template once; a path that no session had yet, such as a field that a session's
+  own code filled, takes the next number, under a lock. So a field's view has the same id in each
+  session of a process, and after a wake.
+- **Other views.** The records' views of a list, a table's details, a language menu's actions
+  and the views under them take the next number of the session's counter, after a `0`:
+  `cui-07-button`. The counter never gives a number twice. A field's number never starts with
+  `0`, so the two never meet, even where the case of a letter doesn't count, such as an
+  upload's folder on Windows. A view outside any session, such as a test's, takes a number of
+  the process's counter. The parts of a form row in a list, such as its label and its field,
+  each take a number of their own; in a field, they share the field's number, apart by role.
+- **When the walk runs.** `RenderTarget.numbering_fields` walks the views in fields at each render
+  pass: the whole main view at the session's first render (about 2.5 ms for 1,275 views), and a
+  page's or a tab's own view at its first build (`_BuiltWhenShown.build`). It holds a map of
+  `id(view)` to the view, its number and its path, on the session's lock, and drops it at the
+  pass's end. The map holds its views, so no other object takes the `id()` of one while the pass
+  runs. A pass inside another, such as a tab built by its page's build, keeps the outer map.
+- **A page's path.** A page or a tab not built yet keeps the path of its view's field, which the
+  pass that rendered it gave (`RenderTarget.field_path`). Its build walks from that path only, so
+  a view that the app put in a field under it since still takes its field's number. A page's
+  first build then costs the same whatever the number of other pages: about 1.7 ms with 80
+  pages of 5,055 views. A page or a tab in no field, such as one in a list's record, keeps no
+  path: its views take counter numbers.
+- **A field's number held already.** A dialog inside a page not built yet renders with the
+  session. An app that replaces such a dialog before its page is built: the new dialog finds
+  its number held by the old one, and takes a counter number instead. The page shows the old
+  dialog until it reloads, as before.
+- **A list's items.** A list's item wrapper, `<list id>-item-<number>`, takes a counter number as
+  it is first sent. The list keeps each view it sent with its number until the next send, so a
+  `delete` fragment names the wrapper of a view gone.
+- **Links that read a view's file.** A table's CSV, a console's text and a chart's image are
+  plain links, or a form's GET for a pie's image: no header names the page's session. Their
+  address names it (`RenderTarget.resource_url`, `session=<page_tag>`), and their routes refuse a
+  request without it or with another one with 404, never a redirect, which would save the page
+  as the file. After a wake, the counter starts again: an old page's link could name another
+  view. An image's and a mesh's addresses name their content's digest (`version`) instead: a
+  session serves them only at that digest, so they need no tag, and the browser keeps them over a
+  wake.
+- **Uploads.** A field's upload is kept in `uploads/<widget id>/`, which a wake keeps: a field's
+  id then names the same folder again. A table's cell uploads, in `uploads/<table id>/`, are
+  removed when no cell holds them, but only those that this session made: after a `--reload`
+  whose code moved the fields, another table can have the id of the folder.
+
 ## Order and sessions
 
 - **Order.** The server handles a page's posts in the order that the page sends them
@@ -590,11 +645,13 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   `call_on_main_thread`). A request whose session is gone answers `HX-Refresh`. The tabs of a
   browser share one cookie. So a tab left open on a page of an ended session sends the cookie of a
   newer tab's session. The session ended when the server restarted, or when it expired. The newer
-  session doesn't have the views of the page. Worse, `id()` can give one of its views an id that the
-  page shows. So each page names its session's `page_tag`. `page.js` sends it with each htmx request
-  (`X-ComposeUI-Session`), and Save's form in its `session` field. `_session` in `routes.py` answers
+  session doesn't have the views of the page. Worse, it gives the views in fields the ids that the
+  page shows (see [Widget ids](#widget-ids)). So each page names its session's `page_tag`.
+  `page.js` sends it with each htmx request (`X-ComposeUI-Session`), and Save's form in its
+  `session` field. `_session` in `routes.py` answers
   a request with another tag as if its session were gone. A plain link, such as a download, sends no
-  tag and is not checked: it only reads. Save's form of a page of another tag gets a page that says
+  header: the links that read a view's file name the tag in their address instead (see
+  [Widget ids](#widget-ids)). Save's form of a page of another tag gets a page that says
   the study wasn't saved (`notice_response`), not the app's page, which would look saved. It says
   that the changes are lost only when the cookie names no session. A session woken from the disk
   makes a new tag, so its old page's Save gets "This page is out of date", and its work is kept.
@@ -736,10 +793,11 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
      create a session. If there is no room to restore a session, the store refuses the request.
      It does not create a replacement that would take over the old session's cookie. The store
      rebuilds the session outside its lock, and `open_saved` loads the saved state. The session
-     gets a new `page_tag` because `id()` does not preserve widget ids. When a widget POST sends
-     the old tag, its route responds with `HX-Refresh`, and htmx reloads the current page.
-     A plain link, such as a CSV export or a chart image, sends no tag. After a restore, the old
-     widget id can return 404. Reload the page to get the new link.
+     gets a new `page_tag`: the counter's ids of the views not in fields start again (see
+     [Widget ids](#widget-ids)). When a widget POST sends the old tag, its route responds with
+     `HX-Refresh`, and htmx reloads the current page. The old page's link to a CSV export, a
+     console's text or a chart image names the old tag, and gets 404. Reload the page to get the
+     new link.
 
   **Lock order.** The sweep calls `WebSession.can_hibernate` with the session's lock held.
   It releases that lock before it takes the store's lock. `_drop_expired` takes the locks in

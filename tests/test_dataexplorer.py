@@ -21,6 +21,7 @@ from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import WebRenderer
 from examples import dataexplorer
 from examples.dataexplorer import DataExplorerMainView, size_text
+from tests.webcore.support import _page_tag
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -125,7 +126,7 @@ def test_a_user_uploads_a_dataset_filters_it_and_exports_the_rows_shown() -> Non
     with TestClient(
         app.create_starlette_app(), headers={"Sec-Fetch-Site": "same-origin"}
     ) as client:
-        client.get("/")
+        page = client.get("/").text
         (main_view,) = views
         assert isinstance(main_view.upload.renderer, WebRenderer)
         response = client.post(
@@ -145,7 +146,10 @@ def test_a_user_uploads_a_dataset_filters_it_and_exports_the_rows_shown() -> Non
         client.post(f"/_composeui/widget/{table_id}", data={"event": "search", "search": "B02764"})
         assert main_view.table.row_count == 5000
 
-        response = client.get(f"/_composeui/widget/{table_id}/csv")
+        # as the page's link names it: with its session
+        response = client.get(
+            f"/_composeui/widget/{table_id}/csv", params={"session": _page_tag(page)}
+        )
         assert "pickups-filtered.csv" in response.headers["content-disposition"]
         exported = response.text.splitlines()
         assert exported[:2] == ["base,count", "B02764,2"]

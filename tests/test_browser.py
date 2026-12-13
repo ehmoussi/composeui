@@ -6572,7 +6572,8 @@ def test_an_axis_shows_the_app_s_bounds_until_the_user_zooms(chart_pages_page: P
     x_min, x_max, y_min, y_max = plot.evaluate(scales)
     assert (x_min, x_max, y_min) == (0, 10, 0)
     assert y_max >= 20
-    expect(link).to_have_attribute("href", re.compile(r"\?format=pdf$"))  # no zoom
+    # no zoom
+    expect(link).to_have_attribute("href", re.compile(r"\?format=pdf&session=[0-9a-f]+$"))
 
     load.scroll_into_view_if_needed()  # the mouse reaches only what the window shows
     box = load.locator(".u-over").bounding_box()
@@ -6590,7 +6591,7 @@ def test_an_axis_shows_the_app_s_bounds_until_the_user_zooms(chart_pages_page: P
 
     chart_pages_page.mouse.dblclick(box["x"] + box["width"] / 2, middle)
     assert plot.evaluate(scales)[:3] == [0, 10, 0]
-    expect(link).to_have_attribute("href", re.compile(r"\?format=pdf$"))
+    expect(link).to_have_attribute("href", re.compile(r"\?format=pdf&session=[0-9a-f]+$"))
 
 
 def test_a_time_axis_shows_dates_in_utc_whatever_the_browser_s_zone(
@@ -6912,7 +6913,8 @@ def test_a_zoom_on_all_the_data_but_not_a_vertical_line_past_it_is_kept(
     jobs = chart_pages_page.locator("figure").filter(has_text="Jobs")
     expect(jobs.locator("canvas")).to_have_count(1)
     link = jobs.get_by_role("link", name="Save Image")
-    expect(link).to_have_attribute("href", re.compile(r"\?format=pdf$"))  # 0 h to the line's 10 h
+    # 0 h to the line's 10 h
+    expect(link).to_have_attribute("href", re.compile(r"\?format=pdf&session=[0-9a-f]+$"))
     jobs.scroll_into_view_if_needed()  # the mouse reaches only what the window shows
     box = jobs.locator(".u-over").bounding_box()
     assert box is not None
@@ -7106,7 +7108,9 @@ def test_with_a_session_per_tab_the_image_link_names_the_tab_in_each_format(
 
     tab_sessions_page.get_by_label("Image format").select_option("svg")
 
-    expect(link).to_have_attribute("href", re.compile(rf"\?format=svg&tab={re.escape(tab)}"))
+    expect(link).to_have_attribute(
+        "href", re.compile(rf"\?format=svg&session=[0-9a-f]+&tab={re.escape(tab)}")
+    )
     with tab_sessions_page.expect_download() as download_info:
         link.click()
     assert "Flow Rate (L/s)" in Path(download_info.value.path()).read_text()
@@ -7118,14 +7122,17 @@ def test_the_image_link_follows_the_zoom_and_the_format(chart_page: Page) -> Non
     chart_page.get_by_role("button", name="Add Curve").click()
     expect(chart_page.locator(".u-legend")).to_contain_text("D = 50 mm")
     link = chart_page.get_by_role("link", name="Save Image")
-    expect(link).to_have_attribute("href", re.compile(r"/image\?format=pdf$"))
+    # a plain link: its address names the page's session, which the route checks
+    expect(link).to_have_attribute("href", re.compile(r"/image\?format=pdf&session=[0-9a-f]+$"))
 
     chart_page.evaluate(
         "ComposeUI.charts.drawn.values().next().value.setScale('x', {min: 0.5, max: 1})"
     )
     chart_page.get_by_label("Image format").select_option("svg")
 
-    expect(link).to_have_attribute("href", re.compile(r"\?format=svg&x_min=0\.5&x_max=1&y_min="))
+    expect(link).to_have_attribute(
+        "href", re.compile(r"\?format=svg&session=[0-9a-f]+&x_min=0\.5&x_max=1&y_min=")
+    )
     with chart_page.expect_download() as download_info:
         link.click()
     download = download_info.value

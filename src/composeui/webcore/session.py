@@ -59,7 +59,7 @@ from composeui.webcore.changes import collect_dirty
 from composeui.webcore.downloads import downloads_marker
 from composeui.webcore.order import PostOrder
 from composeui.webcore.page import NO_LINKS, jobs_poller, page_marker
-from composeui.webcore.rendertarget import RenderTarget, rendering_into
+from composeui.webcore.rendertarget import FieldIds, RenderTarget, rendering_into
 from composeui.webcore.sessionfolder import (
     BROWSER_NAME,
     SEEN_NAME,
@@ -293,16 +293,17 @@ class WebSession(RenderTarget):
         model: Model | None = None,
         uploads_folder: Path | None = None,
         logout_url: str | None = None,
+        field_ids: FieldIds | None = None,
     ) -> None:
-        super().__init__()
+        """Render `main_view`, its views in fields numbered by `field_ids`, the app's.
+
+        Without `field_ids`, by its own (`FieldIds`).
+        """
+        super().__init__(FieldIds(main_view) if field_ids is None else field_ids, main_view)
         self.main_view = main_view
         #: where `_uploads` is made: a session folder's, so that uploads outlive the server,
         #: else (None) the system's temporary folder
         self._uploads_folder = uploads_folder
-        #: names this session in its pages, which send it back with their requests: a page
-        #: another session served (e.g. one before the server restarted, whose tab is still
-        #: open) then reloads, rather than act on views it doesn't show
-        self.page_tag = secrets.token_hex(16)
         # held here: the signals giving it to callbacks only keep a weak reference
         self.model = model
         #: where the file path fields' uploads are kept, made by the first one
@@ -311,6 +312,10 @@ class WebSession(RenderTarget):
         self._held_uploads: dict[str, Path] = {}
         #: the directories of uploads that were replaced, removed once no job may read them
         self._replaced_uploads: list[Path] = []
+        #: the directories that this session made for table cells' uploads: it removes only
+        #: those (`_cell_upload_directory`). A table's folder may hold others, of the session
+        #: before a wake or a ``--reload``, made by a table whose id another table took since
+        self._cell_uploads: set[Path] = set()
         #: the jobs that the last Log out's `on_log_out` started: while one runs, Log out is
         #: under way, and another click on it does nothing
         self._log_out_jobs: set[Job[Any, Any]] = set()
@@ -333,7 +338,7 @@ class WebSession(RenderTarget):
         #: `loaded` was emitted: the sources are noted again once its reactions are done
         self._is_loaded_again = False
         main_view.loaded.connect(self._mark_loaded_again)
-        with self.lock, rendering_into(self):
+        with self.lock, rendering_into(self), self.numbering_fields():
             main_view.render(RendererType.WEB)
             assert isinstance(main_view.renderer, WebMainRenderer)  # the web's main renderer
             main_view.renderer.logout_url = logout_url
@@ -463,6 +468,7 @@ class WebSession(RenderTarget):
                 self._uploads = None
                 self._held_uploads.clear()
                 self._replaced_uploads.clear()
+                self._cell_uploads.clear()
 
     @property
     def closed(self) -> bool:
@@ -656,10 +662,11 @@ class WebSession(RenderTarget):
     def _hold_saved_uploads(self) -> None:
         """Make each field's saved upload its upload again, if it's ours; else it holds none.
 
-        Its folder is named after the widget's id of the previous session, which the views
-        built again don't have: the field's next upload still replaces it. A folder that two
-        fields name, such as a path the user copied from one to the other, is held by none:
-        the next upload of either would remove the other's file.
+        Its folder is named after the widget's id of the previous session, which a field's
+        view built again takes back unless the code changed (`FieldIds`): the field's next
+        upload still replaces it. A folder that two fields name, such as a path the user
+        copied from one to the other, is held by none: the next upload of either would
+        remove the other's file.
         """
         claims: dict[Path, list[str]] = {}
         for widget_id, renderer in list(self.renderers.items()):
@@ -1060,16 +1067,23 @@ class WebSession(RenderTarget):
         """Get a new directory for a table cell's upload, among the table's.
 
         The cells' rows move, and one cell's path may be copied to another: each upload has
-        its own directory, removed once no path of `kept` is in it.
+        its own directory, removed once no path of `kept` is in it. Only those that this
+        session made: one of an earlier session may be another table's (`_cell_uploads`), and
+        stays until the session closes.
         """
         if self._uploads is None:
             self._uploads = Path(tempfile.mkdtemp(prefix="composeui-", dir=self._uploads_parent()))
         table = self._uploads / widget_id
         table.mkdir(exist_ok=True)
         for directory in table.iterdir():
-            if not any(str(path) in kept for path in directory.iterdir()):
+            if directory in self._cell_uploads and not any(
+                str(path) in kept for path in directory.iterdir()
+            ):
                 shutil.rmtree(directory)
-        return Path(tempfile.mkdtemp(dir=table))
+                self._cell_uploads.discard(directory)
+        made = Path(tempfile.mkdtemp(dir=table))
+        self._cell_uploads.add(made)
+        return made
 
     def _apply(self, apply: Callable[[], None]) -> None:
         """Run `apply` against the tree, with the other sessions' changes that it reads."""
@@ -1538,8 +1552,12 @@ class SessionStore:
         hibernation: Hibernation | None = None,
         logout_url: str | None = None,
         per_tab: bool = False,
+        field_ids: FieldIds | None = None,
     ) -> None:
         self._build_session = build_session
+        #: numbers the views in the sessions' fields (`FieldIds`), the same in each: the
+        #: app's, else made from the first session's main view
+        self._field_ids = field_ids
         #: a session per tab of a browser, named by its address, rather than per browser
         self.per_tab = per_tab
         #: where each session's page logs the user out (`WebSettings.logout_url`)
@@ -1873,7 +1891,11 @@ class SessionStore:
         """Build a session, closing its model if the session can't take it."""
         main_view, model = self._build_session()
         try:
-            return WebSession(main_view, model, self._uploads_folder, self._logout_url)
+            with self._lock:
+                if self._field_ids is None:
+                    self._field_ids = FieldIds(main_view)
+                field_ids = self._field_ids
+            return WebSession(main_view, model, self._uploads_folder, self._logout_url, field_ids)
         except BaseException:
             if model is not None:
                 model.close()

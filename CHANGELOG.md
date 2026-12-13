@@ -766,6 +766,12 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, a click or a field's change sent from a page left open in another tab, or that
+  arrived late, could act on another record of a list: a view built since could take the id of
+  a view gone. Now a session never gives an id twice, and such a post is refused. A table's
+  CSV, a console's text and a chart's image are refused to a page that a session before a wake
+  or a restart served, rather than sent to it, or sent as the page.
+
 - On the web, a mesh view fits its new width again after code sets a fit equal to the camera
   shown, such as a preset after a click of the user's that didn't move the mesh. Before, the
   camera stayed at the previous width.

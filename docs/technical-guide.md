@@ -36,6 +36,7 @@ This guide explains how ComposeUI works and how to contribute to it. To build an
   - [The page's scripts](technical-guide/web-backend.md#the-pages-scripts)
   - [The mesh view](technical-guide/web-backend.md#the-mesh-view)
   - [Tables on the web](technical-guide/web-backend.md#tables-on-the-web)
+  - [Widget ids](technical-guide/web-backend.md#widget-ids)
   - [Order and sessions](technical-guide/web-backend.md#order-and-sessions)
   - [Pages, tabs, and dialogs](technical-guide/web-backend.md#pages-tabs-and-dialogs)
   - [The header, icons, and images](technical-guide/web-backend.md#the-header-icons-and-images)

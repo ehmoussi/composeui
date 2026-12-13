@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 import types
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Optional, Protocol
 from unittest import mock
 
 import pytest
@@ -44,6 +44,7 @@ from composeui.core.view import (
     DialogView,
     FileUploadView,
     LabelRowIntInputView,
+    LabelView,
     ListSource,
     ListView,
     MainView,
@@ -66,6 +67,7 @@ from composeui.webcore.webapplication import (
     WebModelApplication,
 )
 from examples.webhello import HelloMainView, NameRowView
+from tests.console import RunMainView
 from tests.datafiles import DataFileMainView
 from tests.pages import PagesMainView
 
@@ -89,6 +91,7 @@ from tests.webcore.support import (
     _HelloApp,
     _Note,
     _open_tab,
+    _page_tag,
     _part,
     _pick_file,
     _session_of,
@@ -507,12 +510,17 @@ def test_a_request_without_a_live_session_reloads_the_page(
         uploaded = stale.post("/_composeui/state", files={"file": ("s.hello", b"{}")})
         picked = stale.post(f"/_composeui/widget/{field_id}/file", files={"file": ("a.txt", b"a")})
         polled = stale.get("/_composeui/jobs")
-        # a plain download link isn't htmx: it is sent to the page, which starts a session
-        downloads = [
-            stale.get("/_composeui/state", follow_redirects=False),
-            stale.get(f"/_composeui/widget/{field_id}/image", follow_redirects=False),
-            stale.get(f"/_composeui/widget/{field_id}/csv", follow_redirects=False),
-            stale.get(f"/_composeui/widget/{field_id}/text", follow_redirects=False),
+        # the study's download link isn't htmx: it is sent to the page, which starts a session
+        state = stale.get("/_composeui/state", follow_redirects=False)
+        # a view's file, as its link names the ended session: not found, as a redirect
+        # would save the page as the file
+        files = [
+            stale.get(
+                f"/_composeui/widget/{field_id}/{name}",
+                params={"session": "0" * 32},
+                follow_redirects=False,
+            )
+            for name in ("image", "csv", "text")
         ]
         ticket = stale.get("/_composeui/download/any", follow_redirects=False)
         # Save: the app's page would look as if the study was saved
@@ -524,9 +532,9 @@ def test_a_request_without_a_live_session_reloads_the_page(
         assert response.headers["x-composeui-stale"] == "true"  # each request gets it again
         assert response.headers["x-composeui-reloaded"] == "ended"  # the reloaded page says so
         assert response.text == ""
-    for downloaded in downloads:
-        assert downloaded.status_code == 303
-        assert downloaded.headers["location"] == "/"
+    assert state.status_code == 303
+    assert state.headers["location"] == "/"
+    assert [response.status_code for response in files] == [404, 404, 404]
     # followed by the page's script, never by the user: a redirect would save the page
     assert ticket.status_code == 404
     assert saved.status_code == 409
@@ -1351,6 +1359,81 @@ def test_a_session_on_disk_keeps_its_uploads_until_the_server_stops() -> None:
     assert not path.exists()
 
 
+def test_a_woken_session_keeps_its_fields_ids_and_refuses_the_old_page_s_downloads() -> None:
+    """A wake builds the views again: those in fields take their ids back.
+
+    The page from before the wake names its session, which ended: its download link reads
+    nothing, even where the woken session gives the id to a view (`RenderTarget.resource_url`).
+    """
+    views: list[RunMainView] = []
+
+    class RunApp(WebApplication[RunMainView]):
+        @override
+        def setup_session(self, main_view: RunMainView) -> None:
+            main_view.output.export_filename = "run.log"
+            views.append(main_view)
+
+    # the server's sweep runs at this interval on the real clock: the test sweeps itself
+    web = RunApp(
+        build_main_view=RunMainView, settings=WebSettings(session_idle=60.0)
+    ).create_starlette_app()
+    clock = _Clock()
+
+    def text_link(page: str, view: RunMainView) -> str:
+        output = _element(page, _widget_id(view.output.renderer))
+        (link,) = [attributes for tag, attributes in output.descendants if tag == "a"]
+        return str(link["href"])
+
+    with mock.patch.object(session_module, "time", clock), _Browser(web) as browser:
+        old_page = browser.get("/").text
+        old_link = text_link(old_page, views[0])
+        clock.now += 61.0
+        web.state.sessions.hibernate_idle()
+        new_page = browser.get("/").text  # woken
+        stale = browser.get(old_link)
+        fresh = browser.get(text_link(new_page, views[1]))
+
+    asleep, woken = views
+
+    def ids(main_view: RunMainView) -> list[str]:
+        return [_widget_id(view.renderer) for view in (main_view.run, main_view.output)]
+
+    assert ids(woken) == ids(asleep)
+    assert not any(widget_id.startswith("cui-0") for widget_id in ids(woken))  # fields' own
+    assert stale.status_code == 404
+    assert fresh.text == "Ready <ok>\n"
+
+
+@define_view
+class _NotedRunMainView(RunMainView):
+    """A main view whose note a session may add: the app's own has none."""
+
+    note: Optional[LabelView] = None
+
+
+def test_the_sessions_of_an_app_give_a_field_the_same_id_whatever_fields_each_fills() -> None:
+    """The app numbers its fields once: a field that one session fills shifts no other's id."""
+    views: list[_NotedRunMainView] = []
+
+    class NotedApp(WebApplication[_NotedRunMainView]):
+        @override
+        def setup_session(self, main_view: _NotedRunMainView) -> None:
+            if len(views) == 0:
+                main_view.note = LabelView(text="Note")
+            views.append(main_view)
+
+    web = NotedApp(build_main_view=_NotedRunMainView).create_starlette_app()
+    with _Browser(web) as first, _Browser(web) as second:
+        first.get("/")
+        second.get("/")
+    noted, plain = views
+
+    assert noted.note is not None
+    assert plain.note is None
+    # a field under the main view's children, numbered after them
+    assert _action_id(noted.file_menu.save) == _action_id(plain.file_menu.save)
+
+
 #: sessions saved to disk once idle: the sweep's interval too, on the real clock
 _IDLE = WebSettings(session_idle=0.05)
 
@@ -1896,27 +1979,17 @@ def test_a_message_timer_waits_for_the_request_holding_the_session(
         assert main_view.status_bar.message == ""
 
 
-def _session_tag(page: str) -> str:
-    """Get the session that `page` names, for its script's requests and in Save's form."""
-    script = re.search(r'data-session="([0-9a-f]+)"', page)
-    save = re.search(rf'name="{SESSION_TAG_FIELD}" value="([0-9a-f]+)"', page)
-    assert script is not None
-    assert save is not None
-    assert script[1] == save[1]
-    return script[1]
-
-
 def test_a_page_of_an_ended_session_reloads_rather_than_act_on_the_new_one(
     app: _HelloApp, main_view: HelloMainView, client: TestClient
 ) -> None:
-    ended_tag = _session_tag(client.get("/").text)
+    ended_tag = _page_tag(client.get("/").text)
     client.post(
         f"/_composeui/widget/{_action_id(main_view.file_menu.exit_app)}",
         data={"event": "triggered"},
     )
-    current_tag = _session_tag(client.get("/").text)  # e.g. another tab: the cookie's new session
+    current_tag = _page_tag(client.get("/").text)  # e.g. another tab: the cookie's new session
     _, new_view = app.session_views
-    # an id that the ended page shows can name a view of the new session: `id()` reuses them
+    # an id that the ended page shows names a view of the new session: a field's id is the same
     field_id = _field_id(new_view.form.name)
     save_id = _action_id(new_view.file_menu.save)
     saves = _count(new_view.file_menu.save.triggered)

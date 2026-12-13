@@ -1012,7 +1012,10 @@
     if (figure === null || link === null) return;
     var format = /** @type {HTMLSelectElement} */ (figure.querySelector("[data-chart-format]"));
     var query = new URLSearchParams({ format: format.value });
-    // a link has no headers: its address names the tab's session (`TAB_QUERY`)
+    // a link has no headers: its address names the page's session (`SESSION_QUERY`), and
+    // the tab's (`TAB_QUERY`)
+    var session = document.body.dataset.session;
+    if (session) query.set("session", session);
     var tab = document.body.dataset.sessionTab;
     if (tab) query.set("tab", tab);
     if (chart !== null && chart !== undefined && chartZoom(chart) !== undefined) {
