@@ -20,6 +20,7 @@ from composeui.core.chartcolors import SERIES_COLORS
 from composeui.core.colorscale import ColorScale
 from composeui.core.view import (
     CameraPreset,
+    CameraSide,
     CellType,
     FieldLocation,
     Mesh,
@@ -466,6 +467,31 @@ def test_a_mesh_view_gives_its_page_the_fit_of_the_cells_it_draws_or_its_own_cam
     view.camera = None
     view.other_cells = OtherCells.TRANSPARENT
     assert _mesh_spec(beam_client, view)["fit"] == whole["fit"]
+
+
+def test_a_mesh_view_fits_its_groups_again_from_the_side_the_user_turned_it_to(
+    beam: BeamMainView, beam_client: TestClient
+) -> None:
+    view = beam.beam
+    widget = _widget_id(view.renderer)
+    beam_client.post(f"/_composeui/widget/{widget}", data={"event": "camera", **_MOVED})
+    view.shown_groups = ["fixed"]
+    view.other_cells = OtherCells.HIDDEN
+    view.fit_camera()
+    assert view.camera == CameraSide(direction=(20, -22, 23.5))
+    spec = _mesh_spec(beam_client, view)
+    assert spec["camera"] is None
+    # the fixed end's center, from the user's side, the user's way up
+    assert spec["fit"]["focal_point"] == [0.5, 2, 2]
+    sight = (20, -22, 23.5)
+    length = math.hypot(*sight)
+    assert spec["fit"]["direction"] == pytest.approx([value / length for value in sight])
+    assert spec["fit"]["view_up"] == [0, 0, 1]
+    # the side stays: the loaded end, at the beam's other end, is fitted from it too
+    view.shown_groups = ["load"]
+    load = _mesh_spec(beam_client, view)["fit"]
+    assert load["focal_point"][0] > 1
+    assert load["direction"] == spec["fit"]["direction"]
 
 
 def _legend_label(client: TestClient, view: MeshView) -> str | None:

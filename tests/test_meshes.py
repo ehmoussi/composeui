@@ -23,6 +23,7 @@ from composeui.core._views.meshes import (
 from composeui.core.colorscale import ColorScale
 from composeui.core.view import (
     CameraPreset,
+    CameraSide,
     CellType,
     FieldLocation,
     MainView,
@@ -219,6 +220,44 @@ def test_a_camera_refuses_a_view_it_cannot_take(arguments: dict[str, Any], messa
         MeshCamera(**arguments)
 
 
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({"direction": (0, 0, 0)}, "direction to"),
+        ({"direction": (1, 0, 0), "view_up": (0, 0, 0)}, "view_up to"),
+        ({"direction": (math.inf, 0, 0)}, "finite"),
+        ({"direction": (0, math.nan, 1)}, "finite"),
+        ({"direction": (0, 0, -3)}, "across it"),
+    ],
+)
+def test_a_camera_side_refuses_a_side_it_cannot_take(
+    arguments: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        CameraSide(**arguments)
+
+
+def test_a_camera_side_keeps_its_direction_of_length_1_and_its_way_up() -> None:
+    side = CameraSide(direction=(3, 0, 4), view_up=(0, 2, 1))
+    assert side.direction == pytest.approx((0.6, 0, 0.8))
+    # the way up need not be across the direction: the fit takes its part across it
+    assert side.view_up == (0, 2, 1)
+    camera = MeshCamera(position=(1, 7, 2), focal_point=(1, 1, 2), view_up=(1, 0, 1))
+    assert camera.side() == CameraSide(direction=(0, 1, 0), view_up=(1, 0, 1))
+
+
+def test_a_camera_near_the_largest_float_keeps_its_side() -> None:
+    # the length of the direction, and the distance between the points, exceed the largest float
+    side = CameraSide(direction=(1e308, 1e308, 0), view_up=(0, 0, 1e308))
+    assert side.direction == pytest.approx((0.5**0.5, 0.5**0.5, 0))
+    camera = MeshCamera(
+        position=(1e308, 0, 0), focal_point=(-1e308, 0, 0), view_up=(1e308, 1e308, 0)
+    )
+    assert camera.side() == CameraSide(direction=(1, 0, 0), view_up=(1e308, 1e308, 0))
+    with pytest.raises(ValueError, match="along the line it looks on"):
+        MeshCamera(position=(1e308, 0, 0), focal_point=(-1e308, 0, 0), view_up=(1e308, 0, 0))
+
+
 def _share(camera: MeshCamera, points: Any, aspect: float = 1.0) -> float:
     """Get the share of a view's width or height that `points` take, the larger of the two.
 
@@ -318,16 +357,57 @@ def test_a_fit_fills_the_view_with_the_groups_shown_alone_and_else_with_the_mesh
         assert mesh_fit(mesh, groups, other_cells, None).focal_point == (1.5, 0.5, 0.5)
 
 
+def test_a_fit_from_the_side_of_the_user_s_camera_keeps_its_direction_and_way_up() -> None:
+    hexahedra = [[4 * i + corner for corner in (0, 4, 6, 2, 1, 5, 7, 3)] for i in range(3)]
+    points = [[x, y, z] for x in range(4) for y in (0, 1) for z in (0, 1)]
+    mesh = Mesh(points, {CellType.HEXAHEDRON: hexahedra}, {"end": [2]})
+    # turned and rolled, far from the group and looking past it
+    user = MeshCamera(position=(-20, 30, 10), focal_point=(0, 0, 0), view_up=(1, 0, 2))
+    fit = mesh_fit(mesh, ["end"], OtherCells.HIDDEN, user.side())
+    assert fit.focal_point == (2.5, 0.5, 0.5)
+    sight = np.subtract(user.position, user.focal_point)
+    assert np.allclose(fit.direction, sight / np.linalg.norm(sight))
+    camera = fit.camera(1.0)
+    assert camera.view_up == user.view_up
+    end_points = [[x, y, z] for x in (2, 3) for y in (0, 1) for z in (0, 1)]
+    assert _share(camera, end_points) == pytest.approx(0.9)
+
+
+@pytest.mark.parametrize(
+    "camera",
+    [None, CameraPreset.FRONT, CameraSide(direction=(1, 2, 3))],
+)
+def test_fit_camera_keeps_a_camera_that_fits_already(
+    camera: CameraPreset | CameraSide | None,
+) -> None:
+    view = MeshView(camera=camera)
+    view.fit_camera()
+    assert view.camera == camera
+
+
+def test_fit_camera_turns_the_user_s_camera_into_its_side_without_reporting_a_move() -> None:
+    main_view = MeshMainView()
+    view = main_view.mesh
+    moves: list[None] = []
+    view.camera_changed.connect(lambda: moves.append(None))
+    user = MeshCamera(position=(0, -5, 5), focal_point=(0, 0, 1), view_up=(0, 1, 1))
+    view.camera = user
+    view.fit_camera()
+    assert view.camera == user.side()
+    assert moves == []
+
+
 @pytest.mark.parametrize(
     "camera",
     [
         None,
         CameraPreset.TOP,
+        CameraSide(direction=(1, -2, 2), view_up=(0, 1, 0)),
         MeshCamera(position=(5, 4, 3), focal_point=(0, 0, 0), view_up=(0, 1, 0)),
     ],
 )
 def test_a_mesh_view_state_keeps_its_camera_groups_field_and_deformation_but_not_its_mesh(
-    tmp_path: Path, camera: MeshCamera | CameraPreset | None
+    tmp_path: Path, camera: MeshCamera | CameraPreset | CameraSide | None
 ) -> None:
     original = MeshMainView()
     original.mesh.mesh = Mesh(_POINTS, {CellType.TETRA: [[0, 1, 2, 3]]}, {"volume": [0]})

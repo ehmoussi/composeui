@@ -34,6 +34,7 @@ from composeui.core.renderer import ViewLike
 from composeui.core.view import (
     ArrowShape,
     CameraPreset,
+    CameraSide,
     CircleShape,
     ColorLegendView,
     DimensionShape,
@@ -174,7 +175,7 @@ class MeshViewLike(ViewLike, Protocol):
     edge_width: float
     edge_color: str
     orientation_axes: bool
-    camera: MeshCamera | CameraPreset | None
+    camera: MeshCamera | CameraPreset | CameraSide | None
     height: int
     shown_field: str | None
     shown_component: int | None
@@ -411,7 +412,9 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         self._displacements = MeshDisplacements()
         #: the last fit, and what it fits: the box of a large mesh's cells takes a while to find
         #: again, and each change of the view draws the fragment again. Under the session's lock
-        self._fit: tuple[Mesh | None, tuple[str, ...], OtherCells, CameraPreset | None, MeshFit] = (
+        self._fit: tuple[
+            Mesh | None, tuple[str, ...], OtherCells, CameraPreset | CameraSide | None, MeshFit
+        ] = (
             None,
             (),
             OtherCells.HIDDEN,

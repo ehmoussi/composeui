@@ -1154,9 +1154,11 @@ def _drawn_box(canvas: Locator) -> tuple[int, int, int, int]:
     return min(columns), min(rows), max(columns), max(rows)
 
 
-def _fitted_box(width: float, height: float) -> tuple[float, float, float, float]:
+def _fitted_box(
+    width: float, height: float, side: CameraPreset | None = None
+) -> tuple[float, float, float, float]:
     """Get where the box's corners stand in a canvas of this size, its camera fitted in Python."""
-    camera = mesh_fit(_BOX, [], OtherCells.TRANSPARENT, None).camera(width / height)
+    camera = mesh_fit(_BOX, [], OtherCells.TRANSPARENT, side).camera(width / height)
     position = [float(value) for value in camera.position]
     sight = [f - p for f, p in zip(camera.focal_point, position)]
     length = math.hypot(*sight)
@@ -1240,6 +1242,56 @@ def test_a_fitted_mesh_fills_its_canvas_at_each_width_until_the_user_moves_it(
         if move == "drag":
             page.mouse.up()
         expect(page.get_by_text("Moved")).to_be_visible()
+
+
+def test_a_fit_equal_to_the_user_s_camera_still_fits_the_next_width(browser: Browser) -> None:
+    """A click that doesn't move posts the fitted camera; the same fit set again still fits."""
+    pytest.importorskip("numpy")  # the mesh extra's
+
+    def build() -> _BoxMainView:
+        main_view = _BoxMainView()
+        main_view.box.mesh = _BOX
+
+        def top() -> None:
+            main_view.box.camera = CameraPreset.TOP
+
+        main_view.top.clicked.connect(top)
+        return main_view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.set_viewport_size({"width": 900, "height": 700})
+        page.goto("/")
+        region = page.get_by_role("region", name="Box")
+        expect(region).to_have_attribute("aria-busy", "false")
+        canvas = region.locator("canvas")
+        with _posted(page):
+            page.get_by_role("button", name="Top").click()
+
+        def fitted_from_the_top() -> None:
+            size = canvas.bounding_box()
+            assert size is not None
+            expected = _fitted_box(size["width"], size["height"], CameraPreset.TOP)
+            assert _drawn_box(canvas) == pytest.approx(expected, abs=2)
+
+        _eventually(fitted_from_the_top)
+        # a click in place: the user's camera, the fitted one's values
+        bounds = region.bounding_box()
+        assert bounds is not None
+        page.mouse.click(bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2)
+        expect(page.get_by_text("Moved", exact=True)).to_be_visible()
+        # the same fit again, which the page already shows: it fits the next width. The page
+        # applies the swap before the resize, else it would fit the new width anyway
+        region.evaluate("element => { element.dataset.replaced = 'no'; }")
+        page.get_by_role("button", name="Top").click()
+        page.wait_for_function(
+            "() => { const element = document.querySelector('[data-mesh]');"
+            " return element.dataset.replaced === undefined"
+            " && element.querySelector('canvas') !== null; }"
+        )
+        page.set_viewport_size({"width": 500, "height": 700})
+        _eventually(fitted_from_the_top)
 
 
 class _HeldTopApp(WebApplication[_BoxMainView]):

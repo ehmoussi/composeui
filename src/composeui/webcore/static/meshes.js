@@ -790,10 +790,12 @@
     var camera = specCamera(entry);
     var values = cameraValues(camera);
     var isMoving = (entry.isMoving || entry.isDragging && spec.fit !== null) && spec.enabled;
-    if (entry.camera === null || !isMoving && values.some(function (value, index) {
-      return value !== /** @type {number[]} */ (entry.camera)[index];
-    })) {
-      setCamera(entry, camera);
+    // A fit equal to the camera shown, such as one from the side that the user just looked
+    // from, still fits the next width.
+    if (entry.camera === null || !isMoving) {
+      if (entry.camera === null || values.some(function (value, index) {
+        return value !== /** @type {number[]} */ (entry.camera)[index];
+      })) setCamera(entry, camera);
       entry.isFitted = spec.fit !== null;
     }
     showAxes(entry, spec.axes);

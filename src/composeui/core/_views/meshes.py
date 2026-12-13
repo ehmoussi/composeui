@@ -1697,27 +1697,82 @@ class MeshCamera:
         if self.position == self.focal_point:
             msg = "Cannot place a camera on its focal point: it would look nowhere."
             raise ValueError(msg)
-        if self.view_up == (0.0, 0.0, 0.0):
-            msg = "Cannot set a camera's view_up to (0, 0, 0): give a direction."
-            raise ValueError(msg)
-        sight = [f - p for f, p in zip(self.focal_point, self.position)]
-        up = self.view_up
-        cross = (
-            sight[1] * up[2] - sight[2] * up[1],
-            sight[2] * up[0] - sight[0] * up[2],
-            sight[0] * up[1] - sight[1] * up[0],
+        _check_up(_difference(self.focal_point, self.position), self.view_up)
+
+    def side(self) -> CameraSide:
+        """Get the side that the camera looks from, to fit the cells drawn from it again."""
+        return CameraSide(
+            direction=_difference(self.position, self.focal_point), view_up=self.view_up
         )
-        # parallel: no direction is up on screen, and VTK draws nothing
-        if math.hypot(*cross) <= _PARALLEL * math.hypot(*sight) * math.hypot(*up):
-            msg = (
-                f"Cannot set a camera's view_up to {up}, along the line it looks on: give a"
-                " direction across it."
-            )
-            raise ValueError(msg)
+
+
+def _check_up(sight: tuple[float, float, float], up: tuple[float, float, float]) -> None:
+    """Refuse a camera's direction up on screen that is zero or along the line it looks on."""
+    if up == (0.0, 0.0, 0.0):
+        msg = "Cannot set a camera's view_up to (0, 0, 0): give a direction."
+        raise ValueError(msg)
+    # parallel: no direction is up on screen, and VTK draws nothing. Scaled, the products of
+    # numbers near the largest float stay finite
+    sight, scaled_up = _scaled(sight), _scaled(up)
+    if math.hypot(*_cross(sight, scaled_up)) <= (
+        _PARALLEL * math.hypot(*sight) * math.hypot(*scaled_up)
+    ):
+        msg = (
+            f"Cannot set a camera's view_up to {up}, along the line it looks on: give a"
+            " direction across it."
+        )
+        raise ValueError(msg)
 
 
 #: the sine of the angle between two directions below which they are parallel
 _PARALLEL = 1e-6
+
+
+def _direction(value: Iterable[float]) -> tuple[float, float, float]:
+    """Get `value` at length 1; a vector of infinite or NaN numbers is left to the validator."""
+    vector = _vector(value)
+    if not all(math.isfinite(component) for component in vector):
+        return vector
+    if vector == (0.0, 0.0, 0.0):
+        msg = "Cannot set a camera's direction to (0, 0, 0): give a direction."
+        raise ValueError(msg)
+    return _unit(_scaled(vector))
+
+
+def _difference(
+    a: tuple[float, float, float], b: tuple[float, float, float]
+) -> tuple[float, float, float]:
+    """Get a direction from `b` to `a`, halved when the numbers are too large to subtract."""
+    x, y, z = (a_i - b_i for a_i, b_i in zip(a, b))
+    if math.isfinite(x) and math.isfinite(y) and math.isfinite(z):
+        return x, y, z
+    return a[0] / 2 - b[0] / 2, a[1] / 2 - b[1] / 2, a[2] / 2 - b[2] / 2
+
+
+def _scaled(a: tuple[float, float, float]) -> tuple[float, float, float]:
+    """Get the nonzero, finite `a` over its largest component: its length is then finite."""
+    largest = max(abs(a[0]), abs(a[1]), abs(a[2]))
+    return a[0] / largest, a[1] / largest, a[2] / largest
+
+
+@attrs.frozen(kw_only=True)
+class CameraSide:
+    """A side from which a mesh view's camera fits the cells that it draws, at the view's size.
+
+    `MeshCamera.side` gives the side of a camera that the user moved.
+    """
+
+    #: from the center of the cells drawn to the camera; of length 1 once set
+    direction: tuple[float, float, float] = attrs.field(
+        converter=_direction, validator=_check_vector
+    )
+    #: the direction that points up on screen
+    view_up: tuple[float, float, float] = attrs.field(
+        default=(0.0, 0.0, 1.0), converter=_vector, validator=_check_vector
+    )
+
+    def __attrs_post_init__(self) -> None:
+        _check_up(self.direction, self.view_up)
 
 
 class CameraPreset(enum.Enum):
@@ -1740,18 +1795,28 @@ class CameraPreset(enum.Enum):
 
 
 _SIDE = 1 / math.sqrt(3)
-#: the direction from the mesh's center to the camera, and the direction up on screen
-_PRESET_DIRECTIONS: Final = MappingProxyType(
-    {
-        CameraPreset.FRONT: ((0.0, -1.0, 0.0), (0.0, 0.0, 1.0)),
-        CameraPreset.BACK: ((0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
-        CameraPreset.LEFT: ((-1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
-        CameraPreset.RIGHT: ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
-        CameraPreset.TOP: ((0.0, 0.0, 1.0), (0.0, 1.0, 0.0)),
-        CameraPreset.BOTTOM: ((0.0, 0.0, -1.0), (0.0, 1.0, 0.0)),
-        CameraPreset.ISO: ((_SIDE, -_SIDE, _SIDE), (0.0, 0.0, 1.0)),
-    }
-)
+
+
+def _preset_side(preset: CameraPreset) -> CameraSide:
+    """Get the side that `preset` names."""
+    z_up, y_up = (0.0, 0.0, 1.0), (0.0, 1.0, 0.0)
+    if preset is CameraPreset.FRONT:
+        direction, view_up = (0.0, -1.0, 0.0), z_up
+    elif preset is CameraPreset.BACK:
+        direction, view_up = (0.0, 1.0, 0.0), z_up
+    elif preset is CameraPreset.LEFT:
+        direction, view_up = (-1.0, 0.0, 0.0), z_up
+    elif preset is CameraPreset.RIGHT:
+        direction, view_up = (1.0, 0.0, 0.0), z_up
+    elif preset is CameraPreset.TOP:
+        direction, view_up = (0.0, 0.0, 1.0), y_up
+    elif preset is CameraPreset.BOTTOM:
+        direction, view_up = (0.0, 0.0, -1.0), y_up
+    elif preset is CameraPreset.ISO:
+        direction, view_up = (_SIDE, -_SIDE, _SIDE), z_up
+    else:
+        assert_never(preset)
+    return CameraSide(direction=direction, view_up=view_up)
 
 
 class OtherCells(enum.Enum):
@@ -1981,8 +2046,9 @@ class MeshView(EnlargeMixin, View):
     rotates the mesh with the left button, pans with the middle one, and zooms with the wheel.
     Textual doesn't render this view. Qt shows the `description` instead, without VTK or on a
     platform without OpenGL windows, such as Qt's ``offscreen`` one for tests, and the web in a
-    browser without WebGL. With ``camera=None`` or a `CameraPreset`, the view fits the cells
-    that it draws at its size. A user's move sets `camera`. With `orientation_axes`, axes in a
+    browser without WebGL. With ``camera=None``, a `CameraPreset` or a `CameraSide`, the view
+    fits the cells that it draws at its size. A user's move sets `camera`, and `fit_camera`
+    fits the cells again from its side. With `orientation_axes`, axes in a
     corner turn the camera too: a click on the end of an axis looks from it, and a drag turns
     it. With `shown_field`, the view colors the cells, of the shown groups only if any, by one of
     the mesh's fields, through `color_scale`, and shows the scale's legend. With `deformation`,
@@ -2047,9 +2113,9 @@ class MeshView(EnlargeMixin, View):
     #: True shows the axes in the top right corner; a click on an end of one looks from it, a
     #: drag on them turns the camera
     orientation_axes: bool = attrs.field(default=False, metadata={OMIT: True})
-    #: None fits the cells drawn, from the default side; a preset fits them from its side; a
-    #: `MeshCamera` stays where it is
-    camera: Union[MeshCamera, CameraPreset, None] = attrs.field(default=None)
+    #: None fits the cells drawn, from the default side; a preset or a `CameraSide` fits them
+    #: from its side; a `MeshCamera` stays where it is
+    camera: Union[MeshCamera, CameraPreset, CameraSide, None] = attrs.field(default=None)
     height: int = attrs.field(default=400, validator=attrs.validators.ge(1), metadata={OMIT: True})
     #: the user moved the camera; `camera` already holds the new one
     camera_changed: SignalNoArgs = attrs.Factory(SignalNoArgs)
@@ -2061,26 +2127,40 @@ class MeshView(EnlargeMixin, View):
         From `CameraPreset.ISO`, or `TOP` for a flat mesh: the side that ``camera=None`` shows.
         """
         bounds = _bounds(mesh)
-        return _fit(bounds, _default_preset(bounds)).camera(1.0)
+        return _fit(bounds, _preset_side(_default_preset(bounds))).camera(1.0)
 
     @staticmethod
     def preset_camera(mesh: Optional[Mesh], preset: CameraPreset) -> MeshCamera:
         """Get a camera that shows the whole mesh in a square view, from the side `preset` names."""
-        return _fit(_bounds(mesh), preset).camera(1.0)
+        return _fit(_bounds(mesh), _preset_side(preset)).camera(1.0)
+
+    def fit_camera(self) -> None:
+        """Fit the cells drawn again, from the side that the camera looks from.
+
+        A `MeshCamera`, such as the user's, becomes its `CameraSide`: the view keeps its
+        direction and its way up, and places the camera at its size. Another camera already
+        fits the cells drawn, and stays.
+        """
+        if isinstance(self.camera, MeshCamera):
+            self.camera = self.camera.side()
 
 
-def _structure_camera(value: object, _type: object) -> Union[MeshCamera, CameraPreset, None]:
-    """Get a saved camera: None, a preset's name, or a camera's fields."""
+def _structure_camera(
+    value: object, _type: object
+) -> Union[MeshCamera, CameraPreset, CameraSide, None]:
+    """Get a saved camera: None, a preset's name, a side's fields, or a camera's fields."""
     if value is None:
         return None
     if isinstance(value, str):
         return CameraPreset(value)
+    if isinstance(value, dict) and "direction" in value:
+        return CONVERTER.structure(value, CameraSide)
     return CONVERTER.structure(value, MeshCamera)
 
 
-# a union of a class and an enum, which cattrs doesn't tell apart on its own
+# a union of classes and an enum, which cattrs doesn't tell apart on its own
 CONVERTER.register_structure_hook(
-    Union[MeshCamera, CameraPreset, None],
+    Union[MeshCamera, CameraPreset, CameraSide, None],
     _structure_camera,
 )
 
@@ -2143,14 +2223,17 @@ def mesh_fit(
     mesh: Optional[Mesh],
     groups: Sequence[str],
     other_cells: OtherCells,
-    preset: Optional[CameraPreset],
+    side: Union[CameraPreset, CameraSide, None],
 ) -> MeshFit:
-    """Get the fit of the cells that a view draws from `preset`, or from its default side.
+    """Get the fit of the cells that a view draws from `side`, or from its default side.
 
     With `OtherCells.HIDDEN`, the box of the shown groups' cells; otherwise, of the mesh.
     """
     bounds = _bounds(mesh)
-    side = _default_preset(bounds) if preset is None else preset
+    if side is None:
+        side = _default_preset(bounds)
+    if isinstance(side, CameraPreset):
+        side = _preset_side(side)
     return _fit(_drawn_bounds(mesh, groups, other_cells, bounds), side)
 
 
@@ -2184,10 +2267,10 @@ def _drawn_bounds(
     return _points_box(mesh.points[drawn])
 
 
-def _fit(bounds: tuple[float, float, float, float, float, float], preset: CameraPreset) -> MeshFit:
+def _fit(bounds: tuple[float, float, float, float, float, float], side: CameraSide) -> MeshFit:
     x_min, x_max, y_min, y_max, z_min, z_max = bounds
     center = ((x_min + x_max) / 2, (y_min + y_max) / 2, (z_min + z_max) / 2)
-    direction, view_up = _PRESET_DIRECTIONS[preset]
+    direction, view_up = side.direction, side.view_up
     # the screen's right and up: the camera looks along -direction
     right = _unit(_cross((-direction[0], -direction[1], -direction[2]), view_up))
     up = _cross(right, (-direction[0], -direction[1], -direction[2]))

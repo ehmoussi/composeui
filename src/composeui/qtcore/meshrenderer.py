@@ -12,7 +12,7 @@ from typing_extensions import Protocol, override
 
 from composeui.core._views.meshes import MeshDisplacements, mesh_fit
 from composeui.core.chartimage import image_name
-from composeui.core.view import CameraPreset, MeshCamera, OtherCells
+from composeui.core.view import CameraPreset, CameraSide, MeshCamera, OtherCells
 from composeui.qtcore._renderers.graphics import (
     MESH_COLORING_FIELDS,
     MeshColoringLike,
@@ -44,7 +44,7 @@ class MeshViewLike(MeshColoringLike, Protocol):
     orientation_axes: bool
     deformation: str | None
     deformation_scale: float
-    camera: MeshCamera | CameraPreset | None
+    camera: MeshCamera | CameraPreset | CameraSide | None
     height: int
     save_image_text: str
     camera_changed: SignalNoArgs
@@ -150,7 +150,7 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
 
     @staticmethod
     def _refresh_camera(
-        view: MeshViewLike, widget: QMesh, value: MeshCamera | CameraPreset | None
+        view: MeshViewLike, widget: QMesh, value: MeshCamera | CameraPreset | CameraSide | None
     ) -> None:
         if isinstance(value, MeshCamera):
             widget.set_camera(value)
