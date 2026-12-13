@@ -144,7 +144,8 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   sends those that changed since: an event's, a jobs poll's and a widget's fragment's alike.
   Code can change them between two requests, such as a job's callback, or in a request whose
   answer is a file, such as Save's action. A comparison with the state at the request's start
-  would miss those changes.
+  would miss those changes. `test_a_page_shows_what_its_request_changed_whatever_the_route`
+  follows the answer of each route that acts, as htmx does.
 - **htmx patched for many out-of-band swaps.** htmx 2, up to 2.0.11 at least, fires
   `htmx:oobAfterSwap` after each out-of-band swap on every element that the answer swapped so
   far: an answer of K fragments fires K²/2 events. An answer that changes 1,000 labels took

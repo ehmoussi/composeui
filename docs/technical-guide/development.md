@@ -133,6 +133,10 @@ Every behavior change needs a test in `tests/`.
   `tests/test_browser.py`, marked `browser`. These tests need the `browser` group and
   Chromium. Install Chromium once with `uv run --group browser playwright install chromium`,
   then run `make browser-test`.
+- A new web route that acts, such as a post or a poll, gets a row in `_ACTING` of
+  `tests/webcore/test_routes.py`: a fake browser follows its answer, as htmx does, and checks
+  that the page shows what the app's code changed (a view, the page, the language). A route
+  that only reads gets its reason in `_READING`. A test fails on a route in neither.
 - Preserve the browser tests' `_no_browser_error` guard. It checks every page in each context
   for unhandled JavaScript errors and unexpected Content Security Policy (CSP) violations,
   even when visible assertions pass. An expected exception needs a narrow, explained
