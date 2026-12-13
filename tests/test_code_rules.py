@@ -170,6 +170,48 @@ def test_the_browser_tests_wait_on_events_and_find_elements_as_a_user_does() -> 
     assert wrong == []
 
 
+#: the factors of a growth test: 4 for work that grows with its size, 16 for work that must not
+GROWTH_FACTORS = {4, 16}
+
+
+def _growth_test_call(node: ast.AST) -> ast.Call | None:
+    """Get the call of `node` if it asserts `growth(...) < <number>` at a factor of 4 or 16."""
+    if not isinstance(node, ast.Assert) or not isinstance(node.test, ast.Compare):
+        return None
+    call, ops, limits = node.test.left, node.test.ops, node.test.comparators
+    if (
+        not isinstance(call, ast.Call)
+        or ast.unparse(call.func) != "growth"
+        or [type(op) for op in ops] != [ast.Lt]
+        or not isinstance(limits[0], ast.Constant)
+        or not isinstance(limits[0].value, (int, float))
+    ):
+        return None
+    factors = [keyword.value for keyword in call.keywords if keyword.arg == "factor"]
+    if all(
+        isinstance(factor, ast.Constant) and factor.value in GROWTH_FACTORS for factor in factors
+    ):
+        return call
+    return None
+
+
+def test_a_growth_test_asserts_its_ratio_below_a_number_at_a_factor_of_4_or_16() -> None:
+    # the limit in sight, at a factor whose ratios the `performance` skill gives ("Test")
+    wrong: list[str] = []
+    for path in _python_files(ROOT / "tests"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        calls = (_growth_test_call(node) for node in ast.walk(tree))
+        tested = {id(call) for call in calls if call is not None}
+        wrong.extend(
+            f"{_where(path, node)} {ast.unparse(node)}"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and ast.unparse(node.func) == "growth"
+            and id(node) not in tested
+        )
+    assert wrong == []
+
+
 def _makefile_targets() -> set[str]:
     text = (ROOT / "Makefile").read_text(encoding="utf-8")
     return {

@@ -173,15 +173,32 @@ A test that compares a time with a fixed limit fails on a slow CI runner (Window
 - **Work that must not grow with the size**, such as a window read from a large frame, gives
   about 1. Old code that grows with the size gives about 3.5 at 4 times the size, too close:
   a ratio of 1 measured 2.85 on macOS. Time it at 16 times the size (`factor=16`), where the
-  old code gives about 11, and assert `< 6`.
-- **A time long enough to measure.** Time several milliseconds of work, such as 10 reads
-  rather than one: the other tests' workers disturb a time under a millisecond. Put the limit
-  halfway between the new code's ratio and the old one's, and check both.
-- **The same work in each run.** `growth` keeps the shortest time of each size. Prepare,
-  before the first run, the state that each run leaves: a first run that finds less to do
-  gives a shortest time that the other size's runs may not match. A select-all test whose
-  first run found no row selected cleared no checks. Once another worker slowed one size's
-  first run, the test measured a ratio of 8 for work that grows with the rows.
+  old code gives about 11, and assert `< 6`. `tests/test_code_rules.py` checks that each test
+  asserts `growth(...) < <number>`, at a factor of 4 or 16.
+- **Runs that the other tests disturb alike.** The other tests' workers interrupt a long run
+  more often than a short one, and their load changes from one moment to the next. `growth`
+  handles both: don't time the work in a loop of your own. Each timed run calls the work as
+  many times as makes it as long as the other size's run, and at least 50 ms, much longer than
+  a time slice of the scheduler. The ratio is the median of 7 pairs, a run of each size one
+  after the other. Before, it was the ratio of each size's shortest run: a run of 100 ms could
+  escape the other workers while none of 400 ms did, and work that grows with its rows gave
+  6.5, not 4.
+- **The same work in each run.** Prepare, before the first call, the state that each call
+  leaves: a first call that finds less to do is shorter than the others, and `growth` sets
+  the number of calls of each run from the first ones. A select-all test whose first run
+  found no row selected cleared no checks: once another worker slowed one size's first run,
+  the test measured a ratio of 8 for work that grows with the rows.
+- **A limit far from the new code's ratio.** Measure the new code's ratios idle and with the
+  machine loaded: start one Python loop per CPU and half as many more, beside the test. Keep
+  its highest ratio about 1.5 times below the limit: that margin keeps the test from failing
+  at random. The old code's ratio, idle, must be past the limit by 1.2 times or more: if not,
+  time a larger size, or `factor=16`, where the gap widens. The Textual select-all test gives
+  up to 4.1 loaded, its old list lookup 7.4 idle: its limit is 6.
+- **A flaky growth test, reproduced.** Run the test beside a process that takes its CPU in
+  bursts: `taskset` pins both to one CPU, the process at `nice -n -15`. It spins for a burst,
+  then sleeps a random gap. Make the gap longer than a small run and shorter than half a large
+  one: the small runs then escape the bursts, and the large runs meet two. Show that the test
+  fails there, and that the fix passes in the same condition.
 - **A count that the cost follows.** When the cost is in a count, test the count: the
   selection ranges that a Qt table holds, the queries that a read sends, the fragments that a
   response holds.
@@ -196,7 +213,8 @@ A test that compares a time with a fixed limit fails on a slow CI runner (Window
 
 Break each test as the `test-audit` skill says: it must fail on the code before the change.
 The `repeat` and `slow` jobs of CI run a changed test module 20 times on Windows, the slowest
-runner: a growth test that fails there needs a larger size or a wider limit.
+runner: a growth test that fails there needs a larger size or a wider limit, chosen from
+ratios measured under load.
 
 ## Review a change
 
