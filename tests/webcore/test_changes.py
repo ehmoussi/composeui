@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 import threading
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 import pytest
 
@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from composeui.core.jobs import Job
     from examples.pipeform import PipeMainView
     from examples.webhello import HelloMainView
+    from tests.horizontal import HorizontalMainView
     from tests.pages import PagesMainView
 
 from tests.webcore.support import _element, _field_id, _find, _part, _swapped, _widget_id
@@ -74,6 +75,37 @@ def test_a_changed_field_inside_a_changed_group_is_swapped_once(
     assert body.count(f'id="{radius.widget_id}"') == 1
     assert "hx-swap-oob" not in _element(body, radius.widget_id).attributes
     assert _swapped(body, group.widget_id).tag == "fieldset"
+
+
+def test_a_fragment_swapped_again_has_the_root_of_its_view_as_it_is_at_each_swap(
+    tables: tuple[TestClient, HorizontalMainView],
+) -> None:
+    _client, main_view = tables
+    table = main_view.tables.narrow
+    table_id = _widget_id(table.renderer)
+
+    def swap(change: Callable[[], None]) -> dict[str, str | None]:
+        with collect_dirty() as dirty:
+            change()
+        attributes = _swapped(render_dirty(dirty), table_id).attributes
+        assert (attributes["id"], attributes["data-cui"]) == (table_id, "table")
+        return attributes
+
+    def shows(attributes: dict[str, str | None]) -> tuple[str | None, bool, bool]:
+        return (attributes.get("title"), "hidden" in attributes, "data-enlargeable" in attributes)
+
+    # the swaps that keep the root alternate with those that change it, both ways
+    assert shows(swap(lambda: setattr(table, "tooltip", "Runs"))) == ("Runs", False, False)
+    assert shows(swap(lambda: setattr(table, "tooltip", ""))) == (None, False, False)
+    assert shows(swap(lambda: setattr(table, "is_visible", False))) == (None, True, False)
+    assert shows(swap(lambda: setattr(table, "is_visible", True))) == (None, False, False)
+    assert shows(swap(lambda: setattr(table, "can_enlarge", True))) == (None, False, True)
+    assert shows(swap(lambda: setattr(table, "can_enlarge", False))) == (None, False, False)
+    assert shows(swap(lambda: setattr(table, "tooltip", "Runs again"))) == (
+        "Runs again",
+        False,
+        False,
+    )
 
 
 def test_the_page_asks_for_what_jobs_change_while_they_run(

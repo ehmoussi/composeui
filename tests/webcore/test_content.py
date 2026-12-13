@@ -51,7 +51,15 @@ from tests.console import (
     is_step_of_five,
 )
 from tests.markdown import HelpMainView
-from tests.webcore.support import _Browser, _Element, _element, _RowsMainView, _swapped, _widget_id
+from tests.webcore.support import (
+    _Browser,
+    _Element,
+    _element,
+    _part,
+    _RowsMainView,
+    _swapped,
+    _widget_id,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -130,6 +138,19 @@ def test_log_is_hidden_when_empty_and_coloured_by_type(rows: _RowsMainView) -> N
     assert 'data-log="warning"' in fragment
     assert "whitespace-pre-line" in fragment
     assert "- first\n- second" in fragment
+
+
+def test_the_empty_log_of_a_failed_form_check_is_hidden_and_marks_its_field(
+    rows: _RowsMainView,
+) -> None:
+    rows.length.has_form_error = True
+    log = _part(rows.length, "log")
+
+    # both marks at once, in a swap: the root that the page's stylesheet and script read
+    assert log.to_html(oob=True).startswith(
+        f'<p id="{log.widget_id}" hx-swap-oob="true" data-cui="log" hidden data-form-error '
+        'aria-live="polite"'
+    )
 
 
 def test_a_timed_message_makes_the_status_bar_fetch_itself_after_the_timeout(

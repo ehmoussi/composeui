@@ -121,6 +121,11 @@ class WebRenderer(Renderer[TView, str]):
         #: whether its view takes the spare height of a column (`FILL`), set by what draws it:
         #: a tab or a pane fills only in a view that fills, so the page grows only for one
         self.fills = False
+        #: its root's attributes as a swap shows it, when shown plainly: kept from its first
+        #: swap (`_root_attributes`), not from the page's render. Set here, not first at that
+        #: swap: on Python 3.9, a field added later made the fields of each later renderer of
+        #: its class larger than this one field of each renderer does
+        self._swap_root: Markup | None = None
         self._refresh_dispatcher.update(
             {
                 "is_visible": self._mark_dirty,
@@ -264,7 +269,14 @@ class WebRenderer(Renderer[TView, str]):
         """
         title = self._title()
         if self._view.is_visible and not title and not self._can_enlarge:
-            return (_PLAIN_OOB_ROOT if oob else _PLAIN_ROOT).format(self.widget_id, self._role)
+            if not oob:
+                return _PLAIN_ROOT.format(self.widget_id, self._role)
+            # made of its id and role, which never change: a fragment swapped once, such as a
+            # check's message, is often swapped again. Not before its first swap: the page
+            # draws every widget once, and keeping each one's would cost each session memory
+            if self._swap_root is None:
+                self._swap_root = _PLAIN_OOB_ROOT.format(self.widget_id, self._role)
+            return self._swap_root
         attributes: list[Markup] = [Html('id="{}"').format(self.widget_id)]
         if not self._view.is_visible:
             attributes.append(Markup("hidden"))
