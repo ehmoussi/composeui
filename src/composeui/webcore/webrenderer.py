@@ -82,12 +82,12 @@ def render_dirty(dirty: Mapping[str, WebRenderer[Any]]) -> Markup:
         for widget_id, renderer in dirty.items()
         if renderer.is_in_page
     }
-    nested = {
-        nested_id
-        for widget_id, fragment in fragments.items()
-        for nested_id in _ID_PATTERN.findall(fragment)
-        if nested_id != widget_id
-    }
+    nested: set[str] = set()
+    for widget_id, fragment in fragments.items():
+        # only a fragment with an `id="` besides its own can hold another: the search of the
+        # others' ids took a tenth of the render of a response of form checks
+        if fragment.count('id="') > (('id="' + widget_id + '"') in fragment):
+            nested.update(found for found in _ID_PATTERN.findall(fragment) if found != widget_id)
     return Markup("").join(
         fragment for widget_id, fragment in fragments.items() if widget_id not in nested
     )

@@ -501,8 +501,9 @@ backends' modules included, can change in any release without an entry here.
   clears the checks of a large form. It escapes the values of its templates without making a
   `Markup` object for each, and writes the optional marks of a log, such as a failed form
   check's, in its template. A widget that it swaps again keeps the attributes of its root, about
-  150 bytes in its session, and each widget 8 bytes more. A server answers about 15% more such
-  requests a second.
+  150 bytes in its session, and each widget 8 bytes more. It looks for the widgets that a changed
+  widget holds only in those that hold others. A server answers about a fifth more such requests
+  a second.
 
 - An app, and the first session of a web server, start faster and keep less memory. The mark of
   unsaved changes taken at the start, and a study's first save, make the writer of the views'

@@ -129,7 +129,8 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
 - **Updates.** When a rendered attribute changes, the renderer can mark itself dirty.
   `collect_dirty` records dirty renderers during a request or a handover from a worker thread.
   `render_dirty` returns out-of-band (OOB) swaps for their fragments that are in the page,
-  even if they are hidden. It omits a fragment if another swap already includes it.
+  even if they are hidden. It omits a fragment if another swap already includes it. It looks
+  for the other fragments' ids only in a fragment with an `id="` besides its own.
   `hx-swap="none"` prevents the normal swap, but an OOB swap can still replace the sender.
   A text field handles a user edit inside `stop_refresh()` to avoid replacing the field while
   the user types. If the user leaves a numeric field with text that does not parse, the
