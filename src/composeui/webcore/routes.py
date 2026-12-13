@@ -30,6 +30,7 @@ from composeui.webcore.page import (
     SESSION_TAG_HEADER,
     STALE_HEADER,
     TAB_HEADER,
+    ReloadReason,
 )
 from composeui.webcore.rendertarget import TAB_QUERY
 from composeui.webcore.session import MAX_STATE_SIZE
@@ -40,6 +41,7 @@ from composeui.webcore.stale import (
     OUTDATED_HEADING,
     follow_stopped_response,
     notice_response,
+    reload_response,
 )
 from composeui.webcore.streaming import StreamPlaces, StreamResponse
 from composeui.webcore.uploads import UploadRefusal, receive_upload
@@ -60,8 +62,8 @@ if TYPE_CHECKING:
 #: (or restoring the fields of one) would show values the server no longer has, e.g.
 #: after a server restart.
 _NO_STORE = {"Cache-Control": "no-store"}
-#: Answer to a widget request whose session is gone (expired, or the server restarted):
-#: htmx reloads the page, which starts a fresh session, instead of the request failing.
+#: Answer to a ``--reload`` server's page that another process serves: htmx reloads the page,
+#: whose session that process restored, so it says nothing (`_gone_reload` for the others).
 #: Each request of the page gets it again (`STALE_HEADER`).
 _RELOAD = {**_NO_STORE, "HX-Refresh": "true", STALE_HEADER: "true"}
 #: Answer to a request whose change the page shows only once reloaded, such as a study
@@ -197,6 +199,17 @@ def _session(request: Request, tag: object = None, tab: object = None) -> WebSes
     if session is not None and tag is not None and tag != session.page_tag:
         return None
     return session
+
+
+def _gone_reload(request: Request) -> Response:
+    """Reload the page whose request `_session` found no session for, saying why.
+
+    Its session ended, or lives on in another page's (`ReloadReason`). `_session` woke it if
+    it was on the disk: if it is still not in memory, it couldn't be.
+    """
+    _, user_id, browser = _owner(request)
+    is_kept = _store(request).peek(_session_id(request), user_id, browser) is not None
+    return reload_response(ReloadReason.OUTDATED if is_kept else ReloadReason.ENDED)
 
 
 async def _session_off_loop(
@@ -357,7 +370,7 @@ async def widget_event(request: Request) -> Response:
     """Dispatch a browser event to a widget; respond with every fragment it changed."""
     session = await _session_off_loop(request)
     if session is None:
-        return Response(headers=_RELOAD)
+        return _gone_reload(request)
     with session.held():
         form = await request.form()
         fields = {name: value for name, value in form.items() if isinstance(value, str)}
@@ -467,7 +480,7 @@ async def widget_file(request: Request) -> Response:
     """Hand an uploaded file to its action, path field or cell; respond as `widget_event` does."""
     session = await _session_off_loop(request)
     if session is None:
-        return Response(headers=_RELOAD)
+        return _gone_reload(request)
     with session.held():
         return await _receive_file(request, session)
 
@@ -525,7 +538,7 @@ def widget_fragment(request: Request) -> Response:
     """Return a widget's current fragment (e.g. a status bar whose message timed out)."""
     session = _session(request)
     if session is None:
-        return Response(headers=_RELOAD)
+        return _gone_reload(request)
     body = session.fragment(request.path_params["widget_id"])
     if body is None:
         return PlainTextResponse("Unknown widget", status_code=404)
@@ -721,7 +734,7 @@ def jobs_poll(request: Request) -> Response:
         return _follow_poll(request)
     session = _session(request)
     if session is None:
-        return Response(headers=_RELOAD)
+        return _gone_reload(request)
     return _polled(request, session, *session.poll_jobs())
 
 
@@ -824,7 +837,7 @@ async def state_upload(request: Request) -> Response:
     """
     session = await _session_off_loop(request)
     if session is None:
-        return Response(headers=_RELOAD)
+        return _gone_reload(request)
     with session.held():
         form = await request.form(max_files=1)
         upload = form.get("file")

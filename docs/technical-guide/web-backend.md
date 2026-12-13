@@ -578,6 +578,27 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   number (`SAVED_COOKIE`). `page.js` looks for it at each answer, then reloads at the next
   reload marked out of date, such as a `--reload` server's after a restart. Another press or a
   key ends the wait too.
+- **A reloaded page says why.** A reload for a page that lost something names a `ReloadReason`
+  in `X-ComposeUI-Reloaded` (`RELOADED_HEADER`): `ended` when no session is in memory for the
+  request (`_gone_reload` in `routes.py`), `outdated` when the request's session lives on with
+  another tag, and `updated` from `StalePageMiddleware`. That session can be the page's, woken
+  from the disk, or a newer tab's, the page's own having ended: the old tag doesn't say which,
+  so both get `outdated`. A reload that loses nothing has no reason: a `--reload` server's, whose
+  session comes back, and Open's. `page.js` keeps the reason in `sessionStorage`, which is the
+  tab's, before the reload, and only when it doesn't put the reload off for Save. It also keeps
+  whether the request was a post: a post that gets a reload was not done, and only the user's
+  actions post. A poll or a fetch is a get. The reloaded page shows the notice of its template
+  (`reloaded_notice`, translated by the server) once, then forgets the reason. A lost action
+  gets an alert dialog (`role="alertdialog"`, `showModal`): a corner is easy to miss, and a
+  screen reader doesn't read a status that a page has as it loads. It opens after the app's
+  dialogs, so it goes above them, and has no `data-dialog`: closing it posts nothing. Escape
+  closes it alone (`closeOnEscape`): the browser closes the dialogs that no user's gesture
+  opened together, which would post an app's dialog's cancel. It does so only while the notice
+  has the focus, so an app's dialog opened above it later takes its own Escape. Another close
+  request, such as Android's back gesture, still closes both. Without a lost action, a toast
+  in a corner says why, as nothing waits for the user. The page doesn't replay the action: it
+  named a view of the old session, and the new one starts from its first page, with other
+  views and another state.
 - **Pages of an older version.** After an upgrade that changes the backend's addresses, a tab
   left open asks for addresses that the server no longer serves, before any session check. So
   each page names ComposeUI's version, as a digest (`PAGE_VERSION`, `data-version` on `<body>`).

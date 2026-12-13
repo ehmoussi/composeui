@@ -309,6 +309,7 @@ def test_a_reload_server_s_next_process_keeps_the_sessions_and_reloads_their_pag
 
     assert unchanged.status_code == 204
     assert restarted.headers["hx-refresh"] == "true"  # the page reloads, with the new code
+    assert "x-composeui-reloaded" not in restarted.headers  # with its session: nothing to say
     assert 'value="Bob"' in page
     assert polled.status_code == 204
     assert len(app.session_views) == 2  # built again, and opened

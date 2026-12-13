@@ -142,6 +142,7 @@
   "Back to the app": "Revenir à l'application",
   "This page no longer shows the other users' changes.": "Cette page n'affiche plus les changements des autres utilisateurs.",
   "This page is out of date": "Cette page n'est plus à jour",
+  "Your last action wasn't done: do it again.": "Votre dernière action n'a pas été faite : refaites-la.",
   "Breadcrumb": "Fil d'Ariane",
   "Can't open {name} and 1 other file: {error}.": "Impossible d'ouvrir {name} et 1 autre fichier : {error}.",
   "Can't open {name} and {count} other files: {error}.": "Impossible d'ouvrir {name} et {count} autres fichiers : {error}.",

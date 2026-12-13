@@ -52,6 +52,7 @@ def test_a_page_of_another_version_reloads_where_its_address_is_gone(
     assert answer.status_code == 200
     assert answer.headers["hx-refresh"] == "true"
     assert answer.headers["x-composeui-stale"] == "true"  # each request of the page gets it
+    assert answer.headers["x-composeui-reloaded"] == "updated"  # the reloaded page says so
     assert answer.text == ""
 
 

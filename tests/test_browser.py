@@ -2721,6 +2721,120 @@ def test_a_page_of_a_restarted_server_reloads_once_another_tab_has_a_new_session
     context.close()
 
 
+def test_a_page_whose_session_ended_says_in_a_dialog_once_reloaded_that_its_action_was_lost(
+    browser: Browser,
+) -> None:
+    with _serve(_BrowserHelloApp().create_starlette_app()) as base_url:
+        context = browser.new_context(base_url=base_url)
+        page = context.new_page()
+        page.goto("/")
+    # restarted without a sessions folder: its sessions are gone
+    with _serve(_BrowserHelloApp().create_starlette_app(), urlsplit(base_url).port):
+        with page.expect_event("load"):
+            page.get_by_label("Name").press_sequentially("B")  # the post that reloads
+        notice = page.get_by_role("alertdialog", name="Your session ended")
+        expect(notice).to_have_accessible_description("Your last action wasn't done: do it again.")
+        expect(notice).to_have_js_property("open", value=True)
+        assert notice.evaluate("dialog => dialog.matches(':modal')")
+        expect(notice.get_by_role("button", name="Close")).to_be_focused()
+        expect(page.get_by_label("Name")).to_have_value("")  # a new session, on its page
+
+        notice.get_by_role("button", name="Close").click()
+        expect(page.locator('[data-cui="reloaded"]')).to_have_count(0)
+        page.reload()  # said once
+        expect(page.get_by_label("Name")).to_be_visible()
+        expect(page.locator('[data-cui="reloaded"]')).to_have_count(0)
+    context.close()
+
+
+class _DialogOpenApp(WebApplication[DialogsMainView]):
+    """The dialogs app, each session showing its confirmation from the start."""
+
+    def __init__(self) -> None:
+        super().__init__(build_main_view=DialogsMainView)
+
+    @override
+    def setup_session(self, main_view: DialogsMainView) -> None:
+        main_view.confirm_clear.open()
+
+
+def test_the_dialog_of_a_lost_action_shows_above_an_app_s_dialog_and_leaves_it_open(
+    browser: Browser,
+) -> None:
+    with _serve(WebApplication(build_main_view=DialogsMainView).create_starlette_app()) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+    # the new session, after the restart, opens its confirmation as the page loads
+    with _serve(_DialogOpenApp().create_starlette_app(), urlsplit(url).port):
+        with page.expect_event("load"):
+            page.keyboard.press("Alt+Shift+KeyL")  # the Clear action's post
+        notice = page.get_by_role("alertdialog", name="Your session ended")
+        app_dialog = page.get_by_role("dialog", name="Clear the name")
+        expect(notice.get_by_role("button", name="Close")).to_be_focused()
+        expect(app_dialog).to_have_js_property("open", value=True)
+
+        # Escape closes the notice alone, and posts nothing: the app's dialog lies under it
+        page.keyboard.press("Escape")
+        expect(page.locator('[data-cui="reloaded"]')).to_have_count(0)
+        expect(app_dialog).to_have_js_property("open", value=True)
+        # then the app's dialog takes its Escape, which posts its cancel
+        with _posted(page):
+            page.keyboard.press("Escape")
+        expect(app_dialog).to_be_hidden()
+    context.close()
+
+
+def test_an_app_s_dialog_opened_above_the_dialog_of_a_lost_action_takes_its_own_escape(
+    browser: Browser,
+) -> None:
+    with _serve(WebApplication(build_main_view=DialogsMainView).create_starlette_app()) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+    with _serve(
+        WebApplication(build_main_view=DialogsMainView).create_starlette_app(),
+        urlsplit(url).port,
+    ):
+        with page.expect_event("load"):
+            page.keyboard.press("Alt+Shift+KeyL")  # the Clear action's post, lost
+        notice = page.get_by_role("alertdialog", name="Your session ended")
+        expect(notice.get_by_role("button", name="Close")).to_be_focused()
+        # the app opens its dialog above the notice, e.g. from a shortcut or a job's result
+        app_dialog = page.get_by_role("dialog", name="Clear the name")
+        with _posted(page):
+            page.keyboard.press("Alt+Shift+KeyL")
+        expect(app_dialog).to_have_js_property("open", value=True)
+
+        with _posted(page):
+            page.keyboard.press("Escape")  # the app's dialog, on top, posts its cancel
+        expect(app_dialog).to_be_hidden()
+        expect(notice).to_be_visible()
+        notice.get_by_role("button", name="Close").focus()
+        page.keyboard.press("Escape")
+        expect(page.locator('[data-cui="reloaded"]')).to_have_count(0)
+    context.close()
+
+
+def test_a_page_whose_poll_found_its_session_ended_says_so_without_a_lost_action(
+    browser: Browser,
+) -> None:
+    with _serve(_BrowserHelloApp().create_starlette_app()) as base_url:
+        context = browser.new_context(base_url=base_url)
+        page = context.new_page()
+        page.goto("/")
+    with _serve(_BrowserHelloApp().create_starlette_app(), urlsplit(base_url).port):
+        # a request that the user didn't make, such as the jobs' poller's
+        with page.expect_event("load"):
+            page.evaluate("htmx.ajax('GET', '/_composeui/jobs', {swap: 'none'})")
+
+        expect(page.locator('[data-cui="reloaded"]').get_by_role("status")).to_have_text(
+            re.compile("^Your session ended *Close$")
+        )
+        expect(page.get_by_role("alertdialog")).to_have_count(0)  # nothing lost: no dialog
+    context.close()
+
+
 def test_save_pressed_as_its_page_must_reload_says_that_the_study_wasn_t_saved(
     browser: Browser,
 ) -> None:
@@ -2754,6 +2868,10 @@ def test_save_pressed_as_its_page_must_reload_says_that_the_study_wasn_t_saved(
         assert blur.value.headers["hx-refresh"] == "true"
         # never the app's page, which would look as if the study was saved
         expect(page.get_by_role("heading")).to_have_text("Your session ended")
+        # the reload that Save put off kept no reason: the app's page says nothing more
+        page.get_by_role("link", name="Back to the app").click()
+        expect(page.get_by_label("Name")).to_be_visible()
+        expect(page.locator('[data-cui="reloaded"]')).to_have_count(0)
     context.close()
 
 
@@ -2797,6 +2915,7 @@ def test_a_study_opened_while_save_is_pressed_reloads_the_page_at_once(page: Pag
     page.mouse.up()
 
     expect(page.get_by_label("Name")).to_have_value("Zoe")
+    expect(page.locator('[data-cui="reloaded"]')).to_have_count(0)  # nothing was lost
 
 
 def test_only_a_page_of_another_version_reloads_where_its_address_is_gone(page: Page) -> None:

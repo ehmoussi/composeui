@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import enum
 import hashlib
 from pathlib import Path
 from string import Template
@@ -66,6 +67,7 @@ $content
 $page_marker
 $pollers
 $downloads
+$reloaded_notice
 <form id="$save_form" method="post" action="/_composeui/state/download" hidden>
 <input type="hidden" name="page" autocomplete="off">
 <input type="hidden" name="post" autocomplete="off">
@@ -106,6 +108,8 @@ _STATIC_URLS = {
 
 #: a page without stylesheets of the app's
 NO_LINKS: Final = Markup()
+#: a page that says nothing once reloaded (`get_page`)
+NO_NOTICE: Final = Markup()
 
 
 def page_marker(language: str, title: str, *, oob: bool = False) -> Markup:
@@ -135,6 +139,22 @@ VERSION_HEADER = "X-ComposeUI-Version"
 #: the header of a reload (``HX-Refresh``) that says the page is out of date: its next
 #: request gets one again, so the page can put it off while Save is pressed
 STALE_HEADER = "X-ComposeUI-Stale"
+#: the header of a reload (``HX-Refresh``) that says why, a `ReloadReason`: the reloaded page
+#: says so (`page.js`). A reload that loses nothing, such as a ``--reload`` server's, has none.
+RELOADED_HEADER = "X-ComposeUI-Reloaded"
+
+
+class ReloadReason(enum.Enum):
+    """Why the server reloads a page whose request it couldn't answer (`RELOADED_HEADER`)."""
+
+    #: the page's session is gone: e.g. a restart without `session_folder`, or `session_ttl`
+    ENDED = "ended"
+    #: the session lives on, but another page shows it: e.g. woken from the disk
+    OUTDATED = "outdated"
+    #: an older version of ComposeUI served the page (`webcore/stale.py`)
+    UPDATED = "updated"
+
+
 #: the start of the name of the cookie that Save's file sets, followed by its page's id
 #: (`order.PAGE_FIELD`), and holding its post's number: the page then knows that Save's
 #: answer came, which no event of the browser says of a download
@@ -308,6 +328,7 @@ def get_page(  # noqa: PLR0913 (each is a part of the page)
     icon: str | None = None,
     downloads: str = "",
     style_links: Markup = NO_LINKS,
+    reloaded_notice: Markup = NO_NOTICE,
 ) -> str:
     """Get the app's page showing `content`, with the browser tab's `icon` at its address.
 
@@ -319,6 +340,7 @@ def get_page(  # noqa: PLR0913 (each is a part of the page)
     name its `tab` too (`TAB_HEADER`, or Save's `TAB_QUERY` field).
     `downloads` names the files the page fetches (`downloads.downloads_marker`), and
     `style_links` the app's stylesheets, after ComposeUI's (`style.StyleFiles`).
+    `reloaded_notice` is what the page says once reloaded for a `ReloadReason`.
     """
     return _PAGE.substitute(
         {
@@ -330,6 +352,7 @@ def get_page(  # noqa: PLR0913 (each is a part of the page)
             "pollers": pollers,
             "downloads": downloads,
             "style_links": style_links,
+            "reloaded_notice": reloaded_notice,
             "max_upload_size": max_upload_size,
             "max_upload_files": MAX_UPLOAD_FILES,
             "max_drop_entries": MAX_DROP_ENTRIES,

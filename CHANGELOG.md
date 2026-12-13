@@ -11,6 +11,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- On the web, a page reloaded because its session ended, was replaced, or was served by an older
+  version says so: in a dialog when the user's last action wasn't done, else in a corner.
+  Before, the page came back on its first page without a word, and the click was lost.
+
 - `Router.navigate(..., replace=True)` replaces the current entry of the history instead of
   adding one, on Qt, Textual and the web (`HX-Replace-Url`): a choice that only refines what the
   page shows, such as a run chosen in a list, is no longer one more step for Back.
