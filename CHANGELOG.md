@@ -741,6 +741,11 @@ backends' modules included, can change in any release without an entry here.
   shown, such as a preset after a click of the user's that didn't move the mesh. Before, the
   camera stayed at the previous width.
 
+- On the web, the page shows what Open's and Save's own `triggered` changed, such as another
+  page. Before, Open dropped these changes when it refused the file or asked to discard
+  unsaved changes, and Save dropped them always. The browser then showed the previous page at
+  the new page's address.
+
 - On the web, a hidden view with `FILL` leaves its room to the views shown. Before, it kept its
   share of a row or a splitter that fills, beside the views shown, and its height in a page.
 

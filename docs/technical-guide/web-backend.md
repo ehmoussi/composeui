@@ -588,9 +588,10 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   such as Open's after it loads a study, has no such header and runs at once. A Save that
   downloads its file leaves the page in place, and no event of the browser says that its answer
   came. So the answer sets a cookie, `cui-saved-` and the page's id, that holds Save's post
-  number (`SAVED_COOKIE`). `page.js` looks for it at each answer, then reloads at the next
-  reload marked out of date, such as a `--reload` server's after a restart. Another press or a
-  key ends the wait too.
+  number (`SAVED_COOKIE`). `page.js` looks for it at each answer, and every 200 ms until it
+  came. Then it reloads at the next reload marked out of date, such as a `--reload` server's
+  after a restart, and asks for what Save's action changed. Another press or a key ends the
+  wait for the reload too.
 - **A reloaded page says why.** A reload for a page that lost something names a `ReloadReason`
   in `X-ComposeUI-Reloaded` (`RELOADED_HEADER`): `ended` when no session is in memory for the
   request (`_gone_reload` in `routes.py`), `outdated` when the request's session lives on with
@@ -689,7 +690,9 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   on the job's thread as it ends, under the session's lock, so it can set the flag between two
   requests. Each answer that sends the session's pending changes checks it
   (`WebSession.take_log_out`): a post and a fragment send the page to the address with
-  `HX-Redirect`, a jobs poll too, and a page's load with a 303. The check clears the flag: a session
+  `HX-Redirect`, a jobs poll too, and a page's load with a 303. So does Open's answer, unless the
+  study opened: then the page reloads, and its load checks it. Save's answer is a file: the page's
+  request after it, a jobs poll, checks it. The check clears the flag: a session
   that stays doesn't send its next page away again. After `close`, the page goes there too, and the
   session is dropped as on Exit. The address is the app's own setting, never the request's, and
   `WebSettings` refuses one that isn't a path or an `http` or `https` URL in ASCII: it goes in a

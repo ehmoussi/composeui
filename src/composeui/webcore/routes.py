@@ -808,8 +808,9 @@ async def state_save(request: Request) -> Response:
     # after the page's posts sent before it, e.g. a field's value as Save took the focus
     with session.held():
         async with session.post_order.turn(order):
-            if isinstance(trigger, str):
-                await run_in_threadpool(session.trigger_action, trigger)
+            await run_in_threadpool(
+                session.trigger_save, trigger if isinstance(trigger, str) else None
+            )
             response = _state_file(session, is_save=True)
     post = post_of(order)
     if post is not None:
@@ -833,7 +834,8 @@ async def state_upload(request: Request) -> Response:
 
     A load can change any part of the tree. So instead of collecting fragments the page
     reloads. A rejected file leaves the state alone and says why in the status bar. A study
-    with unsaved changes first asks to discard them: the fragments show the question.
+    with unsaved changes first asks to discard them: the fragments show the question. Both
+    answers carry what Open's own `triggered` changed, such as the page shown.
     """
     session = await _session_off_loop(request)
     if session is None:
@@ -847,13 +849,15 @@ async def state_upload(request: Request) -> Response:
         # one byte over the limit is enough to know the file is too large
         content = await upload.read(MAX_STATE_SIZE + 1)
         async with session.post_order.turn(request.headers):
-            if isinstance(trigger, str):
-                # e.g. Open's own `triggered`, before the file is loaded
-                await run_in_threadpool(session.trigger_action, trigger)
-            fragments = await run_in_threadpool(session.load_state, upload.filename or "", content)
-    if fragments is None:
-        return Response(headers=_RELOAD_ONCE)
-    return HTMLResponse(fragments, headers=_NO_STORE)
+            answer = await run_in_threadpool(
+                session.load_state,
+                trigger if isinstance(trigger, str) else None,
+                upload.filename or "",
+                content,
+            )
+        if answer is None:
+            return Response(headers=_RELOAD_ONCE)
+        return _widget_response(request, session, *answer)
 
 
 def icon(request: Request) -> Response:

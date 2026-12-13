@@ -24,6 +24,8 @@ import unicodedata
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 
+from markupsafe import Markup
+
 from composeui.core._files import partial_path, scratch_directory
 from composeui.core._views.dialogs import dialogs_in
 from composeui.core._views.files import MAX_DROP_ENTRIES, _publish
@@ -72,12 +74,10 @@ from composeui.webcore.sessionfolder import (
     write_user,
 )
 from composeui.webcore.uploads import MAX_UPLOAD_FILES, UploadRefusal
-from composeui.webcore.webrenderer import UnsupportedEventError, handle_event, render_dirty
+from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer, render_dirty
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
-
-    from markupsafe import Markup
 
     from composeui.core.jobs import Job
     from composeui.core.model import Model
@@ -346,6 +346,9 @@ class WebSession(RenderTarget):
         router = self._router
         if router is not None:
             router._settled.append(self._note_navigated)  # noqa: SLF001 (the web's history)
+        #: the language, title and jobs' poller that the page shows, kept when an answer
+        #: couldn't carry their changes (`trigger_save`): the next answer sends them
+        self._unsent_parts: tuple[str, str, Markup] | None = None
 
     def _mark_loaded_again(self) -> None:
         self._is_loaded_again = True
@@ -501,13 +504,30 @@ class WebSession(RenderTarget):
             renderer.is_logging_out = False
             return renderer.logout_url
 
-    def trigger_action(self, widget_id: str) -> None:
+    def _trigger(self, widget_id: str | None) -> None:
         """Fire the `triggered` of one of this session's actions; ignore any other id."""
+        renderer = None if widget_id is None else self.renderers.get(widget_id)
+        if isinstance(renderer, WebActionRenderer):
+            renderer.dispatch("triggered", {})
+
+    def trigger_save(self, widget_id: str | None) -> None:
+        """Fire Save's own `triggered`, before the study is saved; ignore any other id.
+
+        Save's answer is the file, which can't carry what the action changed: the changes
+        wait in `pending`, with the parts of the page as they were (`_unsent_parts`), for
+        the next answer, as a job's do. The page asks for them once the file came.
+        """
         with self.lock:
-            renderer = self.renderers.get(widget_id)
-            if isinstance(renderer, WebActionRenderer):
-                # its fragments are dropped: the caller answers with a download or a reload
-                handle_event(renderer, "triggered", {})
+            main_view = self.main_view
+            if self._unsent_parts is None:
+                self._unsent_parts = (
+                    main_view.language,
+                    main_view.title,
+                    jobs_poller(main_view.jobs),
+                )
+            with collect_dirty() as dirty:
+                self._apply(functools.partial(self._trigger, widget_id))
+                self.pending.update(dirty)
 
     @property
     def _router(self) -> Router | None:
@@ -568,6 +588,7 @@ class WebSession(RenderTarget):
             with batch():
                 self._catch_up()
             self.take_pending()  # the whole page shows them
+            self._unsent_parts = None
             self._address = self._shown()  # the page's own: it loads at its address
             self._take_adds_entry()
             return self.main_view.renderer.page_html(
@@ -1009,36 +1030,61 @@ class WebSession(RenderTarget):
                 shutil.rmtree(directory)
         return Path(tempfile.mkdtemp(dir=table))
 
+    def _apply(self, apply: Callable[[], None]) -> None:
+        """Run `apply` against the tree, with the other sessions' changes that it reads."""
+        # the reactive methods run once for all of the event's changes, and of the other
+        # sessions' since the last request
+        with batch():
+            self._catch_up()
+            apply()
+        # e.g. New: once the reactive methods have run too
+        if self._is_loaded_again:
+            self._note_loaded_sources()
+        self._remove_replaced_uploads()
+
     def _respond(self, apply: Callable[[], None]) -> tuple[str, Moved | None]:
         """Run `apply` against the tree and return what changed, as `handle_event` does."""
         with self.lock:
-            main_view = self.main_view
-            language, title = main_view.language, main_view.title
-            poller = jobs_poller(main_view.jobs)
+            shown = self._shown_parts()
             with collect_dirty() as dirty:
-                # the reactive methods run once for all of the event's changes, and of the
-                # other sessions' since the last request, which it reads
-                with batch():
-                    self._catch_up()
-                    apply()
-                # e.g. New: once the reactive methods have run too
-                if self._is_loaded_again:
-                    self._note_loaded_sources()
-                self._remove_replaced_uploads()
-                # after: the event may hand changes over with `call_on_main_thread` too
-                body = render_dirty({**self.take_pending(), **dirty})
-            if main_view.title != title and isinstance(main_view.renderer, WebMainRenderer):
-                body += main_view.renderer.brand_html(oob=True)
-            if (main_view.language, main_view.title) != (language, title):
-                body += page_marker(main_view.language, main_view.title, oob=True)
-            if main_view.language != language and isinstance(main_view.renderer, WebMainRenderer):
-                body += main_view.renderer.user_menu_html(oob=True)  # its Log out's text
-                body += theme_menu_html(main_view.tr, oob=True)
-            if jobs_poller(main_view.jobs) != poller:
-                body += jobs_poller(main_view.jobs, oob=True)
-            body += self._downloads_marker()
-            # a new page goes in the browser's history
-            return body, self._moved_to()
+                self._apply(apply)
+                return self._answer(dirty, shown)
+
+    def _shown_parts(self) -> tuple[str, str, Markup]:
+        """Get the language, title and jobs' poller that the page shows, before a request."""
+        main_view = self.main_view
+        unsent, self._unsent_parts = self._unsent_parts, None
+        return unsent or (main_view.language, main_view.title, jobs_poller(main_view.jobs))
+
+    def _answer(
+        self, dirty: dict[str, WebRenderer[Any]], shown: tuple[str, str, Markup]
+    ) -> tuple[str, Moved | None]:
+        """Render what changed since the page showed `shown`, as `handle_event` returns it."""
+        main_view = self.main_view
+        language, title, poller = shown
+        # after: the event may hand changes over with `call_on_main_thread` too
+        body = render_dirty({**self.take_pending(), **dirty})
+        body += self._parts_html(language, title)
+        if jobs_poller(main_view.jobs) != poller:
+            body += jobs_poller(main_view.jobs, oob=True)
+        body += self._downloads_marker()
+        # a new page goes in the browser's history
+        return body, self._moved_to()
+
+    def _parts_html(self, language: str, title: str) -> Markup:
+        """Render the parts of the page that changed with the language or the title."""
+        main_view = self.main_view
+        renderer = main_view.renderer
+        assert isinstance(renderer, WebMainRenderer)  # the session rendered it on the web
+        body = Markup()
+        if main_view.title != title:
+            body += renderer.brand_html(oob=True)
+        if (main_view.language, main_view.title) != (language, title):
+            body += page_marker(main_view.language, main_view.title, oob=True)
+        if main_view.language != language:
+            body += renderer.user_menu_html(oob=True)  # its Log out's text
+            body += theme_menu_html(main_view.tr, oob=True)
+        return body
 
     def save_state(self, *, is_save: bool = False) -> tuple[str, bytes, str]:
         """Return a download name, the saved study (`save_study`'s) and its media type.
@@ -1066,31 +1112,49 @@ class WebSession(RenderTarget):
             media_type = "application/zip" if has_data(self.model) else "application/json"
             return safe_filename(name), path.read_bytes(), media_type
 
-    def load_state(self, filename: str, content: bytes) -> str | None:
-        """Load an uploaded state file; None once loaded, else the fragments to show.
+    def load_state(
+        self, trigger: str | None, filename: str, content: bytes
+    ) -> tuple[str, Moved | None] | None:
+        """Fire Open's own `triggered`, then load an uploaded state file.
 
-        On failure, a notification says why. A study with unsaved changes is loaded once the
-        user agrees to discard them (`MainView.ask_discard_changes`): the fragments show the
-        question, and its answer, a post of its own, loads the file. The file is uploaded
-        first, as the browser's picker sends it at once; one of another type, or too large,
-        is refused before the question.
+        None once loaded: the page reloads. Else what `handle_event` returns, with what the
+        action changed. On failure, a notification says why. A study with unsaved changes
+        is loaded once the user agrees to discard them (`MainView.ask_discard_changes`): the
+        fragments show the question, and its answer, a post of its own, loads the file. The
+        file is uploaded first, as the browser's picker sends it at once; one of another
+        type, or too large, is refused before the question.
         """
-        with self.lock, collect_dirty() as dirty:
-            main_view = self.main_view
-            extension = main_view.extension
-            if Path(filename).suffix != extension:
-                self._refuse_upload(filename, self._expected([extension]))
-            elif len(content) > MAX_STATE_SIZE:
-                self._refuse_upload(filename, main_view.tr("the file is too large"))
-            elif main_view.has_file_menu and main_view.has_unsaved_changes():
-                # kept until the answer, at most `MAX_STATE_SIZE` bytes; a session asking
-                # doesn't hibernate (`can_hibernate`), so it never needs saving
-                main_view.discard_changes.ask(
-                    functools.partial(self._open_upload, filename, content)
-                )
-            elif self._open_upload(filename, content):
-                return None
-            return render_dirty(dirty)
+        with self.lock:
+            shown = self._shown_parts()
+            opened = False
+
+            def apply() -> None:
+                nonlocal opened
+                self._trigger(trigger)
+                opened = self._load_upload(filename, content)
+
+            with collect_dirty() as dirty:
+                self._apply(apply)
+                if opened:
+                    # the whole page is sent next: rendering the fragments would be lost work
+                    return None
+                return self._answer(dirty, shown)
+
+    def _load_upload(self, filename: str, content: bytes) -> bool:
+        """Open an uploaded study, ask first, or refuse it, as `load_state` says; tell if opened."""
+        main_view = self.main_view
+        extension = main_view.extension
+        if Path(filename).suffix != extension:
+            self._refuse_upload(filename, self._expected([extension]))
+        elif len(content) > MAX_STATE_SIZE:
+            self._refuse_upload(filename, main_view.tr("the file is too large"))
+        elif main_view.has_file_menu and main_view.has_unsaved_changes():
+            # kept until the answer, at most `MAX_STATE_SIZE` bytes; a session asking
+            # doesn't hibernate (`can_hibernate`), so it never needs saving
+            main_view.discard_changes.ask(functools.partial(self._open_upload, filename, content))
+        else:
+            return self._open_upload(filename, content)
+        return False
 
     def _open_upload(self, filename: str, content: bytes) -> bool:
         """Open an uploaded study, or say in a notification why it can't; tell if it opened."""
@@ -1226,6 +1290,10 @@ class WebSession(RenderTarget):
                 self._catch_up()
             pending = render_dirty({**self.take_pending(), **dirty})
             self._remove_replaced_uploads()
+            # e.g. the title that Save's action changed: the page asks once Save's file came
+            unsent, self._unsent_parts = self._unsent_parts, None
+            if unsent is not None:
+                pending += self._parts_html(unsent[0], unsent[1])
             downloads = self._downloads_marker()
             poller = jobs_poller(self.main_view.jobs)
             return poller + pending + downloads, self._moved_to()
