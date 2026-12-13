@@ -61,10 +61,19 @@ the Open and Save actions transfer a study file. For request order and session l
   call (at most `MAX_STATE_SIZE`) until the answer, a post of its own. A second upload replaces
   them. A session that asks doesn't hibernate (an open dialog), so the bytes never need saving.
   A file of another type, or too large, is refused before the question.
+- **The action's own `triggered`.** Open and Save fire it first, as the other backends do.
+  When Open loads the file, the page reloads. Otherwise Open's answer also carries what the
+  action changed, such as the page shown and its address.
 - **Save and download a study.** The Save form sends `POST /_composeui/state/download` without
   htmx. The response contains the study file, and the session marks the study as saved.
   `GET /_composeui/state` downloads the study without marking it as saved. A link can request
   the file without an explicit Save action, and the user may never get the file.
+- **What Save's action changed.** The file can't carry it. `WebSession.trigger_save` keeps the
+  changed views in `pending`, as a job's callback does. It also keeps the language, the title
+  and the jobs' poller as the page shows them (`_unsent_parts`). The next answer sends the
+  changes and the new address. `page.js` asks for them (`GET /_composeui/jobs`) once Save's
+  answer came, which the `cui-saved-` cookie tells. When this request fails, such as to a
+  server that stopped, the changes come with the next answer.
 
 ## Downloads on the web
 

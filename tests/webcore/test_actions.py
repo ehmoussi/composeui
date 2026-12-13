@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -50,7 +51,9 @@ if TYPE_CHECKING:
     from starlette.applications import Starlette
     from starlette.testclient import TestClient
 
+    from composeui.core.jobs import Job
     from examples.pipeform import PipeMainView
+    from tests.pages import PagesMainView
     from tests.toolbar import ToolBarMainView
 
 
@@ -273,6 +276,120 @@ def test_save_downloads_a_study_opened_from_a_file_and_writes_none_on_the_server
     assert response.status_code == 200
     assert "ada.hello" in response.headers["content-disposition"]
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("unsaved", [False, True], ids=["refused", "asks-to-discard"])
+def test_open_s_action_shows_what_it_changed_with_a_file_not_opened_at_once(
+    pages_views: list[PagesMainView], pages_client: TestClient, *, unsaved: bool
+) -> None:
+    pages_client.get("/")
+    (main_view,) = pages_views
+    open_file = main_view.file_menu.open_file
+    open_file.triggered.connect(lambda: main_view.router.navigate("results"))
+    if unsaved:
+        main_view.router.inputs.name.text = "Bob"
+    filename = "study.pages" if unsaved else "study.txt"
+
+    response = pages_client.post(
+        "/_composeui/state",
+        files={"file": (filename, b"{}")},
+        data={"trigger": _action_id(open_file)},
+    )
+
+    assert "hx-refresh" not in response.headers
+    # the page that the action showed, at its address
+    assert response.headers["hx-push-url"] == "/results"
+    _swapped(response.text, _widget_id(main_view.router.renderer))
+    # and the question, or why the file was refused
+    shown = main_view.discard_changes if unsaved else main_view.notification
+    _swapped(response.text, _widget_id(shown.renderer))
+
+
+def test_open_s_action_starts_the_poller_of_the_job_it_starts(
+    pages_views: list[PagesMainView], pages_client: TestClient
+) -> None:
+    pages_client.get("/")
+    (main_view,) = pages_views
+    open_file = main_view.file_menu.open_file
+    release = threading.Event()
+
+    def work(_job: Job[None]) -> None:
+        release.wait(10)
+
+    def start() -> None:
+        main_view.jobs.start(work)
+
+    open_file.triggered.connect(start)
+
+    response = pages_client.post(
+        "/_composeui/state",
+        files={"file": ("study.txt", b"{}")},
+        data={"trigger": _action_id(open_file)},
+    )
+    release.set()
+    deadline = time.monotonic() + 10
+    while main_view.jobs.is_running and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+    assert not main_view.jobs.is_running
+    assert _swapped(response.text, "cui-jobs").attributes["hx-get"] == "/_composeui/jobs"
+
+
+def test_save_s_action_shows_what_it_changed_with_the_next_answer(
+    pages_views: list[PagesMainView], pages_client: TestClient
+) -> None:
+    pages_client.get("/")
+    (main_view,) = pages_views
+    save = main_view.file_menu.save
+
+    def show_results() -> None:
+        main_view.router.navigate("results")
+        main_view.set_language("fr")
+
+    save.triggered.connect(show_results)
+
+    response = pages_client.post("/_composeui/state/download", data={"trigger": _action_id(save)})
+    assert "attachment" in response.headers["content-disposition"]  # the file, nothing else
+    # as the page asks once the file came
+    polled = pages_client.get("/_composeui/jobs")
+
+    assert polled.headers["hx-push-url"] == "/results"
+    _swapped(polled.text, _widget_id(main_view.router.renderer))
+    assert _swapped(polled.text, "cui-page").attributes["data-language"] == "fr"
+
+
+# saved again before any other answer: the page still shows the poller of before the first
+@pytest.mark.parametrize("saves", [1, 2])
+def test_save_s_action_starts_the_poller_of_the_job_it_starts_with_the_next_answer(
+    pages_views: list[PagesMainView], pages_client: TestClient, saves: int
+) -> None:
+    pages_client.get("/")
+    (main_view,) = pages_views
+    save, submit = main_view.file_menu.save, main_view.router.inputs.submit
+    release = threading.Event()
+
+    def work(_job: Job[None]) -> None:
+        release.wait(10)
+
+    def start() -> None:
+        main_view.jobs.start(work)
+
+    save.triggered.connect(start)
+
+    pages_client.post("/_composeui/state/download", data={"trigger": _action_id(save)})
+    if saves == 2:
+        pages_client.post("/_composeui/state/download", data={"trigger": _action_id(save)})
+    # an event's answer, which sends the poller only if it isn't the one the page shows
+    response = pages_client.post(
+        f"/_composeui/widget/{_widget_id(submit.renderer)}", data={"event": "click"}
+    )
+    release.set()
+    deadline = time.monotonic() + 10
+    while main_view.jobs.is_running and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+    assert not main_view.jobs.is_running
+    assert _swapped(response.text, "cui-jobs").attributes["hx-get"] == "/_composeui/jobs"
 
 
 def test_the_file_menu_is_buttons_in_the_header(

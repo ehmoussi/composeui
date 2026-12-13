@@ -17,10 +17,11 @@
 (*                                                                         *)
 (* The kinds of request that check the flag can be the widget posts        *)
 (* ("click": a control or a dialog's answer), the route of Log out         *)
-(* ("logout"), the jobs poll ("poll"), the page's load ("page") and a      *)
-(* widget's fragment ("fragment"). `Checked` names those whose answer      *)
-(* checks it. An app's Save or Open doesn't log out: their routes are left *)
-(* out.                                                                    *)
+(* ("logout"), the jobs poll ("poll"), the page's load ("page"), a         *)
+(* widget's fragment ("fragment") and Open's upload ("open": the page      *)
+(* reloads when the study opens, else the answer checks it). `Checked`     *)
+(* names those whose answer checks it. Save's route is left out: its       *)
+(* answer is a file, and the page's next request, a poll, checks the flag. *)
 (*                                                                         *)
 (* The app's `on_log_out` (`mode`, the same for the whole behavior) does   *)
 (* one of six things: log out now, close then log out, ask first (then log *)
@@ -39,7 +40,7 @@ CONSTANTS
     MaxJobs,  \* the most log-out jobs at once: a user may click Log out again
     IgnoresUnderWay  \* a click on Log out while one is under way does nothing
 
-Kinds == {"click", "logout", "poll", "page", "fragment"}
+Kinds == {"click", "logout", "poll", "page", "fragment", "open"}
 Choices == {"now", "close", "ask", "askclose", "job", "stay"}
 
 VARIABLES
@@ -113,6 +114,7 @@ Act ==
             /\ Request("click", answer)
        \/ Request("page", "none")
        \/ Request("fragment", "none")
+       \/ Request("open", "none")
 
 \* the page polls while the jobs run, and until an answer follows their end:
 \* each one's callback sets the flag, which that answer clears

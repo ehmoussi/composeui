@@ -458,19 +458,31 @@
      next request gets one again. Another one, such as a study loaded, is given once. The
      press ends with the form's submit, or without it when released off the button. A
      submitted one ends once Save's answer came, which no event says of a download: its
-     answer sets a cookie (`SAVED_COOKIE`) that each answer after it looks for. Another
-     press or key ends it too. */
+     answer sets a cookie (`SAVED_COOKIE`) that each answer after it looks for, and a timer
+     until it came. Another press or key ends it too. The file carries none of the changes
+     that Save's own `triggered` made, such as the page shown: the server keeps them, and the
+     page asks for them once the answer came, so after the action. */
   /** @type {"pressed" | "submitted" | null} */
   var saving = null;
+  /* how often the page looks for Save's answer */
+  var SAVE_CHECK_MS = 200;
   /* the number of the post of the Save submitted last */
   var savePost = 0;
-  /* end a submitted Save once its answer came, and drop the cookie that says so */
+  /** @type {number | undefined} the timer looking for its answer, until it came */
+  var saveTimer;
+  /* once Save's answer came: end a submitted Save, drop the cookie that says so, and ask
+     for what its action changed */
   function checkSaveAnswered() {
-    if (saving !== "submitted") return;
+    if (saveTimer === undefined) return;
     var name = "cui-saved-" + PAGE_ID;
     if (document.cookie.split("; ").indexOf(name + "=" + savePost) < 0) return;
     document.cookie = name + "=; Max-Age=0; Path=/; SameSite=Strict";
-    saving = null;
+    window.clearInterval(saveTimer);
+    saveTimer = undefined;
+    if (saving === "submitted") saving = null;
+    // a failed request, such as to a server that stopped, leaves them to the next answer
+    htmx.ajax("get", "/_composeui/jobs", {target: "#cui-jobs", swap: "outerHTML"})
+      .catch(function () {});
   }
   document.addEventListener("pointerdown", function (event) {
     var target = /** @type {Element} */ (event.target);
@@ -637,6 +649,8 @@
     saving = "submitted";
     postNumber += 1;
     savePost = postNumber;
+    window.clearInterval(saveTimer);
+    saveTimer = window.setInterval(checkSaveAnswered, SAVE_CHECK_MS);
     var fields = /** @type {HTMLFormControlsCollection & {page: HTMLInputElement,
       post: HTMLInputElement}} */ (form.elements);
     fields.page.value = PAGE_ID;

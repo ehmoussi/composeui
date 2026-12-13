@@ -162,6 +162,17 @@ class _Run:
         assert isinstance(renderer, WebRenderer)
         self.request("POST", f"/_composeui/widget/{renderer.widget_id}", data={"event": event})
 
+    def open_file(self) -> None:
+        """Pick a file of another type with Open: refused, so the page stays unless it leaves."""
+        renderer = self.main_view.file_menu.open_file.renderer
+        assert isinstance(renderer, WebRenderer)
+        self.request(
+            "POST",
+            "/_composeui/state",
+            files={"file": ("study.txt", b"{}")},
+            data={"trigger": renderer.widget_id},
+        )
+
     def end_job(self) -> None:
         """Let the job end, and log its end once its thread is over, its callback run."""
         ended = threading.Event()
@@ -222,6 +233,14 @@ def _job_then_page(run: _Run) -> None:
     run.request("GET", "/")
 
 
+def _job_then_open(run: _Run) -> None:
+    """Pick a file with Open once the job's callback logged out, before the poll."""
+    run.log_out()
+    run.end_job()
+    run.open_file()
+    run.request("GET", "/")
+
+
 #: each run: the app's `mode`, its steps, and whether its page leaves for the proxy
 RUNS: dict[str, tuple[str, Callable[[_Run], None], bool]] = {
     "now": ("now", _now, True),
@@ -232,6 +251,7 @@ RUNS: dict[str, tuple[str, Callable[[_Run], None], bool]] = {
     "job": ("job", _job, True),
     "job-then-log-out": ("job", _job_then_log_out, True),
     "job-then-page": ("job", _job_then_page, True),
+    "job-then-open": ("job", _job_then_open, True),
 }
 
 

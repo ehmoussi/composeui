@@ -3325,6 +3325,49 @@ def test_back_leaves_the_runs_chosen_with_replace_in_one_step(browser: Browser) 
         expect(page.get_by_text("Submitted:")).to_be_hidden()
 
 
+class _SaveShowsResultsApp(WebApplication[PagesMainView]):
+    """Pages whose Save's own `triggered` goes to the results."""
+
+    def __init__(self) -> None:
+        super().__init__(build_main_view=PagesMainView)
+
+    @override
+    def setup_session(self, main_view: PagesMainView) -> None:
+        main_view.file_menu.save.triggered.connect(lambda: main_view.router.navigate("results"))
+
+
+def test_save_s_action_shows_what_it_changed_once_the_file_came(browser: Browser) -> None:
+    with (
+        _serve(_SaveShowsResultsApp().create_starlette_app()) as url,
+        browser.new_context(base_url=url) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+
+        with page.expect_download():
+            page.get_by_role("button", name="Save").click()
+
+        # the file carries none of it: the page asks once it came, with no other request
+        expect(page.get_by_text("Total: 0")).to_be_visible()
+        expect(page).to_have_url(f"{url}/results")
+
+
+def test_save_s_ask_for_what_its_action_changed_may_fail_without_an_error(page: Page) -> None:
+    # e.g. a server stopped right after Save: the next answer brings the changes
+    page.route("**/_composeui/jobs*", lambda route: route.abort())
+    page.goto("/")
+    # once htmx says that the request failed, and its promise was settled
+    page.evaluate(
+        "() => { window.cuiFailed = new Promise(done => document.addEventListener("
+        "'htmx:sendError', () => setTimeout(done))); }"
+    )
+
+    with page.expect_download():
+        page.get_by_role("button", name="Save").click()
+    page.evaluate("window.cuiFailed")
+    # `_no_browser_error` checks that no promise was left rejected
+
+
 def test_a_label_breaks_a_word_longer_than_its_page_rather_than_widening_it(
     pages_page: Page,
 ) -> None:
