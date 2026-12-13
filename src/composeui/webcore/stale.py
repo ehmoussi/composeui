@@ -8,6 +8,9 @@ a 404. A page before this check names no version: it reloads too.
 
 Save posts a form, which the browser follows: it gets a page that says the study wasn't saved,
 never a page that looks as if it was.
+
+A reload says why (`RELOADED_HEADER`), and the reloaded page says so (`reloaded_notice`), with
+whether its last action was lost: the server did nothing of a post that it answered this way.
 """
 
 from __future__ import annotations
@@ -21,15 +24,19 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, Response
 
 from composeui.core.translation import T, Translate, no_translation
+from composeui.webcore.markup import Html
 from composeui.webcore.page import (
     PAGE_VERSION,
+    RELOADED_HEADER,
     STALE_HEADER,
     VERSION_HEADER,
+    ReloadReason,
     follow_stopped_notice,
     get_notice_page,
 )
 
 if TYPE_CHECKING:
+    from markupsafe import Markup
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
     from composeui.webcore.style import StyleFiles
@@ -52,6 +59,9 @@ BACK_TEXT = T("Back to the app")
 #: a page that followed other sessions' changes, whose session went to disk or ended
 FOLLOW_STOPPED_MESSAGE = T("This page no longer shows the other users' changes.")
 RELOAD_TEXT = T("Reload")
+#: a post that the server answered with a reload: it did nothing of it
+ACTION_LOST_MESSAGE = T("Your last action wasn't done: do it again.")
+CLOSE_TEXT = T("Close")
 
 
 @attrs.frozen
@@ -66,6 +76,51 @@ class NoticeLook:
     #: the address of the app's icon, or None without one
     icon: Optional[str] = None
     translate: Translate = no_translation
+
+
+def reload_response(reason: ReloadReason) -> Response:
+    """Get the answer that reloads the page, for `reason`, which the reloaded page says."""
+    headers = {**_NO_STORE, "HX-Refresh": "true", STALE_HEADER: "true"}
+    return Response(headers={**headers, RELOADED_HEADER: reason.value})
+
+
+def reloaded_notice(translate: Translate) -> Markup:
+    """Get what a page says once reloaded for a `ReloadReason`, in a template.
+
+    `page.js` shows its heading for the reason: in a modal dialog when a post was answered
+    with the reload, as the user's last action wasn't done, else in a toast in a corner. Each
+    text of the server, translated here.
+    """
+    headings = Html(
+        '<span data-reason="{ended}">{ended_text}</span>'
+        '<span data-reason="{outdated}">{outdated_text}</span>'
+        '<span data-reason="{updated}">{updated_text}</span>'
+    ).format(
+        ended=ReloadReason.ENDED.value,
+        ended_text=translate(ENDED_HEADING),
+        outdated=ReloadReason.OUTDATED.value,
+        outdated_text=translate(OUTDATED_HEADING),
+        updated=ReloadReason.UPDATED.value,
+        updated_text=translate(UPDATED_HEADING),
+    )
+    close = translate(CLOSE_TEXT)
+    # an alert dialog of its own, never `data-dialog`: closing it posts nothing to the app
+    return Html(
+        '<template id="cui-reloaded">'
+        '<div class="toast toast-end z-50" data-cui="reloaded">'
+        '<div role="status" class="alert alert-info alert-soft text-sm">'
+        "{headings}"
+        '<button type="button" class="btn btn-ghost btn-xs" data-close-reloaded>{close}</button>'
+        "</div></div>"
+        '<dialog class="modal" data-cui="reloaded" role="alertdialog"'
+        ' aria-labelledby="cui-reloaded-heading" aria-describedby="cui-reloaded-action">'
+        '<div class="modal-box">'
+        '<h2 id="cui-reloaded-heading" class="text-lg font-bold">{headings}</h2>'
+        '<p id="cui-reloaded-action" class="py-4">{action_lost}</p>'
+        '<div class="modal-action">'
+        '<button type="button" class="btn btn-primary" autofocus data-close-reloaded>{close}'
+        "</button></div></div></dialog></template>"
+    ).format(headings=headings, close=close, action_lost=translate(ACTION_LOST_MESSAGE))
 
 
 def back_link(request: Request) -> str:
@@ -140,7 +195,7 @@ def _stale_answer(scope: Scope) -> Callable[[], Response] | None:
     if headers.get("hx-request") == "true" or version is not None:
         if version == PAGE_VERSION:
             return None  # a page of this version: reloading it would ask the same again
-        return lambda: Response(headers={**_NO_STORE, "HX-Refresh": "true", STALE_HEADER: "true"})
+        return lambda: reload_response(ReloadReason.UPDATED)
     if scope["method"] == "POST" and headers.get("sec-fetch-mode") == "navigate":
         request = Request(scope)
         return lambda: notice_response(request, UPDATED_HEADING, NOT_SAVED_MESSAGE)

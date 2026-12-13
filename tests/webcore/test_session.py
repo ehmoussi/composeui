@@ -522,6 +522,7 @@ def test_a_request_without_a_live_session_reloads_the_page(
         assert response.status_code == 200
         assert response.headers["hx-refresh"] == "true"
         assert response.headers["x-composeui-stale"] == "true"  # each request gets it again
+        assert response.headers["x-composeui-reloaded"] == "ended"  # the reloaded page says so
         assert response.text == ""
     for downloaded in downloads:
         assert downloaded.status_code == 303
@@ -1941,6 +1942,8 @@ def test_a_page_of_an_ended_session_reloads_rather_than_act_on_the_new_one(
     )
 
     assert stale.headers["hx-refresh"] == "true"
+    # the cookie's session lives on: it may be the page's, woken from the disk
+    assert stale.headers["x-composeui-reloaded"] == "outdated"
     # never the cookie's session's page, which would look saved
     assert stale_save.status_code == 409
     assert "This page is out of date" in stale_save.text
@@ -2111,7 +2114,8 @@ def test_with_a_session_per_tab_exit_ends_its_tab_s_session_only() -> None:
         _type_name(browser, second, "Bob", second_tab)
 
     assert exited.headers["hx-redirect"] == "/"
-    assert stale.headers["hx-refresh"] == "true"  # ended
+    assert stale.headers["hx-refresh"] == "true"
+    assert stale.headers["x-composeui-reloaded"] == "ended"
     assert second.form.name.text == "Bob"
 
 

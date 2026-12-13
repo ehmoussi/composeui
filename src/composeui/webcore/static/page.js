@@ -489,11 +489,95 @@
   document.addEventListener("htmx:beforeOnLoad", function (event) {
     var xhr = event.detail.xhr;
     checkSaveAnswered();
-    if (saving !== null && xhr.getResponseHeader("HX-Refresh") === "true" &&
-        xhr.getResponseHeader("X-ComposeUI-Stale") === "true") {
+    if (xhr.getResponseHeader("HX-Refresh") !== "true") return;
+    if (saving !== null && xhr.getResponseHeader("X-ComposeUI-Stale") === "true") {
       event.preventDefault();
+      return;
     }
+    keepReloadReason(xhr.getResponseHeader("X-ComposeUI-Reloaded"),
+      event.detail.requestConfig.verb === "post");
   });
+  /* A reload that says why (`X-ComposeUI-Reloaded`, `webcore/stale.py`) is kept for the
+     page that comes back in this tab, which says so: `sessionStorage` is the tab's. The
+     server did nothing of a post that it answered this way: its action was lost. Of two
+     reloads before the page goes, "ended" wins, as it says the most, and a lost action
+     stays lost. A reload kept until the next page of the tab, if this one never comes. */
+  var RELOADED_KEY = "cui-reloaded";
+  /** @typedef {{reason: string, actionLost: boolean}} Reloaded */
+  /** @returns {Reloaded | null} */
+  function keptReload() {
+    return /** @type {Reloaded | null} */ (
+      JSON.parse(sessionStorage.getItem(RELOADED_KEY) || "null"));
+  }
+  /** @param {string | null} reason @param {boolean} isPost */
+  function keepReloadReason(reason, isPost) {
+    if (!reason) return;
+    try {
+      var kept = keptReload();
+      /** @type {Reloaded} */
+      var reloaded = {
+        reason: kept !== null && kept.reason === "ended" ? kept.reason : reason,
+        actionLost: isPost || (kept !== null && kept.actionLost),
+      };
+      sessionStorage.setItem(RELOADED_KEY, JSON.stringify(reloaded));
+    } catch (error) {
+      // storage refused: the page reloads without a word, as it would without it
+    }
+  }
+  /* the reloaded page shows the server's notice (`reloaded_notice`) once, for the reason
+     kept: when an action was lost, an alert dialog, which the user can't miss and a screen
+     reader announces, else a toast in a corner. It runs after `openDialogs`: the dialog then
+     goes above an app's dialog open on the page, which leaves the rest of the page inert. */
+  function showReloaded() {
+    var template = /** @type {HTMLTemplateElement | null} */ (
+      document.getElementById("cui-reloaded"));
+    if (template === null) return;  // e.g. a notice page: the next page says it
+    /** @type {Reloaded | null} */
+    var reloaded = null;
+    try {
+      reloaded = keptReload();
+      sessionStorage.removeItem(RELOADED_KEY);
+    } catch (error) {
+      return;
+    }
+    if (reloaded === null) return;
+    var reason = reloaded.reason;
+    var shown = template.content.querySelector(reloaded.actionLost ? "dialog" : "div");
+    var element = /** @type {HTMLElement} */ (/** @type {HTMLElement} */ (shown).cloneNode(true));
+    var isKnown = false;
+    element.querySelectorAll("[data-reason]").forEach(function (heading) {
+      if (/** @type {HTMLElement} */ (heading).dataset.reason === reason) isKnown = true;
+      else heading.remove();
+    });
+    if (!isKnown) return;  // a reason of another version, which this page has no heading for
+    document.body.appendChild(element);
+    if (!(element instanceof HTMLDialogElement)) {
+      /** @type {HTMLElement} */ (element.querySelector("[data-close-reloaded]"))
+        .addEventListener("click", function () { element.remove(); });
+      return;
+    }
+    var dialog = element;
+    /* Escape closes it alone. Left to the browser, it would close an app's dialog opened
+       with it too: dialogs opened without the user's gesture close together, and the app's
+       posts its cancel. Before any other listener of the page, which would act on it. Only
+       while it has the focus: an app's dialog opened above it later takes its own Escape.
+       Another close request, such as Android's back gesture, still closes them together. */
+    /** @param {KeyboardEvent} event */
+    function closeOnEscape(event) {
+      if (event.key !== "Escape" || !dialog.contains(document.activeElement)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      dialog.close();
+    }
+    window.addEventListener("keydown", closeOnEscape, true);
+    dialog.addEventListener("close", function () {
+      window.removeEventListener("keydown", closeOnEscape, true);
+      dialog.remove();
+    });
+    /** @type {HTMLElement} */ (dialog.querySelector("[data-close-reloaded]"))
+      .addEventListener("click", function () { dialog.close(); });
+    dialog.showModal();
+  }
   /**
    * Fetch one of the app's own addresses, naming the page's version; reload the page as
    * htmx does when the answer asks for it.
@@ -510,6 +594,7 @@
       checkSaveAnswered();
       if (response.headers.get("HX-Refresh") === "true") {
         if (saving === null || response.headers.get("X-ComposeUI-Stale") !== "true") {
+          keepReloadReason(response.headers.get("X-ComposeUI-Reloaded"), false);
           location.reload();
         }
         throw new Error("Reloading");
@@ -1879,6 +1964,7 @@
   document.addEventListener("toggle", placeHelp, true);
   document.addEventListener("DOMContentLoaded", function () {
     openDialogs();
+    showReloaded();
     startDownloads();
     syncNotifications();
     syncCharts();

@@ -39,6 +39,7 @@ from composeui.webcore.page import (
     reload_poller,
 )
 from composeui.webcore.rendertarget import _RENDER_TARGET, RenderTarget, call_in_session
+from composeui.webcore.stale import reloaded_notice
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -664,6 +665,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
                 self.downloads.tickets(), url=str if target is None else target.url
             ),
             style_links=style_links,
+            reloaded_notice=reloaded_notice(self._view.tr),
         )
 
     def _app_icon_url(self) -> str | None:

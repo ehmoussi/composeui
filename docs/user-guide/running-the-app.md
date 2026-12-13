@@ -530,7 +530,10 @@ For a fuller example, see [`src/examples/webhello.py`](../../src/examples/webhel
 - **One app state per browser.** A signed session cookie gives each browser its own main
   view. The tabs of one browser share it, unless each tab has a session of its own (see
   [A session per tab](#a-session-per-tab)). A tab still on a page of an ended session, such as
-  one from before the server restarted, reloads when the user acts on it.
+  one from before the server restarted, reloads when the user acts on it. The reloaded page
+  says why, such as "Your session ended". When the reload answered the user's action, such as
+  a click or a typed value, a dialog says that the action wasn't done. Otherwise, a notice in a
+  corner says why.
 - **Each session wires its own views.** Connect the signals in the views'
   `__attrs_post_init__`, as the quickstart does: each session builds its views, so each gets
   its connections. Two other places also run once per session:

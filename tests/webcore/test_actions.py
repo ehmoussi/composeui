@@ -552,6 +552,7 @@ def test_the_open_upload_fires_its_action_then_loads(
 
     assert len(triggered) == 1
     assert response.headers["hx-refresh"] == "true"
+    assert "x-composeui-reloaded" not in response.headers  # nothing was lost
     assert main_view.form.name.text == "Zoe"
 
 
@@ -800,6 +801,10 @@ def test_the_language_menu_swaps_in_the_translated_widgets(
     # a page loaded now shows them in French too
     page = pipe_client.get("/").text
     assert _element(page, "cui-theme-system").text == "Système"
+    # and what it says once reloaded because its session ended (`page.js` picks a line)
+    notice = _element(page, "cui-reloaded").text
+    assert "Votre session a pris fin" in notice
+    assert "Votre dernière action n'a pas été faite" in notice
 
 
 @define_view
