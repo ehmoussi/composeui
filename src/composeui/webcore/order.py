@@ -30,21 +30,64 @@ ORDER_TIMEOUT = 2.0
 MAX_PAGES = 32
 _PAGE_PATTERN = re.compile(r"[0-9a-f]{32}")
 _POST_PATTERN = re.compile(r"[1-9][0-9]{0,8}")
-#: the numbers a page's posts are remembered by, to tell a post sent twice
-_MAX_SEEN = 1024
+#: the numbers below a page's highest that it may still send, e.g. a post overtaken by the
+#: next one: a number lower still is taken as sent, and a post with it refused. A page posts
+#: once per gesture, and a late post holds the next ones only `ORDER_TIMEOUT`: 64 later posts
+#: never overtake one
+_MAX_HOLES = 64
 
 
 class DuplicatePostError(Exception):
     """A post with a number already handled, or being handled: it has no effect to repeat."""
 
 
+class _Page:
+    """What a session knows of one page's posts: the next to handle, and those admitted.
+
+    The posts admitted are those up to `highest`, but for `holes`: none, in the usual
+    order, rather than a number per post.
+    """
+
+    __slots__ = ("highest", "holes", "next")
+
+    def __init__(self) -> None:
+        #: the number of the post whose turn it is
+        self.next = 1
+        #: the highest number admitted
+        self.highest = 0
+        #: the numbers below `highest` not admitted yet, the lowest first: None for none
+        self.holes: dict[int, None] | None = None
+
+    def admit(self, number: int) -> None:
+        """Admit the post with `number`; raise `DuplicatePostError` for one admitted before."""
+        if number > self.highest:
+            # kept: the holes among the `_MAX_HOLES` numbers below this one
+            lowest = number - _MAX_HOLES
+            holes = self.holes if self.holes is not None and self.highest > lowest else {}
+            while holes:
+                # numbers come in order: the first holes are the lowest
+                first = next(iter(holes))
+                if first >= lowest:
+                    break
+                del holes[first]
+            # the numbers skipped may still come: e.g. a field's post, overtaken by a click's
+            holes.update(dict.fromkeys(range(max(self.highest + 1, lowest), number)))
+            self.holes = holes or None
+            self.highest = number
+        elif self.holes is not None and number in self.holes:
+            del self.holes[number]
+            if not self.holes:
+                self.holes = None
+        else:
+            raise DuplicatePostError
+
+
 class PostOrder:
     """The order of a session's posts: the next number to handle, for each of its pages."""
 
     def __init__(self) -> None:
-        self._next: OrderedDict[str, int] = OrderedDict()
-        #: the numbers of each page's posts admitted, the oldest first
-        self._seen: dict[str, OrderedDict[int, None]] = {}
+        #: each page's posts, the page used least recently first
+        self._pages: OrderedDict[str, _Page] = OrderedDict()
         # made in the event loop, by the first post that waits its turn
         self._turn: asyncio.Condition | None = None
 
@@ -64,35 +107,41 @@ class PostOrder:
         if self._turn is None:
             self._turn = asyncio.Condition()
         turn = self._turn
-        if page not in self._next:
-            self._keep(page, 1)
-        self._next.move_to_end(page)
         # no `await` since the check: two arrivals can't both pass it
-        seen = self._seen.setdefault(page, OrderedDict())
-        if number in seen:
-            raise DuplicatePostError
-        seen[number] = None
-        if len(seen) > _MAX_SEEN:
-            seen.popitem(last=False)
+        self._page(page).admit(number)
         async with turn:
             # a page forgotten meanwhile has no turn to wait for
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(
-                    turn.wait_for(lambda: self._next.get(page, number) >= number), ORDER_TIMEOUT
+                    turn.wait_for(lambda: self._is_turn(page, number)), ORDER_TIMEOUT
                 )
         try:
             yield
         finally:
             async with turn:
                 # one handled after its turn timed out leaves the later ones' turns
-                self._keep(page, max(self._next.get(page, 1), number + 1))
+                kept = self._pages.get(page)
+                if kept is None:
+                    # forgotten meanwhile: known again from this post
+                    kept = self._page(page)
+                    kept.admit(number)
+                kept.next = max(kept.next, number + 1)
                 turn.notify_all()
 
-    def _keep(self, page: str, number: int) -> None:
-        self._next[page] = number
-        if len(self._next) > MAX_PAGES:
-            forgotten, _ = self._next.popitem(last=False)
-            self._seen.pop(forgotten, None)
+    def _page(self, page: str) -> _Page:
+        """Get `page`'s posts, now its most recently used; past `MAX_PAGES`, forget one."""
+        kept = self._pages.get(page)
+        if kept is None:
+            kept = self._pages[page] = _Page()
+            if len(self._pages) > MAX_PAGES:
+                self._pages.popitem(last=False)
+        else:
+            self._pages.move_to_end(page)
+        return kept
+
+    def _is_turn(self, page: str, number: int) -> bool:
+        kept = self._pages.get(page)
+        return kept is None or kept.next >= number
 
 
 def form_order(form: Mapping[str, object]) -> dict[str, str]:
