@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     from starlette.requests import Request
 
     from composeui.core.client import User
-    from composeui.webcore.session import SessionStore, WebSession
+    from composeui.webcore.session import Moved, SessionStore, WebSession
     from composeui.webcore.style import StyleFiles
     from composeui.webcore.users import UserHeaders
 
@@ -423,18 +423,21 @@ def _page_response(request: Request, session: WebSession, html: str) -> Response
 
 
 def _widget_response(
-    request: Request, session: WebSession, body: str, path: str | None
+    request: Request, session: WebSession, body: str, moved: Moved | None
 ) -> Response:
     """Answer a widget request with the fragments it changed, `body`, and its page."""
     logout_url = session.take_log_out()
     if session.closed or logout_url is not None:
         return _leave(request, session, logout_url or "/")
-    return HTMLResponse(body, headers=_pushed(session, path))
+    return HTMLResponse(body, headers=_pushed(session, moved))
 
 
-def _pushed(session: WebSession, path: str | None) -> dict[str, str]:
+def _pushed(session: WebSession, moved: Moved | None) -> dict[str, str]:
     """Get a response's headers: a navigation puts the new page's address in the history."""
-    return _NO_STORE if path is None else {**_NO_STORE, "HX-Push-Url": session.url(path)}
+    if moved is None:
+        return _NO_STORE
+    header = "HX-Replace-Url" if moved.replaces else "HX-Push-Url"
+    return {**_NO_STORE, header: session.url(moved.path)}
 
 
 #: the digits of the most files a page's `count` can say
@@ -740,22 +743,23 @@ def _follow_poll(request: Request) -> Response:
         followed = session.follow()
     if session is None or followed is None:
         return follow_stopped_response(request)
-    body, path, keeps_live = followed
+    body, moved, keeps_live = followed
     if keeps_live:
         store.visit(session_id, user_id, browser)
-    return _polled(request, session, body, path)
+    return _polled(request, session, body, moved)
 
 
-def _polled(request: Request, session: WebSession, body: str, path: str | None) -> Response:
+def _polled(request: Request, session: WebSession, body: str, moved: Moved | None) -> Response:
     """Answer a poll with `body`, or leave if the polled changes logged the user out.
 
-    A polled change that navigated, such as a job's callback, pushes the page's `path` too.
+    A polled change that navigated, such as a job's callback, puts the page's address in
+    the history too (`moved`).
     """
     # e.g. a job's callback logged the user out: the page doesn't wait for a click
     logout_url = session.take_log_out()
     if logout_url is not None:
         return _leave(request, session, logout_url)
-    return HTMLResponse(body, headers=_pushed(session, path))
+    return HTMLResponse(body, headers=_pushed(session, moved))
 
 
 def state_download(request: Request) -> Response:

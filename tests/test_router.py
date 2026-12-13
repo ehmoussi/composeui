@@ -241,6 +241,91 @@ def test_back_skips_the_pages_that_callbacks_sent_the_user_through() -> None:
     assert _page(router) == ("inputs", {})
 
 
+def test_a_navigation_with_replace_takes_the_place_of_the_page_shown() -> None:
+    router = PagesRouter()
+    router.navigate("inputs", {"name": "tube"})  # e.g. as the app starts
+    history = NavigationHistory(router)
+    router.navigate("inputs", replace=True)
+    history.back()  # nothing before the first page shown, even replaced
+    assert _page(router) == ("inputs", {})
+    router.navigate("results", {"run": "1"})
+    for run in ("2", "3", "4"):
+        router.navigate("results", {"run": run}, replace=True)
+    history.back()
+    assert _page(router) == ("inputs", {})  # in one step, not through each run
+    history.forward()
+    assert _page(router) == ("results", {"run": "4"})
+
+    history.back()
+    router.navigate("inputs", {"name": "pipe"}, replace=True)
+    history.forward()  # as a browser's: the pages ahead stay
+    assert _page(router) == ("results", {"run": "4"})
+    history.back()
+    assert _page(router) == ("inputs", {"name": "pipe"})
+
+
+@pytest.mark.parametrize(
+    ("replaces", "callback_replaces"), [(False, True), (True, False), (True, True)]
+)
+def test_one_navigation_without_replace_in_a_row_of_them_adds_an_entry(
+    *, replaces: bool, callback_replaces: bool
+) -> None:
+    router = PagesRouter()
+    history = NavigationHistory(router)
+    router.navigate("results", {"run": "0"})
+
+    def choose_a_run(route: str) -> None:
+        if route == "results" and "run" not in router.current_query:
+            router.navigate("results", {"run": "1"}, replace=callback_replaces)
+
+    router.route_changed.connect(choose_a_run)
+    router.navigate("results", replace=replaces)
+    assert _page(router) == ("results", {"run": "1"})
+    history.back()
+    before = ("inputs", {}) if replaces and callback_replaces else ("results", {"run": "0"})
+    assert _page(router) == before
+
+
+def test_a_navigation_that_changes_nothing_adds_no_entry() -> None:
+    router = PagesRouter()
+    history = NavigationHistory(router)
+    # e.g. a callback that writes the query as the page reads it, already so
+    router.route_changed.connect(lambda route: router.navigate(route, router.current_query))
+    router.navigate("results", {"run": "1"})
+    router.navigate("results", {"run": "2"}, replace=True)
+    history.back()
+    assert _page(router) == ("inputs", {})
+
+
+def test_a_page_whose_callback_sends_the_user_back_adds_no_entry() -> None:
+    router = PagesRouter()
+    history = NavigationHistory(router)
+    router.navigate("results", {"run": "1"})
+    # e.g. a link to a run deleted since: its page sends the user back where they were
+    router.route_changed.connect(
+        lambda _route: (
+            router.navigate("results", {"run": "1"})
+            if router.current_query == {"run": "gone"}
+            else None
+        )
+    )
+    router.navigate("results", {"run": "gone"})
+    assert _page(router) == ("results", {"run": "1"})
+    history.back()  # in one step: the run shown stays one entry
+    assert _page(router) == ("inputs", {})
+
+
+def test_each_history_of_a_router_keeps_the_pages_shown() -> None:
+    router = PagesRouter()
+    histories = [NavigationHistory(router), NavigationHistory(router)]  # e.g. rendered again
+    router.navigate("results", {"run": "1"})
+    for history in histories:
+        history.back()
+        assert _page(router) == ("inputs", {})
+        history.forward()
+        assert _page(router) == ("results", {"run": "1"})
+
+
 def test_a_query_never_holds_the_web_s_tab() -> None:
     router = PagesRouter()
     with pytest.raises(ValueError, match="'tab'"):

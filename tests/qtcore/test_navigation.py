@@ -231,6 +231,7 @@ def test_back_and_forward_keys_show_again_the_pages_shown_before(qtbot: QtBot) -
         window.activateWindow()
     view.router.navigate("results", {"run": "1"})
     view.router.navigate("results", {"run": "2"})
+    view.router.navigate("results", {"run": "3"}, replace=True)  # in place of run 2
 
     _press(qtbot, window, QKeySequence.StandardKey.Back)
     assert (view.router.current_route, view.router.current_query) == ("results", {"run": "1"})

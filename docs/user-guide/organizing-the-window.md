@@ -50,8 +50,10 @@ The page shown is navigation, not study data: saving, opening, and New leave it 
 Qt docks the toolbar as a `QToolBar`. Textual shows a row of buttons at the top. The web puts the
 toolbar in the page header, with a web address per page. Each page shown goes in the browser's
 history: Back and Forward show the page again. A page that code shows outside a request, such as
-in a job's `finished` callback, goes in the history too, with the update that shows it. A middle
-click, or a click with Ctrl, on a toolbar entry opens its page in a new tab of the browser.
+in a job's `finished` callback, goes in the history too, with the update that shows it. A page
+that code shows with `replace` takes the place of the current entry instead (see
+[Links between pages](#links-between-pages)). A middle click, or a click with Ctrl, on a toolbar
+entry opens its page in a new tab of the browser.
 
 Qt and Textual keep a history of the pages shown too, for Back and Forward:
 
@@ -85,6 +87,14 @@ A page can show one record of many, such as one run among the runs. A query says
 `navigate("run", {"run": "42"})` shows the page on the route `run`, and the page reads the
 query in `current_query`. A new query on the same page is a change too: `route_changed` emits
 the route again. The toolbar's entries show their pages without a query.
+
+Each navigation adds an entry to the history, which Back leaves. A choice that only refines what
+the page shows, such as a run chosen in a list, can replace the current entry instead:
+`navigate("runs", {"run": "42"}, replace=True)`. Then Back leaves the page in one step, and does
+not go through each run chosen. Forward still shows the pages that Back left. When the callbacks
+of `route_changed` navigate too, one navigation without `replace` that changes the page or its
+query is enough to add an entry. On the web, `replace` replaces the browser's address in its
+history. Qt and Textual replace the page shown in their own history.
 
 A `LinkView` is a link to a page, with its `text`, its `route`, and its `query`. A click shows
 the page, then emits `clicked`. A link without a route only emits `clicked`, as a button does.
