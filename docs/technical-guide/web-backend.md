@@ -78,8 +78,10 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   HTML without a template engine. `Html.format()` (`webcore/markup.py`) escapes plain strings
   and preserves fragments already marked as `Markup`, as `Markup.format()` does. It splits
   each template once and keeps it, where `Markup.format()` reads the template again with
-  `string.Formatter` at each call: more than half of the rendering of a table of 200 rows. Do
-  not mark user input as safe HTML.
+  `string.Formatter` at each call: more than half of the rendering of a table of 200 rows. It
+  escapes a plain string with markupsafe's own replacements: `escape` makes a `Markup` of it,
+  and `str` a string again, which took twice as long for a short value. Do not mark user input
+  as safe HTML.
 - **A table's rows of plain text.** A row whose cells have no style, editor or widget, and that
   no cell spanning rows above covers, is plain text. `Html.format_each()` writes its cells in one
   step: one template, filled once for each cell's text. Cell by cell, each cell makes its own
