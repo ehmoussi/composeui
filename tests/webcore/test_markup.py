@@ -83,6 +83,7 @@ _VALUES = [
     '"',
     "'",
     "&amp;",
+    "&<>'\"",
     "x",
     Markup("<em>kept</em>"),
     Html("<em>made</em>"),
@@ -116,6 +117,10 @@ def _outcome(template: Markup, args: list[Any], kwargs: dict[str, Any]) -> _Outc
     kwargs=st.fixed_dictionaries({"a": st.sampled_from(_VALUES), "b": st.sampled_from(_VALUES)}),
 )
 @example(pieces=["<td>", "{}", "}}"], args=["<script>", "x"], kwargs={"a": "", "b": ""})
+# each character that escaping replaces, in an attribute and in a text
+@example(
+    pieces=['<td a="', "{}", '">', "{a}"], args=["&<>'\"", "x"], kwargs={"a": "&<>'\"", "b": ""}
+)
 # automatic and numbered fields mixed, which `Markup.format` refuses
 @example(pieces=["{}", "{0}"], args=["x", "x"], kwargs={"a": "", "b": ""})
 @example(pieces=["{a}"], args=["x", "x"], kwargs={"a": _Mass(), "b": ""})

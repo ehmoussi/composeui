@@ -58,7 +58,17 @@ def _escaped(value: Any) -> str:
     # `hasattr` and their calls, a `Markup` took 4 times as long, a number 3 times (#519)
     kind = type(value)
     if kind is str:
-        return str(escape(value))
+        # markupsafe's own replacements (`_native._escape_inner`, which its C version
+        # matches): through `escape`, which makes a `Markup`, and `str`, which makes a text of
+        # it again, a short value took twice as long
+        text: str = value
+        return (
+            text.replace("&", "&amp;")
+            .replace(">", "&gt;")
+            .replace("<", "&lt;")
+            .replace("'", "&#39;")
+            .replace('"', "&#34;")
+        )
     if kind is Markup or kind is Html or kind is int:
         return str(value)
     if hasattr(value, "__html_format__"):
@@ -92,7 +102,8 @@ class Html(Markup):
                 written.append(_escaped(args[field]))
             elif field is not None:
                 written.append(_escaped(kwargs[field]))
-        return self.__class__("".join(written))
+        # not `Markup.__new__`, which looks for an `__html__` that a `str` never has
+        return str.__new__(self.__class__, "".join(written))
 
     def format_each(self, values: Iterable[Any]) -> Self:
         """Fill a template of one field once for each of `values`, each value escaped.
@@ -108,4 +119,5 @@ class Html(Markup):
             raise ValueError(message)
         before = "".join(text for text, _field in parts[: fields[0] + 1])
         after = "".join(text for text, _field in parts[fields[0] + 1 :])
-        return self.__class__("".join([before + _escaped(value) + after for value in values]))
+        written = "".join([before + _escaped(value) + after for value in values])
+        return str.__new__(self.__class__, written)  # as `format` does
