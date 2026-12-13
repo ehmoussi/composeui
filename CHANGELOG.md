@@ -745,6 +745,9 @@ backends' modules included, can change in any release without an entry here.
   page showed it, as the other events do. Save then sends no file and shows a notification.
   An upload to a hidden file field or table is refused too. Before, they acted.
 
+- On the web, Open shows the study it opened by swapping the views that changed, as the answer
+  to the discard question already did. Before, Open reloaded the whole page.
+
 - On the web, the page shows what Open's and Save's own `triggered` changed, such as another
   page. Before, Open dropped these changes when it refused the file or asked to discard
   unsaved changes, and Save dropped them always. The browser then showed the previous page at

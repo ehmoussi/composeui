@@ -65,9 +65,9 @@ the Open and Save actions transfer a study file. For request order and session l
   Their post names the action (`trigger`), which must be an Open or a Save action that the
   page lets act. Otherwise, Open answers 400 and loads nothing. Save answers 204 without the
   file, and a notification says that the study wasn't saved. The next answer draws the
-  action as it now is.
-  When Open loads the file, the page reloads. Otherwise Open's answer also carries what the
-  action changed, such as the page shown and its address.
+  action as it now is. Open's answer carries what the action and the study changed, such as
+  the page shown and its address, as any event's answer does: the page doesn't reload when the
+  study opens.
 - **Save and download a study.** The Save form sends `POST /_composeui/state/download` without
   htmx. The response contains the study file, and the session marks the study as saved.
   `GET /_composeui/state` downloads the study without marking it as saved. A link can request

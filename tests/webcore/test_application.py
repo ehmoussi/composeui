@@ -191,9 +191,9 @@ def test_a_saved_study_brings_its_database_to_another_browser() -> None:
             "/_composeui/state", files={"file": ("study.hello", saved.content)}, data=open_file
         )
 
-        assert response.headers["hx-refresh"] == "true"
         assert bob_view.form.name.text == "Ada"
         assert bob_view.summary.text == "Alice, Ada"
+        assert "Alice, Ada" in response.text  # the model's signal changed it as the study opened
         sign_as(bob, bob_view, "Bob")
         assert bob_view.summary.text == "Alice, Ada, Bob"
         # the views' state alone isn't a study of this app: it would lose the signatures

@@ -2898,24 +2898,26 @@ def test_a_page_whose_save_downloaded_its_study_reloads_when_its_server_restarts
     context.close()
 
 
-def test_a_study_opened_while_save_is_pressed_reloads_the_page_at_once(page: Page) -> None:
+def test_a_study_opened_while_save_is_pressed_shows_at_once_without_a_reload(
+    page: Page,
+) -> None:
     page.goto("/")  # no unsaved changes: Open doesn't ask to discard them
+    page.evaluate("window.cuiKept = true")  # gone with the page, if it reloads
     study = json.dumps({"form": {"name": {"text": "Zoe"}}}).encode()
     box = page.get_by_role("button", name="Save").bounding_box()
     assert box is not None
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     page.mouse.down()
 
-    # e.g. a large file, whose upload ends as the user presses Save: the page then shows the
-    # study loaded, as no later request of the page would ask for a reload again
-    with page.expect_event("load"):
-        page.get_by_label("Open").set_input_files(
-            {"name": "zoe.hello", "mimeType": "application/json", "buffer": study}
-        )
-    page.mouse.up()
+    # e.g. a large file, whose upload ends as the user presses Save: the answer swaps the
+    # study's views, which no reload put off while Save is pressed would show
+    page.get_by_label("Open").set_input_files(
+        {"name": "zoe.hello", "mimeType": "application/json", "buffer": study}
+    )
 
     expect(page.get_by_label("Name")).to_have_value("Zoe")
-    expect(page.locator('[data-cui="reloaded"]')).to_have_count(0)  # nothing was lost
+    assert page.evaluate("window.cuiKept") is True
+    page.mouse.up()
 
 
 def test_only_a_page_of_another_version_reloads_where_its_address_is_gone(page: Page) -> None:

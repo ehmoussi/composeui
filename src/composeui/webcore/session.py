@@ -1159,36 +1159,31 @@ class WebSession(RenderTarget):
 
     def load_state(
         self, trigger: str | None, filename: str, content: bytes
-    ) -> tuple[str, Moved | None] | None:
+    ) -> tuple[str, Moved | None]:
         """Fire Open's own `triggered`, then load an uploaded state file.
 
-        None once loaded: the page reloads. Else what `handle_event` returns, with what the
-        action changed. On failure, a notification says why. A study with unsaved changes
-        is loaded once the user agrees to discard them (`MainView.ask_discard_changes`): the
-        fragments show the question, and its answer, a post of its own, loads the file. The
-        file is uploaded first, as the browser's picker sends it at once; one of another
-        type, or too large, is refused before the question.
+        Returns what `handle_event` does: the views that the study and the action changed,
+        without a reload of the page. On failure, a notification says why. A study with
+        unsaved changes is loaded once the user agrees to discard them
+        (`MainView.ask_discard_changes`): the fragments show the question, and its answer, a
+        post of its own, loads the file. The file is uploaded first, as the browser's picker
+        sends it at once; one of another type, or too large, is refused before the question.
         """
         with self.lock:
             # first: a refusal changes nothing
             action = self._study_action(trigger, saves=False)
             shown = self._shown_parts()
-            opened = False
 
             def apply() -> None:
-                nonlocal opened
                 action.dispatch("triggered", {})
-                opened = self._load_upload(filename, content)
+                self._load_upload(filename, content)
 
             with collect_dirty() as dirty:
                 self._apply(apply)
-                if opened:
-                    # the whole page is sent next: rendering the fragments would be lost work
-                    return None
                 return self._answer(dirty, shown)
 
-    def _load_upload(self, filename: str, content: bytes) -> bool:
-        """Open an uploaded study, ask first, or refuse it, as `load_state` says; tell if opened."""
+    def _load_upload(self, filename: str, content: bytes) -> None:
+        """Open an uploaded study, ask first, or refuse it, as `load_state` says."""
         main_view = self.main_view
         extension = main_view.extension
         if Path(filename).suffix != extension:
@@ -1200,11 +1195,10 @@ class WebSession(RenderTarget):
             # doesn't hibernate (`can_hibernate`), so it never needs saving
             main_view.discard_changes.ask(functools.partial(self._open_upload, filename, content))
         else:
-            return self._open_upload(filename, content)
-        return False
+            self._open_upload(filename, content)
 
-    def _open_upload(self, filename: str, content: bytes) -> bool:
-        """Open an uploaded study, or say in a notification why it can't; tell if it opened."""
+    def _open_upload(self, filename: str, content: bytes) -> None:
+        """Open an uploaded study, or say in a notification why it can't."""
         with tempfile.TemporaryDirectory(prefix="composeui-", dir=scratch_directory()) as directory:
             path = Path(directory, "study")
             path.write_bytes(content)
@@ -1212,10 +1206,9 @@ class WebSession(RenderTarget):
                 open_study(self.main_view, self.model, path, max_size=MAX_UNPACKED_SIZE)
             except InvalidStateError as error:
                 self._refuse_upload(filename, str(error))
-                return False
+                return
         self.main_view.state_filepath = Path(Path(filename).name)
         self._note_loaded_sources()
-        return True
 
     def _refuse_upload(self, filename: str, error: str) -> None:
         message = self.main_view.tr("Can't open {name}: {error}.")

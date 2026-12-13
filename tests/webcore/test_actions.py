@@ -147,12 +147,14 @@ def test_a_saved_state_opens_in_another_browser(app: _HelloApp) -> None:
             data={"trigger": _action_id(bob_view.file_menu.open_file)},
         )
 
-        # a load can change anything: the page reloads instead of swapping fragments, at once,
-        # even while Save is pressed: no later request would ask it again
-        assert response.headers["hx-refresh"] == "true"
+        # the answer swaps the views the study changed, as any event's does: no reload, so
+        # the page keeps what only the browser holds, such as a drawer open
+        assert "hx-refresh" not in response.headers
         assert "x-composeui-stale" not in response.headers
         assert bob_view.form.name.text == "Alice"
         assert bob_view.form.style.value is GreetingStyle.FORMAL
+        name = _element(response.text, _field_id(bob_view.form.name))
+        assert name.attributes["value"] == "Alice"
         assert 'value="Alice"' in bob.get("/").text
         # the next save offers the name the state was opened from
         assert (
@@ -722,9 +724,25 @@ def test_the_open_upload_fires_its_action_then_loads(
     )
 
     assert len(triggered) == 1
-    assert response.headers["hx-refresh"] == "true"
-    assert "x-composeui-reloaded" not in response.headers  # nothing was lost
+    assert "hx-refresh" not in response.headers
     assert main_view.form.name.text == "Zoe"
+    assert _element(response.text, _field_id(main_view.form.name)).attributes["value"] == "Zoe"
+
+
+def test_the_open_answer_shows_what_the_app_s_loaded_callback_changed(
+    main_view: HelloMainView, client: TestClient
+) -> None:
+    def note_opened() -> None:
+        main_view.summary.text = f"Opened for {main_view.form.name.text}"
+
+    main_view.loaded.connect(note_opened)
+    saved = json.dumps({"form": {"name": {"text": "Zoe"}}}).encode()
+
+    response = _open_study(client, main_view, "study.hello", saved)
+
+    assert _element(response.text, _widget_id(main_view.summary.renderer)).text == (
+        "Opened for Zoe"
+    )
 
 
 def test_the_open_picker_offers_only_the_apps_files(
@@ -867,7 +885,9 @@ def test_a_pipe_study_from_first_page_to_reopening_it_elsewhere(
         saved = alice.get("/_composeui/state").content
         bob.get("/")
         reopened = pipe_views[1].pages.inputs.pipe_form
-        assert _open_study(bob, pipe_views[1], "tee.pipe", saved).headers["hx-refresh"] == "true"
+        _assert_shows_the_tee_study(
+            _open_study(bob, pipe_views[1], "tee.pipe", saved).text, reopened
+        )
         _assert_shows_the_tee_study(bob.get("/").text, reopened)
 
 
