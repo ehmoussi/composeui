@@ -10,6 +10,7 @@ import json
 import mimetypes
 import re
 import subprocess
+import threading
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
@@ -136,10 +137,38 @@ def _is_state_field(f: attrs.Attribute[Any]) -> bool:
     return not _is_omitted_field(f) and not f.metadata.get(UI_TEXT, False)
 
 
+#: the hooks made during one generation of a view's hook, by class (`_unstructure_hook_of`)
+_HOOKS_IN_GENERATION = threading.local()
+
+
 @CONVERTER.register_unstructure_hook_factory(attrs.has)
 def _omit_renderer_and_signals(
     cls: type[AttrsInstance],
 ) -> Callable[[Any], dict[str, Any]]:
+    """Make the hook that unstructures the views of `cls`, sharing a class's hook in its tree.
+
+    cattrs looks up the hook of each field without its cache, so it makes a class's hook again
+    for each field of that class: 1,250 hooks rather than 36 for 20 pages of 10 rows. In one
+    generation the converter's hooks don't change, so each class's hook is the same. The cache
+    of the hook made at the top stays cattrs' own, which a hook registered later empties.
+    """
+    hooks: dict[Any, Callable[[Any], dict[str, Any]]] | None = getattr(
+        _HOOKS_IN_GENERATION, "hooks", None
+    )
+    if hooks is not None:
+        hook = hooks.get(cls)
+        if hook is None:
+            hook = hooks[cls] = _unstructure_hook_of(cls)
+        return hook
+    _HOOKS_IN_GENERATION.hooks = {}
+    try:
+        return _unstructure_hook_of(cls)
+    finally:
+        del _HOOKS_IN_GENERATION.hooks
+
+
+def _unstructure_hook_of(cls: type[AttrsInstance]) -> Callable[[Any], dict[str, Any]]:
+    """Make the hook that unstructures the views of `cls`: their study data only."""
     # a generic view's class, e.g. a field's `RecordTableView[Room]`
     view_cls = get_origin(cls) or cls
     attrs.resolve_types(view_cls)

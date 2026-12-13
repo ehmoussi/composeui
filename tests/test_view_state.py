@@ -11,7 +11,7 @@ import logging
 import math
 import os
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any, Optional, Union
+from typing import IO, TYPE_CHECKING, Any, Optional, Union, cast
 
 import attrs
 import pytest
@@ -43,6 +43,7 @@ from composeui.core.view import (
     FloatRangeSliderView,
     FloatSliderView,
     Frame,
+    HorizontalView,
     ImageView,
     InputView,
     LabelRowIntInputView,
@@ -66,6 +67,8 @@ from composeui.core.view import (
     TreeNode,
     TreeView,
     UploadedFile,
+    VerticalView,
+    View,
     child,
     define_view,
     format_date,
@@ -2299,3 +2302,61 @@ def test_a_matplotlib_figure_shows_as_a_png_of_its_own_size() -> None:
 def test_an_image_s_height_must_be_positive(height: int) -> None:
     with pytest.raises(ValueError, match=r"ImageView\.height"):
         ImageView(height=height)
+
+
+@define_view
+class _MarkRow(HorizontalView):
+    label: LabelView = child(LabelView)
+    name: InputView = child(InputView)
+    flag: CheckBoxView = child(CheckBoxView)
+
+
+def _tree_of(name: str, child_type: type[View], size: int) -> type[VerticalView]:
+    """Build a view class `name` of `size` fields of `child_type`, as an app's pages repeat."""
+    fields = {f"c{index}": child(child_type) for index in range(size)}
+    annotations = dict.fromkeys(fields, child_type)
+    return define_view(type(name, (VerticalView,), {"__annotations__": annotations, **fields}))
+
+
+_MarkPage = _tree_of("_MarkPage", _MarkRow, 10)
+#: views of 2 and 32 pages of 10 rows, by their count of pages
+_MARK_TREES = {size: _tree_of(f"_MarkPages{size}", _MarkPage, size) for size in (2, 32)}
+
+
+def test_the_study_s_writer_of_a_tree_takes_a_time_that_grows_with_its_classes() -> None:
+    tree = _MARK_TREES[32]()
+    cast("Any", tree).c31.c9.name.text = "Last"
+    # a converter without a cache makes the hooks again, as the app's first study mark does
+    assert CONVERTER.copy().unstructure(tree)["c31"]["c9"]["name"]["text"] == "Last"
+
+    def make_hook(size: int) -> Callable[[], object]:
+        tree_type = _MARK_TREES[size]
+        return lambda: CONVERTER.copy().get_unstructure_hook(tree_type)
+
+    # a page's hook made again for each page grows with the pages: 16 times on 16 times them
+    assert growth(make_hook, 2, factor=16) < 6
+
+
+@define_view
+class _Stamp(InputView):
+    """An input that the next test gives a hook of its own."""
+
+
+@define_view
+class _StampRow(HorizontalView):
+    stamp: _Stamp = child(_Stamp)
+
+
+@define_view
+class _StampPage(VerticalView):
+    row: _StampRow = child(_StampRow)
+
+
+def test_a_hook_registered_after_a_first_save_applies_to_views_inside_others() -> None:
+    page = _StampPage()
+    CONVERTER.unstructure(page)  # makes the hooks of the page and of its row
+    # a new text at each run: a repeated run registers again, and the latest hook wins
+    stamp = f"stamped {id(object())}"
+    CONVERTER.register_unstructure_hook(_Stamp, lambda _: stamp)
+    # the row's hook made before the registration must not serve the next generation
+    assert CONVERTER.unstructure(page)["row"]["stamp"] == stamp
