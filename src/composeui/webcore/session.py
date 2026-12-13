@@ -272,6 +272,15 @@ def _upload_of(paths: Sequence[Path], uploads: Path | None, widget_id: str) -> P
     return directory
 
 
+class Moved(NamedTuple):
+    """The address of the page that a request brought, which the browser's history takes."""
+
+    path: str
+    #: it replaces the current entry of the history, rather than adding one
+    #: (`Router.navigate`'s `replace`)
+    replaces: bool
+
+
 class WebSession(RenderTarget):
     """A session's view tree, rendered once and then driven by its browser's requests.
 
@@ -329,8 +338,14 @@ class WebSession(RenderTarget):
             assert isinstance(main_view.renderer, WebMainRenderer)  # the web's main renderer
             main_view.renderer.logout_url = logout_url
         #: the route and query of the page at the browser's address: a response that
-        #: brings another page pushes its address (`_moved_to`)
+        #: brings another page puts its address in the history (`_moved_to`)
         self._address = self._shown()
+        #: a navigation since the browser's address was set adds an entry to the history,
+        #: rather than replace its current one (`Router.navigate`'s `replace`)
+        self._adds_entry = False
+        router = self._router
+        if router is not None:
+            router._settled.append(self._note_navigated)  # noqa: SLF001 (the web's history)
 
     def _mark_loaded_again(self) -> None:
         self._is_loaded_again = True
@@ -450,7 +465,7 @@ class WebSession(RenderTarget):
         renderer = self.main_view.renderer
         return isinstance(renderer, WebMainRenderer) and renderer.is_closed
 
-    def log_out_clicked(self) -> tuple[str, str | None]:
+    def log_out_clicked(self) -> tuple[str, Moved | None]:
         """Answer the user's Log out (`MainView.on_log_out`); returns what `handle_event` does.
 
         Ignored while a job that the last one's `on_log_out` started runs, and once the app
@@ -520,17 +535,28 @@ class WebSession(RenderTarget):
         router = self._router
         return None if router is None else (router.current_route, dict(router.current_query))
 
-    def _moved_to(self) -> str | None:
+    def _note_navigated(self, adds_entry: bool) -> None:
+        self._adds_entry = self._adds_entry or adds_entry
+
+    def _take_adds_entry(self) -> bool:
+        """Get whether a navigation since the last call adds an entry to the history."""
+        adds_entry = self._adds_entry
+        self._adds_entry = False
+        return adds_entry
+
+    def _moved_to(self) -> Moved | None:
         """Get the address of the page shown, if the browser's address is still another one.
 
         Whatever navigated: an event, or a job's callback that a poll brings. The caller's
-        response pushes it, so it becomes the browser's address.
+        response puts it in the history, so it becomes the browser's address: as a new
+        entry, unless each navigation since the last address had `replace`.
         """
+        adds_entry = self._take_adds_entry()
         shown = self._shown()
         if shown is None or shown == self._address:
             return None
         self._address = shown
-        return page_path(*shown)
+        return Moved(page_path(*shown), replaces=not adds_entry)
 
     def page_html(self, reload_instance: str | None = None, style_links: Markup = NO_LINKS) -> str:
         """Get the whole page; with `reload_instance`, it reloads once its server restarts.
@@ -543,6 +569,7 @@ class WebSession(RenderTarget):
                 self._catch_up()
             self.take_pending()  # the whole page shows them
             self._address = self._shown()  # the page's own: it loads at its address
+            self._take_adds_entry()
             return self.main_view.renderer.page_html(
                 reload_instance, session_tag=self.page_tag, style_links=style_links
             )
@@ -597,7 +624,7 @@ class WebSession(RenderTarget):
 
     def handle_event(
         self, widget_id: str, event: str, form: Mapping[str, str]
-    ) -> tuple[str, str | None] | None:
+    ) -> tuple[str, Moved | None] | None:
         """Apply a browser event to one of this session's widgets; None if it isn't one.
 
         Returns the fragments the event changed, with those changed outside any request
@@ -615,7 +642,7 @@ class WebSession(RenderTarget):
 
     def pick_files(
         self, widget_id: str, files: Sequence[ReceivedFile], form: Mapping[str, str] | None = None
-    ) -> tuple[str, str | None] | None:
+    ) -> tuple[str, Moved | None] | None:
         """Hand the files of one upload to their widget, as `pick_file` does for one file.
 
         Several files go to a `FileUploadView` with `multiple` only, which takes one file this
@@ -642,7 +669,7 @@ class WebSession(RenderTarget):
 
     def _keep_files(
         self, renderer: WebFileUploadRenderer, widget_id: str, files: Sequence[ReceivedFile]
-    ) -> tuple[str, str | None]:
+    ) -> tuple[str, Moved | None]:
         """Keep the files of one choice in a folder of their own, under their own names."""
         types = renderer.file_types
         first = files[0].filename
@@ -686,7 +713,7 @@ class WebSession(RenderTarget):
         received: Path,
         form: Mapping[str, str] | None = None,
         media_type: str = "",
-    ) -> tuple[str, str | None] | None:
+    ) -> tuple[str, Moved | None] | None:
         """Hand an uploaded file to a `PickFileAction`, a file field or a table's path cell.
 
         None if `widget_id` is none of them; a table's cell is the `form`'s row and column.
@@ -830,7 +857,7 @@ class WebSession(RenderTarget):
 
     def refuse_upload(
         self, widget_id: str, filename: str, refusal: UploadRefusal, count: int = 1
-    ) -> tuple[str, str | None] | None:
+    ) -> tuple[str, Moved | None] | None:
         """Say why the files that arrived, `filename` the first of `count`, aren't kept.
 
         With a refusal of a folder dropped, such as `NO_FILE`, `filename` is the folder. None
@@ -918,7 +945,7 @@ class WebSession(RenderTarget):
         unknown = self.main_view.tr("the file can't be written")
         return error.strerror.lower() if error.strerror else unknown
 
-    def _refuse_file(self, filename: str, error: str, count: int = 1) -> tuple[str, str | None]:
+    def _refuse_file(self, filename: str, error: str, count: int = 1) -> tuple[str, Moved | None]:
         tr = self.main_view.tr
         messages = {
             1: tr("Can't open {name}: {error}."),
@@ -982,7 +1009,7 @@ class WebSession(RenderTarget):
                 shutil.rmtree(directory)
         return Path(tempfile.mkdtemp(dir=table))
 
-    def _respond(self, apply: Callable[[], None]) -> tuple[str, str | None]:
+    def _respond(self, apply: Callable[[], None]) -> tuple[str, Moved | None]:
         """Run `apply` against the tree and return what changed, as `handle_event` does."""
         with self.lock:
             main_view = self.main_view
@@ -1187,7 +1214,7 @@ class WebSession(RenderTarget):
 
         return filename, locked()
 
-    def poll_jobs(self) -> tuple[str, str | None]:
+    def poll_jobs(self) -> tuple[str, Moved | None]:
         """Render the jobs' poller as it is now, and what changed outside any request.
 
         The poller fetches this while the main view's jobs run (see `jobs_poller`). Along
@@ -1210,7 +1237,7 @@ class WebSession(RenderTarget):
         """
         self.main_view.jobs._catch_up()  # noqa: SLF001 (the session takes them at its requests)
 
-    def follow(self) -> tuple[str, str | None, bool] | None:
+    def follow(self) -> tuple[str, Moved | None, bool] | None:
         """Render what `poll_jobs` does, for a poller that only follows other sessions.
 
         Along with whether the fetch counts as the user's (`MainView.keeps_live`). None once

@@ -3161,6 +3161,45 @@ def test_a_job_s_navigation_changes_the_address_and_back_goes_to_the_page_before
         release.set()
 
 
+class _ChosenRunsApp(WebApplication[PagesMainView]):
+    """Pages whose Submit chooses the next run, in the address it replaces."""
+
+    def __init__(self) -> None:
+        super().__init__(build_main_view=PagesMainView)
+
+    @override
+    def setup_session(self, main_view: PagesMainView) -> None:
+        router = main_view.router
+
+        def choose_the_next_run() -> None:
+            run = int(router.current_query.get("run", "0")) + 1
+            router.navigate("inputs", {"run": str(run)}, replace=True)
+
+        router.inputs.submit.clicked.connect(choose_the_next_run)
+
+
+def test_back_leaves_the_runs_chosen_with_replace_in_one_step(browser: Browser) -> None:
+    with (
+        _serve(_ChosenRunsApp().create_starlette_app()) as url,
+        browser.new_context(base_url=url) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        with _posted(page):
+            page.get_by_role("link", name="Results").click()
+        with _posted(page):
+            page.get_by_role("link", name="Inputs").click()
+        for run in (1, 2, 3):
+            with _posted(page):
+                page.get_by_role("button", name="Submit").click()
+            expect(page).to_have_url(f"{url}/inputs?run={run}")
+
+        page.go_back()
+        expect(page).to_have_url(f"{url}/results")
+        page.go_forward()
+        expect(page).to_have_url(f"{url}/inputs?run=3")
+
+
 def test_a_label_breaks_a_word_longer_than_its_page_rather_than_widening_it(
     pages_page: Page,
 ) -> None:

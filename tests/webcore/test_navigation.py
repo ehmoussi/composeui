@@ -178,7 +178,68 @@ def test_a_toolbar_link_shows_its_page_and_puts_its_address_in_the_history(
     assert "HX-Push-Url" not in again.headers
 
 
-def _navigate_after_job(main_view: PagesMainView, release: threading.Event) -> None:
+def _click_navigates(
+    main_view: PagesMainView, route: str, query: dict[str, str], *, replace: bool
+) -> str:
+    """Make Submit navigate to `route` with `query`; get Submit's widget id."""
+    submit = main_view.router.inputs.submit
+    submit.clicked.connect(lambda: main_view.router.navigate(route, query, replace=replace))
+    return _widget_id(submit.renderer)
+
+
+@pytest.mark.parametrize(
+    ("replaces", "callback_replaces"), [(False, True), (True, False), (True, True)]
+)
+def test_a_navigation_with_replace_replaces_the_address_unless_another_one_adds_an_entry(
+    pages_views: list[PagesMainView],
+    pages_client: TestClient,
+    *,
+    replaces: bool,
+    callback_replaces: bool,
+) -> None:
+    pages_client.get("/")
+    (main_view,) = pages_views
+    router = main_view.router
+
+    def choose_a_run(route: str) -> None:
+        if route == "results" and "run" not in router.current_query:
+            router.navigate("results", {"run": "1"}, replace=callback_replaces)
+
+    router.route_changed.connect(choose_a_run)
+    submit = _click_navigates(main_view, "results", {}, replace=replaces)
+
+    clicked = pages_client.post(f"/_composeui/widget/{submit}", data={"event": "click"})
+
+    header, other = ("HX-Replace-Url", "HX-Push-Url")
+    if not (replaces and callback_replaces):
+        header, other = other, header
+    assert clicked.headers[header] == "/results?run=1"
+    assert other not in clicked.headers
+
+
+def test_a_navigation_back_to_the_address_leaves_the_next_one_s_replace(
+    pages_views: list[PagesMainView], pages_client: TestClient
+) -> None:
+    pages_client.get("/")
+    (main_view,) = pages_views
+    router = main_view.router
+    # a toolbar link to the results, whose page sends the user back: the address stays
+    router.route_changed.connect(
+        lambda route: router.navigate("inputs") if route == "results" else None
+    )
+    results = _widget_id(router.results.action.renderer)
+    stayed = pages_client.post(f"/_composeui/widget/{results}", data={"event": "triggered"})
+    assert "HX-Push-Url" not in stayed.headers
+    submit = _click_navigates(main_view, "inputs", {"name": "pipe"}, replace=True)
+
+    clicked = pages_client.post(f"/_composeui/widget/{submit}", data={"event": "click"})
+
+    assert clicked.headers["HX-Replace-Url"] == "/inputs?name=pipe"
+
+
+def _navigate_after_job(
+    main_view: PagesMainView, release: threading.Event, *, replace: bool = False
+) -> None:
     """Make Submit's first click start a job, held by `release`, that goes to the results."""
     started: list[bool] = []
 
@@ -186,7 +247,7 @@ def _navigate_after_job(main_view: PagesMainView, release: threading.Event) -> N
         if not started:
             started.append(True)
             main_view.jobs.start(lambda _job: release.wait(10)).finished.connect(
-                lambda _released: main_view.router.navigate("results")
+                lambda _released: main_view.router.navigate("results", replace=replace)
             )
 
     main_view.router.inputs.submit.clicked.connect(start)
@@ -200,25 +261,35 @@ def _wait_for_jobs(main_view: PagesMainView) -> None:
     assert not main_view.jobs.is_running
 
 
+@pytest.mark.parametrize(
+    ("replace", "header", "other"),
+    [(False, "HX-Push-Url", "HX-Replace-Url"), (True, "HX-Replace-Url", "HX-Push-Url")],
+)
 def test_a_job_s_navigation_puts_its_page_s_address_in_the_history_with_the_poll_that_shows_it(
-    pages_views: list[PagesMainView], pages_client: TestClient
+    pages_views: list[PagesMainView],
+    pages_client: TestClient,
+    *,
+    replace: bool,
+    header: str,
+    other: str,
 ) -> None:
     pages_client.get("/")
     (main_view,) = pages_views
     release = threading.Event()
-    _navigate_after_job(main_view, release)
+    _navigate_after_job(main_view, release, replace=replace)
     submit = _widget_id(main_view.router.inputs.submit.renderer)
 
     clicked = pages_client.post(f"/_composeui/widget/{submit}", data={"event": "click"})
-    assert "HX-Push-Url" not in clicked.headers  # the job is held: still on the inputs
+    assert header not in clicked.headers  # the job is held: still on the inputs
     release.set()
     _wait_for_jobs(main_view)
     polled = pages_client.get("/_composeui/jobs")
     again = pages_client.get("/_composeui/jobs")
 
     assert _shown_routes(polled.text) == ["results"]
-    assert polled.headers["HX-Push-Url"] == "/results"
-    assert "HX-Push-Url" not in again.headers  # already the browser's address
+    assert polled.headers[header] == "/results"
+    assert other not in polled.headers
+    assert header not in again.headers  # already the browser's address
 
 
 def test_a_job_s_navigation_puts_its_page_s_address_in_the_history_with_the_next_click(

@@ -75,9 +75,15 @@ class Router(View):
     _navigations: int = attrs.field(
         default=0, init=False, repr=False, eq=False, metadata={OMIT: True}
     )
+    #: a navigation of the running calls of `navigate` changed the page without `replace`:
+    #: the history gets an entry rather than its current one replaced
+    _adds_entry: bool = attrs.field(
+        default=False, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
     #: called as the first call of `navigate` ends, on the page where the user arrived: after
-    #: every callback of `route_changed`, which may have sent the user elsewhere
-    _settled: list[Callable[[], None]] = attrs.field(
+    #: every callback of `route_changed`, which may have sent the user elsewhere. With
+    #: whether the history gets an entry for it (`_adds_entry`)
+    _settled: list[Callable[[bool], None]] = attrs.field(
         factory=list, init=False, repr=False, eq=False, metadata={OMIT: True}
     )
 
@@ -116,8 +122,16 @@ class Router(View):
         """Get the page on `route`, or None if no page has it."""
         return next((page for page in self.pages if page.route == route), None)
 
-    def navigate(self, route: str, query: Optional[Mapping[str, str]] = None) -> None:
+    def navigate(
+        self, route: str, query: Optional[Mapping[str, str]] = None, *, replace: bool = False
+    ) -> None:
         """Show the page on `route`, with `query` as `current_query` (none by default).
+
+        The page is a new entry of the history, which Back leaves; with `replace`, it
+        replaces the current one, e.g. for a choice that only refines what the page shows.
+        Of the navigations that follow one another, such as those of the callbacks of
+        `route_changed`, one without `replace` that changes the page or its query is enough
+        to add an entry.
 
         Raise `ValueError` if no page has the route, or if the query holds ``"tab"``, which
         the web's addresses take.
@@ -131,6 +145,10 @@ class Router(View):
         # first: the route's change shows the page, which reads its query
         self.current_query = new_query
         self._show(route)
+        if self._navigations == 0:
+            self._adds_entry = False
+        if is_changed and not replace:
+            self._adds_entry = True
         self._navigations += 1
         try:
             if is_changed:
@@ -139,7 +157,7 @@ class Router(View):
             self._navigations -= 1
             if self._navigations == 0:
                 for callback in self._settled:
-                    callback()
+                    callback(self._adds_entry)
 
     @override
     def _render_children(self, renderer_type: RendererType) -> None:
@@ -179,7 +197,8 @@ class NavigationHistory:
     browser's history. Back and Forward navigate, as the browser's buttons do, so that the
     page reads its query again and `route_changed` is emitted. A page that a callback of
     `route_changed` sends elsewhere, such as a run deleted since, is left out: the history
-    holds the page where the navigation ends, as the web's does.
+    holds the page where the navigation ends, as the web's does. A navigation with
+    `replace` replaces the page shown, and keeps the pages that Back left, as a browser does.
     """
 
     def __init__(self, router: Router) -> None:
@@ -212,10 +231,11 @@ class NavigationHistory:
     def _entry(self) -> tuple[str, dict[str, str]]:
         return (self._router.current_route, dict(self._router.current_query))
 
-    def _note_shown(self) -> None:
+    def _note_shown(self, adds_entry: bool) -> None:
         entry = self._entry()
-        if self._is_replaying:
-            # the page that Back or Forward reached, or the one where its page sent the user
+        if self._is_replaying or not adds_entry:
+            # the page that Back or Forward reached, or the one where its page sent the user;
+            # or a navigation with `replace`
             self._shown = entry
         elif entry != self._shown:
             # a navigation of the user's or the app's: the pages that Back left are gone

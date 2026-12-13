@@ -11,11 +11,16 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `Router.navigate(..., replace=True)` replaces the current entry of the history instead of
+  adding one, on Qt, Textual and the web (`HX-Replace-Url`): a choice that only refines what the
+  page shows, such as a run chosen in a list, is no longer one more step for Back.
+
 - `MeshView.fit_camera()` fits the cells drawn again from the side that the user turned the mesh
   to: after a change of `shown_groups` or `other_cells`, the groups are centered without losing
   the user's angle. `camera` also takes a `CameraSide(direction=..., view_up=...)`, which fits
   the cells from any side, and `MeshCamera.side()` gives a camera's side. The type of
   `MeshView.camera` adds `CameraSide`. A study that saves one doesn't open in an older version.
+
 - `CellWidget.file_path`, `folder_path`, `save_path` and `path_by` take `restrict_to_roots` and
   `normalize_text`, as the path inputs do. With `restrict_to_roots=True`, Qt and Textual refuse a
   path outside the cell's `server_roots`, typed or picked, with a notification, as the web does.

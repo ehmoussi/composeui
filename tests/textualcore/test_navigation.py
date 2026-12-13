@@ -95,6 +95,7 @@ async def test_back_and_forward_keys_show_again_the_pages_shown_before_but_not_u
     async with app.run_test() as pilot:
         router.navigate("results", {"run": "1"})
         router.navigate("results", {"run": "2"})
+        router.navigate("results", {"run": "3"}, replace=True)  # in place of run 2
         await pilot.press("alt+left")
         assert (router.current_route, router.current_query) == ("results", {"run": "1"})
         await pilot.pause()
@@ -118,7 +119,7 @@ async def test_back_and_forward_keys_show_again_the_pages_shown_before_but_not_u
         view.confirm_clear.is_visible = False
         await pilot.pause()
         await pilot.press("alt+right")
-        assert (router.current_route, router.current_query) == ("results", {"run": "2"})
+        assert (router.current_route, router.current_query) == ("results", {"run": "3"})
 
 
 @pytest.mark.asyncio
