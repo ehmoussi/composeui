@@ -346,9 +346,11 @@ class WebSession(RenderTarget):
         router = self._router
         if router is not None:
             router._settled.append(self._note_navigated)  # noqa: SLF001 (the web's history)
-        #: the language, title and jobs' poller that the page shows, kept when an answer
-        #: couldn't carry their changes (`trigger_save`): the next answer sends them
-        self._unsent_parts: tuple[str, str, Markup] | None = None
+        #: the language, title and jobs' poller that the page shows, as the last page or
+        #: answer sent them: each answer sends those that changed since (`_changed_parts`),
+        #: whatever changed them, such as a job's callback or Save's action, whose answer is a
+        #: file
+        self._page_parts = self._parts()
 
     def _mark_loaded_again(self) -> None:
         self._is_loaded_again = True
@@ -542,20 +544,14 @@ class WebSession(RenderTarget):
         """Fire Save's own `triggered`, before the study is saved; False if it is refused.
 
         Save's answer is the file, which can't carry what the action changed: the changes
-        wait in `pending`, with the parts of the page as they were (`_unsent_parts`), for
-        the next answer, as a job's do. The page asks for them once the file came. Refused
+        wait in `pending`, and in the parts of the page (`_changed_parts`), for the next
+        answer, as a job's do. The page asks for them once the file came. Refused
         when the post names no Save action that the page lets act, such as one disabled
         since the page showed it: a notification says that the study wasn't saved, and the
         action is drawn again.
         """
         with self.lock:
             main_view = self.main_view
-            if self._unsent_parts is None:
-                self._unsent_parts = (
-                    main_view.language,
-                    main_view.title,
-                    jobs_poller(main_view.jobs),
-                )
             with collect_dirty() as dirty:
                 try:
                     action = self._study_action(widget_id, saves=True)
@@ -630,7 +626,7 @@ class WebSession(RenderTarget):
             with batch():
                 self._catch_up()
             self.take_pending()  # the whole page shows them
-            self._unsent_parts = None
+            self._page_parts = self._parts()
             self._address = self._shown()  # the page's own: it loads at its address
             self._take_adds_entry()
             return self.main_view.renderer.page_html(
@@ -1089,38 +1085,35 @@ class WebSession(RenderTarget):
 
     def _respond(self, apply: Callable[[], None]) -> tuple[str, Moved | None]:
         """Run `apply` against the tree and return what changed, as `handle_event` does."""
-        with self.lock:
-            shown = self._shown_parts()
-            with collect_dirty() as dirty:
-                self._apply(apply)
-                return self._answer(dirty, shown)
+        with self.lock, collect_dirty() as dirty:
+            self._apply(apply)
+            return self._answer(dirty)
 
-    def _shown_parts(self) -> tuple[str, str, Markup]:
-        """Get the language, title and jobs' poller that the page shows, before a request."""
-        main_view = self.main_view
-        unsent, self._unsent_parts = self._unsent_parts, None
-        return unsent or (main_view.language, main_view.title, jobs_poller(main_view.jobs))
-
-    def _answer(
-        self, dirty: dict[str, WebRenderer[Any]], shown: tuple[str, str, Markup]
-    ) -> tuple[str, Moved | None]:
-        """Render what changed since the page showed `shown`, as `handle_event` returns it."""
-        main_view = self.main_view
-        language, title, poller = shown
+    def _answer(self, dirty: dict[str, WebRenderer[Any]]) -> tuple[str, Moved | None]:
+        """Render what changed since the page showed it, as `handle_event` returns it."""
         # after: the event may hand changes over with `call_on_main_thread` too
         body = render_dirty({**self.take_pending(), **dirty})
-        body += self._parts_html(language, title)
-        if jobs_poller(main_view.jobs) != poller:
-            body += jobs_poller(main_view.jobs, oob=True)
+        body += self._changed_parts()
         body += self._downloads_marker()
         # a new page goes in the browser's history
         return body, self._moved_to()
 
-    def _parts_html(self, language: str, title: str) -> Markup:
-        """Render the parts of the page that changed with the language or the title."""
+    def _parts(self) -> tuple[str, str, Markup]:
+        """Get the language, title and jobs' poller as the page shows them once sent."""
+        main_view = self.main_view
+        return main_view.language, main_view.title, jobs_poller(main_view.jobs)
+
+    def _changed_parts(self, *, poller: bool = True) -> Markup:
+        """Render the parts of the page that changed since it got them, and take them as sent.
+
+        The language and the title change the brand, the page's marker and the menus' texts.
+        With `poller`, the jobs' poller too, if it changed: a poll's answer is the poller.
+        """
         main_view = self.main_view
         renderer = main_view.renderer
         assert isinstance(renderer, WebMainRenderer)  # the session rendered it on the web
+        language, title, shown_poller = self._page_parts
+        self._page_parts = self._parts()
         body = Markup()
         if main_view.title != title:
             body += renderer.brand_html(oob=True)
@@ -1129,6 +1122,8 @@ class WebSession(RenderTarget):
         if main_view.language != language:
             body += renderer.user_menu_html(oob=True)  # its Log out's text
             body += theme_menu_html(main_view.tr, oob=True)
+        if poller and self._page_parts[2] != shown_poller:
+            body += jobs_poller(main_view.jobs, oob=True)
         return body
 
     def save_state(self, *, is_save: bool = False) -> tuple[str, bytes, str]:
@@ -1172,7 +1167,6 @@ class WebSession(RenderTarget):
         with self.lock:
             # first: a refusal changes nothing
             action = self._study_action(trigger, saves=False)
-            shown = self._shown_parts()
 
             def apply() -> None:
                 action.dispatch("triggered", {})
@@ -1180,7 +1174,7 @@ class WebSession(RenderTarget):
 
             with collect_dirty() as dirty:
                 self._apply(apply)
-                return self._answer(dirty, shown)
+                return self._answer(dirty)
 
     def _load_upload(self, filename: str, content: bytes) -> None:
         """Open an uploaded study, ask first, or refuse it, as `load_state` says."""
@@ -1214,10 +1208,11 @@ class WebSession(RenderTarget):
         message = self.main_view.tr("Can't open {name}: {error}.")
         self.main_view.notify(message.format(name=repr(filename), error=error), LogType.ERROR)
 
-    def fragment(self, widget_id: str) -> str | None:
+    def fragment(self, widget_id: str) -> tuple[str, Moved | None] | None:
         """Render one of this session's widgets as it is now; None if it isn't one.
 
-        The fragments changed outside any request come along too.
+        What changed outside any request comes along too, as with `poll_jobs`, with the
+        address of the page that it navigated to.
         """
         with self.lock:
             renderer = self._widget(widget_id)
@@ -1225,7 +1220,8 @@ class WebSession(RenderTarget):
                 return None
             pending = self.take_pending()
             pending.pop(widget_id, None)  # swapped in already
-            return renderer.to_html() + render_dirty(pending) + self._downloads_marker()
+            body = renderer.to_html() + render_dirty(pending) + self._changed_parts()
+            return body + self._downloads_marker(), self._moved_to()
 
     def chart_image(
         self, widget_id: str, image_format: str, query: Mapping[str, str]
@@ -1330,10 +1326,9 @@ class WebSession(RenderTarget):
                 self._catch_up()
             pending = render_dirty({**self.take_pending(), **dirty})
             self._remove_replaced_uploads()
-            # e.g. the title that Save's action changed: the page asks once Save's file came
-            unsent, self._unsent_parts = self._unsent_parts, None
-            if unsent is not None:
-                pending += self._parts_html(unsent[0], unsent[1])
+            # e.g. the language that a job's callback or Save's action changed: the page asks
+            # once Save's file came
+            pending += self._changed_parts(poller=False)
             downloads = self._downloads_marker()
             poller = jobs_poller(self.main_view.jobs)
             return poller + pending + downloads, self._moved_to()

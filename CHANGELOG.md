@@ -745,6 +745,10 @@ backends' modules included, can change in any release without an entry here.
   page showed it, as the other events do. Save then sends no file and shows a notification.
   An upload to a hidden file field or table is refused too. Before, they acted.
 
+- On the web, the page shows the language, the title and the page that a job's callback
+  changed, with the next poll of the jobs or a widget's refresh, such as the status bar's.
+  Before, the poll left out the language and the title, and the widget's refresh all three.
+
 - On the web, Open shows the study it opened by swapping the views that changed, as the answer
   to the discard question already did. Before, Open reloaded the whole page.
 
