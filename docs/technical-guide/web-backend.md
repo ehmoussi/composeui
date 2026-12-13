@@ -615,6 +615,16 @@ list took the id of a record deleted.
 - **A list's items.** A list's item wrapper, `<list id>-item-<number>`, takes a counter number as
   it is first sent. The list keeps each view it sent with its number until the next send, so a
   `delete` fragment names the wrapper of a view gone.
+- **A record's view gone and back.** A list or a table forgets the renderers of a view it drops
+  (`_forget`): they leave the session's map, and a dialog of the record leaves the page's end
+  (`left_page`). A renderer that the map doesn't hold, or that is inside one, sends no fragment,
+  which the page has no element for, and takes no event: also a view that the record's code
+  made since, such as a nested list's new item, a dialog or a large table. Its changes that wait
+  for the next answer stay: they go out if it comes back first. An app may keep the view, as a
+  cache does, and give it back: `_remember` registers its renderers again under the same ids. A
+  dialog of the record goes back to the page's end (`came_back`). No other view took the ids: a
+  counter's number is never given twice, and the session holds the id of a dropped view of a
+  field (`RenderTarget.drop`), which a view later put in that field doesn't take.
 - **Links that read a view's file.** A table's CSV, a console's text and a chart's image are
   plain links, or a form's GET for a pie's image: no header names the page's session. Their
   address names it (`RenderTarget.resource_url`, `session=<page_tag>`), and their routes refuse a

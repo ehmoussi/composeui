@@ -108,3 +108,34 @@ class ReplacedPipesMainView(PipesMainView):
         """Replace the pipes with the next run's, none of them shown before."""
         run = next(_RUNS)
         self.pipes.items = [Pipe(f"Pipe {run}.{index}", index) for index in range(RUN_PIPES)]
+
+
+@define_view
+class CachedPipeList(PipeList):
+    """Pipes whose views it keeps, by name: a pipe shown again gets its view back."""
+
+    @override
+    def build_item(self, item: Pipe) -> View:
+        cache: dict[str, View] = self.__dict__.setdefault("_cache", {})
+        if item.name not in cache:
+            cache[item.name] = super().build_item(item)
+        return cache[item.name]
+
+
+@define_view
+class CachedPipesMainView(MainView):
+    """Pipes that Hide filters out, but the first, and Show shows again, with their views."""
+
+    app_title = "Pipes"
+    extension = ".pipes"
+
+    hide: ButtonView = child(ButtonView, text="Hide")
+    show: ButtonView = child(ButtonView, text="Show")
+    pipes: CachedPipeList = attrs.Factory(CachedPipeList)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.pipes.items = PIPES
+        self.hide.clicked.connect(lambda: setattr(self.pipes, "items", PIPES[1:]))
+        self.show.clicked.connect(lambda: setattr(self.pipes, "items", PIPES))

@@ -722,6 +722,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             for view in views:
                 if view.renderer is None:
                     view.render(RendererType.WEB)
+        self._remember(views)
         self._adopt(views)
         built = self._view.children_views
         kept = {id(view) for view in built}
@@ -1913,7 +1914,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
     @property
     @override
     def takes_events(self) -> bool:
-        return True
+        return self._is_kept
 
     _role = "source_table"
 

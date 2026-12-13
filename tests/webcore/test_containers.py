@@ -23,17 +23,22 @@ from composeui.core.renderer import RendererContainer
 from composeui.core.view import (
     FILL,
     ButtonVariant,
+    ButtonView,
     DialogView,
     Frame,
     InputView,
+    LabelRowInputView,
     LabelView,
+    ListView,
     MainView,
     PageView,
     Router,
+    SourceTableView,
     TableView,
     TabPage,
     TabView,
     Tone,
+    VerticalView,
     View,
     child,
     define_view,
@@ -43,21 +48,24 @@ from composeui.webcore._renderers.navigation import WebMainRenderer
 from composeui.webcore.changes import collect_dirty
 from composeui.webcore.order import PAGE_HEADER, POST_HEADER
 from composeui.webcore.page import SESSION_TAG_HEADER
-from composeui.webcore.rendertarget import FieldIds
+from composeui.webcore.rendertarget import FieldIds, call_in_session
 from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import (
+    UnsupportedEventError,
     WebRenderer,
     handle_event,
     render_dirty,
 )
+from tests.containeddialogs import CachedMachinesMainView, Machine
 from tests.expander import RecordMainView
 from tests.filling import LogMainView, PanesMainView
 from tests.frames import FramedMainView, ToneColumn, TonedFramesMainView
-from tests.latepages import DialogTabs, LatePagesMainView, StartPage
+from tests.latepages import DialogTabs, LatePagesMainView, StartPage, SummaryTab
 from tests.listview import (
     PIPES,
     RUN_PIPES,
+    CachedPipesMainView,
     Pipe,
     PipeExpander,
     PipesMainView,
@@ -86,6 +94,7 @@ from tests.webcore.support import (
     _field_id,
     _find,
     _page_tag,
+    _part,
     _swapped,
     _widget_id,
 )
@@ -943,6 +952,86 @@ def test_a_field_after_tabs_built_with_their_page_takes_its_field_s_number() -> 
     session.close()
 
 
+def test_a_record_s_view_that_the_app_gives_back_takes_events_again_and_none_while_gone() -> None:
+    """An app may keep a record's view, as a cache does, and give it back when shown again.
+
+    While gone, it sends no fragment, which the page has no element for, and takes no event.
+    """
+    views: list[CachedPipesMainView] = []
+
+    class PipesApp(WebApplication[CachedPipesMainView]):
+        @override
+        def setup_session(self, main_view: CachedPipesMainView) -> None:
+            views.append(main_view)
+
+    app = PipesApp(build_main_view=CachedPipesMainView)
+    with _Browser(app.create_starlette_app()) as client:
+        client.get("/")
+        (view,) = views
+        main_line = view.pipes.item_views[0]
+        assert isinstance(main_line, PipeExpander)
+        delete_id = _widget_id(main_line.delete.renderer)
+        length_id = _widget_id(main_line.length.renderer)
+
+        def click(button: ButtonView) -> str:
+            response = client.post(
+                f"/_composeui/widget/{_widget_id(button.renderer)}", data={"event": "click"}
+            )
+            assert response.status_code == 200
+            return str(response.text)
+
+        click(view.hide)
+        view.hide.clicked.connect(lambda: setattr(main_line.length, "text", "Length: 13 m"))
+        while_gone = click(view.hide)
+        refused = client.post(f"/_composeui/widget/{delete_id}", data={"event": "click"})
+        shown = click(view.show)
+        deleted = client.post(f"/_composeui/widget/{delete_id}", data={"event": "click"})
+
+    assert _find(while_gone, length_id) is None
+    assert refused.status_code == 404
+    assert _find(shown, delete_id) is not None  # the same ids, shown again
+    assert deleted.status_code == 200
+    assert [pipe.name for pipe in view.pipes.items] == ["Return"]
+
+
+@define_view
+class _CachedNames(ListView[str]):
+    """A form row per name, whose views it keeps: a name shown again gets its row back."""
+
+    _cache: dict[str, View] = attrs.field(factory=dict, init=False, eq=False, repr=False)
+
+    @override
+    def build_item(self, item: str) -> View:
+        if item not in self._cache:
+            self._cache[item] = LabelRowInputView(label=item)
+        return self._cache[item]
+
+
+@define_view
+class _CachedNamesMainView(MainView):
+    names: _CachedNames = attrs.Factory(_CachedNames)
+
+
+def test_a_form_row_that_the_app_gives_back_to_a_list_takes_events_again() -> None:
+    """A form row's view has a renderer per part: each comes back."""
+    view = _CachedNamesMainView()
+    view.names.items = ["Name", "Code"]
+    session = WebSession(view)
+    row = view.names.item_views[0]
+    assert isinstance(row, LabelRowInputView)
+    field_id = _part(row, "field").widget_id
+
+    view.names.items = ["Code"]
+    refused = session.handle_event(field_id, "input", {"value": "Tee"})
+    view.names.items = ["Name", "Code"]
+    taken = session.handle_event(field_id, "input", {"value": "Tee"})
+
+    assert refused is None
+    assert taken is not None
+    assert row.text == "Tee"
+    session.close()
+
+
 @define_view
 class _TwoNotesMainView(MainView):
     """Two notes, which a session may fill with one view."""
@@ -963,3 +1052,189 @@ def test_a_view_in_two_fields_takes_the_number_of_the_first() -> None:
     assert _widget_ids(shared.first) == _widget_ids(alone.first)
     for session in sessions:
         session.close()
+
+
+@define_view
+class _Step(VerticalView):
+    """A step's button, with views that decide on their events themselves."""
+
+    button: ButtonView = attrs.Factory(ButtonView)
+    confirm: DialogView = child(DialogView, text="Skip the step?")
+    log: SourceTableView = attrs.Factory(SourceTableView)
+
+
+@define_view
+class _Steps(ListView[str]):
+    """A step per name."""
+
+    @override
+    def build_item(self, item: str) -> View:
+        return _Step(button=ButtonView(text=item))
+
+
+@define_view
+class _Machine(VerticalView):
+    steps: _Steps = attrs.Factory(_Steps)
+
+
+@define_view
+class _CachedMachines(ListView[str]):
+    """A machine per name, whose views it keeps."""
+
+    _cache: dict[str, View] = attrs.field(factory=dict, init=False, eq=False, repr=False)
+
+    @override
+    def build_item(self, item: str) -> View:
+        return self._cache.setdefault(item, _Machine())
+
+
+@define_view
+class _CachedMachinesMainView(MainView):
+    """Machines that Hide and Show hide and show; Add adds a step to the first, shown or not."""
+
+    hide: ButtonView = child(ButtonView, text="Hide")
+    show: ButtonView = child(ButtonView, text="Show")
+    add: ButtonView = child(ButtonView, text="Add a step")
+    machines: _CachedMachines = attrs.Factory(_CachedMachines)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.machines.items = ["Press"]
+        machine = self.machines.item_views[0]
+        assert isinstance(machine, _Machine)
+        self.hide.clicked.connect(lambda: setattr(self.machines, "items", []))
+        self.show.clicked.connect(lambda: setattr(self.machines, "items", ["Press"]))
+        self.add.clicked.connect(
+            lambda: setattr(machine.steps, "items", [*machine.steps.items, "Load"])
+        )
+
+
+def test_a_view_that_a_dropped_record_makes_is_dropped_with_it_until_it_comes_back() -> None:
+    """A nested list's new item, of a record that its list dropped, is the record's: gone."""
+    view = _CachedMachinesMainView()
+    session = WebSession(view)
+    machine = view.machines.item_views[0]
+    assert isinstance(machine, _Machine)
+
+    def click(button: View) -> str:
+        result = session.handle_event(_widget_id(button.renderer), "click", {})
+        assert result is not None
+        return result[0]
+
+    click(view.hide)
+    added = click(view.add)  # from a button the page shows
+    (step,) = machine.steps.item_views
+    assert isinstance(step, _Step)
+    step_id = _widget_id(step.button.renderer)
+    # a dialog and a large table, whose `dispatch` decides by event, too
+    events = [(step_id, "click"), (_widget_id(step.confirm.renderer), "reject")]
+    events.append((_widget_id(step.log.renderer), "scroll"))
+    for widget_id, event in events:
+        with pytest.raises(UnsupportedEventError):
+            session.handle_event(widget_id, event, {"start": "0"})
+    view.hide.clicked.connect(lambda: setattr(step.button, "text", "Unload"))
+    changed = click(view.hide)  # the new item itself changes
+    shown = click(view.show)
+    step.confirm.open()
+    taken = [session.handle_event(widget_id, event, {"start": "0"}) for widget_id, event in events]
+
+    assert step_id not in added
+    assert step_id not in changed
+    assert _widget_id(machine.steps.renderer) not in added
+    assert step_id in shown
+    assert None not in taken
+    session.close()
+
+
+def test_a_change_to_a_record_s_view_dropped_and_given_back_before_a_send_goes_out() -> None:
+    """Three changes from a job before one answer: a label set, its record gone, then back."""
+    view = CachedMachinesMainView()
+    session = WebSession(view)
+    (machine,) = view.machines.item_views
+    assert isinstance(machine, Machine)
+    text_id = _widget_id(machine.text.renderer)
+    session.page_html()  # the page that the browser shows: then a list sends its changes alone
+
+    # each as a job's callback runs, apart from any request
+    call_in_session(session, lambda: setattr(machine.text, "text", "Lathe"))
+    call_in_session(session, lambda: setattr(view.machines, "items", []))
+    call_in_session(session, lambda: setattr(view.machines, "items", ["Machine 1"]))
+    answer = session.handle_event(_widget_id(view.show.renderer), "click", {})
+
+    assert view.machines.item_views == [machine]
+    assert answer is not None
+    assert _element(answer[0], text_id).text.strip() == "Lathe"
+    session.close()
+
+
+@define_view
+class _NoteBox(VerticalView):
+    note: LabelView = child(LabelView, text="Old")
+
+
+@define_view
+class _NoteTab(TabPage):
+    box: _NoteBox = attrs.Factory(_NoteBox)
+
+
+@define_view
+class _NoteTabs(TabView):
+    summary: SummaryTab = child(SummaryTab, title="Summary")
+    notes: _NoteTab = child(_NoteTab, title="Notes")
+
+
+@define_view
+class _BorrowedNotes(ListView[str]):
+    """A record per name, the note of a tab when first shown: a view in a field, kept."""
+
+    @override
+    def build_item(self, item: str) -> View:
+        tab: _NoteTab = self.__dict__["tab"]
+        cache: dict[str, View] = self.__dict__.setdefault("cache", {})
+        return cache.setdefault(item, tab.box.note)
+
+
+@define_view
+class _BorrowedNoteMainView(MainView):
+    """A tab not built yet, whose note a list shows, which Hide and Show hide and show."""
+
+    hide: ButtonView = child(ButtonView, text="Hide")
+    show: ButtonView = child(ButtonView, text="Show")
+    notes: _BorrowedNotes = attrs.Factory(_BorrowedNotes)
+    tabs: _NoteTabs = attrs.Factory(_NoteTabs)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.notes.__dict__["tab"] = self.tabs.notes
+        self.notes.items = ["Note"]
+        self.hide.clicked.connect(lambda: setattr(self.notes, "items", []))
+        self.show.clicked.connect(lambda: setattr(self.notes, "items", ["Note"]))
+
+
+def test_a_field_s_view_that_a_list_gives_back_keeps_its_id_from_the_view_in_its_field_since() -> (
+    None
+):
+    """A list drops a view of a field, whose field the app fills again: the ids stay apart.
+
+    The field's new view, built with its tab meanwhile, takes a number of the counter.
+    """
+    view = _BorrowedNoteMainView()
+    session = WebSession(view)
+    old = view.tabs.notes.box.note
+    old_id = _widget_id(old.renderer)
+    session.handle_event(_widget_id(view.hide.renderer), "click", {})
+    new = LabelView(text="New")
+    view.tabs.notes.box.note = new  # in a box not built: no renderer to tell
+    view.tabs.current_index = 1  # the tab built now
+    session.handle_event(_widget_id(view.show.renderer), "click", {})
+    page = session.page_html()
+
+    assert view.notes.item_views == [old]
+    assert _widget_id(old.renderer) == old_id
+    assert page.count(f'id="{old_id}"') == 1
+    assert page.count(f'id="{_widget_id(new.renderer)}"') == 1
+    old.text = "Older"
+    assert _element(session.page_html(), old_id).text.strip() == "Older"
+    session.close()

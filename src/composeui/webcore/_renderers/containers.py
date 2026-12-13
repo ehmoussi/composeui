@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import math
 from abc import abstractmethod
-from collections import deque
 from typing import TYPE_CHECKING, Any, Final, TypeVar
 
 from markupsafe import Markup
@@ -30,7 +29,6 @@ from composeui.core.view import (
     VerticalView,
     View,
 )
-from composeui.webcore._renderers.dialogs import WebDialogRenderer
 from composeui.webcore.changes import _DIRTY
 from composeui.webcore.markup import Html
 
@@ -502,11 +500,16 @@ class WebListRenderer(WebRenderer["ListView[Any]"]):
         self._render_items(self._view.item_views)
 
     def _render_items(self, views: list[View]) -> None:
-        """Render the views built since the list was, into the session, and adopt them all."""
+        """Render the views built since the list was, into the session, and adopt them all.
+
+        A view that the list dropped before, and that the app gave back, comes back with
+        its ids.
+        """
         built_since = [view for view in views if view.renderer is None]
         with self._in_session():
             for view in built_since:
                 view.render(RendererType.WEB)
+        self._remember(views)
         self._adopt(views)
 
     def _item_id(self, number: str) -> str:
@@ -579,13 +582,6 @@ class WebListRenderer(WebRenderer["ListView[Any]"]):
         # still the views before: the change lands in the view after its renderers hear it
         kept = {id(item_view) for item_view in value}
         gone = [item_view for item_view in view.item_views if id(item_view) not in kept]
-        # their dialogs, drawn at the end of the page, go too
-        views = deque(gone)
-        while len(views) > 0:
-            current = views.popleft()
-            views.extend(current.children_views)
-            if isinstance(current.renderer, WebDialogRenderer):
-                current.renderer.remove_from_page()
         self._forget(gone)
         dirty = _DIRTY.get()
         if dirty is not None:
