@@ -144,7 +144,9 @@ Every behavior change needs a test in `tests/`.
   gives the ratio, which doesn't depend on the machine: about 4 for work that grows with its
   size, about 16 for work that grows with its square. For work that must not grow, time it
   at 16 times the size (`factor=16`). Never compare a time with a fixed limit: a slow CI
-  runner fails it.
+  runner fails it. The other tests' workers disturb a short run less often than a long one:
+  `growth` makes the runs of both sizes about as long, and at least 50 ms, and gives the
+  median of the ratios of 7 pairs of runs.
 - A property-based test, with [Hypothesis](https://hypothesis.readthedocs.io/), checks a
   rule for many inputs that Hypothesis makes. Use one when two implementations must agree,
   such as `SqliteSource` or `DataFrameSource` and `ListSource`. Use one also for a rule of
