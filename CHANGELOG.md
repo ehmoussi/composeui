@@ -487,6 +487,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- A web app starts about 100 ms faster and takes about 4 MiB less memory: ComposeUI imports
+  Narwhals only when the app shares data with `@shared_data`, and its SQLite model only when
+  the app uses a database.
+
 - A web session no longer keeps memory for each post of its pages. To refuse a post sent twice,
   a page kept the numbers of its last 1,024 posts: about 105 KiB after 1,000 posts, for each of
   up to 32 pages a session. It now keeps the highest number, and the numbers below it that the

@@ -6,6 +6,7 @@ import copy
 import enum
 import functools
 import inspect
+import sys
 import threading
 from datetime import date, time, timedelta
 from decimal import Decimal
@@ -13,7 +14,6 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Callable, Generic, NoReturn
 
 import attrs
-from narwhals.stable.v2 import dependencies
 from typing_extensions import TypeVar, override
 
 from composeui.core import jobs
@@ -240,6 +240,9 @@ def _as_is(value: R) -> R:
 
 def _sharer(value: R, name: str) -> tuple[R, Callable[[R], R]]:
     """Get the value to keep, and how each session gets it; refuse one it could change."""
+    # narwhals takes about 80 ms to import: only a shared value needs it
+    from narwhals.stable.v2 import dependencies  # noqa: PLC0415
+
     if dependencies.is_polars_dataframe(value) or dependencies.is_polars_series(value):
         import polars as pl  # noqa: PLC0415 (only when the value is one)
 
@@ -268,6 +271,9 @@ def _shared_array(array: Any, name: str) -> Any:
     Not a copy: the arrays it is a view of are made read-only too, the app's own included,
     and a memory-mapped file stays in its file.
     """
+    # narwhals takes about 80 ms to import: only a shared value needs it
+    from narwhals.stable.v2 import dependencies  # noqa: PLC0415
+
     if array.dtype.kind == "O":
         _check_immutable(array.ravel().tolist(), name)
     numpy = dependencies.get_numpy()
@@ -295,6 +301,9 @@ def _can_be_made_writeable(array: Any) -> bool:
 
 def _check_pandas(value: Any, name: str) -> None:
     """Refuse a pandas value that a session's shallow copy could change."""
+    # narwhals takes about 80 ms to import: only a shared value needs it
+    from narwhals.stable.v2 import dependencies  # noqa: PLC0415
+
     # not on pandas 3, which always copies on write: the tests of Python 3.11+ install it
     if not _copies_on_write():  # pragma: no cover
         _refuse(
@@ -377,7 +386,8 @@ def _check_immutable(values: Iterable[object], name: str) -> None:
 
 
 def _is_numpy_scalar(value: object) -> bool:
-    numpy = dependencies.get_numpy()
+    # as narwhals' `get_numpy`, without an import for each value
+    numpy = sys.modules.get("numpy")
     return numpy is not None and isinstance(value, numpy.generic)
 
 
