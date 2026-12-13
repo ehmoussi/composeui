@@ -504,18 +504,49 @@ class WebSession(RenderTarget):
             renderer.is_logging_out = False
             return renderer.logout_url
 
-    def _trigger(self, widget_id: str | None) -> None:
-        """Fire the `triggered` of one of this session's actions; ignore any other id."""
-        renderer = None if widget_id is None else self.renderers.get(widget_id)
-        if isinstance(renderer, WebActionRenderer):
-            renderer.dispatch("triggered", {})
+    def _widget(self, widget_id: str) -> WebRenderer[Any] | None:
+        """Get one of this session's widgets, to read it; None if it isn't one.
 
-    def trigger_save(self, widget_id: str | None) -> None:
-        """Fire Save's own `triggered`, before the study is saved; ignore any other id.
+        A browser's event finds its widget with `_acting` instead, which checks that the
+        page lets it act.
+        """
+        return self.renderers.get(widget_id)
+
+    def _acting(self, widget_id: str | None, event: str) -> WebRenderer[Any] | None:
+        """Get the widget that a browser's `event` acts on; None if it isn't one of the session's.
+
+        Raises `UnsupportedEventError` if the page doesn't let it act (`takes_events`), such
+        as a widget disabled or hidden: a stale or crafted post can't reach it.
+        """
+        renderer = None if widget_id is None else self.renderers.get(widget_id)
+        if renderer is not None and not renderer.takes_events:
+            raise UnsupportedEventError(renderer, event)
+        return renderer
+
+    def _study_action(self, widget_id: str | None, *, saves: bool) -> WebActionRenderer:
+        """Get the Save or Save As (`saves`), else the Open, action that a post names.
+
+        Raises `UnsupportedEventError` for any other widget, and for none: the page names
+        the action, so a post without it is a crafted one, or one of a stale page.
+        """
+        renderer = self._acting(widget_id, "triggered")
+        is_action = isinstance(renderer, WebActionRenderer) and (
+            renderer.saves_study if saves else renderer.opens_study
+        )
+        if not is_action:
+            raise UnsupportedEventError(renderer, "triggered")
+        assert isinstance(renderer, WebActionRenderer)  # one of `is_action`'s
+        return renderer
+
+    def trigger_save(self, widget_id: str | None) -> bool:
+        """Fire Save's own `triggered`, before the study is saved; False if it is refused.
 
         Save's answer is the file, which can't carry what the action changed: the changes
         wait in `pending`, with the parts of the page as they were (`_unsent_parts`), for
-        the next answer, as a job's do. The page asks for them once the file came.
+        the next answer, as a job's do. The page asks for them once the file came. Refused
+        when the post names no Save action that the page lets act, such as one disabled
+        since the page showed it: a notification says that the study wasn't saved, and the
+        action is drawn again.
         """
         with self.lock:
             main_view = self.main_view
@@ -526,8 +557,19 @@ class WebSession(RenderTarget):
                     jobs_poller(main_view.jobs),
                 )
             with collect_dirty() as dirty:
-                self._apply(functools.partial(self._trigger, widget_id))
+                try:
+                    action = self._study_action(widget_id, saves=True)
+                except UnsupportedEventError:
+                    shown = None if widget_id is None else self._widget(widget_id)
+                    if shown is not None:
+                        dirty[shown.widget_id] = shown  # as it now is
+                    message = main_view.tr("Your study wasn't saved: Save isn't available now.")
+                    main_view.notify(message, LogType.ERROR)
+                    self.pending.update(dirty)
+                    return False
+                self._apply(functools.partial(action.dispatch, "triggered", {}))
                 self.pending.update(dirty)
+                return True
 
     @property
     def _router(self) -> Router | None:
@@ -653,12 +695,9 @@ class WebSession(RenderTarget):
         (e.g. a toolbar link, or an app's own `navigate`).
         """
         with self.lock:
-            renderer = self.renderers.get(widget_id)
+            renderer = self._acting(widget_id, event)
             if renderer is None:
                 return None
-            # as its page shows it: a stale or crafted post can't reach it
-            if not renderer.takes_events:
-                raise UnsupportedEventError(renderer, event)
             return self._respond(functools.partial(renderer.dispatch, event, form))
 
     def pick_files(
@@ -671,7 +710,8 @@ class WebSession(RenderTarget):
         (`_own_name`), and are refused together. Returns what `handle_event` does.
         """
         with self.lock:
-            renderer = None if self.has_ended else self.renderers.get(widget_id)
+            # read only: `pick_file` checks that the page lets one file's widget act
+            renderer = None if self.has_ended else self._widget(widget_id)
             takes_several = isinstance(renderer, WebFileUploadRenderer) and renderer.takes_several
             if not takes_several:
                 if len(files) == 1:
@@ -684,8 +724,7 @@ class WebSession(RenderTarget):
                 # a crafted post: the page sends one file to any other widget
                 raise UnsupportedEventError(renderer, "file")
             assert isinstance(renderer, WebFileUploadRenderer)  # takes several
-            if not renderer.is_enabled:
-                raise UnsupportedEventError(renderer, "file")
+            self._acting(widget_id, "file")
             return self._keep_files(renderer, widget_id, files)
 
     def _keep_files(
@@ -750,8 +789,16 @@ class WebSession(RenderTarget):
         suffix = _sent_suffix(filename)
         name = _upload_name(filename)
         with self.lock:
-            # after its session: its body took a while, and nothing would remove what is kept
-            renderer = None if self.has_ended else self.renderers.get(widget_id)
+            try:
+                # after its session: its body took a while, and nothing would remove what
+                # is kept
+                renderer = None if self.has_ended else self._acting(widget_id, "file")
+            except UnsupportedEventError as refused:
+                table = refused.renderer
+                if not isinstance(table, WebTableRenderer):
+                    raise
+                # a stale page, such as of a table disabled since: the table as it now is
+                return self._respond(functools.partial(table.pick_file, None, None))
             cell = None
             if isinstance(renderer, WebTableRenderer):
                 cell = renderer.file_path_cell(form or {})
@@ -765,9 +812,7 @@ class WebSession(RenderTarget):
             else:
                 return None
             # before the move below replaces the file that the field holds
-            if (isinstance(renderer, WebFileUploadRenderer) and not renderer.is_enabled) or (
-                isinstance(renderer, WebFilePathInputRenderer) and not renderer.takes_upload
-            ):
+            if isinstance(renderer, WebFilePathInputRenderer) and not renderer.takes_upload:
                 raise UnsupportedEventError(renderer, "file")
             if types and suffix not in types:
                 return self._refuse_file(filename, self._expected(types))
@@ -885,7 +930,7 @@ class WebSession(RenderTarget):
         if the widget takes no file.
         """
         with self.lock:
-            renderer = self.renderers.get(widget_id)
+            renderer = self._acting(widget_id, "file")
             if not isinstance(
                 renderer,
                 (
@@ -1005,7 +1050,7 @@ class WebSession(RenderTarget):
         jobs run, the page's poller does.
         """
         for widget_id, directory in list(self._held_uploads.items()):
-            renderer = self.renderers.get(widget_id)
+            renderer = self._widget(widget_id)
             if isinstance(renderer, WebFileUploadRenderer) and not renderer.holds_file_in(
                 directory
             ):
@@ -1125,12 +1170,14 @@ class WebSession(RenderTarget):
         type, or too large, is refused before the question.
         """
         with self.lock:
+            # first: a refusal changes nothing
+            action = self._study_action(trigger, saves=False)
             shown = self._shown_parts()
             opened = False
 
             def apply() -> None:
                 nonlocal opened
-                self._trigger(trigger)
+                action.dispatch("triggered", {})
                 opened = self._load_upload(filename, content)
 
             with collect_dirty() as dirty:
@@ -1180,7 +1227,7 @@ class WebSession(RenderTarget):
         The fragments changed outside any request come along too.
         """
         with self.lock:
-            renderer = self.renderers.get(widget_id)
+            renderer = self._widget(widget_id)
             if renderer is None:
                 return None
             pending = self.take_pending()
@@ -1195,7 +1242,7 @@ class WebSession(RenderTarget):
         Raises `ValueError` for a format or a range it can't draw.
         """
         with self.lock:
-            renderer = self.renderers.get(widget_id)
+            renderer = self._widget(widget_id)
             if not isinstance(
                 renderer, (WebChartRenderer, WebPieChartRenderer, WebHeatmapRenderer)
             ):
@@ -1205,7 +1252,7 @@ class WebSession(RenderTarget):
     def picture(self, widget_id: str, version: str) -> tuple[bytes, str] | None:
         """Get the content and media type of one of this session's images; None if not one."""
         with self.lock:
-            renderer = self.renderers.get(widget_id)
+            renderer = self._widget(widget_id)
         if not isinstance(renderer, WebImageRenderer):
             return None
         # outside the lock: a file can take a while to read, and the session's requests go on
@@ -1214,7 +1261,7 @@ class WebSession(RenderTarget):
     def mesh_geometry(self, widget_id: str, version: str) -> bytes | None:
         """Get the geometry of one of this session's mesh views at `version`; None if not one."""
         with self.lock:
-            renderer = self.renderers.get(widget_id)
+            renderer = self._widget(widget_id)
             if not isinstance(renderer, WebMeshRenderer):
                 return None
             make = renderer.geometry(version)
@@ -1224,7 +1271,7 @@ class WebSession(RenderTarget):
     def mesh_field(self, widget_id: str, version: str) -> bytes | None:
         """Get the field of one of this session's mesh views at `version`; None if not one."""
         with self.lock:
-            renderer = self.renderers.get(widget_id)
+            renderer = self._widget(widget_id)
             if not isinstance(renderer, WebMeshRenderer):
                 return None
             make = renderer.field(version)
@@ -1234,7 +1281,7 @@ class WebSession(RenderTarget):
     def mesh_deformation(self, widget_id: str, version: str) -> bytes | None:
         """Get the deformation of one of this session's mesh views at `version`; None if not one."""
         with self.lock:
-            renderer = self.renderers.get(widget_id)
+            renderer = self._widget(widget_id)
             if not isinstance(renderer, WebMeshRenderer):
                 return None
             make = renderer.deformation(version)
@@ -1244,7 +1291,7 @@ class WebSession(RenderTarget):
     def console_text(self, widget_id: str) -> tuple[str, str] | None:
         """Get the file name and the text of one of this session's consoles; None if not one."""
         with self.lock:
-            renderer = self.renderers.get(widget_id)
+            renderer = self._widget(widget_id)
             if not isinstance(renderer, WebConsoleRenderer):
                 return None
             return renderer.text_file()
@@ -1258,7 +1305,7 @@ class WebSession(RenderTarget):
         session's lock: the session's other requests go on between two pieces.
         """
         with self.lock:
-            renderer = self.renderers.get(widget_id)
+            renderer = self._widget(widget_id)
             if not isinstance(renderer, WebSourceTableRenderer):
                 return None
             csv_file = renderer.csv_file()

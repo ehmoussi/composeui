@@ -1994,12 +1994,12 @@ def test_each_tab_of_a_browser_has_a_session_of_its_own_that_its_reload_and_save
         second_address, second_tab = _open_tab(browser)  # the same cookie
         reloaded = browser.get(first_address).text
         second = browser.get(second_address).text
-        # Save's form, which carries no header: its fields as the page wrote them
+        # Save's form, which carries no header: its fields as the page wrote them, and its
+        # button's
         save_form = _element(reloaded, "cui-save").descendants
-        saved = browser.post(
-            "/_composeui/state/download",
-            data={field["name"] or "": field.get("value") or "" for _, field in save_form},
-        )
+        fields = {field["name"] or "": field.get("value") or "" for _, field in save_form}
+        save = _action_id(app.session_views[0].file_menu.save)
+        saved = browser.post("/_composeui/state/download", data={**fields, "trigger": save})
 
     assert first_tab != second_tab
     assert len(app.session_views) == 2

@@ -111,6 +111,12 @@ def test_a_file_upload_holds_its_file_until_the_next_one_or_the_session_s_end() 
         _pick_file(session, field.widget_id, "d.csv", b"5")
     assert (dataset.file, second.path.read_bytes()) == (second, b"3")
     dataset.is_enabled = True
+    # nor while hidden: a page that still shows it posts what the user can't see
+    dataset.is_visible = False
+    with pytest.raises(UnsupportedEventError):
+        _pick_file(session, field.widget_id, "d.csv", b"5")
+    assert (dataset.file, second.path.read_bytes()) == (second, b"3")
+    dataset.is_visible = True
 
     dataset.clear()
     assert (dataset.file, second.path.exists()) == (None, True)
@@ -769,6 +775,24 @@ def test_a_path_that_lists_the_server_s_files_refuses_an_upload_its_page_never_s
     session = WebSession(table_view)
     _pick_cell_file(session, table, 0, "flows.csv", b"1,2")
     assert (table.rows[0][1], list(tmp_path.iterdir())) == ("", [])
+
+
+@pytest.mark.parametrize("refusal", ["disabled", "hidden"])
+def test_a_table_that_takes_no_events_keeps_its_cells_on_an_upload(refusal: str) -> None:
+    table_view = DataFilesTableMainView()
+    table = table_view.inputs
+    session = WebSession(table_view)
+    session.page_html()
+    if refusal == "disabled":
+        table.is_enabled = False
+    else:
+        table.is_visible = False
+
+    answer = _pick_cell_file(session, table, 0, "flows.csv", b"1,2")
+
+    assert answer is not None  # the table, drawn as it now is
+    assert table.rows[0][1] == ""
+    session.close()
 
 
 #: pieces of the names a page could post for an item: separators, dots, a link out of

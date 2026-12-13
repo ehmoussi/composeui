@@ -1491,11 +1491,10 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
     def file_path_cell(self, form: Mapping[str, str]) -> tuple[int, int] | None:
         """Get the file path cell an upload names, if the user can edit it; a stale page's, None.
 
+        The session refuses the upload before, while the table takes no events (`takes_events`).
         None too for a cell with `server_roots`, which lists the server's files: its page
         uploads nothing, and a crafted upload would write in `upload_folder`.
         """
-        if not self.is_enabled:
-            return None
         cell = self._widget_cell(form, (CellKind.FILE_PATH,))
         widget = None if cell is None else self._view.cell_widget(*cell)
         return None if widget is None or widget.server_roots else cell

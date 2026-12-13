@@ -80,8 +80,10 @@ def test_an_uploaded_file_name_cannot_reach_the_download_header(
     main_view: HelloMainView, client: TestClient
 ) -> None:
     # built by hand: httpx would percent-encode the quote before it reached the server
+    open_id = _widget_id(main_view.file_menu.open_file.renderer).encode()
     body = (
         b"--b\r\n"
+        b'Content-Disposition: form-data; name="trigger"\r\n\r\n' + open_id + b"\r\n--b\r\n"
         b'Content-Disposition: form-data; name="file"; filename="evil\\"; x=1; my study.hello"\r\n'
         b"Content-Type: application/octet-stream\r\n\r\n"
         b"{}\r\n--b--\r\n"

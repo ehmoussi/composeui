@@ -445,6 +445,16 @@ class WebActionRenderer(WebRenderer[ActionView]):
         self._view.triggered.emit()
 
     @property
+    def opens_study(self) -> bool:
+        """Tell whether it is Open, whose post uploads a study (`POST /_composeui/state`)."""
+        return isinstance(self._view, OpenFileAction)
+
+    @property
+    def saves_study(self) -> bool:
+        """Tell whether it is Save or Save As, whose post downloads the study."""
+        return isinstance(self._view, (SaveAction, SaveAsAction))
+
+    @property
     def file_types(self) -> list[str]:
         """Get the file types a `PickFileAction` offers, e.g. [".md"]; empty for any."""
         view = self._view

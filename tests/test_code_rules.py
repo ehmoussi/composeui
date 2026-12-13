@@ -212,6 +212,47 @@ def test_a_growth_test_asserts_its_ratio_below_a_number_at_a_factor_of_4_or_16()
     assert wrong == []
 
 
+#: the methods of `WebSession` that look up the widget that a request names: `_acting` refuses
+#: one that its page doesn't let act, disabled or hidden; `_widget` only reads
+WIDGET_LOOKUPS = {"_acting", "_widget"}
+
+
+def _widget_lookups(tree: ast.AST) -> Iterator[tuple[str, ast.expr]]:
+    """Give each lookup by key in a `renderers` mapping, with the function that holds it."""
+    pending: list[tuple[str, ast.AST]] = [("", tree)]
+    while pending:
+        function, node = pending.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            function = node.name
+        is_lookup = (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "get"
+            and ast.unparse(node.func.value).endswith("renderers")
+        ) or (
+            isinstance(node, ast.Subscript)
+            and isinstance(node.ctx, ast.Load)
+            and ast.unparse(node.value).endswith("renderers")
+        )
+        if is_lookup:
+            assert isinstance(node, ast.expr)
+            yield function, node
+        pending.extend((function, child) for child in ast.iter_child_nodes(node))
+
+
+def test_a_request_finds_its_widget_only_through_the_lookups_that_check_it() -> None:
+    # a post that names a widget acts only if its page lets it: a lookup of its own would
+    # skip the check, as Open and Save once did for a disabled action
+    webcore = SOURCE / "composeui" / "webcore"
+    wrong = [
+        f"{_where(path, node)} in {function or 'the module'}"
+        for path in (webcore / "session.py", webcore / "routes.py")
+        for function, node in _widget_lookups(ast.parse(path.read_text(encoding="utf-8")))
+        if path.name != "session.py" or function not in WIDGET_LOOKUPS
+    ]
+    assert wrong == []
+
+
 def _makefile_targets() -> set[str]:
     text = (ROOT / "Makefile").read_text(encoding="utf-8")
     return {

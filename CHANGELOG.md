@@ -741,6 +741,10 @@ backends' modules included, can change in any release without an entry here.
   shown, such as a preset after a click of the user's that didn't move the mesh. Before, the
   camera stayed at the previous width.
 
+- On the web, Open and Save refuse a post from an action that code disabled or hid since the
+  page showed it, as the other events do. Save then sends no file and shows a notification.
+  An upload to a hidden file field or table is refused too. Before, they acted.
+
 - On the web, the page shows what Open's and Save's own `triggered` changed, such as another
   page. Before, Open dropped these changes when it refused the file or asked to discard
   unsaved changes, and Save dropped them always. The browser then showed the previous page at
