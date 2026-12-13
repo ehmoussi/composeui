@@ -164,6 +164,12 @@ Chromium. Browser tests are slow and opt-in, so the gate is stricter for them:
   (`tests/test_code_rules.py` refuses them). A test of a timeout derives its wait
   from the app's own setting (`_MESSAGE_TIMEOUT`), with a margin, rather than a
   bare number.
+- **After Back or Forward, wait for the page, not only its address.** The page
+  keeps no copies of past pages: `go_back` and `go_forward` return once the
+  address changes, and htmx then reloads the page from the server. Expect what only
+  the reloaded page shows. A next step that starts during the reload stops it:
+  `test_back_leaves_the_runs_chosen_with_replace_in_one_step` checked the address
+  only, and its `go_forward` failed on CI with `net::ERR_ABORTED`.
 - **Fail on unhandled script errors.** Keep the context-wide `weberror` guard
   alongside the CSP guard in `_no_browser_error`. A test can pass its visible
   assertions while a swap handler throws. Check every page, including new tabs.
