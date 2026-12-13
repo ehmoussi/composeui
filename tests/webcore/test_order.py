@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import sys
 import time
+import tracemalloc
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
@@ -18,6 +20,7 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 from hypothesis import given
 from hypothesis import strategies as st
 
+from composeui.webcore import order as order_module
 from composeui.webcore.order import (
     PAGE_FIELD,
     PAGE_HEADER,
@@ -181,18 +184,101 @@ def test_a_duplicate_post_repeats_nothing_and_releases_no_later_post(
     assert asyncio.run(handle_all()) == [(_PAGE, 1), (_PAGE, 2)]
 
 
-def test_a_page_remembers_only_its_latest_posts(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("composeui.webcore.order._MAX_SEEN", 1)
+def test_a_post_older_than_the_holes_its_page_keeps_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("composeui.webcore.order._MAX_HOLES", 2)
+    monkeypatch.setattr("composeui.webcore.order.ORDER_TIMEOUT", 0)  # no post waits
 
     async def handle_all() -> list[tuple[str, int]]:
         order = PostOrder()
         handled: list[tuple[str, int]] = []
-        await _send(order, handled, _PAGE, 1)
-        await _send(order, handled, _PAGE, 2)
-        await _send(order, handled, _PAGE, 1)  # forgotten: as a new post
+        # 3 and 4 overtake 1 and 2: only 2 is kept as a post that may still come
+        for number in (3, 4):
+            await asyncio.wait_for(await _send(order, handled, _PAGE, number), 10)
+        with pytest.raises(DuplicatePostError):
+            await asyncio.wait_for(await _send(order, handled, _PAGE, 1), 10)
+        await asyncio.wait_for(await _send(order, handled, _PAGE, 2), 10)
         return handled
 
-    assert asyncio.run(handle_all()) == [(_PAGE, 1), (_PAGE, 2), (_PAGE, 1)]
+    assert asyncio.run(handle_all()) == [(_PAGE, 3), (_PAGE, 4), (_PAGE, 2)]
+
+
+@given(st.lists(st.tuples(st.sampled_from([_PAGE, "f" * 32]), st.integers(1, 10)), max_size=16))
+def test_a_post_is_refused_only_when_its_number_came_before_or_left_the_holes_kept(
+    arrivals: list[tuple[str, int]],
+) -> None:
+    holes = 3  # a window the numbers drawn go past
+
+    def expected() -> list[bool]:
+        """Refuse a number admitted before, or more than `holes` below its page's highest."""
+        highest: dict[str, int] = {}
+        admitted: set[tuple[str, int]] = set()
+        refused: list[bool] = []
+        for page, number in arrivals:
+            top = highest.get(page, 0)
+            refused.append((page, number) in admitted or number < top - holes)
+            if not refused[-1]:
+                admitted.add((page, number))
+                highest[page] = max(top, number)
+        return refused
+
+    async def is_refused(order: PostOrder, page: str, number: int) -> bool:
+        try:
+            async with order.turn({PAGE_HEADER: page, POST_HEADER: str(number)}):
+                pass
+        except DuplicatePostError:
+            return True
+        return False
+
+    async def refusals() -> list[bool]:
+        order = PostOrder()
+        return [await is_refused(order, page, number) for page, number in arrivals]
+
+    # each post is handled at once, whatever its turn: only its admission counts here
+    timeout = mock.patch("composeui.webcore.order.ORDER_TIMEOUT", 0)
+    with timeout, mock.patch("composeui.webcore.order._MAX_HOLES", holes):
+        refused = asyncio.run(refusals())
+    assert refused == expected()
+
+
+def test_a_page_s_posts_in_their_order_keep_no_memory_each() -> None:
+    if tracemalloc.is_tracing():
+        # stopping tracemalloc would end the tracing someone else started
+        pytest.skip("tracemalloc already traces")  # ty: ignore[too-many-positional-arguments]
+
+    def kept_after(posts: int) -> int:
+        """Get the bytes that `order.py` allocated and still holds after the page's posts.
+
+        `tracemalloc` counts every thread's allocations, those of a server that another test
+        left too: keep those whose traceback passes through `order.py` and this module. Leave
+        out asyncio's set of all tasks, which a run may grow and which never shrinks.
+        """
+
+        async def send_all(order: PostOrder) -> None:
+            for number in range(1, posts + 1):
+                async with order.turn({PAGE_HEADER: _PAGE, POST_HEADER: str(number)}):
+                    pass
+
+        order = PostOrder()
+        tracemalloc.start(16)
+        try:
+            asyncio.run(send_all(order))
+            gc.collect()  # the event loop's tasks, in cycles: the tests collect by hand
+            snapshot = tracemalloc.take_snapshot()
+        finally:
+            tracemalloc.stop()
+        for module in (order_module.__file__, __file__):
+            snapshot = snapshot.filter_traces(
+                [tracemalloc.Filter(inclusive=True, filename_pattern=module, all_frames=True)]
+            )
+        tasks = tracemalloc.Filter(inclusive=False, filename_pattern="*_weakrefset.py")
+        return sum(trace.size for trace in snapshot.filter_traces([tasks]).traces)
+
+    kept_after(10)  # the first posts of the process allocate what asyncio keeps for later
+    # asyncio's caches take a few KiB more or less in each run, whatever its posts; a number
+    # kept per post would take about 100 KiB for 1,000 posts
+    assert kept_after(1000) - kept_after(10) < 16 * 1024
 
 
 def test_a_duplicate_post_gets_an_empty_answer_and_changes_nothing(

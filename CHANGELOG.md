@@ -487,6 +487,13 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- A web session no longer keeps memory for each post of its pages. To refuse a post sent twice,
+  a page kept the numbers of its last 1,024 posts: about 105 KiB after 1,000 posts, for each of
+  up to 32 pages a session. It now keeps the highest number, and the numbers below it that the
+  page may still send, at most 64: about 120 bytes when the posts come in their order, and at most
+  about 4.5 KiB when posts go missing or the session learns of the page after its first posts. A
+  post sent twice is refused however many posts came between.
+
 - On the web, a table writes its rows of plain text faster: the cells without a style, an editor
   or a widget. A table of 25 rows and 6 columns renders in 0.63 ms rather than 0.94 ms. With the
   faster escape below, a server that shows such a table at each click spends 16% less CPU time
