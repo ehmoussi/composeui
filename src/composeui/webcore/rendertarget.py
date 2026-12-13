@@ -120,6 +120,9 @@ class RenderTarget:
         self._numbering: dict[int, Numbered] | None = None
         #: the numbers of the other views, such as a list's records', never given twice
         self._count = itertools.count(1)
+        #: the ids of views in fields that a list or a table dropped (`drop`), which no other
+        #: view takes, even once back: at most one per widget of a field
+        self._dropped_fields: set[str] = set()
 
     @contextlib.contextmanager
     def numbering_fields(self, part: tuple[View, FieldPath] | None = None) -> Generator[None]:
@@ -187,6 +190,29 @@ class RenderTarget:
         if self.tab is None:
             return path
         return f"{path}{'&' if '?' in path else '?'}{TAB_QUERY}={self.tab}"
+
+    def is_taken(self, widget_id: str) -> bool:
+        """Tell whether a renderer holds `widget_id`, dropped since or not (`drop`)."""
+        return widget_id in self.renderers or widget_id in self._dropped_fields
+
+    def drop(self, renderer: WebRenderer[Any]) -> None:
+        """Take `renderer` out of the session: a list or a table dropped its view.
+
+        A view in a field keeps its id, which no other view takes, for when it comes back
+        (`take_back`). A counter's number is never given twice anyway, and the ids that it
+        made aren't kept: a list's records come and go without end.
+        """
+        widget_id = renderer.widget_id
+        self.renderers.pop(widget_id, None)  # out already if a view around it was dropped
+        if not widget_id.startswith("cui-0"):  # a field's number never starts with 0
+            self._dropped_fields.add(widget_id)
+
+    def take_back(self, renderer: WebRenderer[Any]) -> None:
+        """Put `renderer`, dropped (`drop`) or made inside a view dropped, back with its id."""
+        widget_id = renderer.widget_id
+        # no other view took it: a field's is held, a counter's never given twice
+        assert self.renderers.get(widget_id, renderer) is renderer
+        self.renderers[widget_id] = renderer
 
     def take_pending(self) -> dict[str, WebRenderer[Any]]:
         """Get the renderers changed outside any request, sending them is then the caller's."""

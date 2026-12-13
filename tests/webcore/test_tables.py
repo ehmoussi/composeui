@@ -44,6 +44,7 @@ from tests.growth import growth
 from tests.studyfiles import StudyFilesTableMainView, StudyPathsMainView
 from tests.tables import (
     ORDERS,
+    CachedOrdersMainView,
     CellWidgetsMainView,
     DataFilesTableMainView,
     EditableTableMainView,
@@ -2195,3 +2196,25 @@ def test_a_row_s_menu_button_is_named_by_its_text_braces_included() -> None:
         table_id = _widget_id(views[0].orders.renderer)
         button = _element(page, f"{table_id}-menu-0")
         assert (button.attributes.get("aria-label"), button.descendants) == (text, [])
+
+
+def test_a_row_s_detail_that_the_app_gives_back_takes_events_again() -> None:
+    view = CachedOrdersMainView()
+    view.orders.records = list(ORDERS)
+    session = WebSession(view)
+    view.orders.expanded_rows = [0]
+    detail = view.orders.detail_view(0)
+    assert isinstance(detail, PartsTableView)
+    detail_id = _widget_id(detail.renderer)
+
+    view.orders.records = list(ORDERS[1:])
+    refused = session.handle_event(detail_id, "select", {"row": "0"})
+    view.orders.records = list(ORDERS)
+    view.orders.expanded_rows = [0]
+    taken = session.handle_event(detail_id, "select", {"row": "1"})
+
+    assert view.orders.detail_view(0) is detail  # the app's cache gave it back
+    assert refused is None
+    assert taken is not None
+    assert detail.selected_rows == [1]
+    session.close()

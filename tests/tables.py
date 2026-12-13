@@ -438,6 +438,28 @@ class OrdersTableView(RecordTableView[Order]):
         return " ".join(part.name for part in record.parts)
 
 
+@define_view
+class CachedOrdersTableView(OrdersTableView):
+    """Orders whose details it keeps, by number: an order shown again gets its detail back."""
+
+    _cache: dict[int, PartsTableView] = attrs.field(factory=dict, init=False, eq=False, repr=False)
+
+    @override
+    def build_detail(self, record: Order) -> PartsTableView:
+        if record.number not in self._cache:
+            self._cache[record.number] = super().build_detail(record)
+        return self._cache[record.number]
+
+
+@define_view
+class CachedOrdersMainView(MainView):
+    """Orders whose details come back with their orders."""
+
+    orders: CachedOrdersTableView = child(
+        CachedOrdersTableView, columns=[Column("number", "Order")]
+    )
+
+
 ORDERS = [
     Order(101, "Martin", (Part("Pump", 2), Part("Sensor", 7))),
     Order(102, "Dupont"),

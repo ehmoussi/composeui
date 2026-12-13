@@ -23,6 +23,7 @@ from composeui.core.view import (
     TabPage,
     TabView,
     VerticalView,
+    View,
     child,
     define_view,
 )
@@ -37,7 +38,13 @@ from examples.pipecatalogue import (
     PipeCatalogueModel,
 )
 from examples.pipecatalogue import PipeExpander as CataloguePipeExpander
-from tests.containeddialogs import HOLDERS, HolderMainView, Machine
+from tests.containeddialogs import (
+    HOLDERS,
+    CachedMachineOrdersMainView,
+    CachedMachinesMainView,
+    HolderMainView,
+    Machine,
+)
 from tests.dialogs import DialogsMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.settingsdialog import NO_FOLDER, SettingsMainView
@@ -601,4 +608,70 @@ def test_a_record_removed_before_the_page_is_sent_leaves_its_dialog_out_of_it() 
     page = session.page_html()
     assert first_id not in page
     assert page.count(f'id="{_widget_id(second.confirm.renderer)}"') == 1
+    session.close()
+
+
+def test_a_record_s_dialog_given_back_with_its_record_is_put_at_the_page_s_end_again() -> None:
+    view = CachedMachinesMainView()
+    session = WebSession(view)
+    (machine,) = view.machines.item_views
+    assert isinstance(machine, Machine)
+    dialog_id = _widget_id(machine.confirm.renderer)
+
+    def click(button: View) -> str:
+        result = session.handle_event(_widget_id(button.renderer), "click", {})
+        assert result is not None
+        return result[0]
+
+    hidden = click(view.hide)
+    shown = click(view.show)
+    # back in the request that hid it: its delete never went out, it swaps in place
+    view.hide.clicked.connect(lambda: setattr(view.machines, "items", ["Machine 1"]))
+    hidden_and_shown = click(view.hide)
+    # outside any request: the page, sent whole next, has it
+    view.machines.items = []
+    view.machines.items = ["Machine 1"]
+    page = session.page_html()
+    machine.confirm.open()
+    accepted = session.handle_event(dialog_id, "accept", {})
+
+    assert _element(hidden, dialog_id).attributes.get("hx-swap-oob") == "delete"
+    response = _element(f'<div id="response">{shown}</div>', "response").descendants
+    assert any(a.get("hx-swap-oob") == "beforeend:#app" for _, a in response)
+    assert _element(shown, dialog_id).tag == "dialog"
+    assert _element(hidden_and_shown, dialog_id).attributes.get("hx-swap-oob") == "true"
+    assert page.count(f'id="{dialog_id}"') == 1
+    assert accepted is not None
+    assert view.machines.items == []
+    session.close()
+
+
+def test_a_row_detail_s_dialog_given_back_with_its_row_is_put_at_the_page_s_end_again() -> None:
+    view = CachedMachineOrdersMainView()
+    session = WebSession(view)
+    machine = view.orders.detail_view(0)
+    assert isinstance(machine, Machine)
+    dialog_id = _widget_id(machine.confirm.renderer)
+
+    def click(button: View) -> str:
+        result = session.handle_event(_widget_id(button.renderer), "click", {})
+        assert result is not None
+        return result[0]
+
+    hidden = click(view.hide)
+    shown = click(view.show)
+    # back in the request that hid it: its delete never went out, it swaps in place
+    view.hide.clicked.connect(view.show.clicked.emit)
+    hidden_and_shown = click(view.hide)
+    machine.confirm.open()
+    opened = session.handle_event(dialog_id, "reject", {})
+
+    assert view.orders.detail_view(0) is machine  # the app's cache gave it back
+    assert _element(hidden, dialog_id).attributes.get("hx-swap-oob") == "delete"
+    response = _element(f'<div id="response">{shown}</div>', "response").descendants
+    assert any(a.get("hx-swap-oob") == "beforeend:#app" for _, a in response)
+    assert shown.count(f'id="{dialog_id}"') == 1
+    assert _element(hidden_and_shown, dialog_id).attributes.get("hx-swap-oob") == "true"
+    assert session.page_html().count(f'id="{dialog_id}"') == 1
+    assert opened is not None
     session.close()

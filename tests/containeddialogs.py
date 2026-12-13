@@ -10,6 +10,7 @@ from typing_extensions import override
 
 from composeui.core.view import (
     ButtonView,
+    Column,
     DialogView,
     ExpanderView,
     FormView,
@@ -19,6 +20,7 @@ from composeui.core.view import (
     LabelView,
     ListView,
     MainView,
+    RecordTableView,
     SplitterView,
     TypedFormDialogView,
     VerticalView,
@@ -27,6 +29,7 @@ from composeui.core.view import (
     define_view,
     grid_cell,
 )
+from tests.tables import ORDERS, Order
 
 #: the fields of `HolderMainView` holding a form dialog and a message
 HOLDERS = ("column", "row", "grid", "splitter", "expander", "form")
@@ -147,3 +150,71 @@ class HolderMainView(MainView):
         holder = getattr(self, name)
         assert isinstance(holder, HOLDER_TYPES)
         return holder
+
+
+@define_view
+class CachedMachines(Machines):
+    """Machines whose views it keeps, by name: a machine shown again gets its view back."""
+
+    @override
+    def build_item(self, item: str) -> View:
+        cache: dict[str, View] = self.__dict__.setdefault("_cache", {})
+        if item not in cache:
+            cache[item] = super().build_item(item)
+        return cache[item]
+
+
+@define_view
+class CachedMachinesMainView(MainView):
+    """A machine that Hide hides and Show shows again, with its view and its dialog."""
+
+    app_title = "Machines"
+
+    hide: ButtonView = child(ButtonView, text="Hide")
+    show: ButtonView = child(ButtonView, text="Show")
+    machines: CachedMachines = attrs.Factory(CachedMachines)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.machines.items = ["Machine 1"]
+        self.hide.clicked.connect(lambda: setattr(self.machines, "items", []))
+        self.show.clicked.connect(lambda: setattr(self.machines, "items", ["Machine 1"]))
+
+
+@define_view
+class CachedMachineOrders(RecordTableView[Order]):
+    """Orders whose details, a machine with its dialog each, it keeps by number."""
+
+    @override
+    def build_detail(self, record: Order) -> View:
+        cache: dict[int, View] = self.__dict__.setdefault("_cache", {})
+        if record.number not in cache:
+            cache[record.number] = Machine(text=LabelView(text=record.client))
+        return cache[record.number]
+
+
+@define_view
+class CachedMachineOrdersMainView(MainView):
+    """An order's detail that Hide hides and Show shows again, with its dialog."""
+
+    app_title = "Orders"
+
+    hide: ButtonView = child(ButtonView, text="Hide")
+    show: ButtonView = child(ButtonView, text="Show")
+    orders: CachedMachineOrders = child(CachedMachineOrders, columns=[Column("number", "Order")])
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.orders.records = list(ORDERS)
+        self.orders.expanded_rows = [0]
+        self.hide.clicked.connect(self._hide)
+        self.show.clicked.connect(self._show)
+
+    def _hide(self) -> None:
+        self.orders.records = list(ORDERS[1:])
+
+    def _show(self) -> None:
+        self.orders.records = list(ORDERS)
+        self.orders.expanded_rows = [0]

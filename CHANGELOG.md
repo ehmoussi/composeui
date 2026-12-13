@@ -772,6 +772,12 @@ backends' modules included, can change in any release without an entry here.
   CSV, a console's text and a chart's image are refused to a page that a session before a wake
   or a restart served, rather than sent to it, or sent as the page.
 
+- On the web, a record's view that a list's `build_item` gives back, such as one an app keeps
+  in a cache, takes the user's clicks and changes again once shown. Before, its controls
+  answered 404 until the page reloaded, and a change of it while gone sent a fragment that the
+  page had no place for. The same holds for a table's row details that `build_detail` gives
+  back.
+
 - On the web, a mesh view fits its new width again after code sets a fit equal to the camera
   shown, such as a preset after a click of the user's that didn't move the mesh. Before, the
   camera stayed at the previous width.

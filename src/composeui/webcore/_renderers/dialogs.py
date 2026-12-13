@@ -43,7 +43,7 @@ class WebDialogRenderer(WebRenderer[DialogView]):
     @property
     @override
     def takes_events(self) -> bool:
-        return True
+        return self._is_kept
 
     _role = "dialog"
     is_drawn_apart = True
@@ -69,8 +69,25 @@ class WebDialogRenderer(WebRenderer[DialogView]):
             self._swap = _Swap.ADD
             dirty[self.widget_id] = self
 
-    def remove_from_page(self) -> None:
-        """Remove it from the page with the next response: its record is gone."""
+    @property
+    @override
+    def is_in_page(self) -> bool:
+        # its record gone: the page holds it until its delete goes out
+        return self._swap is _Swap.DELETE or super().is_in_page
+
+    @override
+    def came_back(self) -> None:
+        dirty = _DIRTY.get()
+        if dirty is None:
+            return  # the page, sent whole next, has it
+        # drawn apart, the record's answer doesn't bring it: back at the page's end, unless
+        # its delete hasn't gone out yet
+        self._swap = _Swap.REPLACE if self._swap is _Swap.DELETE else _Swap.ADD
+        dirty[self.widget_id] = self
+
+    @override
+    def left_page(self) -> None:
+        # drawn apart, its record's fragment doesn't hold it
         dirty = _DIRTY.get()
         if dirty is None:
             return  # the page, sent whole next, leaves it out

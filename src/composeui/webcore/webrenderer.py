@@ -161,9 +161,10 @@ class WebRenderer(Renderer[TView, str]):
             target = _RENDER_TARGET.get()
             widget_id = f"cui-{widget_key(self._view, target)}-{self._role}"
             if target is not None:
-                if widget_id in target.renderers:
+                if target.is_taken(widget_id):
                     # a field's number that another view took: a dialog that an app replaced
-                    # in a page not built yet, which its session rendered at start
+                    # in a page not built yet, which its session rendered at start, or a view
+                    # that a list dropped, which may come back
                     widget_id = f"cui-{target.next_number()}-{self._role}"
                 target.renderers[widget_id] = self
                 self._target = target
@@ -176,6 +177,7 @@ class WebRenderer(Renderer[TView, str]):
             self.is_enabled
             and self._is_view_shown
             and (self.parent is None or self.parent.passes_events(self))
+            and self._is_kept
         )
 
     def passes_events(self, _child: WebRenderer[Any]) -> bool:
@@ -199,6 +201,8 @@ class WebRenderer(Renderer[TView, str]):
     @property
     def is_in_page(self) -> bool:
         """Whether the browser's page holds this view's fragment: not on a page or tab not shown."""
+        if not self._is_kept:
+            return False
         renderer: WebRenderer[Any] = self
         # a dialog is drawn at the end of the page, with its content, whatever holds it
         while renderer.parent is not None and not renderer.is_drawn_apart:
@@ -207,6 +211,26 @@ class WebRenderer(Renderer[TView, str]):
                 return False
             renderer = parent
         return True
+
+    @property
+    def _is_kept(self) -> bool:
+        """Whether no list or table dropped its view, nor a view around it (`_forget`).
+
+        Its session then resolves its id, and its page holds it: a view that a dropped
+        record's code makes, such as a nested list's new item, is the record's too.
+        """
+        renderer: WebRenderer[Any] | None = self
+        while renderer is not None:
+            if renderer._is_dropped:  # noqa: SLF001 (a renderer of the same class)
+                return False
+            renderer = renderer.parent
+        return True
+
+    @property
+    def _is_dropped(self) -> bool:
+        """Whether `_forget` took it out of its session, until `_remember` puts it back."""
+        target = self._target
+        return target is not None and target.renderers.get(self.widget_id) is not self
 
     def shows(self, _child: WebRenderer[Any]) -> bool:
         """Tell whether the page holds `_child`'s fragment, e.g. a router's page shown."""
@@ -225,27 +249,47 @@ class WebRenderer(Renderer[TView, str]):
                     self.children.append(child)
 
     def _forget(self, views: Iterable[View]) -> None:
-        """Drop the renderers of `views`, whose records are gone, from this one and the session."""
-        gone: deque[View] = deque(views)
-        while len(gone) > 0:
-            view = gone.popleft()
-            gone.extend(view.children_views)
-            renderer: Any = view.renderer
-            renderers = (
-                renderer.renderers if isinstance(renderer, RendererContainer) else [renderer]
-            )
-            # not a view this backend doesn't render, nor one never rendered
-            shown = [
-                child
-                for child in renderers
-                if isinstance(child, WebRenderer) and child._rendered_object is not None  # noqa: SLF001 (a renderer of this backend)
-            ]
-            for child in shown:
-                if child in self.children:
-                    self.children.remove(child)
-                if self._target is not None:
-                    self._target.renderers.pop(child.widget_id, None)
-                    self._target.pending.pop(child.widget_id, None)
+        """Drop the renderers of `views`, whose records are gone, from this one and the session.
+
+        The app may keep a view and give it back (`_remember`): its renderers stay its own,
+        and so do their changes waiting to be sent, which go out if it comes back in time.
+        """
+        for child in _shown_renderers(views):
+            child.left_page()
+            if child in self.children:
+                self.children.remove(child)
+            if self._target is not None:
+                self._target.drop(child)
+
+    def _remember(self, views: Iterable[View]) -> None:
+        """Register again the renderers of `views` that `_forget` dropped: they came back.
+
+        As an app's `build_item` that gives a view it kept does: the page shows it again,
+        with the same ids, which no other view took.
+        """
+        # a form row's view has a renderer per part
+        back = [
+            view
+            for view in views
+            if any(renderer._is_dropped for renderer in _own_renderers(view))  # noqa: SLF001 (a renderer of this backend)
+        ]
+        for child in _shown_renderers(back):
+            target = child._target  # noqa: SLF001 (a renderer of this backend)
+            assert target is not None  # dropped from a session only (`_is_dropped`)
+            target.take_back(child)
+            child.came_back()
+
+    def left_page(self) -> None:
+        """Leave the page with the next response: its view's record is gone (`_forget`).
+
+        Nothing by default: its record's fragment, removed, takes it along.
+        """
+
+    def came_back(self) -> None:
+        """Take its place in the page again: its view came back to its list (`_remember`).
+
+        Nothing by default: its list's answer sends it with its record.
+        """
 
     @override
     def call_on_main_thread(self, callback: Callable[[], None]) -> None:
@@ -404,6 +448,29 @@ def link_attributes(address: str) -> Markup:
 def _file_types(extensions: dict[str, tuple[str, ...]]) -> list[str]:
     """Get the file types a picker offers, e.g. [".md", ".markdown"]; empty for any."""
     return list(dict.fromkeys(t.lower() for ts in extensions.values() for t in ts))
+
+
+def _shown_renderers(views: Iterable[View]) -> list[WebRenderer[Any]]:
+    """Get the renderers that rendered `views` and the views under them on the web."""
+    shown: list[WebRenderer[Any]] = []
+    views_left: deque[View] = deque(views)
+    while len(views_left) > 0:
+        view = views_left.popleft()
+        views_left.extend(view.children_views)
+        shown.extend(_own_renderers(view))
+    return shown
+
+
+def _own_renderers(view: View) -> list[WebRenderer[Any]]:
+    """Get the renderers that rendered `view` itself on the web: a form row's, one per part."""
+    renderer: Any = view.renderer
+    renderers = renderer.renderers if isinstance(renderer, RendererContainer) else [renderer]
+    # not a view this backend doesn't render, nor one never rendered
+    return [
+        child
+        for child in renderers
+        if isinstance(child, WebRenderer) and child._rendered_object is not None  # noqa: SLF001 (a renderer of this backend)
+    ]
 
 
 def _is_shown(view: View) -> bool:
