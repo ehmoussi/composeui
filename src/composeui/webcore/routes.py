@@ -795,6 +795,8 @@ async def state_save(request: Request) -> Response:
     the browser gets a page that says the study wasn't saved: sent back to the app's page,
     the user could believe it was. Whether the work is lost depends on the cookie's session:
     none, or one that didn't serve the page, such as the same session woken from the disk.
+    A post that names no Save action that the page lets act, such as one disabled since,
+    saves nothing (`WebSession.trigger_save`).
     """
     form = await request.form()
     tab = form.get(TAB_QUERY)
@@ -808,10 +810,16 @@ async def state_save(request: Request) -> Response:
     # after the page's posts sent before it, e.g. a field's value as Save took the focus
     with session.held():
         async with session.post_order.turn(order):
-            await run_in_threadpool(
+            saves = await run_in_threadpool(
                 session.trigger_save, trigger if isinstance(trigger, str) else None
             )
-            response = _state_file(session, is_save=True)
+            # refused, e.g. Save disabled since the page showed it: no file, and the page
+            # stays (a form's post answered with no content); a notification says why
+            response = (
+                _state_file(session, is_save=True)
+                if saves
+                else Response(status_code=204, headers=_NO_STORE)
+            )
     post = post_of(order)
     if post is not None:
         # the page puts off a reload while Save's answer may still come, which a reload
@@ -848,13 +856,16 @@ async def state_upload(request: Request) -> Response:
         trigger = form.get("trigger")
         # one byte over the limit is enough to know the file is too large
         content = await upload.read(MAX_STATE_SIZE + 1)
-        async with session.post_order.turn(request.headers):
-            answer = await run_in_threadpool(
-                session.load_state,
-                trigger if isinstance(trigger, str) else None,
-                upload.filename or "",
-                content,
-            )
+        try:
+            async with session.post_order.turn(request.headers):
+                answer = await run_in_threadpool(
+                    session.load_state,
+                    trigger if isinstance(trigger, str) else None,
+                    upload.filename or "",
+                    content,
+                )
+        except UnsupportedEventError as e:  # e.g. Open disabled since the page showed it
+            return PlainTextResponse(str(e), status_code=400)
         if answer is None:
             return Response(headers=_RELOAD_ONCE)
         return _widget_response(request, session, *answer)

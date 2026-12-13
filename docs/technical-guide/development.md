@@ -302,6 +302,10 @@ files, and delete `js/vendor/`.
   escapes every value that is not `Markup` itself, never with an f-string. `Html` is a
   `Markup` that reads each template once: `Markup(template).format` reads it again at each
   call.
+- In `webcore`, a request that acts finds the widget it names with `WebSession._acting`,
+  which refuses one that the page doesn't let act (disabled or hidden), and a request that
+  only reads with `_widget`. No other code looks up `renderers` by id
+  (`tests/test_code_rules.py`).
 - The page's scripts in `webcore/static/` are classic scripts with JSDoc types, each one
   closure that shares only `window.ComposeUI`. Put a feature's
   code in the script of its domain (`page.js`, `tables.js`, `charts.js`, `maps.js`).

@@ -66,8 +66,12 @@ _PLAIN_OOB_ROOT: Final = Html('id="{}" hx-swap-oob="true" data-cui="{}"')
 
 
 class UnsupportedEventError(Exception):
-    def __init__(self, renderer: WebRenderer[Any], event: str) -> None:
-        super().__init__(f"{type(renderer).__name__} does not handle the event {event!r}")
+    def __init__(self, renderer: WebRenderer[Any] | None, event: str) -> None:
+        """Refuse `event`, for `renderer`, or for no widget when the post names none of them."""
+        name = "No widget" if renderer is None else type(renderer).__name__
+        super().__init__(f"{name} does not take the event {event!r}")
+        #: the widget that refused it, if any
+        self.renderer = renderer
 
 
 def render_dirty(dirty: Mapping[str, WebRenderer[Any]]) -> Markup:

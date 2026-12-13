@@ -186,7 +186,10 @@ def test_a_saved_study_brings_its_database_to_another_browser() -> None:
         saved = alice.get("/_composeui/state")
         assert saved.headers["content-type"] == "application/zip"
 
-        response = bob.post("/_composeui/state", files={"file": ("study.hello", saved.content)})
+        open_file = {"trigger": _widget_id(bob_view.file_menu.open_file.renderer)}
+        response = bob.post(
+            "/_composeui/state", files={"file": ("study.hello", saved.content)}, data=open_file
+        )
 
         assert response.headers["hx-refresh"] == "true"
         assert bob_view.form.name.text == "Ada"
@@ -195,7 +198,7 @@ def test_a_saved_study_brings_its_database_to_another_browser() -> None:
         assert bob_view.summary.text == "Alice, Ada, Bob"
         # the views' state alone isn't a study of this app: it would lose the signatures
         views_only = json.dumps(HelloMainView().state_data()).encode()
-        bob.post("/_composeui/state", files={"file": ("study.hello", views_only)})
+        bob.post("/_composeui/state", files={"file": ("study.hello", views_only)}, data=open_file)
         # Bob's signature is unsaved: opened once he agrees to discard it
         discard_id = _widget_id(bob_view.discard_changes.renderer)
         response = bob.post(f"/_composeui/widget/{discard_id}", data={"event": "accept"})

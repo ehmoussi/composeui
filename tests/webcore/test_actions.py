@@ -141,7 +141,11 @@ def test_a_saved_state_opens_in_another_browser(app: _HelloApp) -> None:
         alice.post(f"/_composeui/widget/{style_id}", data={style_id: "FORMAL", "event": "change"})
         saved = alice.get("/_composeui/state").content
 
-        response = bob.post("/_composeui/state", files={"file": ("study.hello", saved)})
+        response = bob.post(
+            "/_composeui/state",
+            files={"file": ("study.hello", saved)},
+            data={"trigger": _action_id(bob_view.file_menu.open_file)},
+        )
 
         # a load can change anything: the page reloads instead of swapping fragments, at once,
         # even while Save is pressed: no later request would ask it again
@@ -209,7 +213,11 @@ def test_a_rejected_state_file_changes_nothing_and_says_why(
     _type_name(client, main_view, "Bob")
     main_view._mark_saved()  # noqa: SLF001 (as Save does: opened without asking to discard Bob)
 
-    response = client.post("/_composeui/state", files={"file": (filename, content)})
+    response = client.post(
+        "/_composeui/state",
+        files={"file": (filename, content)},
+        data={"trigger": _action_id(main_view.file_menu.open_file)},
+    )
 
     assert "hx-refresh" not in response.headers
     notification_id = _widget_id(main_view.notification.renderer)
@@ -229,15 +237,20 @@ def test_an_upload_over_unsaved_changes_opens_once_the_user_discards_them(
 
     _type_name(client, main_view, "Bob")
     discard_id = _widget_id(main_view.discard_changes.renderer)
+    open_file = {"trigger": _action_id(main_view.file_menu.open_file)}
 
     # refused before the question: nothing to discard for
-    response = client.post("/_composeui/state", files={"file": ("study.pipe", b"{}")})
+    response = client.post(
+        "/_composeui/state", files={"file": ("study.pipe", b"{}")}, data=open_file
+    )
     assert "expected a .hello file" in response.text
     assert not main_view.discard_changes.is_visible
-    response = client.post("/_composeui/state", files={"file": ("alice.hello", study("Alice"))})
+    response = client.post(
+        "/_composeui/state", files={"file": ("alice.hello", study("Alice"))}, data=open_file
+    )
     assert f'id="{discard_id}" hx-swap-oob="true"' in response.text
     # picked again before the answer: the last file is the one to open
-    client.post("/_composeui/state", files={"file": ("ada.hello", study("Ada"))})
+    client.post("/_composeui/state", files={"file": ("ada.hello", study("Ada"))}, data=open_file)
     assert main_view.form.name.text == "Bob"
 
     response = client.post(f"/_composeui/widget/{discard_id}", data={"event": "accept"})
@@ -622,17 +635,58 @@ def test_a_save_post_fires_its_action_then_downloads(
     assert json.loads(response.text)["views"]["form"]["name"]["text"] == "Bob"
 
 
-@pytest.mark.parametrize("data", [{}, {"trigger": "cui-0"}], ids=["none", "not-an-action"])
-def test_a_save_post_without_its_action_only_downloads(
-    main_view: HelloMainView, client: TestClient, data: dict[str, str]
+@pytest.mark.parametrize("refusal", ["none", "not-save", "disabled", "hidden"])
+def test_a_save_post_without_an_action_that_acts_saves_nothing_and_says_so(
+    main_view: HelloMainView, client: TestClient, refusal: str
 ) -> None:
+    """A page that showed Save before code disabled or hid it must not save the study."""
     menu = main_view.file_menu
     saves = [_count(menu.save.triggered), _count(menu.save_as.triggered)]
+    _type_name(client, main_view, "Bob")
+    data = {"trigger": _action_id(menu.save)}
+    if refusal == "none":
+        data = {}
+    elif refusal == "not-save":
+        data = {"trigger": _action_id(menu.open_file)}
+    elif refusal == "disabled":
+        menu.save.is_enabled = False
+    else:
+        menu.save.is_visible = False
 
     response = client.post("/_composeui/state/download", data=data)
 
-    assert "attachment" in response.headers["content-disposition"]
+    assert (response.status_code, response.text) == (204, "")
     assert saves == [[], []]
+    assert main_view.has_unsaved_changes()
+    polled = client.get("/_composeui/jobs").text
+    assert "Save isn&#39;t available now" in polled
+    if refusal in {"disabled", "hidden"}:
+        assert f'id="{_action_id(menu.save)}"' in polled  # drawn as it now is
+
+
+@pytest.mark.parametrize("refusal", ["none", "not-open", "disabled", "hidden"])
+def test_an_open_post_without_an_action_that_acts_loads_nothing(
+    main_view: HelloMainView, client: TestClient, refusal: str
+) -> None:
+    open_file = main_view.file_menu.open_file
+    triggered = _count(open_file.triggered)
+    data = {"trigger": _action_id(open_file)}
+    if refusal == "none":
+        data = {}
+    elif refusal == "not-open":
+        data = {"trigger": _action_id(main_view.file_menu.save)}
+    elif refusal == "disabled":
+        open_file.is_enabled = False
+    else:
+        open_file.is_visible = False
+    saved = json.dumps({"form": {"name": {"text": "Zoe"}}}).encode()
+
+    response = client.post("/_composeui/state", files={"file": ("study.hello", saved)}, data=data)
+
+    assert response.status_code == 400
+    assert triggered == []
+    assert main_view.form.name.text != "Zoe"
+    assert main_view.state_filepath is None
 
 
 def test_an_open_post_without_a_file_is_refused(client: TestClient) -> None:
@@ -813,11 +867,17 @@ def test_a_pipe_study_from_first_page_to_reopening_it_elsewhere(
         saved = alice.get("/_composeui/state").content
         bob.get("/")
         reopened = pipe_views[1].pages.inputs.pipe_form
-        assert (
-            bob.post("/_composeui/state", files={"file": ("tee.pipe", saved)}).headers["hx-refresh"]
-            == "true"
-        )
+        assert _open_study(bob, pipe_views[1], "tee.pipe", saved).headers["hx-refresh"] == "true"
         _assert_shows_the_tee_study(bob.get("/").text, reopened)
+
+
+def _open_study(client: TestClient, main_view: MainView, name: str, content: bytes) -> Any:
+    """Post a study file with Open's action, as the page's Open does."""
+    return client.post(
+        "/_composeui/state",
+        files={"file": (name, content)},
+        data={"trigger": _action_id(main_view.file_menu.open_file)},
+    )
 
 
 def _assert_radii_marked(body: str, form: Any, *, marked: bool) -> None:

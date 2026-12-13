@@ -62,6 +62,10 @@ the Open and Save actions transfer a study file. For request order and session l
   them. A session that asks doesn't hibernate (an open dialog), so the bytes never need saving.
   A file of another type, or too large, is refused before the question.
 - **The action's own `triggered`.** Open and Save fire it first, as the other backends do.
+  Their post names the action (`trigger`), which must be an Open or a Save action that the
+  page lets act. Otherwise, Open answers 400 and loads nothing. Save answers 204 without the
+  file, and a notification says that the study wasn't saved. The next answer draws the
+  action as it now is.
   When Open loads the file, the page reloads. Otherwise Open's answer also carries what the
   action changed, such as the page shown and its address.
 - **Save and download a study.** The Save form sends `POST /_composeui/state/download` without

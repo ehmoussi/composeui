@@ -144,8 +144,10 @@ the checklist; the [OWASP Top 10](https://owasp.org/Top10/) is the overview.
    first: it means `frame-ancestors 'self'` and `SAMEORIGIN` instead.
 
 10. **The server enforces what the page shows.** HTML that disables or hides a control is not a
-    check: a stale or crafted post from the same origin still arrives. `WebSession.handle_event`
-    refuses an event when `WebRenderer.takes_events` is false. A renderer that overrides it, as a
+    check: a stale or crafted post from the same origin still arrives. Every post that acts
+    finds its widget with `WebSession._acting`, which refuses it when `WebRenderer.takes_events`
+    is false: an event, a file, Open's and Save's action. A request that only reads uses
+    `_widget` (`tests/test_code_rules.py`). A renderer that overrides `takes_events`, as a
     table that still scrolls while disabled, checks each event in its `dispatch`.
 11. **Expect a post twice, late, or out of order.** `PostOrder` serves a page's posts in order and
     answers a number that it has seen with 204: don't repeat an effect. The page drops a fragment

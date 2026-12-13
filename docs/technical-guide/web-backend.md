@@ -40,7 +40,11 @@ This is the click of [A button click](architecture.md#a-button-click) on the web
    route calls `WebSession.handle_event` in a thread: the app's callbacks are synchronous
    code, and must not block the event loop.
 4. **The session dispatches the event.** `handle_event` finds the renderer by its id in the
-   session's own `renderers`. An id of another session is not found. `_respond` takes the
+   session's own `renderers`, with `_acting`. An id of another session is not found. `_acting`
+   refuses a widget that the page doesn't let act: disabled or hidden, such as by a job since
+   the page showed it (`takes_events`). Every post that acts finds its widget with `_acting`:
+   an event, a file, Open and Save. A request that only reads, such as a fragment or a
+   table's CSV, uses `_widget`. `_respond` takes the
    session's lock and opens `collect_dirty()`, a set of dirty renderers for this request. Then
    it calls `WebButtonRenderer.dispatch`, which refuses the click when the button is disabled.
 5. **The signal runs the callback.** `dispatch` emits `clicked`. The callback sets
