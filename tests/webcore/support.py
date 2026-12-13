@@ -47,7 +47,7 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.webcore._renderers.tables import WebTableRenderer
-from composeui.webcore.page import TAB_HEADER
+from composeui.webcore.page import SESSION_TAG_FIELD, TAB_HEADER
 from composeui.webcore.rendertarget import TAB_QUERY
 from composeui.webcore.routes import SESSION_KEY
 from composeui.webcore.session import Moved, WebSession
@@ -143,6 +143,18 @@ class _HelloApp(WebApplication[HelloMainView]):
 def _widget_id(renderer: Any) -> str:
     assert isinstance(renderer, WebRenderer)
     return renderer.widget_id
+
+
+def _page_tag(page: str) -> str:
+    """Get the tag of the session that served `page`: its script's requests and its links name it.
+
+    So does Save's form, when the page has one.
+    """
+    found = re.search(r'data-session="([0-9a-f]+)"', page)
+    assert found is not None
+    save = re.search(rf'name="{SESSION_TAG_FIELD}" value="([0-9a-f]+)"', page)
+    assert save is None or save[1] == found[1]
+    return found[1]
 
 
 def _cells(renderer: Any, row: int) -> str:

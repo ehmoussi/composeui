@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
 from abc import abstractmethod
 from collections import deque
@@ -36,6 +37,9 @@ from composeui.webcore.markup import Html
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from composeui.webcore.rendertarget import FieldPath
+
+from composeui.webcore.rendertarget import widget_key
 from composeui.webcore.webrenderer import (
     UnsupportedEventError,
     WebRenderer,
@@ -63,6 +67,9 @@ class _BuiltWhenShown(WebRenderer[TBuilt]):
         self.is_built = True
         #: the dialogs it adopted until the views around them are built
         self._waiting: list[WebRenderer[Any]] = []
+        #: the path of its view's field, which its build walks alone; None for a view in
+        #: no field, whose views take numbers of the counter
+        self._field_path: FieldPath | None = None
 
     @abstractmethod
     def _content_views(self) -> list[View]:
@@ -76,6 +83,8 @@ class _BuiltWhenShown(WebRenderer[TBuilt]):
     def defer(self) -> None:
         """Leave its views unbuilt until `build`, adopting the dialogs inside them meanwhile."""
         self.is_built = False
+        target = self._target
+        self._field_path = None if target is None else target.field_path(self._view)
         for dialog in dialogs_in(self._view):
             renderer = dialog.renderer
             if isinstance(renderer, WebRenderer) and renderer.parent is None:
@@ -94,7 +103,14 @@ class _BuiltWhenShown(WebRenderer[TBuilt]):
             if renderer.parent is self:  # not adopted since, by a render again of its views
                 renderer.parent = None
         self._waiting = []
-        with self._in_session():
+        target, path = self._target, self._field_path
+        # its views in fields take their field's number, as at the session's start
+        with (
+            self._in_session(),
+            contextlib.nullcontext()
+            if target is None or path is None
+            else target.numbering_fields((self._view, path)),
+        ):
             for view in self._content_views():
                 view.render(RendererType.WEB)
         self._adopt(self._content_views())
@@ -472,8 +488,10 @@ class WebListRenderer(WebRenderer["ListView[Any]"]):
 
     def __init__(self, view: ListView[Any]) -> None:
         super().__init__(view)
-        #: the records' views the page shows, as last sent; None until sent
-        self._sent: list[View] | None = None
+        #: the records' views the page shows, as last sent, each with the number of its
+        #: item's id; None until sent. It keeps them: a view gone from the list, whose item
+        #: the next answer deletes, is still at its address, which no other view takes
+        self._sent: list[tuple[View, str]] | None = None
         #: whether more than the records changed since, for which the whole list swaps
         self._is_whole = False
         self._refresh_dispatcher["item_views"] = self._refresh_item_views
@@ -491,45 +509,66 @@ class WebListRenderer(WebRenderer["ListView[Any]"]):
                 view.render(RendererType.WEB)
         self._adopt(views)
 
-    def _item_id(self, view: View) -> str:
-        return f"{self.widget_id}-item-{id(view)}"
+    def _item_id(self, number: str) -> str:
+        return f"{self.widget_id}-item-{number}"
 
-    def _item_html(self, view: View) -> Markup:
+    def _item_html(self, view: View, number: str) -> Markup:
         content = _view_html(view)
-        return Html('<div id="{}">{}</div>').format(self._item_id(view), content)
+        return Html('<div id="{}">{}</div>').format(self._item_id(number), content)
+
+    def _numbered(self, views: list[View]) -> list[tuple[View, str]]:
+        """Get `views` with the numbers of their items' ids: those sent keep theirs."""
+        numbers = {} if self._sent is None else {id(view): number for view, number in self._sent}
+        target = self._target
+        return [
+            (
+                view,
+                numbers.get(id(view))
+                or (widget_key(view, None) if target is None else target.next_number()),
+            )
+            for view in views
+        ]
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
-        views = self._view.item_views
-        sent, self._sent = self._sent, list(views)
+        items = self._numbered(self._view.item_views)
+        sent, self._sent = self._sent, items
         is_whole, self._is_whole = self._is_whole, False
         if oob and not is_whole and sent is not None:
-            kept = [view for view in sent if view in views]
-            if kept == [view for view in views if view in sent]:
-                return self._changes_html(sent, views)
-        items = Markup("").join(self._item_html(view) for view in views)
+            shown = {id(view) for view, _number in items}
+            was_sent = {id(view) for view, _number in sent}
+            kept = [id(view) for view, _number in sent if id(view) in shown]
+            if kept == [id(view) for view, _number in items if id(view) in was_sent]:
+                return self._changes_html(sent, items, shown, was_sent)
+        html = Markup("").join(self._item_html(view, number) for view, number in items)
         # `cui-list`: its expanders join in one box (see `css/app.css`)
         return Html('<div {} class="cui-list flex flex-col gap-3">{}</div>').format(
-            self._root_attributes(oob=oob), items
+            self._root_attributes(oob=oob), html
         )
 
-    def _changes_html(self, sent: list[View], views: list[View]) -> Markup:
+    def _changes_html(
+        self,
+        sent: list[tuple[View, str]],
+        items: list[tuple[View, str]],
+        shown: set[int],
+        was_sent: set[int],
+    ) -> Markup:
         """Delete the items gone and put each new one after its neighbour, in order."""
         fragments = [
-            Html('<div id="{}" hx-swap-oob="delete"></div>').format(self._item_id(view))
-            for view in sent
-            if view not in views
+            Html('<div id="{}" hx-swap-oob="delete"></div>').format(self._item_id(number))
+            for view, number in sent
+            if id(view) not in shown
         ]
-        for index, view in enumerate(views):
-            if view in sent:
+        for index, (view, number) in enumerate(items):
+            if id(view) in was_sent:
                 continue
             place = (
-                f"afterend:#{self._item_id(views[index - 1])}"
+                f"afterend:#{self._item_id(items[index - 1][1])}"
                 if index > 0
                 else f"afterbegin:#{self.widget_id}"
             )
             fragments.append(
-                Html('<div hx-swap-oob="{}">{}</div>').format(place, self._item_html(view))
+                Html('<div hx-swap-oob="{}">{}</div>').format(place, self._item_html(view, number))
             )
         return Markup("").join(fragments)
 
@@ -538,7 +577,8 @@ class WebListRenderer(WebRenderer["ListView[Any]"]):
     ) -> None:
         self._render_items(value)
         # still the views before: the change lands in the view after its renderers hear it
-        gone = [item_view for item_view in view.item_views if item_view not in value]
+        kept = {id(item_view) for item_view in value}
+        gone = [item_view for item_view in view.item_views if id(item_view) not in kept]
         # their dialogs, drawn at the end of the page, go too
         views = deque(gone)
         while len(views) > 0:

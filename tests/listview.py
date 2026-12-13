@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import itertools
 from typing import TYPE_CHECKING
 
 import attrs
@@ -83,3 +84,27 @@ class PipesMainView(MainView):
 
 #: two pipes to start with
 PIPES = [Pipe("Main line", 12), Pipe("Return", 3)]
+
+
+#: numbers each run of `ReplacedPipesMainView`'s query: its pipes are new each time
+_RUNS = itertools.count()
+#: the pipes that each run of the query gives
+RUN_PIPES = 10
+
+
+@define_view
+class ReplacedPipesMainView(PipesMainView):
+    """Pipes whose records Refresh replaces with new ones, as a query run again does."""
+
+    refresh: ButtonView = child(ButtonView, text="Refresh")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.refresh.clicked.connect(self.run_query)
+        self.run_query()
+
+    def run_query(self) -> None:
+        """Replace the pipes with the next run's, none of them shown before."""
+        run = next(_RUNS)
+        self.pipes.items = [Pipe(f"Pipe {run}.{index}", index) for index in range(RUN_PIPES)]

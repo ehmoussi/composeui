@@ -70,6 +70,7 @@ from tests.webcore.support import (
     _Browser,
     _element,
     _open_tab,
+    _page_tag,
     _session_of,
     _swapped,
     _widget_id,
@@ -759,9 +760,10 @@ def test_a_download_of_whatever_name_has_a_header_naming_it() -> None:
             views.append(main_view)
 
     with _Browser(RunApp(build_main_view=RunMainView).create_starlette_app()) as client:
-        client.get("/")
+        page = client.get("/").text
         (view,) = views
-        address = f"/_composeui/widget/{_widget_id(view.output.renderer)}/text"
+        output_id = _widget_id(view.output.renderer)
+        address = f"/_composeui/widget/{output_id}/text?session={_page_tag(page)}"
 
         # any characters a name can hold: quotes, slashes, line breaks, letters beyond ASCII
         @given(st.text(st.characters(codec="utf-8"), min_size=1, max_size=12))

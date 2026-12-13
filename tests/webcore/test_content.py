@@ -55,6 +55,7 @@ from tests.webcore.support import (
     _Browser,
     _Element,
     _element,
+    _page_tag,
     _part,
     _RowsMainView,
     _swapped,
@@ -496,18 +497,23 @@ def test_a_console_s_link_downloads_its_text() -> None:
         (view,) = views
         output_id = _widget_id(view.output.renderer)
         links = [a for tag, a in _element(page, output_id).descendants if tag == "a"]
+        tag = _page_tag(page)
         assert [(a["href"], "download" in a) for a in links] == [
-            (f"/_composeui/widget/{output_id}/text", True)
+            (f"/_composeui/widget/{output_id}/text?session={tag}", True)
         ]
         view.output.append("Step 1 <done>\n")
 
-        response = client.get(f"/_composeui/widget/{output_id}/text")
-        unknown = client.get(f"/_composeui/widget/{_widget_id(view.run.renderer)}/text")
+        response = client.get(f"/_composeui/widget/{output_id}/text?session={tag}")
+        run_id = _widget_id(view.run.renderer)
+        unknown = client.get(f"/_composeui/widget/{run_id}/text?session={tag}")
+        # a link that names no session's page, which a redirect would save as the file
+        untagged = client.get(f"/_composeui/widget/{output_id}/text", follow_redirects=False)
 
     assert response.text == "Ready <ok>\nStep 1 <done>\n"
     assert response.headers["content-type"] == "text/plain; charset=utf-8"
     assert response.headers["content-disposition"].endswith("filename*=UTF-8''run%20%C3%A9.log")
     assert unknown.status_code == 404
+    assert untagged.status_code == 404
 
 
 def _badge(stat: _Element) -> tuple[str, ...] | None:
@@ -716,14 +722,16 @@ def test_an_image_s_height_sets_its_size_on_the_page() -> None:
 
 
 def test_an_image_is_only_served_to_its_own_session() -> None:
-    """A widget's id is guessable: an image can be private to the session that made it."""
+    """A widget's id is the same in each session: an image can be private to its own."""
     app = _PictureApp(_PNG)
     starlette_app = app.create_starlette_app()
     with _Browser(starlette_app) as owner, _Browser(starlette_app) as other:
         address = _picture_address(owner.get("/").text)
         assert owner.get(address).status_code == 200
         without_session = other.get(address)
-        other.get("/")
+        app.image = b"\x89PNG\r\n\x1a\n another image"
+        # the same widget's id, at another version
+        assert _picture_address(other.get("/").text).split("?")[0] == address.split("?")[0]
         with_another_session = other.get(address)
 
     assert without_session.status_code == 404

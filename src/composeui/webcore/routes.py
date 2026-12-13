@@ -32,7 +32,7 @@ from composeui.webcore.page import (
     TAB_HEADER,
     ReloadReason,
 )
-from composeui.webcore.rendertarget import TAB_QUERY
+from composeui.webcore.rendertarget import SESSION_QUERY, TAB_QUERY
 from composeui.webcore.session import MAX_STATE_SIZE
 from composeui.webcore.stale import (
     ENDED_HEADING,
@@ -198,6 +198,23 @@ def _session(request: Request, tag: object = None, tab: object = None) -> WebSes
     if session is not None and tag is not None and tag != session.page_tag:
         return None
     return session
+
+
+def _named_session(request: Request) -> WebSession | None:
+    """Get the session that served the page of a link that only reads, such as a download's.
+
+    The link names it (`RenderTarget.resource_url`): a link without the session's tag, or
+    with another's, gets none. A page of a session before a wake numbers the views as its
+    session did, and the counter's numbers then name other views.
+    """
+    tag = request.query_params.get(SESSION_QUERY)
+    return None if tag is None else _session(request, tag)
+
+
+async def _named_session_off_loop(request: Request) -> WebSession | None:
+    """Get the session as `_named_session` does, for a route's coroutine (`_session_off_loop`)."""
+    tag = request.query_params.get(SESSION_QUERY)
+    return None if tag is None else await _session_off_loop(request, tag)
 
 
 def _gone_reload(request: Request) -> Response:
@@ -553,11 +570,12 @@ async def chart_image(request: Request) -> Response:
     """Download a chart's image as a report's figure, drawn by matplotlib at its zoom.
 
     A plain link, like the state's download. Without matplotlib (the `report` extra), not
-    found: the page draws its PNG itself.
+    found: the page draws its PNG itself. Without its session, not found: a redirect would
+    save the page as the image.
     """
-    session = await _session_off_loop(request)
+    session = await _named_session_off_loop(request)
     if session is None:
-        return RedirectResponse("/", status_code=303)
+        return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
     if not chartimage.is_available():
         return PlainTextResponse("Not Found", status_code=404)
     query = dict(request.query_params)
@@ -652,9 +670,9 @@ def table_csv(request: Request) -> Response:
 
     A plain link, like a chart's image: it only reads.
     """
-    session = _session(request)
+    session = _named_session(request)
     if session is None:
-        return RedirectResponse("/", status_code=303)
+        return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
     result = session.table_csv(request.path_params["widget_id"])
     if result is None:
         return PlainTextResponse("Unknown widget", status_code=404)
@@ -717,9 +735,9 @@ async def open_url(request: Request) -> Response:
 
 def console_text(request: Request) -> Response:
     """Download a console's text, as a plain link does: it only reads."""
-    session = _session(request)
+    session = _named_session(request)
     if session is None:
-        return RedirectResponse("/", status_code=303)
+        return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
     result = session.console_text(request.path_params["widget_id"])
     if result is None:
         return PlainTextResponse("Unknown widget", status_code=404)

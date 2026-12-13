@@ -48,6 +48,7 @@ from composeui.webcore.rendertarget import (
     RenderTarget,
     call_in_session,
     rendering_into,
+    widget_key,
 )
 
 if TYPE_CHECKING:
@@ -157,11 +158,16 @@ class WebRenderer(Renderer[TView, str]):
     @override
     def render(self) -> None:
         if self._rendered_object is None:
-            self._rendered_object = f"cui-{id(self._view)}-{self._role}"
             target = _RENDER_TARGET.get()
+            widget_id = f"cui-{widget_key(self._view, target)}-{self._role}"
             if target is not None:
-                target.renderers[self._rendered_object] = self
+                if widget_id in target.renderers:
+                    # a field's number that another view took: a dialog that an app replaced
+                    # in a page not built yet, which its session rendered at start
+                    widget_id = f"cui-{target.next_number()}-{self._role}"
+                target.renderers[widget_id] = self
                 self._target = target
+            self._rendered_object = widget_id
 
     @property
     def takes_events(self) -> bool:
@@ -252,6 +258,14 @@ class WebRenderer(Renderer[TView, str]):
         (`RenderTarget.url`).
         """
         return path if self._target is None else self._target.url(path)
+
+    def _resource_url(self, path: str) -> str:
+        """Get `path`, an address of the backend, naming the session's page and tab.
+
+        For a link that only reads a file of the view, such as a download's: its route
+        refuses another page's (`RenderTarget.resource_url`).
+        """
+        return path if self._target is None else self._target.resource_url(path)
 
     def _in_session(self) -> contextlib.AbstractContextManager[None]:
         """Register the renderers built in the block into this one's session, if it has one."""

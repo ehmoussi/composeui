@@ -27,7 +27,7 @@ from composeui.core.view import (
     PieChartView,
 )
 from composeui.webcore.markup import Html
-from composeui.webcore.rendertarget import TAB_QUERY
+from composeui.webcore.rendertarget import SESSION_QUERY, TAB_QUERY
 from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer
 
 if TYPE_CHECKING:
@@ -406,7 +406,7 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
                 '<button type="button" class="btn btn-ghost btn-xs" data-chart-png="{}">'
                 "{} (PNG)</button>"
             ).format(name, text)
-        return _image_download_html(self._url(_image_path(self.widget_id)), text)
+        return _image_download_html(self._resource_url(_image_path(self.widget_id)), text)
 
 
 def _figure_caption(title: str) -> Markup:
@@ -613,12 +613,18 @@ def _image_form_html(widget_id: str, text: str, target: RenderTarget | None) -> 
         '<form class="join" method="get" action="/_composeui/widget/{widget_id}/image">'
         '<select class="select select-xs join-item w-auto" name="format"'
         ' aria-label="Image format">{options}</select>'
-        "{tab}"
+        "{session}{tab}"
         '<button type="submit" class="btn btn-ghost btn-xs join-item">{text}</button></form>'
     ).format(
         widget_id=widget_id,
         options=options,
-        # a form's get takes its fields, not its action's query
+        # a form's get takes its fields, not its action's query: the page's session
+        # (`RenderTarget.resource_url`), and its tab's
+        session=Markup("")
+        if target is None
+        else Html('<input type="hidden" name="{}" value="{}">').format(
+            SESSION_QUERY, target.page_tag
+        ),
         tab=Markup("")
         if target is None or target.tab is None
         else Html('<input type="hidden" name="{}" value="{}">').format(TAB_QUERY, target.tab),
@@ -801,7 +807,9 @@ class WebHeatmapRenderer(WebRenderer[HeatmapViewLike]):
         )
         # matplotlib draws the image: no download without it
         corner = (
-            _image_download_html(self._url(_image_path(self.widget_id)), view.save_image_text)
+            _image_download_html(
+                self._resource_url(_image_path(self.widget_id)), view.save_image_text
+            )
             if chartimage.is_available()
             else Markup()
         )

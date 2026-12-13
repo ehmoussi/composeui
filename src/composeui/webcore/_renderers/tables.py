@@ -724,7 +724,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                     view.render(RendererType.WEB)
         self._adopt(views)
         built = self._view.children_views
-        self._forget([view for view in self._details if view not in built])
+        kept = {id(view) for view in built}
+        self._forget([view for view in self._details if id(view) not in kept])
         self._details = built
 
     def _refresh_rows(self, view: TableViewLike, rendered_object: str, value: Any) -> None:
@@ -2003,7 +2004,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             # a plain link: htmx can't start a download
             '<a class="btn btn-ghost btn-xs self-end" href="{url}" download>{export}</a>'
         ).format(
-            url=self._url(f"/_composeui/widget/{self.widget_id}/csv"),
+            url=self._resource_url(f"/_composeui/widget/{self.widget_id}/csv"),
             export=self._view.texts.get("export", ""),
         )
 

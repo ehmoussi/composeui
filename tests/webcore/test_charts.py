@@ -55,7 +55,7 @@ if TYPE_CHECKING:
     from starlette.testclient import TestClient
 
 
-from tests.webcore.support import _Browser, _element, _swapped, _widget_id
+from tests.webcore.support import _Browser, _element, _page_tag, _swapped, _widget_id
 
 
 @pytest.fixture
@@ -534,10 +534,11 @@ def test_the_chart_s_corner_downloads_its_image_at_the_zoom_asked(
     (main_view,) = chart_views
     main_view.add_curve()
     chart_id = _widget_id(main_view.chart.renderer)
+    tag = _page_tag(page)
     figure = _element(page, chart_id)
     links = [element for element in figure.descendants if element[0] == "a"]
     ((_, link),) = links
-    assert link["href"] == f"/_composeui/widget/{chart_id}/image?format=pdf"
+    assert link["href"] == f"/_composeui/widget/{chart_id}/image?format=pdf&session={tag}"
     assert "download" in link
     assert (
         "select",
@@ -560,7 +561,14 @@ def test_the_chart_s_corner_downloads_its_image_at_the_zoom_asked(
 
     response = chart_client.get(
         f"/_composeui/widget/{chart_id}/image",
-        params={"format": "svg", "x_min": 0.5, "x_max": "1.5", "y2_min": 1, "y2_max": 100},
+        params={
+            "session": tag,
+            "format": "svg",
+            "x_min": 0.5,
+            "x_max": "1.5",
+            "y2_min": 1,
+            "y2_max": 100,
+        },
     )
 
     assert response.status_code == 200
@@ -571,24 +579,35 @@ def test_the_chart_s_corner_downloads_its_image_at_the_zoom_asked(
     assert "Flow Rate (L/s)" in response.text
     (options,) = drawn
     assert (options.x_range, options.y_range, options.y2_range) == ((0.5, 1.5), None, (1, 100))
-    bad = chart_client.get(f"/_composeui/widget/{chart_id}/image", params={"format": "jpg"})
+    bad = chart_client.get(
+        f"/_composeui/widget/{chart_id}/image", params={"session": tag, "format": "jpg"}
+    )
     assert bad.status_code == 400
     assert (
         chart_client.get(
-            f"/_composeui/widget/{chart_id}/image", params={"x_min": "a", "x_max": "1"}
+            f"/_composeui/widget/{chart_id}/image",
+            params={"session": tag, "x_min": "a", "x_max": "1"},
         ).status_code
         == 400
     )
     infinite = chart_client.get(
-        f"/_composeui/widget/{chart_id}/image", params={"x_min": "-inf", "x_max": "1"}
+        f"/_composeui/widget/{chart_id}/image",
+        params={"session": tag, "x_min": "-inf", "x_max": "1"},
     )
     assert infinite.status_code == 400
     assert (
         chart_client.get(
-            f"/_composeui/widget/{_widget_id(main_view.buttons.add.renderer)}/image"
+            f"/_composeui/widget/{_widget_id(main_view.buttons.add.renderer)}/image",
+            params={"session": tag},
         ).status_code
         == 404
     )
+    # a link that names no session's page, which a redirect would save as the file
+    untagged = chart_client.get(f"/_composeui/widget/{chart_id}/image", follow_redirects=False)
+    assert untagged.status_code == 404
+    # nor one of another session's page, such as one before a wake, whose ids may be others'
+    other = chart_client.get(f"/_composeui/widget/{chart_id}/image", params={"session": "0" * 32})
+    assert other.status_code == 404
 
 
 def test_without_matplotlib_the_page_draws_the_chart_s_png(
@@ -607,7 +626,8 @@ def test_without_matplotlib_the_page_draws_the_chart_s_png(
     assert "a" not in tags
     (button,) = [attributes for tag, attributes in figure.descendants if tag == "button"]
     assert button["data-chart-png"] == "Pressure Drop.png"
-    assert chart_client.get(f"/_composeui/widget/{chart_id}/image").status_code == 404
+    address = f"/_composeui/widget/{chart_id}/image"
+    assert chart_client.get(address, params={"session": _page_tag(page)}).status_code == 404
 
 
 def test_only_ordered_finite_ranges_reach_an_enabled_chart() -> None:
@@ -840,10 +860,18 @@ def test_the_pie_chart_s_corner_downloads_its_whole_image() -> None:
         assert (form["method"], form["action"]) == ("get", f"/_composeui/widget/{pie_id}/image")
         (select,) = [attributes for tag, attributes in figure.descendants if tag == "select"]
         assert select["name"] == "format"
+        # its hidden fields name its session, which the route checks
+        hidden = {
+            str(attributes["name"]): str(attributes["value"])
+            for tag, attributes in figure.descendants
+            if tag == "input" and attributes["type"] == "hidden"
+        }
+        assert hidden == {"session": _page_tag(page)}
 
         # a pie has no zoom: a range changes nothing
         response = client.get(
-            f"/_composeui/widget/{pie_id}/image", params={"format": "svg", "x_min": 1, "x_max": 2}
+            f"/_composeui/widget/{pie_id}/image",
+            params={**hidden, "format": "svg", "x_min": 1, "x_max": 2},
         )
 
     assert response.status_code == 200
@@ -961,9 +989,10 @@ def test_a_heatmap_s_corner_downloads_its_image_at_the_zoom_asked(
     page = heatmap_client.get("/").text
     (main_view,) = heatmap_views
     heatmap_id = _widget_id(main_view.heatmaps.pickups.renderer)
+    tag = _page_tag(page)
     figure = _element(page, heatmap_id)
     (link,) = [attributes for tag, attributes in figure.descendants if tag == "a"]
-    assert link["href"] == f"/_composeui/widget/{heatmap_id}/image?format=pdf"
+    assert link["href"] == f"/_composeui/widget/{heatmap_id}/image?format=pdf&session={tag}"
     drawn: list[chartimage.ImageOptions] = []
     draw = chartimage.chart_image_bytes
 
@@ -977,7 +1006,14 @@ def test_a_heatmap_s_corner_downloads_its_image_at_the_zoom_asked(
 
     response = heatmap_client.get(
         f"/_composeui/widget/{heatmap_id}/image",
-        params={"format": "svg", "x_min": 0.5, "x_max": 2.5, "y_min": -0.5, "y_max": 1.5},
+        params={
+            "session": tag,
+            "format": "svg",
+            "x_min": 0.5,
+            "x_max": 2.5,
+            "y_min": -0.5,
+            "y_max": 1.5,
+        },
     )
 
     assert response.status_code == 200

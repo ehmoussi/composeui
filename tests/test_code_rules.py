@@ -159,7 +159,8 @@ def test_the_browser_tests_wait_on_events_and_find_elements_as_a_user_does() -> 
                 name == "time.sleep" and function.name not in BROWSER_SLEEPS
             ):
                 wrong.append(f"{_where(path, node)} {name}")
-    # an element's `cui-<id>` id comes from `id()`, which changes each run
+    # an element's `cui-<number>` id comes from the order its views render in, which the app
+    # changes: a test reads it from the view
     wrong.extend(
         f"{_where(path, node)} {node.value!r}"
         for node in ast.walk(tree)

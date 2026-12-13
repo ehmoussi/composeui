@@ -61,6 +61,7 @@ from composeui.webcore.limits import BodySizeLimitMiddleware
 from composeui.webcore.order import DuplicatePostError
 from composeui.webcore.origin import SameOriginMiddleware
 from composeui.webcore.page import FOLLOW_QUERY
+from composeui.webcore.rendertarget import FieldIds
 from composeui.webcore.routes import (
     chart_image,
     console_text,
@@ -653,6 +654,8 @@ class WebApplication(Application[MainViewT]):
             else Hibernation(settings.session_idle, settings.max_saved_sessions),
             logout_url=settings.logout_url,
             per_tab=settings.session_per_tab,
+            # the template's: the same numbers for each session, whatever opens first
+            field_ids=FieldIds(self.main_view),
         )
         try:
             return create_starlette_app(

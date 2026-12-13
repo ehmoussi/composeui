@@ -372,7 +372,7 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
             else Html(' style="height: {}px; max-height: none"').format(int(self._view.height)),
             root_attributes=self._root_attributes(oob=oob),
             widget_id=self.widget_id,
-            text_url=self._url(f"/_composeui/widget/{self.widget_id}/text"),
+            text_url=self._resource_url(f"/_composeui/widget/{self.widget_id}/text"),
             save=self._view.texts.get("save", ""),
             copy=self._view.texts.get("copy", ""),
             copied=self._view.texts.get("copied") or self._view.tr("Copied"),

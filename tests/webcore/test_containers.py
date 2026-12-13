@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import gc
+import itertools
+import re
 import sys
 from html.parser import HTMLParser
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 import attrs
 import pytest
@@ -14,21 +17,33 @@ pytest.importorskip("starlette")
 # Starlette's test client: httpx2, which needs Python 3.11, or httpx before it
 pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
+from composeui.core._views.base import view_fields
 from composeui.core.registry import RendererType
+from composeui.core.renderer import RendererContainer
 from composeui.core.view import (
     FILL,
     ButtonVariant,
+    DialogView,
     Frame,
+    InputView,
     LabelView,
     MainView,
+    PageView,
+    Router,
     TableView,
     TabPage,
     TabView,
     Tone,
+    View,
+    child,
     define_view,
 )
+from composeui.webcore import order
 from composeui.webcore._renderers.navigation import WebMainRenderer
 from composeui.webcore.changes import collect_dirty
+from composeui.webcore.order import PAGE_HEADER, POST_HEADER
+from composeui.webcore.page import SESSION_TAG_HEADER
+from composeui.webcore.rendertarget import FieldIds
 from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import (
@@ -39,8 +54,15 @@ from composeui.webcore.webrenderer import (
 from tests.expander import RecordMainView
 from tests.filling import LogMainView, PanesMainView
 from tests.frames import FramedMainView, ToneColumn, TonedFramesMainView
-from tests.latepages import LatePagesMainView
-from tests.listview import PIPES, PipeExpander, PipesMainView
+from tests.latepages import DialogTabs, LatePagesMainView, StartPage
+from tests.listview import (
+    PIPES,
+    RUN_PIPES,
+    Pipe,
+    PipeExpander,
+    PipesMainView,
+    ReplacedPipesMainView,
+)
 from tests.partial import PartialMainView, UnregisteredView
 from tests.splitter import SplitterMainView, VerticalSplitterMainView
 from tests.tables import (
@@ -63,6 +85,7 @@ from tests.webcore.support import (
     _element,
     _field_id,
     _find,
+    _page_tag,
     _swapped,
     _widget_id,
 )
@@ -382,6 +405,39 @@ def test_a_list_view_swaps_only_the_items_its_records_changed(
         == 404
     )
 
+    # pipes added last, then one deleted: each fragment names an item the page holds, as the
+    # items kept keep their ids
+    held = set(re.findall(rf'id="({list_id}-item-\d+)"', client.get("/").text))
+
+    def follow(body: str) -> None:
+        deleted = set(re.findall(rf'id="({list_id}-item-\d+)" hx-swap-oob="delete"', body))
+        after = set(re.findall(rf'hx-swap-oob="afterend:#({list_id}-item-\d+)"', body))
+        assert deleted | after <= held
+        held.difference_update(deleted)
+        held.update(set(re.findall(rf'id="({list_id}-item-\d+)"', body)) - deleted)
+
+    branches = itertools.count(1)
+
+    def add_last() -> None:
+        kept = [pipe for pipe in view.pipes.items if pipe.name != "Feed"]
+        view.pipes.items = [*kept, Pipe(f"Branch {next(branches)}", 2)]
+
+    view.add.clicked.connect(add_last)
+    for _ in range(2):
+        follow(
+            client.post(
+                f"/_composeui/widget/{_widget_id(view.add.renderer)}", data={"event": "click"}
+            ).text
+        )
+    branch = view.pipes.item_views[2]
+    assert isinstance(branch, PipeExpander)
+    follow(
+        client.post(
+            f"/_composeui/widget/{_widget_id(branch.delete.renderer)}", data={"event": "click"}
+        ).text
+    )
+    assert [pipe.name for pipe in view.pipes.items] == ["Main line", "Return", "Branch 2"]
+
     # reordered: the whole list swaps
     view.add.clicked.connect(lambda: setattr(view.pipes, "items", PIPES[::-1]))
     body = client.post(
@@ -639,3 +695,271 @@ def test_a_list_disabled_is_sent_whole() -> None:
         view.pipes.is_enabled = False
 
     assert list(dirty) == [pipes.widget_id]  # with its records' views, disabled too
+
+
+@pytest.fixture
+def replaced_pipes() -> Iterator[tuple[TestClient, ReplacedPipesMainView]]:
+    """Serve an app whose Refresh replaces its pipes; yield a client and its main view."""
+    views: list[ReplacedPipesMainView] = []
+
+    class PipesApp(WebApplication[ReplacedPipesMainView]):
+        @override
+        def setup_session(self, main_view: ReplacedPipesMainView) -> None:
+            views.append(main_view)
+
+    app = PipesApp(build_main_view=ReplacedPipesMainView)
+    with _Browser(app.create_starlette_app()) as client:
+        client.get("/")
+        (view,) = views
+        yield client, view
+
+
+def _delete_ids(view: ReplacedPipesMainView) -> list[str]:
+    """Get the ids of the Delete buttons of the pipes shown."""
+    return [
+        _widget_id(item.delete.renderer)
+        for item in view.pipes.item_views
+        if isinstance(item, PipeExpander)
+    ]
+
+
+def test_a_list_s_records_replaced_again_and_again_never_take_an_id_given_before(
+    replaced_pipes: tuple[TestClient, ReplacedPipesMainView],
+) -> None:
+    """A view gone leaves its address to a new view: its id is not that view's."""
+    client, view = replaced_pipes
+    refresh_id = _widget_id(view.refresh.renderer)
+    given: list[str] = []
+    for _ in range(50):
+        given.extend(_delete_ids(view))
+        client.post(f"/_composeui/widget/{refresh_id}", data={"event": "click"})
+        # the records' views gone are freed: a new one may take one's address
+        gc.collect()
+    names = [pipe.name for pipe in view.pipes.items]
+
+    assert len(set(given)) == len(given)
+    # a page that still shows one of them: its click reaches no view
+    for delete_id in given:
+        response = client.post(f"/_composeui/widget/{delete_id}", data={"event": "click"})
+        assert response.status_code == 404
+    assert [pipe.name for pipe in view.pipes.items] == names
+
+
+def test_a_stale_tab_s_delete_of_a_record_replaced_since_deletes_nothing(
+    replaced_pipes: tuple[TestClient, ReplacedPipesMainView],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two tabs of one session: the stale one's Deletes name views that are gone.
+
+    The stale tab showed each list the other tab replaced. Its posts come late too, each
+    admitted as a hole in its page's order (`PostOrder`).
+    """
+    client, view = replaced_pipes
+    # a post's turn waits for the holes before it: not long here
+    monkeypatch.setattr(order, "ORDER_TIMEOUT", 0.01)
+    page = client.get("/").text
+    tag = _page_tag(page)
+    assert all(_find(page, delete_id) is not None for delete_id in _delete_ids(view))
+    refresh_id = _widget_id(view.refresh.renderer)
+    stale_ids: list[str] = []
+    for run in range(50):
+        stale_ids.extend(_delete_ids(view))
+        client.post(
+            f"/_composeui/widget/{refresh_id}",
+            data={"event": "click"},
+            headers={
+                SESSION_TAG_HEADER: tag,
+                PAGE_HEADER: "b" * 32,
+                POST_HEADER: str(run + 1),
+            },
+        )
+        # the records' views gone are freed: a new one may take one's address
+        gc.collect()
+    names = [pipe.name for pipe in view.pipes.items]
+
+    responses: list[int] = []
+    # the stale tab's posts, a few at a time, the last sent first: the others come late
+    for start in range(0, len(stale_ids), RUN_PIPES):
+        batch = stale_ids[start : start + RUN_PIPES]
+        for offset, delete_id in reversed(list(enumerate(batch))):
+            response = client.post(
+                f"/_composeui/widget/{delete_id}",
+                data={"event": "click"},
+                headers={
+                    SESSION_TAG_HEADER: tag,
+                    PAGE_HEADER: "a" * 32,
+                    POST_HEADER: str(start + offset + 1),
+                },
+            )
+            responses.append(response.status_code)
+
+    assert set(responses) == {404}
+    assert [pipe.name for pipe in view.pipes.items] == names
+
+
+def _field_views(main_view: MainView) -> list[View]:
+    """Get the views in `main_view`'s fields, below it too, it included."""
+    views: list[View] = [main_view]
+    for current in views:
+        for field in view_fields(type(current)):
+            value = getattr(current, field.name)
+            if isinstance(value, View) and all(value is not seen for seen in views):
+                views.append(value)
+    return views
+
+
+def _widget_ids(view: View) -> list[str]:
+    """Get the ids of `view`'s widgets: none for a view not rendered on the web."""
+    renderer = view.renderer
+    renderers: list[object] = (
+        list(renderer.renderers) if isinstance(renderer, RendererContainer) else [renderer]
+    )
+    return [r.widget_id for r in renderers if isinstance(r, WebRenderer)]
+
+
+def test_a_view_in_a_field_of_a_page_built_late_takes_its_field_s_number() -> None:
+    """A page's views are numbered as their page is first built, by a walk of the main view.
+
+    A view that the app put in a field since the session started, inside views not
+    rendered yet, takes its field's number too, which no other view holds. A dialog there
+    was rendered at the start: one that replaces it takes a number of the counter, and the
+    page shows it once reloaded.
+    """
+    view = LatePagesMainView()
+    session = WebSession(view)
+    page = view.router.dialogs
+    old_tool = page.tabs.tools.tool
+    old_tool_id = _widget_id(old_tool.renderer)
+    page.tabs.summary.name = InputView()  # a tab not built, on a page not built
+    page.tabs.tools.tool = DialogView(title="Tool", text="Run the other tool?")
+
+    assert session.open_route("dialogs")
+    page.tabs.current_index = 1  # the tools' tab, built now
+    assert session.open_route("rooms")
+
+    owners: dict[str, View] = {}
+    for field_view in _field_views(view):
+        for widget_id in _widget_ids(field_view):
+            assert widget_id not in owners
+            owners[widget_id] = field_view
+    counted = [widget_id for widget_id in owners if widget_id.startswith("cui-0")]
+    (tool_id,) = _widget_ids(page.tabs.tools.tool)
+    assert counted == [tool_id]
+    assert tool_id != old_tool_id
+    # the page shows the old dialog until it reloads: its answer goes to it
+    answers: list[str] = []
+    old_tool.accepted.connect(lambda: answers.append("old"))
+    page.tabs.tools.tool.accepted.connect(lambda: answers.append("new"))
+    old_tool.open()
+    assert session.handle_event(old_tool_id, "accept", {}) is not None
+    assert answers == ["old"]
+    (name_id,) = _widget_ids(page.tabs.summary.name)
+    assert session.renderers[name_id] is page.tabs.summary.name.renderer
+    session.close()
+
+
+@define_view
+class _NotedMainView(MainView):
+    """A main view whose note each session may add: the app's own has none."""
+
+    note: Optional[LabelView] = None
+
+
+def test_a_view_that_a_session_puts_in_a_field_left_empty_takes_a_number_of_its_own() -> None:
+    """The app numbers its own main view's fields: a session's own view takes the next one."""
+    field_ids = FieldIds(_NotedMainView())
+    sessions = []
+    for _ in range(2):
+        main_view = _NotedMainView()
+        main_view.note = LabelView(text="Note")
+        sessions.append(WebSession(main_view, field_ids=field_ids))
+
+    first, second = (session.main_view for session in sessions)
+    assert isinstance(first, _NotedMainView)
+    assert isinstance(second, _NotedMainView)
+    ids = [widget_id for view in _field_views(first) for widget_id in _widget_ids(view)]
+    assert len(set(ids)) == len(ids)
+    assert not any(widget_id.startswith("cui-0") for widget_id in ids)
+    assert first.note is not None
+    assert second.note is not None
+    assert _widget_ids(first.note) == _widget_ids(second.note)  # the same in each session
+    for session in sessions:
+        session.close()
+
+
+@define_view
+class _NotedLatePagesMainView(LatePagesMainView):
+    """Late pages with a note that each session may add, ahead of the pages' views."""
+
+    note: Optional[LabelView] = None
+
+
+def test_a_page_built_late_takes_the_app_s_ids_with_a_field_the_app_left_empty_filled() -> None:
+    """The numbers are the fields' paths' of the app, not their places in the walk."""
+    field_ids = FieldIds(_NotedLatePagesMainView())
+    noted, plain = _NotedLatePagesMainView(), _NotedLatePagesMainView()
+    noted.note = LabelView(text="Note")  # a field ahead of the page's views, empty in the app's
+    sessions = [WebSession(noted, field_ids=field_ids), WebSession(plain, field_ids=field_ids)]
+
+    for session in sessions:
+        assert session.open_route("rooms")
+
+    noted_ids = _widget_ids(noted.router.rooms.rooms)
+    assert noted_ids == _widget_ids(plain.router.rooms.rooms)
+    assert not any(widget_id.startswith("cui-0") for widget_id in noted_ids)
+    for session in sessions:
+        session.close()
+
+
+@define_view
+class _TabsThenNotePage(PageView):
+    route = "notes"
+    page_title = "Notes"
+
+    tabs: DialogTabs = attrs.Factory(DialogTabs)
+    note: LabelView = child(LabelView, text="Note")
+
+
+@define_view
+class _NotesRouter(Router):
+    start: StartPage = attrs.Factory(StartPage)
+    notes: _TabsThenNotePage = attrs.Factory(_TabsThenNotePage)
+
+
+@define_view
+class _NotesMainView(MainView):
+    router: _NotesRouter = attrs.Factory(_NotesRouter)
+
+
+def test_a_field_after_tabs_built_with_their_page_takes_its_field_s_number() -> None:
+    """The tabs' build, within their page's, leaves the page's numbers to the views after."""
+    view = _NotesMainView()
+    session = WebSession(view)
+
+    assert session.open_route("notes")
+
+    (note_id,) = _widget_ids(view.router.notes.note)
+    assert not note_id.startswith("cui-0")
+    session.close()
+
+
+@define_view
+class _TwoNotesMainView(MainView):
+    """Two notes, which a session may fill with one view."""
+
+    first: Optional[LabelView] = None
+    second: Optional[LabelView] = None
+
+
+def test_a_view_in_two_fields_takes_the_number_of_the_first() -> None:
+    field_ids = FieldIds(_TwoNotesMainView())
+    shared, alone = _TwoNotesMainView(), _TwoNotesMainView()
+    shared.first = shared.second = LabelView(text="Note")
+    alone.first = LabelView(text="Note")
+    sessions = [WebSession(view, field_ids=field_ids) for view in (shared, alone)]
+
+    assert shared.first is not None
+    assert alone.first is not None
+    assert _widget_ids(shared.first) == _widget_ids(alone.first)
+    for session in sessions:
+        session.close()

@@ -38,7 +38,12 @@ from composeui.webcore.page import (
     jobs_poller,
     reload_poller,
 )
-from composeui.webcore.rendertarget import _RENDER_TARGET, RenderTarget, call_in_session
+from composeui.webcore.rendertarget import (
+    _RENDER_TARGET,
+    RenderTarget,
+    call_in_session,
+    widget_key,
+)
 from composeui.webcore.stale import reloaded_notice
 
 if TYPE_CHECKING:
@@ -550,8 +555,8 @@ class WebMainRenderer(MainRenderer[MainView, str]):
     @override
     def render(self) -> None:
         if self._rendered_object is None:
-            self._rendered_object = f"cui-{id(self._view)}-main"
             self._target = _RENDER_TARGET.get()
+            self._rendered_object = f"cui-{widget_key(self._view, self._target)}-main"
         check_routes(self._view)
         self._router = _router_of(self._view)
         # the children are rendered first: hand the Open actions the file type they load

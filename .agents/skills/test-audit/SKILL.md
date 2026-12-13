@@ -150,17 +150,17 @@ Chromium. Browser tests are slow and opt-in, so the gate is stricter for them:
   fragment fetching itself again (the status bar's auto-clear), the page loading
   nothing from another host.
 - **Drive it like a user.** Find elements by label or role (`get_by_label`,
-  `get_by_role`, the `footer` landmark), never by `cui-<id>` ids, which come from
-  `id()` and change every run. Act with `press_sequentially`, `press` and
-  `keyboard.press`; `page.evaluate` that sets a value, dispatches an event or
-  calls `htmx.ajax` supplies the event ordering the browser should produce. Use
-  `page.evaluate` only to read what no locator exposes (a computed style,
-  `typeof htmx`). Drop files and folders of the computer through Chromium's own
-  drag (`Input.dispatchDragEvent` of a CDP session, the `_drop` helper), not a
-  `DataTransfer` built in the page: that one holds no folder to read.
+  `get_by_role`, the `footer` landmark), never by `cui-<number>` ids, which come
+  from the order the views render in and change with the app. Act with
+  `press_sequentially`, `press` and `keyboard.press`; `page.evaluate` that sets a
+  value, dispatches an event or calls `htmx.ajax` supplies the event ordering the
+  browser should produce. Use `page.evaluate` only to read what no locator exposes
+  (a computed style, `typeof htmx`). Drop files and folders of the computer through
+  Chromium's own drag (`Input.dispatchDragEvent` of a CDP session, the `_drop`
+  helper), not a `DataTransfer` built in the page: that one holds no folder to read.
 - **Wait on events, not time.** `expect(...)` assertions retry on their own; wrap
   an action that posts in `_posted(page)` to wait for the server's answer. No
-  `time.sleep` or `page.wait_for_timeout`, nor `cui-<id>` locators
+  `time.sleep` or `page.wait_for_timeout`, nor `cui-<number>` locators
   (`tests/test_code_rules.py` refuses them). A test of a timeout derives its wait
   from the app's own setting (`_MESSAGE_TIMEOUT`), with a margin, rather than a
   bare number.
@@ -291,7 +291,7 @@ matches one, and audits hunt for existing tests that do.
   expects;
 - browser tests that pass despite unhandled JavaScript errors;
 - browser tests that re-check markup a `TestClient` test can see, wait with
-  fixed sleeps, locate by `cui-<id>` ids, or set values through `page.evaluate`
+  fixed sleeps, locate by `cui-<number>` ids, or set values through `page.evaluate`
   instead of typing (see [Browser tests](#browser-tests-playwright));
 - assertions of an invariant that a type already holds, such as a field checked
   for `None` on a class where it can't be `None`, or a test that each enum value
