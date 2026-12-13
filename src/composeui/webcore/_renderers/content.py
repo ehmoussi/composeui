@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Final
 
 from markupsafe import Markup
-from typing_extensions import override
+from typing_extensions import assert_never, override
 
 from composeui.core.renderer import ViewLike
 from composeui.core.view import FormRowView, NotificationBar, NotificationPermission, StatusBar
@@ -457,11 +457,16 @@ class LogViewLike(ViewLike, Protocol):
     log_type: LogType
 
 
-_LOG_CLASSES: Final[dict[LogType, str]] = {
-    LogType.ERROR: "text-error",
-    LogType.WARNING: "text-warning",
-    LogType.INFO: "text-info",
-}
+def _log_classes(log_type: LogType) -> str:
+    """Get the color class of a log's text, in full for Tailwind to find."""
+    if log_type is LogType.ERROR:
+        return "text-error"
+    if log_type is LogType.WARNING:
+        return "text-warning"
+    if log_type is LogType.INFO:
+        return "text-info"
+    assert_never(log_type)
+
 
 #: a log's optional attributes, parts of its template
 _HIDDEN: Final = Markup(" hidden")
@@ -505,7 +510,7 @@ class WebLogRenderer(WebRenderer[LogViewLike]):
             hidden=_HIDDEN if hidden else _NOTHING,
             form_error=_FORM_ERROR if form_error else _NOTHING,
             lower=self._view.log_type.name.lower(),
-            LOG_CLASSES=_LOG_CLASSES[self._view.log_type],
+            LOG_CLASSES=_log_classes(self._view.log_type),
             log_message=self._view.log_message,
         )
 
@@ -523,11 +528,15 @@ def _fetch_after(widget_id: str, timeout: float) -> Markup:
     ).format(widget_id, delay_ms)
 
 
-_NOTIFICATION_CLASSES: Final[dict[LogType, str]] = {
-    LogType.ERROR: "alert-error",
-    LogType.WARNING: "alert-warning",
-    LogType.INFO: "alert-info",
-}
+def _notification_classes(log_type: LogType) -> str:
+    """Get the color class of a notification, in full for Tailwind to find."""
+    if log_type is LogType.ERROR:
+        return "alert-error"
+    if log_type is LogType.WARNING:
+        return "alert-warning"
+    if log_type is LogType.INFO:
+        return "alert-info"
+    assert_never(log_type)
 
 
 #: the permissions that the page reports, by their names in `data-permission`
@@ -592,7 +601,7 @@ class WebNotificationBarRenderer(WebRenderer[NotificationBar]):
             attributes=attributes,
             role=role,
             auto_clear=self._auto_clear_attributes(),
-            kind=_NOTIFICATION_CLASSES[self._view.kind],
+            kind=_notification_classes(self._view.kind),
             message=self._view.message,
             close=self._view.close_text,
             widget_id=self.widget_id,

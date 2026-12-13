@@ -417,7 +417,6 @@ ENUM_TABLES_LEFT = {
     ("composeui/textualcore/widgets/composetable.py", "Tone"): 1,
     ("composeui/textualcore/widgets/composetree.py", "NodeMark"): 1,
     ("composeui/webcore/_renderers/containers.py", "Align"): 4,
-    ("composeui/webcore/_renderers/content.py", "LogType"): 2,
     ("composeui/webcore/_renderers/content.py", "TextRole"): 1,
     ("composeui/webcore/_renderers/controls.py", "ButtonVariant"): 1,
     ("composeui/webcore/_renderers/graphics.py", "LineStyle"): 1,
