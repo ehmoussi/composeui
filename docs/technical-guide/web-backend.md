@@ -588,8 +588,7 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   Pressing Save takes the focus from a changed field, whose post can answer `HX-Refresh` before
   the form leaves. So while Save is pressed, or its form is sent, `page.js` ignores a reload
   that says the page is out of date (`STALE_HEADER`, in `htmx:beforeOnLoad`): Save then gets the
-  server's answer. Such a reload comes back with the page's next request. A reload sent once,
-  such as Open's after it loads a study, has no such header and runs at once. A Save that
+  server's answer. Such a reload comes back with the page's next request. A Save that
   downloads its file leaves the page in place, and no event of the browser says that its answer
   came. So the answer sets a cookie, `cui-saved-` and the page's id, that holds Save's post
   number (`SAVED_COOKIE`). `page.js` looks for it at each answer, and every 200 ms until it
@@ -602,7 +601,7 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   another tag, and `updated` from `StalePageMiddleware`. That session can be the page's, woken
   from the disk, or a newer tab's, the page's own having ended: the old tag doesn't say which,
   so both get `outdated`. A reload that loses nothing has no reason: a `--reload` server's, whose
-  session comes back, and Open's. `page.js` keeps the reason in `sessionStorage`, which is the
+  session comes back. `page.js` keeps the reason in `sessionStorage`, which is the
   tab's, before the reload, and only when it doesn't put the reload off for Save. It also keeps
   whether the request was a post: a post that gets a reload was not done, and only the user's
   actions post. A poll or a fetch is a get. The reloaded page shows the notice of its template
@@ -694,8 +693,8 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   on the job's thread as it ends, under the session's lock, so it can set the flag between two
   requests. Each answer that sends the session's pending changes checks it
   (`WebSession.take_log_out`): a post and a fragment send the page to the address with
-  `HX-Redirect`, a jobs poll too, and a page's load with a 303. So does Open's answer, unless the
-  study opened: then the page reloads, and its load checks it. Save's answer is a file: the page's
+  `HX-Redirect`, a jobs poll too, and a page's load with a 303. So does Open's answer, whether the
+  study opened or not. Save's answer is a file: the page's
   request after it, a jobs poll, checks it. The check clears the flag: a session
   that stays doesn't send its next page away again. After `close`, the page goes there too, and the
   session is dropped as on Exit. The address is the app's own setting, never the request's, and

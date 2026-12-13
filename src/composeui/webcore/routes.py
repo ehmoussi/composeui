@@ -68,7 +68,6 @@ _NO_STORE = {"Cache-Control": "no-store"}
 _RELOAD = {**_NO_STORE, "HX-Refresh": "true", STALE_HEADER: "true"}
 #: Answer to a request whose change the page shows only once reloaded, such as a study
 #: loaded: only this request gets it, so the page reloads at once.
-_RELOAD_ONCE = {**_NO_STORE, "HX-Refresh": "true"}
 #: seconds the cookie of Save's answer lasts, should the page never read it (`SAVED_COOKIE`)
 _SAVED_COOKIE_AGE = 3600
 #: An icon's address names its content (see `icons.py`), so it never changes; an SVG
@@ -840,10 +839,10 @@ def _state_file(session: WebSession, *, is_save: bool = False) -> Response:
 async def state_upload(request: Request) -> Response:
     """Load an uploaded state file, the web side of `MainView.load_state`.
 
-    A load can change any part of the tree. So instead of collecting fragments the page
-    reloads. A rejected file leaves the state alone and says why in the status bar. A study
-    with unsaved changes first asks to discard them: the fragments show the question. Both
-    answers carry what Open's own `triggered` changed, such as the page shown.
+    The answer swaps the views that the study and Open's own `triggered` changed, such as the
+    page shown, as an event's does: the page doesn't reload. A rejected file leaves the state
+    alone and says why in the status bar. A study with unsaved changes first asks to discard
+    them: the fragments show the question.
     """
     session = await _session_off_loop(request)
     if session is None:
@@ -866,8 +865,6 @@ async def state_upload(request: Request) -> Response:
                 )
         except UnsupportedEventError as e:  # e.g. Open disabled since the page showed it
             return PlainTextResponse(str(e), status_code=400)
-        if answer is None:
-            return Response(headers=_RELOAD_ONCE)
         return _widget_response(request, session, *answer)
 
 

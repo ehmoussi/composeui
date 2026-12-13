@@ -162,15 +162,23 @@ class _Run:
         assert isinstance(renderer, WebRenderer)
         self.request("POST", f"/_composeui/widget/{renderer.widget_id}", data={"event": event})
 
-    def open_file(self) -> None:
-        """Pick a file of another type with Open: refused, so the page stays unless it leaves."""
+    def saved_study(self) -> bytes:
+        """Get the study as Save would, a read that the spec doesn't see."""
+        study: bytes = self.client.get("/_composeui/state").content
+        return study
+
+    def open_file(self, study: bytes | None = None) -> None:
+        """Pick `study` with Open, or a file of another type, which Open refuses.
+
+        The page stays either way, as the answer swaps the views, unless it leaves.
+        """
         renderer = self.main_view.file_menu.open_file.renderer
         assert isinstance(renderer, WebRenderer)
+        file = (
+            ("study.txt", b"{}") if study is None else (f"study{self.main_view.extension}", study)
+        )
         self.request(
-            "POST",
-            "/_composeui/state",
-            files={"file": ("study.txt", b"{}")},
-            data={"trigger": renderer.widget_id},
+            "POST", "/_composeui/state", files={"file": file}, data={"trigger": renderer.widget_id}
         )
 
     def end_job(self) -> None:
@@ -241,6 +249,15 @@ def _job_then_open(run: _Run) -> None:
     run.request("GET", "/")
 
 
+def _job_then_open_study(run: _Run) -> None:
+    """Open a study once the job's callback logged out, before the poll."""
+    study = run.saved_study()
+    run.log_out()
+    run.end_job()
+    run.open_file(study)
+    run.request("GET", "/")
+
+
 #: each run: the app's `mode`, its steps, and whether its page leaves for the proxy
 RUNS: dict[str, tuple[str, Callable[[_Run], None], bool]] = {
     "now": ("now", _now, True),
@@ -252,6 +269,7 @@ RUNS: dict[str, tuple[str, Callable[[_Run], None], bool]] = {
     "job-then-log-out": ("job", _job_then_log_out, True),
     "job-then-page": ("job", _job_then_page, True),
     "job-then-open": ("job", _job_then_open, True),
+    "job-then-open-study": ("job", _job_then_open_study, True),
 }
 
 
