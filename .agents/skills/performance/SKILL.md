@@ -78,7 +78,13 @@ Ask of each piece of code: how many times does it run, and on how much data?
   they write. Write the common case with one template, and keep the general path for the rest,
   with the same HTML. `Markup.format` escapes each argument, an empty `Markup()` too: a
   template with its optional parts as empty arguments was slower than the join it replaced
-  (#491).
+  (#491). `Html.format` doesn't escape a `Markup` again: give its template an optional
+  attribute as a `Markup` constant, empty or not. Adding a text to a `Markup` with `+`
+  escapes the text and makes two `Markup` objects: it took a fifth of a hidden log's render.
+- **Keep the part of a fragment that never changes, once the fragment is swapped.** A
+  renderer's root attributes, its id and its role, are the same at each swap: keep them from
+  the first swap (`_root_attributes`), not from the page's render, which draws every widget once
+  and would keep them for each widget of each session.
 - **Watch the page's size.** On the web, each response is HTML that the browser parses. A
   table or a list sends its window, not all its rows. The page's scripts in
   `webcore/static/` run in the browser: a loop over the DOM at each event is as costly there.

@@ -116,6 +116,16 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   static files come compressed once (see [The page's scripts](#the-pages-scripts)).
 - **Hidden fragments keep their id.** A hidden fragment's root keeps its id (`hidden`
   attribute), so a later swap has a target.
+- **A swapped fragment keeps its root.** A renderer shown plainly keeps the attributes of its
+  root as a swap writes them, its id and its role, from its first swap (`_root_attributes`):
+  a fragment swapped once, such as a form check's message, is often swapped again. Not from
+  the page's render, which draws every widget once: the roots of the 934 renderers of a form of
+  400 fields and controls would cost each session about 130 KiB. Kept from the first swap, they
+  cost about 150 bytes for each widget swapped again, and their field 8 bytes for each renderer.
+  The field is set in `__init__`. On Python 3.9, unlike 3.13, a field added after `__init__`
+  makes the fields of the later renderers of its class larger, in each later session: about
+  19 bytes for each renderer of that form. A hidden view, a tooltip or an enlarge button takes the
+  general path, which writes the root each time.
 - **Updates.** When a rendered attribute changes, the renderer can mark itself dirty.
   `collect_dirty` records dirty renderers during a request or a handover from a worker thread.
   `render_dirty` returns out-of-band (OOB) swaps for their fragments that are in the page,

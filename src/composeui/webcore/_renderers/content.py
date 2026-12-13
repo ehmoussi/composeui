@@ -463,6 +463,11 @@ _LOG_CLASSES: Final[dict[LogType, str]] = {
     LogType.INFO: "text-info",
 }
 
+#: a log's optional attributes, parts of its template
+_HIDDEN: Final = Markup(" hidden")
+_FORM_ERROR: Final = Markup(" data-form-error")
+_NOTHING: Final = Markup()
+
 
 class WebLogRenderer(WebRenderer[LogViewLike]):
     _role = "log"
@@ -483,19 +488,22 @@ class WebLogRenderer(WebRenderer[LogViewLike]):
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
-        attributes = self._root_attributes(oob=oob)
-        if self._view.is_visible and self._view.log_message == "":
-            attributes += " hidden"  # same as Qt/Textual: an empty log takes no room
-        if isinstance(self._view, FormRowView) and self._view.has_form_error:
-            attributes += " data-form-error"  # a check of the form failed on this row
+        # same as Qt/Textual: an empty log takes no room
+        hidden = self._view.is_visible and self._view.log_message == ""
+        # a check of the form failed on this row
+        form_error = isinstance(self._view, FormRowView) and self._view.has_form_error
         # `pre-line`: `FormView.validate` joins its messages with newlines.
         # `data-log`, `data-form-error`: the page's stylesheet and script mark the field
-        # just before the log as invalid
+        # just before the log as invalid. The optional attributes are parts of the template:
+        # added to the root's `Markup`, each one escaped and made a `Markup` again, a fifth of
+        # a hidden log's rendering
         return Html(
-            '<p {attributes} aria-live="polite" data-log="{lower}" class="text-sm'
-            ' whitespace-pre-line {LOG_CLASSES}">{log_message}</p>'
+            '<p {attributes}{hidden}{form_error} aria-live="polite" data-log="{lower}"'
+            ' class="text-sm whitespace-pre-line {LOG_CLASSES}">{log_message}</p>'
         ).format(
-            attributes=attributes,
+            attributes=self._root_attributes(oob=oob),
+            hidden=_HIDDEN if hidden else _NOTHING,
+            form_error=_FORM_ERROR if form_error else _NOTHING,
             lower=self._view.log_type.name.lower(),
             LOG_CLASSES=_LOG_CLASSES[self._view.log_type],
             log_message=self._view.log_message,
