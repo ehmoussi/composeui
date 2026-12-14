@@ -9,16 +9,20 @@ from qtpy.QtCore import Qt
 from qtpy.QtGui import (
     QAction,
     QColor,
+    QKeySequence,
     QPixmap,
 )
 from qtpy.QtWidgets import (
     QFileDialog,
     QGroupBox,
+    QLabel,
     QLineEdit,
     QMainWindow,
     QMenu,
     QPushButton,
+    QTabWidget,
     QToolBar,
+    QToolButton,
 )
 
 from composeui.core.application import _add_reference_to_signals
@@ -35,6 +39,7 @@ from tests.menubutton import MenuButtonMainView
 from tests.pages import (
     InputsPage,
 )
+from tests.ribbon import RibbonMainView
 from tests.toolbar import ToolBarMainView
 
 if TYPE_CHECKING:
@@ -250,6 +255,138 @@ def test_a_toolbar_docks_its_actions_beside_the_pages(qtbot: QtBot) -> None:
     assert not wrap.isChecked()
     view.toolbar.is_enabled = False
     assert not toolbar.widgetForAction(run).isEnabled()
+
+
+def _ribbon_window(qtbot: QtBot) -> tuple[RibbonMainView, QMainWindow]:
+    view = RibbonMainView()
+    _add_reference_to_signals(view, None)
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtWidgetRenderer)
+    window = view.renderer.qt_object
+    assert isinstance(window, QMainWindow)
+    qtbot.addWidget(window)
+    window.show()
+    return view, window
+
+
+def _ribbon_buttons(window: QMainWindow) -> dict[str, QToolButton]:
+    (tabs,) = window.findChildren(QTabWidget)
+    # not the tab bar's scroll arrows
+    return {button.text(): button for button in tabs.findChildren(QToolButton) if button.text()}
+
+
+def test_a_ribbon_shows_its_tabs_of_groups_of_large_buttons(qtbot: QtBot) -> None:
+    view, window = _ribbon_window(qtbot)
+    (tabs,) = window.findChildren(QTabWidget)
+    (ribbon,) = [bar for bar in window.findChildren(QToolBar) if bar.isAncestorOf(tabs)]
+    bars = {bar.actions()[0].text(): bar for bar in window.findChildren(QToolBar)}
+    assert window.toolBarArea(ribbon) == Qt.ToolBarArea.TopToolBarArea
+    # alone on its row, between the toolbars on each side of it
+    assert bars["Undo"].geometry().bottom() < ribbon.y()
+    assert ribbon.geometry().bottom() < bars["Manual"].y()
+    titles = [tabs.tabText(index) for index in range(tabs.count())]
+    assert titles == ["Project", "Compute", "Export"]
+    project = tabs.widget(0)
+    assert project is not None
+    titles = [label.text() for label in project.findChildren(QLabel)]
+    assert titles == ["Study", "Geometry"]
+    buttons = _ribbon_buttons(window)
+    assert {text: button.toolButtonStyle() for text, button in buttons.items()} == dict.fromkeys(
+        ["New", "Check", "Mesh", "Run", "Results", "Report"],
+        Qt.ToolButtonStyle.ToolButtonTextUnderIcon,
+    )
+    # each group's title under its own buttons
+    study, geometry = project.findChildren(QLabel)
+    for title, button in ((study, buttons["Check"]), (geometry, buttons["Mesh"])):
+        assert title.mapTo(project, title.rect().topLeft()).y() >= (
+            button.mapTo(project, button.rect().bottomLeft()).y()
+        )
+    assert study.mapTo(project, study.rect().topRight()).x() < (
+        buttons["Mesh"].mapTo(project, buttons["Mesh"].rect().topLeft()).x()
+    )
+
+    qtbot.mouseClick(buttons["Check"], Qt.MouseButton.LeftButton)
+    assert view.last.text == "Checked"
+    view.ribbon.project.study.check.is_visible = False
+    assert not buttons["Check"].isVisible()
+    view.ribbon.project.study.check.is_visible = True
+    assert buttons["Check"].isVisible()
+    tabs.setCurrentIndex(1)
+    qtbot.mouseClick(buttons["Results"], Qt.MouseButton.LeftButton)
+    assert view.ribbon.compute.run.results.is_checked
+    assert buttons["Results"].isChecked()
+
+    view.ribbon.compute.title = "Solve"
+    view.ribbon.project.geometry.title = "Shapes"
+    view.ribbon.compute.tooltip = "Run the solver"
+    assert tabs.tabText(1) == "Solve"
+    assert tabs.tabToolTip(1) == "Run the solver"
+    assert [label.text() for label in project.findChildren(QLabel)] == ["Study", "Shapes"]
+    view.ribbon.compute.is_visible = False
+    assert not tabs.isTabVisible(1)
+
+
+def test_a_disabled_or_hidden_part_of_a_ribbon_looks_so(qtbot: QtBot) -> None:
+    view, window = _ribbon_window(qtbot)
+    (tabs,) = window.findChildren(QTabWidget)
+    tabs.setCurrentIndex(1)
+    page = tabs.widget(1)
+    assert page is not None
+    (title,) = page.findChildren(QLabel)
+
+    compute = view.ribbon.compute
+    compute.is_enabled = False
+    assert not tabs.isTabEnabled(1)
+    compute.is_enabled = True
+    tabs.setCurrentIndex(1)  # Qt showed another tab
+    for holder, widget in ((compute.run, title), (view.ribbon, tabs)):
+        holder.is_enabled = False
+        assert not widget.isEnabled()
+        holder.is_enabled = True
+        assert widget.isEnabled()
+        holder.is_visible = False
+        assert not widget.isVisible()
+        holder.is_visible = True
+        assert widget.isVisible()
+
+
+def _press(qtbot: QtBot, window: QMainWindow, keys: str) -> None:
+    qtbot.keySequence(window, QKeySequence(keys))
+
+
+def test_a_ribbon_action_s_shortcut_works_whatever_tab_shows_while_its_holders_let_it(
+    qtbot: QtBot,
+) -> None:
+    view, window = _ribbon_window(qtbot)
+    with qtbot.waitActive(window):  # the window's keys, which Qt sends to the active window
+        window.activateWindow()
+    (tabs,) = window.findChildren(QTabWidget)
+    assert tabs.currentIndex() == 0  # Project: Run's tab not shown
+
+    _press(qtbot, window, "Ctrl+R")
+    assert view.last.text == "Ran"
+
+    compute = view.ribbon.compute
+    for holder in (compute.run, compute, view.ribbon):
+        view.last.text = ""
+        holder.is_enabled = False
+        _press(qtbot, window, "Ctrl+R")
+        assert view.last.text == ""
+        assert not _ribbon_buttons(window)["Run"].isEnabled()
+        holder.is_enabled = True
+        holder.is_visible = False
+        _press(qtbot, window, "Ctrl+R")
+        assert view.last.text == ""
+        holder.is_visible = True
+        _press(qtbot, window, "Ctrl+R")
+        assert view.last.text == "Ran"
+    # the action's own state, with its holders': each must let it
+    view.last.text = ""
+    compute.run.is_enabled = False
+    compute.run.run.is_enabled = False
+    compute.run.is_enabled = True
+    _press(qtbot, window, "Ctrl+R")
+    assert view.last.text == ""
 
 
 def test_an_action_without_a_qaction_ignores_changes_until_rendered(qtbot: QtBot) -> None:

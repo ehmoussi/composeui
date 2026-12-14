@@ -1,4 +1,4 @@
-"""Textual actions, menu buttons, toolbars and the app that dispatches their events."""
+"""Textual actions, menu buttons, toolbars, ribbons and the app that dispatches their events."""
 
 from __future__ import annotations
 
@@ -23,6 +23,9 @@ from composeui.core.view import (
     Menu,
     MenuButtonView,
     PickFileAction,
+    Ribbon,
+    RibbonGroup,
+    RibbonTab,
     SeparatorAction,
     ThemeMenu,
     ToolBar,
@@ -37,7 +40,12 @@ from composeui.textualcore.textualrenderer import (
 )
 from composeui.textualcore.theme import DARK_THEME, LIGHT_THEME
 from composeui.textualcore.widgets.composebutton import ComposeButton
-from composeui.textualcore.widgets.composemenubutton import ComposeMenuPopup
+from composeui.textualcore.widgets.composemenubutton import (
+    ComposeMenuPopup,
+    ComposeRibbonPopup,
+    Neighbour,
+    RibbonPopupResult,
+)
 from composeui.textualcore.widgets.composetoolbar import (
     ComposeToolbar,
     ComposeToolbarButton,
@@ -105,6 +113,9 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
         #: set by the table whose row menu lists the action: no key binding, as on Qt and
         #: the web, else its key would act on the row of the menu opened last
         self.is_row_entry = False
+        #: set by its ribbon: its group, whose hidden or disabled state stops it, its key
+        #: too (its tab is its `menu_button`)
+        self.holders: tuple[View, ...] = ()
         self._refresh_dispatcher.update(
             {
                 name: functools.partial(self._refresh_label, name)
@@ -130,9 +141,13 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
     def takes_input(self) -> bool:
         """Whether the user may trigger the action: as its menu button, if any, shows it.
 
+        And as its ribbon group, if any, shows it: shown and enabled.
+
         The entry and its button (or its table) shown, the button enabled. A list opened
         earlier can still offer an entry hidden since, as its key can.
         """
+        if not all(holder.is_visible and holder.is_enabled for holder in self.holders):
+            return False
         button = self.menu_button
         if button is None:
             return True
@@ -419,6 +434,7 @@ class _ComposeUIApp(App[None]):
         self._file_workers = 0
         self._file_workers_lock = threading.Lock()
         self._history: NavigationHistory | None = None
+        self._ribbon: TextualRibbonRenderer | None = None
         super().__init__()
 
     def tick_autosave(self) -> None:
@@ -480,6 +496,18 @@ class _ComposeUIApp(App[None]):
     def action_navigate_forward(self) -> None:
         assert self._history is not None  # bound with it
         self._history.forward()
+
+    def bind_ribbon(self, ribbon: TextualRibbonRenderer) -> None:
+        """Bind F10 to the list of the ribbon's first tab, unlisted, as a desktop's menu bar.
+
+        Not behind a dialog: the app's keys don't reach past a modal screen.
+        """
+        self._ribbon = ribbon
+        self.bind("f10", "open_ribbon", show=False)
+
+    def action_open_ribbon(self) -> None:
+        assert self._ribbon is not None  # bound with it
+        self._ribbon.open_first()
 
     def action_trigger(self, action_id: str) -> None:
         self.trigger(self.registered_actions[action_id])
@@ -545,3 +573,159 @@ class _ComposeUIApp(App[None]):
             if binding.action == action:
                 bindings[index] = dataclasses.replace(binding, description=label)
         self.refresh_bindings()
+
+
+class TextualRibbonGroupRenderer(_TextualNoopRenderer[RibbonGroup]):
+    """No widget: its tab's list shows its actions, a line between two groups.
+
+    The list reads its shown and enabled state each time it opens, and shows no title.
+    """
+
+    def __init__(self, view: RibbonGroup) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update({"title": self._noop})
+
+
+class TextualRibbonTabRenderer(TextualWidgetRenderer[RibbonTab, ComposeToolbarButton]):
+    """A button of the ribbon's row, which lists the tab's actions under it.
+
+    Left and Right in the list move to the list of the tab beside it.
+    """
+
+    def __init__(self, view: RibbonTab) -> None:
+        super().__init__(view)
+        #: set by the ribbon showing the tab: the tabs beside it
+        self.ribbon: TextualRibbonRenderer | None = None
+        self._refresh_dispatcher.update({"title": self._refresh_title})
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = button = ComposeToolbarButton()
+            button.triggered.connect(self._open_clicked)
+            for group in self._view.children_views:
+                for action in _actions_of(group):
+                    action.menu_button = button
+                    action.holders = (group,)
+
+    def _open_clicked(self) -> None:
+        self.open()
+
+    def open(self) -> bool:
+        """List the shown actions of the shown groups under the button, as they are now.
+
+        Return whether the list opened: the tab and its ribbon shown and enabled, with an
+        action to list.
+        """
+        assert self.ribbon is not None  # set as it rendered the tab
+        if not (self._view.is_visible and self._view.is_enabled and self.ribbon.takes_input):
+            return False
+        button = self._rendered_object
+        assert button is not None
+        shown: list[tuple[View, ActionView | None]] = []
+        for group in self._view.children_views:
+            actions = [
+                (group, action)
+                for action in group.children_views
+                if group.is_visible and isinstance(action, ActionView) and action.is_visible
+            ]
+            # a line between two groups: the list draws one for lines in a row, none last
+            if len(shown) > 0:
+                shown.append((group, None))
+            shown.extend(actions)
+        if len(shown) == 0:
+            return False
+        entries = [
+            None
+            if action is None
+            else (
+                _action_label(
+                    text=action.text,
+                    is_checkable=action.is_checkable,
+                    is_checked=action.is_checked,
+                ),
+                action.is_enabled and group.is_enabled,
+            )
+            for group, action in shown
+        ]
+        button.app.push_screen(
+            ComposeRibbonPopup(entries, button.region),
+            functools.partial(self._pick, [action for _, action in shown]),
+        )
+        return True
+
+    def _pick(self, shown: Sequence[ActionView | None], result: RibbonPopupResult) -> None:
+        if result is None:
+            return
+        if isinstance(result, int):
+            action = shown[result]
+            assert action is not None  # a separator can't be picked
+            app = self._get_app()
+            assert isinstance(app, _ComposeUIApp)
+            app.trigger(action)
+            return
+        assert self.ribbon is not None  # set as it rendered the tab
+        if result is Neighbour.PREVIOUS:
+            self.ribbon.open_beside(self._view, -1)
+        elif result is Neighbour.NEXT:
+            self.ribbon.open_beside(self._view, 1)
+        else:
+            assert_never(result)
+
+    @staticmethod
+    def _refresh_title(_view: RibbonTab, rendered_object: ComposeToolbarButton, value: str) -> None:
+        # the triangle tells it from a toolbar's button, as a menu button's
+        rendered_object.label = Content(f"{value} ▾")
+
+
+def _actions_of(group: View) -> list[TextualActionRenderer]:
+    """Get the renderers of a ribbon group's actions."""
+    return [
+        action.renderer
+        for action in group.children_views
+        if isinstance(action.renderer, TextualActionRenderer)
+    ]
+
+
+class TextualRibbonRenderer(TextualWidgetRenderer[Ribbon, ComposeToolbar]):
+    """A row of buttons, one per tab, docked at the top by the main renderer.
+
+    F10 opens the list of its first tab that is shown and enabled.
+    """
+
+    def __init__(self, view: Ribbon) -> None:
+        super().__init__(view)
+        self._tabs: list[TextualRibbonTabRenderer] = []
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._tabs = [
+                tab.renderer
+                for tab in self._view.children_views
+                if isinstance(tab.renderer, TextualRibbonTabRenderer)
+            ]
+            buttons: list[Widget] = []
+            for renderer in self._tabs:
+                renderer.ribbon = self
+                assert renderer.widget is not None  # rendered before its ribbon
+                buttons.append(renderer.widget)
+            self._rendered_object = ComposeToolbar(*buttons)
+
+    @property
+    def takes_input(self) -> bool:
+        """Whether its tabs' lists may open: the ribbon shown and enabled."""
+        return self._view.is_visible and self._view.is_enabled
+
+    def open_first(self) -> None:
+        """Open the list of the first tab that can open, if any."""
+        any(tab.open() for tab in self._tabs)
+
+    def open_beside(self, tab: RibbonTab, step: int) -> None:
+        """Open the list of the next tab that can open, `step` (1 or -1) after `tab`'s.
+
+        Past the last tab, the first one; `tab`'s own again when no other can open.
+        """
+        index = next(i for i, renderer in enumerate(self._tabs) if renderer is tab.renderer)
+        count = len(self._tabs)
+        any(self._tabs[(index + step * offset) % count].open() for offset in range(1, count + 1))

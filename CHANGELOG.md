@@ -11,6 +11,12 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `Ribbon` shows the window's commands as tabs (`RibbonTab`) of titled groups (`RibbonGroup`) of
+  actions. Qt shows a ribbon of large buttons, the text under the icon. The web shows each tab as
+  a menu of the page header. Textual shows it as a button that lists the tab's actions: F10
+  opens the first tab's list, and Left and Right the list of the tab beside it. A shortcut works
+  whatever tab shows.
+
 - `ButtonView.icon` shows an image file before a button's text, and `icon_only` shows the icon
   alone, such as a plus that adds a row, with the text as its tooltip and its name to a screen
   reader. On Qt and the web, an SVG icon takes the color of the button's text. Textual shows the

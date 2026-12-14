@@ -1,4 +1,4 @@
-"""The web renderers of actions: menus, menu buttons, toolbars, and the actions in them."""
+"""The web renderers of actions: menus, menu buttons, toolbars, ribbons, and their actions."""
 
 from __future__ import annotations
 
@@ -21,6 +21,9 @@ from composeui.core.view import (
     Menu,
     MenuButtonView,
     PickFileAction,
+    Ribbon,
+    RibbonGroup,
+    RibbonTab,
     SeparatorAction,
     ToolBar,
     View,
@@ -589,4 +592,128 @@ class WebToolBarRenderer(WebRenderer[ToolBar]):
             root_attributes=self._root_attributes(oob=oob),
             label=label,
             join=Markup("").join(item for (_, item) in items),
+        )
+
+
+#: a line between two groups of a ribbon's tab, as between two entries of a menu
+_GROUP_SEPARATOR = Markup('<li role="separator"><hr class="my-1 border-base-300 p-0"></li>')
+
+
+class WebRibbonGroupRenderer(WebRenderer[RibbonGroup]):
+    """A group in its tab's list: its title, then its actions as the list's items."""
+
+    _role = "ribbon_group"
+
+    def __init__(self, view: RibbonGroup) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update(
+            {"title": self._mark_dirty, "is_visible": self._mark_tab_dirty}
+        )
+
+    @override
+    def render(self) -> None:
+        super().render()
+        # hidden or disabled with the group, and swapped with it
+        self._adopt(self._view.children_views)
+
+    def _mark_tab_dirty(self, view: RibbonGroup, rendered_object: str, value: Any) -> None:
+        # its tab draws the lines between the groups shown
+        assert self.parent is not None  # its tab adopted it as it rendered
+        self.parent._mark_dirty(view, rendered_object, value)  # noqa: SLF001 (a renderer of this backend)
+
+    @override
+    def to_html(self, *, oob: bool = False) -> Markup:
+        title = self._view.title
+        heading = Html('<h2 class="menu-title">{}</h2>').format(title) if title else ""
+        items = Markup("").join(
+            child.renderer.to_html()
+            for child in self._view.children_views
+            if isinstance(child.renderer, WebActionRenderer)
+        )
+        # its items as the tab's own, not as a nested list
+        return Html(
+            '<li {root_attributes}>{heading}<ul class="ms-0 ps-0 before:hidden">{items}</ul></li>'
+        ).format(root_attributes=self._root_attributes(oob=oob), heading=heading, items=items)
+
+
+class WebRibbonTabRenderer(WebRenderer[RibbonTab]):
+    """A tab as a menu of the header: a dropdown of its groups under its title.
+
+    A line separates two groups shown.
+    """
+
+    _role = "ribbon_tab"
+
+    def __init__(self, view: RibbonTab) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher.update({"title": self._mark_dirty})
+
+    @override
+    def render(self) -> None:
+        super().render()
+        self._adopt(self._view.children_views)
+
+    @override
+    def to_html(self, *, oob: bool = False) -> Markup:
+        items: list[Markup] = []
+        has_shown = False
+        groups = [
+            (child, child.renderer)
+            for child in self._view.children_views
+            if isinstance(child.renderer, WebRibbonGroupRenderer)
+        ]
+        for child, renderer in groups:
+            # a hidden group stays in the list, hidden: its actions' swaps find it
+            if child.is_visible:
+                if has_shown:
+                    items.append(_GROUP_SEPARATOR)
+                has_shown = True
+            items.append(renderer.to_html())
+        chevron = Html('<span class="opacity-60">{}</span>').format(_icon("chevron"))
+        # a focusable `div`, as daisyUI asks (see `WebMenuButtonRenderer`)
+        trigger = (
+            Html(
+                '<div tabindex="0" role="button" class="btn btn-ghost btn-sm gap-1 pr-2"'
+                ' aria-haspopup="menu">{}{}</div>'
+            )
+            if self.is_enabled
+            else Html(
+                '<div role="button" class="btn btn-ghost btn-sm btn-disabled gap-1 pr-2"'
+                ' aria-disabled="true">{}{}</div>'
+            )
+        ).format(self._view.title, chevron)
+        return Html(
+            # `data-fit-dropdown`: the page's script keeps the list within the window
+            '<div {root_attributes} data-fit-dropdown class="dropdown dropdown-end">'
+            "{trigger}"
+            # as wide as its longest item, its text and shortcut on one line
+            '<ul tabindex="-1" class="menu dropdown-content z-30 mt-2 w-max min-w-56'
+            ' rounded-box border border-base-300 bg-base-100 p-2 shadow-lg">{items}</ul>'
+            "</div>"
+        ).format(
+            root_attributes=self._root_attributes(oob=oob),
+            trigger=trigger,
+            items=Markup("").join(items),
+        )
+
+
+class WebRibbonRenderer(WebRenderer[Ribbon]):
+    """The ribbon's tabs as menus of the header, among its toolbars in the fields' order."""
+
+    _role = "ribbon"
+
+    @override
+    def render(self) -> None:
+        super().render()
+        self._adopt(self._view.children_views)
+
+    @override
+    def to_html(self, *, oob: bool = False) -> Markup:
+        return Html('<div {} class="flex items-center gap-1">{}</div>').format(
+            self._root_attributes(oob=oob),
+            Markup("").join(
+                child.renderer.to_html()
+                for child in self._view.children_views
+                if isinstance(child.renderer, WebRibbonTabRenderer)
+            ),
         )

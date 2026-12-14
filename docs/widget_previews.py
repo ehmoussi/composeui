@@ -55,6 +55,29 @@ class SampleToolbar(v.ToolBar):
 
 
 @v.define_view
+class SampleInspectGroup(v.RibbonGroup):
+    check: v.ActionView = v.child(v.ActionView, text="Check")
+    report: v.ActionView = v.child(v.ActionView, text="Report")
+
+
+@v.define_view
+class SampleShareGroup(v.RibbonGroup):
+    export: v.ActionView = v.child(v.ActionView, text="Export", shortcut="Ctrl+E")
+
+
+@v.define_view
+class SampleRibbonTab(v.RibbonTab):
+    inspect: SampleInspectGroup = v.child(SampleInspectGroup, title="Inspect")
+    share: SampleShareGroup = v.child(SampleShareGroup, title="Share")
+
+
+@v.define_view
+class SampleRibbon(v.Ribbon):
+    rooms: SampleRibbonTab = v.child(SampleRibbonTab, title="Rooms")
+    floors: v.RibbonTab = v.child(v.RibbonTab, title="Floors")
+
+
+@v.define_view
 class SampleMenuButton(v.MenuButtonView):
     first: v.ActionView = v.child(v.ActionView, text="Export")
     last: v.ActionView = v.child(v.ActionView, text="Reset")
@@ -229,6 +252,9 @@ def _samples() -> dict[str, Callable[[], v.View]]:
         "ThemeMenu": v.ThemeMenu,
         "MenuButtonView": lambda: SampleMenuButton(text="More"),
         "ToolBar": lambda: SampleToolbar(first=v.ActionView(text="Export"), title="Rooms"),
+        "Ribbon": SampleRibbon,
+        "RibbonTab": SampleRibbon,
+        "RibbonGroup": SampleRibbon,
         "ChartView": lambda: v.ChartView(
             title="Room temperature",
             series=[v.Series.line("Studio", [9, 10, 11, 12, 13], [19, 20, 22, 21, 21])],

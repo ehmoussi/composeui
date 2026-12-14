@@ -22,13 +22,18 @@ from composeui.core.view import (
     LinkView,
     MainView,
     NotificationBar,
+    Ribbon,
     Router,
     SidebarView,
     StatusBar,
     ToolBar,
     View,
 )
-from composeui.textualcore._renderers.actions import TextualActionRenderer, _ComposeUIApp
+from composeui.textualcore._renderers.actions import (
+    TextualActionRenderer,
+    TextualRibbonRenderer,
+    _ComposeUIApp,
+)
 from composeui.textualcore._renderers.containers import TextualPageRenderer, _fill
 from composeui.textualcore._renderers.dialogs import TextualDialogRenderer
 from composeui.textualcore._renderers.files import _has_any_extension
@@ -235,6 +240,8 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
         self._is_asking = False
         #: the router's pages shown, for Back and Forward; none without a router
         self.history: NavigationHistory | None = None
+        #: the ribbon that F10 opens; none without one
+        self.ribbon: TextualRibbonRenderer | None = None
         self._refresh_dispatcher.update(
             {
                 "title": self._refresh_title,
@@ -257,6 +264,8 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
             self._rendered_object = _ComposeUIApp(self._view, self._root_widget())
             if self.history is not None:
                 self._rendered_object.bind_history(self.history)
+            if self.ribbon is not None:
+                self._rendered_object.bind_ribbon(self.ribbon)
             views: deque[View] = deque(self._view.children_views)
             while views:
                 view = views.popleft()
@@ -266,7 +275,7 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
             self.refresh()
 
     def _root_widget(self) -> Widget:
-        """Lay out the screen: the toolbars and the status bar docked, the rest scrolling.
+        """Lay out the screen: the toolbars, ribbon and status bar docked, the rest scrolling.
 
         `StatusBar` is docked to the real bottom of the terminal (see
         `TextualStatusBarRenderer`) and the toolbars to the top. Everything else goes in
@@ -290,8 +299,11 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
                 docked.append(widget)
             elif isinstance(child_view, NotificationBar):
                 notifications.append(widget)
-            elif isinstance(child_view, ToolBar):
+            elif isinstance(child_view, (ToolBar, Ribbon)):
+                # a ribbon's row of tabs is a toolbar's, in the fields' order
                 toolbars.append(widget)
+                if isinstance(child_view.renderer, TextualRibbonRenderer):
+                    self.ribbon = child_view.renderer
             elif isinstance(child_view, SidebarView):
                 sidebars.append(widget)
             elif isinstance(child_view.renderer, TextualRouterRenderer):

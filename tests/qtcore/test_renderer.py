@@ -64,6 +64,7 @@ from tests.menubutton import MenuButtonMainView
 from tests.metrics import JobsMainView
 from tests.piecharts import PiesMainView
 from tests.ranges import RangesMainView
+from tests.ribbon import RibbonMainView
 from tests.sidebar import SidebarMainView
 from tests.splitter import SplitterMainView
 from tests.tables import (
@@ -300,6 +301,7 @@ def _widgets_of(view: View) -> list[object]:
         SplitterMainView,
         TabsMainView,
         ToolBarMainView,
+        RibbonMainView,
         MenuButtonMainView,
         CellWidgetsMainView,
         RoomsDataMainView,

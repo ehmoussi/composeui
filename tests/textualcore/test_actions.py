@@ -29,17 +29,19 @@ from composeui.core.view import (
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composedialog import ComposeDialog
-from composeui.textualcore.widgets.composemenubutton import ComposeMenuPopup
+from composeui.textualcore.widgets.composemenubutton import ComposeMenuPopup, ComposeRibbonPopup
 from composeui.textualcore.widgets.composetoolbar import ComposeToolbar, ComposeToolbarButton
 from examples.pipeform import PipeMainView
 from tests.dialogs import DialogsMainView
 from tests.markdown import HelpMainView, HelpViewerMainView
 from tests.menubutton import MenuButtonMainView
+from tests.ribbon import RibbonMainView
 from tests.textualcore.support import (
     _app_of,
     _click_laid_out,
     _field_widget,
     _wait_for_screen,
+    _wait_until,
     _widget,
 )
 from tests.toolbar import ToolBarMainView
@@ -388,6 +390,200 @@ async def test_a_menu_button_lists_its_shown_actions_under_it_and_runs_the_one_p
         await pilot.pause()
         assert not isinstance(app.screen, ComposeMenuPopup)
         assert view.last.text == ""
+
+
+async def _ribbon_list(pilot: Pilot[Any], previous: object = None) -> list[str]:
+    """Wait for a ribbon tab's list other than `previous`, laid out; get its entries' texts.
+
+    The list opens from a message, or from the list closed before it: a slow machine takes
+    more than one pause.
+    """
+    app = pilot.app
+
+    def shown() -> bool:
+        screen = app.screen
+        return (
+            isinstance(screen, ComposeRibbonPopup)
+            and screen is not previous
+            and screen.options.region.area > 0
+        )
+
+    await _wait_until(pilot, shown)
+    popup = app.screen
+    assert isinstance(popup, ComposeRibbonPopup)
+    options = popup.options
+    return [str(options.get_option_at_index(i).prompt) for i in range(options.option_count)]
+
+
+async def _ribbon_list_closed(pilot: Pilot[Any]) -> None:
+    await _wait_until(pilot, lambda: not isinstance(pilot.app.screen, ComposeRibbonPopup))
+
+
+@pytest.mark.asyncio
+async def test_a_ribbon_shows_each_tab_as_a_button_listing_its_actions() -> None:
+    view = RibbonMainView()
+    ribbon = view.ribbon
+    app = _app_of(view)
+
+    async with app.run_test() as pilot:
+        tools, row, _ = app.query(ComposeToolbar)
+        # docked at the top, under the toolbar before it, as the fields' order
+        assert (tools.region.y, row.region.y) == (0, tools.region.bottom)
+        buttons = {str(button.label): button for button in row.query(ComposeToolbarButton)}
+        assert list(buttons) == ["Project ▾", "Compute ▾", "Export ▾"]
+
+        await _click_laid_out(pilot, buttons["Project ▾"])
+        assert await _ribbon_list(pilot) == ["New", "Check", "Mesh"]
+        popup = app.screen
+        assert isinstance(popup, ComposeRibbonPopup)
+        assert popup.options.region.y == buttons["Project ▾"].region.bottom  # under it
+        # a line between the groups: Mesh one row further down
+        await pilot.click(popup.options, offset=(2, 4))
+        await _ribbon_list_closed(pilot)
+        assert view.last.text == "Meshed"
+
+        # neither a hidden action nor a hidden group's actions
+        for hidden in (ribbon.project.geometry.mesh, ribbon.project.geometry):
+            hidden.is_visible = False
+            await _click_laid_out(pilot, buttons["Project ▾"])
+            assert await _ribbon_list(pilot) == ["New", "Check"]
+            await pilot.press("escape")
+            await _ribbon_list_closed(pilot)
+            hidden.is_visible = True
+
+        # an entry enabled with its action and its group
+        for disabled in (ribbon.project.geometry.mesh, ribbon.project.geometry):
+            disabled.is_enabled = False
+            await _click_laid_out(pilot, buttons["Project ▾"])
+            await _ribbon_list(pilot)
+            popup = app.screen
+            assert isinstance(popup, ComposeRibbonPopup)
+            options = [popup.options.get_option_at_index(index) for index in range(3)]
+            assert [option.disabled for option in options] == [False, False, True]
+            await pilot.press("escape")
+            await _ribbon_list_closed(pilot)
+            disabled.is_enabled = True
+
+        ribbon.compute.title = "Solve"
+        await pilot.pause()
+        assert str(buttons["Compute ▾"].label) == "Solve ▾"
+
+
+@pytest.mark.asyncio
+async def test_f10_opens_the_ribbon_and_left_and_right_move_between_its_tabs() -> None:
+    view = RibbonMainView()
+    app = _app_of(view)
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        await pilot.press("f10")
+        assert await _ribbon_list(pilot) == ["New", "Check", "Mesh"]
+        await pilot.press("right")
+        assert await _ribbon_list(pilot) == ["Run", "Results"]
+        await pilot.press("left")
+        assert await _ribbon_list(pilot) == ["New", "Check", "Mesh"]
+        await pilot.press("left")  # past the first tab, the last
+        assert await _ribbon_list(pilot) == ["Report"]
+        await pilot.press("right")  # past the last tab, the first
+        assert await _ribbon_list(pilot) == ["New", "Check", "Mesh"]
+        await pilot.press("right")
+        assert await _ribbon_list(pilot) == ["Run", "Results"]
+        await pilot.press("enter")  # Run, highlighted first
+        await _ribbon_list_closed(pilot)
+        assert view.last.text == "Ran"
+
+        await pilot.press("f10")
+        await _ribbon_list(pilot)
+        await pilot.press("f10")  # as a desktop's menu bar, F10 closes it too
+        await _ribbon_list_closed(pilot)
+
+
+@pytest.mark.asyncio
+async def test_f10_and_the_arrows_skip_a_ribbon_s_tab_that_lists_nothing() -> None:
+    view = RibbonMainView()
+    ribbon = view.ribbon
+    app = _app_of(view)
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        # a tab disabled, hidden or without an action to list: skipped, by F10 and the arrows
+        ribbon.export.files.is_visible = False
+        ribbon.project.is_visible = False
+        await pilot.press("f10")
+        assert await _ribbon_list(pilot) == ["Run", "Results"]
+        await pilot.press("escape")
+        await _ribbon_list_closed(pilot)
+        ribbon.project.is_visible = True
+        ribbon.project.is_enabled = False
+        await pilot.press("f10")
+        assert await _ribbon_list(pilot) == ["Run", "Results"]
+        previous = app.screen
+        await pilot.press("right")  # no other tab to open: the same one again
+        assert await _ribbon_list(pilot, previous) == ["Run", "Results"]
+        # its own tab disabled while its list shows: no tab left to open
+        ribbon.compute.is_enabled = False
+        await pilot.press("right")
+        await _ribbon_list_closed(pilot)
+        await pilot.press("f10")
+        await pilot.pause()
+        assert not isinstance(app.screen, ComposeRibbonPopup)
+
+        # nothing to open in a hidden or disabled ribbon, whatever its tabs, by F10 or an arrow
+        ribbon.project.is_enabled = True
+        ribbon.compute.is_enabled = True
+        for field in ("is_enabled", "is_visible"):
+            await pilot.press("f10")
+            await _ribbon_list(pilot)
+            setattr(ribbon, field, False)
+            await pilot.press("right")
+            await _ribbon_list_closed(pilot)
+            await pilot.press("f10")
+            await pilot.pause()
+            assert not isinstance(app.screen, ComposeRibbonPopup)
+            setattr(ribbon, field, True)
+
+
+@pytest.mark.asyncio
+async def test_a_ribbon_s_open_list_refuses_an_action_stopped_since() -> None:
+    view = RibbonMainView()
+    compute = view.ribbon.compute
+    app = _app_of(view)
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        for holder in (compute.run.run, compute.run, compute, view.ribbon):
+            for field in ("is_enabled", "is_visible"):
+                await pilot.press("f10")
+                await _ribbon_list(pilot)
+                await pilot.press("right")
+                assert await _ribbon_list(pilot) == ["Run", "Results"]
+                setattr(holder, field, False)
+                await pilot.press("enter")  # Run, as the list still offers it
+                await _ribbon_list_closed(pilot)
+                assert view.last.text == ""
+                setattr(holder, field, True)
+
+
+@pytest.mark.asyncio
+async def test_a_ribbon_action_s_key_works_only_while_its_group_and_tab_let_it() -> None:
+    view = RibbonMainView()
+    compute = view.ribbon.compute
+    app = _app_of(view)
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        for holder in (compute.run, compute, view.ribbon):
+            holder.is_enabled = False
+            await pilot.press("ctrl+r")
+            await pilot.pause()
+            holder.is_enabled = True
+            holder.is_visible = False
+            await pilot.press("ctrl+r")
+            await pilot.pause()
+            assert view.last.text == ""
+            holder.is_visible = True
+        await pilot.press("ctrl+r")
+        await _wait_until(pilot, lambda: view.last.text == "Ran")
 
 
 @pytest.mark.asyncio

@@ -23,6 +23,7 @@ from composeui.core.view import (
     MainView,
     Menu,
     PageWidth,
+    Ribbon,
     Router,
     SidebarView,
     StatusBar,
@@ -602,7 +603,8 @@ class WebMainRenderer(MainRenderer[MainView, str]):
                 status_bar = child_view.renderer.to_html()
             elif isinstance(child_view, Menu):
                 menus.append(child_view.renderer.to_html())
-            elif isinstance(child_view, ToolBar):
+            elif isinstance(child_view, (ToolBar, Ribbon)):
+                # a ribbon's tabs are menus, beside the toolbars, in the fields' order
                 toolbars.append(child_view.renderer.to_html())
             elif isinstance(child_view.renderer, WebSidebarRenderer):
                 sidebar = child_view.renderer
