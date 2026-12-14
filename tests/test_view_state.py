@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import enum
 import errno
+import functools
 import io
 import json
 import logging
@@ -92,6 +93,7 @@ from tests.growth import growth
 from tests.horizontal import HorizontalMainView, TablesRow
 from tests.memory import MemoryMainView
 from tests.metrics import JobsMainView
+from tests.pages import PagesMainView
 from tests.pagestatus import ReportMainView
 from tests.ranges import FIRST_DAY, RangesMainView
 from tests.tables import EditableTableMainView
@@ -286,18 +288,29 @@ def test_load_state_ignores_values_even_though_saved(tmp_path: Path) -> None:
     assert fresh.radio.value == "a"
 
 
-def test_a_study_neither_saves_nor_sets_an_icon(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("build", "path"),
+    [(ToolBarMainView, ("toolbar", "run")), (PagesMainView, ("router", "inputs", "submit"))],
+    ids=["action", "button"],
+)
+def test_a_study_neither_saves_nor_sets_an_icon(
+    tmp_path: Path, build: Callable[[], MainView], path: tuple[str, ...]
+) -> None:
     # the web backend serves an icon's file: a study naming one could read any file
-    view = ToolBarMainView()
-    view.toolbar.run.icon = "icons/run.svg"
+    view = build()
+    owner: Any = functools.reduce(getattr, path, view)
+    owner.icon = "icons/run.svg"
     filepath = tmp_path / "state.json"
     view.save_state(filepath)
     assert '"icon"' not in filepath.read_text()
 
     data = view.state_data()
-    data["toolbar"]["run"]["icon"] = "/etc/passwd"  # a study saved before, or forged
+    saved: Any = data
+    for name in path:
+        saved = saved[name]
+    saved["icon"] = "/etc/passwd"  # a study saved before, or forged
     view.load_state_data(data)
-    assert view.toolbar.run.icon == "icons/run.svg"
+    assert owner.icon == "icons/run.svg"
 
 
 def test_a_study_neither_saves_loads_nor_resets_a_console_s_text(tmp_path: Path) -> None:

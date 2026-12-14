@@ -306,6 +306,11 @@ async def test_pressing_the_button_runs_what_its_view_connects() -> None:
         inputs.submit.variant = ButtonVariant.DANGER
         await pilot.pause()
         assert button.variant == "error"
+        # a terminal shows no image: an icon alone leaves the text naming the button
+        inputs.submit.icon = "plus.svg"
+        inputs.submit.icon_only = True
+        await pilot.pause()
+        assert str(button.label) == "Send"
 
 
 @pytest.mark.asyncio

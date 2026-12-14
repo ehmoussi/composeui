@@ -21,7 +21,7 @@ from composeui.core.view import (
     SliderMixin,
 )
 from composeui.webcore.markup import Html
-from composeui.webcore.webrenderer import WebRenderer
+from composeui.webcore.webrenderer import WebRenderer, _file_icon
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -106,6 +106,8 @@ class WebSwitchRenderer(WebCheckBoxRenderer):
 class ButtonViewLike(ViewLike, Protocol):
     text: str
     variant: ButtonVariant
+    icon: str | None
+    icon_only: bool
     clicked: SignalNoArgs
 
 
@@ -124,26 +126,51 @@ class WebButtonRenderer(WebRenderer[ButtonViewLike]):
 
     def __init__(self, view: ButtonViewLike) -> None:
         super().__init__(view)
-        self._refresh_dispatcher.update({"text": self._mark_dirty, "variant": self._mark_dirty})
+        self._refresh_dispatcher.update(
+            dict.fromkeys(("text", "variant", "icon", "icon_only"), self._mark_dirty)
+        )
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
+        view = self._view
         disabled = "" if self.is_enabled else " disabled"
-        variant = _BUTTON_CLASSES[self._view.variant]
+        variant = _BUTTON_CLASSES[view.variant]
+        icon = _file_icon(view.icon)
+        label: str = view.text  # escaped by the template
+        shape = ""
+        if icon != "" and view.icon_only:
+            # the text read out, not shown: the button's name, as on Textual
+            label = Html('{}<span class="sr-only">{}</span>').format(icon, view.text)
+            shape = " btn-square"
+        elif icon != "":
+            label = Html("{}{}").format(icon, view.text)
+            shape = " gap-2"
         # `self-start`: as wide as its text, not the page's whole column
         return Html(
             '<button {root_attributes} type="button" data-variant="{kind}"'
-            ' class="btn {variant} self-start"'
+            ' class="btn {variant}{shape} self-start"'
             """ hx-post="/_composeui/widget/{widget_id}" hx-vals='{{"event": "click"}}'"""
-            ' hx-swap="none"{disabled}>{text}</button>'
+            ' hx-swap="none"{disabled}>{label}</button>'
         ).format(
             root_attributes=self._root_attributes(oob=oob),
-            kind=self._view.variant.name.lower(),
+            kind=view.variant.name.lower(),
             variant=variant,
+            shape=shape,
             widget_id=self.widget_id,
             disabled=disabled,
-            text=self._view.text,
+            label=label,
         )
+
+    @override
+    def _title(self) -> str:
+        """Get the tooltip: the view's `tooltip`, else the text of a button showing an icon alone.
+
+        None for an icon that can't be read: the button shows its text.
+        """
+        title = super()._title()
+        if title == "" and self._view.icon_only and _file_icon(self._view.icon) != "":
+            return self._view.text
+        return title
 
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:

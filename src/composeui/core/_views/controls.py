@@ -472,7 +472,12 @@ class ButtonVariant(enum.Enum):
 
 @define_view
 class ButtonView(View):
-    """A button the user clicks to act on what the page shows, e.g. to submit a form."""
+    """A button the user clicks to act on what the page shows, e.g. to submit a form.
+
+    `icon` shows an image before its text, e.g. a plus to add a row. With `icon_only`, the
+    icon shows alone, and the text still names the button: in its tooltip, to a screen
+    reader, and on Textual, which shows no image.
+    """
 
     _renderer_key = "button"
     # as wide as its text in a row: a button spanning a whole row is rarely wanted
@@ -480,6 +485,10 @@ class ButtonView(View):
 
     text: str = attrs.field(default="", metadata={UI_TEXT: True})
     variant: ButtonVariant = attrs.field(default=ButtonVariant.PRIMARY)
+    #: an image file's path; set by the app, not study data, as `ActionView.icon`
+    icon: Optional[str] = attrs.field(default=None, metadata={OMIT: True})
+    #: whether the icon shows without the text; the text shows while there is no icon
+    icon_only: bool = attrs.field(default=False, metadata={OMIT: True})
     #: the user clicked the button
     clicked: SignalNoArgs = attrs.Factory(SignalNoArgs)
 

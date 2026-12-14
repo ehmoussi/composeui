@@ -607,7 +607,7 @@ def _icon(name: str, size: str = "size-4") -> Markup:
 
 
 def _file_icon(icon: str | None) -> Markup:
-    """Show an action's icon file, or nothing without one (see `icons.py`).
+    """Show a view's icon file, e.g. an action's, or nothing without one (see `icons.py`).
 
     An SVG is drawn in the text's color, as the built-in icons are, so it follows the
     theme: only its shape counts. Any other image shows as it is.

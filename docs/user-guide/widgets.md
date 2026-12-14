@@ -62,6 +62,32 @@ In a [`HorizontalView`](building-views.md#lay-out-views), a button keeps the wid
 Qt shows a `QPushButton`: a primary button is the default button, and a danger button has
 red text. Textual and the web color the button by its variant.
 
+### A button with an icon
+
+The `icon` of a button is the path of an image file, shown before its text. With
+`icon_only`, the button shows the icon alone, for example a plus that adds a row. The text
+still names the button: the tooltip shows it, unless the button has a `tooltip`, and a screen
+reader reads it. So give such a button a text too.
+
+```python
+from composeui.core.view import ButtonVariant, ButtonView, MainView, child, define_view
+
+
+@define_view
+class RowsView(MainView):
+    add: ButtonView = child(ButtonView, text="Add a row", icon="icons/plus.svg", icon_only=True)
+    remove: ButtonView = child(
+        ButtonView, text="Remove", icon="icons/trash.svg", variant=ButtonVariant.DANGER
+    )
+```
+
+- **An SVG takes the color of the text,** on Qt and the web: only its shape counts, so the
+  icon follows the theme and the red of a danger button. Another image shows as it is.
+- **A file that can't be read shows the text,** also with `icon_only`.
+- **Textual shows the text,** as a terminal shows no image.
+- **The app's code sets the icon,** so `icon` and `icon_only` are not study data: they are
+  never saved, loaded, or reset.
+
 ## Switch
 
 A `SwitchView` is a check box drawn as a switch: a track with a knob. Use it for a setting
