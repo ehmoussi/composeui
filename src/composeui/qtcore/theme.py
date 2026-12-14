@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import takewhile
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional, cast
 
@@ -35,6 +36,12 @@ _FONT_FOLDER = Path(__file__).parents[1] / "fonts"
 #: how much of the text's color a placeholder or a disabled text keeps
 _FAINT_ALPHA = 0.6
 _DISABLED_ALPHA = 0.4
+#: how much darker Fusion draws its outlines than the window, in percent (`QColor.darker`)
+_FUSION_OUTLINE = 140
+#: how far an outline or a fill must be from the window to show, in a channel out of 255
+_SHOWN_DISTANCE = 24
+#: how far the window is from the fields, at the least, where Fusion's outlines don't show
+_FILL_DISTANCE = 40
 
 
 class AppTheme(QObject):
@@ -54,6 +61,8 @@ class AppTheme(QObject):
         #: each color of the palette in use, as ``#rrggbb``
         self.colors: dict[str, str] = {}
         self.text_colors: dict[str, str] = {}
+        #: the window's color: base_200, unless Fusion's outlines wouldn't show on it
+        self.window = ""
         self.fill_styles: dict[str, str] = {}
         self._choice = ColorScheme.SYSTEM
         #: whether the palette shown is the dark one; None before the first
@@ -100,11 +109,12 @@ class AppTheme(QObject):
         self._is_dark = is_dark
         colors = colors_of(self._theme, dark=is_dark)
         self.colors = {name: hex_color(color) for name, color in colors.items()}
+        self.window = _window(self.colors)
         self.text_colors = {
             name: _readable_text(self.colors, name) for name in ("error", "warning", "success")
         }
         self.fill_styles = {name: _fill_style(self.colors, name) for name in ("error", "success")}
-        self._app.setPalette(_palette(self.colors))
+        self._app.setPalette(_palette(self.colors, self.window))
         self.set_stylesheet()
         self.changed.emit()
 
@@ -119,7 +129,9 @@ class AppTheme(QObject):
             rules = self.rules.made()
             shapes = ""
             if self._shapes:
-                shapes = _shape_style(self._shapes, self.colors, _write_images(self.colors))
+                shapes = _shape_style(
+                    self._shapes, self.colors, self.window, _write_images(self.colors)
+                )
             # Qt reads a `palette(...)` color of the app's stylesheet once: set it again
             self._app.setStyleSheet(shapes + rules + self._stylesheet)
 
@@ -245,6 +257,65 @@ def _readable_text(colors: dict[str, str], name: str) -> str:
     )
 
 
+def _distance(color: QColor, other: QColor) -> int:
+    """Get how far two colors are, in the channel where they are farthest, out of 255."""
+    return max(
+        abs(color.red() - other.red()),
+        abs(color.green() - other.green()),
+        abs(color.blue() - other.blue()),
+    )
+
+
+def _shows_outlines(window: str) -> bool:
+    """Tell whether Fusion's outlines, darker than the window, show on it."""
+    color = QColor(window)
+    return _distance(color, color.darker(_FUSION_OUTLINE)) >= _SHOWN_DISTANCE
+
+
+def _window(colors: dict[str, str]) -> str:
+    """Get the window's color: base_200, else nearer the text's until the fields stand out.
+
+    Fusion draws its outlines darker than the window: on a window as dark as the default dark
+    palette's, they don't show, and a field, a checkbox or a progress bar stands out by its
+    fill alone, base_100, near black too. The window stops where the text, or a color of a
+    text that reads on base_200, would no longer read on it, and stays base_200 where the
+    fields are nearer the text: it would pass them.
+    """
+    fields, text = QColor(colors["base_100"]), QColor(colors["base_content"])
+    if _shows_outlines(colors["base_200"]) or _distance(fields, text) < _distance(
+        QColor(colors["base_200"]), text
+    ):
+        return colors["base_200"]
+    texts = [
+        colors[name]
+        for name in ("base_content", "error", "warning", "success", "primary", "secondary")
+        if contrast(colors[name], colors["base_200"]) >= MIN_CONTRAST
+    ]
+    nearer = (
+        _mix(colors["base_content"], colors["base_200"], step / 100) for step in range(1, 101)
+    )
+    readable = [
+        colors["base_200"],
+        *takewhile(
+            lambda color: all(contrast(each, color) >= MIN_CONTRAST for each in texts), nearer
+        ),
+    ]
+    return next(
+        (color for color in readable if _distance(QColor(color), fields) >= _FILL_DISTANCE),
+        readable[-1],
+    )
+
+
+def _line(colors: dict[str, str], window: str) -> str:
+    """Get a line on the window: the text's color over it, as faint as still stands out."""
+    alphas = (_LINE_ALPHA + step / 100 for step in range(round(100 * (1 - _LINE_ALPHA)) + 1))
+    lines = (_mix(colors["base_content"], window, alpha) for alpha in alphas)
+    return next(
+        (line for line in lines if _distance(QColor(line), QColor(window)) >= _SHOWN_DISTANCE),
+        colors["base_content"],
+    )
+
+
 class _ThemeStyle(QObject):
     """Keep a widget's stylesheet in step with the theme for its lifetime."""
 
@@ -274,8 +345,8 @@ def set_theme_style(widget: QWidget, style: Callable[[], str] = str) -> None:
     binding.refresh()
 
 
-def _palette(colors: dict[str, str]) -> QPalette:
-    """Get Qt's palette of a theme's colors."""
+def _palette(colors: dict[str, str], window: str) -> QPalette:
+    """Get Qt's palette of a theme's colors, its window in `window`."""
 
     def color(name: str, alpha: float = 1.0) -> QColor:
         value = QColor(colors[name])
@@ -284,18 +355,23 @@ def _palette(colors: dict[str, str]) -> QPalette:
 
     role = QPalette.ColorRole
     # Qt makes the shades of the borders and the bevels from the button's and window's colors
-    palette = QPalette(color("base_100"), color("base_200"))
+    palette = QPalette(color("base_100"), QColor(window))
     for roles, name in (
         ((role.AlternateBase,), "base_200"),
         ((role.Base, role.Button, role.ToolTipBase, role.Light), "base_100"),
         ((role.WindowText, role.Text, role.ButtonText, role.ToolTipText), "base_content"),
-        ((role.Mid,), "base_300"),
         ((role.Highlight, role.Link, role.Accent), "primary"),
         ((role.HighlightedText,), "primary_content"),
         ((role.LinkVisited,), "secondary"),
     ):
         for each in roles:
             palette.setColor(each, color(name))
+    # the switches' tracks, the drop areas' and the chips' borders, on the window: base_300,
+    # unless it is too near the window to show
+    mid = colors["base_300"]
+    if _distance(QColor(mid), QColor(window)) < _SHOWN_DISTANCE:
+        mid = _line(colors, window)
+    palette.setColor(role.Mid, QColor(mid))
     palette.setColor(role.PlaceholderText, color("base_content", _FAINT_ALPHA))
     disabled = QPalette.ColorGroup.Disabled
     for each in (role.WindowText, role.Text, role.ButtonText):
@@ -383,11 +459,19 @@ def _write_images(colors: dict[str, str]) -> dict[str, str]:
     return paths
 
 
-def _shape_style(shapes: dict[str, int], colors: dict[str, str], images: dict[str, str]) -> str:
+def _shape_style(
+    shapes: dict[str, int], colors: dict[str, str], window: str, images: dict[str, str]
+) -> str:
     """Get the app's stylesheet of the theme's corners and borders, in `colors`."""
     border = f"{shapes['border']}px"
-    line = _mix(colors["base_content"], colors["base_100"], _LINE_ALPHA)
-    pressed = _mix(colors["base_content"], colors["base_200"], _PRESSED_ALPHA)
+    # over the window where Fusion's outlines don't show: over base_100, near the window too,
+    # a line would be as near it as the fields
+    line = (
+        _mix(colors["base_content"], colors["base_100"], _LINE_ALPHA)
+        if _shows_outlines(window)
+        else _line(colors, window)
+    )
+    pressed = _mix(colors["base_content"], window, _PRESSED_ALPHA)
     return _STYLE.format(
         border=border,
         field=f"{shapes['radius_field']}px",
@@ -398,6 +482,7 @@ def _shape_style(shapes: dict[str, int], colors: dict[str, str], images: dict[st
         item_selector=f"{round(shapes['radius_selector'] * _ITEM_CHECKBOX / _CHECKBOX)}px",
         line=line,
         pressed=pressed,
+        window=window,
         **colors,
         **{f"image_{name}": path for name, path in images.items()},
     )
@@ -409,7 +494,7 @@ QLineEdit, QAbstractSpinBox, QComboBox, QPlainTextEdit, QTextEdit {{
 }}
 QLineEdit, QAbstractSpinBox, QComboBox {{ padding: 2px 6px; }}
 QLineEdit:disabled, QAbstractSpinBox:disabled, QComboBox:disabled,
-QPlainTextEdit:disabled, QTextEdit:disabled {{ background: {base_200}; }}
+QPlainTextEdit:disabled, QTextEdit:disabled {{ background: {window}; }}
 QComboBox::drop-down, QDateTimeEdit::drop-down {{
     subcontrol-origin: padding; subcontrol-position: center right; width: 20px; border: none;
 }}
@@ -423,7 +508,7 @@ QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
 QAbstractSpinBox::up-button {{ subcontrol-position: top right; }}
 QAbstractSpinBox::down-button {{ subcontrol-position: bottom right; }}
 QPushButton {{
-    border: {border} solid {line}; border-radius: {field}; background: {base_200};
+    border: {border} solid {line}; border-radius: {field}; background: {window};
     padding: 4px 14px;
 }}
 QPushButton:hover {{ background: {base_300}; }}
