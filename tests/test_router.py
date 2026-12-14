@@ -6,12 +6,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 from attrs import Factory
+from typing_extensions import override
 
 from composeui.core._views.navigation import NavigationHistory
 from composeui.core.application import _add_reference_to_signals
 from composeui.core.view import (
     CONVERTER,
     CellWidget,
+    Column,
     Crumb,
     LinkView,
     MainView,
@@ -19,7 +21,7 @@ from composeui.core.view import (
     Router,
     define_view,
 )
-from tests.links import LinksMainView
+from tests.links import LinksMainView, RunFile, RunFilesTable
 from tests.pages import InputsPage, PagesMainView, PagesRouter
 
 if TYPE_CHECKING:
@@ -385,6 +387,40 @@ def test_a_link_cell_shows_the_page_of_its_row_s_cells() -> None:
     table.cell_widgets = {1: CellWidget.link("run", {"run": 5})}
     table.click_cell(0, 1)
     assert main_view.router.current_query == {"run": ""}
+
+
+def test_a_link_cell_s_query_is_its_row_s_cells_unless_the_table_gives_another() -> None:
+    main_view = _shown(LinksMainView())
+    runs, files = main_view.router.runs.runs, main_view.router.runs.files
+    assert (runs.link_query(1, 1), runs.link_query(1, 0)) == ({"run": "8"}, {})
+
+    # from the record and the table, which no cell shows
+    files.records = [RunFile("resu.rmed", "8")]
+    files.click_cell(0, 1)
+    assert main_view.router.current_query == {"study": "12", "run": "8", "file": "resu.rmed"}
+    assert files.link_address(0, 1) == "/run?study=12&run=8&file=resu.rmed"
+
+
+@define_view
+class _TabFilesTable(RunFilesTable):
+    @override
+    def link_query(self, row: int, column: int) -> dict[str, str]:
+        return {"tab": "1"}
+
+
+def test_a_link_cell_s_query_can_t_name_the_web_s_tab_unless_it_has_no_route() -> None:
+    table = _TabFilesTable(
+        columns=[Column("name", "File", widget=CellWidget.link("run"))],
+        records=[RunFile("resu.rmed", "8")],
+    )
+    with pytest.raises(ValueError, match=r"_TabFilesTable.link_query can't hold 'tab'"):
+        table.link_address(0, 0)
+    with pytest.raises(ValueError, match="can't hold 'tab'"):
+        table.click_cell(0, 0)
+    # a link without a route doesn't ask for a query
+    table.columns = [Column("name", "File", widget=CellWidget.link())]
+    assert table.link_address(0, 0) == ""
+    table.click_cell(0, 0)
 
 
 def test_a_breadcrumb_s_crumbs_but_the_last_show_their_pages() -> None:

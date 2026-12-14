@@ -187,7 +187,8 @@ row its own, see [A widget per row](#a-widget-per-row).
 - **`CellWidget.link()`** shows the cell's text as a link. With a route, such as
   `CellWidget.link("run", {"run": 0})`, the link shows that page of the router, with a query of
   the row's cells: here, the `run` of each row is the text of its first column (see
-  [Links between pages](organizing-the-window.md#links-between-pages)).
+  [Links between pages](organizing-the-window.md#links-between-pages)). For a query of values
+  that no column shows, see [A link's query from the record](#a-links-query-from-the-record).
 - **`CellWidget.file_path(extensions)`** shows a file's path, then a "…" button that picks a
   file, as a [file path input](widgets.md#file-path-input) does. The dialog offers the file
   types of `extensions`, such as `{"CSV": (".csv",)}`; the web refuses a file of another type. Its
@@ -383,6 +384,97 @@ class StudyInputsMainView(MainView):
   `_folders` first. A field whose name starts with `_` doesn't reach the renderer.
 - **The header's check box comes from `cell_widgets`.** A check-all box (`check_all`) is a
   column's: `cell_widget` doesn't add one.
+
+### A link's query from the record
+
+A link cell's query takes the row's cells (`query_columns`). When the page needs values that
+the table doesn't show, override `link_query(row, column)`. It gives the query of the cell's
+link. For example, each produced file links to the viewer, by its study, its run, and its name,
+but the table shows only its name:
+
+```python
+import attrs
+
+from composeui.core.view import (
+    CellWidget,
+    Column,
+    MainView,
+    PageView,
+    RecordTableView,
+    Router,
+    child,
+    define_view,
+)
+
+
+@attrs.frozen
+class RunFile:
+    name: str
+    run: str
+
+
+@define_view
+class FilesTable(RecordTableView[RunFile]):
+    # the study of the files, which no row shows
+    _study: str = ""
+
+    def show_files(self, study: str, files: list[RunFile]) -> None:
+        self._study = study
+        self.records = files
+
+    def link_query(self, row: int, column: int) -> dict[str, str]:
+        record = self.records[row]
+        return {"study": self._study, "run": record.run, "file": record.name}
+
+
+@define_view
+class FilesPage(PageView):
+    route = "files"
+    page_title = "Files"
+
+    files: FilesTable = child(
+        FilesTable,
+        columns=[
+            Column("name", "File"),
+            Column("name", "View", widget=CellWidget.link("viewer")),
+        ],
+    )
+
+
+@define_view
+class ViewerPage(PageView):
+    route = "viewer"
+    page_title = "Viewer"
+
+
+@define_view
+class Pages(Router):
+    files: FilesPage = child(FilesPage)
+    viewer: ViewerPage = child(ViewerPage)
+
+
+@define_view
+class AppMainView(MainView):
+    pages: Pages = child(Pages)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.pages.files.files.show_files("12", [RunFile("resu.rmed", "beam-1")])
+```
+
+The View cell of `resu.rmed` shows the viewer with the query
+`{"study": "12", "run": "beam-1", "file": "resu.rmed"}`. On the web, its address is
+`/viewer?study=12&run=beam-1&file=resu.rmed`.
+
+- **Every backend uses it.** A click on the link shows its page with this query. A link without a
+  route doesn't ask for it.
+- **Assign `records` again when a value that it reads changes alone.** On the web, the table asks
+  `link_query` again each time `records` or `rows` are assigned, also for records whose cells are
+  the same. Qt and Textual ask only at the click. In the example, `show_files` sets `_study`, then
+  `records`. A field whose name starts with `_` doesn't reach the renderer. Else the link keeps
+  its old address on the web: the web refuses its click, and draws the table again.
+- **The query never holds the key `tab`**, which the web's addresses take. The link's click
+  raises `ValueError`, and on the web, its drawing too.
 
 ### Details under a row
 

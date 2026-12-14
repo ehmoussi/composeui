@@ -129,6 +129,7 @@ not in the package: run them from a clone of the repository (see
     - [Widgets in cells](user-guide/tables.md#widgets-in-cells)
     - [Paths by the row's kind](user-guide/tables.md#paths-by-the-rows-kind)
     - [A widget per row](user-guide/tables.md#a-widget-per-row)
+    - [A link's query from the record](user-guide/tables.md#a-links-query-from-the-record)
     - [Details under a row](user-guide/tables.md#details-under-a-row)
     - [A menu on each row](user-guide/tables.md#a-menu-on-each-row)
     - [How cells and headers look](user-guide/tables.md#how-cells-and-headers-look)

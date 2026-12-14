@@ -560,7 +560,9 @@ class CellWidget:
     `cell_clicked`, and the user never types in their cells. A link with a `route` shows
     that page of the app's router first, as a `LinkView` does, with a query of the row's
     cells (`query_columns`): ``CellWidget.link("runs", {"run": 0})`` links each row to the
-    page of its run, by the id in its first column. On the web, it opens in a new tab too.
+    page of its run, by the id in its first column. A table whose `TableMixin.link_query`
+    is overridden takes the query from it instead, e.g. from a record's field that no
+    column shows. On the web, it opens in a new tab too.
 
     A file path cell is typed in, and its "…" button picks a file, as `FilePathInputView`'s
     does: the toolkit's file dialog on Qt and Textual, an upload on the web, whose copy the
@@ -1189,6 +1191,7 @@ class TableMixin:
             moved = next((place for place in held if place >= 0), None)
             # before the rows show: the renderer closes the menu of a row gone
             self._set_menu_row(self._moved_menu_row(moved))
+        # forced: the web draws the rows again, even the same ones, with their links' addresses
         self._show_rows(sorted(found), force=True)
         return rows
 
@@ -1436,21 +1439,42 @@ class TableMixin:
             return None
         return widget.for_row(self.rows[row] if row < len(self.rows) else [])
 
+    def link_query(self, row: int, column: int) -> dict[str, str]:
+        """Get the query of a link cell's page, by the cell's index in `rows`.
+
+        By default, the row's cells that `CellWidget.query_columns` names; empty for a cell
+        that isn't a link. Override it to take values that the table doesn't show, e.g. a
+        record's field or the id of the study that the table shows. Every backend opens the
+        page with the query this gives, and the web shows it in the link's address. The web
+        asks again each time `rows` or `records` are assigned. When a value that it reads
+        changes alone, assign them again: else the link keeps its old address, and the web
+        refuses its click and draws the table again.
+        """
+        widget = self.cell_widget(row, column)
+        if widget is None or widget.kind is not CellKind.LINK:
+            return {}
+        return widget.query(self.rows[row])
+
     def link_address(self, row: int, column: int) -> str:
         """Get the web's address of a link cell's page; empty for a cell without a route."""
         widget = self.cell_widget(row, column)
-        if widget is None or widget.kind is not CellKind.LINK:
+        if widget is None or widget.kind is not CellKind.LINK or not widget.route:
             return ""
-        return address_of(widget.route, widget.query(self.rows[row]))
+        return address_of(widget.route, self._link_query(row, column))
+
+    def _link_query(self, row: int, column: int) -> dict[str, str]:
+        """Get `link_query`, checked as `query_columns` is: an address takes it as it is."""
+        return _checked_query(self.link_query(row, column), f"{type(self).__name__}.link_query")
 
     def click_cell(self, row: int, column: int) -> None:
         """Click a button or a link cell, by its index in `rows`, as the user does.
 
-        A link with a route shows its page, then `cell_clicked` emits the cell.
+        A link with a route shows its page, with `link_query`, then `cell_clicked` emits
+        the cell.
         """
         widget = self.cell_widget(row, column)
         if widget is not None and widget.kind is CellKind.LINK and widget.route:
-            follow_link(cast("View", self), widget.route, widget.query(self.rows[row]))
+            follow_link(cast("View", self), widget.route, self._link_query(row, column))
         self.cell_clicked.emit(row, column)
 
     def is_cell_editable(self, row: int, column: int) -> bool:
