@@ -558,6 +558,130 @@ terminal shows the text. On the web, an SVG icon takes the color of the text (se
 [How the web differs from a window](running-the-app.md#how-the-web-differs-from-a-window)). The
 app's code sets an icon, so an icon is not study data: it is never saved, loaded, or reset.
 
+## Ribbon
+
+A `Ribbon` shows the window's commands as tabs, each a row of titled groups of large buttons,
+for an app with many commands, such as a simulation app's Project and Compute tabs. Its
+`RibbonTab` fields are its tabs, in order. A tab's `RibbonGroup` fields are its groups, and a
+group's `ActionView` fields are its buttons. Make the ribbon a field of the main view:
+
+```python
+from attrs import Factory
+
+from composeui.core.view import (
+    ActionView,
+    MainView,
+    Ribbon,
+    RibbonGroup,
+    RibbonTab,
+    define_view,
+)
+
+
+@define_view
+class StudyGroup(RibbonGroup):
+    new_study: ActionView = Factory(ActionView)
+    check: ActionView = Factory(ActionView)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.title = "Study"
+        self.new_study.text = "New"
+        self.new_study.icon = "icons/new.svg"
+        self.check.text = "Check"
+        self.check.icon = "icons/check.svg"
+
+
+@define_view
+class GeometryGroup(RibbonGroup):
+    mesh: ActionView = Factory(ActionView)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.title = "Geometry"
+        self.mesh.text = "Mesh"
+        self.mesh.icon = "icons/mesh.svg"
+
+
+@define_view
+class ProjectTab(RibbonTab):
+    study: StudyGroup = Factory(StudyGroup)
+    geometry: GeometryGroup = Factory(GeometryGroup)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.title = "Project"
+
+
+@define_view
+class RunGroup(RibbonGroup):
+    run: ActionView = Factory(ActionView)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.title = "Run"
+        self.run.text = "Run"
+        self.run.icon = "icons/run.svg"
+        self.run.shortcut = "Ctrl+r"
+
+
+@define_view
+class ComputeTab(RibbonTab):
+    run: RunGroup = Factory(RunGroup)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.title = "Compute"
+
+
+@define_view
+class AppRibbon(Ribbon):
+    project: ProjectTab = Factory(ProjectTab)
+    compute: ComputeTab = Factory(ComputeTab)
+
+
+@define_view
+class AppMainView(MainView):
+    ribbon: AppRibbon = Factory(AppRibbon)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.ribbon.compute.run.run.triggered.connect(self.start_run)
+
+    def start_run(self) -> None:
+        print("Running")
+```
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![The Project tab shows the Study and Geometry groups of large buttons](../images/guide/ribbon-qt.png) | ![The open Project list shows New, Check, a line, and Mesh](../images/guide/ribbon-textual.png) | ![The open Project menu shows the Study and Geometry headings](../images/guide/ribbon-web.png) |
+
+- `triggered` emits when the user picks an action, or presses its `shortcut`.
+- A shortcut works whatever tab shows.
+- When code hides or disables a group, a tab, or the ribbon, its actions and their shortcuts
+  stop until it is shown and enabled again.
+- While a checkable action is checked, its button looks pressed on Qt. The web and Textual show
+  a "✓" before its text.
+
+Each backend shows the ribbon in its own way:
+
+- **Qt** docks a `QTabWidget` at the top of the window, on a row of its own. Each group is a
+  row of `QToolButton`s, the text under the icon, with the group's title under them and a
+  line after the group.
+- **The web** shows each tab as a menu of the page header, with the toolbars, in the order of
+  the main view's fields. The menu lists each group under its title, with a line between two
+  groups.
+- **Textual** shows a row of buttons at the top, one per tab, such as "Project ▾". A button
+  lists its tab's actions, with a line between two groups, without the groups' titles. F10 opens
+  the list of the first tab. In a list, Left opens the list of the tab before it, Right the list
+  of the tab after it, and Escape or F10 closes it. These keys skip a tab that is hidden,
+  disabled, or without an action to list. Some terminals keep F10 for their own menu, such as
+  GNOME Terminal: turn that off in the terminal's preferences.
+
+The `icon` of an action is the path of an image file, as in a toolbar (see
+[Toolbars](#toolbars)). Qt shows it at 32 by 32 pixels above the text, the web beside the text,
+and a terminal shows the text only.
+
 ## Sidebar
 
 A `SidebarView` is a column of views beside the pages. It shows on every page, for example

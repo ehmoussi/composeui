@@ -962,6 +962,9 @@ list took the id of a record deleted.
 - **Header.** A web app's header, not a desktop menu bar: File's New, Open, and Save are buttons
   of their own (Save As and Exit left out). Any other menu is a drop-down under its title, marked
   with a chevron so it reads apart from the buttons. A `ToolBar`'s buttons go before the menus.
+  So do a `Ribbon`'s tabs, each a drop-down too: large buttons would take the height of the page
+  on a phone. A group of the ribbon that shows or hides swaps its whole tab, which draws the
+  lines between the groups shown.
   A drop-down is as wide as its longest item, the shortcut a faded hint beside it. On a phone,
   the buttons with an icon keep only their icon, and the app's title is cut short. So the header
   holds on one line. The pages' toolbar has a row of its own.

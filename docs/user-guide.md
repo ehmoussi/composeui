@@ -117,6 +117,7 @@ not in the package: run them from a clone of the repository (see
   - [Menus](user-guide/organizing-the-window.md#menus)
     - [A button with a menu](user-guide/organizing-the-window.md#a-button-with-a-menu)
   - [Toolbars](user-guide/organizing-the-window.md#toolbars)
+  - [Ribbon](user-guide/organizing-the-window.md#ribbon)
   - [Sidebar](user-guide/organizing-the-window.md#sidebar)
   - [Dialogs](user-guide/organizing-the-window.md#dialogs)
     - [Form dialogs](user-guide/organizing-the-window.md#form-dialogs)

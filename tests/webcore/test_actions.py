@@ -54,6 +54,7 @@ if TYPE_CHECKING:
     from composeui.core.jobs import Job
     from examples.pipeform import PipeMainView
     from tests.pages import PagesMainView
+    from tests.ribbon import RibbonMainView
     from tests.toolbar import ToolBarMainView
 
 
@@ -1009,6 +1010,56 @@ def test_a_toolbar_shows_its_actions_as_header_buttons(
         f"/_composeui/widget/{_action_id(toolbar_view.run)}", data={"event": "triggered"}
     )
     assert refused.status_code == 400
+
+
+def test_a_ribbon_shows_each_tab_as_a_header_menu_of_its_groups(
+    ribbon_views: list[RibbonMainView], ribbon_client: TestClient
+) -> None:
+    page = ribbon_client.get("/").text
+    (main_view,) = ribbon_views
+    ribbon = main_view.ribbon
+    tabs = [_element(page, _widget_id(tab.renderer)) for tab in (ribbon.project, ribbon.compute)]
+    # its title, then its groups' titles and actions
+    assert [tab.text for tab in tabs] == [
+        "ProjectStudyNewCheckGeometryMeshAlt+Shift+M",
+        "ComputeRunRunAlt+Shift+RResults",
+    ]
+    project_id = _widget_id(ribbon.project.renderer)
+    # its groups' titles as headings of the list, a line between the two groups
+    assert [
+        attributes.get("class") or attributes.get("role")
+        for tag, attributes in tabs[0].descendants
+        if tag == "h2" or attributes.get("role") == "separator"
+    ] == ["menu-title", "separator", "menu-title"]
+
+    mesh_id = _action_id(ribbon.project.geometry.mesh)
+    response = ribbon_client.post(f"/_composeui/widget/{mesh_id}", data={"event": "triggered"})
+    assert _swapped(response.text, _widget_id(main_view.last.renderer)).text == "Meshed"
+
+    # a hidden group takes its line along
+    with collect_dirty() as dirty:
+        ribbon.project.geometry.is_visible = False
+        swapped = _swapped(render_dirty(dirty), project_id)
+    assert not any(a.get("role") == "separator" for _, a in swapped.descendants)
+    refused = ribbon_client.post(f"/_composeui/widget/{mesh_id}", data={"event": "triggered"})
+    assert refused.status_code == 400
+
+    # a disabled tab, its actions with it
+    run_id = _action_id(ribbon.compute.run.run)
+    compute_id = _widget_id(ribbon.compute.renderer)
+    with collect_dirty() as dirty:
+        ribbon.compute.is_enabled = False
+        swapped = _swapped(render_dirty(dirty), compute_id)
+    assert any(a.get("aria-disabled") == "true" for _, a in swapped.descendants)
+    refused = ribbon_client.post(f"/_composeui/widget/{run_id}", data={"event": "triggered"})
+    assert refused.status_code == 400
+    ribbon.compute.is_enabled = True
+    ribbon.is_visible = False
+    refused = ribbon_client.post(f"/_composeui/widget/{run_id}", data={"event": "triggered"})
+    assert refused.status_code == 400
+    ribbon.is_visible = True
+    response = ribbon_client.post(f"/_composeui/widget/{run_id}", data={"event": "triggered"})
+    assert _swapped(response.text, _widget_id(main_view.last.renderer)).text == "Ran"
 
 
 def test_the_language_menu_swaps_in_the_translated_widgets(

@@ -509,7 +509,7 @@ class _IgnoreUserInput(QObject):
 
 
 def _qt_target(example: Example, window: QMainWindow) -> QWidget:
-    if example.menu_label and example.name != "MenuButtonView":
+    if example.menu_label and not example.toolbar and example.name != "MenuButtonView":
         menu = window.menuBar().actions()[0].menu()
         menu.popup(window.mapToGlobal(QPoint(0, 0)))
         QApplication.processEvents()
@@ -733,7 +733,7 @@ def _widget_examples() -> list[Example]:
             open_dialog,
             backends=tuple(backend for backend, keys in renderers.items() if key in keys),
             window=(550, 330),
-            terminal=(52, 10 if key in _COMPACT_KEYS else 23),
+            terminal=(52, 10 if key in _COMPACT_KEYS | _RIBBON_KEYS else 23),
             fits_height=_preview_fit(key),
             on_display=key == "mesh",
             web_window=_web_preview_window(key),
@@ -741,7 +741,7 @@ def _widget_examples() -> list[Example]:
             web_ready=_WEB_READY.get(key, ""),
             menu_label=_MENU_LABELS.get(name, ""),
             dialog=key in _DIALOG_KEYS,
-            toolbar=key in _TOOLBAR_KEYS,
+            toolbar=key in _TOOLBAR_KEYS | _RIBBON_KEYS,
         )
         for name in view_module.__all__
         if isinstance(view_type := getattr(view_module, name), type) and issubclass(view_type, View)
@@ -762,6 +762,9 @@ _WINDOW_KEYS = {
     "menu",
     "theme_menu",
     "notification_bar",
+    "ribbon",
+    "ribbon_group",
+    "ribbon_tab",
     "router",
     "separator",
     "sidebar",
@@ -775,6 +778,8 @@ _WINDOW_KEYS = {
 _WEB_READY = {"map": '[data-map][aria-busy="false"]', "mesh": '[data-mesh][aria-busy="false"]'}
 _DIALOG_KEYS = {"content_dialog", "dialog", "dialog_button", "form_dialog"}
 _TOOLBAR_KEYS = {"action", "separator", "toolbar"}
+#: a ribbon's bar on Qt, its first tab's menu opened on the web
+_RIBBON_KEYS = {"ribbon", "ribbon_group", "ribbon_tab"}
 _COMPACT_KEYS = _TOOLBAR_KEYS | {
     "menu",
     "theme_menu",
@@ -788,6 +793,9 @@ _MENU_LABELS = {
     "LanguageMenu": "Language",
     "ThemeMenu": "Theme",
     "MenuButtonView": "More",
+    "Ribbon": "Rooms",
+    "RibbonTab": "Rooms",
+    "RibbonGroup": "Rooms",
 }
 
 
@@ -807,7 +815,7 @@ def _web_preview_target(key: str) -> str:
         return f'[data-cui="{key}"]'
     if key == "splitter":
         return '[data-cui="card"]'
-    if key in {"menu", "theme_menu", "menu_button"}:
+    if key in {"menu", "theme_menu", "menu_button"} | _RIBBON_KEYS:
         return ""
     return '[data-cui="card"]' if key not in _WINDOW_KEYS else ""
 

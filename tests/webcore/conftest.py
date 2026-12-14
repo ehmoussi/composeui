@@ -20,6 +20,7 @@ from tests.horizontal import HorizontalMainView
 from tests.markdown import HelpMainView
 from tests.metrics import JobsMainView
 from tests.pages import PagesMainView
+from tests.ribbon import RibbonMainView
 from tests.toolbar import ToolBarMainView
 
 if TYPE_CHECKING:
@@ -155,6 +156,26 @@ def toolbar_client(toolbar_views: list[ToolBarMainView]) -> Iterator[TestClient]
             toolbar_views.append(main_view)
 
     with _Browser(ToolBarApp().create_starlette_app()) as client:
+        yield client
+
+
+@pytest.fixture
+def ribbon_views() -> list[RibbonMainView]:
+    """Each session's main view, kept by `ribbon_client`'s app."""
+    return []
+
+
+@pytest.fixture
+def ribbon_client(ribbon_views: list[RibbonMainView]) -> Iterator[TestClient]:
+    class RibbonApp(WebApplication[RibbonMainView]):
+        def __init__(self) -> None:
+            super().__init__(build_main_view=RibbonMainView)
+
+        @override
+        def setup_session(self, main_view: RibbonMainView) -> None:
+            ribbon_views.append(main_view)
+
+    with _Browser(RibbonApp().create_starlette_app()) as client:
         yield client
 
 

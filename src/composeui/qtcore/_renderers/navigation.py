@@ -32,7 +32,12 @@ from composeui.core._views.navigation import NavigationHistory
 from composeui.core.registry import RendererType
 from composeui.core.renderer import MainRenderer
 from composeui.core.view import BreadcrumbView, LinkView, MainView, Router, SidebarView, View
-from composeui.qtcore._renderers.actions import QtActionRenderer, QtMenuRenderer, QtToolBarRenderer
+from composeui.qtcore._renderers.actions import (
+    QtActionRenderer,
+    QtMenuRenderer,
+    QtRibbonRenderer,
+    QtToolBarRenderer,
+)
 from composeui.qtcore._renderers.containers import (
     QtPageRenderer,
     _add_content_widget,
@@ -446,7 +451,7 @@ class QtMainRenderer(
     def _add_window_part(child_view: View, rendered_object: QMainWindow) -> bool:
         """Add a part of the window around the content, if `child_view` is one.
 
-        Its menus, status bar, toolbars and sidebar; return whether `child_view` is one.
+        Its menus, status bar, toolbars, ribbon and sidebar; return whether `child_view` is one.
         """
         renderer = child_view.renderer
         if isinstance(renderer, QtMenuRenderer):
@@ -460,6 +465,13 @@ class QtMainRenderer(
         elif isinstance(renderer, QtToolBarRenderer):
             assert renderer.qt_object is not None
             rendered_object.addToolBar(renderer.qt_object)
+        elif isinstance(renderer, QtRibbonRenderer):
+            assert renderer.qt_object is not None
+            # alone on its row: a toolbar before it keeps its own, and those after it go on
+            # the next one. A break before the first toolbar adds no row
+            rendered_object.addToolBarBreak()
+            rendered_object.addToolBar(renderer.qt_object)
+            rendered_object.addToolBarBreak()
         elif isinstance(renderer, QtSidebarRenderer):
             assert renderer.qt_object is not None
             rendered_object.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, renderer.qt_object)

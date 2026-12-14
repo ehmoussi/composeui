@@ -485,7 +485,8 @@ Larger views have sections of their own:
 - `PageView` and `Router` for an app split into [pages](organizing-the-window.md#pages).
 - `TabView` for [tabs](organizing-the-window.md#tabs).
 - `SplitterView` for [resizable panes](organizing-the-window.md#resizable-panes).
-- `ToolBar` for a [toolbar](organizing-the-window.md#toolbars).
+- `ToolBar` for a [toolbar](organizing-the-window.md#toolbars), and `Ribbon` for a
+  [ribbon](organizing-the-window.md#ribbon) of tabs.
 - `DialogView` for [dialogs](organizing-the-window.md#dialogs).
 - `SidebarView` for a [sidebar](organizing-the-window.md#sidebar).
 - `ListView` for [a list of views](organizing-the-window.md#a-list-of-views), and `Menu` for

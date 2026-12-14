@@ -92,6 +92,7 @@ from tests.metrics import JobsMainView
 from tests.pages import InputsPage, PagesMainView
 from tests.piecharts import PiesMainView
 from tests.ranges import RangesMainView
+from tests.ribbon import RibbonMainView
 from tests.sidebar import SidebarMainView
 from tests.splitter import SplitterMainView, VerticalSplitterMainView
 from tests.studyfiles import StudyFileMainView, StudyFilesTableMainView
@@ -413,6 +414,7 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     SidebarMainView,
     TabsMainView,
     ToolBarMainView,
+    RibbonMainView,
     MenuButtonMainView,
     WorkersMainView,
     OpacityMainView,

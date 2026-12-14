@@ -116,6 +116,45 @@ class ToolBar(View):
 
 
 @define_view
+class RibbonGroup(View):
+    """A group of a ribbon's tab: its actions, as large buttons, under its title.
+
+    Its `ActionView` fields are its buttons, in order. Hiding or disabling the group
+    stops its actions, their shortcuts too.
+    """
+
+    _renderer_key = "ribbon_group"
+
+    title: str = attrs.field(default="", metadata={UI_TEXT: True})
+
+
+@define_view
+class RibbonTab(View):
+    """A tab of a ribbon: its groups, side by side, under its title.
+
+    Its `RibbonGroup` fields are its groups, in order. Hiding or disabling the tab stops
+    the actions of its groups, their shortcuts too.
+    """
+
+    _renderer_key = "ribbon_tab"
+
+    title: str = attrs.field(default="", metadata={UI_TEXT: True})
+
+
+@define_view
+class Ribbon(View):
+    """The commands of the window as tabs of groups of large buttons, at the top.
+
+    Its `RibbonTab` fields are its tabs, in order; a field of the main view. Qt shows a
+    ribbon: a tab of groups, each a row of buttons with the text under the icon and the
+    group's title under them. The web shows each tab as a menu of the page header, and
+    Textual as a button that lists the tab's actions.
+    """
+
+    _renderer_key = "ribbon"
+
+
+@define_view
 class MenuButtonView(View):
     """A button of a page that opens a list of actions, for example a More button.
 
