@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 import pytest
+from attrs import Factory
 from typing_extensions import override
 
 pytest.importorskip("starlette")
@@ -28,7 +29,10 @@ from composeui.core.registry import RendererType
 from composeui.core.view import (
     CellWidget,
     FilePathInputView,
+    LabelRowFilePathInputView,
+    LabelRowFileUploadView,
     MainView,
+    TableView,
     UploadedFile,
     child,
     define_view,
@@ -53,7 +57,7 @@ from tests.tables import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator, Iterator
 
     from starlette.testclient import TestClient
 
@@ -146,6 +150,239 @@ def test_a_file_upload_holds_its_file_until_the_next_one_or_the_session_s_end() 
     third = uploads[-1]
     session.close()
     assert not third.path.exists()
+
+
+@define_view
+class _DrawnPathsTable(TableView):
+    """A table whose code gives its second column a path cell, with no `cell_widgets`."""
+
+    @override
+    def cell_widget(self, row: int, column: int) -> CellWidget | None:
+        return CellWidget.file_path() if column == 1 else None
+
+
+@define_view
+class _CopiesMainView(DataFilesTableMainView):
+    """Upload fields, and a field and tables' path cells where the app copies a path."""
+
+    measurements: LabelRowFilePathInputView = Factory(
+        lambda: LabelRowFilePathInputView(label="Measurements")
+    )
+    dataset: LabelRowFileUploadView = Factory(lambda: LabelRowFileUploadView(label="Dataset"))
+    results: LabelRowFilePathInputView = Factory(lambda: LabelRowFilePathInputView(label="Results"))
+    drawn: _DrawnPathsTable = Factory(_DrawnPathsTable)
+    kinds: TableView = Factory(TableView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.drawn.headers = ["Input", "File"]
+        self.kinds.headers = ["Kind", "Path"]
+        self.kinds.cell_widgets = {1: CellWidget.path_by(0, {"File": CellWidget.file_path()})}
+
+
+def _replace_measurements(session: WebSession, main_view: _CopiesMainView) -> Iterator[Path]:
+    """Upload a file to the path field; get its path, and upload another one."""
+    field = _part(main_view.measurements, "field").widget_id
+    _pick_file(session, field, "a.csv", b"1")
+    path = main_view.measurements.path
+    assert path is not None
+    yield path
+    _pick_file(session, field, "b.csv", b"2")
+
+
+def _clear_dataset(session: WebSession, main_view: _CopiesMainView) -> Iterator[Path]:
+    """Upload a file to the upload view; get its path, and clear the view."""
+    _pick_file(session, _part(main_view.dataset, "field").widget_id, "a.csv", b"1")
+    assert main_view.dataset.file is not None
+    yield main_view.dataset.file.path
+    main_view.dataset.clear()
+
+
+def _copy_to_field(main_view: _CopiesMainView, path: Path) -> None:
+    main_view.results.text = str(path)
+
+
+def _copy_folder_to_field(main_view: _CopiesMainView, path: Path) -> None:
+    main_view.results.text = str(path.parent)
+
+
+def _copy_with_dots_to_field(main_view: _CopiesMainView, path: Path) -> None:
+    main_view.results.text = str(path.parent / ".." / path.parent.name / path.name)
+
+
+def _copy_outside_roots_to_field(main_view: _CopiesMainView, path: Path) -> None:
+    main_view.results.server_roots = (path.parent.parent / "results",)
+    main_view.results.text = str(path)
+    assert main_view.results.path is None  # the field shows it, though it refuses it
+
+
+def _copy_to_cell(main_view: _CopiesMainView, path: Path) -> None:
+    main_view.inputs.rows = [["Flows", ""], ["Levels", str(path)]]
+
+
+def _copy_to_drawn_cell(main_view: _CopiesMainView, path: Path) -> None:
+    main_view.drawn.rows = [["Levels", str(path)]]
+
+
+def _copy_to_kind_cell(main_view: _CopiesMainView, path: Path) -> None:
+    main_view.kinds.rows = [["Folder", ""], ["File", str(path)]]
+
+
+@pytest.mark.parametrize("release", [_replace_measurements, _clear_dataset])
+@pytest.mark.parametrize(
+    "copy",
+    [
+        _copy_to_field,
+        _copy_folder_to_field,
+        _copy_with_dots_to_field,
+        _copy_outside_roots_to_field,
+        _copy_to_cell,
+        _copy_to_drawn_cell,
+        _copy_to_kind_cell,
+    ],
+)
+def test_an_upload_replaced_or_cleared_stays_while_another_view_shows_its_path(
+    release: Callable[[WebSession, _CopiesMainView], Iterator[Path]],
+    copy: Callable[[_CopiesMainView, Path], None],
+    tmp_path: Path,
+) -> None:
+    """The app copied the path: the copy stays until the session ends."""
+    main_view = _CopiesMainView()
+    main_view.status_bar.timeout = 0
+    session = WebSession(main_view, uploads_folder=tmp_path)
+    steps = release(session, main_view)
+    path = next(steps)
+    copy(main_view, path)
+    next(steps, None)
+    session.poll_jobs()  # the next request, with no job running
+    is_kept = path.exists()
+    session.close()
+
+    assert is_kept
+    assert not path.exists()
+
+
+def test_the_uploads_replaced_during_a_job_stay_while_path_cells_show_them() -> None:
+    """The session removes both at once, when the job is over: it looks for each of them."""
+    main_view = _CopiesMainView()
+    main_view.status_bar.timeout = 0
+    session = WebSession(main_view)
+    field = _part(main_view.measurements, "field").widget_id
+    release = threading.Event()
+
+    def work(_job: Job[None, None]) -> None:
+        assert release.wait(30)
+
+    main_view.jobs.start(work)
+    paths: list[Path] = []
+    for name in ("a.csv", "b.csv", "c.csv"):
+        _pick_file(session, field, name, b"1")
+        assert main_view.measurements.path is not None
+        paths.append(main_view.measurements.path)
+    main_view.inputs.rows = [["Flows", str(paths[0])], ["Levels", str(paths[1])]]
+    release.set()
+    _wait_for_the_jobs(session, main_view)
+    are_kept = [path.exists() for path in paths]
+    session.close()
+
+    assert are_kept == [True, True, True]
+
+
+def _name_in_text_cell(main_view: _CopiesMainView, path: Path) -> None:
+    main_view.inputs.rows = [[str(path), ""]]
+
+
+def _name_in_choice_cell(main_view: _CopiesMainView, path: Path) -> None:
+    widgets = main_view.inputs.cell_widgets
+    main_view.inputs.cell_widgets = {**widgets, 0: CellWidget.combobox([str(path)])}
+    main_view.inputs.rows = [[str(path), ""]]
+
+
+def _null_byte_in_field(main_view: _CopiesMainView, path: Path) -> None:
+    main_view.results.text = f"{path}\0"
+
+
+def _null_byte_in_cell(main_view: _CopiesMainView, path: Path) -> None:
+    main_view.inputs.rows = [["Levels", f"{path}\0"]]
+
+
+def _loop_of_links_in_field(main_view: _CopiesMainView, path: Path) -> None:
+    if sys.platform == "win32":
+        pytest.skip("Windows needs a privilege to make a symbolic link")
+    loop = path.parent / "loop"
+    loop.symlink_to(loop)
+    main_view.results.text = str(loop / path.name)
+
+
+@pytest.mark.parametrize(
+    "show",
+    [
+        _name_in_text_cell,
+        _name_in_choice_cell,
+        _null_byte_in_field,
+        _null_byte_in_cell,
+        _loop_of_links_in_field,
+    ],
+)
+def test_an_upload_replaced_goes_while_no_view_shows_its_path(
+    show: Callable[[_CopiesMainView, Path], None], tmp_path: Path
+) -> None:
+    """Only a path that names a file shows it: a text cell's path is a text, such as a log's."""
+    main_view = _CopiesMainView()
+    main_view.status_bar.timeout = 0
+    session = WebSession(main_view, uploads_folder=tmp_path / "uploads")
+    steps = _replace_measurements(session, main_view)
+    path = next(steps)
+    show(main_view, path)
+    next(steps, None)
+    session.poll_jobs()  # the next request, with no job running
+    is_kept = path.exists()
+    session.close()
+
+    assert not is_kept
+
+
+def test_an_upload_stays_while_a_field_shows_its_path_through_the_uploads_link(
+    tmp_path: Path,
+) -> None:
+    """The uploads' folder is a link: the field's path, resolved, names the same folder."""
+    if sys.platform == "win32":
+        pytest.skip("Windows needs a privilege to make a symbolic link")
+    (tmp_path / "uploads").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "uploads")
+    main_view = _CopiesMainView()
+    main_view.status_bar.timeout = 0
+    session = WebSession(main_view, uploads_folder=tmp_path / "link")
+    steps = _replace_measurements(session, main_view)
+    path = next(steps)
+    _copy_to_field(main_view, path)
+    next(steps, None)
+    session.poll_jobs()  # the next request, with no job running
+    is_kept = path.exists()
+    session.close()
+
+    assert is_kept
+
+
+def test_a_cell_s_upload_stays_while_a_field_shows_its_path() -> None:
+    """The app copied it: the table's next uploads leave it, until no view shows it."""
+    main_view = _CopiesMainView()
+    main_view.status_bar.timeout = 0
+    session = WebSession(main_view)
+    table = main_view.inputs
+    _pick_cell_file(session, table, 0, "flows.csv", b"1")
+    flows = Path(table.rows[0][1])
+    main_view.results.text = str(flows)
+    for name in ("levels.csv", "flows.csv"):
+        _pick_cell_file(session, table, 0, name, b"2")
+    is_kept = flows.exists()
+    main_view.results.text = ""
+    _pick_cell_file(session, table, 0, "levels.csv", b"3")
+    is_left = flows.exists()
+    session.close()
+
+    assert (is_kept, is_left) == (True, False)
 
 
 @contextlib.contextmanager

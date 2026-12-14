@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import enum
 import functools
+import itertools
 import logging
 import math
 import re
@@ -28,7 +29,7 @@ from markupsafe import Markup
 
 from composeui.core._files import partial_path, scratch_directory
 from composeui.core._views.dialogs import dialogs_in
-from composeui.core._views.files import MAX_DROP_ENTRIES, _publish
+from composeui.core._views.files import MAX_DROP_ENTRIES, PathInputMixin, _publish
 from composeui.core._views.main import session_views
 from composeui.core.model import InvalidStateError
 from composeui.core.reactivity import batch, stop_reactions
@@ -41,6 +42,7 @@ from composeui.core.view import (
     FileUploadMixin,
     LogType,
     SourceTableView,
+    TableMixin,
     UploadedFile,
     View,
     join_text,
@@ -83,7 +85,7 @@ from composeui.webcore.uploads import MAX_UPLOAD_FILES, UploadRefusal
 from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer, render_dirty
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
 
     from composeui.core.jobs import Job
     from composeui.core.model import Model
@@ -298,6 +300,51 @@ def _saved_files(
     if not any(file.is_temporary for file in files):  # none, or the app's own files
         return None
     return _SavedUpload(widget_id, [file.path for file in files], drop)
+
+
+class _ShownFolders:
+    """Those of some upload folders that the paths seen name: their folder, or a path in it."""
+
+    def __init__(self, folders: Iterable[Path]) -> None:
+        self._folders = {folder.resolve(): folder for folder in folders}
+        # the names, which `mkdtemp` made unique, in one pattern: a test of a cell costs the
+        # same for any number of folders, such as those that a long job holds
+        names = sorted(re.escape(folder.name) for folder in self._folders.values())
+        self._names = re.compile("|".join(names))
+        self.shown: set[Path] = set()
+
+    def see(self, path: Path | None) -> None:
+        """See a path that a view shows: resolved, as `..` and links lead to the same file."""
+        if path is None or "\0" in str(path):
+            # a text with a null byte names no file: `resolve` raises, or not, as on Windows with
+            # Python 3.14
+            return
+        # a path that can't be resolved shows no folder, such as a loop of links (RuntimeError
+        # before Python 3.13)
+        with contextlib.suppress(OSError, ValueError, RuntimeError):
+            resolved = path.resolve()
+            self.shown.update(
+                self._folders[candidate]
+                for candidate in (resolved, resolved.parent)
+                if candidate in self._folders
+            )
+
+    def see_cells(self, table: TableMixin) -> None:
+        """See the paths of a table's path cells, of any column: `cell_widget` may give one.
+
+        Only a cell whose text has a folder's name: the other cells, of a large table too, cost
+        a test of their text, not a path and its widget.
+        """
+        # a test of each cell's text, without a loop of Python's: a table without the names,
+        # as most are, costs only it
+        if not any(map(self._names.search, itertools.chain.from_iterable(table.rows))):
+            return
+        for row, cells in enumerate(table.rows):
+            for column, text in enumerate(cells):
+                if self._names.search(text) is not None:
+                    widget = table.cell_widget(row, column)
+                    if widget is not None and widget.kind.is_path:
+                        self.see(widget.path(text))
 
 
 class Moved(NamedTuple):
@@ -1106,27 +1153,57 @@ class WebSession(RenderTarget):
                 directory
             ):
                 self._replaced_uploads.append(self._held_uploads.pop(widget_id))
-        if not self.main_view.jobs.has_workers:
+        if not self.main_view.jobs.has_workers and len(self._replaced_uploads) > 0:
+            # else another view shows its files, e.g. one that the app gave them to, or a
+            # path copied in the app's code: they stay until the session ends
+            shown = self._shown_folders(self._replaced_uploads)
             for directory in self._replaced_uploads:
-                shutil.rmtree(directory, ignore_errors=True)
+                if directory not in shown:
+                    shutil.rmtree(directory, ignore_errors=True)
             self._replaced_uploads.clear()
+
+    def _shown_folders(self, folders: Iterable[Path]) -> set[Path]:
+        """Get those of `folders` whose files or paths the session's views show.
+
+        Of upload views, path fields, outside `server_roots` too, and a table's path cells: a
+        source's table has none. A walk of every view, and of each cell of a table: only as
+        an upload is removed.
+        """
+        seen = _ShownFolders(folders)
+        for found in _views(self.main_view):
+            view: object = found  # an `object`: see `_holds_upload`
+            if isinstance(view, FileUploadMixin):
+                for file in view.files:
+                    seen.see(file.path)
+            elif isinstance(view, PathInputMixin):
+                seen.see(view._typed_path())  # noqa: SLF001 (the path typed, outside the roots too)
+            elif isinstance(view, TableMixin):
+                seen.see_cells(view)
+        return seen.shown
 
     def _cell_upload_directory(self, widget_id: str, kept: set[str]) -> Path:
         """Get a new directory for a table cell's upload, among the table's.
 
         The cells' rows move, and one cell's path may be copied to another: each upload has
-        its own directory, removed once no path of `kept` is in it. Only those that this
-        session made: one of an earlier session may be another table's (`_cell_uploads`), and
-        stays until the session closes.
+        its own directory, removed once no path of `kept` is in it, nor of another view. Only
+        those that this session made: one of an earlier session may be another table's
+        (`_cell_uploads`), and stays until the session closes.
         """
         if self._uploads is None:
             self._uploads = Path(tempfile.mkdtemp(prefix="composeui-", dir=self._uploads_parent()))
         table = self._uploads / widget_id
         table.mkdir(exist_ok=True)
-        for directory in table.iterdir():
-            if directory in self._cell_uploads and not any(
-                str(path) in kept for path in directory.iterdir()
-            ):
+        left = [
+            directory
+            for directory in table.iterdir()
+            if directory in self._cell_uploads
+            and not any(str(path) in kept for path in directory.iterdir())
+        ]
+        # else another view shows it, e.g. a field where the app copied the path: it stays
+        # until no view does, at a later upload of the table
+        shown = self._shown_folders(left) if len(left) > 0 else set()
+        for directory in left:
+            if directory not in shown:
                 shutil.rmtree(directory)
                 self._cell_uploads.discard(directory)
         made = Path(tempfile.mkdtemp(dir=table))

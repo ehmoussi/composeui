@@ -569,8 +569,9 @@ What the "…" button opens:
 - **The web** shows the browser's file picker. The browser cannot give the page a path, so it
   uploads the file. The session keeps a copy, and the field shows the path of that copy. The
   session deletes the copy after the field's next upload, once the main view's jobs are over, or
-  when the session ends. With `server_roots`, the web lists the server's files instead (see
-  [Files on the server](#files-on-the-server)).
+  when the session ends. A copy whose path another view shows, such as a field where the app
+  copied it, stays until the session ends. With `server_roots`, the web lists the server's files
+  instead (see [Files on the server](#files-on-the-server)).
 - **The web, with `upload_folder`,** puts the uploaded file in that folder, under the name the
   user gave, reduced to letters, digits, `.`, `_` and `-`. When a file has that name already,
   the upload gets a number, such as `data-1.csv`: it never replaces a file. The field shows the
@@ -913,14 +914,20 @@ What each backend does:
 ### When the copy is deleted
 
 The session keeps its copy while the view holds the file. After the view's next upload, or after
-`clear()`, the session deletes the copy once the main view's [jobs](threads.md) are over. The
-copies of a choice of several files stay and go together. So a job
-can read a large file, even if the user uploads another one before the job opens it. If that job's
-result no longer matters, cancel it, or start the next one with `Task.start_latest`, so that the
-copy goes sooner.
+`clear()`, the session deletes the copy once the main view's [jobs](threads.md) are over. When
+another view shows the file's path, such as a view that the app gave the files to, a path field or
+a table's path cell, the copy stays until the session ends. The copies of a choice of several
+files stay and go together. So a job can read a large file, even if the user uploads another one
+before the job opens it. If that job's result no longer matters, cancel it, or start the next one
+with `Task.start_latest`, so that the copy goes sooner.
 
 While a job runs, each replaced copy stays on the disk. A thread that the app starts itself is not
 a job: the session can delete the file that this thread reads.
+
+The copies that stay add up. When an app copies the path of each upload to another view, such as a
+table that lists them, every replaced copy stays until the session ends, and many large uploads can
+fill the disk. The limit is the main view's `min_free_disk`, the space that uploads leave free (see
+[Web backend](running-the-app.md#web-backend)).
 
 The end of the session deletes every copy, also while a job reads it. A server that stops ends
 its sessions. A server that crashes, or that the system kills, leaves the copies in the temporary
