@@ -26,6 +26,12 @@ the Open and Save actions transfer a study file. For request order and session l
   cell. A path that names the folder through a link, or a relative path without the folder's
   name, is not seen. Nor is a text that names no file, such as one with a null byte, or a loop of
   links. A source's table has no path cells, so a large source is never read.
+  The session keeps a weak reference to the upload view of each upload (`_HeldUpload`), not its
+  renderer: a view on a page not built yet has none, and its `clear()` lets the upload go too, as
+  does the end of a field's view that the app replaced on such a page (the garbage collector's,
+  for a view in a cycle), unless another view shows its files. On a page built, the app can't
+  replace the view: the assignment raises `MissingRefreshAttributeFunctionError`. A list's record
+  that the list removed keeps its upload until the session ends, which the app may still read.
 - **Several files at once.** The receiver writes each file part to its own scratch file. It
   keeps what a chunk brings by part, because one chunk can end a file and start the next one.
   `max_upload_size` counts the bytes of all the parts. `WebSession.pick_files` gives several

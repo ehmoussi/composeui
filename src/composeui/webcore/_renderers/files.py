@@ -832,6 +832,8 @@ class FileUploadViewLike(ViewLike, Protocol):
 
     def take_files(self, files: Iterable[UploadedFile]) -> None: ...
 
+    def clear(self) -> None: ...
+
 
 class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
     """A button opening the browser's picker, then the name of the file it uploaded.
@@ -963,18 +965,9 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
         ).format(_icon("upload", "size-8"), view.drop_text, hint)
 
     @property
-    def files(self) -> tuple[UploadedFile, ...]:
-        """Get the files the view holds."""
-        return self._view.files
-
-    def drop_files(self) -> None:
-        """Hold no file, e.g. a restored session's that the session doesn't own."""
-        self._view.files = ()
-
-    def holds_file_in(self, directory: Path) -> bool:
-        """Tell whether the view's files are the upload in `directory`: one folder holds them."""
-        files = self._view.files
-        return bool(files) and files[0].path.parent == directory
+    def upload_view(self) -> FileUploadViewLike:
+        """Get the view, which holds the files: the session keeps their upload while it does."""
+        return self._view
 
     def pick_file(self, file: UploadedFile) -> None:
         """Hand the view the file the picker uploaded, whose copy the session keeps."""

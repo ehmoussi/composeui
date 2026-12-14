@@ -842,6 +842,10 @@ backends' modules included, can change in any release without an entry here.
 - On the web, Save Image works on a zoomed chart where every series of a y axis is hidden. Before,
   the download failed.
 
+- On the web, a session removes the copy of an upload view's files once the app clears or replaces
+  the view on a page not shown yet, unless another view shows them. Before, the copy stayed on disk
+  until the page showed, or until the session ended.
+
 - On the web, an upload replaced by its field's next upload, or cleared, stays until the session
   ends while another view shows its path: an upload view that the app gave the files to, a path
   field or a table's path cell where the app copied the path. Before, the session deleted the

@@ -22,8 +22,9 @@ import tempfile
 import threading
 import time
 import unicodedata
+import weakref
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, Callable, NamedTuple
+from typing import TYPE_CHECKING, Any, Callable, NamedTuple, Protocol
 
 from markupsafe import Markup
 
@@ -285,8 +286,8 @@ class _SavedUpload(NamedTuple):
 
     widget_id: str
     paths: Sequence[Path]
-    #: makes the field hold no file, if it's not the session's; None for a path, which stays
-    drop: Callable[[], None] | None
+    #: the upload view holding the files; None for a path field's path, which stays as it is
+    view: _UserFiles | None
 
 
 def _saved_path(widget_id: str, path: Path | None) -> _SavedUpload | None:
@@ -294,12 +295,43 @@ def _saved_path(widget_id: str, path: Path | None) -> _SavedUpload | None:
     return None if path is None else _SavedUpload(widget_id, (path,), None)
 
 
-def _saved_files(
-    widget_id: str, files: Sequence[UploadedFile], drop: Callable[[], None]
-) -> _SavedUpload | None:
-    if not any(file.is_temporary for file in files):  # none, or the app's own files
+def _saved_files(widget_id: str, view: _UserFiles) -> _SavedUpload | None:
+    if not any(file.is_temporary for file in view.files):  # none, or the app's own files
         return None
-    return _SavedUpload(widget_id, [file.path for file in files], drop)
+    return _SavedUpload(widget_id, [file.path for file in view.files], view)
+
+
+class _UserFiles(Protocol):
+    """An upload view: the files that the user gave it last."""
+
+    files: tuple[UploadedFile, ...]
+
+    def clear(self) -> None: ...
+
+
+class _HeldUpload(NamedTuple):
+    """The directory of a file field's upload, which the session removes once let go."""
+
+    directory: Path
+    #: the upload view holding it, which lets it go once it holds other files or is gone; None
+    #: for a path field's, held until the field's next upload
+    view: weakref.ref[_UserFiles] | None
+
+    def is_let_go(self) -> bool:
+        """Tell whether the upload view no longer holds the upload: another one, none, or gone."""
+        if self.view is None:
+            return False
+        view = self.view()
+        return view is None or not view.files or view.files[0].path.parent != self.directory
+
+
+def _is_counted(widget_id: str) -> bool:
+    """Tell whether a widget's id is a number of the session's counter, not a field's."""
+    return widget_id.startswith("cui-0")
+
+
+def _held(directory: Path, view: _UserFiles | None) -> _HeldUpload:
+    return _HeldUpload(directory, None if view is None else weakref.ref(view))
 
 
 class _ShownFolders:
@@ -383,8 +415,8 @@ class WebSession(RenderTarget):
         self.model = model
         #: where the file path fields' uploads are kept, made by the first one
         self._uploads: Path | None = None
-        #: the directory of the upload that each file field holds, by its widget's id
-        self._held_uploads: dict[str, Path] = {}
+        #: the upload that each file field holds, by its widget's id
+        self._held_uploads: dict[str, _HeldUpload] = {}
         #: the directories of uploads that were replaced, removed once no job may read them
         self._replaced_uploads: list[Path] = []
         #: the directories that this session made for table cells' uploads: it removes only
@@ -745,15 +777,17 @@ class WebSession(RenderTarget):
         upload of either would remove the other's file.
         """
         claims: dict[Path, list[str]] = {}
-        for field in self._saved_upload_fields():
+        fields = list(self._saved_upload_fields())
+        for field in fields:
             directory = _upload_of(field.paths, self._uploads, field.widget_id)
             if directory is not None:
                 claims.setdefault(directory, []).append(field.widget_id)
-            elif field.drop is not None:
-                field.drop()
+            elif field.view is not None:
+                field.view.clear()
+        views = {field.widget_id: field.view for field in fields}
         for directory, widget_ids in claims.items():
             if len(widget_ids) == 1:
-                self._held_uploads[widget_ids[0]] = directory
+                self._held_uploads[widget_ids[0]] = _held(directory, views[widget_ids[0]])
 
     def _saved_upload_fields(self) -> Iterator[_SavedUpload]:
         """Get the file fields holding a path or the user's files, built or not.
@@ -766,7 +800,7 @@ class WebSession(RenderTarget):
             if isinstance(renderer, WebFilePathInputRenderer):
                 found = _saved_path(widget_id, renderer.path)
             elif isinstance(renderer, WebFileUploadRenderer):
-                found = _saved_files(widget_id, renderer.files, renderer.drop_files)
+                found = _saved_files(widget_id, renderer.upload_view)
             if found is not None:
                 yield found
         field_ids, main_view = self._fields
@@ -779,7 +813,7 @@ class WebSession(RenderTarget):
             if isinstance(view, FilePathInputMixin):
                 found = _saved_path(widget_id + FILE_PATH_INPUT_ROLE, view.path)
             elif isinstance(view, FileUploadMixin):
-                found = _saved_files(widget_id + FILE_UPLOAD_ROLE, view.files, view.clear)
+                found = _saved_files(widget_id + FILE_UPLOAD_ROLE, view)
             if found is not None:
                 yield found
 
@@ -851,7 +885,7 @@ class WebSession(RenderTarget):
                 shutil.rmtree(directory, ignore_errors=True)
             return self._refuse_file(first, self._no_room(len(files)), len(files))
         # only now: the field's previous files go once it holds these
-        self._hold_upload(widget_id, directory)
+        self._hold_upload(widget_id, directory, renderer.upload_view)
         uploaded = tuple(
             UploadedFile(
                 _base_name(file.filename),
@@ -989,7 +1023,8 @@ class WebSession(RenderTarget):
         directory = self._upload_directory(widget_id)
         shutil.move(str(received), str(directory / name))
         # only now: a move that fails leaves the field with the file it holds
-        self._hold_upload(widget_id, directory)
+        view = renderer.upload_view if isinstance(renderer, WebFileUploadRenderer) else None
+        self._hold_upload(widget_id, directory, view)
         return directory / name
 
     @staticmethod
@@ -1134,11 +1169,14 @@ class WebSession(RenderTarget):
         field.mkdir(exist_ok=True)
         return Path(tempfile.mkdtemp(dir=field))
 
-    def _hold_upload(self, widget_id: str, directory: Path) -> None:
-        """Make `directory` the field's upload, once its file is there: the last one is replaced."""
+    def _hold_upload(self, widget_id: str, directory: Path, view: _UserFiles | None) -> None:
+        """Make `directory` the field's upload, once its file is there: the last one is replaced.
+
+        The upload `view`'s, if it's one: else a path field's.
+        """
         if widget_id in self._held_uploads:
-            self._replaced_uploads.append(self._held_uploads[widget_id])
-        self._held_uploads[widget_id] = directory
+            self._replaced_uploads.append(self._held_uploads[widget_id].directory)
+        self._held_uploads[widget_id] = _held(directory, view)
 
     def _remove_replaced_uploads(self) -> None:
         """Remove the uploads replaced or cleared, once no job is running.
@@ -1147,12 +1185,12 @@ class WebSession(RenderTarget):
         file a job reads, so any job running keeps them all. A request brings this here: while
         jobs run, the page's poller does.
         """
-        for widget_id, directory in list(self._held_uploads.items()):
-            renderer = self._widget(widget_id)
-            if isinstance(renderer, WebFileUploadRenderer) and not renderer.holds_file_in(
-                directory
-            ):
-                self._replaced_uploads.append(self._held_uploads.pop(widget_id))
+        # through the view: a field on a page not built yet has no renderer
+        for widget_id, held in list(self._held_uploads.items()):
+            # a list's record that the list removed keeps its upload until the session ends,
+            # which the app may still read: the app deletes its own files
+            if held.is_let_go() and (widget_id in self.renderers or not _is_counted(widget_id)):
+                self._replaced_uploads.append(self._held_uploads.pop(widget_id).directory)
         if not self.main_view.jobs.has_workers and len(self._replaced_uploads) > 0:
             # else another view shows its files, e.g. one that the app gave them to, or a
             # path copied in the app's code: they stay until the session ends

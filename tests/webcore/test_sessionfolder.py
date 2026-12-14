@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import errno
+import functools
+import gc
 import itertools
 import json
 import logging
@@ -31,6 +33,7 @@ from composeui.core.application import WebSettings
 from composeui.core.model import Model
 from composeui.core.view import (
     OMIT,
+    ButtonView,
     CheckListView,
     ConsoleView,
     DialogView,
@@ -65,6 +68,7 @@ from tests.webcore.support import (
     _pick_cell_file,
     _pick_file,
     _type_name,
+    _widget_id,
 )
 
 if TYPE_CHECKING:
@@ -883,6 +887,8 @@ class _FirstPage(PageView):
 
     #: where a user can paste the path of an upload of the other page
     results: LabelRowFilePathInputView = Factory(lambda: LabelRowFilePathInputView(label="Results"))
+    #: what the app connects to a change of the other page
+    reset: ButtonView = Factory(lambda: ButtonView(text="Reset"))
 
 
 @define_view
@@ -1029,6 +1035,85 @@ def test_a_path_copied_from_a_page_not_built_yet_outlives_its_field_s_next_uploa
         browser.get("/_composeui/jobs")  # the next request removes what the upload let go
 
     assert copied.exists()
+
+
+def _clear_dataset(pages: _FilesPages) -> None:
+    pages.files.form.dataset.clear()
+
+
+def _replace_dataset(pages: _FilesPages) -> None:
+    pages.files.form.dataset = LabelRowFileUploadView(label="Dataset")
+
+
+@pytest.mark.parametrize("change", [_clear_dataset, _replace_dataset])
+def test_a_woken_upload_view_on_a_page_not_built_yet_lets_go_of_its_upload_once_changed(
+    change: Callable[[_FilesPages], None], tmp_path: Path
+) -> None:
+    """The app clears the view, or replaces it, from another page: the next request removes it."""
+    folder = tmp_path / "sessions"
+    first = _PagedFilesApp(folder)
+    with _Browser(first.create_starlette_app()) as browser:
+        browser.get("/files")
+        _upload_route(browser, first.session_views[0].pages.files.form.dataset, "a.csv")
+        cookie = browser.cookies["session"]
+    upload = _dataset_path(first.session_views[0].pages.files)
+
+    second = _PagedFilesApp(folder)
+    with _cookie_browser(second.create_starlette_app(), cookie) as browser:
+        browser.get("/first")
+        pages = second.session_views[0].pages
+        pages.first.reset.clicked.connect(functools.partial(change, pages))
+        is_kept = upload.exists()
+        browser.post(
+            f"/_composeui/widget/{_widget_id(pages.first.reset.renderer)}", data={"event": "click"}
+        )
+        gc.collect()  # a view replaced: once no one holds it
+        browser.get("/_composeui/jobs")
+
+    assert is_kept
+    assert not upload.exists()
+
+
+def _hand_over_to_a_new_view(pages: _FilesPages) -> None:
+    form = pages.files.form
+    replacing = LabelRowFileUploadView(label="Dataset")
+    replacing.take_files(form.dataset.files)
+    form.dataset = replacing
+
+
+def _copy_path_then_clear(pages: _FilesPages) -> None:
+    dataset = pages.files.form.dataset
+    assert dataset.file is not None
+    pages.first.results.text = str(dataset.file.path)
+    dataset.clear()
+
+
+@pytest.mark.parametrize("change", [_hand_over_to_a_new_view, _copy_path_then_clear])
+def test_a_woken_upload_view_s_files_that_the_app_gave_another_view_outlive_its_change(
+    change: Callable[[_FilesPages], None], tmp_path: Path
+) -> None:
+    """Another view shows them: they stay until the session ends."""
+    folder = tmp_path / "sessions"
+    first = _PagedFilesApp(folder)
+    with _Browser(first.create_starlette_app()) as browser:
+        browser.get("/files")
+        _upload_route(browser, first.session_views[0].pages.files.form.dataset, "a.csv")
+        cookie = browser.cookies["session"]
+    upload = _dataset_path(first.session_views[0].pages.files)
+
+    second = _PagedFilesApp(folder)
+    with _cookie_browser(second.create_starlette_app(), cookie) as browser:
+        browser.get("/first")
+        pages = second.session_views[0].pages
+        pages.first.reset.clicked.connect(functools.partial(change, pages))
+        browser.post(
+            f"/_composeui/widget/{_widget_id(pages.first.reset.renderer)}", data={"event": "click"}
+        )
+        gc.collect()  # a view replaced: once no one holds it
+        browser.get("/_composeui/jobs")
+        is_kept = upload.exists()
+
+    assert is_kept
 
 
 def test_an_upload_in_a_relative_session_folder_has_an_absolute_path(
