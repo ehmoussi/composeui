@@ -250,6 +250,8 @@ class TextualSwitchRenderer(TextualCheckBoxRenderer):
 class ButtonViewLike(ViewLike, Protocol):
     text: str
     variant: ButtonVariant
+    icon: str | None
+    icon_only: bool
     clicked: SignalNoArgs
 
 
@@ -265,7 +267,13 @@ class TextualButtonRenderer(TextualWidgetRenderer[ButtonViewLike, ComposeButton]
     def __init__(self, view: ButtonViewLike) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
-            {"text": self._refresh_text, "variant": self._refresh_variant}
+            {
+                "text": self._refresh_text,
+                "variant": self._refresh_variant,
+                # a terminal shows no image: the text names the button, even for an icon alone
+                "icon": self._show_no_icon,
+                "icon_only": self._show_no_icon,
+            }
         )
 
     @override
@@ -283,6 +291,12 @@ class TextualButtonRenderer(TextualWidgetRenderer[ButtonViewLike, ComposeButton]
         _view: ButtonViewLike, rendered_object: ComposeButton, value: ButtonVariant
     ) -> None:
         rendered_object.variant = _BUTTON_VARIANTS[value]
+
+    @staticmethod
+    def _show_no_icon(
+        _view: ButtonViewLike, _rendered_object: ComposeButton, _value: object
+    ) -> None:
+        pass
 
 
 class TextualDownloadRenderer(TextualButtonRenderer):

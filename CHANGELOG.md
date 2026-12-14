@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `ButtonView.icon` shows an image file before a button's text, and `icon_only` shows the icon
+  alone, such as a plus that adds a row, with the text as its tooltip and its name to a screen
+  reader. On Qt and the web, an SVG icon takes the color of the button's text. Textual shows the
+  text. `DownloadView` and `DialogButtonView` take them too.
+
 - A filled `PolygonShape` or `CircleShape` of a `DrawingView` can be hatched:
   `fill_pattern=FillPattern.HATCHED`, `BACK_HATCHED` or `CROSS_HATCHED`, on Qt, Textual and the
   web. The lines of a hatch keep their size and spacing at any scale, as the other lines of the

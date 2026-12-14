@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+import textwrap
 from typing import TYPE_CHECKING
 
+import pytest
 from qtpy.QtCore import QPoint, Qt
+from qtpy.QtGui import QColor, QPalette, QPixmap
 from qtpy.QtWidgets import (
+    QApplication,
     QCheckBox,
     QMainWindow,
     QProgressBar,
@@ -18,6 +25,7 @@ from qtpy.QtWidgets import (
 
 from composeui.core._views.controls import MAX_SLIDER_STEPS
 from composeui.core.registry import RendererType
+from composeui.core.theme import Theme
 from composeui.core.view import (
     ButtonVariant,
 )
@@ -33,10 +41,12 @@ from tests.switches import SwitchMainView
 from tests.workers import OpacityMainView, WorkersMainView
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
     from pytestqt.qtbot import QtBot
-    from qtpy.QtGui import (
-        QColor,
-    )
+
+    from composeui.qtcore.theme import AppTheme
 
 
 from tests.qtcore.support import _field_widget, _move_pressed, _press, _release
@@ -399,3 +409,140 @@ def test_clicking_the_button_runs_what_its_view_connects(qtbot: QtBot) -> None:
     assert "red" in button.styleSheet()
     inputs.submit.variant = ButtonVariant.SECONDARY
     assert (button.isDefault(), button.styleSheet()) == (False, "")
+
+
+def _shown_button(qtbot: QtBot, view: PagesMainView) -> QPushButton:
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtWidgetRenderer)
+    window = view.renderer.qt_object
+    assert isinstance(window, QMainWindow)
+    qtbot.addWidget(window)
+    window.show()
+    assert isinstance(view.router.inputs.submit.renderer, QtWidgetRenderer)
+    button = view.router.inputs.submit.renderer.qt_object
+    assert isinstance(button, QPushButton)
+    return button
+
+
+def test_a_button_draws_an_svg_icon_in_its_text_s_color_and_another_image_as_it_is(
+    qtbot: QtBot, themed: Callable[..., AppTheme], tmp_path: Path
+) -> None:
+    svg = tmp_path / "plus.svg"
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+        '<rect width="24" height="24" fill="currentColor"/></svg>'
+    )
+    png = tmp_path / "logo.png"
+    pixmap = QPixmap(16, 16)
+    pixmap.fill(QColor("#2563eb"))
+    assert pixmap.save(str(png))
+    themed(Theme())
+    view = PagesMainView()
+    button = _shown_button(qtbot, view)
+    submit = view.router.inputs.submit
+
+    def drawn() -> str:
+        image = button.icon().pixmap(button.iconSize()).toImage()
+        pixel = image.pixelColor(image.width() // 2, image.height() // 2)
+        return pixel.name(QColor.NameFormat.HexArgb)  # a disabled text is faint
+
+    def text_color() -> str:
+        color = button.palette().color(QPalette.ColorRole.ButtonText)
+        return color.name(QColor.NameFormat.HexArgb)
+
+    submit.is_enabled = False  # e.g. Remove, until a row is selected
+    submit.icon = str(svg)
+    submit.is_enabled = True
+    light = drawn()
+    assert light == text_color()  # not the disabled text's, kept once enabled
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    # the theme's light text on a dark window: a black icon would vanish. Qt posts the
+    # app's new palette to each widget
+    app.styleHints().colorSchemeChanged.emit(Qt.ColorScheme.Dark)
+    qtbot.waitUntil(lambda: drawn() != light)
+    dark = drawn()
+    assert dark == text_color()
+    submit.variant = ButtonVariant.DANGER
+    assert drawn() == text_color() != dark  # the text on its red
+
+    submit.icon = str(png)
+    assert drawn() == "#ff2563eb"
+    submit.icon = None
+    assert button.icon().isNull()
+
+
+#: an app's button showing an SVG square on a screen scaled 2 times, which prints the icon's
+#: size, the width of its image in pixels, and the opacity of its corners and center
+_SCALED_BUTTON = textwrap.dedent(
+    """
+    import sys
+
+    from qtpy.QtWidgets import QApplication
+
+    from composeui.core.registry import RendererType
+    from composeui.core.view import ButtonView
+
+    app = QApplication([])
+    view = ButtonView(text="Add", icon=sys.argv[1])
+    view.render(RendererType.QT)
+    button = view.renderer.qt_object
+    image = button.icon().pixmap(button.iconSize()).toImage()
+    last_x, last_y = image.width() - 1, image.height() - 1
+    points = [(0, 0), (last_x, 0), (0, last_y), (last_x, last_y), (last_x // 2, last_y // 2)]
+    alphas = (image.pixelColor(x, y).alpha() for x, y in points)
+    print(button.iconSize().width(), image.width(), *alphas)
+    """
+)
+
+
+def test_a_button_draws_its_svg_icon_whole_on_a_scaled_screen(tmp_path: Path) -> None:
+    svg = tmp_path / "square.svg"
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+        '<rect width="24" height="24" fill="currentColor"/></svg>'
+    )
+    script = tmp_path / "app.py"
+    script.write_text(_SCALED_BUTTON)
+    # set before Qt starts, as a screen's scale is
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_SCALE_FACTOR": "2"}
+
+    shown = subprocess.run(  # noqa: S603 (a command the test builds, no user input)
+        [sys.executable, str(script), str(svg)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    ).stdout
+
+    # twice the pixels, each corner of the square drawn, not only the top left quarter
+    size, pixels, *opacities = (int(number) for number in shown.split())
+    assert pixels == 2 * size
+    assert opacities == [255] * 5
+
+
+# Qt's warning of the missing file, which tells the app's developer
+@pytest.mark.qt_log_ignore("Cannot open file", extend=True)
+def test_a_button_s_icon_alone_leaves_its_text_to_the_tooltip_and_the_screen_reader(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    png = tmp_path / "plus.png"
+    pixmap = QPixmap(16, 16)
+    pixmap.fill(QColor("#2563eb"))
+    assert pixmap.save(str(png))
+    view = PagesMainView()
+    button = _shown_button(qtbot, view)
+    submit = view.router.inputs.submit
+
+    submit.icon_only = True
+    assert button.text() == "Submit"  # no icon yet: the text shows
+    submit.icon = str(png)
+    assert (button.text(), button.toolTip(), button.accessibleName()) == ("", "Submit", "Submit")
+    submit.tooltip = "Send the form"
+    assert button.toolTip() == "Send the form"
+
+    submit.tooltip = ""
+    submit.icon = str(tmp_path / "missing.svg")  # no image to show alone
+    assert (button.text(), button.toolTip()) == ("Submit", "")

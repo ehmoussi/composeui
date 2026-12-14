@@ -23,9 +23,11 @@ from composeui.webcore.webrenderer import (
 from tests.ranges import RangesMainView
 from tests.switches import SwitchMainView
 from tests.webcore.support import (
+    _Element,
     _element,
     _field_id,
     _find,
+    _icon_url,
     _part,
     _selected,
     _swapped,
@@ -34,10 +36,14 @@ from tests.webcore.support import (
 from tests.workers import OpacityMainView, WorkersMainView
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     if sys.version_info >= (3, 11):
         import httpx2 as httpx
     else:
         import httpx
+    from pathlib import Path
+
     from starlette.testclient import TestClient
 
     from examples.pipeform import PipeMainView
@@ -258,3 +264,38 @@ def test_the_progress_bar_swaps_in_its_count_and_its_unknown_length(
     # no value: the browser's own bar for a task of unknown length
     assert "value" not in bar.attributes
     assert "max" not in bar.attributes
+
+
+def test_a_button_shows_its_icon_before_its_text_or_alone_named_by_its_text(
+    pages_views: list[PagesMainView], pages_client: TestClient, tmp_path: Path
+) -> None:
+    icon = tmp_path / "plus.svg"
+    icon.write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+    pages_client.get("/inputs")
+    (main_view,) = pages_views
+    submit = main_view.router.inputs.submit
+    submit.text = "<Add>"
+    button_id = _widget_id(submit.renderer)
+
+    def swapped(change: Callable[[], None]) -> _Element:
+        """Get the button swapped in after `change`, as the answer to a post sends it."""
+        with collect_dirty() as dirty:
+            change()
+        return _swapped(render_dirty(dirty), button_id)
+
+    beside = swapped(lambda: setattr(submit, "icon", str(icon)))
+    assert _icon_url(beside).startswith("/_composeui/icon/")
+    assert (beside.text, beside.attributes.get("title")) == ("<Add>", None)
+
+    alone = swapped(lambda: setattr(submit, "icon_only", True))
+    # the text read out to a screen reader and shown as the tooltip, not on the button
+    assert ("span", {"class": "sr-only"}) in alone.descendants
+    assert (alone.text, alone.attributes["title"]) == ("<Add>", "<Add>")
+    named = swapped(lambda: setattr(submit, "tooltip", "Add a row"))
+    assert named.attributes["title"] == "Add a row"
+
+    submit.tooltip = ""
+    unread = swapped(lambda: setattr(submit, "icon", str(tmp_path / "missing.svg")))
+    # no icon to show alone: the text shows
+    assert not any(attributes.get("class") == "sr-only" for _, attributes in unread.descendants)
+    assert (unread.text, unread.attributes.get("title")) == ("<Add>", None)

@@ -19,6 +19,7 @@ from composeui.core.view import (
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.theme import set_danger_style
+from composeui.qtcore.widgets.qiconbutton import QIconButton
 from composeui.qtcore.widgets.qrangeslider import QRangeSlider
 from composeui.qtcore.widgets.qswitch import QSwitch
 from composeui.qtcore.widgets.qvalueslider import QValueSlider
@@ -271,33 +272,58 @@ def show_variant(button: QPushButton, variant: ButtonVariant) -> None:
 class ButtonViewLike(ViewLike, Protocol):
     text: str
     variant: ButtonVariant
+    icon: str | None
+    icon_only: bool
     clicked: SignalNoArgs
 
 
-class QtButtonRenderer(QtWidgetRenderer[ButtonViewLike, QPushButton]):
+class QtButtonRenderer(QtWidgetRenderer[ButtonViewLike, QIconButton]):
     def __init__(self, view: ButtonViewLike) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
-            {"text": self._refresh_text, "variant": self._refresh_variant}
+            {
+                "text": self._refresh_text,
+                "variant": self._refresh_variant,
+                "icon": self._refresh_icon,
+                "icon_only": self._refresh_icon_only,
+            }
         )
 
     @override
     def render(self) -> None:
         if self._rendered_object is None:
-            self._rendered_object = QPushButton()
+            self._rendered_object = QIconButton()
             # Qt's own `clicked` also passes the check state, which a button doesn't have
             self._connect(self._rendered_object.clicked, self._emit_clicked)
             self.refresh()
 
     @staticmethod
-    def _refresh_text(_view: ButtonViewLike, rendered_object: QPushButton, value: str) -> None:
-        rendered_object.setText(value)
+    def _refresh_text(_view: ButtonViewLike, rendered_object: QIconButton, value: str) -> None:
+        rendered_object.show_text(value)
 
     @staticmethod
     def _refresh_variant(
-        _view: ButtonViewLike, rendered_object: QPushButton, value: ButtonVariant
+        _view: ButtonViewLike, rendered_object: QIconButton, value: ButtonVariant
     ) -> None:
         show_variant(rendered_object, value)
+
+    @staticmethod
+    def _refresh_icon(
+        _view: ButtonViewLike, rendered_object: QIconButton, value: str | None
+    ) -> None:
+        rendered_object.show_icon_file(value)
+
+    @staticmethod
+    def _refresh_icon_only(
+        _view: ButtonViewLike, rendered_object: QIconButton, value: bool
+    ) -> None:
+        rendered_object.show_icon_only(icon_only=value)
+
+    @override
+    @staticmethod
+    def _refresh_tooltip(_view: ButtonViewLike, renderer_object: QIconButton, value: str) -> None:
+        # with the icon alone, the text is the tooltip unless it has one
+        renderer_object.show_tool_tip(value)
 
     def _emit_clicked(self) -> None:
         self._view.clicked.emit()
@@ -315,7 +341,7 @@ class QtDownloadRenderer(QtButtonRenderer):
         )
 
     @staticmethod
-    def _noop(_view: ButtonViewLike, _rendered_object: QPushButton, _value: object) -> None:
+    def _noop(_view: ButtonViewLike, _rendered_object: QIconButton, _value: object) -> None:
         pass
 
 
@@ -343,17 +369,17 @@ class QtDialogButtonRenderer(QtButtonRenderer):
 
     # each is told its own field's new value, not yet the view's
     def _refresh_button_enabled(
-        self, _view: ButtonViewLike, rendered_object: QPushButton, value: bool
+        self, _view: ButtonViewLike, rendered_object: QIconButton, value: bool
     ) -> None:
         rendered_object.setEnabled(value and not self._dialog_button.is_blocked)
 
     def _refresh_is_blocked(
-        self, _view: ButtonViewLike, rendered_object: QPushButton, value: bool
+        self, _view: ButtonViewLike, rendered_object: QIconButton, value: bool
     ) -> None:
         rendered_object.setEnabled(self._dialog_button.is_enabled and not value)
 
     @staticmethod
-    def _noop(_view: ButtonViewLike, _rendered_object: QPushButton, _value: bool) -> None:
+    def _noop(_view: ButtonViewLike, _rendered_object: QIconButton, _value: bool) -> None:
         pass  # read on each click
 
     @override
