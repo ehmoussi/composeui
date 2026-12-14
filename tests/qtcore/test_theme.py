@@ -523,6 +523,8 @@ def _shown_share(widget: QWidget, rect: QRect, window: QColor) -> float:
     an anti-aliased edge none.
     """
     image = widget.grab().toImage()
+    # within the widget: a switch's track, as tall as a line of text, can be taller than it
+    rect = rect.intersected(widget.rect())
 
     def is_shown(point: QPoint) -> bool:
         return _distance(image.pixelColor(point), window) >= _SHOWN_DISTANCE
@@ -546,6 +548,14 @@ def _groove(slider: QSlider) -> QRect:
         QStyle.ComplexControl.CC_Slider, option, QStyle.SubControl.SC_SliderGroove, slider
     )
     return groove.adjusted(_handle(slider).width() + 2, 0, 0, 0)
+
+
+def _scroll_handle(scroll_bar: QScrollBar) -> QRect:
+    option = QStyleOptionSlider()
+    scroll_bar.initStyleOption(option)
+    return scroll_bar.style().subControlRect(
+        QStyle.ComplexControl.CC_ScrollBar, option, QStyle.SubControl.SC_ScrollBarSlider, scroll_bar
+    )
 
 
 def _track(switch: QWidget) -> QRect:
@@ -632,7 +642,8 @@ def test_each_widget_on_the_window_stands_out_from_it_in_either_scheme(
             tabs, tabs.rect().adjusted(0, tabs.tabBar().height(), 0, 0), color
         ),
         "table": _shown_share(table, table.rect(), color),
-        "scroll bar": _shown_share(scroll_bar, scroll_bar.rect(), color),
+        # its handle: Fusion of Qt 6.10 draws no groove, on any window
+        "scroll bar": _shown_share(scroll_bar, _scroll_handle(scroll_bar), color),
     }
 
     assert {part: share for part, share in shares.items() if share < _SHOWN_SHARE} == {}
