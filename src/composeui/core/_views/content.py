@@ -51,7 +51,7 @@ class _MessageTimer:
     """Clears a message once its timeout passes, through its main view's renderer.
 
     On the GUI's thread, and on the web under the session's lock, even for a view that a
-    page not built yet holds, without a renderer of its own.
+    page not built yet holds, without a renderer of its own, or while the session is built.
     """
 
     def __init__(self) -> None:
@@ -79,17 +79,25 @@ class _MessageTimer:
         `threading.Timer` calls its target on a dedicated background thread; a bound
         renderer (e.g. Qt) may only be touched from its GUI thread, so the actual
         mutation has to be marshaled through `Renderer.call_on_main_thread` instead
-        of calling `clear` here directly. Through the main view's renderer: a view on a
-        page not built has none, and the web's takes the session's lock.
+        of calling `clear` here directly. Through the main view's: a view on a page not
+        built has none, and the web's takes the session's lock.
         """
         clear_if_current = functools.partial(self._clear_if_current, timer, clear)
         main_view = main_view_of(view)
+        jobs = None if main_view is None else main_view.jobs
+        if jobs is not None and jobs._is_awaiting_session():  # noqa: SLF001 (the main view's own queue)
+            # a web session being built, with no lock yet that the clear could wait for:
+            # queued as the jobs' results until its render. A message of `build_main_view`
+            # whose timer fires before the app holds the main view still clears here: nothing
+            # is connected to it, and no reactive method has started
+            jobs._post(clear_if_current)  # noqa: SLF001 (the main view's own queue)
+            return
         renderer = None if main_view is None else main_view.renderer
         if renderer is None:  # no application shows it yet
             renderer = view.renderer
         if renderer is not None:
             renderer.call_on_main_thread(clear_if_current)
-        else:  # nor rendered: nothing else touches the view
+        else:  # no application shows it, nor is it rendered: nothing else touches it
             clear_if_current()
 
     def _clear_if_current(self, timer: threading.Timer, clear: Callable[[], None]) -> None:

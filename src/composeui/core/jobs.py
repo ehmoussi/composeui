@@ -6,6 +6,7 @@ import atexit
 import codecs
 import collections
 import contextlib
+import enum
 import functools
 import heapq
 import itertools
@@ -21,7 +22,14 @@ import time
 import weakref
 from typing import IO, TYPE_CHECKING, Any, Callable, Generic, Optional
 
-from typing_extensions import Concatenate, ParamSpec, TypeVar, TypeVarTuple, Unpack
+from typing_extensions import (
+    Concatenate,
+    ParamSpec,
+    TypeVar,
+    TypeVarTuple,
+    Unpack,
+    assert_never,
+)
 
 from composeui.core.model import RefusedError
 from composeui.core.reactivity import Source, batch, check_change, follow
@@ -784,6 +792,18 @@ class JobSlots:
             self._waiting[0].wake.notify()
 
 
+class _HandOver(enum.Enum):
+    """Where the jobs' results go: queued until the main view is rendered, then to it."""
+
+    #: queued, for `Jobs.wait`, or for the renderer once the main view has one
+    QUEUED = enum.auto()
+    #: queued, for a web session's main view built and not rendered yet: a message's timer
+    #: queues its clear there too, rather than run it beside the session's build
+    AWAITING_SESSION = enum.auto()
+    #: to the main view's renderer (`Jobs.hand_over_to`)
+    HANDED_OVER = enum.auto()
+
+
 class _Waiter:
     """A job waiting for a slot of `JobSlots`, woken alone when its turn or place changes."""
 
@@ -1204,9 +1224,9 @@ class Jobs:
         # the results handed back while the main view isn't rendered, for `wait`, or for its
         # renderer once it has one (`hand_over_to`)
         self._results: queue.SimpleQueue[Callable[[], None]] = queue.SimpleQueue()
-        # whether the queued results went to the renderer: the jobs' threads queue theirs
-        # until then, so none waits forever or overtakes one queued before it
-        self._handed_over = False
+        # where the results go: the jobs' threads queue theirs until the renderer has the
+        # queued ones, so none waits forever or overtakes one queued before it
+        self._delivery = _HandOver.QUEUED
         self._results_lock = threading.Lock()
         # what the jobs handed to a toolkit whose main thread hasn't called it yet, each with
         # a drain posted; the first drain to run calls all those waiting
@@ -1541,7 +1561,7 @@ class Jobs:
         if main_view is None:
             return  # the app is gone
         with self._results_lock:
-            renderer = main_view.renderer if self._handed_over else None
+            renderer = main_view.renderer if self._is_handed_over() else None
             if renderer is None:
                 self._results.put(callback)
                 return
@@ -1565,7 +1585,7 @@ class Jobs:
         main_view = self._main_view()
         with self._results_lock:
             # none once the app is gone: nothing then reads the queue
-            rendered = main_view is not None and self._handed_over
+            rendered = main_view is not None and self._is_handed_over()
             renderer = None if main_view is None or not rendered else main_view.renderer
             if renderer is None:
                 self._results.put(callback)
@@ -1607,6 +1627,32 @@ class Jobs:
             self._waiting.popleft()
             return callback
 
+    def _await_session(self) -> None:
+        """Take the main view as a web session's, built and not rendered yet."""
+        self._delivery = _HandOver.AWAITING_SESSION
+
+    def _is_awaiting_session(self) -> bool:
+        """Tell whether the main view is a web session's, built and not rendered yet."""
+        hand_over = self._delivery
+        if hand_over is _HandOver.QUEUED:
+            return False
+        if hand_over is _HandOver.AWAITING_SESSION:
+            return True
+        if hand_over is _HandOver.HANDED_OVER:
+            return False
+        assert_never(hand_over)
+
+    def _is_handed_over(self) -> bool:
+        """Tell whether the results go to the main view's renderer, no longer queued."""
+        hand_over = self._delivery
+        if hand_over is _HandOver.QUEUED:
+            return False
+        if hand_over is _HandOver.AWAITING_SESSION:
+            return False
+        if hand_over is _HandOver.HANDED_OVER:
+            return True
+        assert_never(hand_over)
+
     def hand_over_to(self, renderer: Renderer[Any, Any] | RendererContainer[Any]) -> None:
         """Hand the results queued before the main view was rendered to `renderer`, its own.
 
@@ -1616,7 +1662,7 @@ class Jobs:
         while True:
             with self._results_lock:
                 if self._results.empty():
-                    self._handed_over = True
+                    self._delivery = _HandOver.HANDED_OVER
                     return
                 callback = self._results.get()
             renderer.call_on_main_thread(callback)
