@@ -596,14 +596,14 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
     user is typing through a swap of the table, e.g. answering the double click's clicks.
 
     A column of `cell_widgets` holds a widget in each cell: a check box or a select,
-    posting its change and never swapped back for it (only a check-all box in the header
-    follows). A button after the cell's text, or the text as a link-like button, posting
-    a click. A check-all column's header starts with its box, partly checked (see
-    `tables.js`) while some rows are; its click swaps back the rows, not itself. A file
-    path is typed as a plain cell, and its "…" button opens the browser's picker, a
-    hidden file input uploading the file picked with its row and column
-    (`/_composeui/widget/{id}/file`, see `WebSession.pick_file`). The cell then shows its copy's
-    path.
+    posting its change. Its row alone comes back, with the digest of its new cells and its
+    links' new addresses, and a check-all box in the header follows. A button after the
+    cell's text, or the text as a link-like button, posting a click. A check-all column's
+    header starts with its box, partly checked (see `tables.js`) while some rows are; its
+    click swaps back the rows, not itself. A file path is typed as a plain cell, and its "…"
+    button opens the browser's picker, a hidden file input uploading the file picked with
+    its row and column (`/_composeui/widget/{id}/file`, see `WebSession.pick_file`). The
+    cell then shows its copy's path.
 
     A cell of `cell_styles` has its background color, its text black or white on it, and
     its mark before its text, named for screen readers. A disabled one is grayed, its
@@ -636,7 +636,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
     """
 
     _role = "table"
-    _parts_inside = MappingProxyType({**_BAR_PARTS_INSIDE, "body": ("menu",)})
+    _parts_inside = MappingProxyType({**_BAR_PARTS_INSIDE, "body": ("menu", "edited")})
 
     def __init__(self, view: TableViewLike) -> None:
         super().__init__(view)
@@ -648,6 +648,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         #: another row
         self._version = 0
         self._server_files: _ServerFiles | None = None
+        #: the rows that a check or a choice edited, to draw again by themselves
+        self._edited_rows: set[int] = set()
         #: the file path cell the list of the server's files picks for
         self._files_cell: tuple[int, int] | None = None
         #: whether the page has the list of the server's files, drawn with the whole table
@@ -779,6 +781,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             "files": self._files_html,
             "files-list": self._files_list_html,
             "menu": self._menu_html,
+            "edited": self._edited_rows_html,
         }
 
     @override
@@ -953,27 +956,24 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             arrow=arrow,
         )
 
-    def _body_html(self, *, oob: bool = False) -> Markup:
-        shown = self._view.shown_rows
-        styles = self._view.shown_cell_styles()
-        # each position's last styled column, found once: not by each row through all styles
-        last_styled: dict[int, int] = {}
-        for position, column in styles:
-            last_styled[position] = max(column, last_styled.get(position, -1))
-        covered = {
-            (position + offset, column)
-            for (position, column), style in styles.items()
-            for offset in range(1, style.row_span)
-        }
-        looks = _BodyLooks(
-            styles=styles,
-            covered=covered,
-            covered_rows={position for position, _column in covered},
-            last_styled=last_styled,
-            # a set: each row looks itself up, among up to all the rows
-            selected=set(self._view.selected_rows),
-            editable=frozenset(self._editable_columns()),
+    def _edited_rows_html(self, *, oob: bool = False) -> Markup:
+        """Render the rows that a check or a choice edited, those still shown, each by its id."""
+        edited, self._edited_rows = self._edited_rows, set()
+        positions = {row: position for position, row in enumerate(self._view.shown_rows)}
+        looks = self._looks()
+        return Markup("").join(
+            self._table_part(self._row_html(row, positions[row], looks, oob=oob), oob=oob)
+            for row in sorted(edited)
+            # a row hidden or moved since brings the body, which draws it: kept safe if not
+            if row in positions
         )
+
+    def _body_html(self, *, oob: bool = False) -> Markup:
+        # drawn with the others, not again by themselves: also when the body comes in a whole
+        # table, or in a later answer, `_parts_inside` leaving out only the part's render
+        self._edited_rows = set()
+        shown = self._view.shown_rows
+        looks = self._looks()
         has_details = self._has_details()
         details = self._view.expanded_details() if has_details else {}
         columns = (
@@ -1001,6 +1001,28 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 widget_id=self.widget_id, version=self._version, oob=self._oob(oob=oob), rows=rows
             ),
             oob=oob,
+        )
+
+    def _looks(self) -> _BodyLooks:
+        """Get how the shown rows' cells look: once for all the rows a part draws."""
+        styles = self._view.shown_cell_styles()
+        # each position's last styled column, found once: not by each row through all styles
+        last_styled: dict[int, int] = {}
+        for position, column in styles:
+            last_styled[position] = max(column, last_styled.get(position, -1))
+        covered = {
+            (position + offset, column)
+            for (position, column), style in styles.items()
+            for offset in range(1, style.row_span)
+        }
+        return _BodyLooks(
+            styles=styles,
+            covered=covered,
+            covered_rows={position for position, _column in covered},
+            last_styled=last_styled,
+            # a set: each row looks itself up, among up to all the rows
+            selected=set(self._view.selected_rows),
+            editable=frozenset(self._editable_columns()),
         )
 
     def _check_all_html(self, column: int) -> Markup:
@@ -1039,6 +1061,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         index: int,
         position: int,
         looks: _BodyLooks,
+        *,
+        oob: bool = False,
     ) -> Markup:
         """Render a row, at `position` among those shown, as `looks` say its cells look.
 
@@ -1078,11 +1102,12 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             """ hx-vals='{{"event": "select", "row": "{index}"}}'"""
             ' hx-swap="none"'
             # a double click, Enter, or a click then activates it (see `tables.js`)
-            ' data-activate="{index}"{on_click}>'
+            ' data-activate="{index}"{on_click}{oob}>'
             "{cells}</tr>"
         ).format(
             widget_id=self.widget_id,
             index=index,
+            oob=self._oob(oob=oob),
             selected=selected,
             on_click=_click_marker(
                 click_action(
@@ -1771,7 +1796,12 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         self._set_widget_cell(self._widget_cell(form, (CellKind.COMBOBOX,)), form.get("text", ""))
 
     def _set_widget_cell(self, cell: tuple[int, int] | None, text: str) -> None:
-        """Apply a check box's or a select's change, which the widget already shows."""
+        """Apply a check box's or a select's change, then draw its row again.
+
+        The widget already shows the change, but the row's widgets post a digest of its old
+        cells, which the next post would be refused with, and its links show their old
+        addresses.
+        """
         if cell is None:
             self._mark_dirty(self._view, self.widget_id, self._view.rows)  # as it now is
             return
@@ -1785,6 +1815,9 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 self._mark_parts("head")  # a check-all box follows its column's
             if self._row_widgets(cell[0]) != widgets:
                 self._mark_parts("body")  # a cell's widget follows the edit, e.g. a kind's
+            else:
+                self._edited_rows.add(cell[0])
+                self._mark_parts("edited")
 
     def _assign_rows(self, rows: list[list[str]]) -> None:
         """Set the user's edit in `rows`, which the widget already shows."""

@@ -921,12 +921,16 @@ def test_a_table_s_cell_widgets_post_their_edits_and_clicks() -> None:
         ]
         assert "data-indeterminate" in _element(page, f"{table_id}-check-all-0").attributes
 
-        # a check box's change: only the check-all box follows, the box itself not swapped
+        # a check box's change: the check-all box follows, and its row alone, with its new
+        # cells, not the body nor another row
         body = post("check", row="1", cells=_cells(table.renderer, 1), column="0", checked="on")
         assert applied == [(1, 0, "True")]
         _swapped(body, f"{table_id}-head")
         assert "checked" in _element(body, f"{table_id}-check-all-0").attributes
-        assert _find(body, f"{table_id}-cell-1-0") is None
+        _swapped(body, f"{table_id}-row-1")
+        assert "checked" in _element(body, f"{table_id}-cell-1-0").attributes
+        assert _find(body, f"{table_id}-body") is None
+        assert _find(body, f"{table_id}-row-0") is None
         # the header's box unchecks every row: the rows come back, not the box
         post("select", row="1")
         body = post("check_all", column="0")
@@ -964,6 +968,48 @@ def test_a_table_s_cell_widgets_post_their_edits_and_clicks() -> None:
             (1, 3),
             (0, 4),
         ]
+
+
+def test_a_check_that_moves_its_row_brings_the_rows_back_in_their_order() -> None:
+    views: list[CellWidgetsMainView] = []
+
+    class VariablesApp(WebApplication[CellWidgetsMainView]):
+        @override
+        def setup_session(self, main_view: CellWidgetsMainView) -> None:
+            main_view.variables.sortable_columns = [0]
+            main_view.variables.sort_column = 0  # "True" after "false": Length after Stress
+            views.append(main_view)
+
+    with _Browser(
+        VariablesApp(build_main_view=CellWidgetsMainView).create_starlette_app()
+    ) as client:
+        client.get("/")
+        (view,) = views
+        table = view.variables
+        table_id = _widget_id(table.renderer)
+        assert table.shown_rows == [1, 0]
+        answer = client.post(
+            f"/_composeui/widget/{table_id}",
+            data={"event": "check", "row": "0", "column": "0", "cells": _cells(table.renderer, 0)},
+        ).text
+        # unchecked, Length sorts first: the body comes back, the row not again by itself
+        assert table.shown_rows == [0, 1]
+        _swapped(answer, f"{table_id}-body")
+        assert answer.count(f'id="{table_id}-row-0"') == 1
+        # a choice in the other row next: that row alone, not again the one the body drew
+        answer = client.post(
+            f"/_composeui/widget/{table_id}",
+            data={
+                "event": "pick",
+                "row": "1",
+                "column": "2",
+                "cells": _cells(table.renderer, 1),
+                "text": "Input",
+            },
+        ).text
+        assert table.rows[1][2] == "Input"
+        _swapped(answer, f"{table_id}-row-1")
+        assert f'id="{table_id}-row-0"' not in answer
 
 
 def test_a_table_s_file_path_is_uploaded_or_typed_its_copy_kept_while_a_cell_holds_it() -> None:

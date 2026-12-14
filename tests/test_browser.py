@@ -5675,8 +5675,21 @@ def test_a_table_s_cell_widgets_change_their_cells_without_selecting_their_row(
         stress.get_by_label("Keep").check()
     expect(keep_all).to_be_checked()
     expect(keep_all).to_have_js_property("indeterminate", value=False)
+    expect(stress.get_by_label("Keep")).to_be_focused()
+    # the box takes its next click, as the row's other widgets do: the page has its new cells
+    with _posted(page):
+        stress.get_by_label("Keep").uncheck()
+    expect(keep_all).to_have_js_property("indeterminate", value=True)
+    expect(stress.get_by_label("Keep")).not_to_be_checked()
+    with _posted(page):
+        stress.get_by_label("Keep").check()
+    expect(keep_all).to_be_checked()
+    expect(page.locator(".htmx-added")).to_have_count(0)  # its rows take clicks
+    length.get_by_label("Role").focus()  # as the keyboard picks
     with _posted(page):
         length.get_by_label("Role").select_option("Output")
+    expect(page.locator(".htmx-added")).to_have_count(0)
+    expect(length.get_by_label("Role")).to_be_focused()
     with _posted(page):
         stress.get_by_role("button", name="Distribution: \u2026").click()
     with _posted(page):
