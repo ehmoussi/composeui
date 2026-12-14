@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -29,6 +30,8 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from composeui.core.application import _add_reference_to_signals
+from composeui.core.reactivity import start_reactions
 from composeui.core.registry import RendererType
 from composeui.core.reload import load_reloaded_state, save_reloaded_state
 from composeui.core.view import (
@@ -54,6 +57,7 @@ from tests.console import (
 from tests.markdown import HelpMainView
 from tests.metrics import JobsMainView
 from tests.notifications import RunsMainView, runs_main_view
+from tests.pagestatus import report_main_view
 
 if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
@@ -682,3 +686,22 @@ def test_a_file_shows_as_an_image_and_a_new_image_replaces_it(qtbot: QtBot, tmp_
     assert isinstance(view.renderer, QtWidgetRenderer)
     view.renderer.render()
     assert view.renderer.qt_object is label
+
+
+def test_a_message_on_a_page_not_built_clears_on_the_gui_thread(qtbot: QtBot) -> None:
+    view = report_main_view()
+    _add_reference_to_signals(view, None)  # as the app does
+    start_reactions(view)
+    view.render(RendererType.QT)
+    qtbot.addWidget(_widget(view))
+    report_status = _widget(view.router.home.report_status)
+    assert isinstance(report_status, QLabel)
+    assert view.router.report.status.renderer is None  # its page isn't built
+
+    view.router.report.status.show_message("Saved")
+    assert report_status.text() == "Saved"
+    qtbot.waitUntil(lambda: view.router.home.report_status.text == "")
+
+    # the label of the page shown, a widget that only the GUI thread may touch
+    assert report_status.text() == ""
+    assert set(view.copy_threads.threads) == {threading.current_thread()}

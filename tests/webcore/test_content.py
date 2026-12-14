@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import sys
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -51,6 +52,7 @@ from tests.console import (
     is_step_of_five,
 )
 from tests.markdown import HelpMainView
+from tests.pagestatus import ReportMainView, report_main_view
 from tests.webcore.support import (
     _Browser,
     _Element,
@@ -58,6 +60,7 @@ from tests.webcore.support import (
     _page_tag,
     _part,
     _RowsMainView,
+    _session_of,
     _swapped,
     _widget_id,
 )
@@ -175,6 +178,30 @@ def test_a_timed_message_makes_the_status_bar_fetch_itself_after_the_timeout(
 
     status_bar.timeout = 0  # a message that never times out needs no fetch
     assert "hx-get" not in attributes()
+
+
+def test_a_message_cleared_on_a_page_not_built_reaches_the_page_at_the_next_request() -> None:
+    starlette_app = WebApplication(build_main_view=report_main_view).create_starlette_app()
+    with _Browser(starlette_app) as client:
+        client.get("/")
+        main_view = _session_of(starlette_app, client).main_view
+        assert isinstance(main_view, ReportMainView)
+        home = main_view.router.home
+        assert main_view.router.report.status.renderer is None  # its page isn't built
+        label_id = _widget_id(home.report_status.renderer)
+
+        clicked = client.post(
+            f"/_composeui/widget/{_widget_id(home.save.renderer)}", data={"event": "click"}
+        )
+        assert _swapped(clicked.text, label_id).text == "Saved"
+        # the timer's clear, which waits for no request
+        for _ in range(500):
+            if home.report_status.text == "":
+                break
+            time.sleep(0.01)
+        polled = client.get("/_composeui/jobs")
+
+        assert _swapped(polled.text, label_id).text == ""
 
 
 def test_a_notification_shows_above_the_card_and_a_close_closes_only_the_message_shown(

@@ -24,6 +24,7 @@ from composeui.core._views.base import (
     View,
     define_view,
     emit_if_made,
+    main_view_of,
 )
 from composeui.core._views.containers import _ROUTE_PATTERN, PageView
 from composeui.core._views.dialogs import dialogs_in
@@ -276,7 +277,7 @@ def follow_link(view: View, route: str, query: Mapping[str, str]) -> None:
     Nothing happens for a view that no application shows. Raise `ValueError` if the main
     view has no router, or no page on `route`.
     """
-    main_view = None if view._main_view is None else view._main_view()  # noqa: SLF001 (set as the main view is built)
+    main_view = main_view_of(view)
     if main_view is None:
         return
     router = next((child for child in main_view.children_views if isinstance(child, Router)), None)
