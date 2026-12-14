@@ -268,7 +268,9 @@ What each backend shows:
   - A file path's "…" button uploads the file that the user picks in the browser. The session
     keeps a copy of the file, and the cell shows the copy's path.
   - At the table's next upload, the session removes each copy whose path no cell of the table
-    holds any more. It removes all the copies when it ends.
+    holds any more, and that no other view shows, such as a field where the app copied the path.
+    It removes all the copies when it ends. The copies that stay use disk space (see
+    [When the copy is deleted](widgets.md#when-the-copy-is-deleted)).
   - With `CellWidget.file_path(upload_folder=...)`, the session puts the file in that folder
     instead, as the [file path input](widgets.md#file-path-input) does. A name that a cell of
     the table holds is taken too, even after its file is gone: the new file gets a number, and
