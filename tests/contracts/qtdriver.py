@@ -127,6 +127,9 @@ class QtDriver:
         assert isinstance(bar, QStatusBar)
         return bar.currentMessage()
 
+    def log_text(self, view: View) -> str:
+        return _label(view).text()
+
     async def pick(self, view: View, label: str) -> None:
         field = _widget(view)
         if isinstance(field, QValueComboBox) and field.search_popup is not None:
