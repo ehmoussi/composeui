@@ -62,6 +62,7 @@ from composeui.core._views.base import (
     _set_up_built,
     define_view,
     emit_if_made,
+    main_view_of,
     notify_renderer,
 )
 from composeui.core._views.charts import ColorLegendView
@@ -2339,7 +2340,7 @@ class RecordTableView(TableView, Generic[RecordT]):
 
     def _refuse_edit(self, message: str, column: int, text: str) -> None:
         """Tell the user why the table refuses their edit of `column` to `text`."""
-        main_view = None if self._main_view is None else self._main_view()
+        main_view = main_view_of(self)
         if main_view is not None:
             main_view.notify(message.format(header=self.headers[column], text=text), LogType.ERROR)
 
@@ -3166,7 +3167,7 @@ class SourceTableView(EnlargeMixin, View):
         call returns.
         """
         chunks, count = self.csv_chunks(), self.row_count
-        main_view = None if self._main_view is None else self._main_view()
+        main_view = main_view_of(self)
         if main_view is None:
             _write_csv(None, chunks, path)
             return
@@ -3409,7 +3410,7 @@ class SourceTableView(EnlargeMixin, View):
 
     def _ordering_jobs(self) -> Optional[Jobs]:
         """Get the jobs to order the rows in, or None to order them on the main thread."""
-        main_view = None if self._main_view is None else self._main_view()
+        main_view = main_view_of(self)
         if main_view is None or self._total < SOURCE_TABLE_JOB_ROWS:
             return None
         renderer = main_view.renderer

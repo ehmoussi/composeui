@@ -180,7 +180,7 @@ def _set_up_built(owner: View, view: View, model: Optional[Model]) -> View:
     Its signals pass the main view and `model` on, its tasks run in the main view's jobs,
     and it shows the main view's language.
     """
-    main_view = None if owner._main_view is None else owner._main_view()  # noqa: SLF001 (set as the main view is built)
+    main_view = main_view_of(owner)
     if main_view is not None:
         set_references(view, main_view, model)
     jobs = None if owner._task_jobs is None else owner._task_jobs()  # noqa: SLF001 (the view's jobs, which this module keeps)
@@ -526,7 +526,7 @@ class _LazySignal:
         signal.set_view(view)
         # interned: each instance of the view, e.g. each session's, shares the name
         signal.set_name(sys.intern(f"{type(view).__name__}.{self._name}"))
-        main_view = None if view._main_view is None else view._main_view()  # noqa: SLF001 (set as the main view is built)
+        main_view = main_view_of(view)
         if main_view is not None:
             signal.set_main_view(main_view)
             reference = main_view._model_reference  # noqa: SLF001 (set as the main view is built)
@@ -799,7 +799,7 @@ class View:
         try:
             yield
         except RefusedError as error:
-            main_view = None if self._main_view is None else self._main_view()
+            main_view = main_view_of(self)
             if main_view is None:  # not shown by an application: nowhere to show it
                 raise
             main_view.notify(self._refusal(message, error), LogType.ERROR)
@@ -898,12 +898,17 @@ class View:
 register_types(View, Signal)
 
 
+def main_view_of(view: View) -> Optional[MainView]:
+    """Get the main view that shows `view`, or None if no application shows it."""
+    return None if view._main_view is None else view._main_view()  # noqa: SLF001 (set as the main view is built)
+
+
 def write_view_text(view: View, path: Path, text: str, done: str) -> None:
     """Write `text` to the file `path`, in UTF-8, then show `done`, with the file's name.
 
     Outside a main view, a failure raises `OSError` instead of telling the user.
     """
-    main_view = None if view._main_view is None else view._main_view()  # noqa: SLF001 (set as the main view is built)
+    main_view = main_view_of(view)
     try:
         path.write_text(text, encoding="utf-8")
     except OSError as error:

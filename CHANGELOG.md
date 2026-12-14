@@ -785,6 +785,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- A status bar's message on a page not built yet clears on Qt's GUI thread, and on the web
+  under the session's lock, with the session's other changes. Before, its timer cleared it on
+  its own thread. A reactive method that read the message ran there too, and on the web the
+  views that it changed never reached the page.
+
 - On Qt, the drop-down lists, the checkboxes, the radio buttons, the progress bars, the
   sliders and the switches stand out from the window in the dark palette. The window takes a
   gray nearer the text than `base_200` when `base_200` is too dark for Fusion's outlines and
