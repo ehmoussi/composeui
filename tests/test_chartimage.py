@@ -7,7 +7,7 @@ import datetime
 import math
 import struct
 import threading
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import attrs
 import pytest
@@ -307,20 +307,30 @@ def test_bars_without_categories_stand_at_their_x_on_a_linear_axis() -> None:
 
 
 def test_a_line_with_its_own_style_takes_it_over_its_place_s_pattern() -> None:
+    styles = [LineStyle.DASHED, LineStyle.SOLID, LineStyle.DOTTED, LineStyle.DASH_DOT, None]
     chart = ChartView(
         series=[
-            # the first is solid, the second dashed, by their places
-            Series.line("Forecast", [0, 1], [0, 1], style=LineStyle.DASHED),
-            Series.line("Target", [0, 1], [1, 1], style=LineStyle.SOLID),
-            Series.line("Run", [0, 1], [2, 2]),
+            Series.line(f"Run {index}", [0, 1], [index, index], style=style)
+            for index, style in enumerate(styles)
         ]
     )
 
     (axes,) = chart_figure(chart).axes
 
-    forecast, target, run = axes.get_lines()
-    assert (forecast.get_linestyle(), target.get_linestyle()) == ("--", "-")
-    assert run.get_linestyle() == "--"  # by its place, the third
+    # each line's lengths of dash and gap, in turn; None: solid
+    dashed, solid, dotted, dash_dot, unstyled = (
+        # matplotlib has no public call for it, nor a type
+        cast("Any", line)._unscaled_dash_pattern[1]  # noqa: SLF001
+        for line in axes.get_lines()
+    )
+    assert solid is None  # though the second line's place is dashed
+    assert len(dashed) == len(dotted) == 2
+    assert dashed[0] > dashed[1]  # long dashes
+    assert dotted[0] < dotted[1]  # dots, shorter than their gaps
+    assert len(dash_dot) == 4
+    # its place's own pattern, the fifth
+    assert unstyled is not None
+    assert unstyled not in (dashed, dotted, dash_dot)
 
 
 def test_many_series_are_named_beside_the_data() -> None:

@@ -14,13 +14,13 @@ from composeui.core.view import (
     DimensionShape,
     DrawingView,
     LineShape,
-    LineStyle,
     LineWeight,
     PolygonShape,
     PolylineShape,
     TextAnchor,
     TextShape,
 )
+from composeui.qtcore.widgets.qpenstyle import pen_style
 from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 from composeui.qtcore.widgets.qtextrole import role_color, role_font, role_palette_color
 
@@ -37,12 +37,6 @@ _ARROW_HEAD_LENGTH = 11.0
 _DIMENSION_TICK = 6.0
 _DIMENSION_LABEL_GAP = 14.0
 _DEFAULT_HEIGHT = 288
-_PEN_STYLES = {
-    LineStyle.SOLID: Qt.PenStyle.SolidLine,
-    LineStyle.DASHED: Qt.PenStyle.DashLine,
-    LineStyle.DOTTED: Qt.PenStyle.DotLine,
-    LineStyle.DASH_DOT: Qt.PenStyle.DashDotLine,
-}
 
 
 class QDrawing(QWidget):
@@ -117,7 +111,7 @@ class QDrawing(QWidget):
         if isinstance(shape, TextShape):
             self._paint_text_shape(painter, placement, bounds, shape)
             return
-        painter.setPen(QPen(color, _LINE_WIDTHS[shape.weight], _PEN_STYLES[shape.style]))
+        painter.setPen(QPen(color, _LINE_WIDTHS[shape.weight], pen_style(shape.style)))
         if isinstance(shape, LineShape):
             painter.drawLine(_point(placement, shape.start), _point(placement, shape.end))
         elif isinstance(shape, ArrowShape):
