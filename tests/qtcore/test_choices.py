@@ -41,8 +41,7 @@ from tests.qtcore.support import _field_widget, _widget
 
 def test_radio_group_renderer_click_round_trips_value_and_drives_status_bar(qtbot: QtBot) -> None:
     view = PipeMainView()
-    # timeout=0, set before render() (see test_status_bar_renderer_... below for why):
-    # the click below triggers `_display_message_status_bar`, and the default 3s
+    # timeout=0: the click below triggers `_display_message_status_bar`, and the default 3s
     # timeout would otherwise leave a real background `threading.Timer` running
     # past this test, later crashing whatever test happens to be running when it
     # fires against this test's already-destroyed `QStatusBar`.

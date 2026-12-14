@@ -105,6 +105,10 @@ class WebDriver:
         assert self._client is not None
         return _element(self._page(), _widget_id(view.renderer)).text
 
+    def status_message(self, view: View) -> str:
+        assert self._client is not None
+        return _element(self._page(), _widget_id(view.renderer)).text
+
     async def pick(self, view: View, label: str) -> None:
         (control,) = [c for c in self._choices(view) if c.text == label]
         self._send(

@@ -1047,6 +1047,8 @@ backends' modules included, can change in any release without an entry here.
 - On the web with `--reload`, a program that the app starts no longer inherits the key that
   signs the session cookies. A program that showed its environment to a user, for example in a
   `ConsoleView`, showed the key.
+- On Qt and Textual, setting `StatusBar.timeout` once the window is shown no longer raises
+  `MissingRefreshAttributeFunctionError`. The next message takes the new timeout.
 
 ## [0.4.0] - 2026-11-19
 
