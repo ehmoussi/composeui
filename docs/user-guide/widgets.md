@@ -1615,8 +1615,8 @@ The shapes are drawn in order, the later ones on top. A point is an `(x, y)` pai
 | --- | --- | --- | --- |
 | `LineShape` | A straight line | `start`, `end` | `color`, `style`, `weight` |
 | `PolylineShape` | Connected lines that stay open | `points`, at least 2 | `color`, `style`, `weight` |
-| `PolygonShape` | A closed shape through its points | `points`, at least 3 | `color`, `style`, `fill`, `fill_color`, `weight` |
-| `CircleShape` | A circle, with a radius in the coordinates of the drawing | `center`, `radius`, above 0 | `color`, `style`, `fill`, `fill_color`, `weight` |
+| `PolygonShape` | A closed shape through its points | `points`, at least 3 | `color`, `style`, `fill`, `fill_color`, `fill_pattern`, `weight` |
+| `CircleShape` | A circle, with a radius in the coordinates of the drawing | `center`, `radius`, above 0 | `color`, `style`, `fill`, `fill_color`, `fill_pattern`, `weight` |
 | `ArrowShape` | A straight line with a head at its end | `start`, `end`, which has the head | `color`, `style`, `weight` |
 | `TextShape` | A text at a position | `position`, `text` | `color`, `anchor`, `role` |
 | `DimensionShape` | A measurement: a line with a tick at each end and a label | `start`, `end`, `text` | `color`, `style`, `weight`, `role` |
@@ -1625,6 +1625,15 @@ The shapes are drawn in order, the later ones on top. A point is an `(x, y)` pai
   `color` overrides the color of its role.
 - **`fill`** gives the inside of a shape the shape's `color`, or its `fill_color` if you set one,
   such as a pale area in a dark outline.
+- **`fill_pattern`** is a `FillPattern`: `SOLID` (the default), `HATCHED` (lines that rise to
+  the right), `BACK_HATCHED` (lines that fall to the right), or `CROSS_HATCHED` (both). It applies
+  only with `fill`. The lines of a hatch have the `fill_color`, or else the `color`. The shapes
+  under a hatch show between its lines. To hatch a pale area, put a solid shape under a hatched
+  one.
+- **Shapes that share an edge,** such as the layers of a section, need one `color` for their
+  lines. Give each shape its own `fill_color`. A line is centered on its shape's edge, so on a
+  shared edge, the later shape's line covers the earlier shape's line. In two colors, one shape
+  seems to step over the other. In one color, the shared edge is one line.
 - **`style`** is a [`LineStyle`](charts.md#reference-lines).
 - **`anchor`** is a `TextAnchor` (`START`, `MIDDLE`, or `END`). It says which part of the text
   stands at its position.
@@ -1651,19 +1660,23 @@ The view has these fields:
 
 The y axis goes up, and both axes have one scale, so a circle stays round. When the view changes
 size, these things keep their size on screen: a text, the width of the lines, the head of an
-arrow, and the ticks of a dimension, with the distance of its label from its line. A study saves the
-shapes and the bounds, but not the `height`. A shape's text is the app's data: translate it before
-making the shape.
+arrow, the ticks of a dimension, with the distance of its label from its line, and the lines of a
+hatch, with the distance between them. A study saves the shapes and the bounds, but not the
+`height`. A shape's text is the app's data: translate it before making the shape.
 
 Qt paints the shapes on a `QWidget`, and the web shows them as SVG. Textual draws them with colored
 braille characters. It writes the text over them, and the description on the last row. Textual
-differs in four ways:
+differs in five ways:
 
 - **Each line is solid.** Textual ignores `style`.
 - **A line's weight is its width or its look.** `HEAVY` is two dots wide. `LIGHT` is dimmed, as
   a terminal has nothing thinner than a dot.
 - **A character has one color.** Where lines of two colors cross, the last shape's color shows.
+  The dots of a hatch next to a line take the line's color: a thin hatched shape can show only
+  its line's color.
 - **A text does not cover another text.** Textual moves it to the nearest free row.
+- **A hatch covers what is under it.** As a character has one color, Textual clears the dots
+  between the lines of a hatch. A solid shape under a hatched one does not show.
 
 ## Console
 

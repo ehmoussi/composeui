@@ -104,7 +104,7 @@ from tests.datafiles import DataFileMainView
 from tests.deck import COMM, EXPORT, CommMainView, DeckMainView, ScriptMainView
 from tests.dialogs import DialogsMainView, LongButtonsMainView
 from tests.downloading import ReportMainView
-from tests.drawings import DrawingMainView
+from tests.drawings import GROUND, DrawingMainView
 from tests.enlarging import CHART_HEIGHT, EnlargeMainView
 from tests.expander import RecordMainView
 from tests.filling import HiddenFillMainView, PanesMainView
@@ -7807,6 +7807,45 @@ def test_a_slider_moves_a_drawing_that_keeps_its_proportions_and_text_size(
     assert wide["width"] / wide["height"] == pytest.approx(2, abs=0.02)
     assert narrow["width"] / narrow["height"] == pytest.approx(2, abs=0.02)
     assert narrow_text["height"] == pytest.approx(wide_text["height"], abs=1)
+
+
+def _hatch_starts(pixels: Any, y: int) -> list[int]:
+    """Get where each of the ground's hatch lines starts on a row of a screenshot."""
+    red = int(GROUND[1:3], 16)
+
+    def inked(x: int) -> bool:
+        r, g, b = pixels.getpixel((x, y))
+        # anti-aliased: the line's pixels are pale where it crosses them only in part
+        return bool(r > red - 40 and g < 200 and b < 200 and r - g > 40)
+
+    return [x for x in range(1, pixels.width) if inked(x) and not inked(x - 1)]
+
+
+def test_a_drawing_s_hatch_lies_inside_its_shape_its_lines_as_far_apart_at_any_size(
+    drawing_page: Page,
+) -> None:
+    """The mask and the pattern in pixels show only once a browser paints them."""
+    image = pytest.importorskip("PIL.Image")
+    page = drawing_page
+    page.goto("/")
+    diagram = page.get_by_role("img", name="A moving load")
+    expect(diagram).to_be_visible()
+
+    gaps: list[int] = []
+    for width in (1000, 420):
+        page.set_viewport_size({"width": width, "height": 900})
+        pixels = image.open(io.BytesIO(diagram.screenshot())).convert("RGB")
+        # the ground: the lowest 0.3 of the drawing's 2
+        row = round(pixels.height * 0.93)
+        starts, above = _hatch_starts(pixels, row), _hatch_starts(pixels, row - 1)
+        assert len(starts) > 10
+        assert _hatch_starts(pixels, round(pixels.height * 0.5)) == []
+        gaps.append(sorted(b - a for a, b in zip(starts, starts[1:]))[len(starts) // 2])
+        # rising to the right: a row up, each line is a pixel further right
+        shifts = [min((a - start for a in above), key=abs) for start in starts]
+        assert sorted(shifts)[len(shifts) // 2] == 1
+
+    assert gaps == [8, 8]
 
 
 def test_a_multi_combobox_stays_open_as_its_boxes_are_checked(choices_page: Page) -> None:

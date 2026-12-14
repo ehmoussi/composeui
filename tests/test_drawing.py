@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import math
+import re
 from html.parser import HTMLParser
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -21,6 +22,7 @@ from composeui.core.view import (
     CircleShape,
     DimensionShape,
     DrawingView,
+    FillPattern,
     LineShape,
     LineStyle,
     LineWeight,
@@ -42,10 +44,30 @@ if TYPE_CHECKING:
     from composeui.qtcore.widgets.qdrawing import QDrawing
     from composeui.textualcore.widgets.composedrawing import ComposeDrawing
 
+#: each hatch, with whether its lines rise to the right and fall to the right
+HATCHES = [
+    (FillPattern.HATCHED, True, False),
+    (FillPattern.BACK_HATCHED, False, True),
+    (FillPattern.CROSS_HATCHED, True, True),
+]
 RED = "#ff0000"
 BLUE = "#0000ff"
 NAN = float("nan")
 INF = float("inf")
+
+
+def _share_followed(points: set[tuple[int, int]], step: tuple[int, int]) -> float:
+    """Get the share of the points whose neighbor at `step` is a point too, y going down."""
+    followed = sum((x + step[0], y + step[1]) in points for x, y in points)
+    return followed / len(points)
+
+
+def _assert_hatched(points: set[tuple[int, int]], *, rises: bool, falls: bool) -> None:
+    """Check that the points make lines in the directions of a hatch, y going down."""
+    # a line's own points follow each other: about half of a cross's, each line its half
+    for drawn, step in ((rises, (1, -1)), (falls, (1, 1))):
+        share = _share_followed(points, step)
+        assert share > 0.45 if drawn else share < 0.1, step
 
 
 @define_view
@@ -92,7 +114,8 @@ def test_a_study_keeps_each_shape_with_its_own_kind() -> None:
         ArrowShape((0, 0), (1, 1)),
         PolylineShape([(0, 0), (1, 1)]),
         PolygonShape([(0, 0), (1, 0), (0, 1)], fill=True, fill_color=BLUE),
-        CircleShape((0, 0), 2.5),
+        PolygonShape([(0, 0), (1, 0), (0, 1)], fill=True, fill_pattern=FillPattern.HATCHED),
+        CircleShape((0, 0), 2.5, fill=True, fill_pattern=FillPattern.CROSS_HATCHED),
         TextShape((1, 2), "F", anchor=TextAnchor.END, role=TextRole.TITLE),
         DimensionShape((0, 0), (1, 0), "1 m", color=RED, role=TextRole.TITLE),
     ]
@@ -366,6 +389,63 @@ def test_qt_joins_a_polyline_s_points(qt_drawing: tuple[DrawingView, QDrawing]) 
     assert _is_color(widget, 50, 50, RED)
     assert _is_color(widget, 100, 75, RED)
     assert not _is_color(widget, 150, 50, RED)
+
+
+@pytest.mark.parametrize(("pattern", "rises", "falls"), HATCHES)
+def test_qt_hatches_a_shape_in_its_fill_color_over_what_is_under_it(
+    qt_drawing: tuple[DrawingView, QDrawing], pattern: FillPattern, *, rises: bool, falls: bool
+) -> None:
+    view, widget = qt_drawing
+    square = [(0.2, 0.1), (1.8, 0.1), (1.8, 0.9), (0.2, 0.9)]
+
+    view.shapes = [
+        PolygonShape(square, color=BLUE, fill=True),
+        PolygonShape(square, color=BLUE, fill=True, fill_color=RED, fill_pattern=pattern),
+    ]
+
+    image = widget.grab().toImage()
+    inside = {(x, y): image.pixelColor(x, y).name() for x in range(40, 160) for y in range(30, 70)}
+    assert set(inside.values()) == {RED, BLUE}
+    _assert_hatched(
+        {point for point, color in inside.items() if color == RED}, rises=rises, falls=falls
+    )
+
+
+def _period(starts: list[int]) -> int:
+    """Get the smallest shift that takes each start of a row's lines onto another."""
+    return next(
+        shift
+        for shift in range(1, starts[-1] - starts[0])
+        if all(start + shift in starts for start in starts if start + shift <= starts[-1])
+    )
+
+
+@pytest.mark.parametrize("pattern", [pattern for pattern, _rises, _falls in HATCHES])
+def test_qt_hatches_as_far_apart_on_a_screen_of_twice_the_pixels(
+    qt_drawing: tuple[DrawingView, QDrawing], pattern: FillPattern
+) -> None:
+    """Qt's pattern brushes are in the screen's pixels: half as far apart there."""
+    from qtpy.QtGui import QImage  # noqa: PLC0415 (Qt is optional)
+
+    view, widget = qt_drawing
+    square = [(0.2, 0.1), (1.8, 0.1), (1.8, 0.9), (0.2, 0.9)]
+    view.shapes = [
+        PolygonShape(square, color=BLUE, fill=True, fill_color=RED, fill_pattern=pattern)
+    ]
+
+    periods: list[int] = []
+    for ratio in (1, 2):
+        image = QImage(widget.size() * ratio, QImage.Format.Format_ARGB32)
+        image.setDevicePixelRatio(ratio)
+        image.fill(0)
+        widget.render(image)
+        # a row where a cross's two lines are not halfway between each other's
+        row = [
+            image.pixelColor(x, 49 * ratio).name() == RED for x in range(40 * ratio, 160 * ratio)
+        ]
+        periods.append(_period([x for x in range(1, len(row)) if row[x] and not row[x - 1]]))
+
+    assert periods == [8, 16]
 
 
 @pytest.mark.parametrize("style", [LineStyle.DASHED, LineStyle.DOTTED, LineStyle.DASH_DOT])
@@ -799,6 +879,46 @@ async def test_textual_joins_a_polyline_s_points() -> None:
     assert rows[8][30] == " "
 
 
+#: the bit of each dot of a braille character, by row, then column (Unicode's order)
+_BRAILLE_DOTS = ((0x01, 0x08), (0x02, 0x10), (0x04, 0x20), (0x40, 0x80))
+
+
+def _dots(rows: list[str]) -> set[tuple[int, int]]:
+    """Get the dots drawn in braille rows, across and down."""
+    return {
+        (column * 2 + across, row * 4 + down)
+        for row, text in enumerate(rows)
+        for column, character in enumerate(text)
+        if 0x2800 <= ord(character) <= 0x28FF
+        for down, bits in enumerate(_BRAILLE_DOTS)
+        for across, bit in enumerate(bits)
+        if (ord(character) - 0x2800) & bit
+    }
+
+
+@pytest.mark.parametrize(("pattern", "rises", "falls"), HATCHES)
+@pytest.mark.parametrize("over_fill", [True, False])
+@pytest.mark.asyncio
+async def test_textual_hatches_a_shape_in_its_fill_color_clearing_the_dots_between(
+    pattern: FillPattern, *, rises: bool, falls: bool, over_fill: bool
+) -> None:
+    """A cell has one color: a fill under the hatch, its dots kept, would look solid."""
+    square = [(16, 8), (64, 8), (64, 56), (16, 56)]
+    under = [PolygonShape(square, color=BLUE, fill=True)] if over_fill else []
+
+    rows, strips = await _textual_rows(
+        [
+            *under,
+            PolygonShape(square, color=BLUE, fill=True, fill_color=RED, fill_pattern=pattern),
+        ]
+    )
+
+    inside = {(x, y) for x, y in _dots(rows) if 20 <= x < 60 and 12 <= y < 52}
+    assert 0 < len(inside) < 40 * 40 / 2
+    _assert_hatched(inside, rises=rises, falls=falls)
+    assert _color_at(strips[8], 20) == RED
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("end_x", "ticks"), [(70, 2), (90, 1)])  # 90: past the bounds
 async def test_textual_draws_a_dimension_s_ticks_and_its_label_below(
@@ -840,6 +960,7 @@ async def test_textual_draws_an_arrow_s_head_at_its_end_only() -> None:
     [
         LineShape((-500, -500), (-400, -400)),  # no side of the view crossed
         LineShape((0, -400), (79, -400)),  # level with the view, under it
+        PolygonShape([(-500, 10), (-400, 10), (-400, 50)], fill=True),  # on its rows, left of it
     ],
 )
 @pytest.mark.asyncio
@@ -854,6 +975,24 @@ async def test_textual_draws_the_part_in_view_of_a_line_reaching_far_outside() -
     rows, _ = await _textual_rows([LineShape((-1e12, 61.5), (1e12, 61.5))])
 
     assert rows[0] == "⠤" * 40
+
+
+@pytest.mark.parametrize(
+    ("points", "inside"),
+    [
+        # a line's cut, from one end to the other, loses a row of 1e300 dots in its sums
+        ([(-1e300, 0), (1e300, 0), (1e300, 64), (-1e300, 64)], "⣿"),
+        # its rows' right ends past what a float holds: left blank, as such a line is
+        ([(-1e308, 0), (1e308, 64), (-1e308, 64)], " "),
+    ],
+)
+@pytest.mark.asyncio
+async def test_textual_fills_the_part_in_view_of_a_shape_reaching_far_outside(
+    points: list[tuple[float, float]], inside: str
+) -> None:
+    rows, _ = await _textual_rows([PolygonShape(points, fill=True)])
+
+    assert rows[8][20] == inside
 
 
 @pytest.mark.asyncio
@@ -1412,6 +1551,56 @@ def test_the_web_fills_a_shape_only_when_asked() -> None:
 
     assert [a["fill"] for a in circles] == [RED, "none", BLUE, "none"]
     assert [a["stroke"] for a in circles] == [RED] * 4
+
+
+def _slopes(path: str) -> set[int]:
+    """Get the directions of the lines of a path of `M x,y L x,y` pairs, y going down."""
+    numbers = [float(n) for n in re.findall(r"-?[\d.]+", path)]
+    return {
+        int(math.copysign(1, (y2 - y1) / (x2 - x1))) for x1, y1, x2, y2 in zip(*[iter(numbers)] * 4)
+    }
+
+
+def test_the_web_hatches_a_shape_under_its_line_each_with_a_pattern_of_its_own() -> None:
+    """Its pattern and its clip: the browser alone shows that the hatch lies inside."""
+    shapes: list[Shape] = [
+        PolygonShape(
+            [(0, 0), (1, 4), (2, 0)],
+            color=RED,
+            fill=True,
+            fill_color=BLUE,
+            fill_pattern=FillPattern.HATCHED,
+        ),
+        *(
+            CircleShape((5 + 4 * index, 5), 1, color=RED, fill=True, fill_pattern=pattern)
+            for index, (pattern, _rises, _falls) in enumerate(HATCHES)
+        ),
+    ]
+
+    elements = _web(DrawingView(shapes=shapes, bounds=(0, 0, 20, 10))).elements
+
+    ids = {tag: [a["id"] for t, a in elements if t == tag] for tag in ("pattern", "clippath")}
+    rects = [a for tag, a in elements if tag == "rect"]
+    assert [(a["fill"], a["clip-path"]) for a in rects] == [
+        (f"url(#{pattern})", f"url(#{clip})")
+        for pattern, clip in zip(ids["pattern"], ids["clippath"])
+    ]
+    assert len(set(ids["pattern"] + ids["clippath"])) == 8
+    paths = [a for tag, a in elements if tag == "path"]
+    assert [a["stroke"] for a in paths] == [BLUE, RED, RED, RED]
+    # y going down, a line that rises to the right goes to a lower y
+    expected = [{-1}] + [
+        {slope for slope, drawn in ((-1, rises), (1, falls)) if drawn}
+        for _pattern, rises, falls in HATCHES
+    ]
+    assert [_slopes(a["d"]) for a in paths] == expected
+    # its inside as shares of the drawing, from its top left; then its line, over the hatch
+    inside, outline = (a for tag, a in elements if tag == "polygon")
+    assert inside == {"points": "0,1 0.05,0.6 0.1,1"}
+    # the first circle: at (5, 5) in 20 by 10, radius 1
+    ellipse = next(a for tag, a in elements if tag == "ellipse")
+    assert ellipse == {"cx": "0.25", "cy": "0.5", "rx": "0.05", "ry": "0.1"}
+    assert (outline["fill"], outline["stroke"]) == ("none", RED)
 
 
 def test_the_web_points_an_arrow_s_head_along_its_line_at_its_end() -> None:
