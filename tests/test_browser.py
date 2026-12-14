@@ -2538,7 +2538,8 @@ def test_open_over_unsaved_changes_asks_then_shows_the_study_opened(
 
     expect(dialog).to_be_hidden()
     expect(name).to_have_value("Alice")
-    expect(page.locator("footer")).to_have_text("Hello, Alice!")
+    # the greeting of the study replaced, cleared: a study holds no message
+    expect(page.locator("footer")).to_have_text("")
 
 
 def test_a_file_the_app_gives_downloads_once_and_the_page_stays(browser: Browser) -> None:
@@ -2697,7 +2698,7 @@ def test_a_reload_server_s_page_reloads_on_its_session_once_the_server_restarts(
 
     # the server's page, the session the previous process left
     expect(page.get_by_label("Name")).to_have_value("Bob")
-    expect(page.locator("footer")).to_have_text("Hello, Bob!")
+    expect(page.locator("footer")).to_have_text("")  # a passing message: not kept
     context.close()
 
 

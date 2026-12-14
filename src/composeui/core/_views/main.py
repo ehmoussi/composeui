@@ -286,6 +286,16 @@ def _apply_state(view: View, data: dict[str, Any]) -> None:
             setattr(current_view, f.name, value)
 
 
+def _clear_messages(view: View) -> None:
+    """Clear the message of each status bar under `view`: it told of the study replaced."""
+    views = deque([view])
+    while len(views) > 0:
+        current = views.popleft()
+        if isinstance(current, StatusBar):
+            current.clear_message()
+        views.extend(current.children_views)
+
+
 def _show_checked(view: View) -> None:
     """Show the views of each check box under `view` as the box is: a study's done loading.
 
@@ -700,7 +710,11 @@ class MainView(View):
         if adapt is not None:
             data = adapt(data)
         self.jobs.drop()  # working for the study replaced
-        _apply_state(self, data)
+        # one batch: the reactive methods run once, on the new study, after the clear; one
+        # may show a message about it
+        with batch():
+            _clear_messages(self)
+            _apply_state(self, data)
         # the study saved the `is_enabled` of the views that the tasks own (`Task.disables`,
         # `cancel_with`) as it was, e.g. during a run: set it again. The method is private
         # because only an opened study needs it; public, it would be an API that apps have no
@@ -757,7 +771,11 @@ class MainView(View):
         _check_main_thread("MainView.reset_state")
         initial = self._initial_view()
         self.jobs.drop()  # working for the study replaced
-        _reset_state(self, initial)
+        # one batch: the reactive methods run once, on the new study, after the clear; one
+        # may show a message about it
+        with batch():
+            _clear_messages(self)
+            _reset_state(self, initial)
         _show_checked(self)
         # the new view's text is as written in the code
         _retranslate(self, self._tr)
@@ -822,10 +840,8 @@ class MainView(View):
     def _study_mark(self, state: Any = None) -> tuple[str, int]:
         """Get the study's mark, of the views' `state` (`state_data`) if given, else now's."""
         views = dict(self.state_data() if state is None else state)
-        # the name of the user's file, which the web's Save keeps apart from what it writes,
-        # and a passing message, e.g. why Open failed
+        # the name of the user's file, which the web's Save keeps apart from what it writes
         views.pop("state_filepath", None)
-        views["status_bar"] = {k: v for k, v in views["status_bar"].items() if k != "message"}
         digest = hashlib.blake2b(json.dumps(views).encode(), digest_size=16).hexdigest()
         model = None if self._model_reference is None else self._model_reference()
         return digest, 0 if model is None else model.data_version

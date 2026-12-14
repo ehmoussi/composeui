@@ -1522,6 +1522,9 @@ def test_an_idle_session_goes_to_disk_and_its_page_reloads_into_it_as_it_was(
     assert 'value="Bob"' in reloaded
     assert len(app.session_views) == 2  # built again, and opened
     assert app.session_views[1].browser_id == app.session_views[0].browser_id
+    # the greeting, a passing message: not saved, so no timer it lost leaves it shown
+    assert app.session_views[0].status_bar.message == "Hello, Bob!"
+    assert app.session_views[1].status_bar.message == ""
 
 
 class _UnclosableModel(_ReleasedModel):
