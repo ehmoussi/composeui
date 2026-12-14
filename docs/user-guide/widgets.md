@@ -913,13 +913,14 @@ What each backend does:
 
 ### When the copy is deleted
 
-The session keeps its copy while the view holds the file. After the view's next upload, or after
-`clear()`, the session deletes the copy once the main view's [jobs](threads.md) are over. When
-another view shows the file's path, such as a view that the app gave the files to, a path field or
-a table's path cell, the copy stays until the session ends. The copies of a choice of several
-files stay and go together. So a job can read a large file, even if the user uploads another one
-before the job opens it. If that job's result no longer matters, cancel it, or start the next one
-with `Task.start_latest`, so that the copy goes sooner.
+The session keeps its copy while the view holds the file. After the view's next upload, after
+`clear()`, or after the app replaces the view on a page not shown yet, the session deletes the copy
+once the main view's [jobs](threads.md) are over. When another view shows the file's path, such as
+a view that the app gave the files to, a path field or a table's path cell, the copy stays until the
+session ends. The copies of a choice of several files stay and go together. So a job can read a
+large file, even if the user uploads another one before the job opens it. If that job's result no
+longer matters, cancel it, or start the next one with `Task.start_latest`, so that the copy goes
+sooner.
 
 While a job runs, each replaced copy stays on the disk. A thread that the app starts itself is not
 a job: the session can delete the file that this thread reads.

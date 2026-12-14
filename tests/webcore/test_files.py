@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import gc
 import os
 import shutil
 import sys
@@ -29,11 +30,14 @@ from composeui.core.registry import RendererType
 from composeui.core.view import (
     CellWidget,
     FilePathInputView,
+    FileUploadView,
     LabelRowFilePathInputView,
     LabelRowFileUploadView,
+    ListView,
     MainView,
     TableView,
     UploadedFile,
+    View,
     child,
     define_view,
 )
@@ -365,6 +369,40 @@ def test_an_upload_stays_while_a_field_shows_its_path_through_the_uploads_link(
     assert is_kept
 
 
+def _clear_shapes(main_view: DataFileMainView) -> None:
+    main_view.form.shapes.clear()
+
+
+def _give_shapes_other_files(main_view: DataFileMainView) -> None:
+    # the app's file, next to the uploads' folders
+    roads = main_view.form.shapes.files[0].path.parent.parent / "roads.shp"
+    roads.write_bytes(b"1")
+    main_view.form.shapes.files = (UploadedFile("roads.shp", 1, "", roads),)
+
+
+@pytest.mark.parametrize("change", [_clear_shapes, _give_shapes_other_files])
+def test_the_upload_of_several_files_goes_once_the_view_holds_others_or_none(
+    change: Callable[[DataFileMainView], None], tmp_path: Path
+) -> None:
+    """The app clears the view, or gives it files of its own: the next request removes them."""
+    main_view = DataFileMainView()
+    main_view.form.shapes.extensions = {}
+    session = WebSession(main_view)
+    received = []
+    for name in ("roads.shp", "roads.dbf"):
+        file = tmp_path / name
+        file.write_bytes(b"1")
+        received.append(ReceivedFile(name, "", file))
+    session.pick_files(_part(main_view.form.shapes, "field").widget_id, received)
+    uploads = [file.path for file in main_view.form.shapes.files]
+    change(main_view)
+    session.poll_jobs()  # the next request, with no job running
+    are_kept = [path.exists() for path in uploads]
+    session.close()
+
+    assert are_kept == [False, False]
+
+
 def test_a_cell_s_upload_stays_while_a_field_shows_its_path() -> None:
     """The app copied it: the table's next uploads leave it, until no view shows it."""
     main_view = _CopiesMainView()
@@ -383,6 +421,40 @@ def test_a_cell_s_upload_stays_while_a_field_shows_its_path() -> None:
     session.close()
 
     assert (is_kept, is_left) == (True, False)
+
+
+@define_view
+class _UploadsList(ListView[str]):
+    @override
+    def build_item(self, item: str) -> View:
+        return FileUploadView()
+
+
+@define_view
+class _UploadsListMainView(MainView):
+    uploads: _UploadsList = Factory(_UploadsList)
+
+
+def test_a_file_upload_that_a_list_removed_keeps_its_file_until_the_session_ends() -> None:
+    """The app may still read it: the app deletes its own files."""
+    main_view = _UploadsListMainView()
+    main_view.uploads.items = ["mesh"]
+    session = WebSession(main_view)
+    (record,) = main_view.uploads.item_views
+    assert isinstance(record, FileUploadView)
+    _pick_file(session, _widget_id(record.renderer), "mesh.med", b"1")
+    assert record.file is not None
+    upload = record.file.path
+    del record
+
+    main_view.uploads.items = []
+    gc.collect()  # the record's view: in a cycle, with its signals
+    session.poll_jobs()  # the next request, with no job running
+    is_kept = upload.exists()
+    session.close()
+
+    assert is_kept
+    assert not upload.exists()
 
 
 @contextlib.contextmanager
