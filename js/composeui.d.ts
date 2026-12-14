@@ -75,6 +75,8 @@ declare global {
     minimum?: number;
     maximum?: number;
   }
+  /* a line's style (`LineStyle`), by its name in lower case */
+  type LineStyleName = "solid" | "dashed" | "dotted" | "dash_dot";
   interface ChartSeriesSpec {
     name: string;
     kind: "line" | "scatter" | "bar" | "histogram";
@@ -82,6 +84,8 @@ declare global {
     fill: boolean;
     fill_color: string | null;
     step: boolean;
+    /* a line's own style; null: solid, dashed past the series' colors */
+    style: LineStyleName | null;
     whole: boolean;
     /* on the second y axis, `y2`: sent only when it is */
     on_y2?: boolean;
@@ -100,7 +104,7 @@ declare global {
     label: string;
     vertical: boolean;
     color: string | null;
-    style: "solid" | "dashed" | "dotted" | "dash_dot";
+    style: LineStyleName;
     /* a horizontal one at a y of the second y axis: sent only when it is */
     on_y2?: boolean;
   }

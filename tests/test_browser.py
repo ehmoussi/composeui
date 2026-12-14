@@ -56,6 +56,7 @@ from composeui.core.view import (
     HeatmapGrid,
     HeatmapView,
     LabelView,
+    LineStyle,
     ListView,
     MainView,
     MapView,
@@ -6495,6 +6496,38 @@ def test_a_line_is_drawn_over_the_bars_of_the_same_categories(chart_pages_page: 
         "element => ComposeUI.charts.drawn.get(element).scales.y.min"
     )
     assert y_min == 0
+
+
+@define_view
+class _DashedLinesMainView(MainView):
+    """A chart of nine lines: the first dashed as asked, the ninth past the series' colors."""
+
+    app_title = "Dashed lines"
+    chart: ChartView = child(
+        ChartView,
+        title="Runs",
+        series=[
+            Series.line("Forecast", [0, 1], [0, 0], style=LineStyle.DASHED),
+            *(Series.line(f"Run {index}", [0, 1], [index, index]) for index in range(1, 9)),
+        ],
+    )
+
+
+def test_a_line_dashed_as_asked_or_past_the_colors_has_the_same_dashes_on_a_dense_screen(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_DashedLinesMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url, device_scale_factor=2) as context:
+        page = context.new_page()
+        page.goto("/")
+        plot = page.locator("figure").filter(has_text="Runs").locator("[data-chart]")
+        expect(plot.locator("canvas")).to_have_count(1)
+        dashes = plot.evaluate(
+            "element => ComposeUI.charts.drawn.get(element).series.map(series => series.dash)"
+        )
+    # in CSS pixels, at two canvas pixels each; the lines between them solid
+    assert dashes[1] == dashes[9] == [12, 8]
+    assert dashes[2] is None
 
 
 #: how many of a chart's canvas pixels near a row of a y axis' value have a CSS color, from

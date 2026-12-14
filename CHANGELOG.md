@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `Series.line(..., style=...)` draws a line `DASHED`, `DOTTED`, `DASH_DOT` or `SOLID`
+  (`LineSeries.style`, a `LineStyle`), for example a forecast after the measured values, on Qt,
+  the web and in a report image. Textual draws it solid, as it does a reference line. Without a
+  style, a line is drawn as before: solid, and dashed past the eighth series.
+
 - `TableMixin.link_query(row, column)` gives the query of a link cell's page. A table overrides
   it to link to values that no column shows, such as a record's field or the id of the study that
   the table shows. Before, the query took only the row's cells (`CellWidget.query_columns`).

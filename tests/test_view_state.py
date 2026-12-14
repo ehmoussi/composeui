@@ -50,6 +50,7 @@ from composeui.core.view import (
     InputView,
     LabelRowIntInputView,
     LabelView,
+    LineStyle,
     ListSource,
     LogType,
     MainView,
@@ -574,7 +575,15 @@ def test_a_study_saved_before_a_series_had_its_kind_loads_its_charts_as_they_wer
 def test_a_study_keeps_each_series_of_its_kind_with_its_own_options() -> None:
     view = ChartPagesMainView()
     series: list[AnySeries] = [
-        Series.line("Inlet", [0, 1], [1, 3], fill=True, step=True, fill_color="#ffeeaa"),
+        Series.line(
+            "Inlet",
+            [0, 1],
+            [1, 3],
+            fill=True,
+            step=True,
+            fill_color="#ffeeaa",
+            style=LineStyle.DASH_DOT,
+        ),
         Series.scatter("Measured", [0], [2], color="#112233", on_y2=True),
         Series.bars("Count", [4, 5]),
         Series.histogram("Durations", [0, 10, 20], [1, 2]),

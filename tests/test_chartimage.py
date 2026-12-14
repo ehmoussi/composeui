@@ -37,6 +37,7 @@ from composeui.core.view import (
     ChartView,
     HeatmapGrid,
     HeatmapView,
+    LineStyle,
     ReferenceLine,
     Scale,
     Series,
@@ -303,6 +304,23 @@ def test_bars_without_categories_stand_at_their_x_on_a_linear_axis() -> None:
         pytest.approx((36, 8)),
     ]
     assert axes.get_xscale() == "linear"  # bars: never a log axis, even when asked
+
+
+def test_a_line_with_its_own_style_takes_it_over_its_place_s_pattern() -> None:
+    chart = ChartView(
+        series=[
+            # the first is solid, the second dashed, by their places
+            Series.line("Forecast", [0, 1], [0, 1], style=LineStyle.DASHED),
+            Series.line("Target", [0, 1], [1, 1], style=LineStyle.SOLID),
+            Series.line("Run", [0, 1], [2, 2]),
+        ]
+    )
+
+    (axes,) = chart_figure(chart).axes
+
+    forecast, target, run = axes.get_lines()
+    assert (forecast.get_linestyle(), target.get_linestyle()) == ("--", "-")
+    assert run.get_linestyle() == "--"  # by its place, the third
 
 
 def test_many_series_are_named_beside_the_data() -> None:
