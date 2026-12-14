@@ -20,7 +20,14 @@ if TYPE_CHECKING:
 
     from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal
-    from composeui.core.view import Axis, BarMode, HeatmapGrid, ReferenceLine, Series, Slice
+    from composeui.core.view import (
+        AnySeries,
+        Axis,
+        BarMode,
+        HeatmapGrid,
+        ReferenceLine,
+        Slice,
+    )
 
 
 class ChartViewLike(ViewLike, Protocol):
@@ -28,7 +35,7 @@ class ChartViewLike(ViewLike, Protocol):
     x: Axis
     y: Axis
     y2: Axis
-    series: list[Series]
+    series: list[AnySeries]
     reference_lines: list[ReferenceLine]
     categories: list[str]
     bar_mode: BarMode
@@ -95,7 +102,7 @@ class TextualChartRenderer(TextualWidgetRenderer[ChartViewLike, ComposeChart]):
 
     @staticmethod
     def _refresh_series(
-        _view: ChartViewLike, rendered_object: ComposeChart, value: list[Series]
+        _view: ChartViewLike, rendered_object: ComposeChart, value: list[AnySeries]
     ) -> None:
         rendered_object.series = value
         rendered_object.refresh()

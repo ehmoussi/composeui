@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from composeui.core.view import CellStyle, ChartKind, NodeMark
+from composeui.core.view import CellStyle, ChartKind, LineSeries, NodeMark
 from examples.pipechart import (
     MEASUREMENTS,
     NAN_COLOR,
@@ -94,8 +94,10 @@ def test_the_curves_tab_shows_hides_and_draws_each_curve(tmp_path: Path) -> None
     curves.emit_cell_edited(0, 2, "Steps")
     curves.emit_cell_edited(1, 2, "Line")
     computed, measured = view.chart.series
-    assert (computed.kind, computed.step) == (ChartKind.LINE, True)
-    assert (measured.kind, measured.step) == (ChartKind.LINE, False)
+    assert isinstance(computed, LineSeries)
+    assert computed.step
+    assert isinstance(measured, LineSeries)
+    assert not measured.step
 
     # a study keeps the curves hidden, to show them again once loaded
     curves.check_all(0, is_checked=False)

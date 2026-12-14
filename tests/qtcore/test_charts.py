@@ -33,7 +33,6 @@ from composeui.core.chartcolors import OVERLAID_OPACITY, REST_COLORS, SERIES_COL
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     BarMode,
-    ChartKind,
     ChartView,
     HeatmapGrid,
     HeatmapView,
@@ -219,7 +218,10 @@ def test_a_scatter_series_is_drawn_as_dots_over_the_lines(qtbot: QtBot) -> None:
     assert measured.opts["symbolBrush"].color().name() == SERIES_COLORS[False][1]
     assert chart.legend_names() == ["D = 50 mm", "Measured, D = 50 mm"]
 
-    view.chart.series = [attrs.evolve(curve, kind=ChartKind.SCATTER) for curve in view.chart.series]
+    view.chart.series = [
+        Series.scatter(curve.name, curve.x, curve.y, color=curve.color)
+        for curve in view.chart.series
+    ]
     assert model.opts["symbol"] == "o"
     assert model.opts["pen"].style() == Qt.PenStyle.NoPen
 
@@ -260,7 +262,9 @@ def test_a_bar_chart_groups_a_bar_per_series_in_each_category(qtbot: QtBot) -> N
 
     energy = view.router.chart.energy
     # its series as curves again, over the same categories
-    energy.series = [attrs.evolve(curve, kind=ChartKind.LINE) for curve in energy.series]
+    energy.series = [
+        Series.line(curve.name, curve.x, curve.y, color=curve.color) for curve in energy.series
+    ]
     assert sum(isinstance(item, pg.PlotDataItem) for item in plot.items) == 2
     assert not any(isinstance(item, pg.BarGraphItem) for item in plot.items)
     assert plot.getAxis("bottom")._tickLevels == ticks  # noqa: SLF001 (pyqtgraph has no public call for the ticks)
@@ -295,7 +299,9 @@ def test_a_line_is_drawn_over_the_bars_of_the_same_categories(qtbot: QtBot) -> N
 
     orders = view.router.chart.orders
     # the line as bars too: its item replaced, and a third of the room each
-    orders.series = [attrs.evolve(curve, kind=ChartKind.BAR) for curve in orders.series]
+    orders.series = [
+        Series.bars(curve.name, curve.y, x=curve.x, color=curve.color) for curve in orders.series
+    ]
     bars = [item for item in plot.items if isinstance(item, pg.BarGraphItem)]
     assert not any(isinstance(item, pg.PlotDataItem) for item in plot.items)
     assert [item.opts["width"] for item in bars] == [pytest.approx(0.8 / 3)] * 3

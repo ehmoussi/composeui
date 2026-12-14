@@ -24,14 +24,20 @@ adds points does the same. The study saves the series.
 
 ## Kinds of chart
 
-Four functions make a series, each of one kind (its `kind`, a `ChartKind`):
+Four functions make a series. Each series is of one kind, and each kind has its own class,
+with the options of that kind only:
 
-- `Series.line(name, x, y)` joins the points with a line. A NaN leaves a gap in the line.
-- `Series.scatter(name, x, y)` draws the points as dots, for example measurements over the
-  curve of a model.
-- `Series.bars(name, values)` draws a bar for each value.
-- `Series.histogram(name, edges, heights)` draws a bar across each bin, from one edge to the
-  next (see [Histograms](#histograms)).
+- `Series.line(name, x, y)` makes a `LineSeries`, which joins the points with a line. A NaN
+  leaves a gap in the line.
+- `Series.scatter(name, x, y)` makes a `ScatterSeries`, which draws the points as dots, for
+  example measurements over the curve of a model.
+- `Series.bars(name, values)` makes a `BarSeries`, which draws a bar for each value.
+- `Series.histogram(name, edges, heights)` makes a `HistogramSeries`, which draws a bar across
+  each bin, from one edge to the next (see [Histograms](#histograms)).
+
+`Series` is their base class. `ChartView.series` holds an `AnySeries`, one of the four classes.
+Code that draws each kind in its own way uses `isinstance`, so that mypy knows the options of
+each series. A series' `kind` (a `ChartKind`) also names its kind.
 
 ![Grouped Shop and Online bars appear with a Target line](../images/guide/grouped-bars-web.png)
 
@@ -63,8 +69,9 @@ orders: ChartView = child(
   Without categories, the x is a value of the x axis. The bars then share the smallest step
   between two x.
 - **Another kind for a series.** A `Series` does not change. Its `x` and `y` raise a
-  `TypeError` on `append` and the like. To draw a series as another kind, or with other
-  points, make a new one: `attrs.evolve(series, kind=ChartKind.SCATTER)`.
+  `TypeError` on `append` and the like. To draw a series as another kind, make a new one
+  with the function of that kind: `Series.scatter(series.name, series.x, series.y)`. To change
+  an option of its kind, use `attrs.evolve`, such as `attrs.evolve(line, step=True)`.
 - **Older studies.** Before, the chart held the kind. A study saved then opens with each
   series as the chart drew it.
 

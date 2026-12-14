@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from composeui.core.view import LineSeries
 from examples.batman import BLACK, YELLOW, BatmanMainView, is_in_bat
 
 
@@ -19,7 +20,7 @@ def test_a_click_says_whether_it_was_on_the_bat() -> None:
     assert names == ["Upper Oval", "Lower Oval", "Upper Edge", "Lower Edge"]
     # yellow under the bat in black, whatever the theme
     assert [series.color for series in view.chart.series] == [YELLOW, YELLOW, BLACK, BLACK]
-    assert all(series.fill for series in view.chart.series)
+    assert all(isinstance(series, LineSeries) and series.fill for series in view.chart.series)
 
     view.chart.clicked.emit(0, 0)
     assert view.message.text == "I'm Batman"

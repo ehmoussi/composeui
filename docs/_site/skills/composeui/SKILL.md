@@ -366,8 +366,10 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `y2` is a second y axis, at the right: put a series or a horizontal `ReferenceLine` on it
   with `on_y2=True`.
 - **Make a chart's series with `Series.line(name, x, y)`, `Series.scatter(name, x, y)`,
-  `Series.bars(name, values)` or `Series.histogram(name, edges, heights)`,** not
-  `Series(...)`. A chart mixes them, such as a line over bars. A histogram needs an x axis of
+  `Series.bars(name, values)` or `Series.histogram(name, edges, heights)`,** each of its own
+  class (`LineSeries`, `ScatterSeries`, `BarSeries`, `HistogramSeries`), with its kind's
+  options only. `chart.series` is a `list[AnySeries]`. A chart mixes them, such as a line over
+  bars. A histogram needs an x axis of
   numbers, not `categories`, and one height fewer than its edges; `histogram(samples, edges)`
   of `composeui.core.histogram` computes the heights.
   A `ChartView` has no `kind`: each series has its own. With `categories`, a series' x

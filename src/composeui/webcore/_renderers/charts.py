@@ -19,11 +19,12 @@ from composeui.core.chartcolors import OVERLAID_OPACITY, SERIES_COLORS
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
     BarMode,
-    ChartKind,
     ChartView,
     ColorLegendView,
     HeatmapGrid,
     HeatmapView,
+    HistogramSeries,
+    LineSeries,
     PieChartView,
 )
 from composeui.webcore.markup import Html
@@ -36,7 +37,7 @@ if TYPE_CHECKING:
     from composeui.core._views.charts import GridLabel
     from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal
-    from composeui.core.view import Axis, DrawnSlice, ReferenceLine, Series, Slice
+    from composeui.core.view import AnySeries, Axis, DrawnSlice, ReferenceLine, Series, Slice
     from composeui.webcore.rendertarget import RenderTarget
 
 
@@ -45,7 +46,7 @@ class ChartViewLike(ViewLike, Protocol):
     x: Axis
     y: Axis
     y2: Axis
-    series: list[Series]
+    series: list[AnySeries]
     reference_lines: list[ReferenceLine]
     categories: list[str]
     bar_mode: BarMode
@@ -104,13 +105,21 @@ def _chart_points(
     if any(a[0] > b[0] for a, b in zip(points, points[1:])):
         points.sort(key=lambda point: point[0])
     x, y = [point[0] for point in points], [point[1] for point in points]
-    if series.kind is ChartKind.HISTOGRAM:
+    if isinstance(series, HistogramSeries):
         return x, y
     return _thin(x, y, CHART_MAX_POINTS)
 
 
 #: how precise a time axis' times are, by the format they show in (`ChartView.time_format`)
 _TIME_PRECISIONS = {"%Y-%m-%d": "day", "%Y-%m-%d %H:%M": "minute", "%Y-%m-%d %H:%M:%S": "second"}
+
+
+def _line_spec(series: AnySeries) -> dict[str, Any]:
+    """Get how a series' line is drawn: a line's options, the others' none."""
+    if isinstance(series, LineSeries):
+        # a fill color of None: the color of its line
+        return {"fill": series.fill, "fill_color": series.fill_color, "step": series.step}
+    return {"fill": False, "fill_color": None, "step": False}
 
 
 def _add_y2(spec: dict[str, Any], view: ChartViewLike, lines: list[ReferenceLine]) -> None:
@@ -133,7 +142,7 @@ def _add_histograms(spec: dict[str, Any], view: ChartViewLike) -> None:
     The ends are in the order of the bins sent, each starting at its x.
     """
     for series, sent in zip(view.series, spec["series"]):
-        if series.kind is ChartKind.HISTOGRAM:
+        if isinstance(series, HistogramSeries):
             y_log = (view.y2 if series.on_y2 else view.y).is_log
             sent["ends"] = ChartView.bin_ends(series, y_log=y_log)
     for index in ChartView.overlaid(view.series, view.bar_mode):
@@ -260,10 +269,7 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
                     "kind": series.kind.name.lower(),
                     # None: the theme's
                     "color": series.color,
-                    "fill": series.fill,
-                    # None: the color of its line
-                    "fill_color": series.fill_color,
-                    "step": series.step,
+                    **_line_spec(series),
                     # its hovered values shown as integers, e.g. counts
                     "whole": ChartView.is_whole(series.y),
                 }

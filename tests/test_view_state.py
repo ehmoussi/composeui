@@ -30,6 +30,7 @@ from composeui.core.view import (
     CONVERTER,
     OMIT,
     ActionView,
+    AnySeries,
     Axis,
     BarMode,
     ChartKind,
@@ -43,6 +44,7 @@ from composeui.core.view import (
     FloatRangeSliderView,
     FloatSliderView,
     Frame,
+    HistogramSeries,
     HorizontalView,
     ImageView,
     InputView,
@@ -443,7 +445,7 @@ def test_a_histogram_puts_each_height_across_its_bin_and_is_a_study_s() -> None:
     durations = Series.histogram("Durations", (edge for edge in [0, 10, 20, 40]), [1, 2, 3])
     # each bin from its x to its end, which the next one starts at
     assert (durations.x, durations.ends, durations.y) == ([0, 10, 20], [10, 20, 40], [1, 2, 3])
-    assert CONVERTER.structure(CONVERTER.unstructure(durations), Series) == durations
+    assert CONVERTER.structure(CONVERTER.unstructure(durations), HistogramSeries) == durations
     days = [datetime.date(2026, 11, day) for day in (1, 8, 15)]
     weekly = Series.histogram("Visits", days, [5, 8])  # on a time axis
     assert weekly.ends[-1] - weekly.x[0] == 14 * 86400  # seconds
@@ -453,9 +455,6 @@ def test_a_histogram_puts_each_height_across_its_bin_and_is_a_study_s() -> None:
     for edges in ([0], [0, 10, 10], [0, 20, 10], [0, math.inf], [math.nan, 10]):
         with pytest.raises(ValueError, match="at least two finite, increasing edges"):
             Series.histogram("Durations", edges, [1] * (len(edges) - 1))
-    # its points' ends: a histogram's alone
-    with pytest.raises(ValueError, match="only a histogram's"):
-        attrs.evolve(Series.bars("Count", [1]), ends=[1])
 
 
 def test_a_histogram_s_bin_holds_its_start_and_the_last_one_its_end_too() -> None:
@@ -569,6 +568,65 @@ def test_a_study_saved_before_a_series_had_its_kind_loads_its_charts_as_they_wer
         ChartKind.BAR,
         ChartKind.LINE,
         ChartKind.BAR,
+    ]
+
+
+def test_a_study_keeps_each_series_of_its_kind_with_its_own_options() -> None:
+    view = ChartPagesMainView()
+    series: list[AnySeries] = [
+        Series.line("Inlet", [0, 1], [1, 3], fill=True, step=True, fill_color="#ffeeaa"),
+        Series.scatter("Measured", [0], [2], color="#112233", on_y2=True),
+        Series.bars("Count", [4, 5]),
+        Series.histogram("Durations", [0, 10, 20], [1, 2]),
+    ]
+    view.router.chart.chart.series = series
+
+    loaded = ChartPagesMainView()
+    loaded.load_state_data(view.state_data())
+
+    # each of its own class: equal series are of the same class
+    assert loaded.router.chart.chart.series == series
+    # in an app's field typed by their base class, or by a union with None, alike
+    saved = CONVERTER.unstructure(series)
+    assert CONVERTER.structure(saved, list[Series]) == series
+    assert CONVERTER.structure([*saved, None], list[Optional[AnySeries]]) == [*series, None]
+
+
+def test_a_study_saved_before_each_kind_of_series_had_its_class_loads_them() -> None:
+    view = ChartPagesMainView()
+    state = view.state_data()
+    # as saved then: each series with the options of every kind
+    options: dict[str, Any] = {
+        "color": None,
+        "on_y2": False,
+        "fill": False,
+        "fill_color": None,
+        "ends": [],
+    }
+    state["router"]["chart"]["chart"]["series"] = [
+        {
+            "name": "Inlet",
+            "x": [0, 1],
+            "y": [1, 3],
+            "kind": ChartKind.LINE.value,
+            "step": True,
+            **options,
+        },
+        {
+            "name": "Measured",
+            "x": [0],
+            "y": [2],
+            "kind": ChartKind.SCATTER.value,
+            "step": False,
+            **options,
+        },
+    ]
+
+    view.load_state_data(state)
+
+    assert view.router.chart.chart.series == [
+        Series.line("Inlet", [0, 1], [1, 3], step=True),
+        Series.scatter("Measured", [0], [2]),
     ]
 
 

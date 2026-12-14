@@ -20,17 +20,21 @@ import threading
 from typing import TYPE_CHECKING, Any, Union
 
 import attrs
+from typing_extensions import assert_never
 
 from composeui.core._views.charts import SECONDS_PER_DAY
 from composeui.core.chartcolors import OVERLAID_OPACITY
 from composeui.core.view import (
     BarMode,
-    ChartKind,
+    BarSeries,
     ChartView,
     ColorLegendView,
     HeatmapView,
+    HistogramSeries,
+    LineSeries,
     LineStyle,
     PieChartView,
+    ScatterSeries,
 )
 
 if TYPE_CHECKING:
@@ -453,10 +457,10 @@ def _draw_series(sides: dict[bool, Axes], chart: ChartView) -> list[Artist | Con
         axes = sides[series.on_y2]
         y_log = chart.y2.is_log if series.on_y2 else chart.y.is_log
         color = series.color or SERIES_COLORS[index % len(SERIES_COLORS)]
-        if series.is_bars:
+        if isinstance(series, (BarSeries, HistogramSeries)):
             xs, heights = ChartView.bars_of(series, chart.categories, y_log=y_log)
             widths: float | list[float]
-            if series.kind is ChartKind.HISTOGRAM:
+            if isinstance(series, HistogramSeries):
                 # a bar across each bin, from where it starts to where it ends
                 ends = ChartView.bin_ends(series, y_log=y_log)
                 places = [x * scale for x in xs]
@@ -486,7 +490,7 @@ def _draw_series(sides: dict[bool, Axes], chart: ChartView) -> list[Artist | Con
             continue
         x, y = ChartView.drawn_points(series, x_log=x_log, y_log=y_log)
         x = [value * scale for value in x]
-        if series.kind is ChartKind.SCATTER:
+        if isinstance(series, ScatterSeries):
             handles += axes.plot(
                 x,
                 y,
@@ -498,7 +502,7 @@ def _draw_series(sides: dict[bool, Axes], chart: ChartView) -> list[Artist | Con
                 color=color,
                 label=series.name,
             )
-        else:
+        elif isinstance(series, LineSeries):
             # a NaN is a gap in a matplotlib line too; its path simplification keeps what
             # shows at the figure's resolution, so a long series needs no thinning
             handles += axes.plot(
@@ -520,6 +524,8 @@ def _draw_series(sides: dict[bool, Axes], chart: ChartView) -> list[Artist | Con
                     linewidth=0,
                     step="post" if series.step else None,
                 )
+        else:
+            assert_never(series)
     return handles
 
 

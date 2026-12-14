@@ -231,9 +231,7 @@ def _samples() -> dict[str, Callable[[], v.View]]:
         "ToolBar": lambda: SampleToolbar(first=v.ActionView(text="Export"), title="Rooms"),
         "ChartView": lambda: v.ChartView(
             title="Room temperature",
-            series=[
-                v.Series("Studio", [9, 10, 11, 12, 13], [19, 20, 22, 21, 21], kind=v.ChartKind.LINE)
-            ],
+            series=[v.Series.line("Studio", [9, 10, 11, 12, 13], [19, 20, 22, 21, 21])],
             height=225,
         ),
         "PieChartView": lambda: v.PieChartView(

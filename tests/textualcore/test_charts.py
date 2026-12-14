@@ -19,9 +19,9 @@ from composeui.core import chartimage
 from composeui.core.chartcolors import REST_COLORS, series_color
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    AnySeries,
     Axis,
     BarMode,
-    ChartKind,
     HeatmapGrid,
     HeatmapView,
     ReferenceLine,
@@ -171,7 +171,8 @@ async def test_a_scatter_series_is_plotted_as_dots() -> None:
         assert plotted.lines == [True, False]  # a line, then dots
         assert len(plotted.x[1]) == len(MEASUREMENTS)
         view.chart.series = [
-            attrs.evolve(curve, kind=ChartKind.SCATTER) for curve in view.chart.series
+            Series.scatter(curve.name, curve.x, curve.y, color=curve.color)
+            for curve in view.chart.series
         ]
         await pilot.pause()
         chart.render()  # plotext's figure of the view now, not of the last paint
@@ -567,7 +568,7 @@ async def test_a_log_axis_plots_what_it_can_show() -> None:
 )
 @pytest.mark.asyncio
 async def test_a_chart_with_an_axis_without_values_is_plotted(
-    series: list[Series], lines: list[ReferenceLine], named: list[str]
+    series: list[AnySeries], lines: list[ReferenceLine], named: list[str]
 ) -> None:
     view = ChartPagesMainView()
     view.render(RendererType.TEXTUAL)

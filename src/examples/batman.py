@@ -19,6 +19,7 @@ from composeui.core.registry import RendererType
 from composeui.core.view import (
     ChartView,
     LabelView,
+    LineSeries,
     MainView,
     Series,
     child,
@@ -95,7 +96,7 @@ def _outline(
     name: str,
     pieces: tuple[tuple[float, float, Callable[[float], float]], ...],
     color: str,
-) -> Series:
+) -> LineSeries:
     """Get the edge drawn by `pieces`, filled down to 0 in `color`."""
     xs: list[float] = []
     for x_min, x_max, _curve in pieces:

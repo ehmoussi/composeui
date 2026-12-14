@@ -2,21 +2,28 @@
 
 from __future__ import annotations
 
+import abc
 import bisect
 import datetime
 import enum
 import math
+import types
 from typing import (
     TYPE_CHECKING,
     Any,
     Optional,
     Union,
+    get_args,
+    get_origin,
 )
 
 import attrs
+from cattrs.gen import make_dict_unstructure_fn
+from typing_extensions import assert_never, override
 
 from composeui.core._views.base import (
     _COLOR_PATTERN,
+    CONVERTER,
     OMIT,
     UI_TEXT,
     EnlargeMixin,
@@ -34,7 +41,7 @@ from composeui.core.translation import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
 
 def _to_floats(values: Iterable[float]) -> list[float]:
@@ -69,7 +76,7 @@ def _to_chart_values(values: Iterable[ChartValue]) -> list[float]:
 
 
 class ChartKind(enum.Enum):
-    """How a `Series` draws its points."""
+    """How a `Series` draws its points: its class's, which a study saves with it."""
 
     #: joined by a line, e.g. a result against time
     LINE = enum.auto()
@@ -78,7 +85,7 @@ class ChartKind(enum.Enum):
     #: as bars, one at each x: beside the other series' bars there, in a group
     BAR = enum.auto()
     #: as bins, e.g. a distribution: each a bar across its interval of the x axis, from
-    #: its x to its end (`Series.ends`)
+    #: its x to its end (`HistogramSeries.ends`)
     HISTOGRAM = enum.auto()
 
 
@@ -96,13 +103,22 @@ class BarMode(enum.Enum):
 BAR_GROUP_WIDTH = 0.8
 
 
+def _check_series_color(
+    series: Series, _attribute: attrs.Attribute[Any], color: Optional[str]
+) -> None:
+    if color is not None and _COLOR_PATTERN.fullmatch(color) is None:
+        msg = f"Cannot color the series {series.name!r} {color!r}: give it as #rrggbb."
+        raise ValueError(msg)
+
+
 @attrs.frozen
-class Series:
+class Series(abc.ABC):
     """A layer of a `ChartView`: its points, x against y, under `name` in the legend.
 
-    Make one with `line`, `scatter`, `bars` or `histogram`. A chart draws its series over
-    the same axes, e.g. a line over bars. A point whose x or y is NaN is not drawn: a line
-    has a gap there.
+    Make one with `line`, `scatter`, `bars` or `histogram`, each of its own class:
+    `LineSeries`, `ScatterSeries`, `BarSeries` or `HistogramSeries`, with its kind's options
+    alone. A chart draws its series over the same axes, e.g. a line over bars. A point whose
+    x or y is NaN is not drawn: a line has a gap there.
     """
 
     def _check_y(self, _attribute: attrs.Attribute[Any], y: list[float]) -> None:
@@ -110,17 +126,152 @@ class Series:
             msg = f"Cannot make the series {self.name!r}: {len(self.x)} x for {len(y)} y."
             raise ValueError(msg)
 
-    def _check_color(self, _attribute: attrs.Attribute[Any], color: Optional[str]) -> None:
-        if color is not None and _COLOR_PATTERN.fullmatch(color) is None:
-            msg = f"Cannot color the series {self.name!r} {color!r}: give it as #rrggbb."
+    #: the legend's entry
+    name: str
+    #: on a time axis (`Scale.TIME`), seconds since 1970 in UTC; given as dates or times too
+    x: list[float] = attrs.field(converter=_to_chart_values)
+    y: list[float] = attrs.field(converter=_to_floats, validator=[_check_y])
+    #: its color, as #rrggbb, the same in every theme, e.g. a logo's or a code's; None:
+    #: the backend's theme picks it
+    color: Optional[str] = attrs.field(default=None, kw_only=True, validator=[_check_series_color])
+    #: whether its y are on the chart's second y axis, `ChartView.y2`, at the right
+    on_y2: bool = attrs.field(default=False, kw_only=True)
+
+    @property
+    @abc.abstractmethod
+    def kind(self) -> ChartKind:
+        """Get how it is drawn, its class's: as a line, dots, bars or bins."""
+
+    @property
+    def is_bars(self) -> bool:
+        """Tell whether it is drawn as bars, standing on 0: a bar series' or a histogram's."""
+        return False
+
+    @staticmethod
+    def line(  # noqa: PLR0913 (a line's options, each by its name)
+        name: str,
+        x: Iterable[ChartValue],
+        y: Iterable[float],
+        *,
+        color: Optional[str] = None,
+        fill: bool = False,
+        step: bool = False,
+        fill_color: Optional[str] = None,
+        on_y2: bool = False,
+    ) -> LineSeries:
+        """Make a series drawn as a line through its points, e.g. a result against time."""
+        return LineSeries(
+            name, x, y, color=color, fill=fill, step=step, fill_color=fill_color, on_y2=on_y2
+        )
+
+    @staticmethod
+    def scatter(
+        name: str,
+        x: Iterable[ChartValue],
+        y: Iterable[float],
+        *,
+        color: Optional[str] = None,
+        on_y2: bool = False,
+    ) -> ScatterSeries:
+        """Make a series drawn as dots, e.g. measurements over a model's curve."""
+        return ScatterSeries(name, x, y, color=color, on_y2=on_y2)
+
+    @staticmethod
+    def bars(
+        name: str,
+        values: Iterable[float],
+        *,
+        x: Optional[Iterable[ChartValue]] = None,
+        color: Optional[str] = None,
+        on_y2: bool = False,
+    ) -> BarSeries:
+        """Make a series drawn as bars: a bar per value, in its chart's `categories` in order.
+
+        With `x`, a bar at each of them instead: a category's index, or a value of the x
+        axis of a chart without categories.
+        """
+        heights = list(values)
+        return BarSeries(
+            name, range(len(heights)) if x is None else x, heights, color=color, on_y2=on_y2
+        )
+
+    @staticmethod
+    def histogram(
+        name: str,
+        edges: Iterable[ChartValue],
+        heights: Iterable[float],
+        *,
+        color: Optional[str] = None,
+        on_y2: bool = False,
+    ) -> HistogramSeries:
+        """Make a series drawn as bins: a bar across each interval between two `edges`.
+
+        Give at least two finite, increasing edges, and a height per bin, one fewer than
+        the edges, e.g. those that `composeui.core.histogram.histogram` computes. On a time
+        axis (`Scale.TIME`), the edges can be dates or times.
+        """
+        bounds = _to_chart_values(edges)
+        values = list(heights)
+        if len(values) != len(bounds) - 1:
+            msg = (
+                f"Cannot make the histogram {name!r}: {len(bounds)} edges for {len(values)}"
+                " heights, one fewer than the edges."
+            )
             raise ValueError(msg)
+        return HistogramSeries(name, bounds[:-1], values, ends=bounds[1:], color=color, on_y2=on_y2)
+
+
+@attrs.frozen
+class LineSeries(Series):
+    """A `Series` drawn as a line through its points, e.g. a result against time."""
+
+    #: whether the area between its line and 0 is filled, e.g. a shape
+    fill: bool = attrs.field(default=False, kw_only=True)
+    #: whether its line holds each value until the next point, in steps, e.g. the jobs
+    #: running over time; with `fill`, a step area
+    step: bool = attrs.field(default=False, kw_only=True)
+    #: with `fill`, the area's color, as #rrggbb, e.g. a pale area under a strong line;
+    #: None: the color of its line
+    fill_color: Optional[str] = attrs.field(
+        default=None, kw_only=True, validator=[_check_series_color]
+    )
+
+    @property
+    @override
+    def kind(self) -> ChartKind:
+        return ChartKind.LINE
+
+
+@attrs.frozen
+class ScatterSeries(Series):
+    """A `Series` drawn as dots, e.g. measurements over a model's curve."""
+
+    @property
+    @override
+    def kind(self) -> ChartKind:
+        return ChartKind.SCATTER
+
+
+@attrs.frozen
+class BarSeries(Series):
+    """A `Series` drawn as bars, one at each x: beside the other series' bars there."""
+
+    @property
+    @override
+    def kind(self) -> ChartKind:
+        return ChartKind.BAR
+
+    @property
+    @override
+    def is_bars(self) -> bool:
+        return True
+
+
+@attrs.frozen
+class HistogramSeries(Series):
+    """A `Series` drawn as bins, e.g. a distribution: a bar across each interval of x."""
 
     def _check_ends(self, _attribute: attrs.Attribute[Any], ends: list[float]) -> None:
-        if self.kind is not ChartKind.HISTOGRAM:
-            if len(ends) > 0:
-                msg = f"Cannot end the points of the series {self.name!r}: only a histogram's."
-                raise ValueError(msg)
-            return
         edges = [*self.x, *ends[-1:]]
         if (
             len(ends) != len(self.x)
@@ -136,133 +287,85 @@ class Series:
             )
             raise ValueError(msg)
 
-    #: the legend's entry
-    name: str
-    #: on a time axis (`Scale.TIME`), seconds since 1970 in UTC; given as dates or times too
-    x: list[float] = attrs.field(converter=_to_chart_values)
-    y: list[float] = attrs.field(converter=_to_floats, validator=[_check_y])
-    #: how it is drawn: as a line, dots or bars
-    kind: ChartKind = attrs.field(kw_only=True)
-    #: its color, as #rrggbb, the same in every theme, e.g. a logo's or a code's; None:
-    #: the backend's theme picks it
-    color: Optional[str] = attrs.field(default=None, kw_only=True, validator=[_check_color])
-    #: whether the area between its line and 0 is filled, e.g. a shape
-    fill: bool = attrs.field(default=False, kw_only=True)
-    #: whether its line holds each value until the next point, in steps, e.g. the jobs
-    #: running over time; with `fill`, a step area
-    step: bool = attrs.field(default=False, kw_only=True)
-    #: with `fill`, the area's color, as #rrggbb, e.g. a pale area under a strong line;
-    #: None: the color of its line
-    fill_color: Optional[str] = attrs.field(default=None, kw_only=True, validator=[_check_color])
-    #: whether its y are on the chart's second y axis, `ChartView.y2`, at the right
-    on_y2: bool = attrs.field(default=False, kw_only=True)
-    #: a histogram's: where each bin ends, the next one's x; empty for the other kinds
+    #: where each bin ends, the next one's x: each bin runs from its x to its end
     ends: list[float] = attrs.field(
-        factory=list, kw_only=True, converter=_to_chart_values, validator=[_check_ends]
+        kw_only=True, converter=_to_chart_values, validator=[_check_ends]
     )
 
     @property
+    @override
+    def kind(self) -> ChartKind:
+        return ChartKind.HISTOGRAM
+
+    @property
+    @override
     def is_bars(self) -> bool:
-        """Tell whether it is drawn as bars, standing on 0: a bar series' or a histogram's."""
-        return self.kind in (ChartKind.BAR, ChartKind.HISTOGRAM)
+        return True
 
-    @classmethod
-    def line(  # noqa: PLR0913 (a line's options, each by its name)
-        cls,
-        name: str,
-        x: Iterable[ChartValue],
-        y: Iterable[float],
-        *,
-        color: Optional[str] = None,
-        fill: bool = False,
-        step: bool = False,
-        fill_color: Optional[str] = None,
-        on_y2: bool = False,
-    ) -> Series:
-        """Make a series drawn as a line through its points, e.g. a result against time."""
-        return cls(
-            name,
-            x,
-            y,
-            kind=ChartKind.LINE,
-            color=color,
-            fill=fill,
-            step=step,
-            fill_color=fill_color,
-            on_y2=on_y2,
-        )
 
-    @classmethod
-    def scatter(
-        cls,
-        name: str,
-        x: Iterable[ChartValue],
-        y: Iterable[float],
-        *,
-        color: Optional[str] = None,
-        on_y2: bool = False,
-    ) -> Series:
-        """Make a series drawn as dots, e.g. measurements over a model's curve."""
-        return cls(name, x, y, kind=ChartKind.SCATTER, color=color, on_y2=on_y2)
+#: the origins of a union's type: `Union[...]`, and `X | Y` from Python 3.10
+_UNIONS = (Union, getattr(types, "UnionType", Union))
 
-    @classmethod
-    def bars(
-        cls,
-        name: str,
-        values: Iterable[float],
-        *,
-        x: Optional[Iterable[ChartValue]] = None,
-        color: Optional[str] = None,
-        on_y2: bool = False,
-    ) -> Series:
-        """Make a series drawn as bars: a bar per value, in its chart's `categories` in order.
+#: a series of a `ChartView`, of one of the kinds: a decision on its kind names each class
+AnySeries = Union[LineSeries, ScatterSeries, BarSeries, HistogramSeries]
 
-        With `x`, a bar at each of them instead: a category's index, or a value of the x
-        axis of a chart without categories.
-        """
-        heights = list(values)
-        return cls(
-            name,
-            range(len(heights)) if x is None else x,
-            heights,
-            kind=ChartKind.BAR,
-            color=color,
-            on_y2=on_y2,
-        )
 
-    @classmethod
-    def histogram(
-        cls,
-        name: str,
-        edges: Iterable[ChartValue],
-        heights: Iterable[float],
-        *,
-        color: Optional[str] = None,
-        on_y2: bool = False,
-    ) -> Series:
-        """Make a series drawn as bins: a bar across each interval between two `edges`.
+#: the function that saves the fields of each class of `Series`, made at its first save
+_SERIES_FIELDS: dict[type[Series], Callable[[Series], dict[str, Any]]] = {}
 
-        Give at least two finite, increasing edges, and a height per bin, one fewer than
-        the edges, e.g. those that `composeui.core.histogram.histogram` computes. On a time
-        axis (`Scale.TIME`), the edges can be dates or times.
-        """
-        bounds = _to_chart_values(edges)
-        values = list(heights)
-        if len(values) != len(bounds) - 1:
-            msg = (
-                f"Cannot make the histogram {name!r}: {len(bounds)} edges for {len(values)}"
-                " heights, one fewer than the edges."
-            )
-            raise ValueError(msg)
-        return cls(
-            name,
-            bounds[:-1],
-            values,
-            kind=ChartKind.HISTOGRAM,
-            ends=bounds[1:],
-            color=color,
-            on_y2=on_y2,
-        )
+
+def _unstructure_series(series: Series) -> dict[str, Any]:
+    """Get a series as a study saves it: its fields, and its kind, which names its class.
+
+    The fields by their types, as cattrs does: a list of floats as it is, not point by point.
+    """
+    cls = type(series)
+    fields = _SERIES_FIELDS.get(cls)
+    if fields is None:  # two threads at once make the same function
+        attrs.resolve_types(cls)
+        fields = _SERIES_FIELDS[cls] = make_dict_unstructure_fn(cls, CONVERTER)
+    return {**fields(series), "kind": series.kind.value}
+
+
+def _is_series_type(cls: object) -> bool:
+    """Tell whether a saved value of type `cls` is a series: `Series`, or a union of its classes.
+
+    A union may hold None too, e.g. `Optional[AnySeries]`. A class of `Series` alone loads
+    as cattrs loads any class.
+    """
+    if cls is Series:
+        return True
+    if get_origin(cls) not in _UNIONS:
+        return False
+    return all(
+        isinstance(member, type) and issubclass(member, Series)
+        for member in get_args(cls)
+        if member is not type(None)
+    )
+
+
+def _structure_series(data: Optional[Mapping[str, Any]], _type: object) -> Optional[AnySeries]:
+    """Get a saved series as the class its kind names; the fields of another kind are left."""
+    if data is None:  # a series' optional field
+        return None
+    kind = ChartKind(data["kind"])
+    if kind is ChartKind.LINE:
+        return CONVERTER.structure(data, LineSeries)
+    if kind is ChartKind.SCATTER:
+        return CONVERTER.structure(data, ScatterSeries)
+    if kind is ChartKind.BAR:
+        return CONVERTER.structure(data, BarSeries)
+    if kind is ChartKind.HISTOGRAM:
+        return CONVERTER.structure(data, HistogramSeries)
+    assert_never(kind)
+
+
+# each class of `Series` by its base: cattrs looks a class up by its bases, before the
+# factories of `main.py`
+CONVERTER.register_unstructure_hook(Series, _unstructure_series)
+# `Series` is abstract, and a union of its classes with the same fields cattrs doesn't tell
+# apart on its own: by the kind saved, whatever the type of the field
+CONVERTER.register_structure_hook_func(_is_series_type, _structure_series)
 
 
 class LineStyle(enum.Enum):
@@ -451,7 +554,7 @@ def _check_histograms(view: View, attribute: attrs.Attribute[Any], value: object
     chart = {name: getattr(view, name) for name in ("series", "categories", "bar_mode")}
     chart[attribute.name] = value
     name = type(view).__name__
-    histograms = [curve for curve in chart["series"] if curve.kind is ChartKind.HISTOGRAM]
+    histograms = [curve for curve in chart["series"] if isinstance(curve, HistogramSeries)]
     if len(histograms) > 0 and len(chart["categories"]) > 0:
         msg = (
             f"Cannot show the histogram {histograms[0].name!r} in a {name} of categories: its"
@@ -461,7 +564,7 @@ def _check_histograms(view: View, attribute: attrs.Attribute[Any], value: object
     if chart["bar_mode"] is not BarMode.STACKED:
         return
     # a stack by y axis, on the bins of its first histogram
-    firsts: dict[bool, Series] = {}
+    firsts: dict[bool, HistogramSeries] = {}
     for curve in histograms:
         first = firsts.setdefault(curve.on_y2, curve)
         if (curve.x, curve.ends) != (first.x, first.ends):
@@ -524,8 +627,9 @@ class ChartView(EnlargeMixin, View):
     y: Axis = attrs.field(factory=Axis, validator=[_check_value_axis], metadata={UI_TEXT: True})
     #: the second y axis, at the right, of the series and reference lines with `on_y2`
     y2: Axis = attrs.field(factory=Axis, validator=[_check_value_axis], metadata={UI_TEXT: True})
-    series: list[Series] = attrs.field(
-        factory=list[Series], validator=[_check_horizontal, _check_histograms]
+    #: its layers, each of its kind's class (see `Series`)
+    series: list[AnySeries] = attrs.field(
+        factory=list[AnySeries], validator=[_check_horizontal, _check_histograms]
     )
     #: lines at values, e.g. a limit, drawn over the series
     reference_lines: list[ReferenceLine] = attrs.field(
@@ -561,7 +665,7 @@ class ChartView(EnlargeMixin, View):
     range_selected: Signal[float, float] = attrs.Factory(Signal[float, float])
 
     @staticmethod
-    def is_x_log(x: Axis, categories: list[str], series: list[Series]) -> bool:
+    def is_x_log(x: Axis, categories: list[str], series: Sequence[Series]) -> bool:
         """Tell whether the x axis is drawn as a log axis: not one of categories or bars.
 
         Takes the chart's values, as a renderer refreshes each before the view holds it.
@@ -706,7 +810,7 @@ class ChartView(EnlargeMixin, View):
         ]
 
     @staticmethod
-    def has_y2(series: list[Series], lines: list[ReferenceLine]) -> bool:
+    def has_y2(series: Sequence[Series], lines: list[ReferenceLine]) -> bool:
         """Tell whether the second y axis shows: a series or a reference line is on it."""
         return any(curve.on_y2 for curve in series) or any(line.is_on_y2 for line in lines)
 
@@ -754,7 +858,7 @@ class ChartView(EnlargeMixin, View):
         return [x for x, _y in drawn], [y for _x, y in drawn]
 
     @staticmethod
-    def bar_step(series: list[Series], categories: list[str]) -> float:
+    def bar_step(series: Sequence[Series], categories: list[str]) -> float:
         """Get the room between two bars' x: 1 between categories, else the smallest step.
 
         The smallest difference between the x of the bar series, 1 with fewer than two x.
@@ -765,7 +869,7 @@ class ChartView(EnlargeMixin, View):
             {
                 x
                 for curve in series
-                if curve.kind is ChartKind.BAR
+                if isinstance(curve, BarSeries)
                 for x in curve.x
                 if math.isfinite(x)
             }
@@ -774,7 +878,7 @@ class ChartView(EnlargeMixin, View):
 
     @staticmethod
     def bar_slots(
-        series: list[Series], categories: list[str], mode: BarMode = BarMode.GROUPED
+        series: Sequence[Series], categories: list[str], mode: BarMode = BarMode.GROUPED
     ) -> dict[int, tuple[float, float]]:
         """Get each bar series' slot in a group of bars, by its index in `series`.
 
@@ -782,7 +886,7 @@ class ChartView(EnlargeMixin, View):
         `BAR_GROUP_WIDTH` of the room between two x, their group centered on the x. A bar
         series has a slot of its own; stacked, the bar series of a y axis share one.
         """
-        bars = [index for index, curve in enumerate(series) if curve.kind is ChartKind.BAR]
+        bars = [index for index, curve in enumerate(series) if isinstance(curve, BarSeries)]
         if len(bars) == 0:
             return {}
         if mode is BarMode.STACKED:
@@ -798,7 +902,7 @@ class ChartView(EnlargeMixin, View):
         }
 
     @staticmethod
-    def stack_bases(series: list[Series], categories: list[str]) -> dict[int, list[float]]:
+    def stack_bases(series: Sequence[Series], categories: list[str]) -> dict[int, list[float]]:
         """Get where each bar of a stack starts, by bar series, in the order `bars_of` gives.
 
         On the sum of the values before it at its x, on its y axis and on its side of 0: a
@@ -811,7 +915,7 @@ class ChartView(EnlargeMixin, View):
             if not curve.is_bars:
                 continue
             bases[index] = []
-            is_histogram = curve.kind is ChartKind.HISTOGRAM
+            is_histogram = isinstance(curve, HistogramSeries)
             for x, height in zip(*ChartView.bars_of(curve, categories)):
                 key = (curve.on_y2, is_histogram, x, height >= 0)
                 bases[index].append(totals.get(key, 0.0))
@@ -819,7 +923,7 @@ class ChartView(EnlargeMixin, View):
         return bases
 
     @staticmethod
-    def bin_ends(series: Series, *, y_log: bool = False) -> list[float]:
+    def bin_ends(series: HistogramSeries, *, y_log: bool = False) -> list[float]:
         """Get where the drawn bins of a histogram end, in the order `bars_of` gives them.
 
         `bars_of` gives where each starts, and its height.
@@ -831,19 +935,19 @@ class ChartView(EnlargeMixin, View):
         ]
 
     @staticmethod
-    def overlaid(series: list[Series], mode: BarMode) -> list[int]:
+    def overlaid(series: Sequence[Series], mode: BarMode) -> list[int]:
         """Get the histograms that overlay each other, by their index in `series`.
 
         Each histogram of a chart that has several, unless they are stacked: a backend
         draws them so that each shows through the others.
         """
         histograms = [
-            index for index, curve in enumerate(series) if curve.kind is ChartKind.HISTOGRAM
+            index for index, curve in enumerate(series) if isinstance(curve, HistogramSeries)
         ]
         return histograms if len(histograms) > 1 and mode is BarMode.GROUPED else []
 
     @staticmethod
-    def bin_at(series: Series, x: float) -> Optional[tuple[float, float, float]]:
+    def bin_at(series: HistogramSeries, x: float) -> Optional[tuple[float, float, float]]:
         """Get the bin of a histogram that holds `x`: where it starts, ends, and its height.
 
         A bin holds its start, not its end, but the last bin. None outside the bins, or for
