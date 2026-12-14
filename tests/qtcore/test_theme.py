@@ -6,11 +6,20 @@ import os
 import subprocess
 import sys
 import textwrap
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Optional, cast
 
 import pytest
 from qtpy.QtCore import QPoint, QRect, Qt
-from qtpy.QtGui import QColor, QFont, QFontDatabase, QFontInfo, QPalette, QTextCharFormat
+from qtpy.QtGui import (
+    QColor,
+    QFont,
+    QFontDatabase,
+    QFontInfo,
+    QImage,
+    QPainter,
+    QPalette,
+    QTextCharFormat,
+)
 from qtpy.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -57,7 +66,7 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
-from composeui.qtcore.theme import _PRESSED_ALPHA, _mix
+from composeui.qtcore.theme import _STATE_DISTANCE
 from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox
 from examples.pipeform import PipeMainView
@@ -363,16 +372,28 @@ def _arrow(combo: QComboBox) -> QRect:
     )
 
 
+def _image(widget: QWidget, rect: Optional[QRect] = None) -> QImage:
+    """Draw `rect` of the widget, or all of it, a pixel per pixel of the widget.
+
+    A grab draws as many pixels as the screen has, twice as many on a screen at 200%.
+    """
+    area = widget.rect() if rect is None else rect
+    image = QImage(area.size(), QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    widget.render(image, QPoint(), area)
+    return image
+
+
 def _is_square(widget: QWidget, rect: QRect) -> bool:
     """Tell whether the border of `rect` reaches its top left corner."""
-    image = widget.grab().toImage()
+    image = _image(widget)
     edge = image.pixelColor(rect.center().x(), rect.top())
     return image.pixelColor(rect.topLeft()) == edge
 
 
 def _inked(widget: QWidget, rect: QRect, color: str) -> int:
     """Count the pixels of `rect` drawn in `color`, or nearly, as an edge smooths them."""
-    image = widget.grab(rect).toImage()
+    image = _image(widget, rect)
     ink = QColor(color)
     return sum(
         max(
@@ -415,7 +436,7 @@ def test_a_shaped_theme_draws_its_arrows_and_marks_and_follows_the_color_scheme(
     themed(_SHAPED)
     name, material, insulated, _main_pipe = _pipe_widgets(qtbot)
     insulated.setChecked(True)
-    border = name.grab().toImage().pixelColor(name.rect().center().x(), 0)
+    border = _image(name).pixelColor(name.rect().center().x(), 0)
 
     # a stylesheet that draws a border draws no arrow or check mark of Qt's
     assert _inked(material, _arrow(material), "#111827") > 0
@@ -426,7 +447,7 @@ def test_a_shaped_theme_draws_its_arrows_and_marks_and_follows_the_color_scheme(
     app.styleHints().colorSchemeChanged.emit(Qt.ColorScheme.Dark)
     assert _inked(material, _arrow(material), "#f3f4f6") > 0
     assert _inked(insulated, _indicator(insulated), "#7f1d1d") > 0
-    assert name.grab().toImage().pixelColor(name.rect().center().x(), 0) != border
+    assert _image(name).pixelColor(name.rect().center().x(), 0) != border
 
 
 _THEMED_APP = textwrap.dedent(
@@ -522,7 +543,7 @@ def _shown_share(widget: QWidget, rect: QRect, window: QColor) -> float:
     The rings go 5 pixels in, a pixel each: an outline or a fill fills one, the few pixels of
     an anti-aliased edge none.
     """
-    image = widget.grab().toImage()
+    image = _image(widget)
     # within the widget: a switch's track, as tall as a line of text, can be taller than it
     rect = rect.intersected(widget.rect())
 
@@ -712,19 +733,73 @@ def test_a_shaped_theme_draws_buttons_and_disabled_fields_on_the_window(
     assert isinstance(app, QApplication)
     theme = themed(Theme(border="1px"))
     app.styleHints().colorSchemeChanged.emit(Qt.ColorScheme.Dark)
-    button, pressed, field = QPushButton(), QPushButton(), QLineEdit()
+    button, field = QPushButton(), QLineEdit()
     field.setEnabled(False)
-    pressed.setDown(True)
-    for widget in (button, pressed, field):
+    for widget in (button, field):
         qtbot.addWidget(widget)
         widget.resize(80, 30)
 
     def inside(widget: QWidget) -> str:
-        return widget.grab().toImage().pixelColor(QPoint(6, 15)).name()
+        return _image(widget).pixelColor(QPoint(6, 15)).name()
 
     assert theme.window == "#262827"
     assert (inside(button), inside(field)) == (theme.window, theme.window)
-    assert inside(pressed) == _mix(theme.colors["base_content"], theme.window, _PRESSED_ALPHA)
+
+
+@pytest.mark.parametrize(
+    ("palette", "scheme"),
+    [
+        (Palette(), Qt.ColorScheme.Light),
+        (Palette(), Qt.ColorScheme.Dark),
+        (
+            Palette(
+                base_100="#0f172a", base_200="#1e293b", base_300="#334155", base_content="#e2e8f0"
+            ),
+            Qt.ColorScheme.Dark,
+        ),
+        (
+            Palette(
+                base_100="#1d232a", base_200="#191e24", base_300="#15191e", base_content="#a6adbb"
+            ),
+            Qt.ColorScheme.Dark,
+        ),
+    ],
+    ids=["light", "dark", "slate", "base-300-darker"],
+)
+def test_a_shaped_theme_s_hovered_and_pressed_buttons_stand_out_from_the_window_and_each_other(
+    qtbot: QtBot, themed: Callable[[Theme], AppTheme], palette: Palette, scheme: Qt.ColorScheme
+) -> None:
+    # the dark window moved toward base_300, the hover's color in light mode: the default's to
+    # 1 under the distance that shows, the slate's past it; a base_300 darker than base_200 is
+    # as near; a pressed button's fixed shade was as near the hover's
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    theme = themed(Theme(light=palette, dark=palette, border="1px"))
+    app.styleHints().colorSchemeChanged.emit(scheme)
+    button, pressed = QPushButton(), QPushButton()
+    pressed.setDown(True)
+    for widget in (button, pressed):
+        qtbot.addWidget(widget)
+        widget.resize(80, 30)
+    # drawn as hovered: a mouse moved by a test reaches a button on Windows' offscreen
+    # platform, not on Linux's; polished first, as Qt 6.10 applies no stylesheet before
+    button.ensurePolished()
+    option = QStyleOptionButton()
+    button.initStyleOption(option)
+    # PySide's stub types the field in a comment, which Pyrefly doesn't read
+    option.state |= QStyle.StateFlag.State_MouseOver  # pyrefly: ignore[unsupported-operation]
+    image = QImage(button.size(), QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    button.style().drawControl(QStyle.ControlElement.CE_PushButton, option, painter, button)
+    painter.end()
+    hover = image.pixelColor(QPoint(6, 15))
+    down = _image(pressed).pixelColor(QPoint(6, 15))
+    window = QColor(theme.window)
+
+    assert _distance(hover, window) >= _SHOWN_DISTANCE
+    assert _distance(down, window) >= _SHOWN_DISTANCE
+    assert _distance(down, hover) >= _STATE_DISTANCE
 
 
 def test_a_dark_window_stays_on_base_200_where_the_fields_are_nearer_the_text(
@@ -754,7 +829,7 @@ def test_a_combobox_s_search_pop_up_has_a_border_in_the_mid_color_on_a_dark_wind
     assert popup is not None
     popup.resize(200, 120)
 
-    image = popup.grab().toImage()
+    image = _image(popup)
 
     mid = app.palette().color(QPalette.ColorRole.Mid)
     assert {

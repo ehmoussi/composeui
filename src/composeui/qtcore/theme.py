@@ -24,7 +24,7 @@ from composeui.core.view import ColorScheme
 from composeui.qtcore.style import AppStylesheet, OwnRules
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from qtpy.QtWidgets import QApplication, QWidget
 
@@ -42,6 +42,8 @@ _FUSION_OUTLINE = 140
 _SHOWN_DISTANCE = 24
 #: how far the window is from the fields, at the least, where Fusion's outlines don't show
 _FILL_DISTANCE = 40
+#: how far a pressed button's color is from the color it has under the mouse, at the least
+_STATE_DISTANCE = 12
 
 
 class AppTheme(QObject):
@@ -306,14 +308,46 @@ def _window(colors: dict[str, str]) -> str:
     )
 
 
-def _line(colors: dict[str, str], window: str) -> str:
-    """Get a line on the window: the text's color over it, as faint as still stands out."""
-    alphas = (_LINE_ALPHA + step / 100 for step in range(round(100 * (1 - _LINE_ALPHA)) + 1))
-    lines = (_mix(colors["base_content"], window, alpha) for alpha in alphas)
+def _overs(colors: dict[str, str], window: str, alpha: float) -> Iterator[str]:
+    """Get the text's color over the window, from `alpha` of it to all of it, fainter first."""
+    alphas = (alpha + step / 100 for step in range(round(100 * (1 - alpha)) + 1))
+    return (_mix(colors["base_content"], window, each) for each in alphas)
+
+
+def _line(colors: dict[str, str], window: str, alpha: float) -> str:
+    """Get a line on the window: the text's color over it, as faint as still stands out.
+
+    The line takes at least `alpha` of the text's color.
+    """
     return next(
-        (line for line in lines if _distance(QColor(line), QColor(window)) >= _SHOWN_DISTANCE),
+        (
+            line
+            for line in _overs(colors, window, alpha)
+            if _distance(QColor(line), QColor(window)) >= _SHOWN_DISTANCE
+        ),
         colors["base_content"],
     )
+
+
+def _pressed(colors: dict[str, str], window: str, hover: str) -> str:
+    """Get a pressed button's color: the text's over the window, apart from it and `hover`."""
+    return next(
+        (
+            pressed
+            for pressed in _overs(colors, window, _PRESSED_ALPHA)
+            if _distance(QColor(pressed), QColor(window)) >= _SHOWN_DISTANCE
+            and _distance(QColor(pressed), QColor(hover)) >= _STATE_DISTANCE
+        ),
+        colors["base_content"],
+    )
+
+
+def _shade(colors: dict[str, str], window: str, alpha: float) -> str:
+    """Get base_300 on the window, or a line from `alpha` where base_300 is too near it."""
+    shade = colors["base_300"]
+    if _distance(QColor(shade), QColor(window)) < _SHOWN_DISTANCE:
+        return _line(colors, window, alpha)
+    return shade
 
 
 class _ThemeStyle(QObject):
@@ -368,10 +402,7 @@ def _palette(colors: dict[str, str], window: str) -> QPalette:
             palette.setColor(each, color(name))
     # the switches' tracks, the drop areas' and the chips' borders, on the window: base_300,
     # unless it is too near the window to show
-    mid = colors["base_300"]
-    if _distance(QColor(mid), QColor(window)) < _SHOWN_DISTANCE:
-        mid = _line(colors, window)
-    palette.setColor(role.Mid, QColor(mid))
+    palette.setColor(role.Mid, QColor(_shade(colors, window, _LINE_ALPHA)))
     palette.setColor(role.PlaceholderText, color("base_content", _FAINT_ALPHA))
     disabled = QPalette.ColorGroup.Disabled
     for each in (role.WindowText, role.Text, role.ButtonText):
@@ -469,9 +500,12 @@ def _shape_style(
     line = (
         _mix(colors["base_content"], colors["base_100"], _LINE_ALPHA)
         if _shows_outlines(window)
-        else _line(colors, window)
+        else _line(colors, window, _LINE_ALPHA)
     )
-    pressed = _mix(colors["base_content"], window, _PRESSED_ALPHA)
+    # base_300, unless it is too near the window, as a dark window that moved can be: then the
+    # faintest shade that still shows
+    hover = _shade(colors, window, 0)
+    pressed = _pressed(colors, window, hover)
     return _STYLE.format(
         border=border,
         field=f"{shapes['radius_field']}px",
@@ -482,6 +516,7 @@ def _shape_style(
         item_selector=f"{round(shapes['radius_selector'] * _ITEM_CHECKBOX / _CHECKBOX)}px",
         line=line,
         pressed=pressed,
+        hover=hover,
         window=window,
         **colors,
         **{f"image_{name}": path for name, path in images.items()},
@@ -511,7 +546,7 @@ QPushButton {{
     border: {border} solid {line}; border-radius: {field}; background: {window};
     padding: 4px 14px;
 }}
-QPushButton:hover {{ background: {base_300}; }}
+QPushButton:hover {{ background: {hover}; }}
 QPushButton:pressed {{ background: {pressed}; }}
 QLineEdit:focus, QAbstractSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus,
 QTextEdit:focus, QPushButton:focus {{ border-color: {primary}; }}

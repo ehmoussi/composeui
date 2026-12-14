@@ -775,6 +775,14 @@ backends' modules included, can change in any release without an entry here.
   scroll bars stand out too, and a drop-down list's search pop-up has a border. Before, they
   blended into the window, near black as their fills.
 
+- On Qt, a button under the mouse and a pressed button stand out from the window and from each
+  other in a theme that sets a corner or `border`. Under the mouse, a button takes `base_300`,
+  or, where `base_300` is too near the window, the text's color over the window, as faint as
+  still shows. Pressed, it takes the text's color over the window, from 15% of it, enough to
+  set it apart from both. Before, a button under the mouse took `base_300` in any case, which
+  the dark window comes near and some palettes set near `base_200`. A pressed one took 15% of
+  the text's color, which could be as near the window or as near the color under the mouse.
+
 - On the web, a click or a field's change sent from a page left open in another tab, or that
   arrived late, could act on another record of a list: a view built since could take the id of
   a view gone. Now a session never gives an id twice, and such a post is refused. A table's
