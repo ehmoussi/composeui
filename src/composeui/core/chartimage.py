@@ -76,7 +76,7 @@ SERIES_COLORS = (
     "#F0E442",
 )
 #: a dash pattern, a marker and a hatch per series: printed in black and white, a figure
-#: still tells its series apart
+#: still tells its series apart. A line with a style of its own has that style's pattern
 LINE_STYLES: tuple[Any, ...] = (
     "-",
     (0, (5, 2)),
@@ -89,8 +89,8 @@ MARKERS = ("o", "s", "^", "D", "v", "P", "X", "*")
 HATCHES = ("", "//", "..", "xx", "\\\\", "oo", "--", "++")
 #: a reference line's color, unless it has its own: the axes'
 REFERENCE_LINE_COLOR = "#333333"
-#: a reference line's dash pattern, by its style
-REFERENCE_LINE_STYLES: dict[LineStyle, Any] = {
+#: a line's dash pattern, by its style: a series' own, or a reference line's
+STYLE_DASHES: dict[LineStyle, Any] = {
     LineStyle.SOLID: "-",
     LineStyle.DASHED: (0, (5, 3)),
     LineStyle.DOTTED: (0, (1, 2)),
@@ -508,7 +508,11 @@ def _draw_series(sides: dict[bool, Axes], chart: ChartView) -> list[Artist | Con
             handles += axes.plot(
                 x,
                 y,
-                linestyle=LINE_STYLES[index % len(LINE_STYLES)],
+                linestyle=(
+                    LINE_STYLES[index % len(LINE_STYLES)]
+                    if series.style is None
+                    else STYLE_DASHES[series.style]
+                ),
                 linewidth=1.2,
                 color=color,
                 label=series.name,
@@ -567,7 +571,7 @@ def _draw_reference_lines(
     for line in lines:
         axes = sides[line.is_on_y2]
         color = line.color or REFERENCE_LINE_COLOR
-        style = REFERENCE_LINE_STYLES[line.style]
+        style = STYLE_DASHES[line.style]
         value = line.value * _x_scale(chart) if line.vertical else line.value
         # not in the legend, which names the series: its label is beside it
         if line.vertical != chart.horizontal:  # upright: at an x, or at a y horizontal

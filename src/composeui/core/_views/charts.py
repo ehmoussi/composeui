@@ -99,6 +99,19 @@ class BarMode(enum.Enum):
     STACKED = enum.auto()
 
 
+class LineStyle(enum.Enum):
+    """How a line is drawn: a series', a reference line's or a shape's.
+
+    A terminal draws each solid.
+    """
+
+    SOLID = enum.auto()
+    DASHED = enum.auto()
+    DOTTED = enum.auto()
+    #: dashes and dots in turn
+    DASH_DOT = enum.auto()
+
+
 #: the share of the room between two x that a group of bars takes
 BAR_GROUP_WIDTH = 0.8
 
@@ -158,10 +171,19 @@ class Series(abc.ABC):
         step: bool = False,
         fill_color: Optional[str] = None,
         on_y2: bool = False,
+        style: Optional[LineStyle] = None,
     ) -> LineSeries:
         """Make a series drawn as a line through its points, e.g. a result against time."""
         return LineSeries(
-            name, x, y, color=color, fill=fill, step=step, fill_color=fill_color, on_y2=on_y2
+            name,
+            x,
+            y,
+            color=color,
+            fill=fill,
+            step=step,
+            fill_color=fill_color,
+            on_y2=on_y2,
+            style=style,
         )
 
     @staticmethod
@@ -235,6 +257,9 @@ class LineSeries(Series):
     fill_color: Optional[str] = attrs.field(
         default=None, kw_only=True, validator=[_check_series_color]
     )
+    #: how its line is drawn, e.g. dashed for a forecast; None: the backend's way, solid on
+    #: screen until the series' colors come around again, then dashed
+    style: Optional[LineStyle] = attrs.field(default=None, kw_only=True)
 
     @property
     @override
@@ -366,16 +391,6 @@ CONVERTER.register_unstructure_hook(Series, _unstructure_series)
 # `Series` is abstract, and a union of its classes with the same fields cattrs doesn't tell
 # apart on its own: by the kind saved, whatever the type of the field
 CONVERTER.register_structure_hook_func(_is_series_type, _structure_series)
-
-
-class LineStyle(enum.Enum):
-    """How a reference line is drawn; a terminal draws each solid."""
-
-    SOLID = enum.auto()
-    DASHED = enum.auto()
-    DOTTED = enum.auto()
-    #: dashes and dots in turn
-    DASH_DOT = enum.auto()
 
 
 @attrs.frozen

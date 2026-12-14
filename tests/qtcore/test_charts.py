@@ -189,6 +189,26 @@ def test_a_step_series_holds_each_value_until_the_next_point(qtbot: QtBot) -> No
     assert len(running.getData()[0]) == 3
 
 
+def test_a_line_is_drawn_in_its_own_style_else_dashed_once_the_colors_come_around(
+    qtbot: QtBot,
+) -> None:
+    view, chart = _rendered_chart(qtbot)
+    count = len(SERIES_COLORS[False])
+    # past the palette: one solid as asked, then one dashed, as the backend draws it
+    view.chart.series = [
+        Series.line("Forecast", [0, 1], [0, 1], style=LineStyle.DOTTED),
+        *(Series.line(f"Run {index}", [0, 1], [index, index]) for index in range(1, count)),
+        Series.line("Target", [0, 1], [1, 1], style=LineStyle.SOLID),
+        Series.line("Limit", [0, 1], [2, 2]),
+    ]
+
+    items = _plot_item(chart).listDataItems()
+    assert items[0].opts["pen"].style() == Qt.PenStyle.DotLine
+    assert items[1].opts["pen"].style() == Qt.PenStyle.SolidLine
+    assert items[count].opts["pen"].style() == Qt.PenStyle.SolidLine
+    assert items[count + 1].opts["pen"].style() == Qt.PenStyle.CustomDashLine
+
+
 def test_the_chart_follows_the_palette(qtbot: QtBot) -> None:
     view, chart = _rendered_chart(qtbot)
     view.chart.series = [Series.line("Pressure", [0, 1], [0, 1])]

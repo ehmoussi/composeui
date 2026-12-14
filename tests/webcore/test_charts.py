@@ -25,6 +25,7 @@ from composeui.core.view import (
     BarMode,
     ChartView,
     HeatmapView,
+    LineStyle,
     Scale,
     Series,
     Slice,
@@ -143,14 +144,14 @@ def test_the_chart_sends_its_series_for_the_page_to_draw(
 
     chart.series = [
         Series.line("Pressure", [0, 1, 2], [1, math.nan, math.inf]),
-        Series.line("Temperature", [0, 1, 2], [5, 6, 7], step=True),
+        Series.line("Temperature", [0, 1, 2], [5, 6, 7], step=True, style=LineStyle.DOTTED),
     ]
     markup = chart_client.get(f"/_composeui/widget/{_widget_id(chart.renderer)}").text
     spec = _chart_spec(markup, chart)
     # uPlot's columns, the x shared; no NaN in JSON: a gap is null
     assert spec["data"] == [[0, 1, 2], [1, None, None], [5, 6, 7]]
     assert spec["series"] == [
-        # the theme's colors, no fill; the temperature in steps, and in whole degrees
+        # the theme's colors, no fill; the temperature in steps, dotted, and in whole degrees
         {
             "name": "Pressure",
             "kind": "line",
@@ -158,6 +159,7 @@ def test_the_chart_sends_its_series_for_the_page_to_draw(
             "fill": False,
             "fill_color": None,
             "step": False,
+            "style": None,
             "whole": False,
         },
         {
@@ -167,6 +169,7 @@ def test_the_chart_sends_its_series_for_the_page_to_draw(
             "fill": False,
             "fill_color": None,
             "step": True,
+            "style": "dotted",
             "whole": True,
         },
     ]
@@ -288,6 +291,7 @@ def test_a_new_series_list_swaps_the_figure(
             "fill": False,
             "fill_color": None,
             "step": False,
+            "style": None,
             "whole": False,
         }
     ]
@@ -326,6 +330,7 @@ def test_a_bar_chart_sends_its_categories_and_each_series_bars() -> None:
             "fill": False,
             "fill_color": None,
             "step": False,
+            "style": None,
             "whole": True,
             "offset": pytest.approx(-0.2),
             "width": 0.4,
@@ -337,6 +342,7 @@ def test_a_bar_chart_sends_its_categories_and_each_series_bars() -> None:
             "fill": False,
             "fill_color": None,
             "step": False,
+            "style": None,
             # its gap aside
             "whole": True,
             "offset": pytest.approx(0.2),

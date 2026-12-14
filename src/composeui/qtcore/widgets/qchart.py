@@ -45,13 +45,20 @@ _DOT_SIZE = 8
 _CLICK_SLOP = 3
 
 
-#: a reference line's pen style, by its style
+#: a line's pen style, by its style: a series' or a reference line's
 _LINE_STYLES = {
     LineStyle.SOLID: Qt.PenStyle.SolidLine,
     LineStyle.DASHED: Qt.PenStyle.DashLine,
     LineStyle.DOTTED: Qt.PenStyle.DotLine,
     LineStyle.DASH_DOT: Qt.PenStyle.DashDotLine,
 }
+
+
+def _series_dashes(curve: LineSeries, index: int) -> dict[str, Any]:
+    """Get the dashes of a line series' pen: its style's, else past the palette, dashed."""
+    if curve.style is not None:
+        return {"style": _LINE_STYLES[curve.style]}
+    return {"dash": [6, 4]} if is_dashed(index) else {}
 
 
 def _format(value: float, unit: str, *, is_whole: bool = False) -> str:
@@ -615,8 +622,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
                 item.setFillLevel(0 if curve.fill else None)
                 item.setBrush((curve.fill_color or color) if curve.fill else None)
                 item.setSymbol(None)
-                style = {"dash": [6, 4]} if is_dashed(index) else {}
-                item.setPen(pg.mkPen(color, width=2, **style))
+                item.setPen(pg.mkPen(color, width=2, **_series_dashes(curve, index)))
             else:
                 assert_never(curve)
         text = self.palette().color(QPalette.ColorRole.WindowText)

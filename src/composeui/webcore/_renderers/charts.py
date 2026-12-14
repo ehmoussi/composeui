@@ -117,9 +117,15 @@ _TIME_PRECISIONS = {"%Y-%m-%d": "day", "%Y-%m-%d %H:%M": "minute", "%Y-%m-%d %H:
 def _line_spec(series: AnySeries) -> dict[str, Any]:
     """Get how a series' line is drawn: a line's options, the others' none."""
     if isinstance(series, LineSeries):
-        # a fill color of None: the color of its line
-        return {"fill": series.fill, "fill_color": series.fill_color, "step": series.step}
-    return {"fill": False, "fill_color": None, "step": False}
+        return {
+            "fill": series.fill,
+            # None: the color of its line
+            "fill_color": series.fill_color,
+            "step": series.step,
+            # None: the page's, solid until the series' colors come around again
+            "style": None if series.style is None else series.style.name.lower(),
+        }
+    return {"fill": False, "fill_color": None, "step": False, "style": None}
 
 
 def _add_y2(spec: dict[str, Any], view: ChartViewLike, lines: list[ReferenceLine]) -> None:

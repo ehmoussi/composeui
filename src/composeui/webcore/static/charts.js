@@ -104,8 +104,9 @@
         options.width = 2;
         // down to 0, uPlot's own fill, e.g. a shape
         if (series.fill) options.fill = series.fill_color || color;
-        // past the series' colors, around again dashed
-        options.dash = index < SERIES_COLORS ? undefined : [6, 4];
+        // its own style; else past the series' colors, around again dashed
+        options.dash = series.style !== null ? lineDashes(series.style)
+          : index < SERIES_COLORS ? undefined : lineDashes("dashed");
         options.spanGaps = false;
         options.points = { show: false };
         // each value held until the next point; its fill, a step area
@@ -746,9 +747,14 @@
     if (min === null || max === null || values.length === 0) return false;
     return min !== values[0] || max !== values[values.length - 1];
   }
-  /* a reference line's dash pattern, by its style, in CSS pixels */
-  /** @type {Record<ChartLineSpec["style"], number[]>} */
+  /* a line's dash pattern, by its style, in CSS pixels: a series' or a reference line's */
+  /** @type {Record<LineStyleName, number[]>} */
   var LINE_DASHES = { solid: [], dashed: [6, 4], dotted: [2, 3], dash_dot: [6, 3, 2, 3] };
+  /* a line's dash pattern in the canvas' pixels, which uPlot doesn't scale */
+  /** @param {LineStyleName} style */
+  function lineDashes(style) {
+    return LINE_DASHES[style].map(function (length) { return length * uPlot.pxRatio; });
+  }
   /* the reference lines (see `ReferenceLine`): in their styles, over the series, each
      labeled at its end in the ticks' font, which an image's options enlarge */
   /** @param {ChartSpec} spec @param {string} ink */
@@ -772,9 +778,7 @@
         var end = start + (isUpright ? box.width : box.height);
         if (!(position >= start && position <= end)) return;  // zoomed past it
         context.strokeStyle = context.fillStyle = line.color || ink;
-        context.setLineDash(LINE_DASHES[line.style].map(function (length) {
-          return length * uPlot.pxRatio;
-        }));
+        context.setLineDash(lineDashes(line.style));
         context.beginPath();
         if (isUpright) {
           context.moveTo(position, box.top);
