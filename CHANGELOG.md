@@ -795,7 +795,10 @@ backends' modules included, can change in any release without an entry here.
 - A status bar's message on a page not built yet clears on Qt's GUI thread, and on the web
   under the session's lock, with the session's other changes. Before, its timer cleared it on
   its own thread. A reactive method that read the message ran there too, and on the web the
-  views that it changed never reached the page.
+  views that it changed never reached the page. On the web, a message that times out while its
+  session is built, such as one that `setup_session` shows in the main view's status bar, or an
+  information message of its notification, clears too once the session is rendered, under its
+  lock.
 
 - On Qt, the drop-down lists, the checkboxes, the radio buttons, the progress bars, the
   sliders and the switches stand out from the window in the dark palette. The window takes a

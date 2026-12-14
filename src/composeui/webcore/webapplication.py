@@ -745,6 +745,8 @@ class WebApplication(Application[MainViewT]):
     def _new_session(self) -> tuple[MainViewT, Model | None]:
         """Build a new session's main view, wired, and its model."""
         main_view = self._build_main_view()
+        # first: no message's timer sees the main view before the mark (see `_MessageTimer`)
+        main_view.jobs._await_session()  # noqa: SLF001 (until the session renders it)
         model = self._new_session_model()
         try:
             _add_reference_to_signals(main_view, model)

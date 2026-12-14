@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -202,6 +203,66 @@ def test_a_message_cleared_on_a_page_not_built_reaches_the_page_at_the_next_requ
         polled = client.get("/_composeui/jobs")
 
         assert _swapped(polled.text, label_id).text == ""
+
+
+class _HeldTimer:
+    """A `threading.Timer` that fires when the test says, on a thread of the test's."""
+
+    def __init__(self, _interval: float, function: Callable[[], None]) -> None:
+        self.fire = function
+        self.daemon = False
+
+    def start(self) -> None:
+        pass
+
+    def cancel(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize("fired_in", ["setup_session", "loaded"])
+def test_a_message_timed_out_while_its_session_is_built_clears_once_the_session_is_rendered(
+    monkeypatch: pytest.MonkeyPatch, fired_in: str
+) -> None:
+    timers: list[_HeldTimer] = []
+
+    def held_timer(interval: float, function: Callable[[], None]) -> _HeldTimer:
+        timers.append(_HeldTimer(interval, function))
+        return timers[-1]
+
+    monkeypatch.setattr("composeui.core._views.content.threading.Timer", held_timer)
+    seen_by_the_build: list[str] = []
+    firings: set[threading.Thread] = set()
+
+    def time_out(main_view: ReportMainView) -> None:
+        """Let the message's timeout pass while the session is still being built."""
+        firing = threading.Thread(target=timers[-1].fire)
+        firings.add(firing)
+        firing.start()
+        firing.join(30)
+        assert not firing.is_alive()
+        seen_by_the_build.append(main_view.router.report.status.message)
+
+    class BuildingApp(WebApplication[ReportMainView]):
+        @override
+        def setup_session(self, main_view: ReportMainView) -> None:
+            main_view.router.report.status.show_message("Saved")
+            if fired_in == "setup_session":
+                time_out(main_view)
+            else:  # the last step of the build that runs the app's code
+                main_view.loaded.connect(lambda: time_out(main_view))
+
+    starlette_app = BuildingApp(build_main_view=report_main_view).create_starlette_app()
+    with _Browser(starlette_app) as client:
+        page = client.get("/").text
+        main_view = _session_of(starlette_app, client).main_view
+        assert isinstance(main_view, ReportMainView)
+
+    assert seen_by_the_build == ["Saved"]  # the clear waited for the session's render
+    assert main_view.router.report.status.message == ""
+    report_status = _element(page, _widget_id(main_view.router.home.report_status.renderer))
+    assert report_status.text == ""
+    # its reactive method ran in the session's render, not beside the build
+    assert firings.isdisjoint(main_view.copy_threads.threads)
 
 
 def test_a_notification_shows_above_the_card_and_a_close_closes_only_the_message_shown(
