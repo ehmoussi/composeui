@@ -286,6 +286,20 @@ async def test_a_path_field_outside_a_form_keeps_to_its_roots_once_shown(
 
 
 @pytest.mark.asyncio
+async def test_a_file_path_field_takes_typing_after_a_change_of_its_upload_folder(
+    driver: Driver, tmp_path: Path
+) -> None:
+    view = _FieldsMainView()
+    field = view.path
+
+    async with driver.open(view):
+        async with driver.by_code():
+            field.upload_folder = tmp_path
+        await driver.type(field, "flows.csv")
+        assert driver.shown_text(field) == "flows.csv"
+
+
+@pytest.mark.asyncio
 async def test_a_read_only_editor_takes_no_typing_and_is_left_with_tab(driver: Driver) -> None:
     view = _FieldsMainView()
     view.deck.text = "P ncpus 2"

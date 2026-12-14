@@ -151,8 +151,15 @@ class TextualFilePathInputRenderer(_TextualPathInputRenderer[FilePathInputViewLi
                 "extensions": self._refresh_extensions,
                 "has_reload": self._refresh_has_reload,
                 "reload_text": self._refresh_reload_text,
+                # the web's only: Textual picks the user's file, without a copy
+                "upload_folder": self._ignore,
             }
         )
+
+    def _ignore(
+        self, _view: FilePathInputViewLike, _rendered_object: object, _value: object
+    ) -> None:
+        pass
 
     @override
     def render(self) -> None:
