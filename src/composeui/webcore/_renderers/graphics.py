@@ -40,6 +40,7 @@ from composeui.core.view import (
     DimensionShape,
     DrawingView,
     FieldLocation,
+    FillPattern,
     LineShape,
     LineStyle,
     LineWeight,
@@ -743,6 +744,28 @@ _DRAWING_ANCHORS: Final = {
 }
 
 
+#: a hatch's tile, in pixels: its lines are as far apart as Qt's
+_DRAWING_HATCH_TILE: Final = 8
+
+
+def _hatch_lines(pattern: FillPattern) -> str | None:
+    """Get the lines of a pattern's tile, as a path; None for a solid fill.
+
+    Each diagonal goes on past the tile's corners, so that the tiles join without a gap.
+    """
+    rising = "M-2,2 L2,-2 M0,8 L8,0 M6,10 L10,6"
+    falling = "M-2,6 L2,10 M0,0 L8,8 M6,-2 L10,2"
+    if pattern is FillPattern.SOLID:
+        return None
+    if pattern is FillPattern.HATCHED:
+        return rising
+    if pattern is FillPattern.BACK_HATCHED:
+        return falling
+    if pattern is FillPattern.CROSS_HATCHED:
+        return f"{rising} {falling}"
+    assert_never(pattern)
+
+
 def _svg_number(value: float) -> str:
     return format(value, ".7g")
 
@@ -780,10 +803,18 @@ class WebDrawingRenderer(WebRenderer[DrawingViewLike]):
             width=_svg_number(shown_height * width / height),
             ratio=f"{_svg_number(width)} / {_svg_number(height)}",
             description=DrawingView.shown_description(view.description, view.shapes),
-            shapes=Markup("").join(self._shape_html(shape, bounds) for shape in view.shapes),
+            shapes=Markup("").join(
+                self._shape_html(shape, bounds, index) for index, shape in enumerate(view.shapes)
+            ),
         )
 
-    def _shape_html(self, shape: Shape, bounds: tuple[float, float, float, float]) -> Markup:
+    def _shape_html(
+        self, shape: Shape, bounds: tuple[float, float, float, float], index: int
+    ) -> Markup:
+        if isinstance(shape, (PolygonShape, CircleShape)) and shape.fill:
+            lines = _hatch_lines(shape.fill_pattern)
+            if lines is not None:
+                return self._hatch_html(shape, bounds, f"{self.widget_id}-hatch-{index}", lines)
         if isinstance(shape, TextShape):
             return (
                 self._text_html(shape, bounds)
@@ -817,6 +848,53 @@ class WebDrawingRenderer(WebRenderer[DrawingViewLike]):
             '<svg viewBox="0 0 {width} {height}" preserveAspectRatio="none">{element}</svg>'
         ).format(width=_svg_number(width), height=_svg_number(height), element=element)
 
+    def _hatch_html(
+        self,
+        shape: PolygonShape | CircleShape,
+        bounds: tuple[float, float, float, float],
+        hatch_id: str,
+        lines: str,
+    ) -> Markup:
+        """Get a hatched shape: its inside, then its line.
+
+        A pattern in the drawing's `viewBox` would scale with it. The hatch is in the page's
+        pixels instead, on a rectangle over the whole drawing, clipped to the shape: its points
+        are shares of the rectangle, which needs no `viewBox`. A mask would cost about ten
+        times as much to paint.
+        """
+        width, height = bounds[2] - bounds[0], bounds[3] - bounds[1]
+
+        def share(point: tuple[float, float]) -> tuple[str, str]:
+            return (
+                _svg_number((point[0] - bounds[0]) / width),
+                _svg_number((bounds[3] - point[1]) / height),
+            )
+
+        if isinstance(shape, PolygonShape):
+            inside = Html('<polygon points="{}"/>').format(
+                " ".join(",".join(share(point)) for point in shape.points)
+            )
+        else:
+            x, y = share(shape.center)
+            inside = Html('<ellipse cx="{}" cy="{}" rx="{}" ry="{}"/>').format(
+                x, y, _svg_number(shape.radius / width), _svg_number(shape.radius / height)
+            )
+        return Html(
+            '<defs><pattern id="{hatch_id}-pattern" width="{tile}" height="{tile}"'
+            ' patternUnits="userSpaceOnUse">'
+            '<path d="{lines}" stroke="{color}" stroke-width="1" fill="none"/></pattern>'
+            '<clipPath id="{hatch_id}-clip" clipPathUnits="objectBoundingBox">{inside}</clipPath>'
+            '</defs><rect width="100%" height="100%" fill="url(#{hatch_id}-pattern)"'
+            ' clip-path="url(#{hatch_id}-clip)"/>{line}'
+        ).format(
+            hatch_id=hatch_id,
+            tile=_DRAWING_HATCH_TILE,
+            lines=lines,
+            color=shape.fill_color or shape.color or "currentColor",
+            inside=inside,
+            line=self._geometry_html(shape, bounds),
+        )
+
     def _arrow_shaft(
         self, shape: ArrowShape, bounds: tuple[float, float, float, float]
     ) -> tuple[float, float] | None:
@@ -836,7 +914,12 @@ class WebDrawingRenderer(WebRenderer[DrawingViewLike]):
     def _element_html(self, shape: Shape, bounds: tuple[float, float, float, float]) -> Markup:
         assert not isinstance(shape, (TextShape, ArrowShape, DimensionShape))  # drawn on their own
         fill = "none"
-        if isinstance(shape, (PolygonShape, CircleShape)) and shape.fill:
+        if (
+            isinstance(shape, (PolygonShape, CircleShape))
+            and shape.fill
+            # a hatch is drawn apart, under the line
+            and shape.fill_pattern is FillPattern.SOLID
+        ):
             fill = shape.fill_color or shape.color or "currentColor"
         paint = self._stroke(shape, fill)
 

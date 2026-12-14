@@ -4,15 +4,25 @@ import math
 from typing import TYPE_CHECKING, Any
 
 from qtpy.QtCore import QPointF, QRectF, QSize, Qt
-from qtpy.QtGui import QBrush, QColor, QFontMetricsF, QPainter, QPalette, QPen, QPolygonF
+from qtpy.QtGui import (
+    QBrush,
+    QColor,
+    QFontMetricsF,
+    QPainter,
+    QPainterPath,
+    QPalette,
+    QPen,
+    QPolygonF,
+)
 from qtpy.QtWidgets import QSizePolicy, QWidget
-from typing_extensions import override
+from typing_extensions import assert_never, override
 
 from composeui.core.view import (
     ArrowShape,
     CircleShape,
     DimensionShape,
     DrawingView,
+    FillPattern,
     LineShape,
     LineWeight,
     PolygonShape,
@@ -37,6 +47,23 @@ _ARROW_HEAD_LENGTH = 11.0
 _DIMENSION_TICK = 6.0
 _DIMENSION_LABEL_GAP = 14.0
 _DEFAULT_HEIGHT = 288
+
+
+#: how far apart a hatch's lines are, across the page, in pixels at any scale
+_HATCH_SPACING = 8
+
+
+def _hatch_slopes(pattern: FillPattern) -> tuple[int, ...]:
+    """Get the directions of a pattern's lines, y going down: -1 rises to the right."""
+    if pattern is FillPattern.SOLID:
+        return ()
+    if pattern is FillPattern.HATCHED:
+        return (-1,)
+    if pattern is FillPattern.BACK_HATCHED:
+        return (1,)
+    if pattern is FillPattern.CROSS_HATCHED:
+        return (-1, 1)
+    assert_never(pattern)
 
 
 class QDrawing(QWidget):
@@ -121,14 +148,51 @@ class QDrawing(QWidget):
         elif isinstance(shape, PolylineShape):
             painter.drawPolyline(QPolygonF([_point(placement, p) for p in shape.points]))
         else:
-            if shape.fill:
-                painter.setBrush(QBrush(self._color(shape.fill_color or shape.color)))
+            path = QPainterPath()
             if isinstance(shape, PolygonShape):
-                painter.drawPolygon(QPolygonF([_point(placement, p) for p in shape.points]))
+                path.addPolygon(QPolygonF([_point(placement, p) for p in shape.points]))
+                path.closeSubpath()
             else:
                 assert isinstance(shape, CircleShape)
                 radius = shape.radius * placement.scale
-                painter.drawEllipse(_point(placement, shape.center), radius, radius)
+                path.addEllipse(_point(placement, shape.center), radius, radius)
+            if shape.fill:
+                fill = self._color(shape.fill_color or shape.color)
+                slopes = _hatch_slopes(shape.fill_pattern)
+                if slopes:
+                    self._paint_hatch(painter, path, fill, slopes)
+                else:
+                    painter.fillPath(path, QBrush(fill))
+            painter.drawPath(path)
+
+    def _paint_hatch(
+        self, painter: QPainter, path: QPainterPath, color: QColor, slopes: tuple[int, ...]
+    ) -> None:
+        """Paint a shape's hatch: lines a pixel wide, as far apart at any scale and screen.
+
+        Qt's pattern brushes are in the screen's pixels: twice as close on a HiDPI screen.
+        """
+        # only the part in the widget: a huge shape's lines stay few
+        area = path.boundingRect().intersected(QRectF(self.rect()))
+        painter.save()
+        try:
+            painter.setClipPath(path, Qt.ClipOperation.IntersectClip)
+            # crisp lines of one color, as a solid fill's pixels are
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, on=False)
+            painter.setPen(QPen(color, 1))
+            left, top, right, bottom = area.left(), area.top(), area.right(), area.bottom()
+            for slope in slopes:
+                # the lines where x - slope * y is a multiple of the spacing: they stay in place
+                # as the shape moves
+                low = math.floor(min(left - slope * top, left - slope * bottom) / _HATCH_SPACING)
+                high = math.ceil(max(right - slope * top, right - slope * bottom) / _HATCH_SPACING)
+                for step in range(low, high + 1):
+                    offset = step * _HATCH_SPACING
+                    painter.drawLine(
+                        QPointF(offset + slope * top, top), QPointF(offset + slope * bottom, bottom)
+                    )
+        finally:
+            painter.restore()
 
     def _paint_text_shape(
         self,

@@ -7,13 +7,18 @@ from typing_extensions import override
 from composeui.core.view import (
     ArrowShape,
     DrawingView,
+    FillPattern,
     LabelRowFloatSliderView,
     MainView,
+    PolygonShape,
     TextAnchor,
     TextShape,
     child,
     define_view,
 )
+
+#: the color of the hatch of the ground under the load
+GROUND = "#dc2626"
 
 
 @define_view
@@ -36,6 +41,12 @@ class DrawingMainView(MainView):
 
     def _move(self, position: float) -> None:
         self.drawing.shapes = [
+            PolygonShape(
+                [(0, 0), (4, 0), (4, 0.3), (0, 0.3)],
+                fill=True,
+                fill_color=GROUND,
+                fill_pattern=FillPattern.HATCHED,
+            ),
             ArrowShape((position, 1.5), (position, 0.5)),
             TextShape((position, 1.7), "Load", anchor=TextAnchor.MIDDLE),
         ]

@@ -9,13 +9,14 @@ from rich.segment import Segment
 from rich.style import Style
 from textual.strip import Strip
 from textual.widget import Widget
-from typing_extensions import override
+from typing_extensions import assert_never, override
 
 from composeui.core.view import (
     ArrowShape,
     CircleShape,
     DimensionShape,
     DrawingView,
+    FillPattern,
     LineShape,
     LineWeight,
     PolygonShape,
@@ -44,6 +45,24 @@ _ARROW_HEAD_DOTS = 5.0
 #: in dots
 _DIMENSION_TICK_DOTS = 3.0
 _DIMENSION_LABEL_DOTS = 6.0
+#: how far apart a hatch's lines are, in dots across: a dot being about 4 pixels, finer would
+#: be a grey of dots
+_HATCH_DOTS = 4
+
+
+def _is_hatched(pattern: FillPattern, x: int, y: int) -> bool:
+    """Check that a pattern draws the dot at `x` and `y`, y going down."""
+    rising = (x + y) % _HATCH_DOTS == 0
+    falling = (x - y) % _HATCH_DOTS == 0
+    if pattern is FillPattern.SOLID:
+        return True
+    if pattern is FillPattern.HATCHED:
+        return rising
+    if pattern is FillPattern.BACK_HATCHED:
+        return falling
+    if pattern is FillPattern.CROSS_HATCHED:
+        return rising or falling
+    assert_never(pattern)
 
 
 class _Ink(NamedTuple):
@@ -81,6 +100,13 @@ class _Grid:
         cell = (dot_x // _DOTS_ACROSS, dot_y // _DOTS_DOWN)
         bit = _DOT_BITS[dot_y % _DOTS_DOWN][dot_x % _DOTS_ACROSS]
         self.dots[cell] = (self.dots.get(cell, (0, ink))[0] | bit, ink)
+
+    def _clear(self, dot_x: int, dot_y: int) -> None:
+        """Turn a dot off: outside the area, `plot` left it off already."""
+        cell = (dot_x // _DOTS_ACROSS, dot_y // _DOTS_DOWN)
+        if cell in self.dots:
+            bits, ink = self.dots[cell]
+            self.dots[cell] = (bits & ~_DOT_BITS[dot_y % _DOTS_DOWN][dot_x % _DOTS_ACROSS], ink)
 
     def line(
         self,
@@ -141,7 +167,12 @@ class _Grid:
         for start, end in zip(points, points[1:]):
             self.line(start, end, ink)
 
-    def fill(self, points: list[tuple[float, float]], ink: _Ink) -> None:
+    def fill(
+        self,
+        points: list[tuple[float, float]],
+        ink: _Ink,
+        pattern: FillPattern = FillPattern.SOLID,
+    ) -> None:
         """Fill the polygon through `points`, row by row: the even-odd rule."""
         ys = [y for _x, y in points]
         if not _all_finite(*ys):
@@ -156,7 +187,26 @@ class _Grid:
                 if (a[1] <= y) != (b[1] <= y)
             )
             for left, right in zip(crossings[::2], crossings[1::2]):
-                self.line((left, y), (right, y), ink)
+                self._fill_row(left, right, dot_y, ink, pattern)
+
+    def _fill_row(
+        self, left: float, right: float, dot_y: int, ink: _Ink, pattern: FillPattern
+    ) -> None:
+        """Draw a pattern's dots of a row from `left` to `right`, inside the area only.
+
+        A hatch clears the dots between its lines, of the shapes under it: a cell has one color,
+        the hatch's, which would show a fill under it as solid.
+        """
+        if not _all_finite(left, right):
+            return
+        # cut to the area directly: a line's cut loses a huge row's ends in its sums
+        area_left, _top, area_right, _bottom = self.area
+        start, end = max(left, area_left), min(right, area_right)
+        for dot_x in range(math.floor(start), math.floor(end) + 1):
+            if _is_hatched(pattern, dot_x, dot_y):
+                self.plot(dot_x, dot_y, ink)
+            else:
+                self._clear(dot_x, dot_y)
 
     def label(self, text: str, column: int, row: int, shape: TextShape) -> None:
         """Write `text` on the nearest row free of other labels, whole if it fits."""
@@ -268,7 +318,7 @@ def _draw_shape(
         return
     points = _closed_points(placement, shape)
     if len(points) > 0 and shape.fill:
-        grid.fill(points[:-1], _Ink(shape.fill_color or shape.color))
+        grid.fill(points[:-1], _Ink(shape.fill_color or shape.color), shape.fill_pattern)
     grid.outline(points, ink)
 
 

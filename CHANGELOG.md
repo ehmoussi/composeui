@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- A filled `PolygonShape` or `CircleShape` of a `DrawingView` can be hatched:
+  `fill_pattern=FillPattern.HATCHED`, `BACK_HATCHED` or `CROSS_HATCHED`, on Qt, Textual and the
+  web. The lines of a hatch keep their size and spacing at any scale, as the other lines of the
+  drawing do.
+
 - `Series.line(..., style=...)` draws a line `DASHED`, `DOTTED`, `DASH_DOT` or `SOLID`
   (`LineSeries.style`, a `LineStyle`), for example a forecast after the measured values, on Qt,
   the web and in a report image. Textual draws it solid, as it does a reference line. Without a

@@ -210,6 +210,21 @@ class LineWeight(enum.Enum):
     HEAVY = enum.auto()
 
 
+class FillPattern(enum.Enum):
+    """How a filled shape of a `DrawingView` is painted inside.
+
+    A hatch's lines and their spacing keep their size on screen, as the shapes' lines do.
+    """
+
+    SOLID = enum.auto()
+    #: lines rising to the right: /
+    HATCHED = enum.auto()
+    #: lines falling to the right: \
+    BACK_HATCHED = enum.auto()
+    #: both, crossing
+    CROSS_HATCHED = enum.auto()
+
+
 @attrs.frozen
 class LineShape:
     """A straight line of a `DrawingView`, from `start` to `end`."""
@@ -257,6 +272,9 @@ class PolygonShape:
     #: with `fill`, its inside's color, as #rrggbb, e.g. a pale area in a dark outline; None:
     #: its `color`
     fill_color: Optional[str] = attrs.field(default=None, validator=[_check_shape_color])
+    #: with `fill`, how its inside is painted: solid, or hatched in its fill's color on what
+    #: is behind it
+    fill_pattern: FillPattern = FillPattern.SOLID
 
 
 @attrs.frozen
@@ -276,6 +294,9 @@ class CircleShape:
     #: with `fill`, its inside's color, as #rrggbb, e.g. a pale area in a dark outline; None:
     #: its `color`
     fill_color: Optional[str] = attrs.field(default=None, validator=[_check_shape_color])
+    #: with `fill`, how its inside is painted: solid, or hatched in its fill's color on what
+    #: is behind it
+    fill_pattern: FillPattern = FillPattern.SOLID
 
 
 @attrs.frozen

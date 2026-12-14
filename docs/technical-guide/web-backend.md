@@ -1008,7 +1008,10 @@ list took the id of a record deleted.
   does not scale. A text, an arrow head, and a dimension's ticks stand at a percentage and are sized
   in pixels, so they keep their size. They stay outside the nested `<svg>`: a text near the edge
   is not cut. Only the browser knows the scale on the page, so an arrow's line stops inside its head
-  by a length computed at the largest size that the view can have.
+  by a length computed at the largest size that the view can have. A hatch's `<pattern>` in the
+  `viewBox` would scale with the drawing: it is in pixels instead, on a rectangle over the whole
+  drawing. A `<clipPath>` in shares of that rectangle (`objectBoundingBox`) cuts it to the shape.
+  A `<mask>` that holds the shape in a nested `viewBox` paints about ten times slower.
 - **An app's look.** A `WebStyle`'s theme is a stylesheet that `style.py` writes as the server
   starts, served at `/_composeui/style/theme.css` by its digest, as the page's policy refuses a
   `<style>` element. It sets daisyUI's variables under the selectors of ComposeUI's own themes in
