@@ -22,9 +22,9 @@ from composeui.core.view import (
     ChartView,
     HistogramSeries,
     LineSeries,
-    LineStyle,
     ScatterSeries,
 )
+from composeui.qtcore.widgets.qpenstyle import pen_style
 
 if TYPE_CHECKING:
     import numpy.typing as npt
@@ -45,19 +45,10 @@ _DOT_SIZE = 8
 _CLICK_SLOP = 3
 
 
-#: a line's pen style, by its style: a series' or a reference line's
-_LINE_STYLES = {
-    LineStyle.SOLID: Qt.PenStyle.SolidLine,
-    LineStyle.DASHED: Qt.PenStyle.DashLine,
-    LineStyle.DOTTED: Qt.PenStyle.DotLine,
-    LineStyle.DASH_DOT: Qt.PenStyle.DashDotLine,
-}
-
-
 def _series_dashes(curve: LineSeries, index: int) -> dict[str, Any]:
     """Get the dashes of a line series' pen: its style's, else past the palette, dashed."""
     if curve.style is not None:
-        return {"style": _LINE_STYLES[curve.style]}
+        return {"style": pen_style(curve.style)}
     return {"dash": [6, 4]} if is_dashed(index) else {}
 
 
@@ -628,7 +619,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         text = self.palette().color(QPalette.ColorRole.WindowText)
         for (item, _on_y2), line in zip(self._line_items, self._drawn_lines()):
             ink = QColor(line.color) if line.color is not None else text
-            item.setPen(pg.mkPen(ink, width=1.5, style=_LINE_STYLES[line.style]))
+            item.setPen(pg.mkPen(ink, width=1.5, style=pen_style(line.style)))
             item.label.setColor(ink)
         # the legend's samples draw the styles their items had when added
         self._legend.clear()

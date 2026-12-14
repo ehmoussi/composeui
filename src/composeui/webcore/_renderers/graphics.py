@@ -7,7 +7,7 @@ import hashlib
 import json
 import math
 import threading
-from typing import TYPE_CHECKING, Any, Callable, Final, NamedTuple
+from typing import TYPE_CHECKING, Any, Callable, Final, NamedTuple, Optional
 
 from markupsafe import Markup
 from typing_extensions import Protocol, assert_never, override
@@ -721,12 +721,21 @@ _DRAWING_DIMENSION_LABEL_GAP: Final = 14.0
 _DRAWING_FONT_SIZE: Final = 13
 #: the height of a drawing whose view has none, in pixels
 _DRAWING_HEIGHT: Final = 288
-_DRAWING_DASHES: Final = {
-    LineStyle.SOLID: None,
-    LineStyle.DASHED: "8 5",
-    LineStyle.DOTTED: "2 4",
-    LineStyle.DASH_DOT: "8 4 2 4",
-}
+
+
+def _drawing_dashes(style: LineStyle) -> Optional[str]:
+    """Get a shape's dash pattern in `style`, as SVG's `stroke-dasharray`; None: solid."""
+    if style is LineStyle.SOLID:
+        return None
+    if style is LineStyle.DASHED:
+        return "8 5"
+    if style is LineStyle.DOTTED:
+        return "2 4"
+    if style is LineStyle.DASH_DOT:
+        return "8 4 2 4"
+    assert_never(style)
+
+
 _DRAWING_ANCHORS: Final = {
     TextAnchor.START: "start",
     TextAnchor.MIDDLE: "middle",
@@ -849,7 +858,7 @@ class WebDrawingRenderer(WebRenderer[DrawingViewLike]):
     def _stroke(shape: Shape, fill: str = "none") -> Markup:
         """Get the attributes that paint a shape's line."""
         assert not isinstance(shape, TextShape)  # has no line
-        dashes = _DRAWING_DASHES[shape.style]
+        dashes = _drawing_dashes(shape.style)
         return Html(
             'stroke="{color}" fill="{fill}" stroke-width="{width}"'
             ' vector-effect="non-scaling-stroke"{dashes}'

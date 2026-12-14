@@ -89,13 +89,6 @@ MARKERS = ("o", "s", "^", "D", "v", "P", "X", "*")
 HATCHES = ("", "//", "..", "xx", "\\\\", "oo", "--", "++")
 #: a reference line's color, unless it has its own: the axes'
 REFERENCE_LINE_COLOR = "#333333"
-#: a line's dash pattern, by its style: a series' own, or a reference line's
-STYLE_DASHES: dict[LineStyle, Any] = {
-    LineStyle.SOLID: "-",
-    LineStyle.DASHED: (0, (5, 3)),
-    LineStyle.DOTTED: (0, (1, 2)),
-    LineStyle.DASH_DOT: (0, (5, 2, 1, 2)),
-}
 #: the series a legend lists inside the axes; more, and it goes beside them
 _INSIDE_LEGEND_MAX = 3
 _MM_PER_INCH = 25.4
@@ -511,7 +504,7 @@ def _draw_series(sides: dict[bool, Axes], chart: ChartView) -> list[Artist | Con
                 linestyle=(
                     LINE_STYLES[index % len(LINE_STYLES)]
                     if series.style is None
-                    else STYLE_DASHES[series.style]
+                    else _style_dashes(series.style)
                 ),
                 linewidth=1.2,
                 color=color,
@@ -555,6 +548,19 @@ def _lay_out_axes(sides: dict[bool, Axes], chart: ChartView, *, x_log: bool) -> 
         axes.invert_yaxis()  # the first x at the top
 
 
+def _style_dashes(style: LineStyle) -> Any:
+    """Get a line's dash pattern in `style`: a series' own, or a reference line's."""
+    if style is LineStyle.SOLID:
+        return "-"
+    if style is LineStyle.DASHED:
+        return (0, (5, 3))
+    if style is LineStyle.DOTTED:
+        return (0, (1, 2))
+    if style is LineStyle.DASH_DOT:
+        return (0, (5, 2, 1, 2))
+    assert_never(style)
+
+
 def _draw_reference_lines(
     sides: dict[bool, Axes], chart: ChartView
 ) -> list[tuple[ReferenceLine, Annotation]]:
@@ -571,7 +577,7 @@ def _draw_reference_lines(
     for line in lines:
         axes = sides[line.is_on_y2]
         color = line.color or REFERENCE_LINE_COLOR
-        style = STYLE_DASHES[line.style]
+        style = _style_dashes(line.style)
         value = line.value * _x_scale(chart) if line.vertical else line.value
         # not in the legend, which names the series: its label is beside it
         if line.vertical != chart.horizontal:  # upright: at an x, or at a y horizontal
