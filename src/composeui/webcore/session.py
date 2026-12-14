@@ -37,6 +37,7 @@ from composeui.core.reload import load_reloaded_state, save_reloaded_state
 from composeui.core.study import has_data, open_study, save_study
 from composeui.core.view import (
     ConsoleView,
+    FilePathInputMixin,
     FileUploadMixin,
     LogType,
     SourceTableView,
@@ -51,7 +52,12 @@ from composeui.webcore._renderers.charts import (
     WebPieChartRenderer,
 )
 from composeui.webcore._renderers.content import WebConsoleRenderer, WebImageRenderer
-from composeui.webcore._renderers.files import WebFilePathInputRenderer, WebFileUploadRenderer
+from composeui.webcore._renderers.files import (
+    FILE_PATH_INPUT_ROLE,
+    FILE_UPLOAD_ROLE,
+    WebFilePathInputRenderer,
+    WebFileUploadRenderer,
+)
 from composeui.webcore._renderers.graphics import WebMeshRenderer
 from composeui.webcore._renderers.navigation import WebMainRenderer, page_path, theme_menu_html
 from composeui.webcore._renderers.tables import WebSourceTableRenderer, WebTableRenderer
@@ -270,6 +276,28 @@ def _upload_of(paths: Sequence[Path], uploads: Path | None, widget_id: str) -> P
         if path.parent != directory or path.is_symlink() or not path.is_file():
             return None
     return directory
+
+
+class _SavedUpload(NamedTuple):
+    """A file field's path or files that a restored session may hold (`_hold_saved_uploads`)."""
+
+    widget_id: str
+    paths: Sequence[Path]
+    #: makes the field hold no file, if it's not the session's; None for a path, which stays
+    drop: Callable[[], None] | None
+
+
+def _saved_path(widget_id: str, path: Path | None) -> _SavedUpload | None:
+    # None for a path the user typed, or picked on the server
+    return None if path is None else _SavedUpload(widget_id, (path,), None)
+
+
+def _saved_files(
+    widget_id: str, files: Sequence[UploadedFile], drop: Callable[[], None]
+) -> _SavedUpload | None:
+    if not any(file.is_temporary for file in files):  # none, or the app's own files
+        return None
+    return _SavedUpload(widget_id, [file.path for file in files], drop)
 
 
 class Moved(NamedTuple):
@@ -664,29 +692,49 @@ class WebSession(RenderTarget):
 
         Its folder is named after the widget's id of the previous session, which a field's
         view built again takes back unless the code changed (`FieldIds`): the field's next
-        upload still replaces it. A folder that two fields name, such as a path the user
-        copied from one to the other, is held by none: the next upload of either would
-        remove the other's file.
+        upload still replaces it. A field on a page not built yet takes its field's number
+        as the page is built, which its claim names already. A folder that two fields name,
+        such as a path the user copied from one to the other, is held by none: the next
+        upload of either would remove the other's file.
         """
         claims: dict[Path, list[str]] = {}
-        for widget_id, renderer in list(self.renderers.items()):
-            if isinstance(renderer, WebFilePathInputRenderer) and renderer.path is not None:
-                # None for a path the user typed, or picked on the server
-                directory = _upload_of((renderer.path,), self._uploads, widget_id)
-                if directory is not None:
-                    claims.setdefault(directory, []).append(widget_id)
-            elif isinstance(renderer, WebFileUploadRenderer) and any(
-                file.is_temporary for file in renderer.files
-            ):  # not the app's own files
-                paths = [file.path for file in renderer.files]
-                directory = _upload_of(paths, self._uploads, widget_id)
-                if directory is None:
-                    renderer.drop_files()
-                else:
-                    claims.setdefault(directory, []).append(widget_id)
+        for field in self._saved_upload_fields():
+            directory = _upload_of(field.paths, self._uploads, field.widget_id)
+            if directory is not None:
+                claims.setdefault(directory, []).append(field.widget_id)
+            elif field.drop is not None:
+                field.drop()
         for directory, widget_ids in claims.items():
             if len(widget_ids) == 1:
                 self._held_uploads[widget_ids[0]] = directory
+
+    def _saved_upload_fields(self) -> Iterator[_SavedUpload]:
+        """Get the file fields holding a path or the user's files, built or not.
+
+        One on a page not built yet with the id that its field's number gives it as the page is
+        built (`FieldIds`).
+        """
+        for widget_id, renderer in list(self.renderers.items()):
+            found = None
+            if isinstance(renderer, WebFilePathInputRenderer):
+                found = _saved_path(widget_id, renderer.path)
+            elif isinstance(renderer, WebFileUploadRenderer):
+                found = _saved_files(widget_id, renderer.files, renderer.drop_files)
+            if found is not None:
+                yield found
+        field_ids, main_view = self._fields
+        for numbered in field_ids.numbers(main_view).values():
+            if numbered.view.renderer is not None:  # built: its renderer is above
+                continue
+            view: object = numbered.view  # an `object`: see `_holds_upload`
+            widget_id = f"cui-{numbered.number}-"
+            found = None
+            if isinstance(view, FilePathInputMixin):
+                found = _saved_path(widget_id + FILE_PATH_INPUT_ROLE, view.path)
+            elif isinstance(view, FileUploadMixin):
+                found = _saved_files(widget_id + FILE_UPLOAD_ROLE, view.files, view.clear)
+            if found is not None:
+                yield found
 
     def handle_event(
         self, widget_id: str, event: str, form: Mapping[str, str]

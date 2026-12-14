@@ -894,9 +894,11 @@ list took the id of a record deleted.
     names another one, such as another server's in the temporary folder, never deletes it. A
     session that wakes holds again the upload of each field that its saved path or files name
     in that directory (`_hold_saved_uploads`), under the field's new widget id, so the field's
-    next upload removes it. The upload's folder must be one made for that kind of field (its
-    widget id's last part), and no other field may name it: a path that the user copied from
-    another field, or from a table's cell, would else be removed with the field's next upload.
+    next upload removes it. A field on a page not built yet holds it under the id that its
+    field's number gives it when the page is built (`FieldIds`). The upload's folder must be
+    one made for that kind of field (its widget id's last part), and no other field may name
+    it: a path that the user copied from another field, or from a table's cell, would else be
+    removed with the field's next upload.
     An upload view whose saved files are elsewhere, or gone, holds none. At start, the store
     removes the directories that no save names: those of the sessions in memory that a crash
     lost. A file arrives in the temporary folder first, and is moved there once whole. The store

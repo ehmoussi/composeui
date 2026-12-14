@@ -842,6 +842,11 @@ backends' modules included, can change in any release without an entry here.
 - On the web, Save Image works on a zoomed chart where every series of a y axis is hidden. Before,
   the download failed.
 
+- On the web, a woken session keeps the uploads of file fields on pages not shown yet, and drops
+  files that aren't its own. The page that the user was on is such a page too: the session
+  shows it after it wakes. Before, such a field's next upload left the last one on disk until
+  the session ended, and an upload view kept a file that the session didn't own.
+
 - A status bar's message on a page not built yet clears on Qt's GUI thread, and on the web
   under the session's lock, with the session's other changes. Before, its timer cleared it on
   its own thread. A reactive method that read the message ran there too, and on the web the

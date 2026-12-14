@@ -34,11 +34,15 @@ from composeui.core.view import (
     CheckListView,
     ConsoleView,
     DialogView,
+    FormView,
     LabelRowFilePathInputView,
     LabelRowFileUploadView,
     LabelRowIntInputView,
     MainView,
+    PageView,
+    Router,
     UploadedFile,
+    View,
     define_view,
 )
 from composeui.core.webstyle import WebStyle
@@ -48,6 +52,7 @@ from composeui.webcore.rendertarget import TAB_QUERY
 from composeui.webcore.session import Hibernation, SessionFolder, SessionStore, WebSession
 from composeui.webcore.sessionfolder import FolderInUseError
 from composeui.webcore.uploads import ReceivedFile
+from composeui.webcore.webapplication import WebApplication
 from examples.webhello import HelloMainView
 from tests.datafiles import DataFileMainView
 from tests.tables import DataFilesTableMainView
@@ -870,6 +875,160 @@ def test_a_path_copied_to_another_field_outlives_that_field_s_next_upload_after_
     next_server.drop(session_id)
 
     assert is_left
+
+
+@define_view
+class _FirstPage(PageView):
+    route = "first"
+
+    #: where a user can paste the path of an upload of the other page
+    results: LabelRowFilePathInputView = Factory(lambda: LabelRowFilePathInputView(label="Results"))
+
+
+@define_view
+class _FilesForm(FormView):
+    measurements: LabelRowFilePathInputView = Factory(
+        lambda: LabelRowFilePathInputView(label="Measurements")
+    )
+    dataset: LabelRowFileUploadView = Factory(lambda: LabelRowFileUploadView(label="Dataset"))
+
+
+@define_view
+class _FilesPage(PageView):
+    route = "files"
+
+    form: _FilesForm = Factory(_FilesForm)
+
+
+@define_view
+class _FilesPages(Router):
+    first: _FirstPage = Factory(_FirstPage)
+    files: _FilesPage = Factory(_FilesPage)
+
+
+@define_view
+class _PagedFilesMainView(MainView):
+    """Upload fields on a page after the first, which a woken session builds only once shown."""
+
+    pages: _FilesPages = Factory(_FilesPages)
+
+
+class _PagedFilesApp(WebApplication[_PagedFilesMainView]):
+    def __init__(self, folder: Path) -> None:
+        super().__init__(
+            build_main_view=_PagedFilesMainView, settings=WebSettings(session_folder=folder)
+        )
+        self.session_views: list[_PagedFilesMainView] = []
+
+    @override
+    def setup_session(self, main_view: _PagedFilesMainView) -> None:
+        self.session_views.append(main_view)
+
+
+def _upload_route(browser: _Browser, row: View, name: str) -> None:
+    """Upload a file to a form row's field through its route, as its page does."""
+    url = f"/_composeui/widget/{_part(row, 'field').widget_id}/file"
+    assert browser.post(url, files={"file": (name, b"1,2")}).status_code == 200
+
+
+def _measurements_path(page: _FilesPage) -> Path:
+    assert page.form.measurements.path is not None
+    return page.form.measurements.path
+
+
+def _dataset_path(page: _FilesPage) -> Path:
+    assert page.form.dataset.file is not None
+    return page.form.dataset.file.path
+
+
+@pytest.mark.parametrize(
+    ("field", "uploaded"),
+    [("measurements", _measurements_path), ("dataset", _dataset_path)],
+)
+def test_a_woken_field_on_a_page_not_built_yet_holds_its_upload_until_its_next_one(
+    field: str, uploaded: Callable[[_FilesPage], Path], tmp_path: Path
+) -> None:
+    """The next upload removes the last one, also once the session built the page after it woke.
+
+    It builds the page shown after it opens what it saved.
+    """
+    folder = tmp_path / "sessions"
+    first = _PagedFilesApp(folder)
+    with _Browser(first.create_starlette_app()) as browser:
+        browser.get("/files")
+        _upload_route(browser, getattr(first.session_views[0].pages.files.form, field), "a.csv")
+        cookie = browser.cookies["session"]
+    first_upload = uploaded(first.session_views[0].pages.files)
+
+    second = _PagedFilesApp(folder)
+    with _cookie_browser(second.create_starlette_app(), cookie) as browser:
+        browser.get("/files")
+        page = second.session_views[0].pages.files
+        kept = uploaded(page)
+        _upload_route(browser, getattr(page.form, field), "b.csv")
+
+    assert kept == first_upload
+    assert not first_upload.exists()
+
+
+def test_a_woken_upload_view_on_a_page_not_built_yet_holds_only_its_session_s_files(
+    tmp_path: Path,
+) -> None:
+    """Never a file that the session doesn't own (here, named as its own upload is)."""
+    folder = tmp_path / "sessions"
+    first = _PagedFilesApp(folder)
+    with _Browser(first.create_starlette_app()) as browser:
+        browser.get("/files")
+        _upload_route(browser, first.session_views[0].pages.files.form.dataset, "a.csv")
+        cookie = browser.cookies["session"]
+    other = tmp_path / "cui-1-file_upload" / "kept" / "results.csv"
+    other.parent.mkdir(parents=True)
+    other.write_text("1,2")
+    (saved,) = [folder / session_id / "session.json" for session_id in _saved_ids(folder)]
+    data = json.loads(saved.read_text())
+    file = data["views"]["pages.files.form.dataset.files"][0]
+    data["views"]["pages.files.form.dataset.files"] = [{**file, "path": str(other)}]
+    saved.write_text(json.dumps(data))
+
+    second = _PagedFilesApp(folder)
+    with _cookie_browser(second.create_starlette_app(), cookie) as browser:
+        browser.get("/files")
+        files = second.session_views[0].pages.files.form.dataset.files
+
+    assert files == ()
+    assert other.exists()
+
+
+def test_a_path_copied_from_a_page_not_built_yet_outlives_its_field_s_next_upload_after_a_wake(
+    tmp_path: Path,
+) -> None:
+    """Neither field holds it: both name its folder, the one on the page built too.
+
+    As before the wake, the copy's upload leaves it, once its own field shows another.
+    """
+    folder = tmp_path / "sessions"
+    first = _PagedFilesApp(folder)
+    with _Browser(first.create_starlette_app()) as browser:
+        browser.get("/files")
+        pages = first.session_views[0].pages
+        _upload_route(browser, pages.files.form.measurements, "a.csv")
+        copied = _measurements_path(pages.files)
+        browser.get("/first")
+        results = _part(pages.first.results, "field").widget_id
+        browser.post(f"/_composeui/widget/{results}", data={"event": "input", "value": str(copied)})
+        assert pages.first.results.path == copied
+        cookie = browser.cookies["session"]
+
+    second = _PagedFilesApp(folder)
+    with _cookie_browser(second.create_starlette_app(), cookie) as browser:
+        browser.get("/files")
+        pages = second.session_views[0].pages
+        _upload_route(browser, pages.files.form.measurements, "b.csv")
+        browser.get("/first")
+        _upload_route(browser, pages.first.results, "c.csv")
+        browser.get("/_composeui/jobs")  # the next request removes what the upload let go
+
+    assert copied.exists()
 
 
 def test_an_upload_in_a_relative_session_folder_has_an_absolute_path(

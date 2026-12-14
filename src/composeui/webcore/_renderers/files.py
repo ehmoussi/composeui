@@ -49,6 +49,11 @@ class _FilesTexts(NamedTuple):
     replace: str = ""
 
 
+#: the last part of a file path field's widget ids, and of the names of its uploads' folders
+FILE_PATH_INPUT_ROLE = "file_path_input"
+#: the same, of a file upload's
+FILE_UPLOAD_ROLE = "file_upload"
+
 #: what a list of the server's files picks: a file to open, a folder, or a file to save
 _FilesKind = Literal["file", "folder", "save"]
 
@@ -662,7 +667,7 @@ class WebFilePathInputRenderer(_WebPathInputRenderer[FilePathInputViewLike]):
     list of the server's files, a file of which puts its path in the field.
     """
 
-    _role = "file_path_input"
+    _role = FILE_PATH_INPUT_ROLE
     _shown_fields = (*_PATH_FIELDS, "extensions", "has_reload", "reload_text")
 
     def __init__(self, view: FilePathInputViewLike) -> None:
@@ -837,7 +842,7 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
     on the area, or a folder's, in that input, which then sends them as it sends a choice.
     """
 
-    _role = "file_upload"
+    _role = FILE_UPLOAD_ROLE
     is_labelable = False
 
     def __init__(self, view: FileUploadViewLike) -> None:
