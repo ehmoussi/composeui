@@ -484,12 +484,17 @@ class WebLogRenderer(WebRenderer[LogViewLike]):
             {
                 "log_message": self._mark_dirty,
                 "log_type": self._mark_dirty,
+                # read by `run_validator`; its message shows through `log_message`
+                "validator": self._ignore,
             }
         )
         if isinstance(view, FormRowView):
             # carried by the log, not the field: swapping a field being typed in would
             # reset its caret
             self._refresh_dispatcher["has_form_error"] = self._mark_dirty
+
+    def _ignore(self, _view: LogViewLike, _rendered_object: object, _value: object) -> None:
+        pass
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:

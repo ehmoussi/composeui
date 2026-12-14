@@ -363,8 +363,13 @@ class TextualLogRenderer(TextualWidgetRenderer[LogViewLike, ComposeLabel]):
             {
                 "log_message": self._refresh_log_message,
                 "log_type": self._refresh_log_type,
+                # read by `run_validator`; its message shows through `log_message`
+                "validator": self._ignore,
             }
         )
+
+    def _ignore(self, _view: LogViewLike, _rendered_object: object, _value: object) -> None:
+        pass
 
     @override
     def render(self) -> None:

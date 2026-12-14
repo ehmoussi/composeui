@@ -76,6 +76,10 @@ class Driver(Protocol):
         """Read the message that `view`, a status bar, shows; "" for none."""
         ...
 
+    def log_text(self, view: View) -> str:
+        """Read the message that `view`, a log, shows; "" for none."""
+        ...
+
     async def pick(self, view: View, label: str) -> None:
         """Pick the choice `label` of `view`'s radio buttons or drop-down list.
 

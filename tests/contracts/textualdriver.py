@@ -121,6 +121,9 @@ class TextualDriver:
     def status_message(self, view: View) -> str:
         return str(_widget(view).render())
 
+    def log_text(self, view: View) -> str:
+        return str(_widget(view).render())
+
     async def pick(self, view: View, label: str) -> None:
         field = _widget(view)
         if isinstance(field, Select):

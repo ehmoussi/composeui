@@ -1053,6 +1053,8 @@ backends' modules included, can change in any release without an entry here.
 - On Qt, Textual and the web, setting `FilePathInputView.upload_folder` once shown no longer
   raises `MissingRefreshAttributeFunctionError`. On the web, the next upload goes to the new
   folder.
+- On Qt, Textual and the web, calling `LogView.set_validator` once shown no longer raises
+  `MissingRefreshAttributeFunctionError`.
 
 ## [0.4.0] - 2026-11-19
 
