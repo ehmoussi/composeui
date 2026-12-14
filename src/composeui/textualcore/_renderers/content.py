@@ -489,6 +489,7 @@ class TextualStatusBarRenderer(TextualWidgetRenderer[StatusBar, Static]):
         self._refresh_dispatcher.update(
             {
                 "message": self._refresh_message,
+                "timeout": self._noop,  # read by the view's timer at each message
             }
         )
 
@@ -501,3 +502,7 @@ class TextualStatusBarRenderer(TextualWidgetRenderer[StatusBar, Static]):
     @staticmethod
     def _refresh_message(_view: StatusBar, rendered_object: Static, value: str) -> None:
         rendered_object.update(value)
+
+    @staticmethod
+    def _noop(_view: StatusBar, _bar: Static, _value: Any) -> None:
+        pass

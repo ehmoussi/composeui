@@ -118,6 +118,9 @@ class TextualDriver:
         assert isinstance(drawn, Text)
         return drawn.plain.lstrip("\u2500\u2501\u25cf").strip()  # the track's ─━●, then the value
 
+    def status_message(self, view: View) -> str:
+        return str(_widget(view).render())
+
     async def pick(self, view: View, label: str) -> None:
         field = _widget(view)
         if isinstance(field, Select):

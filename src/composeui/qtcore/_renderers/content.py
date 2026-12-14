@@ -615,6 +615,7 @@ class QtStatusBarRenderer(QtWidgetRenderer[StatusBar, QStatusBar]):
         self._refresh_dispatcher.update(
             {
                 "message": self._refresh_message,
+                "timeout": self._noop,  # read by the view's timer at each message
             }
         )
 
@@ -628,3 +629,7 @@ class QtStatusBarRenderer(QtWidgetRenderer[StatusBar, QStatusBar]):
     @staticmethod
     def _refresh_message(_view: StatusBar, rendered_object: QStatusBar, message: str) -> None:
         rendered_object.showMessage(message)
+
+    @staticmethod
+    def _noop(_view: StatusBar, _bar: QStatusBar, _value: Any) -> None:
+        pass

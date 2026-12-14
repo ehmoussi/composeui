@@ -19,6 +19,7 @@ from qtpy.QtWidgets import (
     QMenu,
     QPlainTextEdit,
     QRadioButton,
+    QStatusBar,
     QTableView,
     QTreeWidget,
     QTreeWidgetItem,
@@ -120,6 +121,11 @@ class QtDriver:
 
     def slider_text(self, view: View) -> str:
         return _slider(view).shown_text()
+
+    def status_message(self, view: View) -> str:
+        bar = _widget(view)
+        assert isinstance(bar, QStatusBar)
+        return bar.currentMessage()
 
     async def pick(self, view: View, label: str) -> None:
         field = _widget(view)

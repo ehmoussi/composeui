@@ -450,13 +450,10 @@ def test_a_console_s_save_button_saves_its_text_where_the_user_picks(
 
 def test_status_bar_renderer_shows_a_message_on_the_widget(qtbot: QtBot) -> None:
     view = PipeMainView()
-    # timeout=0, set before render(): `StatusBar` has no refresh handler for
-    # "timeout" itself (only "message" is dispatched), so setting it once a
-    # renderer is bound would raise `MissingRefreshAttributeFunctionError` via
-    # `notify_renderer`. Zero also means no auto-dismiss `threading.Timer` is left
-    # running past this test - it would otherwise eventually fire against an
-    # already-deleted `QStatusBar` from a later test's own window (see
-    # `tests/test_statusbar_thread_safety.py` for that timer's actual coverage).
+    # timeout=0: no auto-dismiss `threading.Timer` is left running past this test - it
+    # would otherwise eventually fire against an already-deleted `QStatusBar` from a later
+    # test's own window (see `tests/test_statusbar_thread_safety.py` for that timer's
+    # actual coverage).
     view.status_bar.timeout = 0
     view.render(RendererType.QT)
     renderer = view.status_bar.renderer
