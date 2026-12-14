@@ -1050,6 +1050,9 @@ backends' modules included, can change in any release without an entry here.
   `ConsoleView`, showed the key.
 - On Qt and Textual, setting `StatusBar.timeout` once the window is shown no longer raises
   `MissingRefreshAttributeFunctionError`. The next message takes the new timeout.
+- On Qt, Textual and the web, setting `FilePathInputView.upload_folder` once shown no longer
+  raises `MissingRefreshAttributeFunctionError`. On the web, the next upload goes to the new
+  folder.
 
 ## [0.4.0] - 2026-11-19
 

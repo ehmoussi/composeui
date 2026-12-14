@@ -217,8 +217,15 @@ class QtFilePathInputRenderer(_QtPathInputRenderer[FilePathInputViewLike]):
                 "reload_text": self._refresh_reload_text,
                 # read by the dialog each time it opens
                 "extensions": lambda _view, _rendered_object, _value: None,
+                # the web's only: Qt picks the user's file, without a copy
+                "upload_folder": self._ignore,
             }
         )
+
+    def _ignore(
+        self, _view: FilePathInputViewLike, _rendered_object: object, _value: object
+    ) -> None:
+        pass
 
     @override
     def render(self) -> None:

@@ -27,8 +27,11 @@ from hypothesis import strategies as st
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     CellWidget,
+    FilePathInputView,
     MainView,
     UploadedFile,
+    child,
+    define_view,
 )
 from composeui.webcore import serverfiles
 from composeui.webcore._renderers.files import WebFilePathInputRenderer
@@ -681,6 +684,22 @@ def test_a_file_path_s_upload_stays_in_the_app_s_folder_under_a_free_name(
     assert [path.read_bytes() for path in picked] == [b"1,2", b"3"]
     assert measurements.text == str(tmp_path / "flows-1.csv")
     assert sorted(path.name for path in tmp_path.iterdir()) == ["flows-1.csv", "flows.csv"]
+
+
+@define_view
+class _PathMainView(MainView):
+    field: FilePathInputView = child(FilePathInputView)
+
+
+def test_a_file_path_s_upload_goes_to_the_folder_set_once_shown(tmp_path: Path) -> None:
+    main_view = _PathMainView()
+    session = WebSession(main_view)
+    # a field alone: a form row's renderer passes on only the fields its parts show
+    main_view.field.upload_folder = tmp_path
+    _pick_file(session, _widget_id(main_view.field.renderer), "flows.csv", b"1,2")
+    session.close()
+    assert main_view.field.text == str(tmp_path / "flows.csv")
+    assert (tmp_path / "flows.csv").read_bytes() == b"1,2"
 
 
 def _server_files(main_view: StudyFileMainView, root: Path) -> WebRenderer[Any]:

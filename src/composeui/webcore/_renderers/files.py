@@ -665,6 +665,16 @@ class WebFilePathInputRenderer(_WebPathInputRenderer[FilePathInputViewLike]):
     _role = "file_path_input"
     _shown_fields = (*_PATH_FIELDS, "extensions", "has_reload", "reload_text")
 
+    def __init__(self, view: FilePathInputViewLike) -> None:
+        super().__init__(view)
+        # read as an upload arrives (`upload_folder`): the field shows the same
+        self._refresh_dispatcher["upload_folder"] = self._ignore
+
+    def _ignore(
+        self, _view: FilePathInputViewLike, _rendered_object: object, _value: object
+    ) -> None:
+        pass
+
     @override
     def _picker_html(self, disabled: str) -> Markup:
         types = ",".join(self.file_types)
