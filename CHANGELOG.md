@@ -11,6 +11,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `TableMixin.link_query(row, column)` gives the query of a link cell's page. A table overrides
+  it to link to values that no column shows, such as a record's field or the id of the study that
+  the table shows. Before, the query took only the row's cells (`CellWidget.query_columns`).
+
 - On the web, a page reloaded because its session ended, was replaced, or was served by an older
   version says so: in a dialog when the user's last action wasn't done, else in a corner.
   Before, the page came back on its first page without a word, and the click was lost.

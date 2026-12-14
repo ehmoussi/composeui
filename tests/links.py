@@ -2,21 +2,45 @@
 
 from __future__ import annotations
 
+import attrs
 from typing_extensions import override
 
 from composeui.core.view import (
     BreadcrumbView,
     CellWidget,
+    Column,
     Crumb,
     LabelView,
     LinkView,
     MainView,
     PageView,
+    RecordTableView,
     Router,
     TableView,
     child,
     define_view,
 )
+
+
+@attrs.frozen
+class RunFile:
+    """A file that a run made: the table shows its name, not its run."""
+
+    name: str
+    run: str
+
+
+@define_view
+class RunFilesTable(RecordTableView[RunFile]):
+    """Files whose View link opens their run's page, by their run and their study."""
+
+    #: the study the files are of, which no row shows; private: no renderer shows it
+    _study: str = "12"
+
+    @override
+    def link_query(self, row: int, column: int) -> dict[str, str]:
+        record = self.records[row]
+        return {"study": self._study, "run": record.run, "file": record.name}
 
 
 @define_view
@@ -31,6 +55,11 @@ class RunsPage(PageView):
         rows=[["7", "Results of 7"], ["8", "Results of 8"]],
         sortable_columns=[0],
         cell_widgets={1: CellWidget.link("run", {"run": 0})},
+    )
+    files: RunFilesTable = child(
+        RunFilesTable,
+        columns=[Column("name", "File"), Column("name", "", widget=CellWidget.link("run"))],
+        records=[RunFile("resu.rmed", "7")],
     )
 
 

@@ -41,10 +41,11 @@ from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import (
     WebRenderer,
     handle_event,
+    render_dirty,
 )
 from examples.webhello import HelloMainView
 from tests.growth import growth
-from tests.links import LinksMainView
+from tests.links import LinksMainView, RunFile
 from tests.pages import InputsPage, PagesMainView
 from tests.sidebar import SidebarMainView
 
@@ -685,6 +686,23 @@ def test_a_link_or_a_link_cell_a_stale_page_shows_shows_no_page_but_itself_as_it
     _swapped(response.text, table_id)  # the table as it now is
     cell = _element(response.text, f"{table_id}-cell-1-1")
     assert cell.attributes["href"] == "/run?run=8&from=Results+of+8"
+
+
+def test_a_link_cell_s_address_follows_its_table_s_query_when_only_records_change(
+    links: tuple[TestClient, LinksMainView],
+) -> None:
+    client, main_view = links
+    files = main_view.router.runs.files
+    cell_id = f"{_widget_id(files.renderer)}-cell-0-1"
+    page = client.get("/runs").text
+    assert _element(page, cell_id).attributes["href"] == "/run?study=12&run=7&file=resu.rmed"
+
+    # e.g. by a job: the same file in another run, whose row shows the same cells
+    with collect_dirty() as dirty:
+        files.records = [RunFile("resu.rmed", "8")]
+    # the next answer swaps its rows, though their cells are the same
+    swapped = render_dirty(dirty)
+    assert _element(swapped, cell_id).attributes["href"] == "/run?study=12&run=8&file=resu.rmed"
 
 
 def test_a_crumb_a_stale_page_shows_shows_no_page_but_the_crumbs_as_they_now_are(
