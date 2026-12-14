@@ -573,6 +573,13 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   (`_row_digest`). At the same index, a stale page may show another row: the server refuses the
   post, and swaps the table back. The digest is of the row itself, not a count of the changes of
   `rows`: a job that changes other rows, such as a progress column, refuses no click on this one.
+  A check or a choice that the server applies swaps its row's `<tr>` back by its id, though the
+  page shows it already: the row's widgets then post its new digest, and its links show their
+  new addresses. Only that row: a whole body would grow with the rows, at each click. When the
+  rows shown change too, such as a row that a sort on its column moves, the `<tbody>` comes back
+  instead. A row span that depends on the edited cell, through an override of
+  `shown_cell_styles`, changes the rows under it too, which keep their old cells until the next
+  swap of the `<tbody>`.
 
 ## Widget ids
 

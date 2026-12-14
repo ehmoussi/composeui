@@ -908,7 +908,8 @@ backends' modules included, can change in any release without an entry here.
 - On the web, a click on a cell's button or link, a check box, a drop-down list or a file path
   of a page that no longer shows the table's rows acts on no row. Before, when new rows had
   come since, such as from a job, it acted on the row now at the same index. The table shows
-  its rows again.
+  its rows again. A check or a choice that the user makes brings its row back with its new
+  cells, so the row takes the user's next click, and its links show their new addresses.
 
 - On the web, an update no longer lays out all of the page's text again. The page's script
   set the page's language after each change, even to the same value, and the browser then laid

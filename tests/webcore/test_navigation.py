@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 import threading
@@ -28,7 +29,9 @@ from composeui.core.view import (
     MainView,
     PageView,
     Router,
+    TableView,
     View,
+    child,
     define_view,
 )
 from composeui.webcore._renderers.actions import WebActionRenderer
@@ -703,6 +706,97 @@ def test_a_link_cell_s_address_follows_its_table_s_query_when_only_records_chang
     # the next answer swaps its rows, though their cells are the same
     swapped = render_dirty(dirty)
     assert _element(swapped, cell_id).attributes["href"] == "/run?study=12&run=8&file=resu.rmed"
+
+
+@define_view
+class _ChecksPage(PageView):
+    route = "checks"
+    page_title = "Checks"
+
+    #: a box, a choice, a link to the page of the row's box and choice, and a file
+    runs: TableView = child(
+        TableView,
+        headers=["Keep", "Role", "Run", "Data"],
+        rows=[["False", "Input", "Run 7", ""]],
+        editable_columns=[0, 1, 3],
+        cell_widgets={
+            0: CellWidget.check_box(),
+            1: CellWidget.combobox(["Input", "Output"]),
+            2: CellWidget.link("checks", {"keep": 0, "role": 1}),
+            3: CellWidget.file_path(),
+        },
+    )
+
+
+@define_view
+class _ChecksRouter(Router):
+    checks: _ChecksPage = child(_ChecksPage)
+
+
+@define_view
+class _ChecksMainView(MainView):
+    router: _ChecksRouter = child(_ChecksRouter)
+
+
+def _posted_values(markup: str, element_id: str) -> dict[str, str]:
+    """Get what an element of `markup` posts: its `hx-vals`, as the page holds them."""
+    values = _element(markup, element_id).attributes["hx-vals"]
+    assert values is not None
+    return {key: str(value) for key, value in json.loads(values).items()}
+
+
+@pytest.mark.parametrize(
+    ("event", "value", "row"),
+    [
+        ("check", {"checked": "on"}, ["True", "Input", "Run 7", ""]),
+        ("pick", {"text": "Output"}, ["False", "Output", "Run 7", ""]),
+    ],
+)
+def test_a_row_s_widgets_take_the_next_click_after_a_check_or_a_choice_in_it(
+    event: str, value: dict[str, str], row: list[str]
+) -> None:
+    views: list[_ChecksMainView] = []
+
+    class ChecksApp(WebApplication[_ChecksMainView]):
+        @override
+        def setup_session(self, main_view: _ChecksMainView) -> None:
+            views.append(main_view)
+
+    with _Browser(ChecksApp(build_main_view=_ChecksMainView).create_starlette_app()) as client:
+        page = client.get("/checks").text
+        (main_view,) = views
+        table = main_view.router.checks.runs
+        table_id = _widget_id(table.renderer)
+        column = "0" if event == "check" else "1"
+        values = _posted_values(page, f"{table_id}-cell-0-{column}")
+        answer = client.post(
+            f"/_composeui/widget/{table_id}", data={**values, "event": event, **value}
+        ).text
+        assert table.rows == [row]
+
+        # the row as the answer leaves it: the link's new address, and a file its hidden input
+        # uploads with the row's new cells
+        address = f"/checks?keep={row[0]}&role={row[1]}"
+        assert _element(answer, f"{table_id}-cell-0-2").attributes["href"] == address
+        (file_values,) = [
+            attributes["hx-vals"]
+            for tag, attributes in _element(answer, f"{table_id}-row-0").descendants
+            if tag == "input" and attributes.get("type") == "file"
+        ]
+        assert file_values is not None
+        response = client.post(
+            f"/_composeui/widget/{table_id}/file",
+            data=json.loads(file_values),
+            files={"file": ("flows.csv", b"1,2", "text/csv")},
+        )
+        assert response.status_code == 200
+        assert table.rows[0][3].endswith("flows.csv")
+        response = client.post(
+            f"/_composeui/widget/{table_id}",
+            data=_posted_values(response.text, f"{table_id}-cell-0-2"),
+        )
+        assert response.headers["HX-Push-Url"] == address
+        assert main_view.router.current_query == {"keep": row[0], "role": row[1]}
 
 
 def test_a_crumb_a_stale_page_shows_shows_no_page_but_the_crumbs_as_they_now_are(
