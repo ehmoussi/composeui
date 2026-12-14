@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Generic, Optional, TypeVar
 
 from qtpy.QtCore import QSignalBlocker, Qt, Signal, Slot
-from qtpy.QtGui import QFont
+from qtpy.QtGui import QFont, QPainter, QPalette
 from qtpy.QtWidgets import (
     QApplication,
     QComboBox,
@@ -17,7 +17,7 @@ from qtpy.QtWidgets import (
 from typing_extensions import override
 
 if TYPE_CHECKING:
-    from qtpy.QtGui import QKeyEvent, QMouseEvent
+    from qtpy.QtGui import QKeyEvent, QMouseEvent, QPaintEvent
 
 TValue = TypeVar("TValue")
 
@@ -71,6 +71,14 @@ class _SearchPopup(QFrame):
         self.choices.itemClicked.connect(self._pick_item)
         self.search_field.picked.connect(self._pick_current)
         self.search_field.escaped.connect(self.hide)
+
+    @override
+    def paintEvent(self, event: QPaintEvent) -> None:
+        # in the palette's mid color, not Fusion's frame: darker than the window, the frame
+        # doesn't show on a dark window, which the pop-up covers
+        painter = QPainter(self)
+        painter.setPen(self.palette().color(QPalette.ColorRole.Mid))
+        painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
 
     def show_choices(self, labels: list[str], more: str, current: str) -> None:
         """Show the choices `labels`, then the line `more` unless it's empty."""

@@ -9,7 +9,7 @@ import textwrap
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from qtpy.QtCore import Qt
+from qtpy.QtCore import QPoint, QRect, Qt
 from qtpy.QtGui import QColor, QFont, QFontDatabase, QFontInfo, QPalette, QTextCharFormat
 from qtpy.QtWidgets import (
     QApplication,
@@ -20,11 +20,19 @@ from qtpy.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMenu,
+    QProgressBar,
     QPushButton,
+    QRadioButton,
+    QScrollBar,
+    QSlider,
     QStyle,
     QStyleOptionButton,
     QStyleOptionComboBox,
     QStyleOptionGroupBox,
+    QStyleOptionSlider,
+    QTableWidget,
+    QTabWidget,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -33,14 +41,27 @@ from composeui.core.theme import MIN_CONTRAST, Palette, Theme, contrast, hex_col
 from composeui.core.view import (
     ButtonVariant,
     ButtonView,
+    CheckBoxView,
     ColorScheme,
+    ComboBoxView,
+    InputView,
     LabelView,
     LogType,
+    MainView,
+    ProgressBarView,
+    RadioGroupView,
+    SliderView,
+    SwitchView,
     TextRole,
+    child,
+    define_view,
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
+from composeui.qtcore.theme import _PRESSED_ALPHA, _mix
 from composeui.qtcore.widgets.qconsole import QConsoleBox
+from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox
 from examples.pipeform import PipeMainView
+from tests.choices import GroupMainView
 from tests.console import RunMainView
 from tests.qtcore.support import _field_widget, _widget
 from tests.themes import ThemeMenuMainView
@@ -50,13 +71,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pytestqt.qtbot import QtBot
-    from qtpy.QtCore import QRect
 
     from composeui.qtcore.theme import AppTheme
 
 _THEME = Theme(
     light=Palette(base_200="#eef2ff", primary="#4338ca", error="#b91c1c"),
-    dark=Palette(base_200="#111827", primary="#a5b4fc", error="#fca5a5"),
+    dark=Palette(base_200="#1f2937", primary="#a5b4fc", error="#fca5a5"),
     font='"Inter", sans-serif',
 )
 
@@ -119,7 +139,7 @@ def test_the_palette_follows_the_system_s_color_scheme(
 
     # as the system reports a change: offscreen, Qt has no scheme to change
     hints.colorSchemeChanged.emit(Qt.ColorScheme.Dark)
-    assert app.palette().color(QPalette.ColorRole.Window) == QColor("#111827")
+    assert app.palette().color(QPalette.ColorRole.Window) == QColor("#1f2937")
     hints.colorSchemeChanged.emit(Qt.ColorScheme.Light)
     assert app.palette().color(QPalette.ColorRole.Window) == QColor("#eef2ff")
 
@@ -150,17 +170,17 @@ def test_the_theme_menu_s_scheme_stays_whatever_the_system_s_until_the_user_pick
     assert checked() == [False, False, True]
 
     dark.trigger()
-    assert (window_color(), checked()) == ("#111827", [False, True, False])
+    assert (window_color(), checked()) == ("#1f2937", [False, True, False])
     # as the system reports a change: offscreen, Qt has no scheme to change
     hints.colorSchemeChanged.emit(Qt.ColorScheme.Light)
-    assert window_color() == "#111827"
+    assert window_color() == "#1f2937"
     dark.trigger()  # the checked one again: Qt unchecks it, the menu checks it back
-    assert (window_color(), checked()) == ("#111827", [False, True, False])
+    assert (window_color(), checked()) == ("#1f2937", [False, True, False])
 
     system.trigger()  # the system's scheme now: unknown offscreen, so light
     assert (window_color(), checked()) == ("#eef2ff", [False, False, True])
     hints.colorSchemeChanged.emit(Qt.ColorScheme.Dark)
-    assert window_color() == "#111827"
+    assert window_color() == "#1f2937"
 
     view.theme_menu.scheme = ColorScheme.LIGHT
     assert (window_color(), checked()) == ("#eef2ff", [True, False, False])
@@ -321,6 +341,12 @@ def _indicator(checkbox: QCheckBox) -> QRect:
     return checkbox.style().subElementRect(QStyle.SubElement.SE_CheckBoxIndicator, option, checkbox)
 
 
+def _radio_indicator(radio: QRadioButton) -> QRect:
+    option = QStyleOptionButton()
+    radio.initStyleOption(option)
+    return radio.style().subElementRect(QStyle.SubElement.SE_RadioButtonIndicator, option, radio)
+
+
 def _frame(group: QGroupBox) -> QRect:
     option = QStyleOptionGroupBox()
     group.initStyleOption(option)
@@ -450,3 +476,294 @@ def test_an_app_given_a_theme_shows_its_window_in_it(tmp_path: Path) -> None:
 
     # in Fusion, not in the style the environment asks for
     assert shown.split() == ["fusion", "#eef2ff"]
+
+
+@define_view
+class OutlinesMainView(MainView):
+    """A widget of each kind that Fusion draws on the window, each told apart by its outline."""
+
+    app_title = "Outlines"
+    has_file_menu = False
+
+    name: InputView = child(InputView, text="Junction A")
+    material: ComboBoxView[str] = child(
+        ComboBoxView, values={"Copper": "copper", "Steel": "steel"}, value="copper"
+    )
+    insulated: CheckBoxView = child(CheckBoxView, text="Insulated pipe")
+    edge: RadioGroupView[str] = child(
+        RadioGroupView, values={"Normal": "normal", "Fillet": "fillet"}, value="fillet"
+    )
+    radius: SliderView = child(SliderView)
+    #: empty: nothing on the window but its outline
+    progress: ProgressBarView = child(ProgressBarView)
+    #: off: its track on the window
+    lit: SwitchView = child(SwitchView, text="Lit")
+    apply: ButtonView = child(ButtonView, text="Apply")
+
+
+#: how far, at the least, a widget's outline or fill is from the window, in a channel out of 255
+_SHOWN_DISTANCE = 24
+#: how much of a widget's edge stands out from the window, at the least: an outline or a fill,
+#: not a few pixels of its anti-aliasing
+_SHOWN_SHARE = 0.4
+
+
+def _distance(color: QColor, other: QColor) -> int:
+    return max(
+        abs(color.red() - other.red()),
+        abs(color.green() - other.green()),
+        abs(color.blue() - other.blue()),
+    )
+
+
+def _shown_share(widget: QWidget, rect: QRect, window: QColor) -> float:
+    """Get the share of a ring of `rect` that stands out from `window`, in its best ring.
+
+    The rings go 5 pixels in, a pixel each: an outline or a fill fills one, the few pixels of
+    an anti-aliased edge none.
+    """
+    image = widget.grab().toImage()
+
+    def is_shown(point: QPoint) -> bool:
+        return _distance(image.pixelColor(point), window) >= _SHOWN_DISTANCE
+
+    def share(ring: QRect) -> float:
+        left, top, right, bottom = ring.left(), ring.top(), ring.right(), ring.bottom()
+        points = [
+            *(QPoint(x, y) for x in range(left, right + 1) for y in (top, bottom)),
+            *(QPoint(x, y) for x in (left, right) for y in range(top + 1, bottom)),
+        ]
+        return sum(map(is_shown, points)) / len(points)
+
+    return max(share(rect.adjusted(depth, depth, -depth, -depth)) for depth in range(5))
+
+
+def _groove(slider: QSlider) -> QRect:
+    """Get the groove's empty part, right of the handle at the slider's start."""
+    option = QStyleOptionSlider()
+    slider.initStyleOption(option)
+    groove = slider.style().subControlRect(
+        QStyle.ComplexControl.CC_Slider, option, QStyle.SubControl.SC_SliderGroove, slider
+    )
+    return groove.adjusted(_handle(slider).width() + 2, 0, 0, 0)
+
+
+def _track(switch: QWidget) -> QRect:
+    """Get a switch's track, as tall as a line of text and twice as wide."""
+    height = switch.fontMetrics().height()
+    return QRect(0, (switch.height() - height) // 2, 2 * height, height)
+
+
+def _handle(slider: QSlider) -> QRect:
+    option = QStyleOptionSlider()
+    slider.initStyleOption(option)
+    return slider.style().subControlRect(
+        QStyle.ComplexControl.CC_Slider, option, QStyle.SubControl.SC_SliderHandle, slider
+    )
+
+
+@pytest.mark.parametrize(
+    "theme",
+    [
+        Theme(),
+        Theme(border="1px"),
+        # a dark window that stays, its fields apart: Fusion's outlines still don't show on it
+        Theme(dark=Palette(base_200="#1f2937"), border="1px"),
+    ],
+    ids=["plain", "shaped", "shaped-apart"],
+)
+@pytest.mark.parametrize("scheme", [Qt.ColorScheme.Light, Qt.ColorScheme.Dark])
+def test_each_widget_on_the_window_stands_out_from_it_in_either_scheme(
+    qtbot: QtBot, themed: Callable[[Theme], AppTheme], theme: Theme, scheme: Qt.ColorScheme
+) -> None:
+    # Fusion draws its outlines darker than the window, which shows on a light window only:
+    # on a dark one, a field, a slider's groove or an empty progress bar stands out by its fill
+    # alone, and a switch's track by the palette's mid color.
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    themed(theme)
+    app.styleHints().colorSchemeChanged.emit(scheme)
+    view = OutlinesMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(400, 400)
+    window.show()
+    # without the focus's highlight, which would set the field apart on any window
+    window.setFocus()
+    color = app.palette().color(QPalette.ColorRole.Window)
+    name, material, apply = _widget(view.name), _widget(view.material), _widget(view.apply)
+    insulated = _widget(view.insulated)
+    assert isinstance(insulated, QCheckBox)
+    radio = _widget(view.edge).findChildren(QRadioButton)[0]
+    slider = _widget(view.radius)
+    assert isinstance(slider, QSlider)
+    progress = _widget(view.progress)
+    assert isinstance(progress, QProgressBar)
+    tabs, table, scroll_bar = (
+        QTabWidget(),
+        QTableWidget(3, 2),
+        QScrollBar(Qt.Orientation.Horizontal),
+    )
+    tabs.addTab(QLabel("Pipes"), "Pipes")
+    tabs.addTab(QLabel("Junctions"), "Junctions")
+    # Qt's own, in a window of theirs: the views would need their data
+    others = QWidget()
+    qtbot.addWidget(others)
+    layout = QVBoxLayout(others)
+    for each in (tabs, table, scroll_bar):
+        layout.addWidget(each)
+    others.resize(400, 300)
+    others.show()
+
+    shares = {
+        "field": _shown_share(name, name.rect(), color),
+        "drop-down list": _shown_share(material, material.rect(), color),
+        "button": _shown_share(apply, apply.rect(), color),
+        "checkbox": _shown_share(insulated, _indicator(insulated), color),
+        "radio button": _shown_share(radio, _radio_indicator(radio), color),
+        "slider's handle": _shown_share(slider, _handle(slider), color),
+        "slider's groove": _shown_share(slider, _groove(slider), color),
+        "switch": _shown_share(_widget(view.lit), _track(_widget(view.lit)), color),
+        "progress bar": _shown_share(progress, progress.rect(), color),
+        # Fusion draws a tab that isn't current 2 pixels lower, and its bottom line 1 higher
+        "tab": _shown_share(tabs.tabBar(), tabs.tabBar().tabRect(1).adjusted(0, 2, 0, -1), color),
+        "tab page": _shown_share(
+            tabs, tabs.rect().adjusted(0, tabs.tabBar().height(), 0, 0), color
+        ),
+        "table": _shown_share(table, table.rect(), color),
+        "scroll bar": _shown_share(scroll_bar, scroll_bar.rect(), color),
+    }
+
+    assert {part: share for part, share in shares.items() if share < _SHOWN_SHARE} == {}
+    # the dashes of a drop area's border and a table's chips, too thin for a share
+    mid = app.palette().color(QPalette.ColorRole.Mid)
+    assert _distance(mid, color) >= _SHOWN_DISTANCE
+
+
+def _dark_window(themed: Callable[[Theme], AppTheme], palette: Palette) -> AppTheme:
+    """Show the app in the dark scheme of a theme whose dark palette is `palette`."""
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    theme = themed(Theme(dark=palette))
+    app.styleHints().colorSchemeChanged.emit(Qt.ColorScheme.Dark)
+    assert app.palette().color(QPalette.ColorRole.Window).name() == theme.window
+    return theme
+
+
+def test_a_dark_window_stops_nearing_the_text_where_the_text_would_no_longer_read(
+    themed: Callable[[Theme], AppTheme],
+) -> None:
+    # #282828 would set the fields apart, but the text would read on it at 3.7:1 only
+    palette = Palette(
+        base_100="#000000", base_200="#101010", base_300="#101010", base_content="#808080"
+    )
+
+    theme = _dark_window(themed, palette)
+
+    assert theme.window == "#171717"
+    assert contrast("#808080", theme.window) >= MIN_CONTRAST
+
+
+def test_a_dark_window_on_the_fields_color_moves_from_it(
+    themed: Callable[[Theme], AppTheme],
+) -> None:
+    theme = _dark_window(themed, Palette(base_100="#121212", base_200="#121212"))
+
+    assert theme.window != "#121212"
+    assert contrast(theme.colors["base_content"], theme.window) >= MIN_CONTRAST
+
+
+def test_a_dark_window_stops_nearing_the_text_where_a_text_color_would_no_longer_read(
+    themed: Callable[[Theme], AppTheme],
+) -> None:
+    # #364051 would set the fields apart, but the error and the links' colors wouldn't read on
+    # it, as they do on base_200
+    palette = Palette(
+        base_100="#0f172a", base_200="#1e293b", base_300="#334155", base_content="#e2e8f0"
+    )
+
+    theme = _dark_window(themed, palette)
+
+    assert theme.window not in {"#1e293b", "#364051"}
+    assert theme.text_colors["error"] == theme.colors["error"]
+    assert {
+        name: contrast(theme.colors[name], theme.window) >= MIN_CONTRAST
+        for name in ("error", "warning", "success", "primary", "secondary")
+    } == dict.fromkeys(("error", "warning", "success", "primary", "secondary"), True)
+
+
+def test_a_shaped_theme_draws_buttons_and_disabled_fields_on_the_window(
+    qtbot: QtBot, themed: Callable[[Theme], AppTheme]
+) -> None:
+    # on the window that moved, not on base_200, which the window left
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    theme = themed(Theme(border="1px"))
+    app.styleHints().colorSchemeChanged.emit(Qt.ColorScheme.Dark)
+    button, pressed, field = QPushButton(), QPushButton(), QLineEdit()
+    field.setEnabled(False)
+    pressed.setDown(True)
+    for widget in (button, pressed, field):
+        qtbot.addWidget(widget)
+        widget.resize(80, 30)
+
+    def inside(widget: QWidget) -> str:
+        return widget.grab().toImage().pixelColor(QPoint(6, 15)).name()
+
+    assert theme.window == "#262827"
+    assert (inside(button), inside(field)) == (theme.window, theme.window)
+    assert inside(pressed) == _mix(theme.colors["base_content"], theme.window, _PRESSED_ALPHA)
+
+
+def test_a_dark_window_stays_on_base_200_where_the_fields_are_nearer_the_text(
+    themed: Callable[[Theme], AppTheme],
+) -> None:
+    # nearing the text, the window would pass the fields' color
+    theme = _dark_window(themed, Palette(base_100="#262626", base_200="#101010"))
+
+    assert theme.window == "#101010"
+
+
+def test_a_combobox_s_search_pop_up_has_a_border_in_the_mid_color_on_a_dark_window(
+    qtbot: QtBot, themed: Callable[[Theme], AppTheme]
+) -> None:
+    # the pop-up has the window's color and covers the window: Fusion's frame, darker than
+    # the window, doesn't show on a dark one
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    themed(Theme())
+    app.styleHints().colorSchemeChanged.emit(Qt.ColorScheme.Dark)
+    view = GroupMainView()
+    view.render(RendererType.QT)
+    qtbot.addWidget(_widget(view))
+    field = _field_widget(view.form.group)
+    assert isinstance(field, QValueComboBox)
+    popup = field.search_popup
+    assert popup is not None
+    popup.resize(200, 120)
+
+    image = popup.grab().toImage()
+
+    mid = app.palette().color(QPalette.ColorRole.Mid)
+    assert {
+        image.pixelColor(point).name() for point in (QPoint(0, 60), QPoint(199, 60), QPoint(100, 0))
+    } == {mid.name()}
+    assert _distance(mid, app.palette().color(QPalette.ColorRole.Window)) >= _SHOWN_DISTANCE
+
+
+def test_a_dark_window_s_mid_color_stands_out_from_it_with_a_dim_text(
+    themed: Callable[[Theme], AppTheme],
+) -> None:
+    # base_300 is near the window, and the text's color at a fifth over it is too: the mid
+    # color takes more of the text's
+    palette = Palette(base_200="#0a0a0a", base_300="#2a2a2a", base_content="#9a9a9a")
+
+    theme = _dark_window(themed, palette)
+
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    mid = app.palette().color(QPalette.ColorRole.Mid)
+    window = QColor(theme.window)
+    assert _distance(QColor("#2a2a2a"), window) < _SHOWN_DISTANCE
+    assert _distance(mid, window) >= _SHOWN_DISTANCE

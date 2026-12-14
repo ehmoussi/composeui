@@ -766,6 +766,15 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On Qt, the drop-down lists, the checkboxes, the radio buttons, the progress bars, the
+  sliders and the switches stand out from the window in the dark palette. The window takes a
+  gray nearer the text than `base_200` when `base_200` is too dark for Fusion's outlines and
+  too near `base_100`, as long as the texts read on it. The buttons and the borders of a
+  theme that sets a corner or `border` follow it, and so do the switches' tracks and the
+  drop areas' borders where `base_300` would be too near it. The tabs, the tables and the
+  scroll bars stand out too, and a drop-down list's search pop-up has a border. Before, they
+  blended into the window, near black as their fills.
+
 - On the web, a click or a field's change sent from a page left open in another tab, or that
   arrived late, could act on another record of a list: a view built since could take the id of
   a view gone. Now a session never gives an id twice, and such a post is refused. A table's

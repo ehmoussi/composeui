@@ -245,9 +245,11 @@ class Theme:
       browser's preference.
     - On Qt, the colors and the font. The app then draws its widgets in Qt's Fusion style, as
       the native styles of Windows and macOS leave out some colors, and takes the palette of
-      the system's color scheme, light or dark, as it changes. When the theme sets a corner or
-      the border, Qt takes the corners and the border too, ComposeUI's for one left out, on
-      the fields, the buttons, the groups and the checkboxes.
+      the system's color scheme, light or dark, as it changes. Its window is `base_200`, but
+      nearer `base_content` where `base_200` is too dark and too near the fields' `base_100`,
+      farther from the text, to set them apart, as long as the texts read on it. When the
+      theme sets a corner or the border, Qt takes the corners and the border too, ComposeUI's
+      for one left out, on the fields, the buttons, the groups and the checkboxes.
     - On Textual, the colors of each palette, as two themes: the dark one at the start, the
       light one in the command palette. Textual picks each text's color itself, so it reads
       no ``*_content`` color, and no `neutral` or `info`.

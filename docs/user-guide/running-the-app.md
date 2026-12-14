@@ -164,7 +164,13 @@ Each backend shows what it can of the theme:
   changes, unless the user picks Light or Dark (see
   [Let the user pick light or dark](#let-the-user-pick-light-or-dark)). Error labels use the
   base text color if the error color has too little contrast. Danger buttons use
-  `error_content` on `error`, with black or white text if needed for contrast.
+  `error_content` on `error`, with black or white text if needed for contrast. The window
+  takes `base_200`, but nearer `base_content` when `base_200` is too dark for Fusion's
+  outlines and too near `base_100` for the fields to stand out, as in ComposeUI's dark
+  palette: the drop-down lists, the checkboxes, the progress bars and the sliders would then
+  blend in. It stays on `base_200` when `base_100` is nearer `base_content`, and goes no
+  further than the text, and each color of a text that reads on `base_200` (`error`,
+  `warning`, `success`, `primary`, `secondary`), reads on it at 4.5:1.
 - **Qt's corners and borders.** When the theme sets a corner or `border`, Qt takes them too, and
   ComposeUI's web values for the ones left out. `radius_field` rounds the fields, the drop-down
   lists and the buttons, `radius_box` the groups, and `radius_selector` the checkboxes, also
