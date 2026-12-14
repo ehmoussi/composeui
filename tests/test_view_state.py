@@ -24,6 +24,7 @@ from composeui.core._views.controls import MAX_SLIDER_STEPS
 from composeui.core._views.main import STATE_FORMAT, _is_omitted_type
 from composeui.core.application import ModelApplication, _add_reference_to_signals
 from composeui.core.model import InvalidStateError, Model
+from composeui.core.reactivity import reactive, start_reactions
 from composeui.core.renderer import Renderer, RendererContainer
 from composeui.core.signal import Signal
 from composeui.core.view import (
@@ -91,6 +92,7 @@ from tests.growth import growth
 from tests.horizontal import HorizontalMainView, TablesRow
 from tests.memory import MemoryMainView
 from tests.metrics import JobsMainView
+from tests.pagestatus import ReportMainView
 from tests.ranges import FIRST_DAY, RangesMainView
 from tests.tables import EditableTableMainView
 from tests.themes import ThemeMenuMainView
@@ -120,6 +122,46 @@ class _RadioMainView(MainView):
     extension = ".radio"
 
     radio: _StrRadioGroupView = Factory(_StrRadioGroupView)
+
+
+class _Seen:
+    """The values that a reactive method read, run after run."""
+
+    def __init__(self) -> None:
+        self.runs: list[tuple[str, str]] = []
+
+
+@define_view
+class _NamedStudyMainView(MainView):
+    app_title = "Named"
+    extension = ".named"
+
+    name: InputView = child(InputView, text="Untitled")
+    #: what `copy_message` saw at each of its runs: the message and the name
+    seen: _Seen = attrs.field(factory=_Seen, init=False, metadata={OMIT: True})
+
+    @reactive
+    def say_name(self) -> None:
+        if self.name.text:
+            self.status_bar.show_message(f"Study of {self.name.text}")
+
+    @reactive
+    def copy_message(self) -> None:
+        self.seen.runs.append((self.status_bar.message, self.name.text))
+
+
+class _HeldTimer:
+    """A `threading.Timer` that fires when the test says."""
+
+    def __init__(self, _interval: float, function: Callable[[], None]) -> None:
+        self.fire = function
+        self.daemon = False
+
+    def start(self) -> None:
+        pass
+
+    def cancel(self) -> None:
+        pass
 
 
 @pytest.mark.parametrize(
@@ -1357,11 +1399,129 @@ def test_save_and_load_state_round_trip_preserves_renderer_bindings(tmp_path: Pa
     fresh.load_state(filepath)
 
     assert fresh.minimum_width == 999
-    assert fresh.status_bar.message == "hi"
+    assert fresh.status_bar.message == ""  # a passing message, which no timer would clear
     assert fresh.status_bar is status_bar_before
     assert fresh.radio.value == "b"
     assert fresh.state_filepath == filepath
     assert fresh.title == "Radio"  # frozen field untouched
+
+
+def test_a_status_bar_s_message_saved_by_an_older_version_is_not_shown_again(
+    tmp_path: Path,
+) -> None:
+    filepath = tmp_path / "state.json"
+    _RadioMainView().save_state(filepath)
+    saved = json.loads(filepath.read_text())
+    assert "message" not in json.dumps(saved["views"]["status_bar"])
+    saved["views"]["status_bar"]["message"] = "Saved to state.json"
+    filepath.write_text(json.dumps(saved))
+    opened = _RadioMainView()
+
+    opened.load_state(filepath)
+
+    assert opened.status_bar.message == ""
+
+
+@pytest.mark.parametrize("action", ["new", "open"])
+def test_new_and_open_clear_the_messages_shown(action: str, tmp_path: Path) -> None:
+    view = ReportMainView()
+    filepath = tmp_path / "state.json"
+    view.save_state(filepath)
+    statuses = [view.status_bar, view.router.report.status]
+    for status in statuses:
+        status.timeout = 0  # shown until the next message, or the study replaced
+        status.show_message("Run 3 ended")
+
+    if action == "new":
+        view.reset_state()
+    else:
+        view.load_state(filepath)
+
+    assert [status.message for status in statuses] == ["", ""]
+
+
+def _named_study(tmp_path: Path) -> tuple[_NamedStudyMainView, Path]:
+    """Build a started view showing Bob's study, and save Alice's study in a file."""
+    view = _NamedStudyMainView()
+    view.status_bar.timeout = 0
+    start_reactions(view)
+    alice = tmp_path / "alice.named"
+    view.name.text = "Alice"
+    view.save_state(alice)
+    view.name.text = "Bob"
+    assert view.status_bar.message == "Study of Bob"
+    return view, alice
+
+
+@pytest.mark.parametrize("action", ["new", "open"])
+def test_new_and_open_show_the_message_of_a_reactive_method_reading_a_changed_value(
+    tmp_path: Path, action: str
+) -> None:
+    view, alice = _named_study(tmp_path)
+
+    if action == "new":
+        view.reset_state()
+    else:
+        view.load_state(alice)
+
+    assert view.status_bar.message == ("Study of Untitled" if action == "new" else "Study of Alice")
+
+
+def test_a_reactive_method_doesn_t_show_its_message_again_for_an_unchanged_value(
+    tmp_path: Path,
+) -> None:
+    view, alice = _named_study(tmp_path)
+    view.load_state(alice)
+    view.status_bar.show_message("Saved")
+
+    view.load_state(alice)  # the same name: show a message for each Open from `loaded`
+
+    assert view.status_bar.message == ""
+
+
+@pytest.mark.parametrize("action", ["new", "open"])
+def test_a_reactive_method_reading_the_message_runs_once_on_the_study_opened(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, action: str
+) -> None:
+    # New sets the timeout back to 3 s: no timer left running after the test
+    monkeypatch.setattr("composeui.core._views.content.threading.Timer", _HeldTimer)
+    view, alice = _named_study(tmp_path)
+    view.status_bar.show_message("Saved")
+    view.seen.runs = []
+
+    if action == "new":
+        view.reset_state()
+    else:
+        view.load_state(alice)
+
+    name = "Untitled" if action == "new" else "Alice"
+    assert view.seen.runs == [(f"Study of {name}", name)]
+
+
+@pytest.mark.parametrize("action", ["new", "open"])
+def test_the_timer_of_a_message_cleared_by_new_or_open_leaves_the_next_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, action: str
+) -> None:
+    timers: list[_HeldTimer] = []
+
+    def held_timer(interval: float, function: Callable[[], None]) -> _HeldTimer:
+        timers.append(_HeldTimer(interval, function))
+        return timers[-1]
+
+    monkeypatch.setattr("composeui.core._views.content.threading.Timer", held_timer)
+    view = _RadioMainView()
+    filepath = tmp_path / "state.radio"
+    view.save_state(filepath)
+    view.status_bar.show_message("Run 3 ended")
+    if action == "new":
+        view.reset_state()
+    else:
+        view.load_state(filepath)
+    view.status_bar.message = "Run 4 started"  # e.g. by a callback of `loaded`
+
+    timers[0].fire()  # the cleared message's timeout passes
+
+    assert view.status_bar.message == "Run 4 started"
 
 
 def test_save_state_does_not_crash_with_a_live_status_bar_timer(tmp_path: Path) -> None:
@@ -1784,6 +1944,15 @@ def test_unsaved_changes_are_what_save_would_write_differently() -> None:
     view.note.text = "changed"
     assert view.has_unsaved_changes()
     view.note.text = "edited"  # undone
+    assert not view.has_unsaved_changes()
+
+
+def test_a_message_on_a_page_s_status_bar_is_no_unsaved_change() -> None:
+    view = ReportMainView()
+    view._mark_saved()  # noqa: SLF001 (as the app's start does)
+
+    view.router.report.status.message = "Saved"
+
     assert not view.has_unsaved_changes()
 
 

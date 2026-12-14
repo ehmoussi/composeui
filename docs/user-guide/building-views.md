@@ -533,7 +533,12 @@ main_view.status_bar.show_message("Saved")
 - **The message goes after `timeout` seconds,** 3 by default. With a `timeout` of 0, it
   stays until the next message, or until `clear_message()`.
 - **A new message replaces the previous one,** and its timeout starts again.
-- **`message`** holds the message shown, or `""`.
+- **`message`** holds the message shown, or `""`. It is not part of a study: New and Open
+  clear the message shown, and an autosave restored, a web session woken from disk, or a
+  reload starts with no message. Show a message about the study opened from a callback of
+  `loaded` (see [Saving and loading state](#saving-and-loading-state)): it runs after each
+  New, Open and restore. A [reactive method](reactive-methods.md) shows its message only when
+  a value that it reads changes with the study.
 
 ComposeUI writes in the status bar too, for example when a file is saved or a table is
 exported. It shows a failure in a [notification](#notifications). Qt shows a `QStatusBar`,
@@ -799,8 +804,7 @@ the view that `build_initial_view` gives. Tag a text field of your own views the
 
 A study holds what the user enters and what the app computes from it: the values of the
 fields, the rows and records of a table with its sort and its filters, and the series of a
-chart. It also holds the message of the [status bar](#the-status-bar), which Open shows
-again. Save does not write the rest, and Open and New keep it, except where this list says
+chart. Save does not write the rest, and Open and New keep it, except where this list says
 otherwise:
 
 - **Navigation:** the [page](organizing-the-window.md#pages) and the
@@ -820,6 +824,8 @@ otherwise:
   [large table](tables.md#a-large-table), and the views of a
   [list of views](organizing-the-window.md#a-list-of-views), which belong to the model.
 - **The language** shown, which the main view or `--language` sets.
+- **The message of the [status bar](#the-status-bar),** a passing message: New and Open
+  clear it.
 
 A session keeps some of this as it's saved and opened again: on a
 [reload](running-the-app.md#reloading-the-app-on-a-change), and on the web while it's idle
@@ -939,8 +945,7 @@ are those since the study was last saved, opened, or started. An app without a F
 
 A change is what Save would write differently: a field of the study, or the model's data. A
 field changed back to its saved value is no change. UI text, a dialog, a notification, and the tab
-shown are not changes (see the list above). The status bar's message is not a change either,
-though Save writes it.
+shown are not changes (see the list above). The status bar's message is not a change either.
 
 A model tells its changes with `Model.data_version`. `DatabaseModel` counts its committed writes,
 but not those of the jobs that the study's start started (see below). It does not compare the

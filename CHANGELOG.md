@@ -520,6 +520,13 @@ backends' modules included, can change in any release without an entry here.
   `list[Series]` becomes `list[AnySeries]`. A series' `kind` still names its kind. A study saved
   before opens as it did.
 
+- A study no longer saves the status bar's message, as it saves no notification. Before, an
+  Open, an autosave restored, a web session woken from disk or a `--reload` showed the message
+  again, and no timer cleared it. A message on a page's status bar was also an unsaved change.
+  New and Open clear the message of every status bar, also one shown with a `timeout` of 0.
+  An autosave restored, a woken web session or a reload starts with none. A study saved by an
+  older version still opens, without its message.
+
 - The web backend writes a response that changes many widgets faster, such as one that shows or
   clears the checks of a large form. It escapes the values of its templates without making a
   `Markup` object for each, and writes the optional marks of a log, such as a failed form

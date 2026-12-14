@@ -317,12 +317,14 @@ def test_a_view_filled_by_a_build_function_keeps_the_user_s_values(tmp_path: Pat
 
     previous = build()
     previous.kept.shapes = [CircleShape((0, 0), 9)]
+    previous.status_bar.message = "Saved"  # passing: its timer doesn't outlive the process
     save_reloaded_state(previous, None, tmp_path)
     reloaded = build()
 
     load_reloaded_state(reloaded, None, tmp_path)
 
     assert reloaded.kept.shapes == [CircleShape((0, 0), 9)]
+    assert reloaded.status_bar.message == ""
 
 
 def test_save_after_a_reload_asks_before_it_replaces_a_file_changed_on_disk(

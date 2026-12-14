@@ -103,12 +103,15 @@ class _MessageTimer:
 class StatusBar(View):
     """A line at the bottom of the window that shows a short message to the user.
 
-    `show_message` shows a message for `timeout` seconds.
+    `show_message` shows a message for `timeout` seconds. The message is not part of a study:
+    New and Open clear the message shown, and an autosave restored, a web session woken from
+    disk, or a reload starts with no message.
     """
 
     _renderer_key = "status_bar"
 
-    message: str = attrs.field(default="")
+    #: a passing message, not study data: no load brings it back without its timer
+    message: str = attrs.field(default="", metadata={OMIT: True})
     message_changed: Signal[str] = attrs.Factory(Signal[str])
     timeout: float = attrs.field(default=3.0)
     _timer: _MessageTimer = attrs.field(

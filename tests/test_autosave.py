@@ -218,6 +218,7 @@ def test_an_unclean_end_restores_the_unsaved_views_and_data_at_the_next_start(
     study = tmp_path / "mine.notes"
     save_study(first.main_view, first.model, study)
     first.main_view.note.text = "draft"
+    first.main_view.status_bar.message = "Saved"  # passing: its timer wouldn't come back
     first.model.add("first")
     _tick(first.main_view)
 
@@ -227,6 +228,7 @@ def test_an_unclean_end_restores_the_unsaved_views_and_data_at_the_next_start(
     second = apps()
 
     assert second.main_view.note.text == "draft"
+    assert second.main_view.status_bar.message == ""
     assert second.model.texts() == ["first"]
     assert second.main_view.has_unsaved_changes()  # New, Open and Exit ask
     assert second.main_view.state_filepath == study  # the user's file, not the autosave
