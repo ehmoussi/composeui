@@ -505,6 +505,16 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- Each kind of chart series has its own class, with the options of that kind only:
+  `LineSeries` (with `fill`, `fill_color` and `step`), `ScatterSeries`, `BarSeries` and
+  `HistogramSeries` (with `ends`). `Series.line`, `scatter`, `bars` and `histogram` make them,
+  as before, and `Series` is their base class. `ChartView.series` is a `list[AnySeries]`. mypy
+  now refuses an option of another kind, such as `step` on dots. This breaks code that makes a
+  `Series(..., kind=...)`, or changes a series' kind with `attrs.evolve(series, kind=...)`:
+  make a new series with the function of its kind instead. A list of a chart's series typed
+  `list[Series]` becomes `list[AnySeries]`. A series' `kind` still names its kind. A study saved
+  before opens as it did.
+
 - The web backend writes a response that changes many widgets faster, such as one that shows or
   clears the checks of a large form. It escapes the values of its templates without making a
   `Markup` object for each, and writes the optional marks of a log, such as a failed form

@@ -17,7 +17,7 @@ import math
 from typing import TYPE_CHECKING, Any, Optional
 
 import attrs
-from attrs import Factory, evolve
+from attrs import Factory
 from typing_extensions import override
 
 from composeui.core import application
@@ -25,22 +25,24 @@ from composeui.core.registry import RendererType
 from composeui.core.view import (
     CHECKED_TEXTS,
     Align,
+    AnySeries,
     Axis,
     ButtonVariant,
     ButtonView,
     CellStyle,
     CellWidget,
-    ChartKind,
     ChartView,
     Column,
     GroupFormView,
     HeaderGroup,
     HorizontalView,
     LabelRowFloatInputView,
+    LineSeries,
     MainView,
     NodeMark,
     RecordTableView,
     ReferenceLine,
+    ScatterSeries,
     Series,
     TableView,
     TabPage,
@@ -82,11 +84,28 @@ NAN_COLOR = "#dc2626"
 WARNING_COLOR = "#fed7aa"
 #: the pressure the pump gives (kPa): a pipe whose drop is over it can't pass that flow
 PUMP_PRESSURE = 20.0
-#: how a curve is drawn, by the text its "Drawn as" cell shows: its kind and whether in steps
-DRAWINGS: dict[str, tuple[ChartKind, bool]] = {
-    "Line": (ChartKind.LINE, False),
-    "Steps": (ChartKind.LINE, True),
-    "Dots": (ChartKind.SCATTER, False),
+
+
+def drawn_as_line(curve: Series) -> LineSeries:
+    """Get a curve's points drawn as a line."""
+    return Series.line(curve.name, curve.x, curve.y)
+
+
+def drawn_in_steps(curve: Series) -> LineSeries:
+    """Get a curve's points drawn as a line in steps, each value held until the next."""
+    return Series.line(curve.name, curve.x, curve.y, step=True)
+
+
+def drawn_as_dots(curve: Series) -> ScatterSeries:
+    """Get a curve's points drawn as dots."""
+    return Series.scatter(curve.name, curve.x, curve.y)
+
+
+#: how a curve is drawn, by the text its "Drawn as" cell shows
+DRAWINGS: dict[str, Callable[[Series], AnySeries]] = {
+    "Line": drawn_as_line,
+    "Steps": drawn_in_steps,
+    "Dots": drawn_as_dots,
 }
 
 
@@ -126,7 +145,7 @@ def pressure_drop(
     return factor(reynolds, diameter) * length / diameter * DENSITY * velocity**2 / 2 / 1000
 
 
-def pressure_drop_curve(diameter_mm: float, length: float, max_flow: float) -> Series:
+def pressure_drop_curve(diameter_mm: float, length: float, max_flow: float) -> LineSeries:
     """Sweep the flow rate (L/s) up to `max_flow` through a pipe; the drop is in kPa."""
     flows = [max_flow * index / SWEEP_POINTS for index in range(1, SWEEP_POINTS + 1)]
     drops = [pressure_drop(flow, diameter_mm, length) for flow in flows]
@@ -148,7 +167,7 @@ def measurements(
     return points
 
 
-def measured_drops(diameter_mm: float, length: float, max_flow: float) -> Series:
+def measured_drops(diameter_mm: float, length: float, max_flow: float) -> ScatterSeries:
     """Get what the test rig measured on a pipe: dots near its computed curve."""
     points = measurements(diameter_mm, length, max_flow)
     return Series.scatter(
@@ -288,7 +307,7 @@ class PipeChartMainView(MainView):
     buttons: CurveButtons = Factory(CurveButtons)
     results: ResultTabs = Factory(ResultTabs)
     #: every curve plotted, as computed, the hidden ones too: the chart draws the others
-    _curves: list[Series] = Factory(list)
+    _curves: list[AnySeries] = Factory(list)
 
     @property
     def chart(self) -> ChartView:
@@ -398,7 +417,7 @@ class PipeChartMainView(MainView):
         ]
 
     def _plot(
-        self, compute: Callable[[float, float, float], Series]
+        self, compute: Callable[[float, float, float], AnySeries]
     ) -> Optional[tuple[float, float, float]]:
         """Plot the form's pipe with `compute`; return its diameter, length and maximum flow.
 
@@ -413,7 +432,7 @@ class PipeChartMainView(MainView):
             return None
         curve = compute(diameter, length, max_flow)
         self._curves = [*(other for other in self._curves if other.name != curve.name), curve]
-        drawing = "Dots" if curve.kind is ChartKind.SCATTER else "Line"
+        drawing = "Dots" if isinstance(curve, ScatterSeries) else "Line"
         others = [row for row in self.curves.rows if row[1] != curve.name]
         self.curves.rows = [*others, [CHECKED_TEXTS[True], curve.name, drawing]]
         self._draw()
@@ -430,8 +449,8 @@ class PipeChartMainView(MainView):
         series = []
         for shown, name, drawing in self.curves.rows:
             if shown == CHECKED_TEXTS[True] and name in curves:
-                kind, step = DRAWINGS.get(drawing, (curves[name].kind, curves[name].step))
-                series.append(evolve(curves[name], kind=kind, step=step))
+                draw = DRAWINGS.get(drawing)
+                series.append(curves[name] if draw is None else draw(curves[name]))
         self.chart.series = series
 
     def clear_curves(self) -> None:

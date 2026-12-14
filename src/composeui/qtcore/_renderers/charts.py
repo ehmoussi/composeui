@@ -22,7 +22,14 @@ if TYPE_CHECKING:
 
     from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal
-    from composeui.core.view import Axis, BarMode, HeatmapGrid, ReferenceLine, Series, Slice
+    from composeui.core.view import (
+        AnySeries,
+        Axis,
+        BarMode,
+        HeatmapGrid,
+        ReferenceLine,
+        Slice,
+    )
 
 
 class ChartViewLike(ViewLike, Protocol):
@@ -30,7 +37,7 @@ class ChartViewLike(ViewLike, Protocol):
     x: Axis
     y: Axis
     y2: Axis
-    series: list[Series]
+    series: list[AnySeries]
     reference_lines: list[ReferenceLine]
     categories: list[str]
     bar_mode: BarMode
@@ -90,7 +97,9 @@ class QtChartRenderer(QtWidgetRenderer[ChartViewLike, QChart]):
         rendered_object.set_axis("right", value)
 
     @staticmethod
-    def _refresh_series(_view: ChartViewLike, rendered_object: QChart, value: list[Series]) -> None:
+    def _refresh_series(
+        _view: ChartViewLike, rendered_object: QChart, value: list[AnySeries]
+    ) -> None:
         rendered_object.set_series(value)
 
     @staticmethod

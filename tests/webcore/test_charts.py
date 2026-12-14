@@ -23,7 +23,6 @@ from composeui.core.chartcolors import OVERLAID_OPACITY
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     BarMode,
-    ChartKind,
     ChartView,
     HeatmapView,
     Scale,
@@ -204,7 +203,10 @@ def test_each_series_is_sent_with_how_it_is_drawn(
     assert len(spec["pairs"][1][0]) == len(MEASUREMENTS)  # the measured flow rates, their own x
 
     with collect_dirty() as dirty:
-        chart.series = [attrs.evolve(curve, kind=ChartKind.SCATTER) for curve in chart.series]
+        chart.series = [
+            Series.scatter(curve.name, curve.x, curve.y, color=curve.color)
+            for curve in chart.series
+        ]
         spec = _chart_spec(render_dirty(dirty), chart)
     assert [series["kind"] for series in spec["series"]] == ["scatter", "scatter"]
 

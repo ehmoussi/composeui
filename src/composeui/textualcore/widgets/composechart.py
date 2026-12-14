@@ -5,17 +5,25 @@ from typing import TYPE_CHECKING
 
 from textual.color import Color
 from textual_plotext import PlotextPlot
-from typing_extensions import override
+from typing_extensions import assert_never, override
 
 from composeui.core.chartcolors import series_color
-from composeui.core.view import Axis, BarMode, ChartKind, ChartView
+from composeui.core.view import (
+    Axis,
+    BarMode,
+    BarSeries,
+    ChartView,
+    HistogramSeries,
+    LineSeries,
+    ScatterSeries,
+)
 from composeui.textualcore.widgets.composechartimage import ImageSaving
 from composeui.textualcore.widgets.composeenlarge import Enlargeable
 
 if TYPE_CHECKING:
     from textual.app import RenderResult
 
-    from composeui.core.view import ReferenceLine, Series
+    from composeui.core.view import AnySeries, ReferenceLine, Series
 
 
 #: the columns that a time axis' label takes, with room around it
@@ -45,7 +53,7 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
         self.x = Axis()
         self.y = Axis()
         self.y2 = Axis()
-        self.series: list[Series] = []
+        self.series: list[AnySeries] = []
         self.reference_lines: list[ReferenceLine] = []
         self.categories: list[str] = []
         self.bar_mode = BarMode.GROUPED
@@ -214,26 +222,31 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
         x, y = ChartView.drawn_points(curve, x_log=self._x_log, y_log=y_log)
         if not any(math.isfinite(a) and math.isfinite(b) for a, b in zip(x, y)):
             return [], []
-        if curve.step and curve.kind is ChartKind.LINE:
+        if isinstance(curve, LineSeries) and curve.step:
             x, y = ChartView.step_points(x, y)
         return [value + self._offset for value in x], y
 
     def _plot_curves(self, colors: list[tuple[int, int, int]]) -> None:
         plt = self.plt
         for index, curve in enumerate(self.series):
-            if curve.is_bars:
+            if isinstance(curve, (BarSeries, HistogramSeries)):
                 continue
-            draw = plt.scatter if curve.kind is ChartKind.SCATTER else plt.plot
+            if isinstance(curve, ScatterSeries):
+                draw, fill, fill_color = plt.scatter, False, None
+            elif isinstance(curve, LineSeries):
+                draw, fill, fill_color = plt.plot, curve.fill, curve.fill_color
+            else:
+                assert_never(curve)
             x, y = self._points(curve)
             if len(x) == 0:
                 continue  # not drawn, nor named (see `_points`)
             side = _SIDES[curve.on_y2]
             # plotext fills in the color of the line: an area of its own, under the line
-            if curve.fill and curve.fill_color is not None:
+            if fill and fill_color is not None:
                 draw(
                     x,
                     y,
-                    color=Color.parse(curve.fill_color).rgb,
+                    color=Color.parse(fill_color).rgb,
                     marker="braille",
                     fillx=True,
                     yside=side,
@@ -246,7 +259,7 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
                 color=colors[index],
                 marker="braille",
                 # down to y = 0, e.g. a shape
-                fillx=curve.fill and curve.fill_color is None,
+                fillx=fill and fill_color is None,
                 yside=side,
             )
 
@@ -278,7 +291,7 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
         ]
         return 10.0 ** math.floor(math.log10(min(drawn))) if len(drawn) > 0 else 1.0
 
-    def _bins(self, curve: Series) -> tuple[list[float], list[float]]:
+    def _bins(self, curve: HistogramSeries) -> tuple[list[float], list[float]]:
         """Get the outline of a histogram's bins, in plotext's values: steps along their tops.
 
         It rises from the base at the first bin's start, and falls back to it at the last
@@ -309,9 +322,9 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
         xs: list[float] = [0.5, count + 0.5] if count > 0 else []
         ys: list[float] = []
         for curve in self.series:
-            if curve.kind is ChartKind.HISTOGRAM:
+            if isinstance(curve, HistogramSeries):
                 x, y = self._bins(curve)
-            elif curve.kind is ChartKind.BAR:
+            elif isinstance(curve, BarSeries):
                 x, y = self._bars(curve)
                 x = [self._place(value) for value in x]
             else:
@@ -376,7 +389,7 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
         bars = {
             index: self._bars(curve)
             for index, curve in enumerate(self.series)
-            if curve.kind is ChartKind.BAR
+            if isinstance(curve, BarSeries)
         }
         xs = sorted({x for bar_xs, _heights in bars.values() for x in bar_xs})
         # the categories' axis: down the left side when horizontal
@@ -429,7 +442,9 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
         a terminal can't show one through another.
         """
         histograms = [
-            index for index, curve in enumerate(self.series) if curve.kind is ChartKind.HISTOGRAM
+            (index, curve)
+            for index, curve in enumerate(self.series)
+            if isinstance(curve, HistogramSeries)
         ]
         if len(histograms) == 0:
             return
@@ -440,15 +455,17 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
                     x
                     for curve in self.series
                     if curve.is_bars
-                    for x in [*self._bars(curve)[0], *ChartView.bin_ends(curve)]
+                    for x in [
+                        *self._bars(curve)[0],
+                        *(ChartView.bin_ends(curve) if isinstance(curve, HistogramSeries) else []),
+                    ]
                 }
             )
             self.plt.yticks([self._place(x) for x in edges], [f"{x:g}" for x in edges])
         overlaid = ChartView.overlaid(self.series, self.bar_mode)[1:]
         if self.bar_mode is BarMode.STACKED:
             histograms.reverse()
-        for index in histograms:
-            curve = self.series[index]
+        for index, curve in histograms:
             places, tops = self._bins(curve)
             if len(places) == 0:
                 continue  # not drawn, nor named (see `_points`)

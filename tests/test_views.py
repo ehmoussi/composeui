@@ -1045,7 +1045,8 @@ def test_a_frozen_item_s_list_or_dict_refuses_a_change_in_place(
     # in place, a series' x outgrew its y, and the view holding it drew it as it was
     held = getattr(item, field)
     before = held.copy()
-    owner = type(item).__name__
+    # a series' lists name its base class, whose functions make it
+    owner = "Series" if isinstance(item, Series) else type(item).__name__
 
     with pytest.raises(
         TypeError, match=rf"^{owner}\.{field} can't change in place.*make a new {owner}"

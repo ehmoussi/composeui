@@ -11,18 +11,27 @@ from qtpy.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from qtpy.QtCore import Signal as QtSignal
 from qtpy.QtGui import QAction, QColor, QFont, QPalette
 from qtpy.QtWidgets import QGraphicsItem, QRubberBand
-from typing_extensions import override
+from typing_extensions import assert_never, override
 
 from composeui.core import chartimage
 from composeui.core.chartcolors import OVERLAID_OPACITY, is_dashed, series_color
-from composeui.core.view import Axis, BarMode, ChartKind, ChartView, LineStyle
+from composeui.core.view import (
+    Axis,
+    BarMode,
+    BarSeries,
+    ChartView,
+    HistogramSeries,
+    LineSeries,
+    LineStyle,
+    ScatterSeries,
+)
 
 if TYPE_CHECKING:
     import numpy.typing as npt
     from qtpy.QtGui import QMouseEvent
     from qtpy.QtWidgets import QWidget
 
-    from composeui.core.view import ReferenceLine, Series
+    from composeui.core.view import AnySeries, ReferenceLine, Series
 
 #: the hover values' rate, per second: a mouse sends far more moves than that
 _HOVER_RATE = 30
@@ -117,7 +126,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._band = QRubberBand(QRubberBand.Shape.Rectangle, self.viewport())
-        self._series: list[Series] = []
+        self._series: list[AnySeries] = []
         #: what hovering needs of the series, kept from one move of the mouse to the next
         self._hover_cache: _HoverCache | None = None
         self._categories: list[str] = []
@@ -331,7 +340,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         self._categories = categories
         self._draw()
 
-    def set_series(self, series: list[Series]) -> None:
+    def set_series(self, series: list[AnySeries]) -> None:
         """Show `series`, reusing the items drawn: the zoom stays where the user put it."""
         self._series = series
         self._draw()
@@ -532,7 +541,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         A histogram's across each bin, from where it starts to where it ends; a bar series'
         across its slot in the group at each x (`ChartView.bar_slots`), by its `index`.
         """
-        if curve.kind is ChartKind.HISTOGRAM:
+        if isinstance(curve, HistogramSeries):
             ends = np.asarray(ChartView.bin_ends(curve, y_log=is_log), dtype=float)
             return xs, ends - xs
         offset, width = slots[index]
@@ -555,7 +564,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         overlaid = ChartView.overlaid(self._series, self._bar_mode)
         for index, (item, curve) in enumerate(zip(self._items, self._series)):
             color = curve.color or series_color(index, is_dark=is_dark)
-            if isinstance(item, pg.BarGraphItem):
+            if isinstance(curve, (BarSeries, HistogramSeries)):
                 is_log = self._is_log(on_y2=curve.on_y2)
                 drawn = [
                     height
@@ -591,10 +600,9 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
                     name=curve.name,
                 )
                 continue
-            # filled down to 0, e.g. a shape
-            item.setFillLevel(0 if curve.fill else None)
-            item.setBrush((curve.fill_color or color) if curve.fill else None)
-            if curve.kind is ChartKind.SCATTER:
+            if isinstance(curve, ScatterSeries):
+                item.setFillLevel(None)
+                item.setBrush(None)
                 item.setPen(None)
                 # past the palette, around again as triangles
                 item.setSymbol("t" if is_dashed(index) else "o")
@@ -602,10 +610,15 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
                 item.setSymbolBrush(color)
                 # a ring of the background: overlapping dots stay apart
                 item.setSymbolPen(pg.mkPen(background, width=1))
-            else:
+            elif isinstance(curve, LineSeries):
+                # filled down to 0, e.g. a shape
+                item.setFillLevel(0 if curve.fill else None)
+                item.setBrush((curve.fill_color or color) if curve.fill else None)
                 item.setSymbol(None)
                 style = {"dash": [6, 4]} if is_dashed(index) else {}
                 item.setPen(pg.mkPen(color, width=2, **style))
+            else:
+                assert_never(curve)
         text = self.palette().color(QPalette.ColorRole.WindowText)
         for (item, _on_y2), line in zip(self._line_items, self._drawn_lines()):
             ink = QColor(line.color) if line.color is not None else text
@@ -728,7 +741,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
                 y_log = self._is_log(on_y2=curve.on_y2)
                 points = (
                     ChartView.bars_of(curve, self._categories, y_log=y_log)
-                    if curve.kind is ChartKind.BAR
+                    if isinstance(curve, BarSeries)
                     else ChartView.drawn_points(curve, x_log=self._x_log, y_log=y_log)
                 )
                 xs = np.asarray(points[0], dtype=float)
@@ -760,7 +773,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
             bins = [
                 found
                 for curve in self._series
-                if curve.kind is ChartKind.HISTOGRAM
+                if isinstance(curve, HistogramSeries)
                 and (found := ChartView.bin_at(curve, x)) is not None
             ]
             # the interval of the first histogram's bin there, else the x
@@ -775,11 +788,11 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
             lines = [" \u2013 ".join(texts)]
         for curve, drawn in zip(self._series, hover.series):
             y: float | None
-            if curve.kind is ChartKind.HISTOGRAM:
+            if isinstance(curve, HistogramSeries):
                 found = ChartView.bin_at(curve, x)
                 y_log = self._is_log(on_y2=curve.on_y2)
                 y = None if found is None or (y_log and not found[2] > 0) else found[2]
-            elif curve.kind is ChartKind.BAR:
+            elif isinstance(curve, BarSeries):
                 point = _nearest(drawn, x)
                 y = None if point is None or abs(point[0] - x) > hover.reach else point[1]
             elif self._is_step(curve):
@@ -798,7 +811,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
 
     def _is_step(self, curve: Series) -> bool:
         """Tell whether `curve` is drawn in steps: a line's points only, not dots."""
-        return curve.step and curve.kind is ChartKind.LINE
+        return isinstance(curve, LineSeries) and curve.step
 
 
 class _HoverSeries(NamedTuple):

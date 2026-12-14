@@ -16,7 +16,7 @@ from typing_extensions import override
 
 from composeui.core.view import (
     ActionView,
-    ChartKind,
+    AnySeries,
     ChartView,
     HeatmapView,
     HorizontalView,
@@ -53,8 +53,8 @@ PIXEL = (
 )
 
 
-def _series(points: int) -> list[Series]:
-    return [Series(name="Pressure", x=list(range(points)), y=[1.0] * points, kind=ChartKind.LINE)]
+def _series(points: int) -> list[AnySeries]:
+    return [Series.line("Pressure", list(range(points)), [1.0] * points)]
 
 
 @define_view
