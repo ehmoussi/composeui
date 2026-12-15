@@ -219,8 +219,7 @@ async def test_a_text_editor_s_search_follows_the_user_s_edits_and_the_app_s_tex
         app.screen.set_focus(editor)
         await pilot.pause()
         await pilot.press("ctrl+f")
-        await pilot.pause()
-        assert app.focused is box.search
+        await _wait_until(pilot, lambda: box.search.has_focus)
         await pilot.press(*"comm")
         await pilot.pause()
         # the current match, F comm, then the other one, study.comm
@@ -242,12 +241,12 @@ async def test_a_text_editor_s_search_follows_the_user_s_edits_and_the_app_s_tex
         view.deck.text = "P version stable"
         await pilot.pause()
         assert matches() == "No match"
-        box.search.focus()
-        await pilot.pause()
+        await _focus(pilot, box.search)
         await pilot.press("enter")  # no match to go to
         await pilot.pause()
         assert matches() == "No match"
         await pilot.press("escape")
+        await _wait_until(pilot, lambda: editor.has_focus)
         await pilot.pause()
         assert (box.search.value, matches(), app.focused) == ("", "", editor)
 
