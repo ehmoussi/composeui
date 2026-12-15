@@ -18,6 +18,7 @@ from composeui.core.view import (
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
+from composeui.textualcore.widgets import composesearchinput
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -84,6 +85,14 @@ async def _wait_until(pilot: Pilot[Any], condition: Callable[[], bool]) -> None:
             return
         await pilot.pause(0.05)
     assert condition()
+
+
+def _set_search_delay(monkeypatch: pytest.MonkeyPatch, delay_ms: int) -> None:
+    """Set how long a search field waits for the user's next key, from the next one on.
+
+    A slow machine can take longer than the app's delay between two keys.
+    """
+    monkeypatch.setattr(composesearchinput, "SEARCH_DELAY_MS", delay_ms)
 
 
 async def _wait_for_screen(
