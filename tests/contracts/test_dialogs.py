@@ -7,7 +7,16 @@ from typing import TYPE_CHECKING
 import pytest
 from attrs import Factory
 
-from composeui.core.view import ContentDialogView, DialogKind, LabelView, MainView, define_view
+from composeui.core.view import (
+    ContentDialogView,
+    DialogKind,
+    InputView,
+    LabelView,
+    MainView,
+    VerticalView,
+    child,
+    define_view,
+)
 
 if TYPE_CHECKING:
     from tests.contracts.support import Driver
@@ -23,6 +32,21 @@ class _ExportMainView(MainView):
             accept_text="Close",
         )
     )
+
+
+@define_view
+class _RenameDialog(ContentDialogView[InputView]):
+    content: InputView = child(InputView)
+
+
+@define_view
+class _Panel(VerticalView):
+    rename: _RenameDialog = child(_RenameDialog, title="Rename")
+
+
+@define_view
+class _PanelMainView(MainView):
+    panel: _Panel = child(_Panel)
 
 
 def _answers(dialog: ContentDialogView[LabelView]) -> list[str]:
@@ -78,3 +102,16 @@ async def test_escape_leaves_a_message_whose_ok_is_disabled_open(driver: Driver)
         await driver.press_escape(dialog)  # it accepts, which OK disabled refuses
         assert dialog.is_visible
         assert answers == []
+
+
+@pytest.mark.asyncio
+async def test_a_dialog_of_a_hidden_container_takes_the_user_s_text(driver: Driver) -> None:
+    view = _PanelMainView()
+    dialog = view.panel.rename
+    async with driver.open(view):
+        async with driver.by_code():
+            view.panel.is_visible = False
+            dialog.open()
+
+        await driver.type(dialog.content, "Pump")
+        assert dialog.content.text == "Pump"
