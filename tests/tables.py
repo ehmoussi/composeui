@@ -16,13 +16,16 @@ from composeui.core.view import (
     CellStyle,
     CellWidget,
     Column,
+    ExpanderView,
     FormView,
     HeaderGroup,
     ListSource,
     MainView,
     Menu,
     NodeMark,
+    PageView,
     RecordTableView,
+    Router,
     SeparatorAction,
     SourceColumn,
     SourceTableView,
@@ -338,6 +341,46 @@ class MillionRowsMainView(MainView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.table.source = MillionSource()
+
+
+@define_view
+class _NotesPage(PageView):
+    route = "notes"
+    page_title = "Notes"
+
+
+@define_view
+class _RowsBox(ExpanderView):
+    table: SourceTableView = child(SourceTableView)
+
+
+@define_view
+class _RowsPage(PageView):
+    route = "rows"
+    page_title = "Rows"
+
+    box: _RowsBox = child(_RowsBox, title="Measures", is_expanded=True)
+
+
+@define_view
+class _RowsRouter(Router):
+    rows: _RowsPage = child(_RowsPage)
+    notes: _NotesPage = child(_NotesPage)
+
+
+@define_view
+class MillionRowsPageMainView(MainView):
+    """A large table of a million rows in an expander, on a page, and a page beside it."""
+
+    app_title = "Million"
+    extension = ".million"
+
+    router: _RowsRouter = child(_RowsRouter)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.router.rows.box.table.source = MillionSource()
 
 
 @define_view

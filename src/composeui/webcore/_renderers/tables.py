@@ -1924,6 +1924,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
     rows that give the scroll bar the height of every row. When the user stops scrolling
     outside the window, `tables.js` posts the first row shown (`scroll`), and only the
     `<tbody>` comes back, the scroll position kept, that row still under the headers.
+    The page keeps where the user scrolled, for when the frame is drawn again.
     Past `SOURCE_TABLE_SCROLLED_ROWS` rows, the fillers stop growing: a filler's height
     stands for more rows than as many drawn ones (`_fillers`).
     Each row starts with its position, from 1, and tells screen readers where it is
@@ -2232,7 +2233,8 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         )
         return Html(
             '<div id="{widget_id}-frame" class="max-h-[36rem] overflow-y-auto rounded-box'
-            ' border border-base-300" tabindex="0"'
+            # rows swapped, one with the focus, would else move the scroll position: to the end
+            ' border border-base-300" style="overflow-anchor: none" tabindex="0"'
             " data-virtual-scroll data-enlarge-body{oob}>"
             '<input type="hidden" name="offset" id="{widget_id}-offset" data-scroll-offset>'
             '<input type="hidden" name="start" data-scroll-start'

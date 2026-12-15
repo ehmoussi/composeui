@@ -148,6 +148,7 @@ from tests.tables import (
     EditableTableMainView,
     LongCellsMainView,
     MillionRowsMainView,
+    MillionRowsPageMainView,
     OrderMenusMainView,
     OrdersMainView,
     SortedRoomsMainView,
@@ -8515,6 +8516,166 @@ def test_a_large_table_scrolled_past_its_rows_shows_the_rows_its_scroll_bar_stan
     )
     assert under_headers == expected
     assert frame.evaluate("frame => frame.scrollTop") == top  # the frame didn't jump
+
+
+class _PagedMillionApp(WebApplication[MillionRowsPageMainView]):
+    """A large table on a page; a row selected names itself in the title of its box."""
+
+    def __init__(self) -> None:
+        super().__init__(build_main_view=MillionRowsPageMainView)
+
+    @override
+    def setup_session(self, main_view: MillionRowsPageMainView) -> None:
+        box = main_view.router.rows.box
+
+        def name_row(ids: object) -> None:
+            box.title = f"Selected {ids}"  # draws the box again, with the table
+
+        box.table.selection_changed.connect(name_row)
+
+
+@pytest.fixture(scope="module")
+def paged_million_base_url() -> Iterator[str]:
+    """Serve an app with a large table on a page, for the whole module."""
+    with _serve(_PagedMillionApp().create_starlette_app()) as url:
+        yield url
+
+
+@pytest.fixture
+def scrolled_page(browser: Browser, paged_million_base_url: str) -> Iterator[Page]:
+    """Open the large table's page, and scroll the table far, in a session of its own."""
+    with browser.new_context(base_url=paged_million_base_url) as context:
+        page = context.new_page()
+        page.goto("/rows")
+        page.locator("[data-virtual-scroll]").hover()
+        with _posted(page):
+            page.mouse.wheel(0, 400_000)
+        _wait_for_rows(page, 400_000)
+        yield page
+
+
+def _wait_for_rows(page: Page, top: int) -> None:
+    """Wait for the large table to be scrolled to `top`, its rows covering its frame.
+
+    Within a row's height: a row that takes the focus, cut by the frame, scrolls whole into view.
+    """
+    page.wait_for_function(
+        """top => {
+            const frame = document.querySelector("[data-virtual-scroll]");
+            if (frame === null || Math.abs(frame.scrollTop - top) > 40) return false;
+            const rows = frame.querySelectorAll("tr[data-window-row]");
+            const view = frame.getBoundingClientRect();
+            const border = frame.clientTop;
+            const head = frame.querySelector("thead").getBoundingClientRect().height;
+            return view.height > 0 && rows.length > 0
+                && rows[0].getBoundingClientRect().top <= view.top + border + head
+                && rows[rows.length - 1].getBoundingClientRect().bottom >= view.bottom - border;
+        }""",
+        arg=top,
+    )
+
+
+@pytest.mark.parametrize("returns_by", ["its link", "a reload"])
+def test_a_large_table_comes_back_where_the_user_scrolled_it(
+    scrolled_page: Page, returns_by: str
+) -> None:
+    page = scrolled_page
+    if returns_by == "its link":
+        page.get_by_role("link", name="Notes").click()
+        expect(page.locator("[data-virtual-scroll]")).to_be_hidden()
+        page.get_by_role("link", name="Rows").click()
+    else:
+        page.reload()
+
+    _wait_for_rows(page, 400_000)
+
+
+def test_a_large_table_starts_from_its_first_row_in_a_new_order(scrolled_page: Page) -> None:
+    page = scrolled_page
+    with _posted(page):
+        page.get_by_role("button", name="Half").click()
+    _wait_for_rows(page, 0)
+    page.reload()
+    _wait_for_rows(page, 0)
+
+
+def test_a_large_table_starts_from_its_first_row_in_another_session(scrolled_page: Page) -> None:
+    page = scrolled_page
+    page.context.clear_cookies()
+    page.reload()
+    _wait_for_rows(page, 0)
+
+
+def test_a_large_table_at_its_top_asks_for_no_other_rows(million_page: Page) -> None:
+    page = million_page
+    posted: list[str] = []
+    page.on("request", lambda request: posted.append(request.post_data or ""))
+    page.goto("/")
+    # a post of the page's load would go before the click's
+    with _posted(page):
+        page.locator("tr[data-window-row]").nth(2).click()
+    expect(page.locator("tr[aria-current=true]")).to_have_count(1)
+    assert [form for form in posted if "event=scroll" in form] == []
+
+
+def test_a_large_table_drawn_again_by_a_row_s_selection_stays_where_it_was(
+    scrolled_page: Page,
+) -> None:
+    page = scrolled_page
+    row = page.locator("tr[data-window-row]").nth(25)
+    index = row.get_attribute("aria-rowindex")
+    with _posted(page):
+        row.click()
+
+    expect(page.get_by_text("Selected [")).to_be_visible()
+    _wait_for_rows(page, 400_000)
+    selected = page.locator("tr[aria-current=true]")
+    expect(selected).to_have_attribute("aria-rowindex", str(index))
+    expect(selected).to_be_in_viewport()
+
+
+def test_a_large_table_in_two_tabs_shows_in_each_the_rows_scrolled_to(
+    million_page: Page,
+) -> None:
+    page = million_page
+    page.goto("/")
+    page.locator("[data-virtual-scroll]").hover()
+    page.mouse.wheel(0, 400_000)
+    _wait_for_rows(page, 400_000)
+    other = page.context.new_page()
+    other.goto("/")
+    _wait_for_rows(other, 0)  # the session's rows are the first tab's: it asks for its own
+
+    with _posted(page):
+        page.locator("tr[data-window-row]").nth(25).click()  # its answer holds the other's rows
+    expect(page.locator("tr[aria-current=true]")).to_be_in_viewport()
+    _wait_for_rows(page, 400_000)
+
+
+def test_a_large_table_scrolled_far_after_a_click_on_a_row_stays_there(million_page: Page) -> None:
+    page = million_page
+    page.goto("/")
+    row = page.locator("tr[data-window-row]").nth(3)
+    with _posted(page):
+        row.click()
+    expect(row).to_be_focused()
+
+    page.mouse.wheel(0, 400_000)
+    _wait_for_rows(page, 400_000)
+
+
+def test_a_large_table_in_an_expander_closed_goes_back_as_it_opens(scrolled_page: Page) -> None:
+    page = scrolled_page
+    title = page.locator("summary")
+    with _posted(page):
+        title.click()
+    expect(page.locator("[data-virtual-scroll]")).to_be_hidden()
+    page.reload()
+    expect(page.locator("[data-virtual-scroll]")).to_be_hidden()
+
+    with _posted(page):
+        title.click()
+    _wait_for_rows(page, 400_000)
 
 
 def _clipboard_becomes(page: Page, text: str) -> bool:
