@@ -68,6 +68,22 @@ from tests.textualcore.support import (
 )
 
 
+async def _focus(pilot: Pilot[Any], widget: Widget) -> None:
+    """Focus `widget`, and wait until Textual has handled it.
+
+    `Widget.focus` only queues the focus, which selects an `Input`'s whole text: a key pressed
+    before goes to another widget, or is undone by that selection.
+    """
+    widget.focus()
+    await _wait_until(
+        pilot,
+        lambda: (
+            widget.has_focus
+            and (not isinstance(widget, Input) or widget.selected_text == widget.value)
+        ),
+    )
+
+
 @pytest.mark.asyncio
 async def test_a_text_area_takes_several_lines_and_finishes_editing_when_left_after_a_change() -> (
     None
@@ -86,7 +102,7 @@ async def test_a_text_area_takes_several_lines_and_finishes_editing_when_left_af
     async with app.run_test() as pilot:
         area = _field_widget(comment.renderer)
         assert isinstance(area, TextArea)
-        area.focus()
+        await _focus(pilot, area)
         await pilot.press(*"North", "enter", *"side")
         await pilot.pause()
 
@@ -99,7 +115,7 @@ async def test_a_text_area_takes_several_lines_and_finishes_editing_when_left_af
 
         comment.text = "Set by the app"
         await pilot.pause()
-        area.focus()
+        await _focus(pilot, area)
         await pilot.pause()
         await pilot.press("tab")
         await pilot.pause()
@@ -311,7 +327,7 @@ async def test_a_float_input_shows_its_value_with_at_most_its_decimals() -> None
         await pilot.pause()
         assert (widget.value, size.value) == ("3", 2.71828)
 
-        widget.focus()
+        await _focus(pilot, widget)
         await pilot.press("end", "backspace", *"1.5")
         await pilot.pause()
         assert size.value == 1.5  # what the user types is the value
@@ -330,7 +346,7 @@ async def test_an_int_input_takes_only_whole_numbers_marking_those_out_of_range(
         assert isinstance(widget, Input)
         await pilot.pause()
         assert widget.value == "8"
-        widget.focus()
+        await _focus(pilot, widget)
         await pilot.press("end", "backspace", *"1.5a")
         await pilot.pause()
         assert (widget.value, view.form.opening.value) == ("15", 15)  # "." and "a" never typed
@@ -374,7 +390,7 @@ async def test_a_number_field_shows_its_unit_at_its_right_the_text_stopping_befo
         (border,) = frequency.render_lines(Region(0, 2, frequency.outer_size.width, 1))
         assert "MHz" not in border.text
 
-        frequency.focus()
+        await _focus(pilot, frequency)
         await pilot.press("end", *"1234567890" * 4)  # past the field's width
         await pilot.pause()
         row = _text_row(frequency).rstrip()
@@ -596,7 +612,7 @@ async def test_a_date_range_s_end_typed_before_its_start_moves_the_start_to_it()
         assert [part.input.value for part in field.fields] == ["09/01/2014", ""]
         assert field.end.input.placeholder == "End"
 
-        field.end.input.focus()
+        await _focus(pilot, field.end.input)
         await pilot.press(*"08/31/2014")
         await pilot.pause()
 
@@ -605,7 +621,7 @@ async def test_a_date_range_s_end_typed_before_its_start_moves_the_start_to_it()
         assert field.start.input.value == "08/31/2014"  # the start followed
         days.value = (None, FIRST_DAY)
         await pilot.pause()
-        field.start.input.focus()
+        await _focus(pilot, field.start.input)
         await pilot.press(*"09/05/2014")  # after the end: the end follows
         await pilot.pause()
         fifth = datetime.date(2014, 9, 5)
@@ -630,8 +646,8 @@ async def test_editing_finished_fires_on_blur_not_just_enter() -> None:
     async with app.run_test() as pilot:
         await pilot.pause()
         widget = _field_widget(view.pages.inputs.pipe_form.main_pipe.radius.renderer)
-        widget.focus()
-        await pilot.press("5")
+        await _focus(pilot, widget)
+        await pilot.press("5")  # replaces the text, which the focus selected
         await pilot.pause()
         await pilot.press("tab")
         await pilot.pause()
@@ -661,14 +677,14 @@ async def test_a_failing_pipe_check_marks_the_fields_it_names() -> None:
     async with app.run_test() as pilot:
         await pilot.pause()
         radius = _field_widget(form.main_pipe.radius.renderer)
-        radius.focus()
+        await _focus(pilot, radius)
         clear = ["end"] + ["backspace"] * 10  # Textual's ctrl+a only goes to the start
         await pilot.press(*clear, *"300", "tab")
         await pilot.pause()
         # radius + width > the incident half length: the incident radius isn't involved
         assert marked() == [True, True, True, False]
 
-        radius.focus()
+        await _focus(pilot, radius)
         await pilot.press(*clear, *"50", "tab")
         await pilot.pause()
         assert marked() == [False, False, False, False]
