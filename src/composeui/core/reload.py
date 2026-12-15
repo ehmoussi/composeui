@@ -24,6 +24,7 @@ import tempfile
 import time
 import types
 from contextvars import ContextVar
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -77,6 +78,8 @@ _FOLLOWING_NAME = "following"
 _RELOAD_TIMEOUT = 5.0
 #: seconds a terminated app has to exit before it is killed
 _STOP_TIMEOUT = 5.0
+#: seconds to try again to rename or remove a shared file that another program has open
+_HELD_TIMEOUT = 2.0
 #: ComposeUI's own package: its code is never imported again in a running app
 _COMPOSEUI_DIRECTORY = Path(__file__).resolve().parent.parent
 #: set while `rerun_program` runs the program: the apps it ran, unrun
@@ -97,6 +100,21 @@ def _state_directory() -> Path:
     # in the supervisor's folder: kept until this process ends, if the supervisor is killed
     hold_scratch(directory.parent)
     return directory
+
+
+def _once_free(change: Callable[[], object]) -> None:
+    """Call `change`, which renames or removes a file, again while Windows refuses it.
+
+    Windows does while another program has the file open, e.g. an antivirus that reads each
+    new file. A file held for long raises the error: the app's window is frozen meanwhile.
+    """
+    deadline = time.monotonic() + _HELD_TIMEOUT
+    while time.monotonic() < deadline:
+        with contextlib.suppress(PermissionError):
+            change()
+            return
+        time.sleep(0.05)
+    change()
 
 
 def _claim_following(directory: Path) -> bool:
@@ -123,17 +141,22 @@ def take_changes() -> list[Path] | None:
     Taken, they tell the supervisor to wait for the app, until `acknowledge_changes`.
     """
     directory = _state_directory()
+    changes = directory / _CHANGES_NAME
     try:
-        (directory / _CHANGES_NAME).replace(directory / _TAKEN_NAME)
-    except FileNotFoundError:
+        # read first: once renamed, the supervisor waits without a timeout for the app, which
+        # must then have the list
+        text = changes.read_text()
+        changes.replace(directory / _TAKEN_NAME)
+    except (FileNotFoundError, PermissionError):
+        # none, or held by another program, on Windows: the app looks again soon
         return None
-    text = (directory / _TAKEN_NAME).read_text()
     return [Path(line) for line in text.splitlines()]
 
 
 def acknowledge_changes() -> None:
     """Tell the supervisor the app runs the changed code, so it keeps the app running."""
-    (_state_directory() / _TAKEN_NAME).unlink(missing_ok=True)
+    taken = _state_directory() / _TAKEN_NAME
+    _once_free(partial(taken.unlink, missing_ok=True))
 
 
 def can_reload_in_place(changed: Sequence[Path]) -> bool:
@@ -187,17 +210,17 @@ def rerun_program() -> Any:
         del sys.modules[name]
     reruns: list[Any] = []
     token = _RERUNS.set(reruns)
-    # an empty cache of compiled code: Python checks a module's by its source's size and
-    # modification time in seconds, so an edit keeping the size within that second would
-    # run the previous code
-    pycache_prefix = sys.pycache_prefix
+    pycache_prefix, dont_write_bytecode = sys.pycache_prefix, sys.dont_write_bytecode
     importlib.invalidate_caches()  # the directories' listings, e.g. for a new module
     try:
-        with tempfile.TemporaryDirectory(
-            prefix="composeui-pycache-", dir=scratch_directory()
-        ) as cache:
-            sys.pycache_prefix = cache
-            _run_as_main(main)
+        # no compiled code read, from a folder that doesn't exist: Python checks a module's by
+        # its source's size and modification time in seconds, so an edit keeping the size
+        # within that second would run the previous code
+        sys.pycache_prefix = str(scratch_directory() / "no-pycache")
+        # none written either: there's no file to remove, which Windows refuses while another
+        # program reads it
+        sys.dont_write_bytecode = True
+        _run_as_main(main)
     except _AppKept:
         pass
     except SystemExit as error:
@@ -208,7 +231,7 @@ def rerun_program() -> Any:
         sys.modules.update(previous)
         raise
     finally:
-        sys.pycache_prefix = pycache_prefix
+        sys.pycache_prefix, sys.dont_write_bytecode = pycache_prefix, dont_write_bytecode
         _RERUNS.reset(token)
     if len(reruns) == 0:
         sys.modules.update(previous)
@@ -537,7 +560,8 @@ def run_reloading(
                     LOGGER.info("Reloading: %s changed", names)
                     if not in_place:
                         # the previous app's, if any: the new one says when it follows
-                        (Path(state_directory) / _FOLLOWING_NAME).unlink(missing_ok=True)
+                        following = Path(state_directory) / _FOLLOWING_NAME
+                        _once_free(partial(following.unlink, missing_ok=True))
                         child = subprocess.Popen(command, env=env)  # noqa: S603 (a command the code builds, no user input)
                 else:
                     code = None if child is None else child.poll()
@@ -576,9 +600,9 @@ def _reload_in_place(
     request = state_directory / _CHANGES_NAME
     taken = state_directory / _TAKEN_NAME
     # written whole, then renamed: the app never reads half the list
-    partial = state_directory / f".{_CHANGES_NAME}.partial"
-    partial.write_text("".join(f"{path}\n" for path in sorted(changed)))
-    partial.replace(request)
+    unfinished = state_directory / f".{_CHANGES_NAME}.partial"
+    unfinished.write_text("".join(f"{path}\n" for path in sorted(changed)))
+    _once_free(partial(unfinished.replace, request))
     deadline = time.monotonic() + _RELOAD_TIMEOUT
     try:
         while True:
@@ -595,8 +619,8 @@ def _reload_in_place(
             time.sleep(0.05)
     finally:
         # none left for the next app, whichever runs
-        request.unlink(missing_ok=True)
-        taken.unlink(missing_ok=True)
+        _once_free(partial(request.unlink, missing_ok=True))
+        _once_free(partial(taken.unlink, missing_ok=True))
 
 
 def _stop(child: subprocess.Popen[bytes] | None) -> None:

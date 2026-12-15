@@ -6,13 +6,14 @@ import importlib.util
 import logging
 import os
 import platform
+import py_compile
 import subprocess
 import sys
 import textwrap
 import time
 import types
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import attrs
 import pytest
@@ -824,20 +825,22 @@ def test_a_qt_app_whose_changed_code_can_t_show_runs_it_again_in_a_new_process(
     failing = tmp_path / "fail-render"
     script = tmp_path / "app.py"
     script.write_text(_FAILING_RENDER_APP)
-    program = subprocess.Popen(  # noqa: S603 (a command the code builds, no user input)
-        [sys.executable, str(script), "--reload"],
-        cwd=tmp_path,
-        env={
-            **os.environ,
-            **_temp_env(tmp_path),
-            "QT_QPA_PLATFORM": "offscreen",
-            "RUNS_LOG": str(log),
-            "FAIL_RENDER": str(failing),
-            **({} if with_model else {"WITHOUT_MODEL": "1"}),
-        },
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    output = tmp_path / "output.txt"
+    with output.open("wb") as file:
+        program = subprocess.Popen(  # noqa: S603 (a command the code builds, no user input)
+            [sys.executable, str(script), "--reload"],
+            cwd=tmp_path,
+            env={
+                **os.environ,
+                **_temp_env(tmp_path),
+                "QT_QPA_PLATFORM": "offscreen",
+                "RUNS_LOG": str(log),
+                "FAIL_RENDER": str(failing),
+                **({} if with_model else {"WITHOUT_MODEL": "1"}),
+            },
+            stdout=file,
+            stderr=subprocess.STDOUT,
+        )
     try:
         _wait_for(lambda: "render|1" in _text(log) and _follows(tmp_path))
         failing.touch()
@@ -845,6 +848,8 @@ def test_a_qt_app_whose_changed_code_can_t_show_runs_it_again_in_a_new_process(
         assert program.wait(timeout=_TIMEOUT) == 0
     finally:
         _stop(program)
+        # pytest shows it when the test fails, e.g. why no new process came
+        sys.stdout.write(f"{_text(log)}\n{output.read_text(errors='replace')}")
 
     events = [line.split("|") for line in log.read_text().splitlines()]
     (first,) = {pid for event, version, pid in events if event == "render" and version == "1"}
@@ -1246,6 +1251,45 @@ def test_a_program_run_again_without_an_app_leaves_the_previous_one(
     assert sys.modules["__main__"] is program
 
 
+def test_a_program_run_again_neither_reads_nor_writes_compiled_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A compiled file to remove after the run could be held by another program, on Windows."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))  # the process's temporary files
+    monkeypatch.setattr(sys, "pycache_prefix", None)
+    monkeypatch.setattr(sys, "dont_write_bytecode", False)
+    helper = tmp_path / "reload_helper.py"
+    helper.write_text("VERSION = 1\n")
+    stat = helper.stat()
+    py_compile.compile(str(helper), doraise=True)
+    previous_code = Path(importlib.util.cache_from_source(str(helper)))
+    helper.write_text("VERSION = 2\n")  # the same size, within the same second
+    os.utime(helper, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    script = tmp_path / "app.py"
+    script.write_text(
+        textwrap.dedent(
+            """
+            import pathlib
+            import reload_helper
+            from composeui.core.reload import keep_rerun
+            keep_rerun((reload_helper.VERSION, list(pathlib.Path.cwd().rglob("*.pyc"))))
+            """
+        )
+    )
+    program = types.ModuleType("__main__")
+    program.__file__ = str(script)
+    monkeypatch.setitem(sys.modules, "__main__", program)
+
+    version, compiled = rerun_program()
+
+    assert version == 2
+    assert compiled == [previous_code]
+    # the app's later imports are compiled as usual
+    assert (sys.pycache_prefix, sys.dont_write_bytecode) == (None, False)
+
+
 def test_a_module_run_again_is_found_again_and_keeps_its_app(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1516,6 +1560,95 @@ def test_an_app_acknowledging_then_exiting_between_two_looks_isn_t_run_again(
 
     assert run_reloading(["app"], iter([{tmp_path / "app.py"}, set()])) == 0
     assert len(started) == 1
+
+
+def _refuse_each_first_change(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refuse the first read, rename and removal of each file that the supervisor shares.
+
+    As Windows does while another program, e.g. an antivirus, has the file open.
+    """
+    refused: set[tuple[str, str]] = set()
+
+    def refuse_first(name: str) -> None:
+        method = getattr(Path, name)
+
+        def refusing(path: Path, *args: Any, **kwargs: Any) -> Any:
+            is_shared = path.parent.name.startswith("composeui-reload-") and path.exists()
+            if is_shared and (name, path.name) not in refused:
+                refused.add((name, path.name))
+                raise PermissionError(13, "held by another program", str(path))
+            return method(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, name, refusing)
+
+    for name in ("read_text", "replace", "unlink"):
+        refuse_first(name)
+
+
+@pytest.mark.parametrize(
+    ("answer", "starts"), [("in place", 1), ("new process", 2), ("no answer", 2)]
+)
+def test_a_reload_goes_on_once_another_program_frees_the_files_it_shares(
+    answer: str, starts: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)  # the directory watched
+    if answer == "no answer":
+        monkeypatch.setattr("composeui.core.reload._RELOAD_TIMEOUT", 0.0)
+    _refuse_each_first_change(monkeypatch)
+    changed = tmp_path / "app.py"
+    started: list[_App] = []
+    taken: list[list[Path]] = []
+
+    class _App:
+        """An app's process, which moves on each time the supervisor looks at it."""
+
+        def __init__(self, _command: list[str], *, env: dict[str, str]) -> None:
+            monkeypatch.setenv(RELOADED_VARIABLE, env[RELOADED_VARIABLE])
+            assert start_following()
+            self.returncode: int | None = None
+            self._looks = 0
+            started.append(self)
+
+        def poll(self) -> int | None:
+            self._looks += 1
+            assert self._looks < 50, "the supervisor and its app wait for each other"
+            if self.returncode is None and answer != "no answer":
+                changes = take_changes()
+                if changes is not None:
+                    taken.append(changes)
+                    if answer == "in place":
+                        acknowledge_changes()
+                    self.returncode = 0
+            return self.returncode
+
+        def terminate(self) -> None:
+            self.returncode = -15
+
+        def wait(self, timeout: float | None = None) -> int | None:
+            return self.returncode
+
+    processes = types.SimpleNamespace(Popen=_App, TimeoutExpired=subprocess.TimeoutExpired)
+    monkeypatch.setattr(reload_module, "subprocess", processes)
+
+    assert run_reloading(["app"], iter([{changed}, set()])) == 0
+    assert len(started) == starts
+    assert taken == ([] if answer == "no answer" else [[changed]])
+
+
+def test_an_answer_that_another_program_holds_back_for_long_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The window would freeze if the app tried for as long as the file is held."""
+    monkeypatch.setenv(RELOADED_VARIABLE, str(tmp_path))
+    monkeypatch.setattr("composeui.core.reload._HELD_TIMEOUT", 0.1)
+
+    def refuse(path: Path, **_options: bool) -> None:
+        raise PermissionError(13, "held by another program", str(path))
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+
+    with pytest.raises(PermissionError, match="held by another program"):
+        acknowledge_changes()
 
 
 @pytest.mark.parametrize("ending", ["exhausted", "interrupted"])
