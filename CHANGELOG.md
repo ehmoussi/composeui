@@ -850,6 +850,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, a dialog that the app replaced on a page or a tab not shown yet, or whose record it
+  deleted there, takes no more input and answers, and leaves the browser once that page or tab
+  shows. Before, it took them until the session ended.
+
 - On the web, a dialog in a disabled container, on a page or a tab not shown yet, takes no input
   and no answer, as once the page shows. Before, it took both. It shows disabled from its next
   change, or once the page is loaded again.

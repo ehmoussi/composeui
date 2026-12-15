@@ -109,6 +109,11 @@ class _BuiltWhenShown(WebRenderer[TBuilt]):
         if child in self._waiting and not self._is_in_place(child):
             self._hand_over([child])
 
+    @override
+    def holds(self, child: WebRenderer[Any]) -> bool:
+        # else the app replaced the dialog, or deleted its record: `build` drops it
+        return child not in self._waiting or self._is_in_place(child)
+
     def _is_in_place(self, waiting: WebRenderer[Any]) -> bool:
         """Tell whether the dialog of `waiting` is still in the views that were around it."""
         around = [ref() for ref in self._waiting[waiting]]
@@ -165,15 +170,19 @@ class _BuiltWhenShown(WebRenderer[TBuilt]):
         """Leave the dialogs it adopted to the views around them, which adopt them now.
 
         Or to a tab not built yet, as `defer` does, or to the page that the app moved them to.
+        One in no view now, replaced or whose record is deleted, leaves the session and the page.
         """
         for renderer in list(self._waiting):
             if renderer.parent is not self:  # adopted since, by a render again of its views
                 self.children.remove(renderer)
                 del self._waiting[renderer]
         here = {id(dialog) for dialog, _around in _dialogs_with_views_around(self._view)}
-        self._hand_over([r for r in self._waiting if id(r._view) not in here])  # noqa: SLF001 (renderers of this backend)
+        moved = [r for r in self._waiting if id(r._view) not in here]  # noqa: SLF001 (renderers of this backend)
+        self._hand_over(moved)
+        gone = [renderer._view for renderer in moved if renderer in self._waiting]  # noqa: SLF001 (renderers of this backend)
         for renderer in list(self._waiting):
             self._leave(renderer)
+        self._forget(gone)
 
 
 def _dialogs_with_views_around(view: View) -> Iterator[tuple[DialogView, tuple[View, ...]]]:

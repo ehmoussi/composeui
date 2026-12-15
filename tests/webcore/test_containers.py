@@ -831,8 +831,8 @@ def test_a_view_in_a_field_of_a_page_built_late_takes_its_field_s_number() -> No
 
     A view that the app put in a field since the session started, inside views not
     rendered yet, takes its field's number too, which no other view holds. A dialog there
-    was rendered at the start: one that replaces it takes a number of the counter, and the
-    page shows it once reloaded.
+    was rendered at the start: one that replaces it takes a number of the counter, so a late
+    answer to the old dialog reaches neither.
     """
     view = LatePagesMainView()
     session = WebSession(view)
@@ -855,13 +855,12 @@ def test_a_view_in_a_field_of_a_page_built_late_takes_its_field_s_number() -> No
     (tool_id,) = _widget_ids(page.tabs.tools.tool)
     assert counted == [tool_id]
     assert tool_id != old_tool_id
-    # the page shows the old dialog until it reloads: its answer goes to it
     answers: list[str] = []
     old_tool.accepted.connect(lambda: answers.append("old"))
     page.tabs.tools.tool.accepted.connect(lambda: answers.append("new"))
     old_tool.open()
-    assert session.handle_event(old_tool_id, "accept", {}) is not None
-    assert answers == ["old"]
+    assert session.handle_event(old_tool_id, "accept", {}) is None
+    assert answers == []
     (name_id,) = _widget_ids(page.tabs.summary.name)
     assert session.renderers[name_id] is page.tabs.summary.name.renderer
     session.close()
