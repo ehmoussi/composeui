@@ -835,6 +835,9 @@ backends' modules included, can change in any release without an entry here.
 - On Qt, a click on the legend of a chart, which lies over its plot, no longer emits `clicked` with
   the point under it, and the hovered values leave out the hidden series.
 
+- On the web, Save Image works on a zoomed chart where every series of a y axis is hidden. Before,
+  the download failed.
+
 - A status bar's message on a page not built yet clears on Qt's GUI thread, and on the web
   under the session's lock, with the session's other changes. Before, its timer cleared it on
   its own thread. A reactive method that read the message ran there too, and on the web the

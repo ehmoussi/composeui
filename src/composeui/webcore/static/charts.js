@@ -1071,15 +1071,13 @@
     var tab = document.body.dataset.sessionTab;
     if (tab) query.set("tab", tab);
     if (chart !== null && chart !== undefined && chartZoom(chart) !== undefined) {
-      var scales = chartScales(chart);
-      query.set("x_min", String(scales.x.min));
-      query.set("x_max", String(scales.x.max));
-      query.set("y_min", String(scales.y.min));
-      query.set("y_max", String(scales.y.max));
-      if (scales.y2 !== undefined) {
-        query.set("y2_min", String(scales.y2.min));
-        query.set("y2_max", String(scales.y2.max));
-      }
+      ["x", "y", "y2"].forEach(function (axis) {
+        var scale = /** @type {uPlot.Scale | undefined} */ (chart.scales[axis]);
+        // no range without a series shown on it
+        if (scale === undefined || typeof scale.min !== "number") return;
+        query.set(axis + "_min", String(scale.min));
+        query.set(axis + "_max", String(scale.max));
+      });
     }
     var address = /** @type {string} */ (link.getAttribute("href"));
     link.setAttribute("href", address.split("?")[0] + "?" + query);
