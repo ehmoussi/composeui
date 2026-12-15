@@ -515,6 +515,34 @@ async def test_an_axis_shows_the_app_s_bounds() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_series_that_the_bounds_leave_out_has_no_name_in_the_legend() -> None:
+    view = PipeChartMainView()
+    view.render(RendererType.TEXTUAL)
+    chart = _widget(view.chart)
+    assert isinstance(chart, ComposeChart)
+
+    async with _app_of(view).run_test(size=(120, 60)) as pilot:
+        view.chart.series = [
+            Series.line("Before", [0, 1], [1, 2]),
+            Series.line("Across", [0, 100], [1, 2]),  # its points are out of it, not its line
+            Series.bars("Early", [1, 2], x=[0, 1]),
+            Series.histogram("Within", [10, 20, 30], [1, 2]),
+        ]
+        view.chart.x = attrs.evolve(view.chart.x, minimum=10, maximum=30)
+        await pilot.pause()
+
+        text = str(chart.render())
+        assert [name for name in ("Before", "Across", "Early", "Within") if name in text] == [
+            "Across",
+            "Within",
+        ]
+        view.chart.x = attrs.evolve(view.chart.x, minimum=None, maximum=None)
+        await pilot.pause()
+        text = str(chart.render())
+        assert "Before" in text
+
+
+@pytest.mark.asyncio
 async def test_bars_without_categories_are_plotted_at_their_x_on_a_linear_axis() -> None:
     view = ChartPagesMainView()
     view.render(RendererType.TEXTUAL)

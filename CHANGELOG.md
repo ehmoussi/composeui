@@ -866,6 +866,9 @@ backends' modules included, can change in any release without an entry here.
   a power of 10 drew them at 11, 22 and 55, or stopped the page's script from under 0.1, such as
   `Axis(scale=Scale.LOG, minimum=0.0995)`.
 
+- On Textual, a chart whose axis' bounds leave a whole series out shows its other series, and
+  leaves that one out of its legend. Before, the app stopped with an `IndexError`.
+
 - On the web, a zoom on a chart's log x axis shows the part that the user dragged across. Before,
   the axis went on to the powers of 10 around it: a drag from 4 to 16 showed 3 to 100.
 
