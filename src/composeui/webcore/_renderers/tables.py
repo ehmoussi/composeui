@@ -706,16 +706,13 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         self._render_details()
         menu = self._view.row_menu
         if menu is not None:
-            # disabled with the table, their events posted to it (see `passes_events`)
-            self._adopt(menu.children_views)
+            # the table draws the menu's list in its rows: the menu has no element of its own,
+            # and its entries, disabled with the table, post to it (see `passes_events`)
+            self._adopt([menu])
 
     @override
     def passes_events(self, child: WebRenderer[Any]) -> bool:
-        menu = self._view.row_menu
-        return menu is None or all(
-            child._view is not entry  # noqa: SLF001 (a renderer of this backend)
-            for entry in menu.children_views
-        )
+        return child._view is not self._view.row_menu  # noqa: SLF001 (a renderer of this backend)
 
     def _render_details(self) -> None:
         """Render the details expanded since into the session, and drop those gone."""
@@ -1232,7 +1229,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 isinstance(entry, SeparatorAction),
                 _MENU_SEPARATOR
                 if isinstance(entry, SeparatorAction)
-                else self._menu_entry_html(place, entry),
+                else self._menu_entry_html(place, entry, is_enabled=menu.is_enabled),
             )
             for place, entry in enumerate(menu.children_views)
             if isinstance(entry, (ActionView, SeparatorAction)) and entry.is_visible
@@ -1249,10 +1246,10 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             items=Markup("").join(item for _, item in _between_items(items)),
         )
 
-    def _menu_entry_html(self, place: int, entry: ActionView) -> Markup:
+    def _menu_entry_html(self, place: int, entry: ActionView, *, is_enabled: bool) -> Markup:
         """Render an entry of the menu, posting its place in the menu and the opening's number."""
         check = "✓ " if entry.is_checkable and entry.is_checked else ""
-        if not (self.is_enabled and entry.is_enabled):
+        if not (self.is_enabled and is_enabled and entry.is_enabled):
             return Html(
                 '<li class="menu-disabled"><button type="button" role="menuitem" disabled>'
                 "{}{}</button></li>"
@@ -1665,6 +1662,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         if (
             form.get("opening") != str(self._menu_opening)
             or self._view.menu_row is None
+            or menu is None
+            or not menu.is_enabled
             or not isinstance(entry, ActionView)
             or not (entry.is_visible and entry.is_enabled)
         ):

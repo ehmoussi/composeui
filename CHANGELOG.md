@@ -879,6 +879,11 @@ backends' modules included, can change in any release without an entry here.
   such as a click on a choice as soon as a search shows it. Before, the page lost it during the
   first 20 ms or more.
 
+- On the web, disabling a `Menu`, a table's `row_menu` included, disables its actions, as on Qt.
+  So does disabling or hiding the page that shows the menu. Before, they still acted. A change of
+  a menu's actions on a page or a tab not shown, and a change of a table's `row_menu`, no longer
+  send the browser a fragment that the page has no place for.
+
 - On the web, a `MeshView` shows a new mesh whose cells replace a group of the same name and
   numbers, such as "tetra". Before, both meshes had the same `Mesh.digest`, so the page kept the
   old surfaces.

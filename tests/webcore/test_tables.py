@@ -76,6 +76,7 @@ if TYPE_CHECKING:
 from tests.webcore.support import (
     _Browser,
     _cells,
+    _count,
     _element,
     _field_id,
     _find,
@@ -2223,6 +2224,45 @@ def test_a_row_s_menu_refuses_an_entry_its_list_no_longer_offers() -> None:
         assert (response.status_code, picked) == (400, [2])
         orders.is_enabled = False
         assert "disabled" in _element(client.get("/").text, f"{table_id}-menu-0").attributes
+
+
+def test_a_row_s_menu_disabled_disables_its_entries() -> None:
+    view = OrderMenusMainView()
+    session = WebSession(view)
+    menu = view.orders.order_menu
+    table_id = _widget_id(view.orders.renderer)
+    triggered = _count(menu.open_order.triggered)
+    session.handle_event(table_id, "open_menu", {"row": "1"})
+    entry = {"entry": "0", "opening": "1"}
+    session.handle_event(table_id, "menu_entry", entry)
+    assert len(triggered) == 1
+    menu.is_enabled = False
+
+    session.handle_event(table_id, "menu_entry", entry)  # from the list still shown
+
+    assert len(triggered) == 1
+    cell = _element(session.page_html(), f"{table_id}-menu-cell-1")
+    entries = [a for tag, a in cell.descendants if tag == "button" and a.get("role") == "menuitem"]
+    assert ["disabled" in attributes for attributes in entries] == [True, True]
+    session.close()
+
+
+def test_a_change_of_a_row_s_menu_sends_no_fragment_of_its_own() -> None:
+    # the table draws the menu in its rows: the page has no element to swap it into
+    view = OrderMenusMainView()
+    session = WebSession(view)
+    menu = view.orders.order_menu
+
+    def disable(_row: int) -> None:
+        menu.is_enabled = False
+
+    view.orders.row_menu_opened.connect(disable)
+
+    answer = session.handle_event(_widget_id(view.orders.renderer), "open_menu", {"row": "1"})
+
+    assert answer is not None
+    assert _widget_id(menu.renderer) not in answer[0]
+    session.close()
 
 
 def test_a_row_s_menu_button_is_named_by_its_text_braces_included() -> None:
