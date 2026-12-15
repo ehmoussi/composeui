@@ -174,6 +174,9 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
   checks the library's text too.
 - **A folder browser** (Next). The files of a folder, with their size and date, that the user
   opens or downloads. For a run's results.
+- **A tree's children read on demand** (When needed). A `TreeNode` that says it has children not
+  read yet: it shows its arrow, and the app reads them when the user expands it. For a remote
+  folder or a slow database. The tree's search finds only the nodes already read.
 - **A workflow diagram** (When needed). Steps joined by arrows, a click starting a step.
 - **Scripts and tests of a package's widget** (When needed). A package's web renderer adds its
   own scripts and stylesheets to the page, and its tests use the drivers of `tests/contracts/`.
