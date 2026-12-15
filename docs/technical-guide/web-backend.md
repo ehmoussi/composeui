@@ -953,8 +953,19 @@ list took the id of a record deleted.
   Each session of an app with many pages then takes less memory, and its first page comes
   sooner. A page or a tab not built has a renderer of its own, without its views. Until it's
   built, it adopts the dialogs inside it, which the app opens whatever is shown, so they follow
-  its enabled state. A post to a view not built finds no widget in the session, and is refused
-  as any unknown widget is.
+  its enabled state. They follow the views around them too, which have no renderer yet: the page
+  or the tab keeps these views for each dialog, open or closed
+  (`_BuiltWhenShown.child_is_enabled`). So no post acts on a dialog in a disabled container, nor
+  on a view in it, as soon as the container is disabled. The browser shows the container's change
+  at the dialog's next swap, as no renderer hears the change. A post to a view not built finds no
+  widget in the session, and is refused as any unknown widget is.
+- **A dialog moved before its page is built.** No renderer hears that the app put a dialog in
+  another container, on a page or a tab not built yet. A post to the dialog, or to a view in it,
+  thus first checks the views that were around it (`WebRenderer.follow_view`), as does the swap
+  of an open dialog, once for all its widgets. If the dialog is no longer there, a walk of the
+  app's views finds its new place, and the page not built that holds it now takes it over
+  (`_BuiltWhenShown._hand_over`). So does the build of the page that the dialog left, whichever
+  page the user shows first.
 - **Dialogs** render at the end of the page, outside the shown page's slot: a page not shown
   is not sent, and would take them with it. The browser opens a modal `<dialog>` only from a
   script: `page.js` opens each one swapped in shown, once. A button closes its dialog in the

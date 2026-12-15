@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import sys
+import weakref
 from typing import TYPE_CHECKING
 
 import pytest
@@ -15,11 +17,14 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    ContentDialogView,
     DialogKind,
     DialogView,
+    InputView,
     MainView,
     PageView,
     Router,
+    SourceTableView,
     TabPage,
     TabView,
     VerticalView,
@@ -30,6 +35,7 @@ from composeui.core.view import (
 from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebApplication, WebModelApplication
 from composeui.webcore.webrenderer import (
+    UnsupportedEventError,
     WebRenderer,
     handle_event,
 )
@@ -41,6 +47,7 @@ from examples.pipecatalogue import PipeExpander as CataloguePipeExpander
 from tests.containeddialogs import (
     HOLDERS,
     CachedMachineOrdersMainView,
+    CachedMachines,
     CachedMachinesMainView,
     HolderMainView,
     Machine,
@@ -306,6 +313,285 @@ def test_the_dialogs_of_a_page_not_built_follow_its_enabled_state_then_their_tab
     tool.open()
     session.handle_event(tool_id, "accept", {})
     assert (answers, tool.is_visible) == (["tool"], True)
+    page.tabs.tools.is_enabled = True
+    page.tabs.tools.box.is_enabled = False  # in the tab, not built either
+    session.handle_event(tool_id, "accept", {})
+    assert (answers, tool.is_visible) == (["tool"], True)
+    session.close()
+
+
+@define_view
+class _NamePanel(VerticalView):
+    name: InputView = child(InputView)
+    samples: SourceTableView = child(SourceTableView)
+
+
+@define_view
+class _RenameDialog(ContentDialogView[_NamePanel]):
+    content: _NamePanel = child(_NamePanel)
+
+
+@define_view
+class _InnerBox(VerticalView):
+    rename: _RenameDialog = child(_RenameDialog)
+
+
+@define_view
+class _OuterBox(VerticalView):
+    inner: _InnerBox = child(_InnerBox)
+
+
+@define_view
+class _BoxesPage(PageView):
+    route = "boxes"
+    page_title = "Boxes"
+
+    outer: _OuterBox = child(_OuterBox)
+    machines: CachedMachines = child(CachedMachines)
+
+
+@define_view
+class _MoreTab(TabPage):
+    box: _OuterBox = child(_OuterBox)
+
+
+@define_view
+class _OtherTabs(TabView):
+    first: TabPage = child(TabPage, title="First")
+    more: _MoreTab = child(_MoreTab, title="More")
+
+
+@define_view
+class _OtherPage(PageView):
+    route = "other"
+    page_title = "Other"
+
+    box: _OuterBox = child(_OuterBox)
+    tabs: _OtherTabs = child(_OtherTabs)
+
+
+@define_view
+class _BoxesRouter(Router):
+    home: _HomePage = child(_HomePage)
+    boxes: _BoxesPage = child(_BoxesPage)
+    other: _OtherPage = child(_OtherPage)
+
+
+@define_view
+class _BoxesMainView(MainView):
+    """Dialogs in containers and in a list's records, on pages not built at the start."""
+
+    app_title = "Boxes"
+    extension = ".boxes"
+
+    router: _BoxesRouter = child(_BoxesRouter)
+
+
+def _type_name(session: WebSession, dialog: _RenameDialog, name: str) -> None:
+    """Post `name` to the field in `dialog`."""
+    field_id = _widget_id(dialog.content.name.renderer)
+    assert session.handle_event(field_id, "change", {"value": name}) is not None
+
+
+@pytest.mark.parametrize("container", ["outer", "inner"])
+def test_a_dialog_of_a_page_not_built_follows_the_containers_around_it(container: str) -> None:
+    view = _BoxesMainView()
+    session = WebSession(view)
+    page = view.router.boxes
+    rename = page.outer.inner.rename
+    box = {"outer": page.outer, "inner": page.outer.inner}[container]
+    dialog_id = _widget_id(rename.renderer)
+
+    box.is_enabled = False
+    rename.open()  # the app opens it whatever the page shown
+
+    # as the containers of a page built do: the page shows it disabled, and no post acts
+    shown = _element(session.page_html(), dialog_id)
+    with pytest.raises(UnsupportedEventError):
+        _type_name(session, rename, "Pump")
+    session.handle_event(dialog_id, "accept", {})
+    assert "data-keep-open" in shown.attributes
+    assert (rename.content.name.text, rename.is_visible) == ("", True)
+
+    box.is_enabled = True
+    _type_name(session, rename, "Pump")
+    assert rename.content.name.text == "Pump"
+
+    session.open_route("boxes")  # its containers have renderers now
+    box.is_enabled = False
+    with pytest.raises(UnsupportedEventError):
+        _type_name(session, rename, "Valve")
+    session.close()
+
+
+def test_a_record_s_dialog_on_a_page_not_built_follows_its_list_and_its_record() -> None:
+    view = _BoxesMainView()
+    machines = view.router.boxes.machines
+    machines.items = ["Machine 1"]
+    session = WebSession(view)
+    (machine,) = machines.item_views
+    assert isinstance(machine, Machine)
+    machine.confirm.open()
+    confirm_id = _widget_id(machine.confirm.renderer)
+
+    for container in (machines, machine):
+        container.is_enabled = False
+        session.handle_event(confirm_id, "accept", {})  # a disabled dialog ignores its answer
+        assert machine.confirm.is_visible
+        container.is_enabled = True
+
+    session.handle_event(confirm_id, "accept", {})
+    assert machines.items == []  # its answer deletes the record
+    session.close()
+
+
+def test_a_closed_dialog_s_table_on_a_page_not_built_follows_its_container() -> None:
+    view = _BoxesMainView()
+    session = WebSession(view)
+    page = view.router.boxes
+    samples = page.outer.inner.rename.content.samples
+    samples.search = "pump"
+    page.outer.is_enabled = False
+
+    with pytest.raises(UnsupportedEventError):
+        session.handle_event(_widget_id(samples.renderer), "search", {"value": ""})
+
+    assert samples.search == "pump"
+    session.close()
+
+
+def test_a_dialog_moved_on_a_page_not_built_follows_the_containers_it_is_in_now() -> None:
+    view = _BoxesMainView()
+    session = WebSession(view)
+    outer = view.router.boxes.outer
+    rename = outer.inner.rename
+    rename.open()
+
+    replaced = weakref.ref(outer.inner)
+    outer.inner = _InnerBox(rename=rename, is_enabled=False)
+    gc.collect()
+    assert replaced() is None  # with the uploads that it alone showed
+    shown = _element(session.page_html(), _widget_id(rename.renderer))
+    assert "data-keep-open" in shown.attributes  # disabled, as its container
+    with pytest.raises(UnsupportedEventError):
+        _type_name(session, rename, "Pump")
+    outer.inner = _InnerBox(rename=rename)
+    _type_name(session, rename, "Pump")
+
+    assert rename.content.name.text == "Pump"
+    session.close()
+
+
+def test_a_closed_dialog_is_drawn_once_the_app_replaced_its_container_on_a_page_not_built() -> None:
+    view = _BoxesMainView()
+    session = WebSession(view)
+    outer = view.router.boxes.outer
+    rename = outer.inner.rename
+
+    outer.inner = _InnerBox(rename=rename)
+    gc.collect()  # the container that it was in is gone
+
+    assert _element(session.page_html(), _widget_id(rename.renderer)).tag == "dialog"
+    session.close()
+
+
+def _open_page(session: WebSession, page: PageView) -> str:
+    """Click `page`'s link; get the answer."""
+    shown = session.handle_event(_widget_id(page.action.renderer), "triggered", {})
+    assert shown is not None
+    return shown[0]
+
+
+@pytest.mark.parametrize("is_posted_to_first", [False, True])
+@pytest.mark.parametrize("routes", [("boxes", "other"), ("other", "boxes")])
+def test_a_dialog_moved_to_another_page_not_built_acts_there_whichever_page_shows_first(
+    routes: tuple[str, str], *, is_posted_to_first: bool
+) -> None:
+    view = _BoxesMainView()
+    session = WebSession(view)
+    boxes, other = view.router.boxes, view.router.other
+    rename = boxes.outer.inner.rename
+    dialog_id = _widget_id(rename.renderer)
+    rename.open()
+    boxes.outer.inner = _InnerBox()
+    other.box.inner = _InnerBox(rename=rename)
+    if is_posted_to_first:
+        _type_name(session, rename, "Pump")
+        other.box.is_enabled = False
+        with pytest.raises(UnsupportedEventError):
+            _type_name(session, rename, "Valve")
+        other.box.is_enabled = True
+
+    for route in routes:
+        page = view.router.page(route)
+        assert page is not None
+        sent = _find(_open_page(session, page), dialog_id)
+        assert sent is None or sent.attributes.get("hx-swap-oob") != "delete"
+        # it follows the containers of the page it is in now, not those that it left
+        boxes.outer.is_enabled = False
+        _type_name(session, rename, f"Valve {route}")
+        assert rename.content.name.text == f"Valve {route}"
+        other.box.is_enabled = False
+        with pytest.raises(UnsupportedEventError):
+            _type_name(session, rename, "Pump")
+        boxes.outer.is_enabled = other.box.is_enabled = True
+
+    assert session.page_html().count(f'id="{dialog_id}"') == 1
+    session.handle_event(dialog_id, "accept", {})
+    assert not rename.is_visible
+    session.close()
+
+
+def test_a_dialog_moved_to_a_tab_not_shown_of_the_page_shown_acts_there() -> None:
+    view = _BoxesMainView()
+    session = WebSession(view)
+    boxes, other = view.router.boxes, view.router.other
+    rename = boxes.outer.inner.rename
+    rename.open()
+    _open_page(session, other)
+
+    boxes.outer.inner = _InnerBox()
+    other.tabs.more.box.inner = _InnerBox(rename=rename)
+    _type_name(session, rename, "Pump")
+    assert rename.content.name.text == "Pump"
+    # in the tab, then once it is built, by which the page has a renderer for its box
+    for current_index in (0, 1):
+        other.tabs.current_index = current_index
+        other.tabs.more.box.is_enabled = False
+        with pytest.raises(UnsupportedEventError):
+            _type_name(session, rename, "Valve")
+        other.tabs.more.box.is_enabled = True
+        _type_name(session, rename, f"Valve {current_index}")
+    assert rename.content.name.text == "Valve 1"
+    session.close()
+
+
+def test_a_dialog_moved_to_another_page_not_built_and_back_follows_its_containers_again() -> None:
+    view = _BoxesMainView()
+    session = WebSession(view)
+    boxes, other = view.router.boxes, view.router.other
+    rename = boxes.outer.inner.rename
+    rename.open()
+
+    boxes.outer.inner = _InnerBox()
+    other.box.inner = _InnerBox(rename=rename)
+    _type_name(session, rename, "Pump")
+    other.box.inner = _InnerBox()
+    boxes.outer.inner = _InnerBox(rename=rename)
+    other.box.is_enabled = False
+    _type_name(session, rename, "Valve")
+    assert rename.content.name.text == "Valve"
+    boxes.outer.is_enabled = False
+    with pytest.raises(UnsupportedEventError):
+        _type_name(session, rename, "Pump")
+
+    _open_page(session, other)
+    _open_page(session, boxes)
+    with pytest.raises(UnsupportedEventError):
+        _type_name(session, rename, "Pump")
+    boxes.outer.is_enabled = True
+    _type_name(session, rename, "Pump")
+    assert rename.content.name.text == "Pump"
     session.close()
 
 

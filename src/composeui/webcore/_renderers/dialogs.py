@@ -45,6 +45,11 @@ class WebDialogRenderer(WebRenderer[DialogView]):
     def takes_events(self) -> bool:
         return self._is_kept
 
+    @property
+    @override
+    def is_enabled(self) -> bool:
+        return self._view.is_enabled and (self.parent is None or self.parent.child_is_enabled(self))
+
     _role = "dialog"
     is_drawn_apart = True
 
@@ -105,6 +110,9 @@ class WebDialogRenderer(WebRenderer[DialogView]):
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
+        # only the open one: the page draws every closed one too
+        if self._view.is_visible:
+            self.follow_view()
         swap, self._swap = self._swap, _Swap.REPLACE
         if not oob:  # e.g. with the whole page
             return self._dialog_html(oob=False)

@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import contextlib
 import math
+import weakref
 from abc import abstractmethod
+from collections import deque
 from typing import TYPE_CHECKING, Any, Final, TypeVar
 
 from markupsafe import Markup
 from typing_extensions import assert_never, override
 
 from composeui.core._views.base import filled_view, filled_views, may_fill
-from composeui.core._views.dialogs import dialogs_in
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     Align,
@@ -33,7 +34,7 @@ from composeui.webcore.changes import _DIRTY
 from composeui.webcore.markup import Html
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Iterator, Mapping
 
     from composeui.webcore.rendertarget import FieldPath
 
@@ -55,16 +56,19 @@ class _BuiltWhenShown(WebRenderer[TBuilt]):
 
     So an app's many pages and tabs don't weigh on each session, in memory and in the time
     of its first page. Its views exist from the start: the app reads and sets any of them,
-    and a view built later shows its state then. Until built, the dialogs inside its views,
-    which the app opens whatever is shown, follow its enabled state: it adopts them.
+    and a view built later shows its state then. Until built, it adopts the dialogs inside its
+    views, which the app opens whatever is shown: they follow its enabled state, and that of
+    the views around them, which have no renderer yet.
     """
 
     def __init__(self, view: TBuilt) -> None:
         super().__init__(view)
         #: whether its views are built; `defer` leaves them until `build`
         self.is_built = True
-        #: the dialogs it adopted until the views around them are built
-        self._waiting: list[WebRenderer[Any]] = []
+        #: the dialogs it adopted until the views around them are built, each with these views,
+        #: the outermost first (see `follow_child`). Weak: the app may replace such a view, and
+        #: the session then removes the uploads that it alone showed
+        self._waiting: dict[WebRenderer[Any], tuple[weakref.ref[View], ...]] = {}
         #: the path of its view's field, which its build walks alone; None for a view in
         #: no field, whose views take numbers of the counter
         self._field_path: FieldPath | None = None
@@ -83,24 +87,68 @@ class _BuiltWhenShown(WebRenderer[TBuilt]):
         self.is_built = False
         target = self._target
         self._field_path = None if target is None else target.field_path(self._view)
-        for dialog in dialogs_in(self._view):
+        for dialog, around in _dialogs_with_views_around(self._view):
             renderer = dialog.renderer
             if isinstance(renderer, WebRenderer) and renderer.parent is None:
-                renderer.parent = self
-                self.children.append(renderer)
-                self._waiting.append(renderer)
+                self._take(renderer, around)
+
+    def _take(self, dialog: WebRenderer[Any], around: Iterable[View]) -> None:
+        """Adopt `dialog` until the views `around` it are built."""
+        dialog.parent = self
+        self.children.append(dialog)
+        self._waiting[dialog] = tuple(weakref.ref(view) for view in around)
+
+    @override
+    def child_is_enabled(self, child: WebRenderer[Any]) -> bool:
+        # as `follow_child` found them last: each widget in a dialog asks, as it is drawn
+        around = [ref() for ref in self._waiting.get(child, ())]
+        return self.is_enabled and all(view is None or view.is_enabled for view in around)
+
+    @override
+    def follow_child(self, child: WebRenderer[Any]) -> None:
+        if child in self._waiting and not self._is_in_place(child):
+            self._hand_over([child])
+
+    def _is_in_place(self, waiting: WebRenderer[Any]) -> bool:
+        """Tell whether the dialog of `waiting` is still in the views that were around it."""
+        around = [ref() for ref in self._waiting[waiting]]
+        path = [self._view, *around, waiting._view]  # noqa: SLF001 (a renderer of this backend)
+        return all(
+            outer is not None and any(view is inner for view in outer.children_views)
+            for outer, inner in zip(path, path[1:])
+        )
+
+    def _hand_over(self, moved: list[WebRenderer[Any]]) -> None:
+        """Give each dialog of `moved` to the page or the tab not built yet that holds it now.
+
+        This one, if the app put it in other views of its own.
+        """
+        if len(moved) == 0:
+            return  # no walk of the app's views
+        root = self._view if self._target is None else self._target.root_view
+        places = {
+            id(dialog): (root, *around) for dialog, around in _dialogs_with_views_around(root)
+        }
+        for renderer in moved:
+            around = places.get(id(renderer._view), ())  # noqa: SLF001 (a renderer of this backend)
+            for index, view in enumerate(around):
+                holder = view.renderer
+                if isinstance(holder, _BuiltWhenShown) and not holder.is_built:
+                    self._leave(renderer)
+                    holder._take(renderer, around[index + 1 :])  # noqa: SLF001 (a renderer of this class)
+                    break
+
+    def _leave(self, dialog: WebRenderer[Any]) -> None:
+        self.children.remove(dialog)
+        del self._waiting[dialog]
+        dialog.parent = None
 
     def build(self) -> None:
         """Build its views into its session, once: the router or the tabs show it."""
         if self.is_built:
             return
         self.is_built = True
-        # the views around them adopt them now, or a tab not built yet, as `defer` does
-        for renderer in self._waiting:
-            self.children.remove(renderer)
-            if renderer.parent is self:  # not adopted since, by a render again of its views
-                renderer.parent = None
-        self._waiting = []
+        self._release_dialogs()
         target, path = self._target, self._field_path
         # its views in fields take their field's number, as at the session's start
         with (
@@ -112,6 +160,32 @@ class _BuiltWhenShown(WebRenderer[TBuilt]):
             for view in self._content_views():
                 view.render(RendererType.WEB)
         self._adopt(self._content_views())
+
+    def _release_dialogs(self) -> None:
+        """Leave the dialogs it adopted to the views around them, which adopt them now.
+
+        Or to a tab not built yet, as `defer` does, or to the page that the app moved them to.
+        """
+        for renderer in list(self._waiting):
+            if renderer.parent is not self:  # adopted since, by a render again of its views
+                self.children.remove(renderer)
+                del self._waiting[renderer]
+        here = {id(dialog) for dialog, _around in _dialogs_with_views_around(self._view)}
+        self._hand_over([r for r in self._waiting if id(r._view) not in here])  # noqa: SLF001 (renderers of this backend)
+        for renderer in list(self._waiting):
+            self._leave(renderer)
+
+
+def _dialogs_with_views_around(view: View) -> Iterator[tuple[DialogView, tuple[View, ...]]]:
+    """Find the dialogs under `view`, as `dialogs_in`, each with the views between the two."""
+    found: deque[tuple[View, tuple[View, ...]]] = deque([(view, ())])
+    while len(found) > 0:
+        outer, around = found.popleft()
+        for child in outer.children_views:
+            if isinstance(child, DialogView):
+                yield child, around
+            else:
+                found.append((child, (*around, child)))
 
 
 class WebPageRenderer(_BuiltWhenShown[PageView]):

@@ -634,8 +634,10 @@ class WebSession(RenderTarget):
         as a widget disabled or hidden: a stale or crafted post can't reach it.
         """
         renderer = None if widget_id is None else self.renderers.get(widget_id)
-        if renderer is not None and not renderer.takes_events:
-            raise UnsupportedEventError(renderer, event)
+        if renderer is not None:
+            renderer.follow_view()
+            if not renderer.takes_events:
+                raise UnsupportedEventError(renderer, event)
         return renderer
 
     def _study_action(self, widget_id: str | None, *, saves: bool) -> WebActionRenderer:
