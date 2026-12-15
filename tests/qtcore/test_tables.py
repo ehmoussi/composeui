@@ -1100,6 +1100,30 @@ def test_an_edit_answered_with_new_rows_closes_its_editor(qtbot: QtBot) -> None:
     assert QApplication.focusWidget() is table
 
 
+def test_a_box_checks_after_new_rows_close_the_editor_of_a_cell(qtbot: QtBot) -> None:
+    view = CellWidgetsMainView()
+    view.variables.editable_columns = [0, 1]
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    table = _table(view.variables)
+    model = table.model()
+    center = table.visualRect(model.index(0, 1)).center()
+    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
+    qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
+    assert isinstance(table.focusWidget(), QLineEdit)
+
+    # as a job's result does, while the user edits
+    view.variables.rows = [["false", "Width", "Input", "Normal", "doc"]]
+    table.setFocus()
+    table.setCurrentIndex(model.index(0, 0))
+    qtbot.keyClick(table, Qt.Key.Key_Space)
+
+    assert view.variables.rows == [["True", "Width", "Input", "Normal", "doc"]]
+
+
 def _sorted_rooms(qtbot: QtBot, *, wide: bool = False) -> tuple[SortedRoomsMainView, QFilterTable]:
     view = SortedRoomsMainView()
     view.render(RendererType.QT)

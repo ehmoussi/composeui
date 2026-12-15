@@ -977,6 +977,12 @@ class QTextTableView(QTableView):
         self._has_editor = True
 
     @override
+    def reset(self) -> None:
+        super().reset()
+        # new rows drop the open editor without closing it: a later edit isn't held for it
+        self._has_editor = False
+
+    @override
     def keyPressEvent(self, event: QKeyEvent) -> None:
         index = self.currentIndex()
         header = self.verticalHeader()
