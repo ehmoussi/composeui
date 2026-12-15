@@ -858,6 +858,12 @@ backends' modules included, can change in any release without an entry here.
   and Textual. Before, it showed, but the text typed in it was refused, and OK accepted the dialog
   without it.
 
+- On Qt and Textual, the app shows within 2 seconds what another thread writes to a `shared`
+  database through a model of its own. Before, its tables' `changed` was never emitted there.
+
+- The writes of other sessions to a `shared` database no longer make the study one with unsaved
+  changes, when a `changed` callback updates the views. Before, the app asked to save it.
+
 - On the web, a dialog that the app replaced on a page or a tab not shown yet, or whose record it
   deleted there, takes no more input and answers, and leaves the browser once that page or tab
   shows. Before, it took them until the session ended.

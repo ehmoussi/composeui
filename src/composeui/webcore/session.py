@@ -747,8 +747,7 @@ class WebSession(RenderTarget):
         """
         with self.lock:
             assert isinstance(self.main_view.renderer, WebMainRenderer)  # rendered when built
-            with batch():
-                self._catch_up()
+            self._catch_up()
             for renderer in self.take_pending().values():
                 renderer.page_sent()  # the whole page shows them
             self._page_parts = self._parts()
@@ -1262,10 +1261,11 @@ class WebSession(RenderTarget):
 
     def _apply(self, apply: Callable[[], None]) -> None:
         """Run `apply` against the tree, with the other sessions' changes that it reads."""
-        # the reactive methods run once for all of the event's changes, and of the other
-        # sessions' since the last request
+        # before the event's batch: the other sessions' changes aren't the user's
+        # (`Jobs._catch_up`)
+        self._catch_up()
+        # the reactive methods run once for all of the event's changes
         with batch():
-            self._catch_up()
             apply()
         # e.g. New: once the reactive methods have run too
         if self._is_loaded_again:
@@ -1511,7 +1511,7 @@ class WebSession(RenderTarget):
         (e.g. a job's `finished` callback).
         """
         with self.lock:
-            with collect_dirty() as dirty, batch():
+            with collect_dirty() as dirty:
                 self._catch_up()
             pending = render_dirty({**self.take_pending(), **dirty})
             self._remove_replaced_uploads()

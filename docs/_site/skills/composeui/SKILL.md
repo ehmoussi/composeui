@@ -345,7 +345,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `SqliteDatabase` declares the tables (`model.study.runs.add(...)`). At most one is
   `per_session`, saved in the study. A `shared` one is the process's, for every session,
   outside the study; with `fill`, call `ready(job)` in a job before a query. A write to it
-  emits its tables' `changed` in the other sessions at their next request (`Jobs.wait` in a
+  emits its tables' `changed` in the other sessions within 2 seconds (at `Jobs.wait` in a
   test), not at once. Batch inserts
   and CSV imports (`insert_batches`, `CSVSqliteTable`, `fill`, `fill_from_file`,
   `fill_from_url`) commit once their generator is read to the end. Pass only trusted URLs.

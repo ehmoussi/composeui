@@ -9,7 +9,7 @@ from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from qtpy.QtCore import Qt
+from qtpy.QtCore import Qt, QThread, QTimer
 from qtpy.QtGui import QIcon, QKeySequence, QShortcut
 from qtpy.QtWidgets import (
     QDockWidget,
@@ -29,6 +29,7 @@ from typing_extensions import override
 from composeui.core._views.base import filled_view
 from composeui.core._views.files import save_download
 from composeui.core._views.navigation import NavigationHistory
+from composeui.core.jobs import FOLLOW_SECONDS
 from composeui.core.registry import RendererType
 from composeui.core.renderer import MainRenderer
 from composeui.core.view import BreadcrumbView, LinkView, MainView, Router, SidebarView, View
@@ -56,6 +57,7 @@ if TYPE_CHECKING:
 
     from qtpy.QtGui import QCloseEvent
 
+    from composeui.core.jobs import Jobs
     from composeui.core.view import Crumb, DownloadedFile
 
 
@@ -287,6 +289,19 @@ def _may_close(check: weakref.WeakMethod[Callable[[], bool]]) -> bool:
     return method is None or method()
 
 
+def _follow_others(jobs_reference: weakref.ref[Jobs]) -> None:
+    """Emit what other sessions changed, on a tick of the main renderer's timer.
+
+    Not in a nested event loop, e.g. a file dialog's that a callback opened: the callback's
+    batch would run the reactive methods after `_catch_up`. The next tick takes the changes.
+    """
+    if QThread.currentThread().loopLevel() > 1:
+        return
+    jobs = jobs_reference()
+    assert jobs is not None  # the timer's renderer holds its main view
+    jobs._catch_up()  # noqa: SLF001 (the backends take the changes for the session)
+
+
 class QtMainRenderer(
     QtWidgetRenderer[MainView, QtMainWindow], MainRenderer[MainView, QtMainWindow]
 ):
@@ -300,6 +315,8 @@ class QtMainRenderer(
         #: the downloads not asked yet: one asked while the save dialog is open waits for it
         self._downloads: deque[DownloadedFile] = deque()
         self._is_asking = False
+        #: emits what other sessions changed (`Jobs.follows_others`)
+        self._follow_timer = QTimer()
         self._refresh_dispatcher.update(
             {
                 "title": self._refresh_title,
@@ -332,6 +349,11 @@ class QtMainRenderer(
             self._add_child_widgets(self._view, self._rendered_object)
             give_mesh_surface(self._view, self._rendered_object)
             self.refresh()
+            if self._view.jobs.follows_others:
+                # weak, as the window's slots: Python's collector can't see what Qt holds
+                jobs = weakref.ref(self._view.jobs)
+                self._follow_timer.timeout.connect(functools.partial(_follow_others, jobs))
+                self._follow_timer.start(round(FOLLOW_SECONDS * 1000))
 
     @override
     def open_file(self) -> Path | None:

@@ -1820,9 +1820,9 @@ def shared(
     E.g. ``crm = shared(Crm, location=Path("crm.sqlite"))``. The process opens it once, as
     the first model is built, and runs its migrations then. Each model's attribute is the
     session's handle on it, of the database's class. A write in one session emits its
-    tables' `changed` there at once. Every other session emits them at its next request,
-    on the web also at its page's poll, or at `Jobs.wait`: once per table, however many
-    writes. The study neither saves nor opens it, and New leaves it alone.
+    tables' `changed` there at once. Every other session emits them within 2 seconds, on
+    its own thread, or at `Jobs.wait`: once per table, however many writes. These aren't
+    unsaved changes of its user's. The study neither saves nor opens it, and New leaves it alone.
 
     With a `location`, the database is kept in that file, across the process's runs: `fill`
     fills it only when the file doesn't exist yet. The process closes the file once no
@@ -1933,12 +1933,14 @@ class DatabaseModel(Model):
         ]
 
     @override
-    def _catch_up(self) -> None:
+    def _take_others_changes(self) -> list[Callable[[], None]]:
         # the other sessions' writes since the last call: one `changed` per table, however
         # many writes
-        for handle in self._handles:
-            for table in handle.catch_up():
-                _emit_logged(table)
+        return [
+            functools.partial(_emit_logged, table)
+            for handle in self._handles
+            for table in handle.catch_up()
+        ]
 
     @override
     def _follows_others(self) -> bool:

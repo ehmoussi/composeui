@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 from composeui.core.signal import Signal
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from typing_extensions import Unpack
@@ -98,11 +99,13 @@ class Model:
         """Tell whether other sessions' writes reach this one, e.g. a shared database's."""
         return False
 
-    def _catch_up(self) -> None:
-        """Emit the changes other sessions made since the last call, e.g. to a shared database.
+    def _take_others_changes(self) -> list[Callable[[], None]]:
+        """Take the changes other sessions made since the last call, e.g. to a shared database.
 
-        On the session's own thread, at its requests: no other session's write calls it.
+        Each is a call that emits it. On the session's own thread, at its requests or its
+        toolkit's timer (`Jobs._catch_up`): no other session's write calls it.
         """
+        return []
 
     def loaded(self) -> None:
         """React once New or Open has put both the views and the data in place.
