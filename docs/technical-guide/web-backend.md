@@ -209,6 +209,10 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   choices, and sends at most `max_shown` of them: the page never holds a list of thousands. A
   search swaps only the list, and a pick the list and the summary, never the search field, which
   keeps the focus and the text being typed. A pick closes the dropdown (`data-close-dropdown`).
+  Enter in the search field posts its text (`pick`), and the server picks the current choice if
+  the text finds it, else the first one. The page doesn't choose: until the answer to the last
+  keys, it shows the choices of an older text, and it can't click a choice swapped in before the
+  swap settles. The answer closes the list, unless the text finds nothing.
   The page posts `opened` as the focus comes into the dropdown from outside. An app's change
   of the choices or of the choice, such as in the callback of `opened`, swaps the list and the
   summary only. htmx takes the keys of a search field swapped in only once the swap settles,
