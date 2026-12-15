@@ -200,6 +200,14 @@
       };
       axes[0].grid = { show: false };
     }
+    // a log axis' own ticks
+    [spec.x, spec.y, y2].forEach(function (side, index) {
+      if (side !== undefined && side.log) {
+        /** @type {uPlot.Axis} */ (axes[index]).splits = function (chart, axisIndex, min, max) {
+          return logTicks(min, max);
+        };
+      }
+    });
     // the bars and the bins stand on 0, on a linear axis that has some
     [["y", spec.y], ["y2", y2]].forEach(function (pair) {
       var key = /** @type {"y" | "y2"} */ (pair[0]);
@@ -289,7 +297,7 @@
           element.after(legend);
         },
       },
-      hooks: { draw: [drawReferenceLines(spec, ink)] },
+      hooks: { init: [labelFewTicks], draw: [drawReferenceLines(spec, ink)] },
     };
   }
   /* a heatmap (see `WebHeatmapRenderer`): its cells painted over uPlot's axes, in the
@@ -387,6 +395,51 @@
       },
       hooks: { draw: [drawCells(spec)] },
     };
+  }
+  /* a log axis' ticks: the digits of each power of 10, else even steps over a range that holds
+     few of them. uPlot's own start at the range's start: off the digits, or without end from
+     just under a power of 10, such as 0.0995 */
+  var FEW_TICKS = 3;
+  /** @param {number} min @param {number} max @returns {number[]} */
+  function logDigits(min, max) {
+    /** @type {number[]} */
+    var ticks = [];
+    for (var power = Math.floor(Math.log10(min)); power <= Math.ceil(Math.log10(max)); power++) {
+      for (var digit = 1; digit < 10; digit++) {
+        var tick = Number(digit + "e" + power);  // exact, as a product isn't
+        if (tick >= min && tick <= max) ticks.push(tick);
+      }
+    }
+    return ticks;
+  }
+  /** @param {number} min @param {number} max @returns {number[]} */
+  function logTicks(min, max) {
+    var ticks = logDigits(min, max);
+    if (ticks.length >= FEW_TICKS) return ticks;
+    var room = (max - min) / 5;
+    var power = Math.pow(10, Math.floor(Math.log10(room)));
+    var step = power * (room <= 2 * power ? 2 : room <= 5 * power ? 5 : 10);
+    ticks = [];
+    for (var index = Math.ceil(min / step); index * step <= max; index++) {
+      ticks.push(Number((index * step).toPrecision(12)));
+    }
+    return ticks;
+  }
+  /* uPlot leaves out the labels of a log axis that have no room, those of even steps too:
+     all of these have some */
+  /** @param {uPlot} chart */
+  function labelFewTicks(chart) {
+    chart.axes.forEach(function (axis) {
+      var scale = /** @type {uPlot.Scale} */ (chart.scales[/** @type {string} */ (axis.scale)]);
+      if (scale.distr !== 3) return;
+      var own = /** @type {uPlot.Axis.Filter} */ (axis.filter);
+      axis.filter = function (self, splits, axisIndex, space, increment) {
+        var digits = logDigits(
+          /** @type {number} */ (scale.min), /** @type {number} */ (scale.max)
+        );
+        return digits.length < FEW_TICKS ? splits : own(self, splits, axisIndex, space, increment);
+      };
+    });
   }
   /* a heatmap's data: the ends of its columns, against those of its rows, twice */
   /** @param {HeatmapSpec} spec @returns {uPlot.AlignedData} */
