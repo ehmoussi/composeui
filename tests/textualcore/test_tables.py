@@ -107,6 +107,7 @@ from tests.textualcore.support import (
     _click_laid_out,
     _field_widget,
     _names,
+    _set_search_delay,
     _wait_until,
     _widget,
 )
@@ -1033,16 +1034,21 @@ async def _add_filter(pilot: Pilot[Any], bar: ComposeFilterBar, option: int, tex
 
 
 @pytest.mark.asyncio
-async def test_the_filter_bar_searches_and_adds_filters_shown_as_chips() -> None:
+async def test_the_filter_bar_searches_and_adds_filters_shown_as_chips(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     view, app, box = _sorted_rooms()
     bar, table = box.bar, box.table
 
     async with app.run_test(size=(160, 40)) as pilot:
         await pilot.pause()
         await pilot.click(bar.search)
-        await pilot.press(*"ROOM")
+        _set_search_delay(monkeypatch, 60_000)  # the keys come within it, on a slow machine too
+        await pilot.press(*"ROO")
         await pilot.pause()
         assert view.rooms.search == ""  # once the user stops typing: one search, not four
+        _set_search_delay(monkeypatch, 10)
+        await pilot.press("M")
         await _wait_until(pilot, lambda: _shown_column(table, 0) == ["Bedroom"])
         assert str(bar.count.render()) == "1 of 4"
         await pilot.press(*["backspace"] * 4)

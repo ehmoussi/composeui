@@ -44,6 +44,7 @@ from tests.textualcore.support import (
     _app_of,
     _click_laid_out,
     _field_widget,
+    _set_search_delay,
     _wait_until,
     _widget,
 )
@@ -338,7 +339,9 @@ async def test_a_tree_reports_a_node_selected_once_and_its_collapse() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_tree_searches_once_the_user_pauses_and_its_button_empties_the_search() -> None:
+async def test_a_tree_searches_once_the_user_pauses_and_its_button_empties_the_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     view = SiteMainView()
     view.site.has_search = True
     app = _app_of(view)
@@ -349,9 +352,12 @@ async def test_a_tree_searches_once_the_user_pauses_and_its_button_empties_the_s
         await pilot.pause()
         assert not widget.clear_search.display
         widget.search.focus()
-        await pilot.press(*"lobby")
+        _set_search_delay(monkeypatch, 60_000)  # the keys come within it, on a slow machine too
+        await pilot.press(*"lobb")
         assert widget.clear_search.display
         assert view.site.search == ""  # once the user stops typing: one search, not five
+        _set_search_delay(monkeypatch, 10)
+        await pilot.press("y")
         # the timer's search, without Enter
         await _wait_until(pilot, lambda: view.site.search == "lobby")
         assert [label for label, _ in _tree_lines(widget.node_tree)] == [
@@ -365,6 +371,7 @@ async def test_a_tree_searches_once_the_user_pauses_and_its_button_empties_the_s
         assert len(_tree_lines(widget.node_tree)) == 5  # as left: Building A expanded alone
         assert (widget.clear_search.display, widget.search.has_focus) == (False, True)
 
+        _set_search_delay(monkeypatch, 60_000)
         await pilot.press(*"floor")
         view.site.has_search = False  # while the search waits for its delay: given up
         assert (widget.search.value, view.site.search) == ("", "")
