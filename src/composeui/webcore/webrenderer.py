@@ -292,6 +292,12 @@ class WebRenderer(Renderer[TView, str]):
         Nothing by default: its list's answer sends it with its record.
         """
 
+    def page_sent(self) -> None:
+        """Take its change as sent: the whole page goes out, in place of its fragment.
+
+        Nothing by default: a fragment shows the view as it is when it goes out.
+        """
+
     @override
     def call_on_main_thread(self, callback: Callable[[], None]) -> None:
         call_in_session(self._target, callback)

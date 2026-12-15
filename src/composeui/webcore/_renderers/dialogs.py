@@ -99,6 +99,11 @@ class WebDialogRenderer(WebRenderer[DialogView]):
             dirty[self.widget_id] = self
 
     @override
+    def page_sent(self) -> None:
+        # a page without it, if it was to delete: back later, it is added
+        self._swap = _Swap.REPLACE
+
+    @override
     def to_html(self, *, oob: bool = False) -> Markup:
         swap, self._swap = self._swap, _Swap.REPLACE
         if not oob:  # e.g. with the whole page
