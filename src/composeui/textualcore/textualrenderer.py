@@ -180,17 +180,14 @@ class TextualWidgetRenderer(Renderer[TView, TWidget]):
         )
 
     def _is_waiting_to_mount(self) -> bool:
-        """Tell whether the app runs but hasn't mounted the widget yet, e.g. on a screen not shown.
+        """Tell whether the widget isn't mounted yet: the app not running, its screen not shown.
 
-        Some widgets refuse their state until mounted (a `Select` its options). Whatever
-        mounts them later gives them their state then: the app's own mount, a list's new
-        item, a form dialog's screen.
+        Some widgets refuse their state until mounted: an `Input` its text, a `Select` its
+        options, as its parts are built while it mounts. Whatever mounts them gives them
+        their state then: the app's own mount, a list's new item, a form dialog's screen.
         """
         widget = self._rendered_object
-        if widget is None or widget.is_attached:
-            return False
-        app = _app_of(widget)
-        return app is not None and app.is_running
+        return widget is not None and not (widget.is_attached and widget.is_mounted)
 
     def _refresh_if_mounted(self) -> None:
         if not self._is_waiting_to_mount():

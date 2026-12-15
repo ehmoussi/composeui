@@ -159,9 +159,8 @@ class ComposeComboBox(Select[TValue], Generic[TValue]):
         self.searched.emit(text)
 
     def _show_list(self) -> None:
-        if self.is_mounted:
-            self._setup_options_renderables()
-            self._highlight_current()
+        self._setup_options_renderables()
+        self._highlight_current()
 
     @override
     def _setup_options_renderables(self) -> None:
@@ -197,8 +196,6 @@ class ComposeComboBox(Select[TValue], Generic[TValue]):
 
     def _show_search(self) -> None:
         """Show the search in place of the choice while the list is open, else the choice."""
-        if not self.is_mounted:
-            return
         label = self.query_one(SelectCurrent).query_one("#label", Static)
         if self._has_search and self.expanded:
             label.update(

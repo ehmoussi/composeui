@@ -200,8 +200,7 @@ class ComposeFilterBar(Horizontal):
     def set_columns(self, columns: list[tuple[int, str]]) -> None:
         """Offer `columns`, each its index and its header, in the editor."""
         self._columns = columns
-        if self.is_mounted:
-            self._offer_columns()
+        self._offer_columns()
 
     def _offer_columns(self) -> None:
         """Offer the columns, the one picked still picked, else the first."""

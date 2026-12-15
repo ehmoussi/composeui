@@ -48,7 +48,6 @@ from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets import composeimage
 from composeui.textualcore.widgets.composeconsole import ComposeConsoleBox
 from composeui.textualcore.widgets.composeimage import ComposeImage
-from composeui.textualcore.widgets.composemarkdown import ComposeMarkdown
 from composeui.textualcore.widgets.composemetric import ComposeMetric
 from examples.pipeform import PipeMainView
 from tests.console import (
@@ -233,7 +232,7 @@ async def test_a_metric_shows_its_change_as_a_badge_colored_by_sign() -> None:
         assert str(running_metric.badge.render()) == "↑ 1.50"
 
 
-def _shown_blocks(markdown: ComposeMarkdown) -> list[tuple[str, str]]:
+def _shown_blocks(markdown: Markdown) -> list[tuple[str, str]]:
     """Return the document's top blocks: each one's kind and Markdown."""
     return [
         (type(block).__name__, block.source or "")
@@ -251,7 +250,7 @@ async def test_the_markdown_shows_its_text_formatted() -> None:
     assert app is not None
     assert isinstance(view.help.renderer, TextualWidgetRenderer)
     markdown = view.help.renderer.widget
-    assert isinstance(markdown, ComposeMarkdown)
+    assert isinstance(markdown, Markdown)
 
     expected = [
         ("MarkdownH1", "# Help\n"),
@@ -650,7 +649,7 @@ async def test_a_markdown_set_before_the_app_runs_shows_once_it_does() -> None:
     async with app.run_test() as pilot:
         await pilot.pause()
         markdown = _widget(view.help)
-        assert isinstance(markdown, ComposeMarkdown)
+        assert isinstance(markdown, Markdown)
 
         assert markdown.source == "# Other help"
 
