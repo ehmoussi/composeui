@@ -22,6 +22,13 @@ backends' modules included, can change in any release without an entry here.
   reader. On Qt and the web, an SVG icon takes the color of the button's text. Textual shows the
   text. `DownloadView` and `DialogButtonView` take them too.
 
+- `ChartView.hidden_series` lists the series that a chart does not draw, on Qt, Textual and the
+  web, and `series_toggled` emits the one that the user hid or showed from the legend, on Qt and
+  the web. They name a series by its `key`, its name unless given
+  (`Series.line(..., key=...)`), so a series stays hidden in a new `series` list. The study saves
+  them, and a report image leaves them out. Before, Qt hid whichever series took the place of the
+  hidden one, the web showed it again in a chart drawn again, and the app could not tell.
+
 - A filled `PolygonShape` or `CircleShape` of a `DrawingView` can be hatched:
   `fill_pattern=FillPattern.HATCHED`, `BACK_HATCHED` or `CROSS_HATCHED`, on Qt, Textual and the
   web. The lines of a hatch keep their size and spacing at any scale, as the other lines of the
@@ -824,6 +831,9 @@ backends' modules included, can change in any release without an entry here.
   moment no longer stops a reload. Before, the Qt app could say that the changed code failed, and
   keep the previous code. `--reload` could also stop with an error and close the app, or stop
   reloading until it was started again.
+
+- On Qt, a click on the legend of a chart, which lies over its plot, no longer emits `clicked` with
+  the point under it, and the hovered values leave out the hidden series.
 
 - A status bar's message on a page not built yet clears on Qt's GUI thread, and on the web
   under the session's lock, with the session's other changes. Before, its timer cleared it on

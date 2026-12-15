@@ -47,6 +47,7 @@ class ChartViewLike(ViewLike, Protocol):
     y: Axis
     y2: Axis
     series: list[AnySeries]
+    hidden_series: list[str]
     reference_lines: list[ReferenceLine]
     categories: list[str]
     bar_mode: BarMode
@@ -54,6 +55,7 @@ class ChartViewLike(ViewLike, Protocol):
     save_image_text: str
     clicked: Signal[float, float]
     range_selected: Signal[float, float]
+    series_toggled: Signal[str, bool]
     height: int | None
 
 
@@ -142,6 +144,15 @@ def _add_y2(spec: dict[str, Any], view: ChartViewLike, lines: list[ReferenceLine
             sent["on_y2"] = True
 
 
+def _flag_hidden(spec: dict[str, Any], view: ChartViewLike) -> bool:
+    """Flag `hidden` the series that the page doesn't draw; tell whether there is one."""
+    has_hidden = False
+    for series, sent in zip(view.series, spec["series"]):
+        if series.key in view.hidden_series:
+            sent["hidden"] = has_hidden = True
+    return has_hidden
+
+
 def _add_histograms(spec: dict[str, Any], view: ChartViewLike) -> None:
     """Give each histogram where its bins end, and those that overlay others their opacity.
 
@@ -214,10 +225,11 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
     """A chart the page's script draws with uPlot, from the JSON in its `data-chart`.
 
     The user zooms by dragging across it, back out with a double click, and reads the
-    values at the cursor in its legend. A series' legend entry hides or shows it. A new
+    values at the cursor in its legend. A series' legend entry hides or shows it, and posts
+    it: `hidden_series` is what the page shows, after a new drawing too. A new
     `series` list swaps the figure, the page keeping the user's zoom (see `charts.js`). A
-    figure of the same version, only its points changed, keeps the uPlot chart, which takes
-    them in place (`data-chart-version`).
+    figure of the same version, only its points or its hidden series changed, keeps the uPlot
+    chart, which takes them in place (`data-chart-version`).
 
     A click on the plot, rather than the end of a drag, posts its point: `clicked` emits
     it. A drag with Shift posts the x range to `range_selected` and keeps the zoom.
@@ -239,6 +251,7 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
                     "y",
                     "y2",
                     "series",
+                    "hidden_series",
                     "reference_lines",
                     "categories",
                     "bar_mode",
@@ -255,9 +268,10 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
         return self._chart_parts()[0]
 
     def _chart_parts(self) -> tuple[str, str]:
-        """Get what the page's script draws, as JSON, and the version of all but its points.
+        """Get what the page's script draws, as JSON, and the version of most of it.
 
-        A chart of the same version takes the new points in place (see `charts.js`).
+        Of all but its points and which series are hidden: a chart of the same version takes
+        these in place (see `charts.js`).
         """
         view = self._view
         x_log = ChartView.is_x_log(view.x, view.categories, view.series)
@@ -272,6 +286,7 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
             "series": [
                 {
                     "name": series.name,
+                    "key": series.key,
                     "kind": series.kind.name.lower(),
                     # None: the theme's
                     "color": series.color,
@@ -335,7 +350,8 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
             spec[data_key] = data
         shape = json.dumps(spec, allow_nan=False, separators=(",", ":"))
         version = hashlib.sha256(shape.encode()).hexdigest()[:16]
-        if has_shapes:
+        has_hidden = _flag_hidden(spec, view)
+        if has_shapes and not has_hidden:
             return shape, version
         spec[data_key] = data
         return json.dumps(spec, allow_nan=False, separators=(",", ":")), version
@@ -343,7 +359,9 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
     def _description(self) -> str:
         """Describe the chart to a screen reader, which can't read its canvas."""
         view = self._view
-        names = ", ".join(series.name for series in view.series)
+        names = ", ".join(
+            series.name for series in view.series if series.key not in view.hidden_series
+        )
         if len(view.categories) > 0:
             x_label, link = ", ".join(view.categories), "for"
         else:
@@ -366,6 +384,9 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
                 raise UnsupportedEventError(self, event)
             self._view.range_selected.emit(low, high)
             return
+        if event == "series" and self.is_enabled:
+            self._toggle_series(form)
+            return
         # a click on the plot (see `charts.js`), at a point in the axes' values
         if event != "click" or not self.is_enabled:
             super().dispatch(event, form)
@@ -376,6 +397,36 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
         if not (math.isfinite(x) and math.isfinite(y)):
             super().dispatch(event, form)
         self._view.clicked.emit(x, y)
+
+    def _toggle_series(self, form: Mapping[str, str]) -> None:
+        """Hide or show the series that a click in the legend did: several, with Ctrl held.
+
+        The figure is then swapped with what the view holds: an older one, swapped in after
+        the click, would show the series as they were.
+        """
+        try:
+            posted = json.loads(form.get("hidden", ""))
+        except ValueError:
+            posted = None
+        if not isinstance(posted, dict) or not all(
+            isinstance(is_hidden, bool) for is_hidden in posted.values()
+        ):
+            raise UnsupportedEventError(self, "series")
+        self._mark_dirty(self._view, self.widget_id, self._view.hidden_series)
+        # not a series that a stale page still shows
+        keys = {series.key for series in self._view.series}
+        hidden = self._view.hidden_series
+        changes = {
+            key: is_hidden
+            for key, is_hidden in posted.items()
+            if key in keys and is_hidden != (key in hidden)
+        }
+        self._view.hidden_series = [
+            *(key for key in hidden if key not in changes),
+            *(key for key, is_hidden in changes.items() if is_hidden),
+        ]
+        for key, is_hidden in changes.items():
+            self._view.series_toggled.emit(key, is_hidden)
 
     def image(self, image_format: str, query: Mapping[str, str]) -> tuple[str, bytes]:
         """Draw the chart's image, e.g. at the zoom in `query` (`x_min`, `x_max`...).
@@ -406,6 +457,7 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
             self._description(),
             view.height,
             version=version,
+            is_enabled=self.is_enabled,
         )
 
     def _save_image_html(self) -> Markup:
@@ -465,11 +517,14 @@ def _figure_html(  # noqa: PLR0913 (the parts of a figure, each by its name)
     height: int | None,
     under: Markup = Markup(),  # noqa: B008 (an immutable, empty Markup)
     version: str | None = None,
+    *,
+    is_enabled: bool = True,
 ) -> Markup:
     """Get a figure that the page's script draws from `spec`, its title and `corner` over it.
 
     The plot is `height` pixels tall, or the page's own height; `under` goes under it. A
     plot of the `version` shown takes the new points in place; without one, it is drawn again.
+    The legend of one that isn't `is_enabled` takes no click.
     """
     # the corner's controls at the end of the row, the title in the middle of the rest
     caption = _figure_caption(title)
@@ -479,6 +534,8 @@ def _figure_html(  # noqa: PLR0913 (the parts of a figure, each by its name)
         height_attributes = Html(' class="w-full" style="height: {}px"').format(int(height))
     if version is not None:
         height_attributes += Html(' data-chart-version="{}"').format(version)
+    if not is_enabled:
+        height_attributes += Markup(" data-chart-disabled")
     return Html(
         # a column: a card's figures are rows of images otherwise (daisyUI's `card`)
         '<figure {root_attributes} class="flex w-full flex-col gap-2">'

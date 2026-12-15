@@ -5,9 +5,11 @@
    chart waits to be drawn until its element has a width (one on a hidden page has
    none), follows its element's size, and is rebuilt when the theme changes: uPlot
    can't recolor a chart. One swapped for an element of the same version (`WebChartRenderer`:
-   only its points changed, as a job adds some) moves into that element and takes its points,
-   keeping the user's zoom, hidden series and cursor. One swapped for another version is
-   destroyed, leaving the x range the user zoomed into to the chart drawn in its place. */
+   only its points or its hidden series changed, as a job adds some) moves into that element
+   and takes them, keeping the user's zoom and cursor. One swapped for another version is
+   destroyed, leaving the x range the user zoomed into to the chart drawn in its place. A
+   click in the legend hides or shows a series: it is posted, and the server's answer holds
+   what is hidden. */
 (function () {
   /** @type {Map<HTMLElement, uPlot | null>} each element drawn, or waiting for a width */
   var charts = new Map();
@@ -18,7 +20,7 @@
   var heatmaps = new WeakMap();
   /** @type {WeakMap<uPlot, {element: HTMLElement, spec: ChartSpec | HeatmapSpec}>} each
       chart's element, which a swap of the same version changes, and the spec it was drawn
-      from, whose points such a swap replaces */
+      from, whose points and hidden series such a swap replaces */
   var places = new WeakMap();
   /* a CSS color as the canvas takes it: daisyUI's variables, mixed, resolved */
   /** @param {HTMLElement} element @param {string} color */
@@ -78,6 +80,7 @@
         stroke: color,
         scale: yScale(series),
         value: chartValue(side.unit, series.whole),
+        show: !series.hidden,
       };
       if (series.kind === "bar" || series.kind === "histogram") {
         var bases = series.bases;
@@ -140,7 +143,8 @@
         /** @type {[number, number] | null} */
         var bin = null;
         histograms.forEach(function (index) {
-          if (bin === null && at !== null) bin = binAt(spec, index, at);
+          var isShown = /** @type {uPlot.Series} */ (chart.series[index + 1]).show;
+          if (bin === null && at !== null && isShown) bin = binAt(spec, index, at);
         });
         if (bin === null) return shown(chart, value);
         var found = /** @type {[number, number]} */ (bin);
@@ -876,11 +880,15 @@
     }
     charts.set(element, chart);
     updateImageLink(element, chart);
-    if (!("heatmap" in spec)) postRanges(place, chart);
+    if (!("heatmap" in spec)) {
+      postRanges(place, chart);
+      postToggles({ place: place, spec: spec }, chart);
+    }
     postClicks(place, chart);
   }
   /* a chart swapped for an element of the same version: moved into it, its legend after it,
-     with the element's points; at the user's zoom, the y ranges fitted to the points in it */
+     with the element's points, its hidden series hidden; at the user's zoom, the y ranges
+     fitted to the points in it */
   /** @param {uPlot} chart @param {HTMLElement} element */
   function moveChart(chart, element) {
     var place = /** @type {{element: HTMLElement, spec: ChartSpec}} */ (places.get(chart));
@@ -898,6 +906,13 @@
       element.after(legend);
     }
     charts.set(element, chart);
+    spec.series.forEach(function (series, index) {
+      /** @type {ChartSeriesSpec} */ (place.spec.series[index]).hidden = series.hidden;
+      var shown = !series.hidden;
+      if (/** @type {uPlot.Series} */ (chart.series[index + 1]).show !== shown) {
+        chart.setSeries(index + 1, { show: shown });
+      }
+    });
     chart.setData(chartData(place.spec), zoom === undefined);
     if (zoom !== undefined) chart.setScale("x", zoom);
     updateImageLink(element, chart);
@@ -963,6 +978,39 @@
         source: figure,
         swap: "none",
         values: { event: "range", low: Math.min(a, b), high: Math.max(a, b) },
+      });
+    });
+  }
+
+  /* a click in the legend, once uPlot has hidden or shown its series, posts what it changed
+     by the series' keys; with Ctrl held, uPlot shows one alone, or all again. Only a user's
+     click comes here: a swap shows and hides series without one. uPlot never gets a click on a
+     disabled chart's legend: the server would refuse what the page then shows */
+  /** @param {{place: {element: HTMLElement}, spec: ChartSpec}} drawn @param {uPlot} chart */
+  function postToggles(drawn, chart) {
+    var legend = /** @type {HTMLElement} */ (drawn.place.element.chartLegend);
+    legend.addEventListener("click", function (event) {
+      if ("chartDisabled" in drawn.place.element.dataset) event.stopImmediatePropagation();
+    }, true);
+    legend.addEventListener("click", function (event) {
+      /** @type {Record<string, boolean>} */
+      var changed = {};
+      drawn.spec.series.forEach(function (series, index) {
+        var isHidden = !(/** @type {uPlot.Series} */ (chart.series[index + 1]).show);
+        if (isHidden !== Boolean(series.hidden)) changed[series.key] = isHidden;
+        series.hidden = isHidden;
+      });
+      if (Object.keys(changed).length === 0) return;
+      // the series clicked has the last word on its key, which others may have too
+      var row = /** @type {Element} */ (event.target).closest(".u-series");
+      var clicked = Array.prototype.indexOf.call(legend.querySelectorAll(".u-series"), row);
+      var own = drawn.spec.series[clicked - 1];  // the x is at 0
+      if (own !== undefined) changed[own.key] = Boolean(own.hidden);
+      var figure = /** @type {HTMLElement} */ (drawn.place.element.closest("figure"));
+      htmx.ajax("post", "/_composeui/widget/" + figure.id, {
+        source: figure,
+        swap: "none",
+        values: { event: "series", hidden: JSON.stringify(changed) },
       });
     });
   }
@@ -1090,12 +1138,12 @@
       else if (series.paths === undefined) series.width = 3;
     });
     // read before uPlot takes the options over
-    var entries = options.series.slice(1).map(function (series, index) {
+    var entries = options.series.slice(1).flatMap(function (series, index) {
       // a bar's stroke is the background, and an area's fill may be paler than its line
       var own = /** @type {ChartSeriesSpec} */ (spec.series[index]);
       var isBars = own.kind === "bar" || own.kind === "histogram";
       var color = /** @type {string} */ (isBars ? series.fill : series.stroke);
-      return { name: own.name, color: color };
+      return own.hidden ? [] : [{ name: own.name, color: color }];
     });
     var ink = resolveColor(plot, "var(--color-base-content)");
     var isSaved = false;

@@ -54,12 +54,14 @@ from tests.piecharts import PiesMainView
 from tests.qtcore.support import _widget
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
+    from pyqtgraph.graphicsItems.LegendItem import ItemSample
     from pytestqt.qtbot import QtBot
 
     from composeui.core.chartimage import ImageOptions
-    from composeui.core.view import PieChartView
+    from composeui.core.view import AnySeries, PieChartView
 
 
 def _rendered_chart(qtbot: QtBot) -> tuple[PipeChartMainView, QChart]:
@@ -75,6 +77,33 @@ def _rendered_chart(qtbot: QtBot) -> tuple[PipeChartMainView, QChart]:
     chart = view.chart.renderer.qt_object
     assert isinstance(chart, QChart)
     return view, chart
+
+
+def _legend_entries(chart: QChart) -> list[tuple[ItemSample, pg.LabelItem]]:
+    """Get the mark and the name of each series in the chart's legend."""
+    legend = _plot_item(chart).legend
+    assert legend is not None
+    return list(legend.items)
+
+
+def _click_at(
+    qtbot: QtBot, chart: QChart, item: ItemSample | pg.LabelItem, button: Qt.MouseButton
+) -> None:
+    place = chart.mapFromScene(item.sceneBoundingRect().center())
+    qtbot.mouseClick(chart.viewport(), button, pos=place)
+
+
+def _click_in_legend(
+    qtbot: QtBot, chart: QChart, name: str, button: Qt.MouseButton = Qt.MouseButton.LeftButton
+) -> None:
+    """Click the mark of the series named `name` in the chart's legend."""
+    ((sample, _label),) = [entry for entry in _legend_entries(chart) if entry[1].text == name]
+    _click_at(qtbot, chart, sample, button)
+
+
+def _drawn_names(chart: QChart) -> list[str]:
+    """Get the series drawn, by their names in the legend, in its order."""
+    return [label.text for sample, label in _legend_entries(chart) if sample.item.isVisible()]
 
 
 def _plot_item(chart: pg.PlotWidget) -> pg.PlotItem:
@@ -929,10 +958,17 @@ def test_a_shift_drag_whose_release_never_came_selects_no_range(qtbot: QtBot) ->
     assert not ranges
 
 
-def test_a_click_with_the_left_button_alone_emits_its_point(qtbot: QtBot) -> None:
+@pytest.mark.parametrize(
+    "make_series",
+    # on a dot too, which pyqtgraph gives the click before the plot
+    [Series.line, Series.scatter],
+)
+def test_a_click_with_the_left_button_alone_emits_its_point(
+    qtbot: QtBot, make_series: Callable[[str, list[float], list[float]], AnySeries]
+) -> None:
     view, chart = _rendered_chart(qtbot)
     qtbot.waitExposed(chart.window())
-    view.chart.series = [Series.line("Decay", [1, 10, 100], [1, 10, 100])]
+    view.chart.series = [make_series("Decay", [1, 10, 100], [1, 10, 100])]
     view_box = _view_box(chart)
     view.chart.y = attrs.evolve(view.chart.y, scale=Scale.LOG)
     qtbot.waitUntil(lambda: view_box.viewRange()[0][1] >= 100 and view_box.viewRange()[1][1] < 3)
@@ -947,6 +983,67 @@ def test_a_click_with_the_left_button_alone_emits_its_point(qtbot: QtBot) -> Non
 
     (click,) = clicks
     assert click == pytest.approx((10, 10), rel=0.05)  # within the pixel the mouse hit
+
+
+def test_a_click_in_the_legend_hides_a_series_wherever_its_key_goes(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    qtbot.waitExposed(chart.window())
+    view_box = _view_box(chart)
+    view.chart.reference_lines = []
+    view.chart.series = [
+        Series.line("TE (1 s)", [0, 1, 2], [100, 200, 300], key="TE"),
+        Series.line("TM", [0, 1, 2], [1, 2, 3]),
+    ]
+    qtbot.waitUntil(lambda: view_box.viewRange()[1][1] > 250)
+    toggles: list[tuple[str, bool]] = []
+    view.chart.series_toggled.connect(lambda key, is_hidden: toggles.append((key, is_hidden)))
+    clicks: list[tuple[float, float]] = []
+    view.chart.clicked.connect(lambda x, y: clicks.append((x, y)))
+
+    # the legend lies over the plot: a click on it, on a name too, is not one on the plot.
+    # First: pyqtgraph takes a click soon after another for a double one
+    _click_at(qtbot, chart, _legend_entries(chart)[0][1], Qt.MouseButton.LeftButton)
+    assert clicks == []
+    _click_in_legend(qtbot, chart, "TE (1 s)", Qt.MouseButton.RightButton)
+    assert (view.chart.hidden_series, toggles) == ([], [])
+    _click_in_legend(qtbot, chart, "TE (1 s)")
+
+    assert (view.chart.hidden_series, toggles) == (["TE"], [("TE", True)])
+    # the range fits what is drawn
+    qtbot.waitUntil(lambda: view_box.viewRange()[1][1] < 4)
+    chart.show_hover(view_box.mapViewToScene(QPointF(1, 2)))
+    assert chart.hover_text().splitlines()[1:] == ["TM: 2 kPa"]
+
+    # computed again: another name and another place, the same key
+    view.chart.series = [
+        Series.line("TM", [0, 1, 2], [1, 2, 3]),
+        Series.line("TE (2 s)", [0, 1, 2], [100, 200, 300], key="TE"),
+    ]
+    assert _drawn_names(chart) == ["TM"]
+
+    view.chart.hidden_series = ["TM"]
+    assert _drawn_names(chart) == ["TE (2 s)"]
+    assert toggles == [("TE", True)]  # the user's changes alone
+
+    _click_in_legend(qtbot, chart, "TM")
+    assert (view.chart.hidden_series, toggles[1:]) == ([], [("TM", False)])
+    assert _drawn_names(chart) == ["TM", "TE (2 s)"]
+    assert clicks == []
+
+
+def test_a_hidden_histogram_gives_the_hover_no_bin(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.series = [
+        Series.histogram("Coarse", [0, 10, 20], [6, 9]),
+        Series.histogram("Fine", [0, 5, 10, 15, 20], [2, 4, 5, 4]),
+    ]
+    view.chart.hidden_series = ["Coarse"]
+    view_box = _view_box(chart)
+    qtbot.waitUntil(lambda: view_box.viewRange()[0][1] >= 20)
+
+    chart.show_hover(view_box.mapViewToScene(QPointF(7, 1)))
+
+    assert chart.hover_text().splitlines() == ["5.000 \u2013 10.00 L/s", "Fine: 4 kPa"]
 
 
 def test_a_log_chart_s_shown_range_is_its_values_not_their_logs(qtbot: QtBot) -> None:

@@ -132,6 +132,10 @@ class Series(abc.ABC):
     `LineSeries`, `ScatterSeries`, `BarSeries` or `HistogramSeries`, with its kind's options
     alone. A chart draws its series over the same axes, e.g. a line over bars. A point whose
     x or y is NaN is not drawn: a line has a gap there.
+
+    Its `key`, its name unless given, says which series it is from one list of series to the
+    next (see `ChartView.hidden_series`). Give one to a series whose name changes, e.g. with
+    a value or the language.
     """
 
     def _check_y(self, _attribute: attrs.Attribute[Any], y: list[float]) -> None:
@@ -149,6 +153,11 @@ class Series(abc.ABC):
     color: Optional[str] = attrs.field(default=None, kw_only=True, validator=[_check_series_color])
     #: whether its y are on the chart's second y axis, `ChartView.y2`, at the right
     on_y2: bool = attrs.field(default=False, kw_only=True)
+    #: what `ChartView.hidden_series` names it by: its name unless given. Series of the same
+    #: key are hidden together
+    key: str = attrs.field(
+        default=attrs.Factory(lambda series: series.name, takes_self=True), kw_only=True
+    )
 
     @property
     @abc.abstractmethod
@@ -172,6 +181,7 @@ class Series(abc.ABC):
         fill_color: Optional[str] = None,
         on_y2: bool = False,
         style: Optional[LineStyle] = None,
+        key: Optional[str] = None,
     ) -> LineSeries:
         """Make a series drawn as a line through its points, e.g. a result against time."""
         return LineSeries(
@@ -184,28 +194,31 @@ class Series(abc.ABC):
             fill_color=fill_color,
             on_y2=on_y2,
             style=style,
+            key=name if key is None else key,
         )
 
     @staticmethod
-    def scatter(
+    def scatter(  # noqa: PLR0913 (a scatter series' options, each by its name)
         name: str,
         x: Iterable[ChartValue],
         y: Iterable[float],
         *,
         color: Optional[str] = None,
         on_y2: bool = False,
+        key: Optional[str] = None,
     ) -> ScatterSeries:
         """Make a series drawn as dots, e.g. measurements over a model's curve."""
-        return ScatterSeries(name, x, y, color=color, on_y2=on_y2)
+        return ScatterSeries(name, x, y, color=color, on_y2=on_y2, key=name if key is None else key)
 
     @staticmethod
-    def bars(
+    def bars(  # noqa: PLR0913 (a bar series' options, each by its name)
         name: str,
         values: Iterable[float],
         *,
         x: Optional[Iterable[ChartValue]] = None,
         color: Optional[str] = None,
         on_y2: bool = False,
+        key: Optional[str] = None,
     ) -> BarSeries:
         """Make a series drawn as bars: a bar per value, in its chart's `categories` in order.
 
@@ -214,17 +227,23 @@ class Series(abc.ABC):
         """
         heights = list(values)
         return BarSeries(
-            name, range(len(heights)) if x is None else x, heights, color=color, on_y2=on_y2
+            name,
+            range(len(heights)) if x is None else x,
+            heights,
+            color=color,
+            on_y2=on_y2,
+            key=name if key is None else key,
         )
 
     @staticmethod
-    def histogram(
+    def histogram(  # noqa: PLR0913 (a histogram's options, each by its name)
         name: str,
         edges: Iterable[ChartValue],
         heights: Iterable[float],
         *,
         color: Optional[str] = None,
         on_y2: bool = False,
+        key: Optional[str] = None,
     ) -> HistogramSeries:
         """Make a series drawn as bins: a bar across each interval between two `edges`.
 
@@ -240,7 +259,15 @@ class Series(abc.ABC):
                 " heights, one fewer than the edges."
             )
             raise ValueError(msg)
-        return HistogramSeries(name, bounds[:-1], values, ends=bounds[1:], color=color, on_y2=on_y2)
+        return HistogramSeries(
+            name,
+            bounds[:-1],
+            values,
+            ends=bounds[1:],
+            color=color,
+            on_y2=on_y2,
+            key=name if key is None else key,
+        )
 
 
 @attrs.frozen
@@ -626,6 +653,11 @@ class ChartView(EnlargeMixin, View):
     `on_y2` is on a second y axis, `y2`, at the right, which shows once one is on it, e.g.
     a revenue over the orders it comes from.
 
+    On Qt and the web, a click on a series' mark in the legend hides or shows it:
+    `hidden_series` holds the keys of those hidden, and `series_toggled` emits the change. A
+    hidden series keeps its color and its place, in a group of bars or a stack: the others
+    don't move.
+
     A log axis (`Scale.LOG`) leaves out the values it can't show, those <= 0. A point
     at such an x isn't drawn, and such a y leaves a gap (see `drawn_points`). A reference
     line at such a value isn't drawn either (see `drawn_lines`). So a job's points never
@@ -646,6 +678,9 @@ class ChartView(EnlargeMixin, View):
     series: list[AnySeries] = attrs.field(
         factory=list[AnySeries], validator=[_check_horizontal, _check_histograms]
     )
+    #: the keys (`Series.key`) of the series not drawn. A key of no series is kept: a series
+    #: that comes back with it, e.g. once a job ends, is still hidden
+    hidden_series: list[str] = attrs.field(factory=list[str])
     #: lines at values, e.g. a limit, drawn over the series
     reference_lines: list[ReferenceLine] = attrs.field(
         factory=list[ReferenceLine], validator=[_check_horizontal]
@@ -678,6 +713,9 @@ class ChartView(EnlargeMixin, View):
     clicked: Signal[float, float] = attrs.Factory(Signal[float, float])
     #: the x range selected with Shift and a drag on Qt and the web, lower value first
     range_selected: Signal[float, float] = attrs.Factory(Signal[float, float])
+    #: the user hid (True) or showed a series from the legend, on Qt and the web, by its key;
+    #: not emitted when `hidden_series` is set in code
+    series_toggled: Signal[str, bool] = attrs.Factory(Signal[str, bool])
 
     @staticmethod
     def is_x_log(x: Axis, categories: list[str], series: Sequence[Series]) -> bool:

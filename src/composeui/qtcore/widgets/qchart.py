@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 import pyqtgraph as pg
+from pyqtgraph.graphicsItems.LegendItem import ItemSample
 from qtpy.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from qtpy.QtCore import Signal as QtSignal
 from qtpy.QtGui import QAction, QColor, QFont, QPalette
@@ -27,6 +28,8 @@ from composeui.core.view import (
 from composeui.qtcore.widgets.qpenstyle import pen_style
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     import numpy.typing as npt
     from qtpy.QtGui import QMouseEvent
     from qtpy.QtWidgets import QWidget
@@ -105,6 +108,20 @@ class _XExtent(pg.GraphicsObject):  # type: ignore[misc]
         return QRectF()
 
 
+class _LegendSample(ItemSample):  # type: ignore[misc]
+    """A series' mark in the legend, whose click hides or shows the series of its `key`."""
+
+    def __init__(self, item: pg.PlotDataItem | pg.BarGraphItem, key: str) -> None:
+        super().__init__(item)
+        self._key = key
+
+    @override
+    def mouseClickEvent(self, event: Any) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.getViewWidget().toggle_series(self._key)
+        event.accept()
+
+
 class QChart(pg.PlotWidget):  # type: ignore[misc]
     """A chart of series; hovering it shows each series' point nearest the cursor's x.
 
@@ -117,9 +134,13 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
     point_clicked = QtSignal(float, float)
     #: the user selected an x range with Shift and a drag, lower value first
     range_selected = QtSignal(float, float)
+    #: the user hid (True) or showed the series of a key, from the legend
+    series_toggled = QtSignal(str, bool)
     #: whether `__init__` is done: pyqtgraph's own changes the palette before it is
     _is_built = False
     _anchor: QPointF | None = None
+    #: the keys of the series not drawn
+    hidden_series: Sequence[str] = ()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -345,6 +366,29 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         self._hover.setVisible(False)
         self._crosshair.setVisible(False)
 
+    def set_hidden_series(self, keys: list[str]) -> None:
+        """Hide the series of these keys, and show the others, in the ranges that fit them."""
+        self.hidden_series = keys
+        # not drawn again: the legend, whose mark the user clicked, stays
+        self._show_series()
+        self._extent2.set_bounds(self._view2.childrenBounds()[0])
+        for sample, _label in self._legend.items:
+            sample.update()
+        self._hover.setVisible(False)
+        self._crosshair.setVisible(False)
+
+    def toggle_series(self, key: str) -> None:
+        """Hide or show the series of `key`, as a click in the legend does."""
+        is_hidden = key not in self.hidden_series
+        kept = [hidden for hidden in self.hidden_series if hidden != key]
+        self.set_hidden_series([*kept, key] if is_hidden else kept)
+        self.series_toggled.emit(key, is_hidden)
+
+    def _show_series(self) -> None:
+        """Show each series' item unless its key is hidden: an item is reused by its place."""
+        for item, curve in zip(self._items, self._series):
+            item.setVisible(curve.key not in self.hidden_series)
+
     def set_reference_lines(self, lines: list[ReferenceLine]) -> None:
         """Draw lines at values, each in its style, labeled beside itself."""
         self._reference_lines = lines
@@ -411,6 +455,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         x_side, y_side = ("left", "bottom") if self._horizontal else ("bottom", "left")
         plot.getAxis(x_side).setTicks(ticks)
         plot.getAxis(y_side).setTicks(None)
+        self._show_series()
         self._draw_reference_lines(x_log=x_log)
         self._apply_styles()
         self._extent2.set_bounds(self._view2.childrenBounds()[0])
@@ -624,7 +669,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         # the legend's samples draw the styles their items had when added
         self._legend.clear()
         for item, curve in zip(self._items, self._series):
-            self._legend.addItem(item, curve.name)
+            self._legend.addItem(_LegendSample(item, curve.key), curve.name)
 
     @override
     def mousePressEvent(self, event: QMouseEvent) -> None:
@@ -683,6 +728,8 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
     def _on_mouse_clicked(self, event: Any) -> None:
         if event.button() != Qt.MouseButton.LeftButton or event.double():
             return  # the right button opens the context menu
+        if self._legend.sceneBoundingRect().contains(event.scenePos()):
+            return  # on the legend, which lies over the plot
         self.click(event.scenePos())
 
     def click(self, scene_position: QPointF) -> None:
@@ -771,6 +818,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
                 found
                 for curve in self._series
                 if isinstance(curve, HistogramSeries)
+                and curve.key not in self.hidden_series
                 and (found := ChartView.bin_at(curve, x)) is not None
             ]
             # the interval of the first histogram's bin there, else the x
@@ -784,6 +832,8 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
             # an en dash between the ends of a bin
             lines = [" \u2013 ".join(texts)]
         for curve, drawn in zip(self._series, hover.series):
+            if curve.key in self.hidden_series:
+                continue
             y: float | None
             if isinstance(curve, HistogramSeries):
                 found = ChartView.bin_at(curve, x)

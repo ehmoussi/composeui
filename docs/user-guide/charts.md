@@ -7,7 +7,7 @@ legend. The chart draws its series over the same axes. A NaN is a point that the
 not draw.
 
 These sections cover the kinds of chart, axes and reference lines, colors, what each backend
-draws, clicks, pie charts, heatmaps, and report images.
+draws, hidden series, clicks, pie charts, heatmaps, and report images.
 
 ```python
 from composeui.core.view import Axis, ChartView, Series, child
@@ -413,14 +413,50 @@ height to the backend.
 | --- | --- | --- |
 | ![The chart draws a line through the measured temperatures](../images/widgets/ChartView-qt.png) | ![The same temperatures are plotted in a terminal](../images/widgets/ChartView-textual.png) | ![The same temperatures are plotted on a browser grid](../images/widgets/ChartView-web.png) |
 
-A new `series` list keeps the user's zoom. On the web, when only the points change, for example
-when a job adds the next point of a residual, the chart also keeps the series that the user hid
-in its legend. The page then updates the chart without drawing it again. Stacked bars and
+A new `series` list keeps the user's zoom, and the series that the user hid (see
+[Hide series](#hide-series)). On the web, when only the points change, for example when a job adds
+the next point of a residual, the page updates the chart without drawing it again. Stacked bars and
 histograms are the exception: a change of their points draws the chart again.
 
 [`src/examples/pipechart.py`](../../src/examples/pipechart.py) plots the pressure drop of a
 pipe against its flow rate, with measurements over it, and the pressure of the pump as a
 reference line (`uv run python -m examples.pipechart --backend qt`, or `textual`, or `web`).
+
+## Hide series
+
+On Qt and the web, a click on the mark of a series in the legend hides the series, and a second
+click shows it. On the web, a click on its name does the same, and a click with Ctrl held shows
+that series alone, or all of them again. The legend of a disabled chart takes no click. A terminal
+has no legend to click: on Textual, only the app hides a series.
+
+`hidden_series` lists the hidden series, for the user and for the app. `series_toggled` emits the
+series that the user hid (`True`) or showed (`False`). It does not emit when the app sets
+`hidden_series`:
+
+```python
+from composeui.core.view import ChartView, Series
+
+gain = ChartView(title="Gain")  # in a view: `gain: ChartView = child(ChartView, title="Gain")`
+time = 1.5
+gain.series = [
+    Series.line(f"TE (t = {time} s)", [0, 30, 60], [12, 9, 2], key="TE"),
+    Series.line(f"TM (t = {time} s)", [0, 30, 60], [12, 7, 1], key="TM"),
+]
+gain.hidden_series = ["TM"]
+gain.series_toggled.connect(lambda key, is_hidden: print(key, is_hidden))
+```
+
+- **Keys.** `hidden_series` and `series_toggled` name a series by its `key`, which is its `name`
+  unless you give one. Give a key to a series whose name changes, for example with a value or with
+  the language: the series then stays hidden under its new name. Series of the same key are
+  hidden together. `attrs.evolve` keeps the key: give a new one to a copy that is another series.
+- **New series.** The same keys stay hidden in a new `series` list, in any order. A key of no
+  series stays in `hidden_series`: a series that comes back with it is still hidden.
+- **The other series do not move.** A hidden series keeps its color, its place in a group of bars,
+  and its part of a stack, which shows as a gap.
+- **The study** saves `hidden_series`, so a chart opens as the user left it.
+- **Save Image** and `chart_figure` leave the hidden series out (see
+  [Report images](#report-images)).
 
 ## Clicks on a chart
 
