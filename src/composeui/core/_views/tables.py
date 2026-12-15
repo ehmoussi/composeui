@@ -48,6 +48,7 @@ from composeui.core._views.actions import (
 from composeui.core._views.base import (
     _BAD_STATE_ERRORS,
     _COLOR_PATTERN,
+    _DATA,
     CONVERTER,
     OMIT,
     UI_TEXT,
@@ -2965,7 +2966,7 @@ class SourceTableView(EnlargeMixin, View):
     _order: Sequence[Any] = attrs.field(factory=list, init=False, repr=False, metadata={OMIT: True})
     #: the values of the rows read last, by id, the oldest first
     _cache: OrderedDict[Any, Sequence[Any]] = attrs.field(
-        factory=OrderedDict, init=False, repr=False, metadata={OMIT: True}
+        factory=OrderedDict, init=False, repr=False, metadata={OMIT: True, _DATA: True}
     )
     #: `selected_ids`, as a set
     _selected: set[Any] = attrs.field(factory=set, init=False, repr=False, metadata={OMIT: True})
@@ -3456,6 +3457,14 @@ class SourceTableView(EnlargeMixin, View):
         renderer = self.renderer
         if isinstance(renderer, (Renderer, RendererContainer)):
             renderer.refresh_attribute("row_count", self.row_count)
+
+    @override
+    def _show_language(self) -> None:
+        """Show the headers translated, and the rows as the source now gives them."""
+        self._cache.clear()
+        renderer = self.renderer
+        if isinstance(renderer, (Renderer, RendererContainer)):
+            renderer.refresh_attribute("headers", self.headers)
 
     def _read_source_again(self) -> None:
         self._source_changed()

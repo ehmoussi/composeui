@@ -36,6 +36,7 @@ from composeui.qtcore.widgets.qconsole import QSearchField
 from composeui.qtcore.widgets.qformdialog import QFormDialog
 from composeui.qtcore.widgets.qrangeslider import QRangeSlider
 from composeui.qtcore.widgets.qsearchtree import QSearchTree
+from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 from composeui.qtcore.widgets.qtexteditor import QTextEditor
 from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox, _SearchPopup
 from composeui.qtcore.widgets.qvalueslider import QValueSlider
@@ -265,6 +266,23 @@ class QtDriver:
             None if color is None else QBrush(color).color().name() for color in colors
         )
         return background, text
+
+    def table_texts(self, view: View) -> list[str]:
+        widget = _widget(view)
+        assert isinstance(widget, QDataFilterTable)
+        model, bar = widget.table.data_model, widget.bar
+        columns = range(model.columnCount())
+        headers = [model.headerData(column, Qt.Orientation.Horizontal) for column in columns]
+        rows = [
+            " ".join(model.index(row, column).data() for column in columns)
+            for row in range(model.rowCount())
+        ]
+        return [
+            " ".join(headers),
+            *rows,
+            *(bar.column.itemText(index) for index in range(bar.column.count())),
+            *(chip.open_button.text() for chip in bar.chips),
+        ]
 
     async def open_row_menu(self, view: View, position: int) -> None:
         table = _widget(view).findChild(QTableView)

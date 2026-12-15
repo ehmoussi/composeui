@@ -1802,6 +1802,22 @@ def test_a_large_table_s_new_source_shows_its_columns_in_the_bar(qtbot: QtBot) -
     assert [chip.open_button.text() for chip in box.bar.chips] == ["Room: Hall ✎"]
 
 
+def test_a_new_language_draws_a_large_table_s_headers_and_rows_again(qtbot: QtBot) -> None:
+    view = RoomsDataMainView()
+    view.render(RendererType.QT)
+    qtbot.addWidget(_widget(view))
+    box = _widget(view.rooms)
+    assert isinstance(box, QDataFilterTable)
+    model = box.table.data_model
+
+    # what Qt's views wait for to draw; a reset would also lose the place scrolled to
+    with (
+        qtbot.assertNotEmitted(model.modelReset),
+        qtbot.waitSignals([model.headerDataChanged, model.dataChanged]),
+    ):
+        view.set_language("fr")
+
+
 def test_a_large_table_draws_each_row_with_one_read_of_its_cells(
     qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
 ) -> None:

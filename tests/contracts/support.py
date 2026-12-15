@@ -161,6 +161,10 @@ class Driver(Protocol):
         """
         ...
 
+    def table_texts(self, view: View) -> list[str]:
+        """Read `view`'s large table: its header and its first rows' lines, then its filters."""
+        ...
+
     async def open_row_menu(self, view: View, position: int) -> None:
         """Open the menu of a row of `view`'s table, at `position` among those shown, by key.
 

@@ -224,6 +224,12 @@ class WebDriver:
         looks = dict(part.split(": ") for part in style.split("; "))
         return looks["background-color"], looks["color"]
 
+    def table_texts(self, view: View) -> list[str]:
+        # as swapped in the page, not asked again: what the language changed must be sent
+        table = _find(self._page(), _widget_id(view.renderer))
+        assert table is not None
+        return [table.text]
+
     async def open_row_menu(self, view: View, position: int) -> None:
         assert self._client is not None
         widget_id = _widget_id(view.renderer)
