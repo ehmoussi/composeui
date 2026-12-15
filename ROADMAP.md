@@ -99,9 +99,6 @@ The SQLite model is complete otherwise: do not rebuild it.
 
 What an app needs to follow work that runs outside it, such as a solver or a cluster's job.
 
-- **Services of the app** (Next). Work for the whole process, started with the app and stopped
-  at its shutdown, shared by every web session, such as one poller or one connection. Today
-  `shared_data` loads once, but has no end.
 - **Following a log file** (Next). A file that another program writes, read as it grows into a
   `ConsoleView`, with bounded memory. For a solver that writes its own log, not its output.
 - **Programs that outlive the app** (To research). A `Job.run_process` variant whose program

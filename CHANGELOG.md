@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `@service`, in `composeui.core.services`, runs work of the whole app on a thread of its own, from
+  the app's start to its stop, once for every session: one connection, one poller, or computations
+  that go on after their browser is closed. Pass it to `run(..., services=[...])`. A session's job
+  uses it with `relay`, which follows a job of the service, and `call`.
+
 - `StatusZones` keeps views shown at the right of the status bar's message, on Qt, Textual and the
   web: its fields are a `LabelView` for the state of the app or the date of the last run, and a
   `ProgressBarView` for a computation. It is a field of the main view. The zones are not part of a

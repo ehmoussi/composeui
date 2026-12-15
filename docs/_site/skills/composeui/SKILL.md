@@ -330,6 +330,14 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   data with it, nor take the session's input. Return a Polars frame (each session gets a
   clone), a pandas frame with copy-on-write on, a NumPy array, or immutable values: a list or
   a dict is refused (`SharedDataError`). Tests that change the data call `forget()`.
+- **Put the work that no session owns in a service** (`composeui.core.services`): a connection
+  or a poller that the sessions share, or computations that go on after their browser is closed.
+  `@service` decorates a generator function that takes a `ServiceContext` and yields one value;
+  pass it to `run(..., services=[...])`. In a session's job, `the_service.relay(job, function)`
+  starts a job of the service and waits for its result, and `the_service.call(job, function)` runs
+  a short function. Never use the value outside these functions, nor connect a session to its
+  signals: write to a `shared` database to tell the sessions.
+  See https://ehmoussi.github.io/composeui/user-guide/threads.html#services-of-the-app
 - **Limit heavy work across sessions** with a module-level `JobSlots(n)`
   (`composeui.core.jobs`): in the job's function, `with SLOTS.slot(job, on_wait=...):` runs
   the block once a slot is free, first come first served. `on_wait` gets the job's place in

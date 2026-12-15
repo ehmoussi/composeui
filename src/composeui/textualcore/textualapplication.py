@@ -6,7 +6,7 @@ import argparse
 import logging
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple, TypeVar
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 
 from typing_extensions import override
 
@@ -30,9 +30,10 @@ from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.theme import apply_theme
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     from composeui.core.model import Model
+    from composeui.core.services import RunningServices, Service
     from composeui.core.theme import Theme
     from composeui.core.view import MainView
 
@@ -84,6 +85,7 @@ class _Run(NamedTuple):
     model: Model | None
     render: Callable[[RendererType], None]
     theme: Theme | None
+    services: RunningServices
 
 
 def _exec(run: _Run) -> None:
@@ -91,7 +93,7 @@ def _exec(run: _Run) -> None:
 
     A supervisor never shows it, and closes its model first: the child processes open their own.
     """
-    args, start, main_view, model, _render, _theme = run
+    args, start, main_view, model, _render, _theme, services = run
     assert args is not None
     is_supervisor = args.reload and not is_reloaded()
     log_file = args.log_file
@@ -110,11 +112,15 @@ def _exec(run: _Run) -> None:
             if not is_supervisor:
                 is_clean = _show(run)
     finally:
-        if autosave is not None:
-            # first: a snapshot being written reads the model's data
-            autosave.close(clean=is_clean)
-        if model is not None:
-            model.close()
+        services.cancel()  # they end while the app's own data is closed
+        try:
+            if autosave is not None:
+                # first: a snapshot being written reads the model's data
+                autosave.close(clean=is_clean)
+            if model is not None:
+                model.close()
+        finally:
+            services.stop()
     if is_supervisor:
         run_reloading()
 
@@ -125,7 +131,7 @@ def _show(run: _Run) -> bool:
     Textual catches an error of a callback, exits the app and shows it, with a return code
     of 1: not a clean exit, the autosave's folder is kept.
     """
-    _args, _start, main_view, model, render, theme = run
+    _args, _start, main_view, model, render, theme, services = run
     if is_reloaded():
         load_reloaded_state(main_view, model)
     render(RendererType.TEXTUAL)
@@ -151,6 +157,7 @@ def _show(run: _Run) -> bool:
             app.set_interval(_CHANGES_CHECK_INTERVAL, exit_on_changes)
 
         app.mounted_callbacks.append(follow_changes)
+    services.start()
     app.run()
     return app.return_code == 0
 
@@ -177,11 +184,16 @@ class TextualApplication(Application[MainViewT]):
 
     backend = RendererType.TEXTUAL
     can_autosave = True
+    has_one_session = True
 
     def __init__(
-        self, *, build_main_view: Callable[[], MainViewT], theme: Theme | None = None
+        self,
+        *,
+        build_main_view: Callable[[], MainViewT],
+        theme: Theme | None = None,
+        services: Sequence[Service[Any]] = (),
     ) -> None:
-        super().__init__(build_main_view=build_main_view)
+        super().__init__(build_main_view=build_main_view, services=services)
         #: the colors that the app shows its views in, if not its own
         self.theme = theme
         _add_arguments(self._parser)
@@ -189,7 +201,17 @@ class TextualApplication(Application[MainViewT]):
     @override
     def run(self) -> None:
         self._args = self._parse_arguments()
-        _exec(_Run(self._args, self._start, self.main_view, None, self.render, self.theme))
+        _exec(
+            _Run(
+                self._args,
+                self._start,
+                self.main_view,
+                None,
+                self.render,
+                self.theme,
+                self._running_services,
+            )
+        )
 
     @override
     def _client(self) -> ClientCapabilities:
@@ -201,6 +223,7 @@ class TextualModelApplication(ModelApplication[MainViewT, ModelT]):
 
     backend = RendererType.TEXTUAL
     can_autosave = True
+    has_one_session = True
 
     def __init__(
         self,
@@ -209,18 +232,32 @@ class TextualModelApplication(ModelApplication[MainViewT, ModelT]):
         build_model: Callable[[], ModelT],
         setup_model: Callable[[MainViewT, ModelT], None] | None = None,
         theme: Theme | None = None,
+        services: Sequence[Service[Any]] = (),
     ) -> None:
         #: the colors that the app shows its views in, if not its own
         self.theme = theme
         super().__init__(
-            build_main_view=build_main_view, build_model=build_model, setup_model=setup_model
+            build_main_view=build_main_view,
+            build_model=build_model,
+            setup_model=setup_model,
+            services=services,
         )
         _add_arguments(self._parser)
 
     @override
     def run(self) -> None:
         self._args = self._parse_arguments()
-        _exec(_Run(self._args, self._start, self.main_view, self.model, self.render, self.theme))
+        _exec(
+            _Run(
+                self._args,
+                self._start,
+                self.main_view,
+                self.model,
+                self.render,
+                self.theme,
+                self._running_services,
+            )
+        )
 
     @override
     def _client(self) -> ClientCapabilities:

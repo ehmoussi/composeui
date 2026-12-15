@@ -25,6 +25,7 @@ This guide explains how ComposeUI works and how to contribute to it. To build an
   - [Signals](technical-guide/architecture.md#signals)
   - [Reactive methods](technical-guide/architecture.md#reactive-methods)
   - [Shared data](technical-guide/architecture.md#shared-data)
+  - [Services](technical-guide/architecture.md#services)
   - [View state](technical-guide/architecture.md#view-state)
   - [Temporary files and the exit](technical-guide/architecture.md#temporary-files-and-the-exit)
   - [A button click](technical-guide/architecture.md#a-button-click)

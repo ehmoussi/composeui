@@ -22,6 +22,7 @@ dashboard
 study
 jobs
 shared
+services
 reactivity
 reload
 autosave

@@ -14,7 +14,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, Generic, Optional, Protocol, TextIO, TypeVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Generic, Optional, Protocol, TextIO, TypeVar, cast
 from urllib.parse import urlsplit
 
 import attrs
@@ -32,6 +32,7 @@ from composeui.core.reactivity import TRACE_LOGGER as REACTIVITY_LOGGER
 from composeui.core.reactivity import start_reactions
 from composeui.core.registry import RendererType, has_renderer
 from composeui.core.reload import is_reloaded
+from composeui.core.services import RunningServices
 from composeui.core.signal import _STREAM_HANDLER as SIGNAL_STREAM_HANDLER
 from composeui.core.signal import LOGGER as SIGNAL_LOGGER
 from composeui.core.signal import Signal
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
 
     from composeui.core.model import Model
     from composeui.core.qtstyle import QtStyle
+    from composeui.core.services import Service
     from composeui.core.signal import (
         _BoundCallback,
         _MainViewCallback,
@@ -298,8 +300,20 @@ class Application(Generic[MainViewT]):
     backend: ClassVar[RendererType | None] = None
     #: whether the backend autosaves a main view with `MainView.autosave` (Qt, Textual)
     can_autosave: ClassVar[bool] = False
+    #: whether the user sees the app's own main view (Qt, Textual), not a session's
+    has_one_session: ClassVar[bool] = False
 
-    def __init__(self, *, build_main_view: Callable[[], MainViewT]) -> None:
+    def __init__(
+        self,
+        *,
+        build_main_view: Callable[[], MainViewT],
+        services: Sequence[Service[Any]] = (),
+    ) -> None:
+        #: the work outside any session, which the app starts as it runs (`Service`)
+        self.services = services
+        self._running_services = RunningServices(services)
+        if self.has_one_session:
+            self._running_services.expect()  # before what follows starts jobs
         cleanup_abandoned()  # what a crash left: nothing else would remove it
         take_filter_patterns()  # a mistyped setting stops the app here, not at a first filter
         if self.backend is not None:
@@ -464,11 +478,12 @@ class ModelApplication(Application[MainViewT], Generic[MainViewT, ModelT]):
         build_main_view: Callable[[], MainViewT],
         build_model: Callable[[], ModelT],
         setup_model: Callable[[MainViewT, ModelT], None] | None = None,
+        services: Sequence[Service[Any]] = (),
     ) -> None:
         # first: the base class gives it to the signals
         self._model = build_model()
         self._wire_model = setup_model
-        super().__init__(build_main_view=build_main_view)
+        super().__init__(build_main_view=build_main_view, services=services)
 
     @override
     def _set_up(self) -> None:
@@ -687,6 +702,7 @@ def run(
     web_style: WebStyle | None = None,
     theme: Theme | None = None,
     qt_style: QtStyle | None = None,
+    services: Sequence[Service[Any]] = (),
 ) -> None: ...
 @overload
 def run(
@@ -699,6 +715,7 @@ def run(
     web_style: WebStyle | None = None,
     theme: Theme | None = None,
     qt_style: QtStyle | None = None,
+    services: Sequence[Service[Any]] = (),
 ) -> None: ...
 def run(  # noqa: PLR0913 (each is an option of the app)
     build_main_view: Callable[[], MainViewT],
@@ -710,6 +727,7 @@ def run(  # noqa: PLR0913 (each is an option of the app)
     web_style: WebStyle | None = None,
     theme: Theme | None = None,
     qt_style: QtStyle | None = None,
+    services: Sequence[Service[Any]] = (),
 ) -> None:
     """Run the app on the backend the command line names, e.g. ``--backend qt``.
 
@@ -722,7 +740,9 @@ def run(  # noqa: PLR0913 (each is an option of the app)
     server keeps to `web_settings`, and the pages take the look of `web_style`; the other
     backends ignore them, and so the theme of a `web_style`. If you pass `theme`, leave the
     theme in `web_style` at its default. On Qt, the app takes the stylesheets and fonts of
-    `qt_style`; the other backends ignore it.
+    `qt_style`; the other backends ignore it. The app starts `services` as it runs, and stops
+    them as it ends: one of each, whatever the number of web sessions
+    (`composeui.core.services`).
     """
     if build_model is None and setup_model is not None:
         msg = "setup_model needs a model: pass build_model too"
@@ -754,6 +774,8 @@ def run(  # noqa: PLR0913 (each is an option of the app)
             f'{backend.extra} extra: pip install "composeui[{backend.extra}]"'
         )
     settings = _backend_settings(backends[args.backend], web_settings, web_style, theme, qt_style)
+    if len(services) > 0:
+        settings["services"] = services
     app: Application[MainViewT]
     if build_model is None:
         app = module.APPLICATION(build_main_view=build_main_view, **settings)

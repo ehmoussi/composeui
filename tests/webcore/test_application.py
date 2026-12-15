@@ -17,6 +17,8 @@ pytest.importorskip("starlette")
 pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 from composeui.core.application import ModelApplication, WebSettings
+from composeui.core.model import Model
+from composeui.core.services import ServiceContext, service
 from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, per_session
 from composeui.core.study import save_study
 from composeui.core.view import (
@@ -39,6 +41,7 @@ from tests.translated import Size, TranslatedMainView
 
 if TYPE_CHECKING:
     import argparse
+    from collections.abc import Iterator
     from pathlib import Path
 
     from starlette.applications import Starlette
@@ -540,3 +543,61 @@ def test_a_web_app_refuses_a_subclass_that_sets_a_setting_as_a_class_variable() 
 
         class PublicApp(WebApplication[SortedRoomsMainView]):
             filter_patterns = False
+
+
+class _LoggedModel(Model):
+    """A session's model that logs its close, and then fails to."""
+
+    def __init__(self, events: list[str]) -> None:
+        self._events = events
+
+    @override
+    def close(self) -> None:
+        self._events.append("session closed")
+        msg = "the model can't close"
+        raise OSError(msg)
+
+
+def test_a_server_s_sessions_share_its_service_which_stops_after_them_and_starts_again() -> None:
+    events: list[str] = []
+
+    @service
+    def greeter(_context: ServiceContext) -> Iterator[str]:
+        events.append("service opened")
+        yield "hello"
+        events.append("service closed")
+
+    views: list[HelloMainView] = []
+
+    def setup(main_view: HelloMainView, _model: Model) -> None:
+        views.append(main_view)
+        job: Job[str, None] = main_view.jobs.start(lambda job: greeter.call(job, str.upper))
+        job.finished.connect(events.append)
+
+    app = WebModelApplication(
+        build_main_view=HelloMainView,
+        build_model=lambda: _LoggedModel(events),
+        setup_model=setup,
+        services=[greeter],
+    )
+    web = app.create_starlette_app()
+
+    def serve(sessions: int) -> None:
+        with _Browser(web) as first:  # the server runs while it is open
+            for browser in [first, *(_Browser(web) for _ in range(sessions - 1))]:
+                browser.get("/")
+                answers = len(views)
+                while events.count("HELLO") < answers:  # its session's job ends
+                    browser.get("/_composeui/jobs")
+
+    with pytest.raises(OSError, match="can't close"):  # what the stop of a session raises
+        serve(sessions=1)
+    first_run = events.copy()
+    events.clear()
+    views.clear()
+    with pytest.raises(OSError, match="can't close"):
+        serve(sessions=2)
+
+    assert first_run == ["service opened", "HELLO", "session closed", "service closed"]
+    assert events[:3] == ["service opened", "HELLO", "HELLO"]
+    assert events[-1] == "service closed"

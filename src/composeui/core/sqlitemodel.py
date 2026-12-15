@@ -53,7 +53,7 @@ from typing_extensions import dataclass_transform, override
 
 from composeui.core._files import partial_path, scratch_directory
 from composeui.core._views.tables import ColumnKind, column_kind, has_range
-from composeui.core.jobs import current_job
+from composeui.core.jobs import TURNS, current_job
 from composeui.core.model import InvalidStateError, Model, RefusedError
 from composeui.core.shared import SharedData
 from composeui.core.signal import Signal, SignalNoArgs
@@ -1464,9 +1464,12 @@ class _Engine:
                             msg = "Cannot operate on a closed database."
                             raise sqlite3.ProgrammingError(msg)
                         self._turns += 1
+                    held = getattr(TURNS, "held", 0)
+                    TURNS.held = held + 1
                     try:
                         yield database.connection
                     finally:
+                        TURNS.held = held
                         with self._readers_lock:
                             self._turns -= 1
                             self._close_if_unused(self._database)

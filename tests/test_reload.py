@@ -1197,6 +1197,120 @@ def test_a_textual_app_without_reload_closes_its_model_once_it_exits(tmp_path: P
     assert events == [["render", "2"], ["close", "2"]]  # one process, shown then closed
 
 
+#: an app whose session asks a service, if it has one, then logs the answer: each event with its
+#: code's version and its process. Version 2 closes itself once answered
+_SERVICE_APP = _SUPERVISOR_WAITS_LONGER + textwrap.dedent(
+    """
+    import os, pathlib
+    from composeui.core.application import run
+    from composeui.core.services import service
+    from composeui.core.view import MainView, define_view
+
+    VERSION = 1
+    HAS_SERVICE = True
+
+    def log(event):
+        with pathlib.Path(os.environ["RUNS_LOG"]).open("a") as file:
+            file.write(f"{event}|{VERSION}|{os.getpid()}\\n")
+
+    @service
+    def greeter(context):
+        log("open")
+        yield "hello"
+        log("close")
+
+    def ask(job):
+        return greeter.call(job, str.upper) if HAS_SERVICE else "alone"
+
+    @define_view
+    class AppView(MainView):
+        def __attrs_post_init__(self):
+            super().__attrs_post_init__()
+            # before the app shows its view, and so starts its services: the job waits
+            self.loaded.connect(self.start)
+
+        def start(self):
+            asking = self.jobs.start(ask)
+            asking.finished.connect(self.show)
+
+        def show(self, answer):
+            log(answer)
+            if VERSION == 2:
+                self.close()
+
+    run(AppView, services=[greeter] if HAS_SERVICE else [])
+    """
+)
+
+
+def _service_app_env(backend: str, tmp_path: Path) -> dict[str, str]:
+    pytest.importorskip("qtpy.QtWidgets" if backend == "qt" else "textual")
+    return {
+        **os.environ,
+        **_temp_env(tmp_path),
+        "QT_QPA_PLATFORM": "offscreen",
+        "TEXTUAL_DRIVER": "textual.drivers.headless_driver:HeadlessDriver",
+        "RUNS_LOG": str(tmp_path / "runs.log"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("backend", "had_service", "has_service"),
+    [("qt", True, True), ("qt", False, True), ("qt", True, False), ("textual", True, True)],
+)
+def test_a_reload_with_services_runs_the_changed_code_in_a_new_process(
+    backend: str, had_service: bool, has_service: bool, tmp_path: Path
+) -> None:
+    env = _service_app_env(backend, tmp_path)
+    log = tmp_path / "runs.log"
+    script = tmp_path / "app.py"
+    script.write_text(_SERVICE_APP.replace("SERVICE = True", f"SERVICE = {had_service}"))
+    program = subprocess.Popen(  # noqa: S603 (a command the code builds, no user input)
+        [sys.executable, str(script), "--backend", backend, "--reload"],
+        cwd=tmp_path,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    answer = "HELLO" if had_service else "alone"
+    try:
+        _wait_for(lambda: f"{answer}|1" in _text(log) and _follows(tmp_path))
+        changed = _SERVICE_APP.replace("SERVICE = True", f"SERVICE = {has_service}")
+        script.write_text(changed.replace("VERSION = 1", "VERSION = 2"))
+        assert program.wait(timeout=_TIMEOUT) == 0
+    finally:
+        _stop(program)
+
+    events = [line.split("|") for line in log.read_text().splitlines()]
+    first, second = events[0][2], events[-1][2]
+    assert second != first
+    assert [(event, version) for event, version, _process in events] == [
+        *((event, "1") for event in (["open", "HELLO", "close"] if had_service else ["alone"])),
+        *((event, "2") for event in (["open", "HELLO", "close"] if has_service else ["alone"])),
+    ]
+
+
+@pytest.mark.parametrize("backend", ["qt", "textual"])
+def test_a_desktop_app_s_service_starts_with_it_and_ends_with_it(
+    backend: str, tmp_path: Path
+) -> None:
+    env = _service_app_env(backend, tmp_path)
+    script = tmp_path / "app.py"
+    script.write_text(_SERVICE_APP.replace("VERSION = 1", "VERSION = 2"))
+    subprocess.run(  # noqa: S603 (a command the code builds, no user input)
+        [sys.executable, str(script), "--backend", backend],
+        cwd=tmp_path,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=_TIMEOUT,
+        check=True,
+    )
+
+    log = (tmp_path / "runs.log").read_text()
+    assert [line.split("|")[0] for line in log.splitlines()] == ["open", "HELLO", "close"]
+
+
 # `terminate` there ends the process at once, without a signal it could handle
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no SIGTERM")
 def test_a_supervisor_told_to_stop_stops_its_app(tmp_path: Path) -> None:
