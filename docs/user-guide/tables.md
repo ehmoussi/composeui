@@ -32,8 +32,9 @@ runs: RecordTableView[Run] = child(
   under the table. Where the window sets its height, such as alone in the window or in a pane
   of a vertical `SplitterView`, the table is not taller than that height.
 - **Activation.** Connect to `row_activated` to open a row: a double click, or Enter, emits the
-  row's index in `rows`. A double click on a cell that edits, or on a button or a link, does not. On
-  Textual and the web, Enter also selects the row first.
+  row's index in `rows`. A double click on a cell that edits, or on a button or a link, does not.
+  Enter in a cell while the user edits it keeps the text, and neither opens the row nor answers
+  a dialog. On Textual and the web, Enter also selects the row first.
   When a `selection_changed` callback gives new rows, the row selected opens, wherever it
   moved. In a table that selects several rows, a gesture whose selection gave new rows opens
   nothing.

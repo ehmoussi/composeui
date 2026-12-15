@@ -76,6 +76,7 @@ from tests.tables import (
     OrdersMainView,
     Part,
     PartsTableView,
+    PlacesDialogMainView,
     Room,
     RoomsDataMainView,
     SortedRoomsMainView,
@@ -1122,6 +1123,49 @@ def test_a_box_checks_after_new_rows_close_the_editor_of_a_cell(qtbot: QtBot) ->
     qtbot.keyClick(table, Qt.Key.Key_Space)
 
     assert view.variables.rows == [["True", "Width", "Input", "Normal", "doc"]]
+    # and Enter activates the row again: no editor is left to keep it
+    activated: list[int] = []
+    view.variables.row_activated.connect(activated.append)
+    qtbot.keyClick(table, Qt.Key.Key_Return)
+    assert activated == [0]
+
+
+# Qt warned "commitData called with an editor that does not belong to this view"
+@pytest.mark.qt_log_level_fail("WARNING")
+@pytest.mark.qt_log_ignore("propagateSizeHints")
+def test_enter_in_a_cell_s_editor_commits_the_text_without_answering_the_dialog(
+    qtbot: QtBot,
+) -> None:
+    view = PlacesDialogMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    places = view.dialog.form.places
+    answers: list[str] = []
+    view.dialog.accepting.connect(lambda: answers.append("accepting"))
+    places.row_activated.connect(lambda _row: answers.append("activated"))
+    view.dialog.open()
+    dialog = _widget(view.dialog)
+    with qtbot.waitActive(dialog):
+        dialog.activateWindow()
+    table = _table(places)
+    center = table.visualRect(table.model().index(0, 1)).center()
+    qtbot.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
+    qtbot.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
+    editor = QApplication.focusWidget()
+    assert isinstance(editor, QLineEdit)
+    editor.selectAll()
+    qtbot.keyClicks(editor, "Windy")
+    qtbot.keyClick(editor, Qt.Key.Key_Return)
+    # Qt commits the text in a queued call
+    qtbot.waitUntil(lambda: places.rows == [["Lake", "Windy"]])
+
+    assert answers == []
+    assert view.dialog.is_visible
+    # without an editor, Enter activates the row and answers the dialog
+    qtbot.keyClick(table, Qt.Key.Key_Return)
+    assert answers == ["activated", "accepting"]
 
 
 def _sorted_rooms(qtbot: QtBot, *, wide: bool = False) -> tuple[SortedRoomsMainView, QFilterTable]:

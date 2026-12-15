@@ -853,6 +853,9 @@ backends' modules included, can change in any release without an entry here.
 - On the web, a table's row of empty cells is as high as a row with text, as on Qt. Before, it was
   half as high, and hard to double-click in an editable table.
 
+- On Qt, Enter in a table cell that the user edits only keeps the text. Before, it also emitted
+  `row_activated`. In a dialog, it pressed OK before the text reached `rows`, so the text was lost.
+
 - On Qt, a check box of a table takes the user's click after new `rows` arrive while a cell is
   edited, such as at the end of a job. Before, the change did not reach `rows`.
 

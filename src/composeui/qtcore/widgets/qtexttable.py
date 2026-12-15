@@ -995,7 +995,13 @@ class QTextTableView(QTableView):
         ):
             self.detail_toggled.emit(index.row())
             return
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and index.isValid():
+        is_enter = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        if is_enter and self._has_editor:
+            # passed on by the editor, whose text Qt commits later, in a queued call: a
+            # dialog would answer first, without it
+            event.accept()
+            return
+        if is_enter and index.isValid():
             # as Qt does on the other platforms: activated, then passed on (e.g. to a dialog)
             self.activated.emit(index)
             event.ignore()
