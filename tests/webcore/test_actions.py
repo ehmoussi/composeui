@@ -24,9 +24,13 @@ from composeui.core.registry import RendererType
 from composeui.core.view import (
     ActionView,
     ColorScheme,
+    FileMenu,
     MainView,
     Menu,
+    PageView,
+    Router,
     SeparatorAction,
+    child,
     define_view,
 )
 from composeui.webcore._renderers.navigation import WebMainRenderer
@@ -804,6 +808,46 @@ def test_the_open_picker_offers_only_the_apps_files(
     ]
     assert "Open study" in fragment
     assert 'accept=".hello"' in "".join(file_inputs.findall(fragment))
+
+
+@define_view
+class _HomePage(PageView):
+    route = "home"
+    page_title = "Home"
+
+
+@define_view
+class _StudyPage(PageView):
+    route = "study"
+    page_title = "Study"
+
+    files: FileMenu = child(FileMenu)
+
+
+@define_view
+class _StudyRouter(Router):
+    home: _HomePage = child(_HomePage)
+    study: _StudyPage = child(_StudyPage)
+
+
+@define_view
+class _StudyMainView(MainView):
+    app_title = "Study"
+    extension = ".study"
+
+    router: _StudyRouter = child(_StudyRouter)
+
+
+def test_the_open_picker_of_a_page_built_as_it_shows_offers_only_the_apps_files() -> None:
+    view = _StudyMainView()
+    app = WebApplication(build_main_view=lambda: view).create_starlette_app()
+    with _Browser(app) as browser:
+        browser.get("/home")
+        page = browser.get("/study").text
+
+    open_file = _element(page, _action_id(view.router.study.files.open_file))
+    (file_input,) = [attributes for tag, attributes in open_file.descendants if tag == "input"]
+    assert file_input.get("accept") == ".study"
 
 
 def test_triggering_a_checkable_action_toggles_its_check_mark() -> None:
