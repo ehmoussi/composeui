@@ -76,6 +76,10 @@ class Driver(Protocol):
         """Read the message that `view`, a status bar, shows; "" for none."""
         ...
 
+    def status_zones(self, view: MainView) -> list[str]:
+        """Read the zones shown in `view`'s status bar: a text, or a progress bar's value."""
+        ...
+
     def log_text(self, view: View) -> str:
         """Read the message that `view`, a log, shows; "" for none."""
         ...

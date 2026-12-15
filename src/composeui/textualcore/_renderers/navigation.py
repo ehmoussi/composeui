@@ -26,6 +26,7 @@ from composeui.core.view import (
     Router,
     SidebarView,
     StatusBar,
+    StatusZones,
     ToolBar,
     View,
 )
@@ -46,6 +47,7 @@ from composeui.textualcore.textualrenderer import (
 from composeui.textualcore.widgets.composeenlarge import put_back_inside
 from composeui.textualcore.widgets.composelink import ComposeBreadcrumb, ComposeLink
 from composeui.textualcore.widgets.composesidebar import ComposeSidebar
+from composeui.textualcore.widgets.composestatusbar import ComposeStatusBar
 from composeui.textualcore.widgets.composetoolbar import (
     ComposeToolbar,
     ComposeToolbarButton,
@@ -274,11 +276,32 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
                 views.extend(view.children_views)
             self.refresh()
 
+    def _shown_views(self) -> list[tuple[View, Widget]]:
+        """Get the views that a widget shows, with it: not a menu, whose actions have keys.
+
+        Nor the status bar's zones, which the bar holds (`_dock_zones`).
+        """
+        return [
+            (child_view, widget)
+            for child_view in self._view.children_views
+            if not isinstance(child_view, StatusZones)
+            and (widget := _widget_of(child_view)) is not None
+        ]
+
+    def _dock_zones(self) -> None:
+        """Give the status bar its zones, before it is mounted with them."""
+        status_bar = _widget_of(self._view.status_bar)
+        assert isinstance(status_bar, ComposeStatusBar)
+        zones = [view for view in self._view.children_views if isinstance(view, StatusZones)]
+        status_bar.dock_zones(
+            *(widget for view in zones if (widget := _widget_of(view)) is not None)
+        )
+
     def _root_widget(self) -> Widget:
         """Lay out the screen: the toolbars, ribbon and status bar docked, the rest scrolling.
 
         `StatusBar` is docked to the real bottom of the terminal (see
-        `TextualStatusBarRenderer`) and the toolbars to the top. Everything else goes in
+        `ComposeStatusBar`), with its zones, and the toolbars to the top. Everything else goes in
         a `VerticalScroll` so content taller than the screen stays reachable instead of
         clipped, beside the sidebar, if any, scrolling on its own. The notification goes
         above it: shown however far the content scrolls.
@@ -288,13 +311,7 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
         toolbars: list[Widget] = []
         docked: list[Widget] = []
         sidebars: list[Widget] = []
-        # not a view no widget shows, e.g. a menu: Textual has its actions' keys instead
-        shown = [
-            (child_view, widget)
-            for child_view in self._view.children_views
-            if (widget := _widget_of(child_view)) is not None
-        ]
-        for child_view, widget in shown:
+        for child_view, widget in self._shown_views():
             if isinstance(child_view, StatusBar):
                 docked.append(widget)
             elif isinstance(child_view, NotificationBar):
@@ -313,6 +330,7 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
                 scrollable.append(widget)
             else:
                 scrollable.append(widget)
+        self._dock_zones()
         if len(toolbars) > 0:
             docked.append(ComposeToolbars(*toolbars))
         _fill(self._view)

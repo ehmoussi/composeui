@@ -882,6 +882,7 @@ These are the parts that carry a `data-cui`:
 | `sidebar` | The sidebar |
 | `content` | The page's column, under the header |
 | `card` | The page's views, in the column, on the page itself: it has no box of its own |
+| `status_line` | The line of the status bar and its zones, at the bottom, when the main view has a `StatusZones` |
 | `row` | A form row, in a form or alone: its label, its field, and its message |
 | The kind of widget | Each widget, such as `button`, `input`, `combobox`, `form`, `group_form`, `table`, `chart`, or `tabs` |
 

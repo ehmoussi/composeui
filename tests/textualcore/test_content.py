@@ -49,6 +49,7 @@ from composeui.textualcore.widgets import composeimage
 from composeui.textualcore.widgets.composeconsole import ComposeConsoleBox
 from composeui.textualcore.widgets.composeimage import ComposeImage
 from composeui.textualcore.widgets.composemetric import ComposeMetric
+from composeui.textualcore.widgets.composestatusbar import ComposeStatusBar
 from examples.pipeform import PipeMainView
 from tests.console import (
     FIVES,
@@ -68,6 +69,7 @@ if TYPE_CHECKING:
     from textual.widget import Widget
 
 
+from tests.statuszones import ZonesMainView
 from tests.textualcore.support import (
     _app_of,
     _click_laid_out,
@@ -926,3 +928,22 @@ async def test_textual_image_s_sixel_widget_draws_an_image_in_the_view(
         lines = drawing.render_lines(Region(0, 0, 40, 10))
 
     assert "\x1bP" in "".join(segment.text for line in lines for segment in line)
+
+
+@pytest.mark.asyncio
+async def test_a_long_message_beside_zones_leaves_the_status_bar_on_one_line() -> None:
+    """A second line would move the page each time a message comes and goes."""
+    view = ZonesMainView()
+    view.status_bar.timeout = 0
+    app = _app_of(view)
+
+    async with app.run_test(size=(76, 12)) as pilot:
+        view.status_bar.show_message("Saved the study to a file")
+        await pilot.pause()
+        bar = _widget(view.status_bar)
+        assert isinstance(bar, ComposeStatusBar)
+        rows = bar.region.height
+        (line,) = bar.message.render_lines(Region(0, 0, *bar.message.size))
+
+    assert rows == 1
+    assert line.text == "Saved the study to …"

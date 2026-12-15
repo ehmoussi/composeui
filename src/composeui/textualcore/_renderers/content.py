@@ -22,9 +22,11 @@ from composeui.core.view import (
     MetricView,
     NotificationBar,
     StatusBar,
+    StatusZones,
     TextRole,
 )
 from composeui.textualcore._renderers.charts import PIXELS_PER_ROW
+from composeui.textualcore._renderers.forms import _widget_of
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composebutton import ComposeButton
 from composeui.textualcore.widgets.composeconsole import ComposeConsoleBox
@@ -32,6 +34,7 @@ from composeui.textualcore.widgets.composeimage import ComposeImage
 from composeui.textualcore.widgets.composelabel import ComposeLabel
 from composeui.textualcore.widgets.composemetric import ComposeMetric
 from composeui.textualcore.widgets.composenotificationbar import ComposeNotificationBar
+from composeui.textualcore.widgets.composestatusbar import ComposeStatusBar, ComposeStatusZones
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -488,7 +491,7 @@ class TextualNotificationBarRenderer(
         pass
 
 
-class TextualStatusBarRenderer(TextualWidgetRenderer[StatusBar, Static]):
+class TextualStatusBarRenderer(TextualWidgetRenderer[StatusBar, ComposeStatusBar]):
     def __init__(self, view: StatusBar) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
@@ -501,13 +504,26 @@ class TextualStatusBarRenderer(TextualWidgetRenderer[StatusBar, Static]):
     @override
     def render(self) -> None:
         if self._rendered_object is None:
-            self._rendered_object = Static(markup=False)
-            self._rendered_object.styles.dock = "bottom"
+            self._rendered_object = ComposeStatusBar()
 
     @staticmethod
-    def _refresh_message(_view: StatusBar, rendered_object: Static, value: str) -> None:
-        rendered_object.update(value)
+    def _refresh_message(_view: StatusBar, rendered_object: ComposeStatusBar, value: str) -> None:
+        rendered_object.message.update(value)
 
     @staticmethod
-    def _noop(_view: StatusBar, _bar: Static, _value: Any) -> None:
+    def _noop(_view: StatusBar, _bar: ComposeStatusBar, _value: Any) -> None:
         pass
+
+
+class TextualStatusZonesRenderer(TextualWidgetRenderer[StatusZones, ComposeStatusZones]):
+    """The zones side by side, which the main renderer docks in the screen's status bar."""
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            zones = [
+                widget
+                for zone in self._view.children_views
+                if (widget := _widget_of(zone)) is not None
+            ]
+            self._rendered_object = ComposeStatusZones(*zones)

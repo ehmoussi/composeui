@@ -95,6 +95,7 @@ from tests.ranges import RangesMainView
 from tests.ribbon import RibbonMainView
 from tests.sidebar import SidebarMainView
 from tests.splitter import SplitterMainView, VerticalSplitterMainView
+from tests.statuszones import ZonesMainView
 from tests.studyfiles import StudyFileMainView, StudyFilesTableMainView
 from tests.switches import SwitchMainView
 from tests.tables import (
@@ -440,6 +441,7 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     LinksMainView,
     _TrailMainView,
     EveryViewMainView,
+    ZonesMainView,
 ]
 with contextlib.suppress(ImportError):  # the beam needs NumPy, of the mesh extra
     from examples.beam import BeamMainView

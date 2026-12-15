@@ -72,6 +72,15 @@ def status() -> views.MainView:
     return sample("building-views", "The status bar", "main_view", context={"main_view": app})
 
 
+def status_zones() -> views.MainView:
+    """Show the zones' example as the end of its code leaves it."""
+    app = cast("views.MainView", _namespace("building-views", "Status bar zones")["main_view"])
+    (zones,) = (view for view in app.children_views if isinstance(view, views.StatusZones))
+    app.status_bar.timeout = 0
+    app.status_bar.show_message(app.status_bar.message)  # again, without its timer
+    return Preview(sample=zones, status_bar=app.status_bar, minimum_width=0, minimum_height=0)
+
+
 def notification() -> views.MainView:
     """Show the error from the notification example."""
     return sample(

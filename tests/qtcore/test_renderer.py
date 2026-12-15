@@ -67,6 +67,7 @@ from tests.ranges import RangesMainView
 from tests.ribbon import RibbonMainView
 from tests.sidebar import SidebarMainView
 from tests.splitter import SplitterMainView
+from tests.statuszones import ZonesMainView
 from tests.tables import (
     CellWidgetsMainView,
     RoomsDataMainView,
@@ -320,6 +321,7 @@ def _widgets_of(view: View) -> list[object]:
         DeckMainView,
         LinksMainView,
         HeatmapsMainView,
+        ZonesMainView,
     ],
 )
 def test_a_main_view_rendered_again_keeps_every_widget(

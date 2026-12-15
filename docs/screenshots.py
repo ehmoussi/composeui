@@ -769,6 +769,7 @@ _WINDOW_KEYS = {
     "separator",
     "sidebar",
     "status_bar",
+    "status_zones",
     "toolbar",
     "splitter",
     "source_table",
@@ -786,6 +787,7 @@ _COMPACT_KEYS = _TOOLBAR_KEYS | {
     "notification_bar",
     "router",
     "status_bar",
+    "status_zones",
 }
 _MENU_LABELS = {
     "Menu": "Pipe",
@@ -811,8 +813,9 @@ def _web_preview_target(key: str) -> str:
         return "dialog[open] .modal-box"
     if key in _TOOLBAR_KEYS:
         return '[role="toolbar"]'
-    if key in {"notification_bar", "status_bar"}:
-        return f'[data-cui="{key}"]'
+    if key in {"notification_bar", "status_bar", "status_zones"}:
+        # the zones with the bar that they stay in
+        return f'[data-cui="{"status_line" if key == "status_zones" else key}"]'
     if key == "splitter":
         return '[data-cui="card"]'
     if key in {"menu", "theme_menu", "menu_button"} | _RIBBON_KEYS:

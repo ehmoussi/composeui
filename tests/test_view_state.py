@@ -96,6 +96,7 @@ from tests.metrics import JobsMainView
 from tests.pages import PagesMainView
 from tests.pagestatus import ReportMainView
 from tests.ranges import FIRST_DAY, RangesMainView
+from tests.statuszones import ZonesMainView
 from tests.tables import EditableTableMainView
 from tests.themes import ThemeMenuMainView
 from tests.toolbar import ToolBarMainView
@@ -1434,6 +1435,25 @@ def test_a_status_bar_s_message_saved_by_an_older_version_is_not_shown_again(
     opened.load_state(filepath)
 
     assert opened.status_bar.message == ""
+
+
+@pytest.mark.parametrize("action", ["new", "open"])
+def test_a_status_bar_s_zone_is_not_part_of_the_study(action: str, tmp_path: Path) -> None:
+    view = ZonesMainView()
+    view._mark_saved()  # noqa: SLF001 (as the app's start does)
+    progress = view.zones.progress
+    progress.value = 55
+
+    assert not view.has_unsaved_changes()
+
+    view.save_state(tmp_path / "state.json")
+    progress.value = 70
+    if action == "new":
+        view.reset_state()
+    else:
+        view.load_state(tmp_path / "state.json")
+
+    assert progress.value == 70  # what the app does now, not when the study was saved
 
 
 @pytest.mark.parametrize("action", ["new", "open"])

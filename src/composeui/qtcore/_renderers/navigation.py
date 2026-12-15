@@ -43,7 +43,7 @@ from composeui.qtcore._renderers.containers import (
     _add_content_widget,
     _adopt_dialogs,
 )
-from composeui.qtcore._renderers.content import QtStatusBarRenderer
+from composeui.qtcore._renderers.content import QtStatusBarRenderer, QtStatusZonesRenderer
 from composeui.qtcore._renderers.files import _file_filters
 from composeui.qtcore._renderers.graphics import give_mesh_surface
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
@@ -441,6 +441,13 @@ class QtMainRenderer(
                 rendered_object.addToolBar(toolbar)
                 # it takes the window's spare height, for its pages: each scrolls once too tall
                 central_layout.addWidget(stack)
+            elif isinstance(child_view.renderer, QtStatusZonesRenderer):
+                # in the view's bar, which may be a later field than the zones
+                assert isinstance(view.status_bar.renderer, QtStatusBarRenderer)
+                bar, zones = view.status_bar.renderer.qt_object, child_view.renderer.qt_object
+                assert bar is not None
+                assert zones is not None
+                bar.addPermanentWidget(zones)
             else:
                 _add_content_widget(central_layout, child_view, filled)
         central_layout.add_spare_space()
@@ -452,6 +459,7 @@ class QtMainRenderer(
         """Add a part of the window around the content, if `child_view` is one.
 
         Its menus, status bar, toolbars, ribbon and sidebar; return whether `child_view` is one.
+        Not the status bar's zones, which go in the bar (`_add_child_widgets`).
         """
         renderer = child_view.renderer
         if isinstance(renderer, QtMenuRenderer):

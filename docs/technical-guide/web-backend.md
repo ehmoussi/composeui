@@ -1011,6 +1011,11 @@ list took the id of a record deleted.
   shows the new one, and a close of the old one must not close a message that the user never
   saw. The same message shown again keeps its number. An information fetches the bar again after
   its timeout, as the status bar does.
+- **Status bar zones.** The main view draws its `StatusZones` beside the status bar's footer, in a
+  line that holds both (`data-cui="status_line"`), not in the footer. A message, and its fetch
+  after the timeout, swap the footer alone: a swap of the zones would restart the animation of a
+  progress bar of unknown length. The footer is a live region (`aria-live`), so a screen reader
+  would also read out a duration in it at each change.
 - **Icons.** An action's `icon` is a file path, as Qt reads it: `icons.py` serves the file at
   `/_composeui/icon/<digest><suffix>`, an address naming its content, cached for good. Only
   image files that a view has named are served, and `icon` is never loaded from a study, so no

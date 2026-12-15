@@ -50,7 +50,12 @@ from composeui.core._views.base import (
 from composeui.core._views.charts import ChartView
 from composeui.core._views.choices import ChoicesMixin
 from composeui.core._views.containers import PageWidth
-from composeui.core._views.content import NotificationBar, NotificationPermission, StatusBar
+from composeui.core._views.content import (
+    NotificationBar,
+    NotificationPermission,
+    StatusBar,
+    StatusZones,
+)
 from composeui.core._views.controls import CheckBoxMixin
 from composeui.core._views.dialogs import (
     DialogView,
@@ -120,10 +125,10 @@ def _is_omitted_type(tp: Any) -> bool:
     if origin is Union:
         return any(_is_omitted_type(arg) for arg in get_args(tp))
     cls = origin if origin is not None else tp
-    # a dialog is what the app asks the user, the language and the theme how it shows: not
-    # study data
+    # a dialog is what the app asks the user, the language and the theme how it shows, the
+    # status bar's zones what it does now: not study data
     return isinstance(cls, type) and issubclass(
-        cls, (*_OMITTED_TYPES, DialogView, LanguageMenu, ThemeMenu)
+        cls, (*_OMITTED_TYPES, DialogView, LanguageMenu, ThemeMenu, StatusZones)
     )
 
 
@@ -798,7 +803,7 @@ class MainView(View):
 
         It compares what Save would write: the views' state and the model's data (see
         `Model.data_version`). A change undone is no change; nor is UI text, a dialog, the
-        status bar's message, a notification, or the study's file name.
+        status bar's message and zones, a notification, or the study's file name.
         """
         return self._saved_study is not None and self._saved_study != self._study_mark()
 

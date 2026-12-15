@@ -8,6 +8,7 @@ import pytest
 from attrs import Factory
 
 from composeui.core.view import LogView, MainView, define_view
+from tests.statuszones import ZonesMainView
 
 if TYPE_CHECKING:
     from tests.contracts.support import Driver
@@ -29,6 +30,41 @@ async def test_a_status_bar_shows_a_message_after_a_change_of_its_timeout(driver
         async with driver.by_code():
             bar.show_message("Saved")
         assert driver.status_message(bar) == "Saved"
+
+
+@pytest.mark.asyncio
+async def test_a_status_bar_s_zones_stay_shown_while_messages_come_and_go(driver: Driver) -> None:
+    view = ZonesMainView()
+    bar, zones = view.status_bar, view.zones
+    bar.timeout = 0  # no timer clears the message during the test
+    last_run = zones.last_run.text
+
+    async with driver.open(view):
+        assert driver.status_zones(view) == ["Ready", last_run, "40"]
+        async with driver.by_code():
+            bar.show_message("Saved")
+        assert (driver.status_message(bar), driver.status_zones(view)) == (
+            "Saved",
+            ["Ready", last_run, "40"],
+        )
+
+        async with driver.by_code():
+            zones.state.text = "Running"
+            zones.progress.value = 70
+        assert driver.status_message(bar) == "Saved"
+        assert driver.status_zones(view) == ["Running", last_run, "70"]
+
+        async with driver.by_code():
+            bar.clear_message()
+            zones.progress.is_visible = False
+        assert (driver.status_message(bar), driver.status_zones(view)) == (
+            "",
+            ["Running", last_run],
+        )
+
+        async with driver.by_code():
+            zones.is_visible = False
+        assert driver.status_zones(view) == []
 
 
 @pytest.mark.asyncio

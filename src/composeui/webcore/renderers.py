@@ -48,6 +48,7 @@ from composeui.webcore._renderers.content import (
     WebMetricRenderer,
     WebNotificationBarRenderer,
     WebStatusBarRenderer,
+    WebStatusZonesRenderer,
 )
 from composeui.webcore._renderers.controls import (
     WebButtonRenderer,
@@ -165,6 +166,7 @@ RENDERERS: Final[dict[str, Callable[[Any], Renderer[Any, Any]]]] = {
     "splitter": WebSplitterRenderer,
     "notification_bar": WebNotificationBarRenderer,
     "status_bar": WebStatusBarRenderer,
+    "status_zones": WebStatusZonesRenderer,
     "table": WebTableRenderer,
     "text_area": WebTextAreaRenderer,
     "text_editor": WebTextEditorRenderer,

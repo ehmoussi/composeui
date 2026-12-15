@@ -112,6 +112,12 @@ class SampleRouter(v.Router):
 
 
 @v.define_view
+class SampleStatusZones(v.StatusZones):
+    state: v.LabelView = v.child(v.LabelView, text="● Ready", role=v.TextRole.SUCCESS)
+    last_inspection: v.LabelView = v.child(v.LabelView, text="Checked: 12:03")
+
+
+@v.define_view
 class SampleTab(v.TabPage):
     status: v.LabelView = v.child(v.LabelView, text="North wing ready for inspection")
 
@@ -292,6 +298,7 @@ def _samples() -> dict[str, Callable[[], v.View]]:
         "PageView": SamplePage,
         "ListView": _list,
         "StatusBar": lambda: v.StatusBar(message="Inspection saved", timeout=0),
+        "StatusZones": SampleStatusZones,
         "NotificationBar": lambda: v.NotificationBar(message="Inspection saved"),
         "LogView": _log,
         "LabelView": lambda: v.LabelView(text="North wing", role=v.TextRole.TITLE),

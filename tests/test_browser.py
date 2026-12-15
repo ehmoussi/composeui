@@ -135,6 +135,7 @@ from tests.ranges import RangesMainView
 from tests.ribbon import RibbonMainView
 from tests.sidebar import SidebarMainView
 from tests.splitter import SplitterMainView, VerticalSplitterMainView
+from tests.statuszones import ZonesMainView
 from tests.studyfiles import StudyFileMainView, StudyFilesTableMainView
 from tests.tables import (
     LONG_FOLDER,
@@ -3107,6 +3108,49 @@ def test_the_browser_shows_a_system_notification_once_allowed_while_the_tab_is_b
     page.wait_for_function("window.cuiTest.notifications.length > 0")
 
     assert page.evaluate("window.cuiTest.notifications") == [["Runs", "Run 1 ended"]]
+
+
+def test_status_bar_zones_share_the_bar_s_line_and_wrap_under_the_message_on_a_phone(
+    browser: Browser,
+) -> None:
+    """The stylesheet alone places them: the bar is docked by itself without zones."""
+
+    def build() -> ZonesMainView:
+        view = ZonesMainView()
+        view.status_bar.timeout = 0
+        view.save.clicked.connect(lambda: view.status_bar.show_message("Saved the study"))
+        view.run.clicked.connect(lambda: setattr(view.status_bar, "is_visible", False))
+        return view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    # without the fade of a message, which moves it as it is measured
+    with (
+        _serve(app) as url,
+        browser.new_context(base_url=url, reduced_motion="reduce") as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        main = page.locator("main")
+        main.get_by_role("button", name="Save").click()
+        message, state = page.locator("footer"), page.get_by_text("Ready")
+        expect(message).to_have_text("Saved the study")
+
+        def boxes() -> tuple[FloatRect, FloatRect]:
+            first, second = message.bounding_box(), state.bounding_box()
+            assert first is not None
+            assert second is not None
+            return first, second
+
+        bar, zone = boxes()
+        assert zone["x"] >= bar["x"] + bar["width"]
+        assert bar["y"] <= zone["y"] + zone["height"] / 2 <= bar["y"] + bar["height"]
+
+        page.set_viewport_size({"width": 390, "height": 700})
+        bar, zone = boxes()
+        assert zone["y"] >= bar["y"] + bar["height"]
+
+        main.get_by_role("button", name="Run").click()
+        expect(state).to_be_hidden()  # with its bar
 
 
 def test_the_status_bar_clears_itself_once_its_message_times_out(browser: Browser) -> None:

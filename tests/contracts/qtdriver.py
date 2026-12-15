@@ -18,6 +18,7 @@ from qtpy.QtWidgets import (
     QLineEdit,
     QMenu,
     QPlainTextEdit,
+    QProgressBar,
     QRadioButton,
     QStatusBar,
     QTableView,
@@ -127,6 +128,18 @@ class QtDriver:
         bar = _widget(view)
         assert isinstance(bar, QStatusBar)
         return bar.currentMessage()
+
+    def status_zones(self, view: MainView) -> list[str]:
+        bar = _widget(view.status_bar)
+        zones = [
+            (label.x(), label.text()) for label in bar.findChildren(QLabel) if label.isVisible()
+        ]
+        zones += [
+            (progress.x(), str(progress.value()))
+            for progress in bar.findChildren(QProgressBar)
+            if progress.isVisible()
+        ]
+        return [shown for _x, shown in sorted(zones)]
 
     def log_text(self, view: View) -> str:
         return _label(view).text()

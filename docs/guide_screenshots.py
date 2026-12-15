@@ -239,6 +239,13 @@ def _documented_examples(card: str) -> list[Example]:
             web_target='[data-cui="status_bar"]',
         ),
         Example(
+            "status-zones",
+            guide.status_zones,
+            window=(680, 160),
+            terminal=(76, 9),
+            web_target='[data-cui="status_line"]',
+        ),
+        Example(
             "notification",
             guide.notification,
             backends=("web",),

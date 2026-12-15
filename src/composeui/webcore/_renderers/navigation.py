@@ -27,6 +27,7 @@ from composeui.core.view import (
     Router,
     SidebarView,
     StatusBar,
+    StatusZones,
     ToolBar,
     View,
 )
@@ -572,6 +573,23 @@ class WebMainRenderer(MainRenderer[MainView, str]):
     def call_on_main_thread(self, callback: Callable[[], None]) -> None:
         call_in_session(self._target, callback)
 
+    def _status_html(self) -> Markup:
+        """Get the status bar, in a line with its zones if the main view has some."""
+        bar = Markup("").join(
+            _view_html(view) for view in self._view.children_views if isinstance(view, StatusBar)
+        )
+        zones = [
+            _view_html(view) for view in self._view.children_views if isinstance(view, StatusZones)
+        ]
+        if len(zones) == 0:
+            return bar
+        # on a phone, the zones take a second line when the message leaves them no room
+        return Html(
+            '<div data-cui="status_line" class="status-line fixed inset-x-0 bottom-0 z-20 flex'
+            ' min-h-9 flex-wrap items-center gap-x-4 border-t border-base-300 px-4 py-1 text-sm">'
+            "{}{}</div>"
+        ).format(bar, Markup("").join(zones))
+
     def page_html(
         self,
         reload_instance: str | None = None,
@@ -587,7 +605,6 @@ class WebMainRenderer(MainRenderer[MainView, str]):
         menus: list[str] = []
         toolbars: list[str] = []
         content: list[str] = []
-        status_bar = ""
         toolbar = ""
         sidebar: WebSidebarRenderer | None = None
         filled = filled_view(self._view)
@@ -597,11 +614,12 @@ class WebMainRenderer(MainRenderer[MainView, str]):
                 continue
             if not isinstance(child_view.renderer, WebRenderer):
                 continue
-            if isinstance(child_view, DialogView) or child_view is self._view.notification:
-                continue  # see `_dialogs_html`, and `notification` below
-            if isinstance(child_view, StatusBar):
-                status_bar = child_view.renderer.to_html()
-            elif isinstance(child_view, Menu):
+            if (
+                isinstance(child_view, (DialogView, StatusBar, StatusZones))
+                or child_view is self._view.notification
+            ):
+                continue  # see `_dialogs_html`, `_status_html`, and `notification` below
+            if isinstance(child_view, Menu):
                 menus.append(child_view.renderer.to_html())
             elif isinstance(child_view, (ToolBar, Ribbon)):
                 # a ribbon's tabs are menus, beside the toolbars, in the fields' order
@@ -665,7 +683,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
                 user_menu=self.user_menu_html(),
                 THEME_MENU=theme_menu_html(self._view.tr),
                 value2=sidebar.drawer_html(main) if sidebar else main,
-                status_bar=status_bar,
+                status_bar=self._status_html(),
                 dialogs_html=self._dialogs_html(),
             ),
             self._view.language,
