@@ -54,6 +54,8 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
         self.y = Axis()
         self.y2 = Axis()
         self.series: list[AnySeries] = []
+        #: the keys of the series not drawn
+        self.hidden_series: list[str] = []
         self.reference_lines: list[ReferenceLine] = []
         self.categories: list[str] = []
         self.bar_mode = BarMode.GROUPED
@@ -212,6 +214,18 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
         low, high = axis.bounded(min(values), max(values))
         return (math.log10(low), math.log10(high)) if is_log else (low, high)
 
+    def _is_left_out(self, curve: Series) -> bool:
+        """Tell whether `curve` is hidden, with no place to keep: one in a stack is a gap."""
+        is_stacked = self.bar_mode is BarMode.STACKED and curve.is_bars
+        return curve.key in self.hidden_series and not is_stacked
+
+    def _label_and_marker(self, curve: Series, marker: str | None) -> tuple[str | None, str | None]:
+        """Get what the legend names `curve` and what draws it: a gap in a stack has neither.
+
+        Drawn blank, it covers the values stacked on it, which plotext draws from 0.
+        """
+        return (None, " ") if curve.key in self.hidden_series else (curve.name, marker)
+
     def _points(self, curve: Series) -> tuple[list[float], list[float]]:
         """Get the points of a line or of dots as plotext draws them, in its values.
 
@@ -229,7 +243,7 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
     def _plot_curves(self, colors: list[tuple[int, int, int]]) -> None:
         plt = self.plt
         for index, curve in enumerate(self.series):
-            if isinstance(curve, (BarSeries, HistogramSeries)):
+            if isinstance(curve, (BarSeries, HistogramSeries)) or self._is_left_out(curve):
                 continue
             if isinstance(curve, ScatterSeries):
                 draw, fill, fill_color = plt.scatter, False, None
@@ -322,6 +336,8 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
         xs: list[float] = [0.5, count + 0.5] if count > 0 else []
         ys: list[float] = []
         for curve in self.series:
+            if self._is_left_out(curve):
+                continue
             if isinstance(curve, HistogramSeries):
                 x, y = self._bins(curve)
             elif isinstance(curve, BarSeries):
@@ -389,7 +405,7 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
         bars = {
             index: self._bars(curve)
             for index, curve in enumerate(self.series)
-            if isinstance(curve, BarSeries)
+            if isinstance(curve, BarSeries) and not self._is_left_out(curve)
         }
         xs = sorted({x for bar_xs, _heights in bars.values() for x in bar_xs})
         # the categories' axis: down the left side when horizontal
@@ -421,12 +437,14 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
             base = self._base(on_y2=curve.on_y2)
             offset, width = slots[index]
             heights = dict(zip(bar_xs, bar_heights))
+            label, marker = self._label_and_marker(curve, None)
             self.plt.bar(
                 [self._place(x + offset) for x in xs],
                 # plotext draws numbers only: no bar is a bar from the base to itself
                 [heights.get(x, base) for x in xs],
-                label=curve.name,
+                label=label,
                 color=colors[index],
+                marker=marker,
                 minimum=base,
                 width=width / spread,
                 orientation="horizontal" if self.horizontal else "vertical",
@@ -444,7 +462,7 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
         histograms = [
             (index, curve)
             for index, curve in enumerate(self.series)
-            if isinstance(curve, HistogramSeries)
+            if isinstance(curve, HistogramSeries) and not self._is_left_out(curve)
         ]
         if len(histograms) == 0:
             return
@@ -470,22 +488,23 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
             if len(places) == 0:
                 continue  # not drawn, nor named (see `_points`)
             is_filled = index not in overlaid
+            label, marker = self._label_and_marker(curve, "braille")
             if self.horizontal:
                 self.plt.plot(
                     tops,
                     places,
-                    label=curve.name,
+                    label=label,
                     color=colors[index],
-                    marker="braille",
+                    marker=marker,
                     filly=is_filled,
                 )
             else:
                 self.plt.plot(
                     places,
                     tops,
-                    label=curve.name,
+                    label=label,
                     color=colors[index],
-                    marker="braille",
+                    marker=marker,
                     fillx=is_filled,
                     yside=_SIDES[curve.on_y2],
                 )

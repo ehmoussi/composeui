@@ -435,8 +435,9 @@ def _set_y_range(axes: Axes, chart: ChartView, low: float, high: float) -> None:
 def _draw_series(sides: dict[bool, Axes], chart: ChartView) -> list[Artist | Container]:
     """Draw each series as its kind, on its y axis (`sides`, by whether it is the second).
 
-    Matplotlib draws the lines and dots over the bars of the same axis. Returns what the
-    legend names, in the series' order.
+    Matplotlib draws the lines and dots over the bars of the same axis. A hidden series
+    (`ChartView.hidden_series`) is left out, and keeps its color and its place. Returns what
+    the legend names, in the series' order.
     """
     handles: list[Artist | Container] = []
     x_log = ChartView.is_x_log(chart.x, chart.categories, chart.series)
@@ -447,6 +448,8 @@ def _draw_series(sides: dict[bool, Axes], chart: ChartView) -> list[Artist | Con
     overlaid = ChartView.overlaid(chart.series, chart.bar_mode)
     scale = _x_scale(chart)
     for index, series in enumerate(chart.series):
+        if series.key in chart.hidden_series:
+            continue
         axes = sides[series.on_y2]
         y_log = chart.y2.is_log if series.on_y2 else chart.y.is_log
         color = series.color or SERIES_COLORS[index % len(SERIES_COLORS)]

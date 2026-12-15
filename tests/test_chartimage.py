@@ -231,6 +231,24 @@ def test_stacked_bars_stand_on_the_values_before_them() -> None:
     assert (bottom <= -60, top >= 150) == (True, True)  # the stacks' totals
 
 
+def test_a_hidden_series_is_left_out_the_others_keeping_their_places_and_colors() -> None:
+    balance = ChartPagesMainView().router.chart.balance
+    balance.hidden_series = ["Heating"]
+
+    figure = chart_figure(balance)
+
+    cooling, _solar = figure.axes[0].containers
+    assert [bar.get_y() for bar in cooling] == [120, 95]  # over the heating's room
+    assert cooling[0].get_facecolor() == to_rgba(SERIES_COLORS[1])
+    (legend,) = figure.legends
+    assert [text.get_text() for text in legend.get_texts()] == [
+        "Cooling",
+        "Solar",
+        "Target",
+        "Guests",
+    ]
+
+
 def test_histograms_draw_a_bar_across_each_bin_each_showing_through() -> None:
     durations = ChartPagesMainView().router.chart.durations
 

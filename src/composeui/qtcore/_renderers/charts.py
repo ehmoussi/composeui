@@ -38,6 +38,7 @@ class ChartViewLike(ViewLike, Protocol):
     y: Axis
     y2: Axis
     series: list[AnySeries]
+    hidden_series: list[str]
     reference_lines: list[ReferenceLine]
     categories: list[str]
     bar_mode: BarMode
@@ -45,6 +46,7 @@ class ChartViewLike(ViewLike, Protocol):
     save_image_text: str
     clicked: Signal[float, float]
     range_selected: Signal[float, float]
+    series_toggled: Signal[str, bool]
     height: int | None
 
 
@@ -62,6 +64,7 @@ class QtChartRenderer(QtWidgetRenderer[ChartViewLike, QChart]):
                 "y": self._refresh_y,
                 "y2": self._refresh_y2,
                 "series": self._refresh_series,
+                "hidden_series": self._refresh_hidden_series,
                 "reference_lines": self._refresh_reference_lines,
                 "categories": self._refresh_categories,
                 "bar_mode": self._refresh_bar_mode,
@@ -78,6 +81,7 @@ class QtChartRenderer(QtWidgetRenderer[ChartViewLike, QChart]):
             self._connect(self._rendered_object.save_image_requested, self._save_image)
             self._rendered_object.point_clicked.connect(self._view.clicked.emit)
             self._relay(self._view.range_selected, self._rendered_object.range_selected)
+            self._connect(self._rendered_object.series_toggled, self._toggle_series)
             self.refresh()
 
     @staticmethod
@@ -101,6 +105,12 @@ class QtChartRenderer(QtWidgetRenderer[ChartViewLike, QChart]):
         _view: ChartViewLike, rendered_object: QChart, value: list[AnySeries]
     ) -> None:
         rendered_object.set_series(value)
+
+    @staticmethod
+    def _refresh_hidden_series(
+        _view: ChartViewLike, rendered_object: QChart, value: list[str]
+    ) -> None:
+        rendered_object.set_hidden_series(value)
 
     @staticmethod
     def _refresh_reference_lines(
@@ -129,6 +139,12 @@ class QtChartRenderer(QtWidgetRenderer[ChartViewLike, QChart]):
     @staticmethod
     def _refresh_height(_view: ChartViewLike, rendered_object: QChart, value: int | None) -> None:
         _set_height(rendered_object, value)
+
+    def _toggle_series(self, key: str, is_hidden: bool) -> None:
+        assert self._rendered_object is not None
+        with self.stop_refresh():
+            self._view.hidden_series = list(self._rendered_object.hidden_series)
+        self._view.series_toggled.emit(key, is_hidden)
 
     def _save_image(self) -> None:
         """Ask where to save the chart's image, and save it as it shows, zoomed in too."""

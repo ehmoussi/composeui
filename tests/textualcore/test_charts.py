@@ -83,6 +83,7 @@ async def test_the_chart_draws_its_titles_and_series() -> None:
 
 
 class _PlotMonitor(Protocol):
+    marker: list[list[str]]
     label: list[str | None]
     lines: list[bool]
     x: list[list[float]]
@@ -330,6 +331,44 @@ async def test_stacked_bars_are_plotted_to_where_each_ends() -> None:
         ]
         ends = [max(rectangle, key=abs) for rectangle in plotted.y[:12]]
         assert ends[3:12] == [-40, -20, -60, 150, 0, 140, 120, 80, 95]
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_series_is_not_plotted_the_others_keeping_their_places() -> None:
+    view = ChartPagesMainView()
+    app = _app_of(view)
+    page = view.router.chart
+
+    async with app.run_test(size=(120, 200)) as pilot:
+        view.router.current_route = "chart"
+        await pilot.pause()
+        orders, balance = _widget(page.orders), _widget(page.balance)
+        assert isinstance(orders, ComposeChart)
+        assert isinstance(balance, ComposeChart)
+        orders.render()
+        shown = _plot_monitor(orders)
+        online = shown.label.index("Online")
+        online_at, online_color = shown.x[online], shown.color[online]
+
+        page.orders.hidden_series = ["Shop", "Target"]
+        page.balance.hidden_series = ["Cooling", "Target"]
+        await pilot.pause()
+        text = str(orders.render())
+        assert ("Online" in text, "Shop" in text, "Target" in text) == (True, False, False)
+        plotted = _plot_monitor(orders)
+        online = plotted.label.index("Online")
+        assert (plotted.x[online], plotted.color[online]) == (online_at, online_color)
+
+        # in a stack, a gap: blank over what is stacked on it, each bar drawn from 0
+        text = str(balance.render())
+        assert ("Heating" in text, "Cooling" in text, "Target" in text) == (True, False, False)
+        stacked = _plot_monitor(balance)
+        blank = [
+            max(rectangle, key=abs)
+            for rectangle, markers in zip(stacked.y, stacked.marker)
+            if set(markers) == {" "}
+        ]
+        assert 150 in blank  # the cooling's end in the kitchen
 
 
 @pytest.mark.asyncio

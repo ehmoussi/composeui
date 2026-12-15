@@ -54,6 +54,8 @@ if TYPE_CHECKING:
 
     from starlette.testclient import TestClient
 
+    from composeui.core.view import AnySeries
+
 
 from tests.webcore.support import _Browser, _element, _page_tag, _swapped, _widget_id
 
@@ -116,6 +118,34 @@ def test_a_histogram_s_version_changes_with_its_bins() -> None:
     assert _chart_version(chart) not in {first, None}
 
 
+@pytest.mark.parametrize(
+    "series",
+    [
+        [Series.line("TE", [0, 1], [8, 4]), Series.line("TM", [0, 1], [2, 3])],
+        # sent with its bins, which the page builds once
+        [Series.line("TE", [0, 1], [8, 4]), Series.histogram("TM", [0, 1, 2], [2, 3])],
+    ],
+)
+def test_a_hidden_series_is_sent_as_hidden_to_the_chart_the_page_keeps(
+    series: list[AnySeries],
+) -> None:
+    chart = ChartView(title="Modes", series=series)
+    chart.render(RendererType.WEB)
+    assert isinstance(chart.renderer, WebChartRenderer)
+    first = _chart_version(chart)
+
+    chart.hidden_series = ["TE", "a key of no series"]
+
+    markup = chart.renderer.to_html()
+    assert [sent.get("hidden", False) for sent in _chart_spec(markup, chart)["series"]] == [
+        True,
+        False,
+    ]
+    assert _chart_version(chart) == first
+    plot = _element(markup, f"{_widget_id(chart.renderer)}-plot")
+    assert plot.attributes["aria-label"] == "Modes: TM"
+
+
 def test_the_chart_sends_its_series_for_the_page_to_draw(
     chart_views: list[PipeChartMainView], chart_client: TestClient
 ) -> None:
@@ -154,6 +184,7 @@ def test_the_chart_sends_its_series_for_the_page_to_draw(
         # the theme's colors, no fill; the temperature in steps, dotted, and in whole degrees
         {
             "name": "Pressure",
+            "key": "Pressure",
             "kind": "line",
             "color": None,
             "fill": False,
@@ -164,6 +195,7 @@ def test_the_chart_sends_its_series_for_the_page_to_draw(
         },
         {
             "name": "Temperature",
+            "key": "Temperature",
             "kind": "line",
             "color": None,
             "fill": False,
@@ -286,6 +318,7 @@ def test_a_new_series_list_swaps_the_figure(
     assert spec["series"] == [
         {
             "name": "D = 50 mm",
+            "key": "D = 50 mm",
             "kind": "line",
             "color": None,
             "fill": False,
@@ -325,6 +358,7 @@ def test_a_bar_chart_sends_its_categories_and_each_series_bars() -> None:
     assert spec["series"] == [
         {
             "name": "Heating",
+            "key": "Heating",
             "kind": "bar",
             "color": None,
             "fill": False,
@@ -337,6 +371,7 @@ def test_a_bar_chart_sends_its_categories_and_each_series_bars() -> None:
         },
         {
             "name": "Cooling",
+            "key": "Cooling",
             "kind": "bar",
             "color": None,
             "fill": False,
@@ -679,6 +714,47 @@ def test_a_click_on_the_chart_reaches_the_view() -> None:
     chart.is_enabled = False
     with pytest.raises(UnsupportedEventError):
         chart.renderer.dispatch("click", {"x": "0", "y": "0"})
+
+
+def test_a_click_in_the_legend_hides_and_shows_its_series() -> None:
+    main_view = BatmanMainView()
+    main_view.render(RendererType.WEB)
+    chart = main_view.chart
+    assert isinstance(chart.renderer, WebChartRenderer)
+    chart.series = [Series.line(name, [0, 1], [1, 2]) for name in ("TE", "TM", "RHCP")]
+    chart.hidden_series = ["TM", "LHCP"]
+    toggles: list[tuple[str, bool, list[str]]] = []
+    chart.series_toggled.connect(
+        lambda key, is_hidden: toggles.append((key, is_hidden, chart.hidden_series))
+    )
+
+    # several at once, with Ctrl held; the TM alone is hidden already
+    chart.renderer.dispatch("series", {"hidden": '{"TE": true, "TM": true, "RHCP": true}'})
+    chart.renderer.dispatch("series", {"hidden": '{"TM": false}'})
+
+    hidden = ["TM", "LHCP", "TE", "RHCP"]
+    assert toggles == [
+        ("TE", True, hidden),
+        ("RHCP", True, hidden),
+        ("TM", False, ["LHCP", "TE", "RHCP"]),
+    ]
+    # a series that a stale page still shows: nothing changes, and the page gets the chart
+    with collect_dirty() as dirty:
+        chart.renderer.dispatch("series", {"hidden": '{"Gone": true}'})
+        assert _swapped(render_dirty(dirty), _widget_id(chart.renderer)).tag == "figure"
+    assert chart.hidden_series == ["LHCP", "TE", "RHCP"]
+    for form in ({}, {"hidden": "TE"}, {"hidden": '["TE"]'}, {"hidden": '{"TE": "false"}'}):
+        with pytest.raises(UnsupportedEventError):
+            chart.renderer.dispatch("series", form)
+    version = _chart_version(chart)
+    assert "data-chart-disabled" not in chart.renderer.to_html()
+    chart.is_enabled = False
+    with pytest.raises(UnsupportedEventError):
+        chart.renderer.dispatch("series", {"hidden": '{"TE": false}'})
+    # the page stops the click, on the chart that it keeps
+    assert "data-chart-disabled" in chart.renderer.to_html()
+    assert _chart_version(chart) == version
+    assert chart.hidden_series == ["LHCP", "TE", "RHCP"]
 
 
 def test_a_series_sends_its_own_color_and_fill() -> None:

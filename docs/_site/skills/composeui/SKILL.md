@@ -377,6 +377,10 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `composeui.core.dataframesource` read a chart's line or a map's points from a frame.
   On Qt and the web, a Shift-drag on a `ChartView` emits `range_selected` with the lower and
   upper x values as floats. Use them, for example, to filter a table.
+  A click in the legend hides a series there: `hidden_series` lists the keys of the hidden
+  series, and `series_toggled` emits a key and whether the user hid it. A series' key is its name.
+  Give `key="TE"` to one whose name changes, such as `f"TE ({time} s)"`. Do not add check boxes
+  that rebuild `series` to hide one.
   See https://ehmoussi.github.io/composeui/user-guide/charts.html
 - **Use `HeatmapView` for a grid of values colored by a `ColorScale`,** not a `ChartView`:
   `grid=HeatmapGrid(values, columns=[...], rows=[...])`, a row of values for each row label.

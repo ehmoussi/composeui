@@ -79,6 +79,10 @@ declare global {
   type LineStyleName = "solid" | "dashed" | "dotted" | "dash_dot";
   interface ChartSeriesSpec {
     name: string;
+    /* `Series.key`, which a click in the legend posts */
+    key: string;
+    /* not drawn (`ChartView.hidden_series`): sent only when it is */
+    hidden?: boolean;
     kind: "line" | "scatter" | "bar" | "histogram";
     color: string | null;
     fill: boolean;

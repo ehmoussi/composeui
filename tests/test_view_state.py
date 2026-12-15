@@ -619,6 +619,7 @@ def test_a_study_saved_before_a_series_had_its_kind_loads_its_charts_as_they_wer
     page_view = view.router.chart
     assert [curve.kind for curve in page_view.energy.series] == [ChartKind.BAR, ChartKind.BAR]
     assert [curve.kind for curve in page_view.chart.series] == [ChartKind.LINE, ChartKind.SCATTER]
+    assert [curve.key for curve in page_view.chart.series] == ["Inlet", "Measured"]
     # as saved now, a series holds its kind
     assert [curve.kind for curve in page_view.orders.series] == [
         ChartKind.BAR,

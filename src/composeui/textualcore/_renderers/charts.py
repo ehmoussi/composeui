@@ -36,6 +36,7 @@ class ChartViewLike(ViewLike, Protocol):
     y: Axis
     y2: Axis
     series: list[AnySeries]
+    hidden_series: list[str]
     reference_lines: list[ReferenceLine]
     categories: list[str]
     bar_mode: BarMode
@@ -64,6 +65,7 @@ class TextualChartRenderer(TextualWidgetRenderer[ChartViewLike, ComposeChart]):
                 "y": self._refresh_y,
                 "y2": self._refresh_y2,
                 "series": self._refresh_series,
+                "hidden_series": self._refresh_hidden_series,
                 "reference_lines": self._refresh_reference_lines,
                 "categories": self._refresh_categories,
                 "bar_mode": self._refresh_bar_mode,
@@ -105,6 +107,13 @@ class TextualChartRenderer(TextualWidgetRenderer[ChartViewLike, ComposeChart]):
         _view: ChartViewLike, rendered_object: ComposeChart, value: list[AnySeries]
     ) -> None:
         rendered_object.series = value
+        rendered_object.refresh()
+
+    @staticmethod
+    def _refresh_hidden_series(
+        _view: ChartViewLike, rendered_object: ComposeChart, value: list[str]
+    ) -> None:
+        rendered_object.hidden_series = value
         rendered_object.refresh()
 
     @staticmethod

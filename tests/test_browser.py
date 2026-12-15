@@ -6439,6 +6439,152 @@ def test_a_chart_whose_points_change_takes_them_in_place(browser: Browser) -> No
         assert drawn.evaluate("canvas => canvas.isConnected")
 
 
+@define_view
+class _ModesMainView(MainView):
+    """A coax's modes, computed again under new names, in another order, by their keys."""
+
+    chart: ChartView = child(
+        ChartView,
+        series=[
+            Series.line("TE", [0, 1, 2], [100, 200, 300]),
+            Series.line("TM", [0, 1, 2], [1, 2, 3]),
+            Series.line("RHCP", [0, 1, 2], [4, 5, 6]),
+        ],
+    )
+    hidden: LabelView = child(LabelView, text="Hidden:")
+    compute: ButtonView = child(ButtonView, text="Compute")
+    only_te: ButtonView = child(ButtonView, text="Only TE")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.chart.series_toggled.connect(
+            lambda: setattr(self.hidden, "text", f"Hidden: {', '.join(self.chart.hidden_series)}")
+        )
+        self.compute.clicked.connect(self._compute)
+        self.only_te.clicked.connect(lambda: setattr(self.chart, "hidden_series", ["TM", "RHCP"]))
+
+    def _compute(self) -> None:
+        self.chart.series = [
+            attrs.evolve(curve, name=f"{curve.name} again") for curve in reversed(self.chart.series)
+        ]
+
+
+def _wait_for_shown(page: Page, *names: str) -> None:
+    """Wait until the page's one chart draws the series of these names alone."""
+    page.wait_for_function(
+        "names => { const [chart] = ComposeUI.charts.drawn.values();"
+        " return chart && JSON.stringify(names) === JSON.stringify("
+        " chart.series.slice(1).filter(s => s.show).map(s => s.label)); }",
+        arg=list(names),
+    )
+
+
+def test_the_series_hidden_in_the_legend_stay_hidden_in_a_chart_drawn_again(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_ModesMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.emulate_media(color_scheme="light")
+        page.goto("/")
+        canvas = page.locator("figure canvas")
+        expect(canvas).to_have_count(1)
+        drawn = canvas.element_handle()
+        entries = page.locator(".u-legend .u-series .u-label")
+
+        with _posted(page):
+            entries.filter(has_text="TE").click()
+        expect(page.get_by_text("Hidden: TE")).to_be_visible()
+        _wait_for_shown(page, "TM", "RHCP")
+        # set in code: the page's chart takes it in place
+        with _posted(page):
+            page.get_by_role("button", name="Only TE").click()
+        _wait_for_shown(page, "TE")
+        assert drawn.evaluate("canvas => canvas.isConnected")
+        expect(page.get_by_text("Hidden: TE")).to_be_visible()  # not the user's change
+
+        # with Ctrl held, all the others again, then one alone: several series in a post
+        with _posted(page):
+            entries.filter(has_text="TE").click(modifiers=["Control"])
+        _wait_for_shown(page, "TE", "TM", "RHCP")
+        with _posted(page):
+            entries.filter(has_text="TM").click(modifiers=["Control"])
+        expect(page.get_by_text("Hidden: TE, RHCP")).to_be_visible()
+        _wait_for_shown(page, "TM")
+
+        # drawn again: other names, in another order
+        with _posted(page):
+            page.get_by_role("button", name="Compute").click()
+        _wait_for_shown(page, "TM again")
+        assert not drawn.evaluate("canvas => canvas.isConnected")
+
+        # drawn again in the dark theme's colors, after a click
+        with _posted(page):
+            entries.filter(has_text="RHCP").click()
+        expect(page.get_by_text("Hidden: TE", exact=True)).to_be_visible()
+        page.emulate_media(color_scheme="dark")
+        _wait_for_shown(page, "RHCP again", "TM again")
+
+
+@define_view
+class _SharedKeyMainView(MainView):
+    """A chart whose result and limit, on the right's axis, share a key."""
+
+    chart: ChartView = child(
+        ChartView,
+        series=[
+            Series.line("Gain", [0, 1, 2], [100, 200, 300]),
+            Series.line("Loss", [0, 1, 2], [1, 2, 3], key="loss", on_y2=True),
+            Series.line("Limit", [0, 1, 2], [4, 5, 6], key="loss", on_y2=True),
+        ],
+    )
+    disable: ButtonView = child(ButtonView, text="Disable")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.disable.clicked.connect(lambda: setattr(self.chart, "is_enabled", False))
+
+
+@pytest.fixture
+def shared_key_page(browser: Browser) -> Iterator[Page]:
+    app = WebApplication(build_main_view=_SharedKeyMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        _wait_for_shown(page, "Gain", "Loss", "Limit")
+        yield page
+
+
+def test_the_series_clicked_in_the_legend_decides_for_the_others_of_its_key(
+    shared_key_page: Page,
+) -> None:
+    entries = shared_key_page.locator(".u-legend .u-series .u-label")
+    # alone for uPlot, which hides the other series of its key
+    with _posted(shared_key_page):
+        entries.filter(has_text="Limit").click(modifiers=["Control"])
+    _wait_for_shown(shared_key_page, "Loss", "Limit")
+
+    with _posted(shared_key_page):
+        entries.filter(has_text="Loss").click()
+    _wait_for_shown(shared_key_page)
+
+
+def test_the_legend_of_a_disabled_chart_hides_no_series(shared_key_page: Page) -> None:
+    with _posted(shared_key_page):
+        shared_key_page.get_by_role("button", name="Disable").click()
+    expect(shared_key_page.locator("[data-chart-disabled]")).to_have_count(1)
+    posts: list[str] = []
+    shared_key_page.on("request", lambda request: posts.append(request.url))
+
+    shared_key_page.locator(".u-legend .u-series .u-label").filter(has_text="Gain").click()
+
+    # uPlot would have hidden it, and the page asked the server, during the click
+    _wait_for_shown(shared_key_page, "Gain", "Loss", "Limit")
+    assert posts == []
+
+
 def test_the_chart_follows_the_theme(chart_page: Page) -> None:
     chart_page.emulate_media(color_scheme="light")
     chart_page.goto("/")
@@ -6990,6 +7136,15 @@ def test_a_histogram_draws_each_bin_across_its_interval_and_shows_the_bin_hovere
     assert top is not None
     assert top < 400
 
+    # both hidden: the x under the cursor, in no bin drawn
+    for name in ("Before", "After"):
+        with _posted(chart_pages_page):
+            legend.locator(".u-series .u-label").filter(has_text=name).click()
+        expect(legend.locator(".u-off").filter(has_text=name)).to_have_count(1)
+    durations.locator(".u-over").hover(position={"x": x, "y": 10})
+    expect(legend.locator(".u-series").first).to_contain_text("min")
+    expect(legend.locator(".u-series").first).not_to_contain_text("\u2013")
+
 
 def test_a_step_series_holds_each_value_until_the_next_point(chart_pages_page: Page) -> None:
     chart_pages_page.goto("/chart")
@@ -7288,27 +7443,40 @@ def test_a_series_fill_color_paints_its_area_and_the_png_legend_keeps_its_line_c
     )
     assert _is_near(area, (192, 208, 240))
 
-    with chart_pages_page.expect_download() as download_info:
-        jobs.get_by_role("button", name="Save Image (PNG)").click()
+    def saved_colors() -> tuple[list[str], list[str]]:
+        """Save the image: get the colors of its plot, and of its legend's row below it."""
+        with chart_pages_page.expect_download() as download_info:
+            jobs.get_by_role("button", name="Save Image (PNG)").click()
+        plot, legend = chart_pages_page.evaluate(
+            """async (bytes) => {
+                const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+                const canvas = new OffscreenCanvas(image.width, image.height);
+                const context = canvas.getContext("2d");
+                context.drawImage(image, 0, 0);
+                const colorsOf = (top, height) => {
+                    const data = context.getImageData(0, top, image.width, height).data;
+                    const colors = new Set();
+                    for (let i = 0; i < data.length; i += 4) {
+                        colors.add(`${data[i]},${data[i + 1]},${data[i + 2]}`);
+                    }
+                    return [...colors];
+                };
+                return [colorsOf(0, image.height - 70), colorsOf(image.height - 70, 70)];
+            }""",
+            list(Path(download_info.value.path()).read_bytes()),
+        )
+        return plot, legend
 
-    # the colors of the row of the legend, below the plot
-    pixels = chart_pages_page.evaluate(
-        """async (bytes) => {
-            const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
-            const canvas = new OffscreenCanvas(image.width, image.height);
-            const context = canvas.getContext("2d");
-            context.drawImage(image, 0, 0);
-            const data = context.getImageData(0, image.height - 70, image.width, 70).data;
-            const colors = new Set();
-            for (let i = 0; i < data.length; i += 4) {
-                colors.add(`${data[i]},${data[i + 1]},${data[i + 2]}`);
-            }
-            return [...colors];
-        }""",
-        list(Path(download_info.value.path()).read_bytes()),
-    )
-    assert "32,64,128" in pixels
-    assert "192,208,240" not in pixels
+    plot, legend = saved_colors()
+    assert ("192,208,240" in plot, "32,64,128" in legend) == (True, True)
+    assert "192,208,240" not in legend
+
+    # hidden in the legend: not in the image
+    with _posted(chart_pages_page):
+        jobs.locator(".u-legend .u-label").filter(has_text="Running").click()
+    expect(jobs.locator(".u-legend .u-off")).to_have_count(1)
+    plot, legend = saved_colors()
+    assert ("192,208,240" in plot, "32,64,128" in legend) == (False, False)
 
 
 def test_without_matplotlib_the_page_draws_a_light_png(
