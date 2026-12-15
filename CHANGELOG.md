@@ -850,6 +850,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, a table's row of empty cells is as high as a row with text, as on Qt. Before, it was
+  half as high, and hard to double-click in an editable table.
+
 - On Textual and the web, a shortcut that two actions share runs the one shown, such as a Stop
   shown in place of Run, as on Qt. Before, it did nothing on the web when the hidden one came
   first in the page. On Textual, the first action kept the key: hidden, it ran all the same.
