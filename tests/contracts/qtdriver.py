@@ -33,6 +33,7 @@ from composeui.core.renderer import RendererContainer
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
 from composeui.qtcore.widgets.qconsole import QSearchField
+from composeui.qtcore.widgets.qfiltertable import QFilterTable
 from composeui.qtcore.widgets.qformdialog import QFormDialog
 from composeui.qtcore.widgets.qrangeslider import QRangeSlider
 from composeui.qtcore.widgets.qsearchtree import QSearchTree
@@ -269,8 +270,8 @@ class QtDriver:
 
     def table_texts(self, view: View) -> list[str]:
         widget = _widget(view)
-        assert isinstance(widget, QDataFilterTable)
-        model, bar = widget.table.data_model, widget.bar
+        assert isinstance(widget, (QDataFilterTable, QFilterTable))
+        model, bar = widget.table.model(), widget.bar
         columns = range(model.columnCount())
         headers = [model.headerData(column, Qt.Orientation.Horizontal) for column in columns]
         rows = [
@@ -282,6 +283,7 @@ class QtDriver:
             *rows,
             *(bar.column.itemText(index) for index in range(bar.column.count())),
             *(chip.open_button.text() for chip in bar.chips),
+            bar.count.text(),
         ]
 
     async def open_row_menu(self, view: View, position: int) -> None:

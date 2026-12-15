@@ -2153,6 +2153,30 @@ def _detail_widget(table: RecordTableView[Any], row: int) -> QWidget:
     return _widget(detail)
 
 
+def _tooltip(header: QHeaderView, point: QPoint) -> str:
+    """Get the tooltip shown as the mouse rests at `point` of the rows' headers."""
+    place = header.viewport().mapToGlobal(point)
+    QApplication.sendEvent(header.viewport(), QHelpEvent(QEvent.Type.ToolTip, point, place))
+    return QToolTip.text()
+
+
+def test_a_row_s_arrow_has_the_tooltip_set_in_code(qtbot: QtBot) -> None:
+    view = OrdersMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    header = _table(view.orders).verticalHeader()
+
+    view.orders.expand_text = "Open the order"
+    assert _tooltip(header, _arrow(header, 0)) == "Open the order"
+
+    view.orders.expanded_rows = [0]
+    view.orders.collapse_text = "Close the order"
+    assert _tooltip(header, _arrow(header, 0)) == "Close the order"
+
+
 def test_a_row_s_arrow_shows_its_detail_under_its_cells_without_selecting_the_row(
     qtbot: QtBot,
 ) -> None:
@@ -2182,11 +2206,7 @@ def test_a_row_s_arrow_shows_its_detail_under_its_cells_without_selecting_the_ro
     box = _widget(detail)
     assert box.isVisible()
     assert _is_under_cells(table, 0, box, cells)
-    QApplication.sendEvent(
-        header.viewport(),
-        QHelpEvent(QEvent.Type.ToolTip, arrow(0), header.viewport().mapToGlobal(arrow(0))),
-    )
-    assert QToolTip.text() == "Hide the details"
+    assert _tooltip(header, arrow(0)) == "Hide the details"
     # the rest of its header selects the row, as any row's header does
     below = QPoint(4, header.sectionViewportPosition(0) + header.sectionSize(0) - 4)
     qtbot.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=below)

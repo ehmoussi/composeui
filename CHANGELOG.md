@@ -863,6 +863,14 @@ backends' modules included, can change in any release without an entry here.
 - On Qt and Textual, the filter bar of a `SourceTableView` shows the names of its columns in the
   new language after a change of language, and Qt draws the headers and the rows again at once.
 
+- On Qt and Textual, a `TableView` and a `RecordTableView` show new `headers` at once, in the table
+  and in the filter bar, for example after a change of language. Before, they kept the previous
+  ones until the rows changed. The filter bar of every table also shows new `filter_texts` in its
+  filters and its count, and Qt shows a new `expand_text` or `collapse_text`.
+
+- On Qt and Textual, a `RecordTableView` no longer raises an `AssertionError` when the app removes
+  a column that the user filtered, unless the table is also sorted by that column.
+
 - On the web, a click or a key on a part of the page that the server just changed always acts,
   such as a click on a choice as soon as a search shows it. Before, the page lost it during the
   first 20 ms or more.

@@ -11,8 +11,10 @@ from typing_extensions import override
 from composeui.core.colorscale import ColorScale
 from composeui.core.view import (
     CellWidget,
+    Column,
     ListSource,
     MainView,
+    RecordTableView,
     SourceTableView,
     T,
     TableView,
@@ -20,13 +22,12 @@ from composeui.core.view import (
 )
 from tests.colorscales import SAMPLES, ColoredTablesMainView
 from tests.links import LinksMainView
-from tests.tables import ORDERS, OrderMenusMainView
+from tests.tables import ORDERS, OrderMenusMainView, Part
 
 if TYPE_CHECKING:
     from collections.abc import Hashable, Sequence
     from pathlib import Path
 
-    from composeui.core.view import RecordTableView
     from tests.colorscales import Sample
     from tests.contracts.support import Driver
 
@@ -176,11 +177,22 @@ class _TranslatingSource(ListSource[_Run]):
 class _RunsMainView(MainView):
     runs: SourceTableView = attrs.Factory(
         lambda: SourceTableView(
-            source=_TranslatingSource(_Run, {"state": T("Open")}, [_Run("Cancel")]),
+            source=_TranslatingSource(_Run, {"state": T("Open")}, [_Run("Cancel"), _Run("Save")]),
             filterable_columns=["state"],
             filters={"state": "c"},
         )
     )
+    states: TableView = attrs.Factory(
+        lambda: TableView(
+            headers=[T("Open")], rows=[["c"], ["d"]], filterable_columns=[0], filters={0: "c"}
+        )
+    )
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        assert isinstance(self.runs.source, _TranslatingSource)
+        self.runs.source.main_view = self
 
 
 @pytest.mark.asyncio
@@ -188,8 +200,6 @@ async def test_a_large_table_follows_the_language_in_its_headers_its_filters_and
     driver: Driver,
 ) -> None:
     main_view = _RunsMainView()
-    assert isinstance(main_view.runs.source, _TranslatingSource)
-    main_view.runs.source.main_view = main_view
     async with driver.open(main_view):
         shown = " ".join(driver.table_texts(main_view.runs))
         assert "Open: c" in shown  # the filter's chip
@@ -201,8 +211,82 @@ async def test_a_large_table_follows_the_language_in_its_headers_its_filters_and
         shown = " ".join(driver.table_texts(main_view.runs)).replace("\xa0", " ")
         assert "Ouvrir : c" in shown
         assert "Annuler" in shown
+        assert "1 sur 2" in shown
         assert "Open" not in shown  # nor the header, nor the columns to filter
         assert "Cancel" not in shown
+
+
+@pytest.mark.asyncio
+async def test_a_table_and_its_filters_follow_the_language_then_headers_set_in_code(
+    driver: Driver,
+) -> None:
+    main_view = _RunsMainView()
+    table = main_view.states
+    async with driver.open(main_view):
+        shown = " ".join(driver.table_texts(table))
+        assert "Open: c" in shown
+        assert "1 of 2" in shown
+
+        async with driver.by_code():
+            main_view.set_language("fr")
+
+        shown = " ".join(driver.table_texts(table)).replace("\xa0", " ")
+        assert "Ouvrir : c" in shown
+        assert "1 sur 2" in shown
+        assert "Open" not in shown  # nor the header, nor the columns to filter
+
+        async with driver.by_code():
+            table.headers = ["State"]
+
+        shown = " ".join(driver.table_texts(table)).replace("\xa0", " ")
+        assert "State : c" in shown
+        assert "Ouvrir" not in shown
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["runs", "states"])
+async def test_a_table_s_filters_show_the_filter_texts_set_in_code(
+    driver: Driver, name: str
+) -> None:
+    main_view = _RunsMainView()
+    table: TableView | SourceTableView = getattr(main_view, name)
+    async with driver.open(main_view):
+        async with driver.by_code():
+            table.filter_texts = {
+                **table.filter_texts,
+                "chip": "{header} = {filter}",
+                "count": "{shown}/{total}",
+            }
+
+        shown = " ".join(driver.table_texts(table))
+        assert "Open = c" in shown
+        assert "1/2" in shown
+
+
+@define_view
+class _FilteredRecordsMainView(MainView):
+    parts: RecordTableView[Part] = attrs.Factory(
+        lambda: RecordTableView[Part](
+            columns=[Column("name", "Name"), Column("quantity", "Quantity", filterable=True)],
+            records=[Part("Bolt", 4), Part("Nut", 8)],
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_table_drops_the_filter_of_a_column_that_code_removes(driver: Driver) -> None:
+    main_view = _FilteredRecordsMainView()
+    parts = main_view.parts
+    parts.filters = {1: "4"}
+    async with driver.open(main_view):
+        assert "Nut" not in " ".join(driver.table_texts(parts))
+
+        async with driver.by_code():
+            parts.columns = [Column("name", "Name")]
+
+        shown = " ".join(driver.table_texts(parts))
+        assert "Nut" in shown
+        assert "Quantity" not in shown
 
 
 @define_view

@@ -162,7 +162,7 @@ class Driver(Protocol):
         ...
 
     def table_texts(self, view: View) -> list[str]:
-        """Read `view`'s large table: its header and its first rows' lines, then its filters."""
+        """Read `view`'s table: its header and first rows, then its filters and its count."""
         ...
 
     async def open_row_menu(self, view: View, position: int) -> None:

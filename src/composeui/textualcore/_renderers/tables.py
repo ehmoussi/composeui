@@ -190,12 +190,16 @@ class TextualSourceTableRenderer(
         # "empty": the web's; here the headers stay, over no row
         rendered_object.table.set_export_text(value.get("export", ""))
 
-    @staticmethod
+    @classmethod
     def _refresh_filter_texts(
-        view: SourceTableViewLike, rendered_object: ComposeDataFilterTable, value: dict[str, str]
+        cls,
+        view: SourceTableViewLike,
+        rendered_object: ComposeDataFilterTable,
+        value: dict[str, str],
     ) -> None:
         rendered_object.bar.set_texts(value)
         rendered_object.bar.set_count(view.count_text)
+        cls._refresh_filters(view, rendered_object, view.filters)
         rendered_object.empty.update(value.get("no_match", ""))
 
     @staticmethod
@@ -432,12 +436,13 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
         cls._refresh_filterable_columns(view, rendered_object, view.filterable_columns)
         cls._refresh_filters(view, rendered_object, view.filters)
 
-    @staticmethod
+    @classmethod
     def _refresh_filter_texts(
-        view: TableViewLike, rendered_object: ComposeFilterTable, value: dict[str, str]
+        cls, view: TableViewLike, rendered_object: ComposeFilterTable, value: dict[str, str]
     ) -> None:
         rendered_object.bar.set_texts(value)
         rendered_object.bar.set_count(_count_text(view, view.shown_rows))
+        cls._refresh_filters(view, rendered_object, view.filters)
         rendered_object.empty.update(value.get("no_match", ""))
 
     @staticmethod

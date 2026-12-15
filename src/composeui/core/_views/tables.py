@@ -1237,10 +1237,12 @@ class TableMixin:
             self.selection_changed.emit(shown)
         return value
 
-    headers: list[str] = attrs.field(factory=list[str], metadata={UI_TEXT: True})
+    headers: list[str] = attrs.field(
+        factory=list[str], on_setattr=_restyle, metadata={UI_TEXT: True}
+    )
     #: the filter bar's text, by what it's for (see `FILTER_TEXTS`)
     filter_texts: dict[str, str] = attrs.field(
-        factory=lambda: dict(FILTER_TEXTS), metadata={UI_TEXT: True}
+        factory=lambda: dict(FILTER_TEXTS), on_setattr=_restyle, metadata={UI_TEXT: True}
     )
     # before `selected_rows`, which it limits
     selection_mode: SelectionMode = attrs.field(
@@ -1321,8 +1323,12 @@ class TableMixin:
     queued_text: str = attrs.field(default=T("Queued"), metadata={UI_TEXT: True})
     #: the names of the button expanding a row's detail, and collapsing it, for screen
     #: readers (see `RecordTableView.build_detail`)
-    expand_text: str = attrs.field(default=T("Show the details"), metadata={UI_TEXT: True})
-    collapse_text: str = attrs.field(default=T("Hide the details"), metadata={UI_TEXT: True})
+    expand_text: str = attrs.field(
+        default=T("Show the details"), on_setattr=_restyle, metadata={UI_TEXT: True}
+    )
+    collapse_text: str = attrs.field(
+        default=T("Hide the details"), on_setattr=_restyle, metadata={UI_TEXT: True}
+    )
     #: the menu of each row (see `open_row_menu`): the app's setup, not study data
     row_menu: Optional[Menu] = attrs.field(
         default=None,
@@ -2897,6 +2903,11 @@ class SourceTableView(EnlargeMixin, View):
         self._read_order()
         return value
 
+    def _relabel(self, attribute: attrs.Attribute[Any], value: Any) -> Any:
+        """Set a text, then notify the renderer: the count and the filters read it in the view."""
+        _store(self, attribute, value)
+        return value
+
     # first: the settings check their columns against it
     source: Optional[TableSource[Any]] = attrs.field(
         default=None, on_setattr=_reconcile_source, repr=False, metadata={OMIT: True}
@@ -2916,7 +2927,7 @@ class SourceTableView(EnlargeMixin, View):
     )
     #: the text of the filter bar, by what it's for (see `FILTER_TEXTS`)
     filter_texts: dict[str, str] = attrs.field(
-        factory=lambda: dict(FILTER_TEXTS), metadata={UI_TEXT: True}
+        factory=lambda: dict(FILTER_TEXTS), on_setattr=_relabel, metadata={UI_TEXT: True}
     )
     #: the columns the user filters in the table's bar, by name: none hides the bar
     filterable_columns: list[str] = attrs.field(factory=list[str])
