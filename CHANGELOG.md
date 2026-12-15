@@ -859,6 +859,13 @@ backends' modules included, can change in any release without an entry here.
   such as a click on a choice as soon as a search shows it. Before, the page lost it during the
   first 20 ms or more.
 
+- On the web, a `SourceTableView` comes back where the user scrolled it when its page shows again
+  or is loaded again, or when the table is drawn again. Before, it showed an empty frame until
+  the user scrolled. With the app open in two tabs, each tab shows the rows scrolled to in it.
+
+- On the web, a long scroll of a `SourceTableView` after a click on a row stops where the user
+  scrolled. Before, it could jump to the last rows.
+
 - On the web, a dialog that the app opens from a hidden container takes the user's input, as on Qt
   and Textual. Before, it showed, but the text typed in it was refused, and OK accepted the dialog
   without it.

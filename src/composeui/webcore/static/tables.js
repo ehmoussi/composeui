@@ -233,15 +233,17 @@
     if (rows.length === 0) return;
     var view = frame.getBoundingClientRect();
     var head = /** @type {Element} */ (frame.querySelector("thead")).getBoundingClientRect().height;
+    var top = view.top + frame.clientTop + head;  /* under the frame's border and headers */
+    var bottom = view.bottom - frame.clientTop;
     var firstRow = /** @type {Element} */ (rows[0]);
     var first = firstRow.getBoundingClientRect();
     var last = /** @type {Element} */ (rows[rows.length - 1]).getBoundingClientRect();
-    if (first.top <= view.top + head && last.bottom >= view.bottom) return;  // drawn already
+    if (first.top <= top && last.bottom >= bottom) return;  // drawn already
     var body = /** @type {Element} */ (frame.querySelector("tbody")).getBoundingClientRect();
     var table = /** @type {Element} */ (frame.querySelector("table"));
     var count = Number(table.getAttribute("aria-rowcount")) - 1;
     var drawn = Number(firstRow.getAttribute("aria-rowindex")) - 2;  /* the first row drawn */
-    var at = view.top + head - body.top;  /* the rows' offset under the headers */
+    var at = top - body.top;  /* the rows' offset under the headers */
     var above = first.top - body.top;
     var below = last.bottom - body.top;
     var shown;
@@ -260,13 +262,62 @@
     start.value = String(Math.min(Math.max(Math.floor(shown), 0), Math.max(count - 1, 0)));
     window.ComposeUI.dispatch(start, "scroll-window");
   }
+  /** @param {HTMLElement} frame */
+  function fetchWindowSoon(frame) {
+    clearTimeout(frame.windowTimer);
+    frame.windowTimer = setTimeout(function () { fetchWindow(frame); }, WINDOW_SCROLL_MS);
+  }
+  /* where the user scrolled each frame, by its id, and the version of the rows it showed: a
+     frame drawn again, such as when its page shows again, is at its top, and goes back
+     there. The rows in a new order start from the first. Kept for this tab while it loads the
+     page again, and for one session: another one's frames have the same ids. */
+  var SCROLLED_KEY = "cui-scrolled";
+  /** @type {{[id: string]: {version: string | undefined, top: number}}} */
+  var scrolled = {};
+  var isLoaded = false;
+  function loadScrolled() {
+    isLoaded = true;
+    try {
+      var kept = JSON.parse(sessionStorage.getItem(SCROLLED_KEY) || "null");
+      if (kept !== null && kept.session === document.body.dataset.session) {
+        scrolled = kept.frames || {};
+      }
+    } catch (error) { /* no storage */ }
+  }
+  /** @param {HTMLElement} frame @returns {string | undefined} */
+  function rowsVersion(frame) {
+    return /** @type {HTMLElement} */ (frame.querySelector("tbody")).dataset.version;
+  }
   document.addEventListener("scroll", function (event) {
     var target = event.target;
     if (!(target instanceof HTMLElement) || !("virtualScroll" in target.dataset)) return;
-    var frame = target;
-    clearTimeout(frame.windowTimer);
-    frame.windowTimer = setTimeout(function () { fetchWindow(frame); }, WINDOW_SCROLL_MS);
+    scrolled[target.id] = { version: rowsVersion(target), top: target.scrollTop };
+    fetchWindowSoon(target);
   }, true);
+  /** @param {Element} root */
+  function placeFrames(root) {
+    root.querySelectorAll("[data-virtual-scroll]").forEach(function (element) {
+      var frame = /** @type {HTMLElement} */ (element);
+      var place = scrolled[frame.id];
+      if (place !== undefined && place.version === rowsVersion(frame)) frame.scrollTop = place.top;
+      fetchWindow(frame);  // the server may draw others, such as those of another tab
+    });
+  }
+  document.addEventListener("htmx:load", function (event) {
+    var elt = event.detail.elt;
+    if (!isLoaded) loadScrolled();  // the page's own first load
+    placeFrames(elt);
+    /* the rows alone, which the server drew around where another tab of the session scrolled */
+    if (elt.matches("[data-virtual-scroll] tbody")) {
+      fetchWindowSoon(/** @type {HTMLElement} */ (elt.closest("[data-virtual-scroll]")));
+    }
+  });
+  window.addEventListener("pagehide", function () {
+    try {
+      sessionStorage.setItem(SCROLLED_KEY, JSON.stringify(
+        { session: document.body.dataset.session, frames: scrolled }));
+    } catch (error) { /* no storage: the frames start from their top */ }
+  });
   /* Ctrl+C in a large table's frame copies its selected rows, unless the user selected text
      there, which the browser copies: the server answers them in the hidden element posting
      the copy. Firefox and Safari let the page write the clipboard only during the user's

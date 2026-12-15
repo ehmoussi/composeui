@@ -582,7 +582,12 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
   stands for more than one row. The page maps the scroll position through the fillers as drawn,
   and posts the row under the headers with its offset. The server sizes the filler above the
   new window so that this row stays there, the frame's height kept. A new order swaps the whole
-  frame, back at the top.
+  frame, back at the top. Any other new frame, such as when its page shows again, goes back to
+  where the user scrolled: `tables.js` keeps the scroll position of each frame, in
+  `sessionStorage` while the page loads again. The session keeps one window for all its tabs.
+  So when the rows that come do not cover the frame, the page posts where it is scrolled to.
+  The frame turns scroll anchoring off (`overflow-anchor`): the browser, which follows the row
+  that has the focus as it is swapped, would scroll to the end.
 - **A table's parts.** A sort, a search, or a filter swaps only what it changes (the headers'
   row, the `<tbody>`, the count, the filter bar), never the search field being typed in. The
   bar goes last in the response: it may hold the element that sent the request (the filter
