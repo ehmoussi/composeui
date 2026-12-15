@@ -124,6 +124,11 @@ class RenderTarget:
         #: view takes, even once back: at most one per widget of a field
         self._dropped_fields: set[str] = set()
 
+    @property
+    def root_view(self) -> View:
+        """The main view, which every view of the session is in."""
+        return self._fields[1]
+
     @contextlib.contextmanager
     def numbering_fields(self, part: tuple[View, FieldPath] | None = None) -> Generator[None]:
         """Give the views in fields their numbers as the block renders them.

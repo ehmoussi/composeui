@@ -199,6 +199,31 @@ class WebRenderer(Renderer[TView, str]):
         """
         return self._view.is_enabled and (self.parent is None or self.parent.is_enabled)
 
+    def child_is_enabled(self, _child: WebRenderer[Any]) -> bool:
+        """Tell whether `_child`'s containers are enabled: this one, and those between.
+
+        For a child drawn apart, as a dialog: a page not built yet adopts those of its
+        containers, which have no renderer (see `_BuiltWhenShown`).
+        """
+        return self.is_enabled
+
+    def follow_view(self) -> None:
+        """Find again where the app has the dialog around its view (`follow_child`).
+
+        Before a post acts on it: no renderer hears that the app moved the dialog on a page
+        not built yet.
+        """
+        renderer: WebRenderer[Any] = self
+        while renderer.parent is not None:
+            renderer.parent.follow_child(renderer)
+            renderer = renderer.parent
+
+    def follow_child(self, _child: WebRenderer[Any]) -> None:
+        """Give `_child` to the page that its view is in now, if the app moved it there.
+
+        Nothing by default: a container that is built refuses other views.
+        """
+
     @property
     def is_in_page(self) -> bool:
         """Whether the browser's page holds this view's fragment: not on a page or tab not shown."""

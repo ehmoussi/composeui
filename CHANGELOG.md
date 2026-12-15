@@ -850,6 +850,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, a dialog in a disabled container, on a page or a tab not shown yet, takes no input
+  and no answer, as once the page shows. Before, it took both. It shows disabled from its next
+  change, or once the page is loaded again.
+
 - On the web, the dialog of a record that the app removed, then gave back with the view that it
   kept, opens in the browser also when the page was loaded in between. Before, it stayed closed
   until the page was loaded again.
