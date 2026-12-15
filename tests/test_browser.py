@@ -6571,6 +6571,30 @@ def test_the_series_clicked_in_the_legend_decides_for_the_others_of_its_key(
     _wait_for_shown(shared_key_page)
 
 
+def test_a_zoomed_chart_saves_its_image_without_the_axis_whose_series_are_hidden(
+    shared_key_page: Page,
+) -> None:
+    pytest.importorskip("matplotlib")
+    with _posted(shared_key_page):
+        shared_key_page.locator(".u-legend .u-series .u-label").filter(has_text="Loss").click()
+    _wait_for_shown(shared_key_page, "Gain")
+    link = shared_key_page.get_by_role("link", name="Save Image")
+    plot = shared_key_page.locator(".u-over")
+    box = plot.bounding_box()
+    assert box is not None
+    middle = box["y"] + box["height"] / 2
+
+    shared_key_page.mouse.move(box["x"] + box["width"] * 0.2, middle)
+    shared_key_page.mouse.down()
+    shared_key_page.mouse.move(box["x"] + box["width"] * 0.6, middle, steps=5)
+    shared_key_page.mouse.up()
+    expect(link).to_have_attribute("href", re.compile(r"&x_min=[^&]+&x_max="))
+
+    with shared_key_page.expect_download() as download_info:
+        link.click()
+    assert Path(download_info.value.path()).read_bytes().startswith(b"%PDF")
+
+
 def test_the_legend_of_a_disabled_chart_hides_no_series(shared_key_page: Page) -> None:
     with _posted(shared_key_page):
         shared_key_page.get_by_role("button", name="Disable").click()
