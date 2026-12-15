@@ -359,6 +359,16 @@ async def test_an_int_input_takes_only_whole_numbers_marking_those_out_of_range(
         assert view.form.opening.value == 30
         assert widget.has_class("-invalid")  # past 23
 
+        view.form.opening.maximum = 40  # in code: what the user types next follows it
+        await pilot.press("backspace", "5")
+        await pilot.pause()
+        assert view.form.opening.value == 35
+        assert not widget.has_class("-invalid")
+        view.form.opening.minimum = 36
+        await pilot.press("backspace", "4")
+        await pilot.pause()
+        assert widget.has_class("-invalid")
+
 
 @define_view
 class _UnitsMainView(MainView):
