@@ -434,7 +434,8 @@ assert form.group.shown.options[0] == ("GROUP_00012", "GROUP_00012")
 - **The choice.** `value` and `value_changed` work as for a list without a search (see
   [Forms and their fields](building-views.md#forms-and-their-fields)). A click on a choice, or
   Enter, picks it and closes the list. Before an arrow key, Enter picks the current choice if the
-  list shows it, else the first one. The line of how many more is not a choice.
+  list shows it, else the first one. Enter counts all the text typed, also on the web, where the
+  list can still show the choices of an older text. The line of how many more is not a choice.
 - **The search.** `search` holds the text of the search field. Code can set it too. A study does
   not save it, but a session keeps it (see
   [Saving and loading state](building-views.md#saving-and-loading-state)). `search_text` is the

@@ -862,6 +862,11 @@ backends' modules included, can change in any release without an entry here.
   kept, opens in the browser also when the page was loaded in between. Before, it stayed closed
   until the page was loaded again.
 
+- On the web, Enter in the search field of a `ComboBoxView` always picks by the text typed. Before,
+  Enter pressed soon after typing picked from the list shown before the search, such as another
+  choice than the one typed. Pressed just as the new list came, it closed the list and picked
+  nothing.
+
 - On the web, a table's row of empty cells is as high as a row with text, as on Qt. Before, it was
   half as high, and hard to double-click in an editable table.
 

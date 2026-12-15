@@ -30,7 +30,7 @@ from composeui.webcore.webrenderer import (
 )
 from examples.webhello import Colour, GreetingStyle, HelloMainView
 from tests.buildings import SiteMainView, styled_site
-from tests.choices import Base, CheckedGroupMainView, ChoicesMainView
+from tests.choices import Base, CheckedGroupMainView, ChoicesMainView, GroupMainView
 from tests.filters import FiltersMainView
 from tests.webcore.support import (
     _HOSTILE,
@@ -125,6 +125,42 @@ def test_a_drop_down_list_s_choices_changed_as_it_opens_swap_without_its_search_
     assert _find(answer[0], f"{widget_id}-search") is None
     assert _swapped(answer[0], f"{widget_id}-summary").text == "Wall 5 (1)"
     assert _swapped(answer[0], f"{widget_id}-list").text.startswith("Wall 1 (1)Wall 2 (1)")
+    session.close()
+
+
+def test_enter_in_a_drop_down_list_s_search_picks_among_the_choices_its_text_finds() -> None:
+    view = GroupMainView()  # "wall 5" picked
+    session = WebSession(view)
+    group = view.form.group
+    widget_id = _field_id(group)
+    changes: list[str | None] = []
+    group.value_changed.connect(changes.append)
+
+    def enter(search: str) -> str:
+        # the search itself never posted: Enter came first
+        answer = session.handle_event(widget_id, "pick", {"search": search})
+        assert answer is not None
+        return answer[0]
+
+    fragments = enter("wall 1")  # the current choice not found: the first one
+    assert (group.value, changes, group.search) == ("wall 1", ["wall 1"], "wall 1")
+    assert _swapped(fragments, f"{widget_id}-summary").text == "Wall 1"
+    assert _swapped(fragments, f"{widget_id}-list").text == "Wall 1Wall 10Wall 11Wall 12"
+    assert _find(fragments, f"{widget_id}-search") is None  # the user is on it
+
+    group.value = "wall 11"
+    enter("wall 1")  # found, so kept, though not the first
+    assert (group.value, changes) == ("wall 11", ["wall 1"])
+
+    fragments = enter("roof")  # nothing found: nothing picked
+    assert (group.value, changes) == ("wall 11", ["wall 1"])
+    assert _swapped(fragments, f"{widget_id}-list").text == ""
+
+    # a page that still shows the search that the app took away
+    group.has_search = False
+    with pytest.raises(UnsupportedEventError):
+        enter("wall 12")
+    assert (group.value, changes) == ("wall 11", ["wall 1"])
     session.close()
 
 

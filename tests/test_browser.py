@@ -8747,6 +8747,8 @@ def test_a_combobox_s_search_takes_the_keys_and_its_list_closes_on_a_pick(
         expect(page.get_by_role("option", name="Wall 1", exact=True)).to_have_attribute(
             "aria-selected", "true"
         )
+        # htmx binds the choices that the pick swapped in once the swap has settled
+        expect(page.locator(".htmx-added")).to_have_count(0)
         with _posted(page):
             page.get_by_role("option", name="Wall 12").click()
         expect(group).to_have_text("Wall 12")
@@ -8760,6 +8762,49 @@ def test_a_combobox_s_search_takes_the_keys_and_its_list_closes_on_a_pick(
         search.click()
         page.keyboard.press("Tab")  # the choices are no stops of Tab: out of the combobox
         expect(search).to_be_hidden()
+        context.close()
+
+
+def test_enter_in_a_combobox_s_search_picks_by_its_text_before_the_list_shows_it(
+    browser: Browser,
+) -> None:
+    with _serve(WebApplication(build_main_view=GroupMainView).create_starlette_app()) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        held: list[Route] = []
+
+        def hold(route: Route) -> None:
+            if "event=search" in (route.request.post_data or ""):
+                held.append(route)  # the list stays the whole one, as with a slow server
+            else:
+                route.continue_()
+
+        page.route("**/_composeui/widget/**", hold)
+        page.goto("/")
+        group = page.get_by_role("button", name="Group")
+        search = page.get_by_role("searchbox", name="Search")
+        group.click()
+        search.press_sequentially("wall 12")
+        for _ in range(200):  # Playwright calls `hold` between calls
+            if len(held) > 0:
+                break
+            page.evaluate("() => new Promise(requestAnimationFrame)")
+        assert len(held) == 1
+        expect(page.get_by_role("option")).to_have_count(12)
+
+        search.press("Enter")
+        held.pop().continue_()
+        expect(group).to_have_text("Wall 12")
+        expect(search).to_be_hidden()  # closed on the pick
+
+        # nothing found: the list stays open, and the choice as it was
+        page.unroute("**/_composeui/widget/**")
+        group.click()
+        search.fill("roof")
+        search.press("Enter")
+        expect(page.get_by_role("option")).to_have_count(0)
+        expect(search).to_be_focused()
+        expect(group).to_have_text("Wall 12")
         context.close()
 
 

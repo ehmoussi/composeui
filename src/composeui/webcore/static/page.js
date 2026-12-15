@@ -715,8 +715,9 @@
     event.preventDefault();  /* nor does a search field clear its text */
   });
   /* a combobox with a search (`WebComboBoxRenderer`): the arrow keys move from its search
-     field through its choices, Enter in the field picks the choice selected, if shown, else
-     the first (Escape closes it, as any dropdown) */
+     field through its choices (Escape closes it, as any dropdown). Enter in the field posts
+     its text, by which the server picks: the choices shown can be those of an older text, or
+     swapped in but not yet taking a click, as htmx binds them only once the swap settles. */
   document.addEventListener("keydown", function (event) {
     var target = /** @type {HTMLElement} */ (event.target);
     var picker = target.closest("[data-picker]");
@@ -732,14 +733,21 @@
     } else if (event.key === "ArrowUp" && at >= 0) {
       /** @type {HTMLElement} */ (at === 0 ? search : options[at - 1]).focus();
     } else if (event.key === "Enter" && target === search) {
-      var picked = options.find(function (option) {
-        return option.getAttribute("aria-selected") === "true";
-      }) || options[0];
-      if (picked !== undefined) picked.click();
+      htmx.trigger(/** @type {Element} */ (picker.querySelector("[data-pick]")), "pick");
     } else {
       return;
     }
     event.preventDefault();
+  });
+  /* that pick closes the list once answered, unless nothing was found. The combobox is looked
+     for by its id: the answer may have swapped it whole. */
+  document.addEventListener("htmx:afterRequest", function (event) {
+    var id = event.detail.elt.dataset.pick;
+    if (id === undefined || event.detail.xhr.status !== 200) return;
+    var picker = document.getElementById(id);
+    var focused = /** @type {HTMLElement} */ (document.activeElement);
+    if (picker === null || !picker.contains(focused)) return;
+    if (picker.querySelector('[role="option"]') !== null) focused.blur();
   });
   /* such a combobox reports its list opened (`opened`) as the focus comes into it from
      outside, not as htmx gives the focus back to an element swapped in it, as the list

@@ -74,7 +74,10 @@ class _WebValuesRenderer(WebRenderer[ValuesViewLike[TValue]], Generic[TValue]):
             super().dispatch(event, form)
         # the field is named after the widget id, so two groups never share a radio set
         key = form.get(self.widget_id, "")
-        value = None if key == "" else self._view.deserialize_value(key)
+        self._pick(None if key == "" else self._view.deserialize_value(key))
+
+    def _pick(self, value: TValue | None) -> None:
+        """Take the user's choice, reported unless it's the current one."""
         if value == self._view.value:
             return
         with self.stop_refresh():
@@ -227,6 +230,10 @@ class WebComboBoxRenderer(_WebValuesRenderer[TValue]):
             ' aria-controls="{widget_id}-list" hx-trigger="input changed delay:{delay}ms, search"'
             ' hx-post="/_composeui/widget/{widget_id}" hx-vals=\'{{"event": "search"}}\''
             ' hx-swap="none" hx-sync="this:queue last" autocomplete="off"{disabled}></label>'
+            # posts Enter in the search field, with its text (`page.js`)
+            '<span hidden data-pick="{widget_id}" hx-trigger="pick"'
+            ' hx-post="/_composeui/widget/{widget_id}" hx-include="#{widget_id}-search"'
+            ' hx-vals=\'{{"event": "pick"}}\' hx-swap="none"></span>'
             "{list}</div></div>"
         ).format(
             root_attributes=self._root_attributes(oob=oob),
@@ -328,10 +335,26 @@ class WebComboBoxRenderer(_WebValuesRenderer[TValue]):
                 self._view.search = form.get("search", "")
             self._mark_parts("list")
             return
+        if event == "pick" and self._view.has_search:
+            self._pick_found(form.get("search", ""))
+            return
         super().dispatch(event, form)
         if self._view.has_search:
             # unchanged too: a stale page, shown again as the view is
             self._mark_parts("summary", "list")
+
+    def _pick_found(self, search: str) -> None:
+        """Pick as Enter in the search field does: the current choice if found, else the first.
+
+        By the text posted, not the choices that the page shows: those of an older search, when
+        the user presses Enter before the answer to their typing.
+        """
+        with self.stop_refresh():
+            self._view.search = search
+        keys = [key for key, _label in self._view.shown.options]
+        if len(keys) > 0 and self._view.serialize_value() not in keys:
+            self._pick(self._view.deserialize_value(keys[0]))
+        self._mark_parts("summary", "list")
 
 
 class MultiValuesViewLike(ViewLike, Protocol):
