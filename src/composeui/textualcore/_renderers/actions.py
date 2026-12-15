@@ -5,10 +5,9 @@ from __future__ import annotations
 import dataclasses
 import functools
 import threading
-from collections import deque
+from collections import Counter, deque
 from typing import TYPE_CHECKING, Any, TypeVar
 
-from textual.app import App, ComposeResult
 from textual.content import Content
 from textual.widgets import Footer
 from typing_extensions import assert_never, override
@@ -33,6 +32,7 @@ from composeui.core.view import (
 )
 from composeui.textualcore._renderers.controls import _BUTTON_VARIANTS
 from composeui.textualcore.textualrenderer import (
+    SharedKeysApp,
     TextualWidgetRenderer,
     _app_of,
     _call_on_app_thread,
@@ -55,6 +55,7 @@ from composeui.textualcore.widgets.composetoolbar import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
+    from textual.app import App, ComposeResult
     from textual.widget import Widget
 
     from composeui.core._views.navigation import NavigationHistory
@@ -139,22 +140,16 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
 
     @property
     def takes_input(self) -> bool:
-        """Whether the user may trigger the action: as its menu button, if any, shows it.
+        """Whether the user may trigger the action: shown and enabled.
 
-        And as its ribbon group, if any, shows it: shown and enabled.
-
-        The entry and its button (or its table) shown, the button enabled. A list opened
-        earlier can still offer an entry hidden since, as its key can.
+        As its ribbon group, if any, and its menu button (or its table), if any. A list
+        opened earlier can still offer an entry hidden since, as its key can.
         """
-        if not all(holder.is_visible and holder.is_enabled for holder in self.holders):
+        if not all(view.is_visible and view.is_enabled for view in (self._view, *self.holders)):
             return False
         button = self.menu_button
-        if button is None:
-            return True
-        return (
-            self._view.is_visible
-            and not button.is_disabled
-            and all(node.display for node in button.ancestors_with_self)
+        return button is None or (
+            not button.is_disabled and all(node.display for node in button.ancestors_with_self)
         )
 
     def _refresh_label(
@@ -191,6 +186,7 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
         if self.button is not None:
             button = self.button
             _call_on_app_thread(_app_of(button), lambda: setattr(button, "display", value))
+        self.refresh_key()
 
     def _refresh_button_enabled(
         self, _view: ActionView, _rendered_object: ActionView, value: bool
@@ -198,6 +194,12 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
         if self.button is not None:
             button = self.button
             _call_on_app_thread(_app_of(button), lambda: setattr(button, "disabled", not value))
+        self.refresh_key()
+
+    def refresh_key(self) -> None:
+        """Show in the footer the action that has its key now, if several share it."""
+        if self.app is not None:
+            _call_on_app_thread(self.app, self.app.refresh_shared_keys)
 
     def _refresh_button_tooltip(
         self, _view: ActionView, _rendered_object: ActionView, value: str
@@ -392,6 +394,16 @@ def _to_textual_key(shortcut: str) -> str:
 _FILE_DIALOG_ACTIONS = (OpenFileAction, PickFileAction, SaveAction, SaveAsAction)
 
 
+def _takes_input(action_view: ActionView) -> bool:
+    renderer = action_view.renderer
+    assert isinstance(renderer, TextualActionRenderer)
+    return renderer.takes_input
+
+
+def _key_of(action_view: ActionView) -> str | None:
+    return None if action_view.shortcut is None else _to_textual_key(action_view.shortcut)
+
+
 def _register_actions(app: _ComposeUIApp, root: View) -> None:
     """Turn every `ActionView` with a shortcut into a key binding, discoverable via `Footer`.
 
@@ -413,7 +425,7 @@ def _register_actions(app: _ComposeUIApp, root: View) -> None:
         views.extend(current.children_views)
 
 
-class _ComposeUIApp(App[None]):
+class _ComposeUIApp(SharedKeysApp):
     # A frame of a tone takes its class (see `_TextualLayoutRenderer`): rules of the app, not
     # of a widget, as a row, a column and a grid are other widgets. Textual has no info color.
     CSS = """
@@ -435,7 +447,14 @@ class _ComposeUIApp(App[None]):
         self._file_workers_lock = threading.Lock()
         self._history: NavigationHistory | None = None
         self._ribbon: TextualRibbonRenderer | None = None
+        #: the actions that have a shared key, as the footer shows them
+        self._shared_keys_holders: frozenset[str] = frozenset()
         super().__init__()
+        # Textual shares the lists of its own keys, such as Ctrl+Q, between a process's apps:
+        # an action bound to one would stay bound in the next app, which doesn't know it
+        self._bindings.key_to_bindings = {
+            key: list(bindings) for key, bindings in self._bindings.key_to_bindings.items()
+        }
 
     def tick_autosave(self) -> None:
         """Tick the main view's autosave, unless a file action's worker runs.
@@ -465,6 +484,10 @@ class _ComposeUIApp(App[None]):
         self.title = self._view.title
         _refresh_tree(self._view)
         _register_actions(self, self._view)
+        # whatever shows or hides an action's button: its container, its page, its tab
+        self.screen.screen_layout_refresh_signal.subscribe(
+            self._root, lambda _screen: self._show_shared_keys()
+        )
         autosave = self._view._autosave  # noqa: SLF001 (the app's start took it)
         if autosave is not None:
             self.set_interval(type(self._view).autosave_interval, self.tick_autosave)
@@ -509,16 +532,48 @@ class _ComposeUIApp(App[None]):
         assert self._ribbon is not None  # bound with it
         self._ribbon.open_first()
 
+    @override
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Leave the key of an action hidden or disabled to one that shares it, as Qt does.
+
+        Without one, the key stays the action's, in the footer too, and does nothing.
+        """
+        if action == "trigger":
+            action_view = self.registered_actions[str(parameters[0])]
+            return _takes_input(action_view) or not any(
+                _key_of(other) == _key_of(action_view) and _takes_input(other)
+                for other in self.registered_actions.values()
+            )
+        return super().check_action(action, parameters)
+
+    @override
+    def refresh_shared_keys(self) -> None:
+        # later: a view stores a new value after its renderer showed it
+        self.call_later(self._show_shared_keys)
+
+    def _show_shared_keys(self) -> None:
+        """Show in the footer the action that each shared key runs, if one changed.
+
+        Only then: the footer makes all its widgets again.
+        """
+        counts = Counter(_key_of(view) for view in self.registered_actions.values())
+        holders = frozenset(
+            action_id
+            for action_id, view in self.registered_actions.items()
+            if counts[_key_of(view)] > 1 and _takes_input(view)
+        )
+        if holders != self._shared_keys_holders:
+            self._shared_keys_holders = holders
+            # the footer's screen, even under a dialog
+            self._root.screen.refresh_bindings()
+
     def action_trigger(self, action_id: str) -> None:
         self.trigger(self.registered_actions[action_id])
 
     def trigger(self, action_view: ActionView) -> None:
         """Trigger an action from its key binding or its toolbar button."""
-        renderer = action_view.renderer
         # its key stays bound while its button is disabled or its page hidden
-        if not action_view.is_enabled or (
-            isinstance(renderer, TextualActionRenderer) and not renderer.takes_input
-        ):
+        if not _takes_input(action_view):
             return
         if isinstance(action_view, _FILE_DIALOG_ACTIONS):
             # `ask_open_filepath`/`ask_save_filepath` block waiting for a modal file
@@ -583,7 +638,18 @@ class TextualRibbonGroupRenderer(_TextualNoopRenderer[RibbonGroup]):
 
     def __init__(self, view: RibbonGroup) -> None:
         super().__init__(view)
-        self._refresh_dispatcher.update({"title": self._noop})
+        self._refresh_dispatcher.update(
+            {
+                "title": self._noop,
+                "is_visible": self._refresh_keys,
+                "is_enabled": self._refresh_keys,
+            }
+        )
+
+    @staticmethod
+    def _refresh_keys(view: RibbonGroup, _rendered_object: RibbonGroup, _value: bool) -> None:
+        for action in _actions_of(view):
+            action.refresh_key()
 
 
 class TextualRibbonTabRenderer(TextualWidgetRenderer[RibbonTab, ComposeToolbarButton]):

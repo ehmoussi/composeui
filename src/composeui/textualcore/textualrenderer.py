@@ -6,9 +6,11 @@ import asyncio
 import functools
 import sys
 import threading
+from abc import abstractmethod
 from collections import deque
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
 
+from textual.app import App
 from textual.content import Content
 from textual.types import NoActiveAppError
 from typing_extensions import override
@@ -20,7 +22,6 @@ from composeui.textualcore.widgets.composeenlarge import Enlargeable, put_back_i
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from textual.app import App
     from textual.widget import AwaitMount, Widget
 
 
@@ -90,6 +91,14 @@ def _ensure_event_loop() -> None:
 ROW_INVALID_CLASS = "-row-invalid"
 #: the least rows of a view that fills its column (`FILL`): a terminal has few rows to spare
 FILLED_MIN_ROWS = 8
+
+
+class SharedKeysApp(App[None]):
+    """An app whose actions can share a key: the one shown and enabled has it."""
+
+    @abstractmethod
+    def refresh_shared_keys(self) -> None:
+        """Show which action has each shared key, once a view is enabled or disabled."""
 
 
 class TextualWidgetRenderer(Renderer[TView, TWidget]):
@@ -190,6 +199,9 @@ class TextualWidgetRenderer(Renderer[TView, TWidget]):
     def _refresh_attribute_if_mounted(self, attr_name: str, value: Any) -> None:
         if not self._is_waiting_to_mount():
             super().refresh_attribute(attr_name, value)
+            app = self._get_app()
+            if attr_name == "is_enabled" and isinstance(app, SharedKeysApp):
+                app.refresh_shared_keys()  # an action's button can be in the widget
 
     @staticmethod
     def _refresh_visible(_view: TView, rendered_object: TWidget, value: bool) -> None:

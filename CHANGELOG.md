@@ -808,6 +808,12 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On Textual and the web, a shortcut that two actions share runs the one shown, such as a Stop
+  shown in place of Run, as on Qt. Before, it did nothing on the web when the hidden one came
+  first in the page. On Textual, the first action kept the key: hidden, it ran all the same.
+  The shortcut of a hidden action of a menu or a toolbar does nothing on Textual now, as on Qt
+  and the web.
+
 - A status bar's message on a page not built yet clears on Qt's GUI thread, and on the web
   under the session's lock, with the session's other changes. Before, its timer cleared it on
   its own thread. A reactive method that read the message ran there too, and on the web the
