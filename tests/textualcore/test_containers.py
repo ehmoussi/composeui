@@ -18,14 +18,20 @@ from textual.widgets import (
     Label,
     TabPane,
 )
+from textual.widgets._markdown import MarkdownH1
+from textual.widgets._select import SelectOverlay
 from textual.widgets.collapsible import CollapsibleTitle
 
 from composeui.core.application import _add_reference_to_signals
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    ComboBoxView,
     Frame,
     LabelView,
+    ListView,
     MainView,
+    MarkdownView,
+    TableView,
     TabPage,
     TabView,
     Tone,
@@ -36,6 +42,7 @@ from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composecollapsible import ComposeCollapsible
 from composeui.textualcore.widgets.composeconsole import ComposeConsoleBox
+from composeui.textualcore.widgets.composefiltertable import ComposeFilterBar
 from composeui.textualcore.widgets.composeformdialog import ComposeFormDialog
 from composeui.textualcore.widgets.composesplitter import ComposeSplitter, SplitterHandle
 from composeui.textualcore.widgets.composetabbedcontent import ComposeTabbedContent
@@ -674,6 +681,38 @@ async def test_a_view_textual_doesn_t_render_is_left_out_of_its_container() -> N
         assert view.form.skipped.renderer is None  # a row whose field Textual doesn't register
         assert _widget(view.form) in _field_widget(view.form.shown.renderer).ancestors
         assert len(_widget(view.toolbar).query(ComposeToolbarButton)) == 1
+
+
+@define_view
+class _SurveyMainView(MainView):
+    parts: ListView[View] = Factory(ListView)
+
+
+@pytest.mark.asyncio
+async def test_a_record_changed_as_its_list_mounts_it_shows_the_change_once_mounted() -> None:
+    view = _SurveyMainView()
+    app = _app_of(view)
+    group = ComboBoxView[str](has_search=True)
+    notes = MarkdownView()
+    rooms = TableView(headers=["Room", "Level"], rows=[["Hall", "0"]])
+
+    async with app.run_test(size=(100, 40)) as pilot:
+        await pilot.pause()
+        view.parts.item_views = [group, notes, rooms]
+        # in the app, their own parts not built yet
+        widgets = [_widget(part) for part in (group, notes, rooms)]
+        assert [(w.is_attached, w.is_mounted) for w in widgets] == [(True, False)] * 3
+        group.values = {"Wall 1": "wall 1", "Wall 2": "wall 2", "Roof": "roof"}
+        group.search = "wall"
+        notes.text = "# Survey"
+        rooms.filterable_columns = [0]
+        await pilot.pause()
+
+        options = _widget(group).query_one(SelectOverlay).options
+        assert [str(option.prompt) for option in options] == ["Wall 1", "Wall 2"]
+        assert len(_widget(notes).query(MarkdownH1)) == 1
+        bar = _widget(rooms).query_one(ComposeFilterBar)
+        assert (bar.display, bar.column.value) == (True, 0)
 
 
 @pytest.mark.asyncio

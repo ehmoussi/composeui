@@ -269,8 +269,6 @@ class TextualListRenderer(TextualWidgetRenderer["ListView[Any]", ComposeList]):
         for dialog in _dialogs_of([record for record in view.item_views if record not in value]):
             dialog.close_screen()
         widgets = TextualListRenderer._widgets(value)
-        if not column.is_attached:
-            return  # put in step once mounted
         for child in list(column.children):
             if child not in widgets:
                 child.remove()  # its record is gone
@@ -351,11 +349,9 @@ class TextualTabPageRenderer(TextualWidgetRenderer[TabPage, TabPane]):
             )
 
     @staticmethod
-    def _tabs(pane: TabPane) -> ComposeTabbedContent | None:
-        """Get the tabs `pane` is a tab of, once mounted."""
-        if not pane.is_attached:
-            return None
-        return next((a for a in pane.ancestors if isinstance(a, ComposeTabbedContent)), None)
+    def _tabs(pane: TabPane) -> ComposeTabbedContent:
+        """Get the tabs `pane` is a tab of: it is mounted, as a pane takes no state before."""
+        return next(a for a in pane.ancestors if isinstance(a, ComposeTabbedContent))
 
     @staticmethod
     def _refresh_title(view: TabPage, rendered_object: TabPane, value: str) -> None:
@@ -368,19 +364,17 @@ class TextualTabPageRenderer(TextualWidgetRenderer[TabPage, TabPane]):
 
     @staticmethod
     def _show_label(pane: TabPane, label: Content) -> None:
-        tabs = TextualTabPageRenderer._tabs(pane)
-        if tabs is not None:
-            tabs.get_tab(pane).label = label
+        TextualTabPageRenderer._tabs(pane).get_tab(pane).label = label
 
     @staticmethod
     def _refresh_tab_visible(_view: TabPage, rendered_object: TabPane, value: bool) -> None:
         # not the pane's own display: only the current tab's pane shows
         tabs = TextualTabPageRenderer._tabs(rendered_object)
-        if tabs is not None and rendered_object.id is not None:
-            if value:
-                tabs.show_tab(rendered_object.id)
-            else:
-                tabs.hide_tab(rendered_object.id)
+        assert rendered_object.id is not None  # given by `render`
+        if value:
+            tabs.show_tab(rendered_object.id)
+        else:
+            tabs.hide_tab(rendered_object.id)
 
     @staticmethod
     def _refresh_tab_enabled(_view: TabPage, rendered_object: TabPane, value: bool) -> None:

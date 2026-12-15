@@ -27,9 +27,12 @@ from textual.widgets._select import SelectCurrent
 from composeui.core.registry import RendererType, create_renderer
 from composeui.core.renderer import NoRenderedObjectError, RendererContainer
 from composeui.core.view import (
+    InputView,
     LabelView,
     MainView,
     View,
+    child,
+    define_view,
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
@@ -324,6 +327,26 @@ def test_a_job_that_ends_before_the_app_runs_gives_its_result() -> None:
     assert not app.is_running
     assert results == [True]
     assert not view.jobs.is_running
+
+
+@define_view
+class _PipeNameMainView(MainView):
+    name: InputView = child(InputView)
+
+
+@pytest.mark.asyncio
+async def test_a_field_filled_before_the_app_runs_shows_its_text_once_it_does() -> None:
+    view = _PipeNameMainView()
+    app = _app_of(view)
+    field = _widget(view.name)
+    assert isinstance(field, Input)
+
+    # e.g. by a job of `loaded` that ended before the view was rendered
+    view.name.text = "DN 100"
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        assert field.value == "DN 100"
 
 
 def _textual_widgets_of(view: View) -> list[object]:

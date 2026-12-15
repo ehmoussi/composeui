@@ -884,6 +884,13 @@ backends' modules included, can change in any release without an entry here.
   Before, a view that fills in the shown tab ended below the page's card on a short window,
   and the stacked panes of a narrow splitter covered the status bar.
 
+- On Textual, an app starts when a job of `loaded` ends before the app runs and fills a field,
+  such as an `InputView`'s text or a table's search. Before, the app stopped at its start with
+  a `NoActiveAppError`.
+
+- On Textual, a drop-down list that code adds to a `ListView` and then changes in the same
+  callback shows the change. Before, the change failed with a `NoMatches` error.
+
 - On Textual, the page scrolls to the views under a long table in a page, a tab, or a
   `VerticalView`. Before, the table took more lines than the page had, and the views under it
   stayed out of reach. There, a table is now as tall as its rows, but not taller than the
