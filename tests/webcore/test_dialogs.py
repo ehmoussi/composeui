@@ -424,6 +424,28 @@ def test_a_dialog_of_a_page_not_built_follows_the_containers_around_it(container
     session.close()
 
 
+@pytest.mark.parametrize("refused", ["closed dialog", "hidden content"])
+def test_a_dialog_of_a_hidden_container_refuses_what_it_does_not_show(refused: str) -> None:
+    view = _BoxesMainView()
+    session = WebSession(view)
+    session.open_route("boxes")
+    box = view.router.boxes.outer
+    rename = box.inner.rename
+    box.is_visible = False
+    rename.open()
+    _type_name(session, rename, "Pump")
+
+    if refused == "closed dialog":
+        rename.is_visible = False
+    else:
+        rename.content.is_visible = False  # around the field, in the dialog
+
+    with pytest.raises(UnsupportedEventError):
+        _type_name(session, rename, "Valve")
+    assert rename.content.name.text == "Pump"
+    session.close()
+
+
 def test_a_record_s_dialog_on_a_page_not_built_follows_its_list_and_its_record() -> None:
     view = _BoxesMainView()
     machines = view.router.boxes.machines

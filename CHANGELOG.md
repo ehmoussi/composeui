@@ -850,6 +850,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, a dialog that the app opens from a hidden container takes the user's input, as on Qt
+  and Textual. Before, it showed, but the text typed in it was refused, and OK accepted the dialog
+  without it.
+
 - On the web, a dialog that the app replaced on a page or a tab not shown yet, or whose record it
   deleted there, takes no more input and answers, and leaves the browser once that page or tab
   shows. Before, it took them until the session ended.
