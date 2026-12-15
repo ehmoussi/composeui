@@ -13,6 +13,7 @@ from textual.widgets import Footer
 from typing_extensions import assert_never, override
 
 from composeui.core._views.actions import OpenFileAction, SaveAction, SaveAsAction
+from composeui.core.jobs import FOLLOW_SECONDS
 from composeui.core.renderer import Renderer, ViewLike
 from composeui.core.view import (
     ActionView,
@@ -468,6 +469,13 @@ class _ComposeUIApp(SharedKeysApp):
         if autosave is not None and not runs_file_action:
             autosave.tick()
 
+    def follow_others(self) -> None:
+        """Emit what other sessions changed, unless a file action runs (`tick_autosave`)."""
+        with self._file_workers_lock:
+            runs_file_action = self._file_workers > 0
+        if not runs_file_action:
+            self._view.jobs._catch_up()  # noqa: SLF001 (the backends take them for the session)
+
     def _run_file_action(self, action_view: ActionView) -> None:
         try:
             action_view.triggered.emit()
@@ -492,6 +500,8 @@ class _ComposeUIApp(SharedKeysApp):
         if autosave is not None:
             self.set_interval(type(self._view).autosave_interval, self.tick_autosave)
             autosave.ask_restore()  # once mounted: its question is a screen
+        if self._view.jobs.follows_others:
+            self.set_interval(FOLLOW_SECONDS, self.follow_others)
         for callback in self.mounted_callbacks:
             callback()
 

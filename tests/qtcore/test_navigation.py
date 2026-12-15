@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 from typing import TYPE_CHECKING
 
-from qtpy.QtCore import QEvent, QObject, Qt
+from qtpy.QtCore import QEvent, QEventLoop, QObject, Qt, QTimer
 from qtpy.QtGui import QKeySequence
 from qtpy.QtWidgets import (
     QApplication,
@@ -13,6 +14,7 @@ from qtpy.QtWidgets import (
     QLabel,
     QMainWindow,
     QMessageBox,
+    QPushButton,
     QStackedWidget,
     QStatusBar,
     QToolBar,
@@ -21,11 +23,19 @@ from qtpy.QtWidgets import (
 from typing_extensions import override
 
 from composeui.core.application import _add_reference_to_signals
+from composeui.core.reactivity import reactive, start_reactions
 from composeui.core.registry import RendererType
+from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, shared, table
 from composeui.core.view import (
+    ButtonView,
+    InputView,
+    MainView,
     Router,
     StreamContent,
+    child,
+    define_view,
 )
+from composeui.qtcore._renderers import navigation
 from composeui.qtcore._renderers.navigation import QtMainRenderer, QtMainWindow
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qsidebar import QSidebar
@@ -384,3 +394,62 @@ def test_a_url_opens_in_the_desktop_s_browser(
 
     assert launched == [HELP_URL]
     assert view.notification.message == ""
+
+
+class _Runs(SqliteTable):
+    create = "CREATE TABLE run(name TEXT NOT NULL);"
+
+
+@define_view
+class _RunsMainView(MainView):
+    count: InputView = child(InputView)
+    summary: InputView = child(InputView)  # saved in the study
+    export: ButtonView = child(ButtonView, text="Export")
+
+    @reactive
+    def summarize(self) -> None:
+        self.summary.text = f"Runs: {self.count.text}"
+
+
+def test_another_thread_s_write_during_a_callback_s_dialog_leaves_the_study_saved(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The dialog's event loop runs the timer inside the callback's batch."""
+    monkeypatch.setattr(navigation, "FOLLOW_SECONDS", 0.05)
+
+    class Data(SqliteDatabase):  # its own: the process keeps one per class
+        runs = table(_Runs)
+
+    class Model(DatabaseModel):
+        data = shared(Data)
+
+    main_view = _RunsMainView()
+    start_reactions(main_view)
+    with contextlib.closing(Model()) as model, contextlib.closing(Model()) as other:
+        main_view.jobs.set_model(model)
+
+        def count() -> None:
+            main_view.count.text = str(len(model.data.runs.fetch_column("SELECT name FROM run")))
+
+        def ask_file() -> None:
+            with other.data.runs.connection() as db:
+                db.execute("INSERT INTO run VALUES ('solver')")
+            renderer = main_view.renderer
+            assert isinstance(renderer, QtMainRenderer)
+            # as a file dialog's, until the timer has ticked in it
+            loop = QEventLoop()
+            renderer._follow_timer.timeout.connect(loop.quit)  # noqa: SLF001 (the tick to wait for)
+            loop.exec()
+
+        model.data.runs.changed.connect(count)
+        main_view.export.clicked.connect(ask_file)
+        main_view.render(RendererType.QT)
+        qtbot.addWidget(_widget(main_view))
+        main_view._mark_saved()  # noqa: SLF001 (as the app's start does)
+        button = _qt_widget(main_view.export)
+        assert isinstance(button, QPushButton)
+        QTimer.singleShot(0, button.click)  # in the app's event loop, as the user's
+
+        qtbot.waitUntil(lambda: main_view.summary.text == "Runs: 1")
+
+        assert not main_view.has_unsaved_changes()

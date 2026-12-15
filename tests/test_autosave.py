@@ -973,6 +973,19 @@ def test_the_folder_of_the_autosaves_is_the_user_s_data_directory(
     assert data_directory() == expected
 
 
+class _CatchingUpModel(Model):
+    """A model that counts the looks at what other threads wrote."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.catch_ups = 0
+
+    @override
+    def _take_others_changes(self) -> list[Callable[[], None]]:
+        self.catch_ups += 1
+        return []
+
+
 @pytest.mark.asyncio
 async def test_textual_doesn_t_tick_while_a_file_action_may_be_replacing_the_study() -> None:
     pytest.importorskip("textual_fspicker")
@@ -984,6 +997,8 @@ async def test_textual_doesn_t_tick_while_a_file_action_may_be_replacing_the_stu
     application.run()
     main_view = application.main_view
     main_view.note.text = "draft"
+    model = _CatchingUpModel()
+    main_view.jobs.set_model(model)
     main_view.render(RendererType.TEXTUAL)
     assert isinstance(main_view.renderer, TextualMainRenderer)
     app = main_view.renderer.app
@@ -1000,9 +1015,14 @@ async def test_textual_doesn_t_tick_while_a_file_action_may_be_replacing_the_stu
         app.tick_autosave()
         _autosave_of(main_view).wait()
         assert not (folder / "record.json").exists()
+        # nor does it take the other threads' writes, whose callbacks change the views
+        app.follow_others()
+        assert model.catch_ups == 0
 
         await pilot.press("escape")
         await app.workers.wait_for_complete()
+        app.follow_others()
+        assert model.catch_ups == 1
         app.tick_autosave()
         _autosave_of(main_view).wait()
         assert (folder / "record.json").exists()

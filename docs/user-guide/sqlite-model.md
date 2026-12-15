@@ -246,17 +246,19 @@ bob.close()
   the new sessions don't see each other's writes.
 - **Writes take turns.** The threads of every session take turns on its connection, as the
   threads of one session do. `reading` reads without waiting, during a write too.
-- **Every session follows.** After a commit, the tables' `changed` is emitted at once in the
-  session that wrote, as for a `per_session` database. A write runs no code of the other
-  sessions, and costs the same however many sessions are open. Each other session emits the
-  `changed` of the tables that changed at its next request, such as a click, on its own
-  thread. It emits each table's `changed` once, however many writes were made since. On the
-  web, the page also asks for the changes every 2 seconds, and shows them. These asks don't
-  keep the session: after `session_idle` or `session_ttl` without the user's own request, the
-  page stops asking and says so. It shows the changes at the user's next request. To keep the
-  session while its page is open, see `MainView.keeps_live` in
-  [Serve the app to other users](running-the-app.md#serve-the-app-to-other-users). A model
-  that no app shows, such as in a test, emits them at `Jobs.wait`.
+- **Every session follows.** After a commit, the tables' `changed` is emitted at once in the session
+  that wrote, as for a `per_session` database. A write runs no code of the other sessions, and costs
+  the same however many sessions are open. Each other session emits the `changed` of the tables that
+  changed within 2 seconds, on its own thread. It emits each table's `changed` once, however many
+  writes were made since. What its callbacks change isn't an
+  [unsaved change](building-views.md#unsaved-changes) of its user's. On Qt and Textual, the app has
+  one session, which follows the writes of other threads made through another model, in the same
+  way. On the web, the session emits them at its next request, such as a click, and the page asks
+  for them every 2 seconds. These asks don't keep the session: after `session_idle` or `session_ttl`
+  without the user's own request, the page stops asking and says so. It shows the changes at the
+  user's next request. To keep the session while its page is open, see `MainView.keeps_live` in
+  [Serve the app to other users](running-the-app.md#serve-the-app-to-other-users). A model that no
+  app shows, such as in a test, emits them at `Jobs.wait`.
 - **Not a sync of users' edits.** `changed` says that a table changed: the session reads it
   again. Two users can edit the same row: the last write wins, unless a constraint refuses it
   (`RefusedError`). To refuse a write based on rows that changed since the user read them,

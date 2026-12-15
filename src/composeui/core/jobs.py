@@ -59,6 +59,10 @@ _CURRENT = threading.local()
 #: seconds between two looks of a job waiting for a slot at whether it was canceled
 _SLOT_POLL = 0.1
 
+#: seconds between two looks of a Qt or Textual app at what other sessions changed, such as
+#: the writes of another thread on a shared database (`Jobs.follows_others`)
+FOLLOW_SECONDS = 2.0
+
 #: seconds between two looks of `Jobs.wait` at its `until()` while no result comes
 _UNTIL_POLL = 0.05
 
@@ -104,6 +108,13 @@ def _as_main_thread(callback: Callable[[], None]) -> None:
         callback()
     finally:
         _CURRENT.job = job
+
+
+@batch()
+def _call_all(callbacks: Sequence[Callable[[], None]]) -> None:
+    """Call each of `callbacks`, the reactive methods running once after them all."""
+    for callback in callbacks:
+        callback()
 
 
 def _check_main_thread(method: str) -> None:
@@ -1314,7 +1325,8 @@ class Jobs:
     def follows_others(self) -> bool:
         """Tell whether other sessions' changes reach this one, e.g. a shared database's writes.
 
-        The session takes them at its requests (`_catch_up`): its web page asks for them.
+        The session takes them with `_catch_up`: at its requests on the web, where its page
+        asks for them, and every `FOLLOW_SECONDS` on Qt and Textual.
         """
         model = None if self._model is None else self._model()
         return model is not None and model._follows_others()  # noqa: SLF001 (its session's model)
@@ -1525,11 +1537,14 @@ class Jobs:
         """Emit, here, the changes other sessions made since the last call (`Model._catch_up`).
 
         E.g. a shared database's writes: each session takes them on its own thread, at its
-        own requests, and a write calls no other session's code.
+        own requests, and a write calls no other session's code. They aren't the user's
+        changes: a study without unsaved changes stays so. Call it outside a `batch`: the
+        reactive methods that it runs are over as the study is taken as saved.
         """
         model = None if self._model is None else self._model()
-        if model is not None:
-            model._catch_up()  # noqa: SLF001 (its session's model)
+        changes = [] if model is None else model._take_others_changes()  # noqa: SLF001 (its session's model)
+        if len(changes) > 0:
+            self._keep_saved(functools.partial(_call_all, changes))
 
     def _has_results_to_come(self) -> bool:
         """Get whether a job runs, or a result is on its way or queued, for `wait`."""
@@ -1700,12 +1715,19 @@ class Jobs:
         """Call `deliver`, what `job` gives the main thread.
 
         A job started with the study gives what the next start gives again, not the user's
-        change: a study without unsaved changes before is taken as saved after. The jobs its
+        change.
+        """
+        if job._is_the_study_s:  # noqa: SLF001 (the jobs' own bookkeeping)
+            self._keep_saved(deliver)
+        else:
+            deliver()
+
+    def _keep_saved(self, deliver: Callable[[], None]) -> None:
+        """Call `deliver`, whose changes aren't the user's.
+
+        A study without unsaved changes before is taken as saved after. The jobs that its
         callbacks start are the study's too.
         """
-        if not job._is_the_study_s:  # noqa: SLF001 (the jobs' own bookkeeping)
-            deliver()
-            return
         main_view = self._main_view()
         is_saved = main_view is not None and main_view._is_saved()  # noqa: SLF001 (the main view's study, which only the core and backends keep)
         with starting_study(self):
