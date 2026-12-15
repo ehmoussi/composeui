@@ -649,8 +649,7 @@ list took the id of a record deleted.
   path: its views take counter numbers.
 - **A field's number held already.** A dialog inside a page not built yet renders with the
   session. An app that replaces such a dialog before its page is built: the new dialog finds
-  its number held by the old one, and takes a counter number instead. The page shows the old
-  dialog until it reloads, as before.
+  its number held by the old one, and takes a counter number instead.
 - **A list's items.** A list's item wrapper, `<list id>-item-<number>`, takes a counter number as
   it is first sent. The list keeps each view it sent with its number until the next send, so a
   `delete` fragment names the wrapper of a view gone.
@@ -966,6 +965,13 @@ list took the id of a record deleted.
   app's views finds its new place, and the page not built that holds it now takes it over
   (`_BuiltWhenShown._hand_over`). So does the build of the page that the dialog left, whichever
   page the user shows first.
+- **A dialog replaced before its page is built.** The app can also replace a dialog there, or
+  delete its record: the walk then finds it nowhere, and the page keeps it. A post to it, or to a
+  view in it, asks the page whether it still holds it (`_BuiltWhenShown.holds`), and is refused
+  with 400. The app may put the dialog back meanwhile: it takes posts again. The build drops a
+  dialog gone as a list drops a record's (`_forget`): its answer deletes the dialog from the
+  browser's page, and adds the new one. A later view that holds the dropped dialog registers it
+  again as it renders it (`WebRenderer.render`), under the same id.
 - **Dialogs** render at the end of the page, outside the shown page's slot: a page not shown
   is not sent, and would take them with it. The browser opens a modal `<dialog>` only from a
   script: `page.js` opens each one swapped in shown, once. A button closes its dialog in the

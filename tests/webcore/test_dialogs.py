@@ -595,6 +595,115 @@ def test_a_dialog_moved_to_another_page_not_built_and_back_follows_its_container
     session.close()
 
 
+def _is_added(body: str, dialog_id: str) -> bool:
+    """Tell whether the answer `body` adds the dialog at the page's end, once."""
+    elements = _element(f'<div id="response">{body}</div>', "response").descendants
+    ends = [a for _, a in elements if a.get("hx-swap-oob") == "beforeend:#app"]
+    return (
+        len(ends) == 1
+        and body.count(f'id="{dialog_id}"') == 1
+        and "hx-swap-oob" not in _element(body, dialog_id).attributes
+    )
+
+
+def test_a_dialog_replaced_on_a_page_not_built_takes_no_post_and_goes_once_the_page_shows() -> None:
+    view = _BoxesMainView()
+    session = WebSession(view)
+    box = view.router.boxes.outer.inner
+    old = box.rename
+    old_id = _widget_id(old.renderer)
+    answers: list[str] = []
+    old.accepted.connect(lambda: answers.append("old"))
+    old.open()
+
+    box.rename = new = _RenameDialog()
+    new.accepted.connect(lambda: answers.append("new"))
+    new.open()
+    with pytest.raises(UnsupportedEventError):
+        _type_name(session, old, "Pump")
+    with pytest.raises(UnsupportedEventError):
+        session.handle_event(_widget_id(old.content.samples.renderer), "clear_filters", {})
+    with pytest.raises(UnsupportedEventError):
+        session.handle_event(old_id, "accept", {})
+    box.rename = old  # the app puts it back: it takes posts again
+    _type_name(session, old, "Valve")
+    box.rename = new
+
+    shown = session.handle_event(_widget_id(view.router.boxes.action.renderer), "triggered", {})
+    assert shown is not None
+    new_id = _widget_id(new.renderer)
+    assert _element(shown[0], old_id).attributes.get("hx-swap-oob") == "delete"
+    assert _is_added(shown[0], new_id)
+    assert session.handle_event(old_id, "accept", {}) is None
+    assert session.handle_event(_widget_id(old.content.name.renderer), "change", {}) is None
+    assert session.handle_event(new_id, "accept", {}) is not None
+    assert (old.content.name.text, answers) == ("Valve", ["new"])
+    session.close()
+
+
+def test_a_dialog_moved_to_a_tab_not_built_then_replaced_goes_once_the_tab_shows() -> None:
+    """The tab holds the dialog meanwhile, not its page, which is built and drops nothing."""
+    view = _BoxesMainView()
+    session = WebSession(view)
+    boxes, other = view.router.boxes, view.router.other
+    rename = boxes.outer.inner.rename
+    dialog_id = _widget_id(rename.renderer)
+    rename.open()
+    _open_page(session, other)
+    boxes.outer.inner = _InnerBox()
+    other.tabs.more.box.inner = _InnerBox(rename=rename)
+    _type_name(session, rename, "Pump")
+
+    other.tabs.more.box.inner = _InnerBox()
+    with pytest.raises(UnsupportedEventError):
+        _type_name(session, rename, "Valve")
+    shown = session.handle_event(_widget_id(other.tabs.renderer), "select", {"index": "1"})
+
+    assert shown is not None
+    assert _element(shown[0], dialog_id).attributes.get("hx-swap-oob") == "delete"
+    assert session.handle_event(dialog_id, "accept", {}) is None
+    assert rename.content.name.text == "Pump"
+    session.close()
+
+
+@pytest.mark.parametrize("is_by_address", [False, True])
+def test_the_dialog_of_a_record_deleted_on_a_page_not_built_goes_and_comes_back_with_it(
+    *, is_by_address: bool
+) -> None:
+    view = _BoxesMainView()
+    machines = view.router.boxes.machines
+    machines.items = ["Machine 1", "Machine 2"]
+    session = WebSession(view)
+    machine = machines.item_views[0]
+    assert isinstance(machine, Machine)
+    confirm_id = _widget_id(machine.confirm.renderer)
+    to_boxes = _widget_id(view.router.boxes.action.renderer)
+    to_home = _widget_id(view.router.home.action.renderer)
+    assert confirm_id in session.page_html()
+
+    machines.items = ["Machine 2"]
+    if is_by_address:
+        session.open_route("boxes")
+        assert confirm_id not in session.page_html()
+    else:
+        shown = session.handle_event(to_boxes, "triggered", {})
+        assert shown is not None
+        assert _element(shown[0], confirm_id).attributes.get("hx-swap-oob") == "delete"
+    assert session.handle_event(confirm_id, "accept", {}) is None
+
+    def give_back(_route: str) -> None:
+        machines.items = ["Machine 1", "Machine 2"]
+        machine.confirm.open()
+
+    view.router.route_changed.connect(give_back)
+    back = session.handle_event(to_home, "triggered", {})
+    assert back is not None
+    assert _is_added(back[0], confirm_id)
+    session.handle_event(confirm_id, "accept", {})
+    assert machines.items == ["Machine 2"]
+    session.close()
+
+
 def test_a_dialog_keeps_its_container_once_its_page_rendered_again_is_shown() -> None:
     view = _ToolsMainView()
     view.render(RendererType.WEB)
@@ -896,17 +1005,6 @@ def test_a_record_removed_before_the_page_is_sent_leaves_its_dialog_out_of_it() 
     assert first_id not in page
     assert page.count(f'id="{_widget_id(second.confirm.renderer)}"') == 1
     session.close()
-
-
-def _is_added(body: str, dialog_id: str) -> bool:
-    """Tell whether the answer `body` adds the dialog at the page's end, once."""
-    elements = _element(f'<div id="response">{body}</div>', "response").descendants
-    ends = [a for _, a in elements if a.get("hx-swap-oob") == "beforeend:#app"]
-    return (
-        len(ends) == 1
-        and body.count(f'id="{dialog_id}"') == 1
-        and "hx-swap-oob" not in _element(body, dialog_id).attributes
-    )
 
 
 def test_a_record_s_dialog_given_back_with_its_record_is_put_at_the_page_s_end_again() -> None:

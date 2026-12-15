@@ -1947,7 +1947,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
     @property
     @override
     def takes_events(self) -> bool:
-        return self._is_kept
+        return self._is_held
 
     _role = "source_table"
 

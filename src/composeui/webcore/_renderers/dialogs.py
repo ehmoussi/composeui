@@ -43,7 +43,7 @@ class WebDialogRenderer(WebRenderer[DialogView]):
     @property
     @override
     def takes_events(self) -> bool:
-        return self._is_kept
+        return self._is_held
 
     @property
     @override

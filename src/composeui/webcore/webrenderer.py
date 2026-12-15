@@ -170,6 +170,11 @@ class WebRenderer(Renderer[TView, str]):
                 target.renderers[widget_id] = self
                 self._target = target
             self._rendered_object = widget_id
+        elif self._target is not None and self._is_dropped:
+            # a record's view, new, that holds a view of one gone, or a dialog that its page
+            # dropped as it was built: the view is back
+            self._target.take_back(self)
+            self.came_back()
 
     @property
     def takes_events(self) -> bool:
@@ -178,7 +183,7 @@ class WebRenderer(Renderer[TView, str]):
             self.is_enabled
             and self._is_view_shown
             and (self.parent is None or self.parent.passes_events(self))
-            and self._is_kept
+            and self._is_held
         )
 
     def passes_events(self, _child: WebRenderer[Any]) -> bool:
@@ -250,6 +255,23 @@ class WebRenderer(Renderer[TView, str]):
             if renderer._is_dropped:  # noqa: SLF001 (a renderer of the same class)
                 return False
             renderer = renderer.parent
+        return True
+
+    @property
+    def _is_held(self) -> bool:
+        """Whether it is kept (`_is_kept`), and the app replaced no dialog around it (`holds`).
+
+        For a post: the page still shows a dialog replaced, until its delete goes out.
+        """
+        renderer: WebRenderer[Any] = self
+        while renderer.parent is not None:
+            if not renderer.parent.holds(renderer):
+                return False
+            renderer = renderer.parent
+        return self._is_kept
+
+    def holds(self, _child: WebRenderer[Any]) -> bool:
+        """Tell whether `_child`'s view is still in this one: not in a page not built yet alone."""
         return True
 
     @property
