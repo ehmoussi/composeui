@@ -323,7 +323,9 @@ class OkCancelDialogView(DialogView):
 
         `validator` returns the message to show, or None when it passes. Like a form's
         (`FormView.add_validator`), but about any view the dialog shows. It doesn't run
-        now: call `validate` for a first check. OK runs every check.
+        now: call `validate` for a first check. OK runs every check. Give the signals of
+        what the user changes to fix the value: a failing check disables OK until it runs
+        again, and without a signal, only a call to `validate` runs it.
         """
         self._checks.append(validator)
         for signal in signals:
