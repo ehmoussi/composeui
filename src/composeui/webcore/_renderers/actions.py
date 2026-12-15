@@ -117,6 +117,23 @@ class WebMenuRenderer(WebRenderer[Menu]):
         )
 
     @override
+    def render(self) -> None:
+        super().render()
+        # disabled with the menu, and in the page with it
+        self._adopt(self._view.children_views)
+
+    @property
+    @override
+    def _is_view_shown(self) -> bool:
+        # whatever its `is_visible` (see above)
+        return self.parent is None or self.parent._is_view_shown  # noqa: SLF001 (a renderer of this backend)
+
+    @override
+    def passes_events(self, _child: WebRenderer[Any]) -> bool:
+        # a table takes the events of its row menu's entries
+        return self.parent is None or self.parent.passes_events(self)
+
+    @override
     def to_html(self, *, oob: bool = False) -> Markup:
         oob_attribute = Markup(' hx-swap-oob="true"') if oob else ""
         has_save = any(isinstance(child, SaveAction) for child in self._view.children_views)
@@ -195,10 +212,8 @@ class WebThemeMenuRenderer(WebMenuRenderer):
         self._refresh_dispatcher.update({"title": self._ignore, "scheme": self._ignore})
 
     @override
-    def render(self) -> None:
-        super().render()
-        # its actions, in no page, then take no post: the menu is never shown (`is_visible`)
-        self._adopt(self._view.children_views)
+    def passes_events(self, _child: WebRenderer[Any]) -> bool:
+        return False  # its actions, in no page, take no post
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:

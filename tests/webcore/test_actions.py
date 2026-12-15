@@ -35,6 +35,7 @@ from composeui.core.view import (
 )
 from composeui.webcore._renderers.navigation import WebMainRenderer
 from composeui.webcore.changes import collect_dirty
+from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import (
     UnsupportedEventError,
@@ -518,6 +519,45 @@ def test_another_menu_is_a_dropdown_under_its_title() -> None:
     for action in (menu.zoom_in, menu.zoom_out):
         assert _element(dropdown, _action_id(action)).tag == "li"
     assert 'role="separator"' in dropdown
+
+
+@define_view
+class _ViewMenuMainView(MainView):
+    app_title = "Zoom"
+
+    view_menu: ViewMenu = child(ViewMenu, title="View")
+
+
+def test_a_menu_disabled_disables_its_actions() -> None:
+    main_view = _ViewMenuMainView()
+    session = WebSession(main_view)
+    menu = main_view.view_menu
+    zoom_id = _action_id(menu.zoom_in)
+    triggered = _count(menu.zoom_in.triggered)
+    session.handle_event(zoom_id, "triggered", {})
+    assert len(triggered) == 1
+
+    menu.is_enabled = False
+
+    button = _element(session.page_html(), zoom_id).descendants[0]
+    assert "disabled" in str(button)
+    with pytest.raises(UnsupportedEventError):  # a post of the page shown before
+        session.handle_event(zoom_id, "triggered", {})
+    assert len(triggered) == 1
+    session.close()
+
+
+def test_a_menu_of_a_page_hidden_refuses_its_actions() -> None:
+    main_view = _StudyMainView()
+    session = WebSession(main_view)
+    page = main_view.router.study
+    main_view.router.navigate("study")
+    session.page_html()
+    page.is_visible = False
+
+    with pytest.raises(UnsupportedEventError):  # a post of the page shown before
+        session.handle_event(_action_id(page.files.new), "triggered", {})
+    session.close()
 
 
 def test_a_menu_button_is_a_dropdown_of_its_actions_disabled_with_it() -> None:

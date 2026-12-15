@@ -1036,8 +1036,8 @@ list took the id of a record deleted.
   holds on one line. The pages' toolbar has a row of its own.
 - **A `ThemeMenu` draws nothing.** The header's own Theme menu offers the same choice, and the
   browser applies it before the body renders, so a reload never shows the other theme first.
-  The server never learns the choice: `WebThemeMenuRenderer` ignores `scheme`, and adopts its
-  actions so that the server refuses a post that names one.
+  The server never learns the choice: `WebThemeMenuRenderer` ignores `scheme`, and refuses a post
+  that names one of its actions (`passes_events`).
 - **The header's Theme menu in a new language.** The answer that changes the language swaps its
   button and the texts of its options (`hx-swap-oob="innerHTML"`), not the options: `page.js`
   marks the choice on them (`aria-pressed`), and the server doesn't know it.
