@@ -933,16 +933,15 @@ def test_the_next_server_waits_for_the_jobs_of_the_sessions_that_ended(tmp_path:
     jobs = session.main_view.jobs
     jobs.start(lambda _job: may_end.wait(10))  # it can't be saved: it ends
     store.keep_all()
+    lock_released = threading.Event()
+    jobs.after_workers(lock_released.set)  # called after the store's own callback
     try:
         with pytest.raises(FolderInUseError):
             _store(folder)
         readable = path.read_bytes()
     finally:
         may_end.set()
-    for _ in range(200):  # until its thread is over
-        if not jobs.has_workers:
-            break
-        time.sleep(0.05)
+    assert lock_released.wait(10)
     _store(folder).keep_all()
 
     assert readable == b"first"
