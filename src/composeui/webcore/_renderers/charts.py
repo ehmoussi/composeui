@@ -22,6 +22,7 @@ from composeui.core.view import (
     ChartRegion,
     ChartView,
     ColorLegendView,
+    DragMode,
     HeatmapGrid,
     HeatmapView,
     HistogramSeries,
@@ -30,7 +31,7 @@ from composeui.core.view import (
 )
 from composeui.webcore.markup import Html
 from composeui.webcore.rendertarget import SESSION_QUERY, TAB_QUERY
-from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer
+from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer, _icon
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -59,6 +60,11 @@ class ChartViewLike(ViewLike, Protocol):
     series_toggled: Signal[str, bool]
     region: ChartRegion | None
     region_changed: SignalNoArgs
+    show_toolbar: bool
+    drag_mode: DragMode | None
+    zoom_text: str
+    pan_text: str
+    reset_text: str
     height: int | None
 
 
@@ -227,9 +233,19 @@ def _query_range(query: Mapping[str, str], axis: str) -> tuple[float, float] | N
 class _RegionViewLike(ViewLike, Protocol):
     region: ChartRegion | None
     region_changed: SignalNoArgs
+    show_toolbar: bool
+    drag_mode: DragMode | None
+    zoom_text: str
+    pan_text: str
+    reset_text: str
 
 
 _RegionViewT = TypeVar("_RegionViewT", bound=_RegionViewLike)
+
+
+def _drag_name(mode: DragMode) -> str:
+    """Get a drag mode's name in the page, e.g. its icon's."""
+    return mode.name.lower()
 
 
 class _WebRegionRenderer(WebRenderer[_RegionViewT]):
@@ -245,6 +261,12 @@ class _WebRegionRenderer(WebRenderer[_RegionViewT]):
         super().__init__(view)
         self._region_number = 0
         self._refresh_dispatcher["region"] = self._refresh_region
+        self._refresh_dispatcher.update(
+            dict.fromkeys(
+                ("show_toolbar", "drag_mode", "zoom_text", "pan_text", "reset_text"),
+                self._mark_dirty,
+            )
+        )
 
     def _refresh_region(
         self, view: _RegionViewT, rendered_object: str, value: ChartRegion | None
@@ -260,6 +282,71 @@ class _WebRegionRenderer(WebRenderer[_RegionViewT]):
         region = (self._view.region or ChartRegion()).drawn(x_log=x_log, y_log=y_log)
         return json.dumps(
             {"number": self._region_number, "x": region.x, "y": region.y}, separators=(",", ":")
+        )
+
+    @override
+    def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        if event == "region" and self.is_enabled:
+            self._take_region(form)
+        elif event == "drag_mode" and self.is_enabled:
+            self._take_drag_mode(form)
+        else:
+            super().dispatch(event, form)
+
+    def _take_drag_mode(self, form: Mapping[str, str]) -> None:
+        """Keep what the user made a drag do.
+
+        The answer draws the figure again, though the page showed the mode at the click: an
+        answer on its way, drawn before it, would leave the page at the other mode.
+        """
+        modes = {_drag_name(mode): mode for mode in DragMode}
+        mode = modes.get(form.get("mode", ""))
+        if mode is None:
+            raise UnsupportedEventError(self, "drag_mode")
+        self._view.drag_mode = mode
+
+    @property
+    def _drag_mode(self) -> DragMode:
+        return self._view.drag_mode or DragMode.ZOOM
+
+    def _tools_html(self) -> Markup:
+        """Get the buttons that work the plot, before the image's, in the figure's corner.
+
+        The page's script shows a mode, and goes back to all the data, at the click.
+        """
+        view = self._view
+        modes = Markup("").join(
+            Html(
+                '<button id="{widget_id}-{name}" type="button"'
+                ' class="btn btn-ghost btn-xs btn-square join-item{active}"'
+                ' aria-label="{text}" title="{text}" aria-pressed="{pressed}"'
+                ' data-chart-mode="{name}" hx-post="/_composeui/widget/{widget_id}"'
+                ' hx-vals=\'{{"event": "drag_mode", "mode": "{name}"}}\' hx-swap="none"'
+                "{disabled}>{icon}</button>"
+            ).format(
+                widget_id=self.widget_id,
+                name=_drag_name(mode),
+                active=" btn-active" if mode is self._drag_mode else "",
+                text=text,
+                pressed="true" if mode is self._drag_mode else "false",
+                disabled=Markup("") if self.is_enabled else Markup(" disabled"),
+                icon=_icon(_drag_name(mode)),
+            )
+            for mode, text in ((DragMode.ZOOM, view.zoom_text), (DragMode.PAN, view.pan_text))
+        )
+        return Html(
+            '<div class="join">{modes}</div>'
+            '<button id="{widget_id}-reset" type="button"'
+            ' class="btn btn-ghost btn-xs btn-square" aria-label="{text}" title="{text}"'
+            " data-chart-reset{disabled}>{icon}</button>"
+        ).format(
+            modes=modes,
+            widget_id=self.widget_id,
+            text=view.reset_text,
+            disabled=Markup("")
+            if self.is_enabled and view.region is not None
+            else Markup(" disabled"),
+            icon=_icon("reset"),
         )
 
     def _take_region(self, form: Mapping[str, str]) -> None:
@@ -429,9 +516,6 @@ class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
 
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
-        if event == "region" and self.is_enabled:
-            self._take_region(form)
-            return
         if event == "range" and self.is_enabled:
             try:
                 low, high = float(form["low"]), float(form["high"])
@@ -447,6 +531,7 @@ class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
         # a click on the plot (see `charts.js`), at a point in the axes' values
         if event != "click" or not self.is_enabled:
             super().dispatch(event, form)
+            return
         try:
             x, y = float(form.get("x", "")), float(form.get("y", ""))
         except ValueError:
@@ -508,7 +593,8 @@ class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
         return _figure_html(
             self._root_attributes(oob=oob),
             view.title,
-            self._save_image_html() + self._enlarge_html(),
+            (self._tools_html() + self._save_image_html() if view.show_toolbar else Markup())
+            + self._enlarge_html(),
             self.widget_id,
             spec,
             self._description(),
@@ -517,20 +603,22 @@ class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
                 x_log=ChartView.is_x_log(view.x, view.categories, view.series),
                 y_log=view.y.is_log,
             ),
+            _drag_name(self._drag_mode),
             version=version,
             is_enabled=self.is_enabled,
         )
 
     def _save_image_html(self) -> Markup:
-        """Get the figure's corner: its image's download, in a format picked beside it."""
+        """Get the image's download, in a format picked beside it."""
         text = self._view.save_image_text
         if not chartimage.is_available():
             # no matplotlib: the page draws what it shows, as a PNG
             name = chartimage.image_name(self._view.title, "png")
             return Html(
-                '<button type="button" class="btn btn-ghost btn-xs" data-chart-png="{}">'
-                "{} (PNG)</button>"
-            ).format(name, text)
+                '<button type="button" class="btn btn-ghost btn-xs btn-square"'
+                ' aria-label="{text} (PNG)" title="{text} (PNG)" data-chart-png="{name}">'
+                "{icon}</button>"
+            ).format(name=name, text=text, icon=_icon("save"))
         return _image_download_html(self._resource_url(_image_path(self.widget_id)), text)
 
 
@@ -563,9 +651,9 @@ def _image_download_html(url: str, text: str) -> Markup:
         '<div class="join">'
         '<select class="select select-xs join-item w-auto" aria-label="Image format"'
         " data-chart-format>{options}</select>"
-        '<a class="btn btn-ghost btn-xs join-item" data-chart-image download'
-        ' href="{url}">{text}</a></div>'
-    ).format(options=options, url=url, text=text)
+        '<a class="btn btn-ghost btn-xs btn-square join-item" data-chart-image download'
+        ' href="{url}" aria-label="{text}" title="{text}">{icon}</a></div>'
+    ).format(options=options, url=url, text=text, icon=_icon("save"))
 
 
 def _figure_html(  # noqa: PLR0913 (the parts of a figure, each by its name)
@@ -577,6 +665,7 @@ def _figure_html(  # noqa: PLR0913 (the parts of a figure, each by its name)
     description: str,
     height: int | None,
     region: str,
+    drag: str,
     under: Markup = Markup(),  # noqa: B008 (an immutable, empty Markup)
     version: str | None = None,
     *,
@@ -586,8 +675,9 @@ def _figure_html(  # noqa: PLR0913 (the parts of a figure, each by its name)
 
     The plot is `height` pixels tall, or the page's own height, and shows `region`, unless the
     user changed it since (see `_WebRegionRenderer`); `under` goes under it. A plot of the
-    `version` shown takes the new points in place; without one, it is drawn again.
-    The legend of one that isn't `is_enabled` takes no click.
+    `version` shown takes the new points in place; without one, it is drawn again. `drag`
+    is what a drag does. A plot that isn't `is_enabled` takes no gesture, as on Qt, nor its
+    legend a click.
     """
     # the corner's controls at the end of the row, the title in the middle of the rest
     caption = _figure_caption(title)
@@ -602,9 +692,9 @@ def _figure_html(  # noqa: PLR0913 (the parts of a figure, each by its name)
     return Html(
         # a column: a card's figures are rows of images otherwise (daisyUI's `card`)
         '<figure {root_attributes} class="flex w-full flex-col gap-2">'
-        '<div class="flex w-full items-center gap-2">{caption}{corner}</div>'
+        '<div class="flex w-full items-center gap-1">{caption}{corner}</div>'
         '<div id="{widget_id}-plot" data-chart="{spec}" data-chart-region="{region}"'
-        " data-enlarge-body"
+        ' data-chart-drag="{drag}" data-enlarge-body'
         ' role="img" aria-label="{description}"'
         "{height_attributes}></div>{under}</figure>"
     ).format(
@@ -614,6 +704,7 @@ def _figure_html(  # noqa: PLR0913 (the parts of a figure, each by its name)
         widget_id=widget_id,
         spec=spec,
         region=region,
+        drag=drag,
         description=description,
         height_attributes=height_attributes,
         under=under,
@@ -626,6 +717,7 @@ class PieChartViewLike(ViewLike, Protocol):
     max_slices: int | None
     other_text: str
     hole: float
+    show_toolbar: bool
     save_image_text: str
     height: int | None
 
@@ -661,6 +753,7 @@ class WebPieChartRenderer(WebRenderer[PieChartViewLike]):
                     "max_slices",
                     "other_text",
                     "hole",
+                    "show_toolbar",
                     "save_image_text",
                     "height",
                 ),
@@ -679,7 +772,7 @@ class WebPieChartRenderer(WebRenderer[PieChartViewLike]):
         side = _PIE_SIDE if view.height is None else f"{int(view.height)}px"
         save_image_html = (
             _image_form_html(self.widget_id, view.save_image_text, self._target)
-            if chartimage.is_available()
+            if view.show_toolbar and chartimage.is_available()
             else Markup()
         )
         return Html(
@@ -748,7 +841,8 @@ def _image_form_html(widget_id: str, text: str, target: RenderTarget | None) -> 
         '<select class="select select-xs join-item w-auto" name="format"'
         ' aria-label="Image format">{options}</select>'
         "{session}{tab}"
-        '<button type="submit" class="btn btn-ghost btn-xs join-item">{text}</button></form>'
+        '<button type="submit" class="btn btn-ghost btn-xs btn-square join-item"'
+        ' aria-label="{text}" title="{text}">{icon}</button></form>'
     ).format(
         widget_id=widget_id,
         options=options,
@@ -763,6 +857,7 @@ def _image_form_html(widget_id: str, text: str, target: RenderTarget | None) -> 
         if target is None or target.tab is None
         else Html('<input type="hidden" name="{}" value="{}">').format(TAB_QUERY, target.tab),
         text=text,
+        icon=_icon("save"),
     )
 
 
@@ -815,6 +910,11 @@ class HeatmapViewLike(ViewLike, Protocol):
     clicked: Signal[int, int]
     region: ChartRegion | None
     region_changed: SignalNoArgs
+    show_toolbar: bool
+    drag_mode: DragMode | None
+    zoom_text: str
+    pan_text: str
+    reset_text: str
     height: int | None
 
 
@@ -907,12 +1007,10 @@ class WebHeatmapRenderer(_WebRegionRenderer[HeatmapViewLike]):
 
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
-        if event == "region" and self.is_enabled:
-            self._take_region(form)
-            return
         # a click on the plot (see `charts.js`), at a point in the axes' values
         if event != "click" or not self.is_enabled:
             super().dispatch(event, form)
+            return
         try:
             x, y = float(form.get("x", "")), float(form.get("y", ""))
         except ValueError:
@@ -944,14 +1042,12 @@ class WebHeatmapRenderer(_WebRegionRenderer[HeatmapViewLike]):
         legend = Html('<div class="flex w-full flex-col gap-1">{}</div>').format(
             color_legend_html(view.color_scale, view.legend_title, *(span or (None, None)))
         )
+        corner = self._tools_html() if view.show_toolbar else Markup()
         # matplotlib draws the image: no download without it
-        corner = (
-            _image_download_html(
+        if view.show_toolbar and chartimage.is_available():
+            corner += _image_download_html(
                 self._resource_url(_image_path(self.widget_id)), view.save_image_text
             )
-            if chartimage.is_available()
-            else Markup()
-        )
         return _figure_html(
             self._root_attributes(oob=oob),
             view.title,
@@ -961,7 +1057,9 @@ class WebHeatmapRenderer(_WebRegionRenderer[HeatmapViewLike]):
             self._description(),
             view.height,
             self._region_json(x_log=False, y_log=False),
+            _drag_name(self._drag_mode),
             legend,
+            is_enabled=self.is_enabled,
         )
 
 

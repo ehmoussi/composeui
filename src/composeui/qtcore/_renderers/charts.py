@@ -11,8 +11,9 @@ from typing_extensions import Protocol, override
 from composeui.core import chartimage
 from composeui.core.renderer import ViewLike
 from composeui.core.view import ChartView, HeatmapView, PieChartView
-from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
+from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer, TView, TWidget
 from composeui.qtcore.widgets.qchart import QChart
+from composeui.qtcore.widgets.qcharttoolbar import TOOLBAR_HEIGHT
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from composeui.qtcore.widgets.qheatmap import QHeatmap
 from composeui.qtcore.widgets.qpiechart import QPieChart
@@ -27,10 +28,12 @@ if TYPE_CHECKING:
         Axis,
         BarMode,
         ChartRegion,
+        DragMode,
         HeatmapGrid,
         ReferenceLine,
         Slice,
     )
+    from composeui.qtcore.widgets.qcharttoolbar import QChartToolbar
 
 
 class ChartViewLike(ViewLike, Protocol):
@@ -50,6 +53,11 @@ class ChartViewLike(ViewLike, Protocol):
     series_toggled: Signal[str, bool]
     region: ChartRegion | None
     region_changed: SignalNoArgs
+    show_toolbar: bool
+    drag_mode: DragMode | None
+    zoom_text: str
+    pan_text: str
+    reset_text: str
     height: int | None
 
 
@@ -57,7 +65,15 @@ class ChartViewLike(ViewLike, Protocol):
 _IMAGE_FILTERS = {"PDF (*.pdf)": "pdf", "SVG (*.svg)": "svg", "PNG (*.png)": "png"}
 
 
-class QtChartRenderer(QtWidgetRenderer[ChartViewLike, QChart]):
+class _QtFigureRenderer(QtWidgetRenderer[TView, TWidget]):
+    """A figure with a toolbar over it: its own height doesn't count the toolbar's."""
+
+    def _take_height(self) -> None:
+        """Make room for the toolbar, or take its room back, also while it is enlarged."""
+        self._grow(grows=self._enlarger is not None and self._enlarger.is_enlarged)
+
+
+class QtChartRenderer(_QtFigureRenderer[ChartViewLike, QChart]):
     def __init__(self, view: ChartViewLike) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
@@ -74,6 +90,11 @@ class QtChartRenderer(QtWidgetRenderer[ChartViewLike, QChart]):
                 "horizontal": self._refresh_horizontal,
                 "save_image_text": self._refresh_save_image_text,
                 "height": self._refresh_height,
+                "show_toolbar": self._refresh_show_toolbar,
+                "drag_mode": self._refresh_drag_mode,
+                "zoom_text": self._refresh_zoom_text,
+                "pan_text": self._refresh_pan_text,
+                "reset_text": self._refresh_reset_text,
                 # last: in the axes and over the data shown before it
                 "region": self._refresh_region,
             }
@@ -88,6 +109,7 @@ class QtChartRenderer(QtWidgetRenderer[ChartViewLike, QChart]):
             self._relay(self._view.range_selected, self._rendered_object.range_selected)
             self._connect(self._rendered_object.series_toggled, self._toggle_series)
             self._connect(self._rendered_object.region_changed, self._update_region)
+            self._connect(self._rendered_object.drag_mode_changed, self._update_drag_mode)
             self.refresh()
 
     @staticmethod
@@ -141,10 +163,40 @@ class QtChartRenderer(QtWidgetRenderer[ChartViewLike, QChart]):
     @staticmethod
     def _refresh_save_image_text(_view: ChartViewLike, rendered_object: QChart, value: str) -> None:
         rendered_object.save_image_action.setText(f"{value}…")
+        rendered_object.toolbar.name_button(rendered_object.toolbar.save_button, value)
 
     @staticmethod
     def _refresh_height(_view: ChartViewLike, rendered_object: QChart, value: int | None) -> None:
-        _set_height(rendered_object, value)
+        _set_height(rendered_object, rendered_object.toolbar, value)
+
+    def _refresh_show_toolbar(
+        self, _view: ChartViewLike, rendered_object: QChart, value: bool
+    ) -> None:
+        rendered_object.show_toolbar(shown=value)
+        self._take_height()
+
+    @staticmethod
+    def _refresh_drag_mode(
+        _view: ChartViewLike, rendered_object: QChart, value: DragMode | None
+    ) -> None:
+        rendered_object.set_drag_mode(value)
+
+    def _update_drag_mode(self, mode: DragMode) -> None:
+        """Keep what the user made a drag do."""
+        with self.stop_refresh():
+            self._view.drag_mode = mode
+
+    @staticmethod
+    def _refresh_zoom_text(_view: ChartViewLike, rendered_object: QChart, value: str) -> None:
+        rendered_object.toolbar.name_button(rendered_object.toolbar.zoom_button, value)
+
+    @staticmethod
+    def _refresh_pan_text(_view: ChartViewLike, rendered_object: QChart, value: str) -> None:
+        rendered_object.toolbar.name_button(rendered_object.toolbar.pan_button, value)
+
+    @staticmethod
+    def _refresh_reset_text(_view: ChartViewLike, rendered_object: QChart, value: str) -> None:
+        rendered_object.toolbar.name_button(rendered_object.toolbar.reset_button, value)
 
     def _toggle_series(self, key: str, is_hidden: bool) -> None:
         assert self._rendered_object is not None
@@ -179,10 +231,11 @@ class QtChartRenderer(QtWidgetRenderer[ChartViewLike, QChart]):
         chartimage.save_chart_image(view, filepath, options)
 
 
-def _set_height(widget: QWidget, value: int | None) -> None:
-    """Give a chart the height of its view; None: as tall as the layout makes it."""
-    widget.setMinimumHeight(0 if value is None else value)
-    widget.setMaximumHeight(_QWIDGETSIZE_MAX if value is None else value)
+def _set_height(widget: QWidget, toolbar: QChartToolbar, value: int | None) -> None:
+    """Give a chart the height of its view, its toolbar over it; None: the layout's."""
+    over = 0 if toolbar.isHidden() else TOOLBAR_HEIGHT
+    widget.setMinimumHeight(0 if value is None else value + over)
+    widget.setMaximumHeight(_QWIDGETSIZE_MAX if value is None else value + over)
     # the layout lays it out again, back at its share of the column too
     widget.updateGeometry()
 
@@ -209,11 +262,12 @@ class PieChartViewLike(ViewLike, Protocol):
     max_slices: int | None
     other_text: str
     hole: float
+    show_toolbar: bool
     save_image_text: str
     height: int | None
 
 
-class QtPieChartRenderer(QtWidgetRenderer[PieChartViewLike, QPieChart]):
+class QtPieChartRenderer(_QtFigureRenderer[PieChartViewLike, QPieChart]):
     def __init__(self, view: PieChartViewLike) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
@@ -225,6 +279,7 @@ class QtPieChartRenderer(QtWidgetRenderer[PieChartViewLike, QPieChart]):
                 "hole": self._refresh_hole,
                 "save_image_text": self._refresh_save_image_text,
                 "height": self._refresh_height,
+                "show_toolbar": self._refresh_show_toolbar,
             }
         )
 
@@ -279,12 +334,19 @@ class QtPieChartRenderer(QtWidgetRenderer[PieChartViewLike, QPieChart]):
         _view: PieChartViewLike, rendered_object: QPieChart, value: str
     ) -> None:
         rendered_object.save_image_action.setText(f"{value}…")
+        rendered_object.toolbar.name_button(rendered_object.toolbar.save_button, value)
 
     @staticmethod
     def _refresh_height(
         _view: PieChartViewLike, rendered_object: QPieChart, value: int | None
     ) -> None:
-        _set_height(rendered_object, value)
+        _set_height(rendered_object, rendered_object.toolbar, value)
+
+    def _refresh_show_toolbar(
+        self, _view: PieChartViewLike, rendered_object: QPieChart, value: bool
+    ) -> None:
+        rendered_object.show_toolbar(shown=value)
+        self._take_height()
 
     def _save_image(self) -> None:
         """Ask where to save the pie's image, and save it."""
@@ -310,10 +372,15 @@ class HeatmapViewLike(ViewLike, Protocol):
     clicked: Signal[int, int]
     region: ChartRegion | None
     region_changed: SignalNoArgs
+    show_toolbar: bool
+    drag_mode: DragMode | None
+    zoom_text: str
+    pan_text: str
+    reset_text: str
     height: int | None
 
 
-class QtHeatmapRenderer(QtWidgetRenderer[HeatmapViewLike, QHeatmap]):
+class QtHeatmapRenderer(_QtFigureRenderer[HeatmapViewLike, QHeatmap]):
     def __init__(self, view: HeatmapViewLike) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
@@ -329,6 +396,11 @@ class QtHeatmapRenderer(QtWidgetRenderer[HeatmapViewLike, QHeatmap]):
                 "value_color": self._refresh_value_color,
                 "save_image_text": self._refresh_save_image_text,
                 "height": self._refresh_height,
+                "show_toolbar": self._refresh_show_toolbar,
+                "drag_mode": self._refresh_drag_mode,
+                "zoom_text": self._refresh_zoom_text,
+                "pan_text": self._refresh_pan_text,
+                "reset_text": self._refresh_reset_text,
                 # last: over the cells shown before it
                 "region": self._refresh_region,
             }
@@ -341,6 +413,7 @@ class QtHeatmapRenderer(QtWidgetRenderer[HeatmapViewLike, QHeatmap]):
             self._connect(self._rendered_object.save_image_requested, self._save_image)
             self._rendered_object.cell_clicked.connect(self._view.clicked.emit)
             self._connect(self._rendered_object.region_changed, self._update_region)
+            self._connect(self._rendered_object.drag_mode_changed, self._update_drag_mode)
             self.refresh()
 
     @staticmethod
@@ -399,12 +472,42 @@ class QtHeatmapRenderer(QtWidgetRenderer[HeatmapViewLike, QHeatmap]):
         _view: HeatmapViewLike, rendered_object: QHeatmap, value: str
     ) -> None:
         rendered_object.save_image_action.setText(f"{value}…")
+        rendered_object.toolbar.name_button(rendered_object.toolbar.save_button, value)
 
     @staticmethod
     def _refresh_height(
         _view: HeatmapViewLike, rendered_object: QHeatmap, value: int | None
     ) -> None:
-        _set_height(rendered_object, value)
+        _set_height(rendered_object, rendered_object.toolbar, value)
+
+    def _refresh_show_toolbar(
+        self, _view: HeatmapViewLike, rendered_object: QHeatmap, value: bool
+    ) -> None:
+        rendered_object.show_toolbar(shown=value)
+        self._take_height()
+
+    @staticmethod
+    def _refresh_drag_mode(
+        _view: HeatmapViewLike, rendered_object: QHeatmap, value: DragMode | None
+    ) -> None:
+        rendered_object.set_drag_mode(value)
+
+    def _update_drag_mode(self, mode: DragMode) -> None:
+        """Keep what the user made a drag do."""
+        with self.stop_refresh():
+            self._view.drag_mode = mode
+
+    @staticmethod
+    def _refresh_zoom_text(_view: HeatmapViewLike, rendered_object: QHeatmap, value: str) -> None:
+        rendered_object.toolbar.name_button(rendered_object.toolbar.zoom_button, value)
+
+    @staticmethod
+    def _refresh_pan_text(_view: HeatmapViewLike, rendered_object: QHeatmap, value: str) -> None:
+        rendered_object.toolbar.name_button(rendered_object.toolbar.pan_button, value)
+
+    @staticmethod
+    def _refresh_reset_text(_view: HeatmapViewLike, rendered_object: QHeatmap, value: str) -> None:
+        rendered_object.toolbar.name_button(rendered_object.toolbar.reset_button, value)
 
     @staticmethod
     def _refresh_region(

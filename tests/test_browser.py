@@ -6549,20 +6549,24 @@ def _ranges(figure: Locator) -> dict[str, list[float]]:
     return ranges
 
 
+def _place(figure: Locator, point: tuple[float, float]) -> list[float]:
+    """Get where a point of the axes of `figure`'s chart is, from its plot's left and top."""
+    place: list[float] = figure.locator("[data-chart]").evaluate(
+        "(element, [x, y]) => { const chart = ComposeUI.charts.drawn.get(element);"
+        " const place = [chart.valToPos(x, 'x'), chart.valToPos(y, 'y')];"
+        " return chart.scales.x.ori === 1 ? place.reverse() : place; }",  # x down the side
+        list(point),
+    )
+    return place
+
+
 def _drag(figure: Locator, start: tuple[float, float], end: tuple[float, float]) -> None:
     """Drag the mouse across the chart of `figure`, from a point of its axes to another."""
     plot = figure.locator(".u-over")
     plot.scroll_into_view_if_needed()
     box = plot.bounding_box()
     assert box is not None
-    (first_x, first_y), (last_x, last_y) = (
-        figure.locator("[data-chart]").evaluate(
-            "(element, [x, y]) => { const chart = ComposeUI.charts.drawn.get(element);"
-            " return [chart.valToPos(x, 'x'), chart.valToPos(y, 'y')]; }",
-            list(point),
-        )
-        for point in (start, end)
-    )
+    (first_x, first_y), (last_x, last_y) = (_place(figure, point) for point in (start, end))
     mouse = figure.page.mouse
     mouse.move(box["x"] + first_x, box["y"] + first_y)
     mouse.down()
@@ -6677,6 +6681,186 @@ def test_a_zoom_out_while_the_zoom_s_answer_is_on_its_way_is_the_last_word(
 
         assert _ranges(load)["x"] == whole
         assert views[-1].load.region is None
+
+
+@define_view
+class _ToolbarMainView(MainView):
+    """Charts of each kind of axis, and what the app hears of the first one."""
+
+    load: ChartView = child(
+        ChartView,
+        title="Load",
+        series=[
+            Series.line("Force", [0, 5, 10], [0, 10, 20]),
+            Series.line("Wear", [0, 5, 10], [0, 1, 2], on_y2=True),
+        ],
+    )
+    decay: ChartView = child(
+        ChartView,
+        title="Decay",
+        x=Axis("Frequency", scale=Scale.LOG),
+        y=Axis("Gain", scale=Scale.LOG),
+        series=[Series.line("Gain", [1, 10, 1000], [100, 10, 1])],
+    )
+    orders: ChartView = child(
+        ChartView,
+        title="Orders",
+        categories=["Mon", "Tue", "Wed", "Thu"],
+        horizontal=True,
+        series=[Series.bars("Orders", [4, 6, 5, 3])],
+    )
+    stress: HeatmapView = child(
+        HeatmapView,
+        title="Stress",
+        grid=HeatmapGrid([[1, 2, 3], [4, 5, 6]], columns=[1, 2, 3], rows=["Top", "Bottom"]),
+    )
+    redraw: ButtonView = child(ButtonView, text="Redraw")
+    disable: ButtonView = child(ButtonView, text="Disable")
+    heard: LabelView = child(LabelView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.load.clicked.connect(lambda x, y: self._hear(f"click at {x:.0f}, {y:.0f}"))
+        self.load.range_selected.connect(lambda x, y: self._hear(f"range {x:.0f} to {y:.0f}"))
+        self.load.region_changed.connect(lambda: self._hear("region"))
+        self.redraw.clicked.connect(
+            lambda: setattr(
+                self.load, "series", [*self.load.series, Series.line("Limit", [0, 10], [20, 20])]
+            )
+        )
+        self.disable.clicked.connect(lambda: setattr(self.load, "is_enabled", False))
+
+    def _hear(self, text: str) -> None:
+        self.heard.text = f"{self.heard.text}{text}; "
+
+
+@pytest.fixture(scope="module")
+def toolbar_base_url() -> Iterator[str]:
+    with _serve(WebApplication(build_main_view=_ToolbarMainView).create_starlette_app()) as url:
+        yield url
+
+
+@pytest.fixture
+def toolbar_page(browser: Browser, toolbar_base_url: str) -> Iterator[Page]:
+    with browser.new_context(base_url=toolbar_base_url) as context:
+        page = context.new_page()
+        page.goto("/")
+        expect(page.locator(".uplot")).to_have_count(4)
+        yield page
+
+
+def _tool(figure: Locator, name: str) -> Locator:
+    return figure.get_by_role("button", name=name, exact=True)
+
+
+def test_the_toolbar_changes_what_a_drag_does_and_shows_all_the_data_again(
+    toolbar_page: Page,
+) -> None:
+    load = _figure(toolbar_page, "Load")
+    whole = _ranges(load)
+    expect(_tool(load, "Zoom")).to_have_attribute("aria-pressed", "true")
+    expect(_tool(load, "Reset View")).to_be_disabled()
+
+    with _posted(toolbar_page):
+        _tool(load, "Pan").click()
+    expect(_tool(load, "Pan")).to_have_attribute("aria-pressed", "true")
+    expect(_tool(load, "Zoom")).to_have_attribute("aria-pressed", "false")
+    expect(_tool(load, "Pan")).to_be_focused()  # in the figure that the answer drew
+
+    _drag(load, (5, 10), (3, 6))
+    expect(toolbar_page.get_by_text("region;", exact=True)).to_be_visible()  # once
+    moved = _ranges(load)
+    assert moved["x"] == pytest.approx([bound + 2 for bound in whole["x"]], abs=0.05)
+    assert moved["y"] == pytest.approx([bound + 4 for bound in whole["y"]], abs=0.2)
+    assert moved["y2"] == pytest.approx([bound + 0.4 for bound in whole["y2"]], abs=0.02)
+
+    _tool(load, "Reset View").click()
+    assert _ranges(load) == whole
+    expect(_tool(load, "Reset View")).to_be_disabled()
+    expect(toolbar_page.get_by_text("region; region;", exact=True)).to_be_visible()
+
+    with _posted(toolbar_page):
+        _tool(load, "Zoom").click()
+    _drag(load, (2, 10), (6, 10))
+    assert _ranges(load)["x"] == pytest.approx([2, 6], abs=0.05)
+    expect(_tool(load, "Reset View")).to_be_enabled()
+
+
+@pytest.mark.parametrize(
+    ("title", "start", "end"),
+    [("Decay", (10, 10), (100, 30)), ("Orders", (1, 4), (2, 2)), ("Stress", (2, 1), (1.5, 0))],
+)
+def test_a_moved_chart_keeps_the_point_pressed_under_the_mouse(
+    toolbar_page: Page, title: str, start: tuple[float, float], end: tuple[float, float]
+) -> None:
+    figure = _figure(toolbar_page, title)
+    released = _place(figure, end)
+    with _posted(toolbar_page):
+        _tool(figure, "Pan").click()
+
+    _drag(figure, start, end)
+
+    assert _place(figure, start) == pytest.approx(released, abs=1.5)
+
+
+@pytest.mark.parametrize("mode", ["Zoom", "Pan"])
+def test_a_click_and_a_drag_with_shift_do_the_same_in_each_mode(
+    toolbar_page: Page, mode: str
+) -> None:
+    load = _figure(toolbar_page, "Load")
+    whole = _ranges(load)
+    with _posted(toolbar_page):
+        _tool(load, mode).click()
+
+    _drag(load, (5, 10), (5, 10))
+    expect(toolbar_page.get_by_text("click at 5, 10;", exact=True)).to_be_visible()
+
+    toolbar_page.keyboard.down("Shift")
+    _drag(load, (2, 10), (6, 10))
+    toolbar_page.keyboard.up("Shift")
+    expect(toolbar_page.get_by_text("click at 5, 10; range 2 to 6;", exact=True)).to_be_visible()
+    assert _ranges(load) == whole
+
+
+def test_a_chart_drawn_again_under_a_drag_goes_back_to_the_part_that_the_app_knows(
+    toolbar_page: Page,
+) -> None:
+    load = _figure(toolbar_page, "Load")
+    whole = _ranges(load)
+    with _posted(toolbar_page):
+        _tool(load, "Pan").click()
+    box = load.locator(".u-over").bounding_box()
+    assert box is not None
+    toolbar_page.mouse.move(box["x"] + 200, box["y"] + 100)
+    toolbar_page.mouse.down()
+    toolbar_page.mouse.move(box["x"] + 100, box["y"] + 100)
+    expect(_tool(load, "Reset View")).to_be_enabled()  # moved
+
+    toolbar_page.get_by_role("button", name="Redraw").press("Enter")
+
+    expect(load.locator(".u-legend")).to_contain_text("Limit")
+    assert _ranges(load)["x"] == whole["x"]
+    expect(_tool(load, "Reset View")).to_be_disabled()
+
+
+def test_a_disabled_chart_takes_no_gesture(toolbar_page: Page) -> None:
+    load = _figure(toolbar_page, "Load")
+    with _posted(toolbar_page):
+        _drag(load, (2, 10), (6, 10))
+    zoomed = _ranges(load)
+    with _posted(toolbar_page):
+        toolbar_page.get_by_role("button", name="Disable").click()
+    for name in ("Zoom", "Pan", "Reset View"):
+        expect(_tool(load, name)).to_be_disabled()
+    posts: list[str | None] = []
+    toolbar_page.on("request", lambda request: posts.append(request.post_data))
+
+    _drag(load, (3, 10), (5, 10))
+    load.locator(".u-over").dblclick()
+
+    assert _ranges(load) == zoomed
+    assert posts == []  # nor a click
 
 
 def _chart_state(page: Page) -> dict[str, Any]:
@@ -6911,6 +7095,33 @@ def test_a_zoomed_chart_saves_its_image_without_the_axis_whose_series_are_hidden
     with shared_key_page.expect_download() as download_info:
         link.click()
     assert Path(download_info.value.path()).read_bytes().startswith(b"%PDF")
+
+
+def test_a_chart_moves_and_stays_there_while_its_second_axis_is_hidden_and_shown(
+    shared_key_page: Page,
+) -> None:
+    figure = shared_key_page.locator("figure")
+    loss = shared_key_page.locator(".u-legend .u-series .u-label").filter(has_text="Loss")
+    with _posted(shared_key_page):
+        loss.click()
+    _wait_for_shown(shared_key_page, "Gain")
+    whole = _ranges(figure)
+    with _posted(shared_key_page):
+        _tool(figure, "Pan").click()
+
+    with _posted(shared_key_page):
+        _drag(figure, (1, 200), (0.5, 150))
+    moved = _ranges(figure)
+    assert moved["x"] == pytest.approx([bound + 0.5 for bound in whole["x"]], abs=0.05)
+    assert moved["y"] == pytest.approx([bound + 50 for bound in whole["y"]], abs=5)
+    assert moved["y2"] == [None, None]  # no series on it: nothing to move
+
+    with _posted(shared_key_page):
+        loss.click()
+    _wait_for_shown(shared_key_page, "Gain", "Loss", "Limit")
+    shown = _ranges(figure)
+    assert (shown["x"], shown["y"]) == (moved["x"], moved["y"])
+    assert shown["y2"] == pytest.approx([1.6, 6.4])  # the points from x = 0.5 on
 
 
 def test_the_legend_of_a_disabled_chart_hides_no_series(shared_key_page: Page) -> None:
@@ -9098,7 +9309,7 @@ def test_an_enlarged_chart_drawn_again_stays_enlarged_until_its_button_goes(
     # Lock takes its button away: it goes back to its place
     with _posted(page):
         page.keyboard.press("Alt+Shift+KeyL")
-    expect(figure.get_by_role("button")).to_have_count(0)
+    expect(figure.get_by_role("button", name="Restore")).to_have_count(0)
     assert _places(page) == places
 
 

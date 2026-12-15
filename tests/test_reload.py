@@ -44,6 +44,7 @@ from composeui.core.view import (
     CheckListView,
     CircleShape,
     ConsoleView,
+    DragMode,
     DrawingView,
     FileUploadView,
     LogType,
@@ -1741,6 +1742,7 @@ def test_a_reload_shows_the_output_the_files_chosen_the_search_typed_and_the_cha
     previous.upload.take_files((UploadedFile.of_path(first), UploadedFile.of_path(second)))
     previous.cases.search = "be"
     previous.chart.region = ChartRegion(x=(1, 2), y=(3, 4))
+    previous.chart.drag_mode = DragMode.PAN
     save_reloaded_state(previous, None, tmp_path)
     reloaded = _OutputMainView()
     shorter = _ShorterOutputMainView()
@@ -1757,6 +1759,7 @@ def test_a_reload_shows_the_output_the_files_chosen_the_search_typed_and_the_cha
     assert reloaded.upload.files == previous.upload.files
     assert reloaded.cases.search == "be"
     assert reloaded.chart.region == ChartRegion(x=(1, 2), y=(3, 4))
+    assert reloaded.chart.drag_mode is DragMode.PAN
     # its marked line dropped, with the lines the code keeps no longer
     assert shorter.console.text == "step 2 failed\nretrying"
     assert shorter.console.mark is None

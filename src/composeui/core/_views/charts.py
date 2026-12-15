@@ -102,6 +102,15 @@ class BarMode(enum.Enum):
     STACKED = enum.auto()
 
 
+class DragMode(enum.Enum):
+    """What a drag of the mouse across a chart or a heatmap does."""
+
+    #: zoom into what the mouse crosses: along one axis when the drag is flat, else a rectangle
+    ZOOM = enum.auto()
+    #: move what the chart shows with the mouse
+    PAN = enum.auto()
+
+
 class LineStyle(enum.Enum):
     """How a line is drawn: a series', a reference line's or a shape's.
 
@@ -715,7 +724,9 @@ class ChartView(EnlargeMixin, View):
     (`Series.color`). Assign a new `series`
     list to redraw it, e.g. when a job adds points. `region` is the part shown, which the
     user changes with the mouse on Qt and the web, and the app by setting it: new points
-    keep it. On Qt and the web, hold Shift and drag to select an x range.
+    keep it. On Qt and the web, a toolbar over it picks what a drag does (`drag_mode`), shows
+    all the data again and saves its image, unless `show_toolbar` is False; hold Shift and
+    drag to select an x range.
     `range_selected` emits the lower and upper x values when the user releases the button.
 
     Its series are layers over the same axes, each drawn as its own kind: a line, dots,
@@ -799,6 +810,18 @@ class ChartView(EnlargeMixin, View):
         metadata={OMIT: True, SESSION: True},
         on_setattr=[attrs.setters.convert, attrs.setters.validate, _show_region],
     )
+    #: whether buttons over it save its image, and on Qt and the web zoom, move what it shows
+    #: and go back to all the data; False e.g. for the app's own buttons. The app's layout
+    show_toolbar: bool = attrs.field(default=True, metadata={OMIT: True})
+    #: what a drag of the mouse does, which the toolbar's buttons change; None: what the
+    #: backend does by itself, `PAN` on Qt and `ZOOM` on the web. Kept with the session
+    drag_mode: Optional[DragMode] = attrs.field(default=None, metadata={OMIT: True, SESSION: True})
+    #: the toolbar button that makes a drag zoom
+    zoom_text: str = attrs.field(default=T("Zoom"), metadata={UI_TEXT: True})
+    #: the toolbar button that makes a drag move what it shows
+    pan_text: str = attrs.field(default=T("Pan"), metadata={UI_TEXT: True})
+    #: the toolbar button that shows all the data again
+    reset_text: str = attrs.field(default=T("Reset View"), metadata={UI_TEXT: True})
     #: the action saving the chart as a report's image (see `composeui.core.chartimage`),
     #: where the backend has one: with the `report` extra installed
     save_image_text: str = attrs.field(default=T("Save Image"), metadata={UI_TEXT: True})
@@ -1223,6 +1246,9 @@ class PieChartView(EnlargeMixin, View):
     )
     #: the name of the slice of the rest
     other_text: str = attrs.field(default=T("Other"), metadata={UI_TEXT: True})
+    #: whether a button over it saves its image, on Qt and the web. The app's layout, not a
+    #: study's
+    show_toolbar: bool = attrs.field(default=True, metadata={OMIT: True})
     #: the hole's radius, as a part of the pie's, from 0 (none) to less than 1, e.g. 0.5
     #: for a donut chart. The app's layout, not a study's
     hole: float = attrs.field(
@@ -1524,7 +1550,8 @@ class HeatmapView(EnlargeMixin, View):
     black or white, whichever reads on its color, or in `value_color`. A value that doesn't
     fit its cell isn't shown. Hovering a cell shows its labels and its value, on Qt and the
     web, and `clicked` emits the column and the row of the cell clicked. `region` is the
-    part shown, which the user changes with the mouse there. Its axes, `x` and
+    part shown, which the user changes with the mouse there, as the toolbar says
+    (`drag_mode`, `show_toolbar`). Its axes, `x` and
     `y`, hold their titles and units (see `Axis`): linear, without bounds. A study saves
     nothing of it: its fields are the app's.
     """
@@ -1548,6 +1575,18 @@ class HeatmapView(EnlargeMixin, View):
         metadata={OMIT: True, SESSION: True},
         on_setattr=[attrs.setters.convert, attrs.setters.validate, _show_region],
     )
+    #: whether buttons over it save its image, and on Qt and the web zoom, move what it shows
+    #: and go back to all the data; False e.g. for the app's own buttons. The app's layout
+    show_toolbar: bool = attrs.field(default=True, metadata={OMIT: True})
+    #: what a drag of the mouse does, which the toolbar's buttons change; None: what the
+    #: backend does by itself, `PAN` on Qt and `ZOOM` on the web. Kept with the session
+    drag_mode: Optional[DragMode] = attrs.field(default=None, metadata={OMIT: True, SESSION: True})
+    #: the toolbar button that makes a drag zoom
+    zoom_text: str = attrs.field(default=T("Zoom"), metadata={UI_TEXT: True})
+    #: the toolbar button that makes a drag move what it shows
+    pan_text: str = attrs.field(default=T("Pan"), metadata={UI_TEXT: True})
+    #: the toolbar button that shows all the data again
+    reset_text: str = attrs.field(default=T("Reset View"), metadata={UI_TEXT: True})
     #: the colors of the values
     color_scale: ColorScale = attrs.field(factory=ColorScale.sequential, metadata={OMIT: True})
     #: what the colors tell, e.g. "Pickups", over the legend and beside a hovered value

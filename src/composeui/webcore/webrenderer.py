@@ -27,6 +27,7 @@ from typing import (
 from markupsafe import Markup
 from typing_extensions import override
 
+from composeui.core._toolicons import TOOL_ICONS
 from composeui.core.renderer import (
     NoRenderedObjectError,
     Renderer,
@@ -539,6 +540,8 @@ def _fragment(renderer: Any) -> Markup:
 
 #: a header button's icon, by the kind of action it runs (Lucide's, inlined: no CDN)
 _ICONS: Final[dict[str, str]] = {
+    # a chart's toolbar, as on Qt
+    **{name: Html(drawing) for name, drawing in TOOL_ICONS.items()},
     "new": Markup('<path d="M12 5v14M5 12h14"/>'),
     "open": Markup(
         '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>'

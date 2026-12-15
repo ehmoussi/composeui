@@ -384,6 +384,9 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `region` is the part that a `ChartView` or a `HeatmapView` shows: set
   `chart.region = ChartRegion(x=(10, 20))` to zoom, `None` to show all the data.
   `region_changed` tells the user's zoom only, without arguments. A study does not save it.
+  On Qt and the web, a toolbar over them has Zoom, Pan, Reset View and Save Image. Its buttons set
+  `drag_mode` (`DragMode.ZOOM` or `DragMode.PAN`). `show_toolbar=False` hides it, also on a
+  `PieChartView`, whose toolbar has Save Image alone.
   See https://ehmoussi.github.io/composeui/user-guide/charts.html
 - **Use `HeatmapView` for a grid of values colored by a `ColorScale`,** not a `ChartView`:
   `grid=HeatmapGrid(values, columns=[...], rows=[...])`, a row of values for each row label.
