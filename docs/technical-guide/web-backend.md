@@ -216,6 +216,14 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   the focus, htmx gives the focus back to the element of the same id, which is not an opening:
   `page.js` keeps the ids of the dropdowns open, and drops one once the focus is out of it,
   after a `focusout` or a swap.
+- **A tree with a search.** With `has_search`, the tree's lists of nodes come under a search
+  field. The server filters the nodes (`TreeView.found`) and sends only those shown. A search, a
+  click on a node, or an app's change of the nodes swaps only the lists (`-list`), never the
+  search field, which keeps the focus and the text being typed. Each node's button keeps the id
+  of its position in the whole tree, not among the nodes shown, so htmx gives the focus back to
+  the button that had it. The arrow of a node that the search expands is disabled, and a post of
+  it, from a stale page, swaps the lists back. `page.js` shows the field's clear button, as for
+  a table's search (`data-search`, `data-clear-search`).
 - **A drop-down list swapped while open.** When the app updates a multi-combobox, the response
   replaces the entire control.
   Each box has an id made from its key, so htmx gives it the focus back. But the dropdown is

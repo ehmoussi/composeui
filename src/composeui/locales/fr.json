@@ -29,6 +29,7 @@
   "Clear": "Effacer",
   "{shown} of {total}": "{shown} sur {total}",
   "No rows match the filters": "Aucune ligne ne correspond aux filtres",
+  "No node matches the search": "Aucun nœud ne correspond à la recherche",
   "Remove the filter on {header}": "Retirer le filtre sur {header}",
   "Type a value to filter by": "Saisissez une valeur pour filtrer",
   "\"{text}\" isn't a number": "« {text} » n'est pas un nombre",

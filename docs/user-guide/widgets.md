@@ -1521,6 +1521,50 @@ On the web, a label that is too long for the tree ends in an ellipsis.
 tree, under their material. It builds the tree again from the database whenever the pipes
 change.
 
+### Searching a tree
+
+With `has_search`, a `TreeView` shows a search field above its nodes, for a large tree such as
+the parts of an assembly. The tree then shows only the nodes whose label holds the text of the
+search, in any case, with the nodes under them and the nodes above them:
+
+```python
+from composeui.core.view import TreeNode, TreeView
+
+site = TreeView(
+    nodes=[
+        TreeNode("Building A", [TreeNode("Floor 1", [TreeNode("Room 101")])]),
+        TreeNode("Building B", [TreeNode("Lobby")]),
+    ],
+    has_search=True,
+)
+site.search = "room"
+assert site.found is not None
+assert site.found.opened == {("Building A",), ("Building A", "Floor 1")}
+assert ("Building B",) not in site.found.shown
+```
+
+- **What the search shows.** `found` gives the paths of the nodes shown (`shown`) and of the
+  nodes above those found (`opened`), as a `TreeFound`. It is `None` without a search field or
+  without text in it. The tree shows the nodes of `opened` expanded. A node that the search finds
+  shows its children as the user left them. When the search finds no node, the tree shows
+  `no_match_text` ("No node matches the search") instead.
+- **The user's tree stays.** The search changes neither `expanded` nor `selected`, and emits
+  neither `toggled` nor `selection_changed`. When the user empties the search, the tree shows
+  the nodes expanded and selected as before. While the search lasts, the arrow of a node in
+  `opened` does nothing, and a selected node that the search hides stays selected.
+- **The search.** `search` holds the text of the search field. Code can set it too. A study
+  does not save it, but a session keeps it (see
+  [Saving and loading state](building-views.md#saving-and-loading-state)). The tree searches
+  once the user pauses typing, as a table does, or at once on Enter. A button in the field
+  empties it. Escape empties it too on Qt and Textual, and on the web in the browsers that clear
+  a search field on Escape, such as Chrome. `search_text` is the field's placeholder ("Search"), and
+  `clear_search_text` names the button ("Clear the search").
+
+Qt shows a `QLineEdit` above the `QTreeWidget` and hides the items that the search does not
+find. Textual shows an `Input` and a button above its `Tree`, which it builds again with only
+the nodes found. The web shows a search field above the nodes, and disables the arrow of each
+node in `opened`.
+
 ## Markdown
 
 A `MarkdownView` shows read-only Markdown `text`, for example a help page or the summary of

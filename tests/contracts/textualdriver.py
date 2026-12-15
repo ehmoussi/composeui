@@ -30,7 +30,7 @@ from composeui.textualcore.widgets.composeslider import ComposeSlider
 from composeui.textualcore.widgets.composesourcetable import ComposeDataFilterTable
 from composeui.textualcore.widgets.composetable import ComposeRowEditor
 from composeui.textualcore.widgets.composetexteditor import ComposeTextEditorBox
-from composeui.textualcore.widgets.composetree import ComposeTree
+from composeui.textualcore.widgets.composetree import ComposeSearchTree, ComposeTree
 from tests.textualcore.support import _widget
 
 if TYPE_CHECKING:
@@ -153,6 +153,12 @@ class TextualDriver:
 
     async def search(self, view: View, text: str) -> None:
         field = _widget(view)
+        if isinstance(field, ComposeSearchTree):
+            await self._focus(field.search)
+            # select all, then type over it, then Enter
+            keys = [key if key != " " else "space" for key in text] or ["backspace"]
+            await self._press("ctrl+shift+a", *keys, "enter")
+            return
         if isinstance(field, ComposeComboBox):
             await self._open_list(field)
             # the list takes the keys: the search's own erased, then the text
@@ -222,6 +228,15 @@ class TextualDriver:
 
     def expanded_nodes(self, view: View) -> list[tuple[str, ...]]:
         return [_labels(node) for node in _tree_nodes(_tree(view).root) if node.is_expanded]
+
+    def shown_nodes(self, view: View) -> list[tuple[str, ...]]:
+        tree = _tree(view)
+        shown = [tree.get_node_at_line(line) for line in range(tree.last_line + 1)]
+        return [_labels(node) for node in shown if node is not None]
+
+    def tree_note(self, view: View) -> Optional[str]:
+        note = _search_tree(view).no_match
+        return str(note.render()) if note.display else None
 
     def cell_look(
         self, view: View, position: int, column: int
@@ -411,9 +426,13 @@ def _check_list(view: View) -> ComposeCheckList:
 
 
 def _tree(view: View) -> ComposeTree:
-    tree = _widget(view)
-    assert isinstance(tree, ComposeTree)
-    return tree
+    return _search_tree(view).node_tree
+
+
+def _search_tree(view: View) -> ComposeSearchTree:
+    widget = _widget(view)
+    assert isinstance(widget, ComposeSearchTree)
+    return widget
 
 
 def _tree_nodes(parent: TreeNode[Any]) -> list[TreeNode[Any]]:

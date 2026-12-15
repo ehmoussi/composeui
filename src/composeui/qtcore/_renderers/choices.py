@@ -5,7 +5,7 @@ from __future__ import annotations
 import functools
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeVar, cast
 
-from qtpy.QtCore import Qt
+from qtpy.QtCore import QItemSelectionModel, QModelIndex, QSignalBlocker, Qt
 from qtpy.QtGui import QIcon
 from qtpy.QtWidgets import QHeaderView, QTreeWidget, QTreeWidgetItem, QWidget
 from typing_extensions import Protocol, override
@@ -19,12 +19,13 @@ from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
 from composeui.qtcore.widgets.qmarkicon import QMarkAnimation, mark_icon, running_frame
 from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 from composeui.qtcore.widgets.qradiogroup import QRadioGroup
+from composeui.qtcore.widgets.qsearchtree import QSearchTree
 from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
-    from composeui.core._views.choices import ChoicesShown, OptionsShown
+    from composeui.core._views.choices import ChoicesShown, OptionsShown, TreeFound
     from composeui.core.signal import Signal
     from composeui.core.view import TreeNode, TreePath, View
 
@@ -324,12 +325,15 @@ class QtMultiComboBoxRenderer(_QtChoicesRenderer[QMultiComboBox]):
         widget.setText(shown.summary)
 
 
-class QtTreeRenderer(QtWidgetRenderer[TreeView, QTreeWidget]):
-    """A tree widget without a header, each item holding its node's path.
+class QtTreeRenderer(QtWidgetRenderer[TreeView, QSearchTree]):
+    """A tree widget without a header, each item holding its node's path, under a search.
 
     Its first column shows a node's icon and label, its second the node's mark, hidden
     while no node has one. The user selects one item at most: a Ctrl+click deselecting
-    it selects it again, as the view always keeps the node the user selected.
+    it selects it again, as the view always keeps the node the user selected. The search
+    hides the items it doesn't find, and expands those above the ones it finds, which a
+    collapse expands again. The tree is a child of the rendered widget, whose
+    signals alone a refresh blocks: the methods that change the tree block its own.
     """
 
     def __init__(self, view: TreeView) -> None:
@@ -339,6 +343,11 @@ class QtTreeRenderer(QtWidgetRenderer[TreeView, QTreeWidget]):
                 "nodes": self._refresh_nodes,
                 "expanded": self._refresh_expanded,
                 "selected": self._refresh_selected,
+                "has_search": self._refresh_has_search,
+                "search": self._refresh_search,
+                "search_text": self._refresh_search_text,
+                "clear_search_text": self._refresh_clear_search_text,
+                "no_match_text": self._refresh_no_match_text,
                 "done_text": functools.partial(self._refresh_mark_text, NodeMark.DONE),
                 "warning_text": functools.partial(self._refresh_mark_text, NodeMark.WARNING),
                 "error_text": functools.partial(self._refresh_mark_text, NodeMark.ERROR),
@@ -350,31 +359,29 @@ class QtTreeRenderer(QtWidgetRenderer[TreeView, QTreeWidget]):
     @override
     def render(self) -> None:
         if self._rendered_object is None:
-            self._rendered_object = QTreeWidget()
-            self._rendered_object.setHeaderHidden(True)
-            self._rendered_object.setColumnCount(2)
-            header = self._rendered_object.header()
+            self._rendered_object = QSearchTree()
+            tree = self._rendered_object.tree
+            tree.setHeaderHidden(True)
+            tree.setColumnCount(2)
+            header = tree.header()
             assert header is not None
             # the marks as narrow as their icon, at the right
             header.setStretchLastSection(False)
             header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
             header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-            self._rendered_object.setSelectionMode(QTreeWidget.SelectionMode.SingleSelection)
-            QMarkAnimation(self._rendered_object)
-            self._connect(self._rendered_object.itemSelectionChanged, self._update_selected)
-            self._rendered_object.itemExpanded.connect(
-                lambda item: self._update_expanded(item, is_expanded=True)
-            )
-            self._rendered_object.itemCollapsed.connect(
-                lambda item: self._update_expanded(item, is_expanded=False)
-            )
+            tree.setSelectionMode(QTreeWidget.SelectionMode.SingleSelection)
+            QMarkAnimation(tree)
+            self._connect(tree.itemSelectionChanged, self._update_selected)
+            tree.itemExpanded.connect(lambda item: self._update_expanded(item, is_expanded=True))
+            tree.itemCollapsed.connect(lambda item: self._update_expanded(item, is_expanded=False))
+            self._connect(self._rendered_object.search.search_edited, self._update_search)
             self.refresh()
 
     @classmethod
-    def _refresh_nodes(
-        cls, view: TreeView, rendered_object: QTreeWidget, value: list[TreeNode]
-    ) -> None:
-        rendered_object.clear()
+    def _refresh_nodes(cls, view: TreeView, widget: QSearchTree, value: list[TreeNode]) -> None:
+        tree = widget.tree
+        with QSignalBlocker(tree):
+            tree.clear()
         running: list[QTreeWidgetItem] = []
 
         def add(
@@ -397,46 +404,90 @@ class QtTreeRenderer(QtWidgetRenderer[TreeView, QTreeWidget]):
                         running.append(item)
                 add(item, node.children, (*path, node.key))
 
-        add(rendered_object, value, ())
-        animation = rendered_object.findChild(QMarkAnimation)
+        add(tree, value, ())
+        animation = tree.findChild(QMarkAnimation)
         assert animation is not None
         turn = functools.partial(_turn_running_marks, running)
         animation.set_running(turn if running else None)
-        rendered_object.setColumnHidden(1, all(node.mark is None for _, node in walk_tree(value)))
+        tree.setColumnHidden(1, all(node.mark is None for _, node in walk_tree(value)))
         # the view's, already kept to those still in the nodes
-        cls._refresh_expanded(view, rendered_object, view.expanded)
-        cls._refresh_selected(view, rendered_object, view.selected)
+        cls._show_found(widget, view.expanded, view.found_once("nodes", value))
+        cls._refresh_selected(view, widget, view.selected)
+
+    @classmethod
+    def _refresh_expanded(cls, view: TreeView, widget: QSearchTree, value: list[TreePath]) -> None:
+        cls._show_found(widget, value, view.found)
 
     @staticmethod
-    def _refresh_expanded(
-        _view: TreeView, rendered_object: QTreeWidget, value: list[TreePath]
-    ) -> None:
-        expanded = set(value)
-        for path, item in _tree_items(rendered_object):
-            item.setExpanded(path in expanded)
+    def _show_found(widget: QSearchTree, expanded: list[TreePath], found: TreeFound | None) -> None:
+        """Show the items that the search finds, if any, and expand them as it says."""
+        tree = widget.tree
+        is_expanded = set(expanded)
+        with QSignalBlocker(tree):
+            for path, item in _tree_items(tree):
+                is_opened = found is not None and path in found.opened
+                item.setHidden(found is not None and path not in found.shown)
+                item.setExpanded(is_opened or path in is_expanded)
+            current, selection = tree.currentIndex(), tree.selectionModel()
+            assert selection is not None
+            selected = selection.selectedIndexes()
+            if current.isValid():
+                if tree.isRowHidden(current.row(), current.parent()):
+                    # no current item, the selection kept: the arrow keys start from the
+                    # first item shown, not from the hidden one
+                    selection.setCurrentIndex(
+                        QModelIndex(), QItemSelectionModel.SelectionFlag.NoUpdate
+                    )
+            elif len(selected) > 0:
+                # back on the item selected once it shows again
+                selection.setCurrentIndex(selected[0], QItemSelectionModel.SelectionFlag.NoUpdate)
+        widget.no_match.setHidden(found is None or len(found.shown) > 0)
 
     @staticmethod
-    def _refresh_selected(
-        _view: TreeView, rendered_object: QTreeWidget, value: TreePath | None
-    ) -> None:
-        rendered_object.clearSelection()
-        for path, item in _tree_items(rendered_object):
-            if path == value:
-                rendered_object.setCurrentItem(item)
-                item.setSelected(True)
+    def _refresh_selected(_view: TreeView, widget: QSearchTree, value: TreePath | None) -> None:
+        tree = widget.tree
+        with QSignalBlocker(tree):
+            tree.clearSelection()
+            for path, item in _tree_items(tree):
+                if path == value:
+                    tree.setCurrentItem(item)
+                    item.setSelected(True)
+
+    @classmethod
+    def _refresh_has_search(cls, view: TreeView, widget: QSearchTree, value: bool) -> None:
+        widget.search.setHidden(not value)
+        if not value:
+            widget.search.set_search(view.search)  # not a text typed that waits for its delay
+        cls._show_found(widget, view.expanded, view.found_once("has_search", value))
+
+    @classmethod
+    def _refresh_search(cls, view: TreeView, widget: QSearchTree, value: str) -> None:
+        widget.search.set_search(value)
+        cls._show_found(widget, view.expanded, view.found_once("search", value))
 
     @staticmethod
-    def _refresh_mark_text(
-        mark: NodeMark, view: TreeView, rendered_object: QTreeWidget, value: str
-    ) -> None:
-        for path, item in _tree_items(rendered_object):
+    def _refresh_search_text(_view: TreeView, widget: QSearchTree, value: str) -> None:
+        widget.search.setPlaceholderText(value)
+        widget.search.setAccessibleName(value)
+
+    @staticmethod
+    def _refresh_clear_search_text(_view: TreeView, widget: QSearchTree, value: str) -> None:
+        widget.search.set_clear_text(value)
+
+    @staticmethod
+    def _refresh_no_match_text(_view: TreeView, widget: QSearchTree, value: str) -> None:
+        widget.no_match.setText(value)
+
+    @staticmethod
+    def _refresh_mark_text(mark: NodeMark, view: TreeView, widget: QSearchTree, value: str) -> None:
+        for path, item in _tree_items(widget.tree):
             if view.node(path).mark is mark:
                 item.setToolTip(1, plain_tool_tip(value))
                 _name_mark(item, value)
 
     def _update_selected(self) -> None:
         assert self._rendered_object is not None
-        selected = self._rendered_object.selectedItems()
+        selected = self._rendered_object.tree.selectedItems()
         if len(selected) == 0:
             self.refresh_attribute("selected", self._view.selected)
             return
@@ -450,9 +501,20 @@ class QtTreeRenderer(QtWidgetRenderer[TreeView, QTreeWidget]):
 
     def _update_expanded(self, item: QTreeWidgetItem, *, is_expanded: bool) -> None:
         path = _tree_path(item)
+        found = self._view.found
+        if found is not None and path in found.opened:
+            # the search shows what it finds: expanded again
+            self.refresh_attribute("expanded", self._view.expanded)
+            return
         with self.stop_refresh():
             self._view.expanded = self._view.expanded_with(path, is_expanded=is_expanded)
         self._view.toggled.emit(path, is_expanded)
+
+    def _update_search(self, text: str) -> None:
+        with self.stop_refresh():
+            self._view.search = text
+        # the nodes it finds, the field holding it already
+        self.refresh_attribute("search", text)
 
 
 def _tree_path(item: QTreeWidgetItem) -> TreePath:

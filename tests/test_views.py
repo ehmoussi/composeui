@@ -6,6 +6,7 @@ import contextlib
 import copy
 import datetime
 import io
+import json
 import os
 import pickle
 import sys
@@ -23,6 +24,7 @@ from pygments.token import Keyword, Number, Text
 from pygments.util import ClassNotFound
 from typing_extensions import override
 
+from composeui.core._views.choices import walk_tree
 from composeui.core._views.content import follow_match, shown_lines_after
 from composeui.core._views.files import DOWNLOAD_CHUNK_SIZE, dropped_files, save_download
 from composeui.core._views.inputs import (
@@ -30,6 +32,7 @@ from composeui.core._views.inputs import (
     MAX_READ_ONLY_HIGHLIGHT_SIZE,
     highlight_lines,
 )
+from composeui.core._views.main import load_session_data, session_data
 from composeui.core.application import Application
 from composeui.core.model import RefusedError
 from composeui.core.view import (
@@ -68,6 +71,7 @@ from composeui.core.view import (
     TableView,
     TextEditorView,
     TextStyle,
+    TreeFound,
     TreeView,
     TypedFormDialogView,
     UploadedFile,
@@ -78,7 +82,7 @@ from composeui.core.view import (
     parse_date,
 )
 from examples.studyinputs import INPUT_FILE, OUTPUT_FOLDER, PATH, StudyInputsMainView
-from tests.buildings import SITE
+from tests.buildings import SITE, SiteMainView
 from tests.console import RunMainView
 from tests.containeddialogs import DialogsGrid, DialogsRow, DialogsSplitter
 from tests.deck import EXPORT, DeckMainView
@@ -242,6 +246,33 @@ def test_a_tree_has_no_node_where_none_is() -> None:
 
     with pytest.raises(KeyError):
         tree.node(("Building Z",))
+
+
+def test_a_tree_s_search_is_kept_with_its_session_not_saved_in_a_study() -> None:
+    view = SiteMainView()
+    view.site.has_search, view.site.search = True, "lobby"
+    woken = SiteMainView()
+    woken.site.has_search = True
+    load_session_data(woken.site, session_data(view.site))
+    assert woken.site.search == "lobby"
+    assert "lobby" not in json.dumps(view.state_data())
+
+
+def test_a_tree_s_search_finds_with_its_field_and_expands_each_node_above_one_found() -> None:
+    tree = TreeView(nodes=SITE, search=" 1")  # stripped: "Room 101" holds "1", not " 1"
+    without_field = tree.found
+    tree.has_search = True
+
+    a, b = ("Building A",), ("Building B",)
+    assert (without_field, tree.found) == (
+        None,
+        TreeFound(
+            # all but Parking: Lobby under the Floor 1 found
+            shown=frozenset(path for path, _node in walk_tree(SITE) if path != ("Parking",)),
+            # Floor 1 of Building A above the rooms found too, not the one of Building B
+            opened=frozenset({a, (*a, "Floor 1"), (*a, "Floor 2"), b}),
+        ),
+    )
 
 
 @define_view

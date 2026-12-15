@@ -30,7 +30,7 @@ from composeui.webcore.webrenderer import _MARK_ICONS, WebRenderer, _file_icon, 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from composeui.core._views.choices import ChoicesShown, OptionsShown
+    from composeui.core._views.choices import ChoicesShown, OptionsShown, TreeFound
     from composeui.core.signal import Signal
     from composeui.webcore._renderers.forms import WebFormLabelRenderer
 
@@ -351,6 +351,9 @@ class MultiValuesViewLike(ViewLike, Protocol):
     def check_all(self, *, is_checked: bool) -> bool: ...
 
 
+#: the class of a tree's lists of nodes: clipped to a pane too narrow for them, the focus
+#: rings at their edges left whole
+_TREE_CLASS = "flex flex-col gap-0.5 overflow-clip [overflow-clip-margin:4px]"
 #: the attributes of a choice of several values that the web shows, each swapping it whole
 _CHOICES_ATTRIBUTES = (
     "values",
@@ -599,6 +602,11 @@ class WebTreeRenderer(WebRenderer[TreeView]):
     the tree is swapped back, each button keeping its own id, its node's position depth
     first. So htmx gives the focus back to the button that had it, as a table's rows do.
     A button posts its node's path: a node a stale page still shows swaps the tree back.
+
+    With a search, the lists come under a search field, and leave out the nodes that it
+    doesn't find. What the user's search or click changes swaps the lists alone
+    (`_mark_list`), never the search field, which keeps the focus and the text being typed.
+    The arrow of a node that the search expands is disabled.
     """
 
     _role = "tree"
@@ -606,41 +614,124 @@ class WebTreeRenderer(WebRenderer[TreeView]):
     def __init__(self, view: TreeView) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
-            {
-                "nodes": self._mark_dirty,
-                "expanded": self._mark_dirty,
-                "selected": self._mark_dirty,
-                "done_text": self._mark_dirty,
-                "warning_text": self._mark_dirty,
-                "error_text": self._mark_dirty,
-                "running_text": self._mark_dirty,
-                "queued_text": self._mark_dirty,
-            }
+            dict.fromkeys(
+                ("has_search", "search", "search_text", "clear_search_text"), self._mark_dirty
+            )
         )
+        self._refresh_dispatcher.update(
+            dict.fromkeys(
+                (
+                    "nodes",
+                    "expanded",
+                    "selected",
+                    "no_match_text",
+                    "done_text",
+                    "warning_text",
+                    "error_text",
+                    "running_text",
+                    "queued_text",
+                ),
+                self._mark_list,
+            )
+        )
+        #: whether to swap the lists alone, unless the whole is
+        self._is_list_dirty = False
+        self._is_whole_dirty = False
+
+    @override
+    def _mark_dirty(self, view: TreeView, rendered_object: str, value: Any) -> None:
+        self._is_whole_dirty = True
+        super()._mark_dirty(view, rendered_object, value)
+
+    def _mark_list(self, view: TreeView, rendered_object: str, value: Any) -> None:
+        """Swap the lists of a tree with a search, else the whole.
+
+        Not the search field, which an app's change, such as of the nodes as a job ends,
+        would swap under the user's typing.
+        """
+        if not self._view.has_search:
+            self._mark_dirty(view, rendered_object, value)
+            return
+        self._is_list_dirty = True
+        dirty = _DIRTY.get()
+        if dirty is not None:
+            dirty[self.widget_id] = self
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
+        is_list, self._is_list_dirty = self._is_list_dirty, False
+        is_whole, self._is_whole_dirty = self._is_whole_dirty or not oob or not is_list, False
+        found = self._view.found
+        if not self._view.has_search:
+            return Html('<ul {} class="{}">{}</ul>').format(
+                self._root_attributes(oob=oob), _TREE_CLASS, self._nodes_html(found)
+            )
+        if not is_whole:
+            return self._list_html(found, oob=True)
+        disabled = Markup("") if self.is_enabled else Markup(" disabled")
+        search = self._view.search
+        return Html(
+            '<div {root_attributes} class="flex flex-col gap-2">'
+            '<label class="input input-sm w-full">{search_icon}'
+            '<input id="{widget_id}-search" type="search" name="search" value="{search}"'
+            ' placeholder="{search_text}" aria-label="{search_text}"'
+            ' aria-controls="{widget_id}-list" hx-post="/_composeui/widget/{widget_id}"'
+            ' hx-trigger="input changed delay:{delay}ms, search"'
+            ' hx-vals=\'{{"event": "search"}}\' hx-swap="none" hx-sync="this:queue last"'
+            ' autocomplete="off" data-search{disabled}>'
+            '<button type="button" class="btn btn-ghost btn-xs btn-circle -me-1"'
+            ' aria-label="{clear_label}" title="{clear_label}" data-clear-search'
+            "{hidden}{disabled}>\u00d7</button></label>{list}</div>"
+        ).format(
+            root_attributes=self._root_attributes(oob=oob),
+            search_icon=_icon("search"),
+            widget_id=self.widget_id,
+            search=search,
+            search_text=self._view.search_text,
+            delay=SEARCH_DELAY_MS,
+            disabled=disabled,
+            clear_label=self._view.clear_search_text,
+            hidden=Markup(" hidden") if search == "" else Markup(""),
+            list=self._list_html(found, oob=False),
+        )
+
+    def _list_html(self, found: TreeFound | None, *, oob: bool) -> Markup:
+        """Get the lists of the nodes that the search finds, or the line saying it finds none."""
+        swap = Markup(' hx-swap-oob="true"') if oob else Markup("")
+        if found is not None and len(found.shown) == 0:
+            return Html(
+                '<p id="{}-list" class="px-3 py-1 text-sm text-base-content/60"{}>{}</p>'
+            ).format(self.widget_id, swap, self._view.no_match_text)
+        return Html('<ul id="{}-list" class="{}"{}>{}</ul>').format(
+            self.widget_id, _TREE_CLASS, swap, self._nodes_html(found)
+        )
+
+    def _nodes_html(self, found: TreeFound | None) -> Markup:
         positions = {
             path: position for position, (path, _node) in enumerate(walk_tree(self._view.nodes))
         }
-        # clipped to a pane too narrow for it, the focus rings at its edges left whole
-        return Html(
-            '<ul {} class="flex flex-col gap-0.5 overflow-clip [overflow-clip-margin:4px]">{}</ul>'
-        ).format(self._root_attributes(oob=oob), self._nodes_html(self._view.nodes, (), positions))
+        return self._branch_html(self._view.nodes, (), positions, found)
 
-    def _nodes_html(
-        self, nodes: Iterable[TreeNode], parent: TreePath, positions: Mapping[TreePath, int]
+    def _branch_html(
+        self,
+        nodes: Iterable[TreeNode],
+        parent: TreePath,
+        positions: Mapping[TreePath, int],
+        found: TreeFound | None,
     ) -> Markup:
         disabled = "" if self.is_enabled else " disabled"
         items: list[str] = []
         for node in nodes:
             path = (*parent, node.key)
+            if found is not None and path not in found.shown:
+                continue
             position, label = positions[path], node.label
             children = ""
             if len(node.children) == 0:
                 toggle = Markup('<span class="size-6 shrink-0" aria-hidden="true"></span>')
             else:
-                is_expanded = path in self._view.expanded
+                is_opened = found is not None and path in found.opened
+                is_expanded = is_opened or path in self._view.expanded
                 turn = "" if is_expanded else " -rotate-90"
                 # named by its node, which `aria-expanded` says it expands or collapses
                 toggle = Html(
@@ -655,14 +746,15 @@ class WebTreeRenderer(WebRenderer[TreeView]):
                     lower=str(is_expanded).lower(),
                     label=label,
                     post=self._post("toggle", path, expanded=not is_expanded),
-                    disabled=disabled,
+                    # the search shows what it finds
+                    disabled=" disabled" if is_opened else disabled,
                     chevron_icon=_icon("chevron", "size-3" + turn),
                 )
                 if is_expanded:
                     children = Html(
                         '<ul class="ms-3 flex flex-col gap-0.5 border-s border-base-300 ps-1">'
                         "{}</ul>"
-                    ).format(self._nodes_html(node.children, path, positions))
+                    ).format(self._branch_html(node.children, path, positions, found))
             is_selected = path == self._view.selected
             selected = Markup(' aria-current="true"') if is_selected else ""
             variant = "btn-soft btn-primary" if is_selected else "btn-ghost"
@@ -730,13 +822,29 @@ class WebTreeRenderer(WebRenderer[TreeView]):
 
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
-        # a disabled tree can't be clicked: a post saying otherwise is refused
-        if not self.is_enabled or event not in ("select", "toggle"):
+        # a disabled tree can't be clicked, nor a tree without a search searched: a post saying
+        # otherwise is refused
+        if (
+            not self.is_enabled
+            or event not in ("select", "toggle", "search")
+            or (event == "search" and not self._view.has_search)
+        ):
             super().dispatch(event, form)
+        if event == "search":
+            with self.stop_refresh():
+                self._view.search = form.get("search", "")
+            self._mark_list(self._view, self.widget_id, self._view.search)
+            return
         path = self._posted_path(form.get("path", ""))
-        if path is None or (event == "toggle" and len(self._view.node(path).children) == 0):
-            # a node a stale page still shows: swap the tree back as it now is
-            self._mark_dirty(self._view, self.widget_id, self._view.nodes)
+        found = self._view.found
+        if (
+            path is None
+            or (event == "toggle" and len(self._view.node(path).children) == 0)
+            or (event == "toggle" and found is not None and path in found.opened)
+        ):
+            # a node a stale page still shows, or one the search expands: swap the tree
+            # back as it now is
+            self._mark_list(self._view, self.widget_id, self._view.nodes)
             return
         if event == "select":
             if path != self._view.selected:

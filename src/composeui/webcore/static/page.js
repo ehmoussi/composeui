@@ -831,6 +831,28 @@
     dropdown.classList.remove("dropdown-open");
     delete dropdown.dataset.keptOpen;
   });
+  /* a search of a table or a tree shows its clear button while it holds text (see
+     `WebFilterBarRenderer` and `WebTreeRenderer`); the button empties it, and its `search`
+     event posts it at once, as Escape does in the browsers that clear the field on it */
+  document.addEventListener("input", function (event) {
+    var target = /** @type {HTMLInputElement} */ (event.target);
+    if (!("search" in target.dataset)) return;
+    var button = /** @type {HTMLElement | null} */ (
+      target.parentElement && target.parentElement.querySelector("[data-clear-search]")
+    );
+    if (button !== null) button.hidden = target.value === "";
+  });
+  document.addEventListener("click", function (event) {
+    var button = /** @type {Element} */ (event.target).closest("[data-clear-search]");
+    if (button === null) return;
+    var field = /** @type {HTMLInputElement} */ (
+      /** @type {HTMLElement} */ (button.parentElement).querySelector("[data-search]")
+    );
+    field.value = "";
+    /** @type {HTMLElement} */ (button).hidden = true;
+    field.focus();
+    field.dispatchEvent(new Event("search"));
+  });
   /* a slider's value follows its handle while it is dragged: the server only hears of the
      moves debounced (see `WebSliderRenderer`), and its answer never swaps the slider back */
   document.addEventListener("input", function (event) {

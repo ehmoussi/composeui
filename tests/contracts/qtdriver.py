@@ -34,6 +34,7 @@ from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
 from composeui.qtcore.widgets.qconsole import QSearchField
 from composeui.qtcore.widgets.qformdialog import QFormDialog
 from composeui.qtcore.widgets.qrangeslider import QRangeSlider
+from composeui.qtcore.widgets.qsearchtree import QSearchTree
 from composeui.qtcore.widgets.qtexteditor import QTextEditor
 from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox, _SearchPopup
 from composeui.qtcore.widgets.qvalueslider import QValueSlider
@@ -158,6 +159,13 @@ class QtDriver:
 
     async def search(self, view: View, text: str) -> None:
         field = _widget(view)
+        if isinstance(field, QSearchTree):
+            self._focus(field.search).selectAll()
+            if text == "":
+                self._qtbot.keyClick(field.search, Qt.Key.Key_Backspace)
+            self._qtbot.keyClicks(field.search, text)
+            self._qtbot.keyClick(field.search, Qt.Key.Key_Return)
+            return
         search_field = self._focus(
             self._open_search(field).search_field
             if isinstance(field, QValueComboBox)
@@ -218,7 +226,18 @@ class QtDriver:
         return selected[0] if selected else None
 
     def expanded_nodes(self, view: View) -> list[tuple[str, ...]]:
-        return [_labels(item) for item in _tree_items(_tree(view)) if item.isExpanded()]
+        return [
+            _labels(item)
+            for item in _tree_items(_tree(view))
+            if item.isExpanded() and not item.isHidden()
+        ]
+
+    def shown_nodes(self, view: View) -> list[tuple[str, ...]]:
+        return [_labels(item) for item in _tree_items(_tree(view)) if _is_shown(item)]
+
+    def tree_note(self, view: View) -> Optional[str]:
+        note = _search_tree(view).no_match
+        return None if note.isHidden() else note.text()
 
     def cell_look(
         self, view: View, position: int, column: int
@@ -404,9 +423,13 @@ def _check_list(view: View) -> QCheckList:
 
 
 def _tree(view: View) -> QTreeWidget:
-    tree = _widget(view)
-    assert isinstance(tree, QTreeWidget)
-    return tree
+    return _search_tree(view).tree
+
+
+def _search_tree(view: View) -> QSearchTree:
+    widget = _widget(view)
+    assert isinstance(widget, QSearchTree)
+    return widget
 
 
 def _tree_items(tree: QTreeWidget) -> list[QTreeWidgetItem]:
@@ -427,6 +450,14 @@ def _tree_items(tree: QTreeWidget) -> list[QTreeWidgetItem]:
 def _tree_item(tree: QTreeWidget, labels: tuple[str, ...]) -> QTreeWidgetItem:
     (item,) = [item for item in _tree_items(tree) if _labels(item) == labels]
     return item
+
+
+def _is_shown(item: QTreeWidgetItem) -> bool:
+    """Tell whether `item` shows: not hidden, under items not hidden and expanded."""
+    parent = item.parent()
+    if parent is None:
+        return not item.isHidden()
+    return not item.isHidden() and parent.isExpanded() and _is_shown(parent)
 
 
 def _labels(item: QTreeWidgetItem) -> tuple[str, ...]:

@@ -14,7 +14,7 @@ from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composechecklist import ComposeCheckList, ComposeMultiComboBox
 from composeui.textualcore.widgets.composecombobox import ComposeComboBox
 from composeui.textualcore.widgets.composeradioset import ComposeRadioSet
-from composeui.textualcore.widgets.composetree import ComposeTree
+from composeui.textualcore.widgets.composetree import ComposeSearchTree
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -316,7 +316,7 @@ class TextualMultiComboBoxRenderer(_TextualChoicesRenderer[ComposeMultiComboBox]
         widget.title = shown.summary
 
 
-class TextualTreeRenderer(TextualWidgetRenderer[TreeView, ComposeTree]):
+class TextualTreeRenderer(TextualWidgetRenderer[TreeView, ComposeSearchTree]):
     def __init__(self, view: TreeView) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
@@ -324,6 +324,11 @@ class TextualTreeRenderer(TextualWidgetRenderer[TreeView, ComposeTree]):
                 "nodes": self._refresh_nodes,
                 "expanded": self._refresh_expanded,
                 "selected": self._refresh_selected,
+                "has_search": self._refresh_has_search,
+                "search": self._refresh_search,
+                "search_text": self._refresh_search_text,
+                "clear_search_text": self._refresh_clear_search_text,
+                "no_match_text": self._refresh_no_match_text,
                 # a terminal shows the marks' glyphs, not their names
                 "done_text": lambda _view, _rendered_object, _value: None,
                 "warning_text": lambda _view, _rendered_object, _value: None,
@@ -336,26 +341,53 @@ class TextualTreeRenderer(TextualWidgetRenderer[TreeView, ComposeTree]):
     @override
     def render(self) -> None:
         if self._rendered_object is None:
-            self._rendered_object = ComposeTree()
-            self._rendered_object.selected.connect(self._update_selected)
-            self._rendered_object.toggled.connect(self._update_expanded)
+            self._rendered_object = ComposeSearchTree()
+            self._rendered_object.node_tree.selected.connect(self._update_selected)
+            self._rendered_object.node_tree.toggled.connect(self._update_expanded)
+            self._rendered_object.search.search_edited.connect(self._update_search)
 
     @staticmethod
-    def _refresh_nodes(view: TreeView, rendered_object: ComposeTree, value: list[TreeNode]) -> None:
+    def _refresh_nodes(view: TreeView, widget: ComposeSearchTree, value: list[TreeNode]) -> None:
         # the view's, already kept to those still in the nodes
-        rendered_object.set_nodes(value, view.expanded, view.selected)
+        widget.show_nodes(value, view.expanded, view.selected, view.found_once("nodes", value))
 
     @staticmethod
     def _refresh_expanded(
-        _view: TreeView, rendered_object: ComposeTree, value: list[TreePath]
+        _view: TreeView, widget: ComposeSearchTree, value: list[TreePath]
     ) -> None:
-        rendered_object.set_expanded(value)
+        widget.node_tree.set_expanded(value)
 
     @staticmethod
     def _refresh_selected(
-        _view: TreeView, rendered_object: ComposeTree, value: TreePath | None
+        _view: TreeView, widget: ComposeSearchTree, value: TreePath | None
     ) -> None:
-        rendered_object.set_selected(value)
+        widget.node_tree.set_selected(value)
+
+    @staticmethod
+    def _refresh_has_search(view: TreeView, widget: ComposeSearchTree, value: bool) -> None:
+        widget.set_has_search(has_search=value)
+        if not value:
+            widget.set_search(view.search)  # not a text typed that waits for its delay
+        found = view.found_once("has_search", value)
+        widget.show_found(view.nodes, view.expanded, view.selected, found)
+
+    @staticmethod
+    def _refresh_search(view: TreeView, widget: ComposeSearchTree, value: str) -> None:
+        widget.set_search(value)
+        found = view.found_once("search", value)
+        widget.show_found(view.nodes, view.expanded, view.selected, found)
+
+    @staticmethod
+    def _refresh_search_text(_view: TreeView, widget: ComposeSearchTree, value: str) -> None:
+        widget.search.placeholder = value
+
+    @staticmethod
+    def _refresh_clear_search_text(_view: TreeView, widget: ComposeSearchTree, value: str) -> None:
+        widget.clear_search.tooltip = Content(value)
+
+    @staticmethod
+    def _refresh_no_match_text(_view: TreeView, widget: ComposeSearchTree, value: str) -> None:
+        widget.no_match.update(value)
 
     def _update_selected(self, path: TreePath) -> None:
         with self.stop_refresh():
@@ -366,3 +398,9 @@ class TextualTreeRenderer(TextualWidgetRenderer[TreeView, ComposeTree]):
         with self.stop_refresh():
             self._view.expanded = self._view.expanded_with(path, is_expanded=is_expanded)
         self._view.toggled.emit(path, is_expanded)
+
+    def _update_search(self, text: str) -> None:
+        with self.stop_refresh():
+            self._view.search = text
+        # the nodes it finds, the field holding it already
+        self.refresh_attribute("search", text)

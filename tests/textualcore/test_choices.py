@@ -9,6 +9,7 @@ pytest.importorskip("textual_fspicker")
 
 import asyncio
 
+from attrs import Factory, field
 from rich.color import Color
 from rich.style import Style
 from textual.widgets import (
@@ -19,20 +20,33 @@ from textual.widgets.collapsible import CollapsibleTitle
 
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    STRETCH,
+    HorizontalView,
+    LabelView,
+    MainView,
     NodeMark,
     TreeNode,
+    TreeView,
+    child,
+    define_view,
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composechecklist import ComposeCheckList, ComposeMultiComboBox
 from composeui.textualcore.widgets.composecombobox import ComposeComboBox
 from composeui.textualcore.widgets.composeradioset import ComposeRadioSet
-from composeui.textualcore.widgets.composetree import ComposeTree
+from composeui.textualcore.widgets.composetree import ComposeSearchTree, ComposeTree
 from examples.pipeform import EdgeType, PipeMainView
-from tests.buildings import SiteMainView, styled_site
+from tests.buildings import SITE, SiteMainView, styled_site
 from tests.choices import Base, ChoicesMainView, GroupMainView
 from tests.filters import FiltersMainView
-from tests.textualcore.support import _app_of, _field_widget, _wait_until, _widget
+from tests.textualcore.support import (
+    _app_of,
+    _click_laid_out,
+    _field_widget,
+    _wait_until,
+    _widget,
+)
 from tests.translated import TranslatedMainView
 
 
@@ -173,8 +187,9 @@ async def test_a_tree_selects_its_nodes_by_enter_or_click_and_expands_them_by_sp
     assert app is not None
     site = view.site
     assert isinstance(site.renderer, TextualWidgetRenderer)
-    tree = site.renderer.widget
-    assert isinstance(tree, ComposeTree)
+    widget = site.renderer.widget
+    assert isinstance(widget, ComposeSearchTree)
+    tree = widget.node_tree
     selections: list[tuple[str, ...]] = []
     toggles: list[tuple[tuple[str, ...], bool]] = []
     site.selection_changed.connect(selections.append)
@@ -233,8 +248,9 @@ async def test_a_tree_shows_its_nodes_style_and_mark_after_the_label() -> None:
     assert app is not None
     site = view.site
     assert isinstance(site.renderer, TextualWidgetRenderer)
-    tree = site.renderer.widget
-    assert isinstance(tree, ComposeTree)
+    widget = site.renderer.widget
+    assert isinstance(widget, ComposeSearchTree)
+    tree = widget.node_tree
 
     async with app.run_test(size=(80, 30)) as pilot:
         site.nodes = styled_site("building.png")  # a terminal shows no icon
@@ -275,8 +291,9 @@ async def test_a_tree_s_running_mark_turns_while_the_app_animates() -> None:
     view = SiteMainView()
     app = _app_of(view)
     app.animation_level = "full"
-    tree = _widget(view.site)
-    assert isinstance(tree, ComposeTree)
+    widget = _widget(view.site)
+    assert isinstance(widget, ComposeSearchTree)
+    tree = widget.node_tree
 
     def line() -> str:
         # as drawn: the tree keeps a line until its node is refreshed
@@ -301,7 +318,9 @@ async def test_a_tree_reports_a_node_selected_once_and_its_collapse() -> None:
     view = SiteMainView()
     app = _app_of(view)
     site = view.site
-    tree = _widget(site)
+    widget = _widget(site)
+    assert isinstance(widget, ComposeSearchTree)
+    tree = widget.node_tree
     selections: list[tuple[str, ...]] = []
     toggles: list[tuple[tuple[str, ...], bool]] = []
     site.selection_changed.connect(selections.append)
@@ -316,6 +335,113 @@ async def test_a_tree_reports_a_node_selected_once_and_its_collapse() -> None:
 
         assert selections == [("Building A",)]
         assert toggles == [(("Building A",), False)]
+
+
+@pytest.mark.asyncio
+async def test_a_tree_searches_once_the_user_pauses_and_its_button_empties_the_search() -> None:
+    view = SiteMainView()
+    view.site.has_search = True
+    app = _app_of(view)
+    widget = _widget(view.site)
+    assert isinstance(widget, ComposeSearchTree)
+
+    async with app.run_test(size=(80, 30)) as pilot:
+        await pilot.pause()
+        assert not widget.clear_search.display
+        widget.search.focus()
+        await pilot.press(*"lobby")
+        assert widget.clear_search.display
+        assert view.site.search == ""  # once the user stops typing: one search, not five
+        # the timer's search, without Enter
+        await _wait_until(pilot, lambda: view.site.search == "lobby")
+        assert [label for label, _ in _tree_lines(widget.node_tree)] == [
+            "▼ Building B",
+            "▼ Floor 1",
+            "Lobby",
+        ]
+
+        await _click_laid_out(pilot, widget.clear_search)
+        await _wait_until(pilot, lambda: view.site.search == "")
+        assert len(_tree_lines(widget.node_tree)) == 5  # as left: Building A expanded alone
+        assert (widget.clear_search.display, widget.search.has_focus) == (False, True)
+
+        await pilot.press(*"floor")
+        view.site.has_search = False  # while the search waits for its delay: given up
+        assert (widget.search.value, view.site.search) == ("", "")
+
+
+@pytest.mark.asyncio
+async def test_a_tree_ignores_a_toggle_of_a_node_that_its_search_has_built_again_since() -> None:
+    view = SiteMainView()
+    site = view.site
+    site.has_search, site.search = True, "floor"
+    app = _app_of(view)
+    widget = _widget(site)
+    assert isinstance(widget, ComposeSearchTree)
+    toggles: list[tuple[tuple[str, ...], bool]] = []
+    site.toggled.connect(lambda path, is_expanded: toggles.append((path, is_expanded)))
+
+    async with app.run_test(size=(80, 30)) as pilot:
+        await pilot.pause()
+        building_a, building_b = widget.node_tree.root.children
+        building_a.toggle()  # collapsed
+        building_b.children[0].toggle()  # expanded
+        site.search = ""  # before Textual handles the messages of both
+        await pilot.pause()
+        assert (toggles, site.expanded) == ([], [("Building A",)])
+        assert [label for label, _ in _tree_lines(widget.node_tree)] == [
+            "▼ Building A",
+            "▶ Floor 1",
+            "▶ Floor 2",
+            "▶ Building B",
+            "Parking",
+        ]
+
+
+@pytest.mark.asyncio
+async def test_a_tree_s_cursor_is_back_on_its_selected_node_once_the_search_shows_it() -> None:
+    view = SiteMainView()
+    site = view.site
+    site.has_search, site.selected = True, ("Parking",)
+    app = _app_of(view)
+    widget = _widget(site)
+    assert isinstance(widget, ComposeSearchTree)
+
+    async with app.run_test(size=(80, 30)) as pilot:
+        await pilot.pause()
+        site.search = "lobby"  # three lines, the node selected hidden
+        await pilot.pause()
+        site.search = ""
+        await pilot.pause()
+        widget.node_tree.focus()
+        await pilot.press("up", "enter")  # from Parking, the last node
+        await _wait_until(pilot, lambda: site.selected == ("Building B",))
+
+
+@define_view
+class _SiteRow(HorizontalView):
+    site: TreeView = field(factory=lambda: TreeView(nodes=SITE), metadata={STRETCH: 0})
+    plan: LabelView = child(LabelView, text="Plan")
+
+
+@define_view
+class _SiteRowMainView(MainView):
+    row: _SiteRow = Factory(_SiteRow)
+
+
+@pytest.mark.asyncio
+async def test_a_tree_without_a_share_of_its_row_is_as_wide_as_its_nodes_or_its_search() -> None:
+    view = _SiteRowMainView()
+    site = view.row.site
+    app = _app_of(view)
+    tree, plan = _widget(site), _widget(view.row.plan)
+
+    async with app.run_test(size=(80, 30)) as pilot:
+        await pilot.pause()
+        assert (tree.region.width, plan.region.x) == (len("▶ Building A"), tree.region.right)
+        site.has_search = True
+        await _wait_until(pilot, lambda: tree.region.width == 24)
+        assert (plan.region.x, plan.region.right) == (tree.region.right, 80)
 
 
 @pytest.mark.asyncio
