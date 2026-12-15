@@ -52,6 +52,7 @@ from tests.studydialog import StudyDialogMainView
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
     if sys.version_info >= (3, 11):
         import httpx2 as httpx
@@ -611,6 +612,17 @@ def test_a_record_removed_before_the_page_is_sent_leaves_its_dialog_out_of_it() 
     session.close()
 
 
+def _is_added(body: str, dialog_id: str) -> bool:
+    """Tell whether the answer `body` adds the dialog at the page's end, once."""
+    elements = _element(f'<div id="response">{body}</div>', "response").descendants
+    ends = [a for _, a in elements if a.get("hx-swap-oob") == "beforeend:#app"]
+    return (
+        len(ends) == 1
+        and body.count(f'id="{dialog_id}"') == 1
+        and "hx-swap-oob" not in _element(body, dialog_id).attributes
+    )
+
+
 def test_a_record_s_dialog_given_back_with_its_record_is_put_at_the_page_s_end_again() -> None:
     view = CachedMachinesMainView()
     session = WebSession(view)
@@ -632,6 +644,11 @@ def test_a_record_s_dialog_given_back_with_its_record_is_put_at_the_page_s_end_a
     view.machines.items = []
     view.machines.items = ["Machine 1"]
     page = session.page_html()
+    # gone in a job's callback, whose delete the whole page stands for
+    assert view.machines.renderer is not None
+    view.machines.renderer.call_on_main_thread(lambda: setattr(view.machines, "items", []))
+    page_without = session.page_html()
+    shown_again = click(view.show)
     machine.confirm.open()
     accepted = session.handle_event(dialog_id, "accept", {})
 
@@ -641,8 +658,33 @@ def test_a_record_s_dialog_given_back_with_its_record_is_put_at_the_page_s_end_a
     assert _element(shown, dialog_id).tag == "dialog"
     assert _element(hidden_and_shown, dialog_id).attributes.get("hx-swap-oob") == "true"
     assert page.count(f'id="{dialog_id}"') == 1
+    assert dialog_id not in page_without
+    assert _is_added(shown_again, dialog_id)
     assert accepted is not None
     assert view.machines.items == []
+    session.close()
+
+
+def test_a_record_removed_as_its_session_wakes_shows_its_dialog_once_given_back(
+    tmp_path: Path,
+) -> None:
+    before = WebSession(CachedMachinesMainView())
+    before.save_to(tmp_path)
+    before.suspend()
+    view = CachedMachinesMainView()
+    session = WebSession(view)
+    (machine,) = view.machines.item_views
+    assert isinstance(machine, Machine)
+    dialog_id = _widget_id(machine.confirm.renderer)
+    view.session_restored.connect(lambda: setattr(view.machines, "items", []))
+
+    session.open_saved(tmp_path)
+    page = session.page_html()
+    shown = session.handle_event(_widget_id(view.show.renderer), "click", {})
+
+    assert dialog_id not in page
+    assert shown is not None
+    assert _is_added(shown[0], dialog_id)
     session.close()
 
 

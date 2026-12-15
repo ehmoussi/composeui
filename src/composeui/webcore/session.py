@@ -692,9 +692,18 @@ class WebSession(RenderTarget):
             return None
         return page_path(router.pages[0].route)
 
+    @staticmethod
+    @contextlib.contextmanager
+    def _sending_the_page() -> Iterator[None]:
+        """Drop the fragments of what changes while the block runs: the whole page is sent next."""
+        with collect_dirty() as dirty:
+            yield
+        for renderer in dirty.values():
+            renderer.page_sent()
+
     def open_route(self, route: str, query: Mapping[str, str] | None = None) -> bool:
         """Show the page on `route` with `query`, as its address asks; False if no page has it."""
-        with self.lock, collect_dirty():  # the whole page is sent: drop the fragments
+        with self.lock, self._sending_the_page():
             router = self._router
             if router is None or router.page(route) is None:
                 return False
@@ -738,7 +747,8 @@ class WebSession(RenderTarget):
             assert isinstance(self.main_view.renderer, WebMainRenderer)  # rendered when built
             with batch():
                 self._catch_up()
-            self.take_pending()  # the whole page shows them
+            for renderer in self.take_pending().values():
+                renderer.page_sent()  # the whole page shows them
             self._page_parts = self._parts()
             self._address = self._shown()  # the page's own: it loads at its address
             self._take_adds_entry()
@@ -758,7 +768,7 @@ class WebSession(RenderTarget):
 
     def open_saved(self, directory: Path) -> None:
         """Open what `save_to` saved, if it still fits the main view (else it's dropped)."""
-        with self.lock, collect_dirty():  # the whole page is sent next: drop the fragments
+        with self.lock, self._sending_the_page():
             self._uploads = _saved_uploads(directory / _UPLOADS_NAME, self._uploads_folder)
             # before `session_restored`: its callbacks read the uploads that the views hold
             load_reloaded_state(

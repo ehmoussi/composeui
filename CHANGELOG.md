@@ -850,6 +850,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, the dialog of a record that the app removed, then gave back with the view that it
+  kept, opens in the browser also when the page was loaded in between. Before, it stayed closed
+  until the page was loaded again.
+
 - On the web, a table's row of empty cells is as high as a row with text, as on Qt. Before, it was
   half as high, and hard to double-click in an editable table.
 
