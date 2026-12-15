@@ -5959,6 +5959,42 @@ def test_a_double_click_or_enter_opens_a_table_row_once_selected_unless_it_edits
     expect(status_bar).to_have_text("Opened Harbour (2)")
 
 
+@define_view
+class _EmptyRowsMainView(MainView):
+    """Tables whose first row has no text, such as one that the user just added."""
+
+    shown: TableView = attrs.field(
+        factory=lambda: TableView(
+            headers=["Name", "Folder"], rows=[["", ""], ["stable", "/opt"], ["testing", "/srv"]]
+        )
+    )
+    edited: TableView = attrs.field(
+        factory=lambda: TableView(
+            headers=["Variable", "Value"],
+            rows=[["", ""], ["LANG", "C"], ["HOME", "/root"]],
+            editable_columns=[0, 1],
+        )
+    )
+
+
+def test_a_table_s_row_of_empty_cells_is_as_high_and_as_easy_to_edit_as_one_with_text(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_EmptyRowsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        for name in ("stable", "LANG"):
+            table = page.get_by_role("table").filter(has_text=name)
+            empty, filled = (_box(table.locator("tbody tr").nth(row)) for row in (0, 1))
+            assert empty["height"] == pytest.approx(filled["height"])
+
+        # double-clicked where a filled cell's lower half is
+        cell = page.get_by_role("table").filter(has_text="LANG").locator("tbody td").first
+        cell.dblclick(position={"x": 10, "y": 25})
+        expect(page.get_by_role("textbox", name="Variable")).to_be_focused()
+
+
 def test_a_click_opens_a_table_row_once_selected_unless_it_edits(browser: Browser) -> None:
     app = _PlacesApp(activates_on_click=True).create_starlette_app()
     with _serve(app) as url, browser.new_context(base_url=url) as context:

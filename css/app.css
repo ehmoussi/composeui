@@ -635,6 +635,12 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   padding-block: 0.625rem;
 }
 
+/* a cell without text keeps a line's height (a zero-width space): a row of empty cells would
+   be half as high as the others, and as hard to double-click */
+.table td.truncate:empty::before {
+  content: "\200b";
+}
+
 /* a table's selected rows, in the theme's colour: over the zebra stripes and the hover */
 .table tbody tr[aria-current="true"],
 .table tbody tr[aria-selected="true"] {
