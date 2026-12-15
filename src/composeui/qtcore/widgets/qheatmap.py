@@ -16,6 +16,7 @@ from composeui.core.colorscale import ColorScale
 from composeui.core.view import Axis, HeatmapGrid, HeatmapView
 from composeui.qtcore.widgets.qchart import _tabular_font
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
+from composeui.qtcore.widgets.qplotbox import QPlotBox
 
 if TYPE_CHECKING:
     from qtpy.QtWidgets import QStyleOptionGraphicsItem
@@ -133,7 +134,7 @@ class QHeatmap(QWidget):
         self._value_color: str | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.plot = pg.PlotWidget()
+        self.plot = pg.PlotWidget(viewBox=QPlotBox())
         layout.addWidget(self.plot, 1)
         self.legend = QColorLegend()
         layout.addWidget(self.legend)

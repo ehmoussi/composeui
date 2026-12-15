@@ -400,8 +400,9 @@ height to the backend.
 ## What each backend draws
 
 - **Qt** draws the chart with [pyqtgraph](https://www.pyqtgraph.org/) (in the `pyside6` extra).
-  The mouse zooms and pans. When the user hovers over the chart, it shows the value of each
-  series at the cursor.
+  The mouse zooms and pans. A double click, or "View All" in the context menu, shows all the
+  data again. When the user hovers over the chart, it shows the value of each series at the
+  cursor.
 - **The web** draws the chart with [uPlot](https://github.com/leeoniya/uPlot). The page loads
   uPlot once it shows a chart. A drag across the chart zooms, and a double click zooms back
   out. The legend shows the values at the cursor. Before the server sends a long series, it
@@ -584,7 +585,7 @@ pickups: HeatmapView = child(
 Set a new `grid` to draw the heatmap again. A grid of the same cells keeps the user's zoom.
 
 - **Qt** draws the cells over [pyqtgraph](https://www.pyqtgraph.org/) axes. The mouse zooms and
-  pans.
+  pans, and a double click shows all the cells again.
 - **The web** draws the cells over [uPlot](https://github.com/leeoniya/uPlot) axes. A drag zooms
   across both axes, and a double click zooms back out. The legend under the plot shows the cell
   under the pointer.

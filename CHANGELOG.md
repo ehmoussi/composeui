@@ -862,6 +862,11 @@ backends' modules included, can change in any release without an entry here.
   shows it after it wakes. Before, such a field's next upload left the last one on disk until
   the session ended, and an upload view kept a file that the session didn't own.
 
+- On Qt, a double click on a chart or a heatmap shows all its data again after a zoom, as the
+  documentation says. "View All", in the context menu, does too, and the chart then follows its
+  data again. Before, a double click did nothing, and "View All" showed only a part of a chart's
+  data.
+
 - A status bar's message on a page not built yet clears on Qt's GUI thread, and on the web
   under the session's lock, with the session's other changes. Before, its timer cleared it on
   its own thread. A reactive method that read the message ran there too, and on the web the

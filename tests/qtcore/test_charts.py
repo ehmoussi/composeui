@@ -18,6 +18,7 @@ from qtpy.QtGui import (
     QMouseEvent,
     QPalette,
 )
+from qtpy.QtTest import QTest
 from qtpy.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -980,6 +981,7 @@ def test_a_click_with_the_left_button_alone_emits_its_point(
     qtbot.mouseClick(chart.viewport(), Qt.MouseButton.LeftButton, pos=point)
     qtbot.mouseClick(chart.viewport(), Qt.MouseButton.MiddleButton, pos=point)
     qtbot.mouseDClick(chart.viewport(), Qt.MouseButton.LeftButton, pos=point)
+    qtbot.mouseRelease(chart.viewport(), Qt.MouseButton.LeftButton, pos=point)
 
     (click,) = clicks
     assert click == pytest.approx((10, 10), rel=0.05)  # within the pixel the mouse hit
@@ -1044,6 +1046,59 @@ def test_a_hidden_histogram_gives_the_hover_no_bin(qtbot: QtBot) -> None:
     chart.show_hover(view_box.mapViewToScene(QPointF(7, 1)))
 
     assert chart.hover_text().splitlines() == ["5.000 \u2013 10.00 L/s", "Fine: 4 kPa"]
+
+
+def _double_click(plot: pg.PlotWidget, box: pg.ViewBox) -> None:
+    """Double click the middle of a plot, each event of it: QTest's own has no last release."""
+    point = plot.mapFromScene(box.sceneBoundingRect().center())
+    left = Qt.MouseButton.LeftButton
+    QTest.mouseClick(plot.viewport(), left, pos=point)
+    QTest.mouseDClick(plot.viewport(), left, pos=point)
+    QTest.mouseRelease(plot.viewport(), left, pos=point)
+
+
+def _view_all(plot: pg.PlotWidget, box: pg.ViewBox) -> None:
+    """Choose View All in the plot's context menu, which a right click opens."""
+    point = plot.mapFromScene(box.sceneBoundingRect().center())
+    QTest.mouseClick(plot.viewport(), Qt.MouseButton.RightButton, pos=point)
+    menu = box.menu
+    assert isinstance(menu, QMenu)
+    assert menu.isVisible()
+    (action,) = [action for action in menu.actions() if action.text() == "View All"]
+    action.trigger()
+    menu.close()
+
+
+@pytest.mark.parametrize("way", ["double click", "View All"])
+def test_the_user_s_way_back_from_a_zoom_fits_the_whole_data_again(qtbot: QtBot, way: str) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.series = [
+        Series.line("Load", [0, 1, 2, 3], [0, 10, 20, 30]),
+        Series.line("Wear", [0, 1, 2, 3], [0, 1, 2, 3], on_y2=True),
+    ]
+    box = _view_box(chart)
+    view2 = _plot_item(chart).getAxis("right").linkedView()
+    assert isinstance(view2, pg.ViewBox)
+
+    def tops() -> list[float]:
+        return [*(high for _low, high in box.viewRange()), view2.viewRange()[1][1]]
+
+    def fits() -> bool:
+        return all(top <= high < 1.2 * top for top, high in zip((3, 30, 3), tops()))
+
+    qtbot.waitUntil(fits)
+    box.setRange(xRange=(1, 2), yRange=(12, 18), padding=0)  # as the mouse would
+    assert tops() == pytest.approx([2, 18, 1.8], rel=0.05)
+
+    if way == "View All":
+        _view_all(chart, box)
+    else:
+        _double_click(chart, box)
+
+    qtbot.waitUntil(fits)
+    # it fits the data as it changes too, as before the zoom
+    view.chart.series = [Series.line("Load", [0, 1, 2, 6], [0, 10, 20, 60])]
+    qtbot.waitUntil(lambda: box.viewRange()[0][1] >= 6 and box.viewRange()[1][1] >= 60)
 
 
 def test_a_log_chart_s_shown_range_is_its_values_not_their_logs(qtbot: QtBot) -> None:
@@ -1423,6 +1478,16 @@ def test_a_new_grid_keeps_the_zoom_on_the_same_cells_and_fits_other_ones(qtbot: 
     view.heatmaps.pickups.grid = HeatmapGrid([[1, 2]], columns=["a", "b"], rows=["r"])
 
     qtbot.waitUntil(lambda: pickups.shown_range() == ((-0.5, 1.5), (-0.5, 0.5)))
+
+
+def test_a_double_click_shows_every_cell_of_a_zoomed_heatmap_again(qtbot: QtBot) -> None:
+    _view, pickups, _sweep = _rendered_heatmaps(qtbot)
+    box = _heatmap_box(pickups)
+    box.setRange(xRange=(0.5, 2.5), yRange=(-0.5, 0.5), padding=0)
+
+    _double_click(pickups.plot, box)
+
+    qtbot.waitUntil(lambda: _fits(pickups, PICKUPS))
 
 
 @pytest.mark.parametrize(("picked", "saved_as"), [("pickups", ["pickups.svg"]), ("", [])])
