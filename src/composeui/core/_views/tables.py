@@ -1932,10 +1932,12 @@ class RecordTableView(TableView, Generic[RecordT]):
         set_value(self, "columns", columns)
         self.headers = [translate_again(column.header, self._tr) for column in columns]
         self.editable_columns = [index for index, column in enumerate(columns) if column.editable]
-        self.sortable_columns = [index for index, column in enumerate(columns) if column.sortable]
+        # the filters before the sort: each shows the rows again, and a filter reads its column's
+        # type, gone with it
         self.filterable_columns = [
             index for index, column in enumerate(columns) if column.filterable
         ]
+        self.sortable_columns = [index for index, column in enumerate(columns) if column.sortable]
         self.cell_widgets = self._cell_widgets()
         self._color_cells()  # first: the rows show with their colors
         self._menu_found = (self.menu_row,)  # the same records
