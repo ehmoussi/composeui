@@ -223,6 +223,7 @@ class WebRouterRenderer(WebRenderer[Router]):
             if page.renderer is None:  # not shown, so not built by the router's view
                 renderer = WebPageRenderer(page)
                 page.renderer = renderer
+                renderer.is_built = False
                 renderer.render()
                 renderer.defer()
         # not the toolbar: apart from the pages, like Qt's, it still switches them

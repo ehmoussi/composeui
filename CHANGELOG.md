@@ -879,6 +879,11 @@ backends' modules included, can change in any release without an entry here.
   such as a click on a choice as soon as a search shows it. Before, the page lost it during the
   first 20 ms or more.
 
+- On the web, a view shared between sessions, such as one kept in a module, raises a `ValueError`
+  when a second session shows it. Before, that session showed the first one's view, and refused
+  each action on it. When the view is on a page, the page stays not built, and the others work.
+  Build one view for each main view.
+
 - On the web, disabling a `Menu`, a table's `row_menu` included, disables its actions, as on Qt.
   So does disabling or hiding the page that shows the menu. Before, they still acted. A change of
   a menu's actions on a page or a tab not shown, and a change of a table's `row_menu`, no longer

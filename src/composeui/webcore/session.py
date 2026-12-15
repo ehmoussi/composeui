@@ -83,7 +83,12 @@ from composeui.webcore.sessionfolder import (
     write_user,
 )
 from composeui.webcore.uploads import MAX_UPLOAD_FILES, UploadRefusal
-from composeui.webcore.webrenderer import UnsupportedEventError, WebRenderer, render_dirty
+from composeui.webcore.webrenderer import (
+    UnsupportedEventError,
+    WebRenderer,
+    _own_renderers,
+    render_dirty,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -449,6 +454,9 @@ class WebSession(RenderTarget):
             main_view.render(RendererType.WEB)
             assert isinstance(main_view.renderer, WebMainRenderer)  # the web's main renderer
             main_view.renderer.logout_url = logout_url
+            for view in main_view.children_views:  # which no renderer adopts
+                for renderer in _own_renderers(view):
+                    renderer.check_session(self)
         #: the route and query of the page at the browser's address: a response that
         #: brings another page puts its address in the history (`_moved_to`)
         self._address = self._shown()

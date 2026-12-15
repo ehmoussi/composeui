@@ -680,6 +680,11 @@ list took the id of a record deleted.
   dialog of the record goes back to the page's end (`came_back`). No other view took the ids: a
   counter's number is never given twice, and the session holds the id of a dropped view of a
   field (`RenderTarget.drop`), which a view later put in that field doesn't take.
+- **A view in one session only.** A view belongs to one main view. A renderer that adopts a view of
+  another session raises `ValueError` (`WebRenderer.check_session`), and so does the session for
+  a view in a field of its main view. Such a view would show the other user's changes, and
+  refuse each post. When the view is on a page or a tab, the build that raises takes down what
+  it made (`_BuiltWhenShown._unbuild`): the page stays not built, and the session goes on.
 - **Links that read a view's file.** A table's CSV, a console's text and a chart's image are
   plain links, or a form's GET for a pie's image: no header names the page's session. Their
   address names it (`RenderTarget.resource_url`, `session=<page_tag>`), and their routes refuse a

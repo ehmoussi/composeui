@@ -44,6 +44,7 @@ from composeui.webcore.webrenderer import (
     WebRenderer,
     _column_html,
     _is_shown,
+    _own_renderers,
     _view_html,
 )
 
@@ -80,13 +81,18 @@ class _BuiltWhenShown(WebRenderer[TBuilt]):
     @override
     def render(self) -> None:
         super().render()
-        self._adopt(self._content_views())
+        if self.is_built:  # else `defer` takes its dialogs, and `build` the others
+            self._adopt(self._content_views())
 
     def defer(self) -> None:
         """Leave its views unbuilt until `build`, adopting the dialogs inside them meanwhile."""
         self.is_built = False
         target = self._target
         self._field_path = None if target is None else target.field_path(self._view)
+        self._take_dialogs()
+
+    def _take_dialogs(self) -> None:
+        """Adopt the dialogs inside its views, which nothing holds, until `build`."""
         for dialog, around in _dialogs_with_views_around(self._view):
             renderer = dialog.renderer
             if isinstance(renderer, WebRenderer) and renderer.parent is None:
@@ -149,22 +155,84 @@ class _BuiltWhenShown(WebRenderer[TBuilt]):
         dialog.parent = None
 
     def build(self) -> None:
-        """Build its views into its session, once: the router or the tabs show it."""
+        """Build its views into its session, once: the router or the tabs show it.
+
+        One that raises, such as for a view of another session, leaves it as it was, not
+        built: the session goes on, and it is built again the next time it's shown.
+        """
         if self.is_built:
             return
         self.is_built = True
         self._release_dialogs()
         target, path = self._target, self._field_path
-        # its views in fields take their field's number, as at the session's start
-        with (
-            self._in_session(),
-            contextlib.nullcontext()
-            if target is None or path is None
-            else target.numbering_fields((self._view, path)),
-        ):
-            for view in self._content_views():
-                view.render(RendererType.WEB)
-        self._adopt(self._content_views())
+        try:
+            # its views in fields take their field's number, as at the session's start
+            with (
+                self._in_session(),
+                contextlib.nullcontext()
+                if target is None or path is None
+                else target.numbering_fields((self._view, path)),
+            ):
+                for view in self._content_views():
+                    view.render(RendererType.WEB)
+            self._adopt(self._content_views())
+        except BaseException:
+            self._unbuild()
+            raise
+
+    def _unbuild(self) -> None:
+        """Take down its views' renderers, and wait for the next `build`.
+
+        Not its dialogs', nor those of a view that the session shows elsewhere too.
+        """
+        self.leave_children()
+        views = list(_views_apart_from_dialogs(self._content_views()))
+        kept = self._kept_elsewhere({r for view in views for r in _own_renderers(view)})
+        for view in views:
+            renderers = _own_renderers(view)
+            if any(renderer in kept for renderer in renderers):
+                continue
+            for renderer in renderers:
+                renderer.leave_children()
+                assert self._target is not None  # only a session builds a page apart
+                del self._target.renderers[renderer.widget_id]
+            view._drop_renderer()  # noqa: SLF001 (View's hook for this)
+        for renderer, holder in kept.items():
+            renderer.parent = holder
+        self.is_built = False
+        self._take_dialogs()
+
+    def _kept_elsewhere(
+        self, renderers: set[WebRenderer[Any]]
+    ) -> dict[WebRenderer[Any], WebRenderer[Any] | None]:
+        """Get those of `renderers`, under it, that the session shows elsewhere too.
+
+        Each with what holds it there: None for one in a field of the main view, which no
+        renderer adopts, or of another session (`check_session`).
+        """
+        target = self._target
+        assert target is not None  # only a session builds a page apart
+        kept: dict[WebRenderer[Any], WebRenderer[Any] | None] = {
+            renderer: renderer.parent
+            for renderer in renderers
+            if target.renderers.get(renderer.widget_id) is not renderer
+        }
+        kept.update(
+            (renderer, None)
+            for view in target.root_view.children_views
+            for renderer in _own_renderers(view)
+            if renderer in renderers
+        )
+        for outer in target.renderers.values():
+            if outer not in renderers:
+                kept.update((child, outer) for child in outer.children if child in renderers)
+        left = list(kept)
+        while len(left) > 0:  # and what they hold
+            outer = left.pop()
+            inside = [child for child in outer.children if child not in kept]
+            kept.update((child, outer) for child in inside)
+            left.extend(inside)
+        return kept
 
     def _release_dialogs(self) -> None:
         """Leave the dialogs it adopted to the views around them, which adopt them now.
@@ -183,6 +251,16 @@ class _BuiltWhenShown(WebRenderer[TBuilt]):
         for renderer in list(self._waiting):
             self._leave(renderer)
         self._forget(gone)
+
+
+def _views_apart_from_dialogs(views: Iterable[View]) -> Iterator[View]:
+    """Walk `views` and the views under them, each outer one first, but the dialogs."""
+    left: deque[View] = deque(views)
+    while len(left) > 0:
+        view = left.popleft()
+        if not isinstance(view, DialogView):
+            yield view
+            left.extend(view.children_views)
 
 
 def _dialogs_with_views_around(view: View) -> Iterator[tuple[DialogView, tuple[View, ...]]]:
