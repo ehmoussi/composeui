@@ -114,8 +114,7 @@ def test_a_check_list_posts_each_box_s_state_and_swaps_only_what_it_changes() ->
 
 
 def test_a_drop_down_list_s_choices_changed_as_it_opens_swap_without_its_search_field() -> None:
-    # htmx takes the keys of a field swapped in only once it settles: the user's typing
-    # right after the opening would be lost
+    # a new field would come empty: the user's typing right after the opening would be lost
     view = CheckedGroupMainView()  # relabels the choices on each opening
     session = WebSession(view)
     widget_id = _field_id(view.form.group)

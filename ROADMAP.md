@@ -270,7 +270,8 @@ Not on Textual.
   1,000 out-of-band fragments take 80 ms, against 270 ms with htmx 2 patched (see
   [Requests and updates](docs/technical-guide/web-backend.md#requests-and-updates)). The post
   numbers and the protection against stale fragments move from XHR to `fetch`. The events and
-  the settings change names, error answers swap, and a swap settles after 1 ms, not 20 ms.
+  the settings change names, error answers swap, and a swap settles after 1 ms by default: it
+  must still settle at once, else a click on a new fragment can be lost.
   Remove the patch of htmx 2 then.
 
 ## Deployment and users

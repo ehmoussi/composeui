@@ -145,6 +145,11 @@
 .modal-box {
   border: 1px solid var(--color-base-300);
 }
+/* a dialog opens at its full size: daisyUI zooms its box in only when the browser computed the
+   closed dialog's style before, as for one whose button takes the focus */
+.modal[open] > .modal-box {
+  transition: none;
+}
 /* figures of one width: a column of numbers lines up, and a value changing doesn't move
    what follows it */
 html {
