@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Callable, ClassVar
+from typing import TYPE_CHECKING, Callable
 
-from textual.actions import SkipAction
 from textual.binding import Binding
 from textual.containers import Horizontal, HorizontalScroll, Vertical
 from textual.content import Content
@@ -11,14 +10,13 @@ from typing_extensions import override
 
 from composeui.core._views.tables import split_pattern
 from composeui.core.signal import Signal, SignalNoArgs
-from composeui.core.view import SEARCH_DELAY_MS, as_pattern
+from composeui.core.view import as_pattern
 from composeui.textualcore.widgets.composeenlarge import Enlargeable
+from composeui.textualcore.widgets.composesearchinput import CLEAR, ComposeSearchInput
 from composeui.textualcore.widgets.composetable import ComposeTable
 
 if TYPE_CHECKING:
     from textual.app import ComposeResult
-    from textual.binding import BindingType
-    from textual.timer import Timer
     from textual.widget import AwaitMount, Widget
 
 
@@ -55,20 +53,6 @@ class _ValueInput(Input):
 
     def action_close_editor(self) -> None:
         self.escaped.emit()
-
-
-class _SearchInput(Input):
-    """The search: Escape empties it if it holds text, else goes on to its parents."""
-
-    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "empty", "Empty", show=False)]
-
-    def __init__(self) -> None:
-        super().__init__(id="search", compact=True)
-
-    def action_empty(self) -> None:
-        if self.value == "":
-            raise SkipAction
-        self.value = ""
 
 
 class ComposeFilterChip(Horizontal):
@@ -115,10 +99,8 @@ class ComposeFilterBar(Horizontal):
     filter, marking the value field `-invalid` with the reason as its tooltip. Escape
     closes it. While the search holds text, a button after it, or Escape in it, empties it.
     A chip's text opens the editor on its filter, its remove button removes it. The signals
-    emit only for the user: `search_edited` the text typed, `filter_added` a column and its text,
-    `filter_removed` a column, and `filters_cleared`. `search_edited` waits
-    `SEARCH_DELAY_MS` after the last key, but emits at once on Enter or once the search is
-    cleared.
+    emit only for the user: `search_edited` the text typed (see `ComposeSearchInput`),
+    `filter_added` a column and its text, `filter_removed` a column, and `filters_cleared`.
     """
 
     DEFAULT_CSS = """
@@ -162,17 +144,16 @@ class ComposeFilterBar(Horizontal):
         self.placeholder: Callable[[int, bool], str] = lambda _column, _is_pattern: ""
         #: whether a regular expression filters a column
         self.takes_pattern: Callable[[int], bool] = lambda _column: False
-        self.search_edited: Signal[str] = Signal()
         self.filter_added: Signal[int, str] = Signal()
         self.filter_removed: Signal[int] = Signal()
         self.filters_cleared: SignalNoArgs = SignalNoArgs()
-        self._search_timer: Timer | None = None
         self._texts: dict[str, str] = {}
         self._filters: list[tuple[int, str, str, str]] = []
         #: the column whose chip takes the focus once shown, its filter just added
         self._focused_chip: int | None = None
-        self.search = _SearchInput()
-        self.clear_search = Button(REMOVE, id="clear-search", compact=True)
+        self.search = ComposeSearchInput(id="search")
+        self.search_edited = self.search.search_edited
+        self.clear_search = Button(CLEAR, id="clear-search", compact=True)
         self.clear_search.display = False
         self.add_filter = Button("", id="add-filter", compact=True)
         self.column: Select[int] = Select([], id="column", compact=True, allow_blank=True)
@@ -233,11 +214,8 @@ class ComposeFilterBar(Horizontal):
             self.column.value = columns[0]
 
     def set_search(self, text: str) -> None:
-        if self.search.value != text:
-            self._stop_search_timer()  # the app's search, not the user's typed before
-            with self.search.prevent(Input.Changed):
-                self.search.value = text
-            self.clear_search.display = text != ""
+        self.search.set_search(text)
+        self.clear_search.display = text != ""
 
     def set_filters(self, filters: list[tuple[int, str, str, str]]) -> None:
         """Show each filter as a chip: its column, the chip's text, the text typed, the header."""
@@ -286,27 +264,11 @@ class ComposeFilterBar(Horizontal):
         if event.input is self.search:
             # the field's text now, not the message's: the app may have set another since
             self.clear_search.display = self.search.value != ""
-            self._stop_search_timer()
-            if event.value == "":
-                self._emit_search()
-            else:
-                self._search_timer = self.set_timer(SEARCH_DELAY_MS / 1000, self._emit_search)
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
         if event.input is self.value:
             self._add()
-        elif event.input is self.search and self._search_timer is not None:
-            self._emit_search()
-
-    def _stop_search_timer(self) -> None:
-        if self._search_timer is not None:
-            self._search_timer.stop()
-            self._search_timer = None
-
-    def _emit_search(self) -> None:
-        self._stop_search_timer()
-        self.search_edited.emit(self.search.value)
 
     def on_select_changed(self, event: Select.Changed) -> None:
         event.stop()

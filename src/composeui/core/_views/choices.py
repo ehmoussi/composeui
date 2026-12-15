@@ -624,6 +624,44 @@ def walk_tree(
         yield from walk_tree(node.children, path)
 
 
+@attrs.frozen
+class TreeFound:
+    """What a tree's search finds (`TreeView.found`)."""
+
+    #: the paths of the nodes shown: those whose label holds the search, the nodes under
+    #: them and the nodes above them
+    shown: frozenset[TreePath]
+    #: the paths of the nodes above those found, which the tree shows expanded whatever
+    #: `TreeView.expanded` says: the search shows what it finds
+    opened: frozenset[TreePath]
+
+
+def find_in_tree(nodes: Iterable[TreeNode], search: str) -> Optional[TreeFound]:
+    """Find the nodes whose label holds `search`, in any case; None for an empty search."""
+    text = search.strip().casefold()
+    if text == "":
+        return None
+    shown: set[TreePath] = set()
+    opened: set[TreePath] = set()
+
+    def find(nodes: Iterable[TreeNode], parent: TreePath, *, is_under_found: bool) -> bool:
+        """Mark the nodes of `nodes` shown or opened; tell whether one holds the search."""
+        holds = False
+        for node in nodes:
+            path = (*parent, node.key)
+            is_found = text in node.label.casefold()
+            is_above_found = find(node.children, path, is_under_found=is_under_found or is_found)
+            if is_above_found:
+                opened.add(path)
+            if is_found or is_above_found or is_under_found:
+                shown.add(path)
+            holds = holds or is_found or is_above_found
+        return holds
+
+    find(nodes, (), is_under_found=False)
+    return TreeFound(frozenset(shown), frozenset(opened))
+
+
 @define_view
 class TreeView(View):
     """Nodes in a tree, e.g. a site's buildings, their floors and their rooms.
@@ -634,6 +672,12 @@ class TreeView(View):
     it is now expanded. The user selects one node: `selected` holds its path, and
     `selection_changed` emits it. Assign new `nodes` to update the tree: they keep the
     paths of `expanded` and `selected` still in them, and drop the others.
+
+    With `has_search`, a search field above the nodes shows only those whose label holds
+    its text, in any case, with the nodes under them, and the nodes above them expanded
+    (`found`). The search changes neither `expanded` nor `selected`: emptied, it shows the
+    tree as the user left it. While it lasts, the arrow of a node it expands does nothing,
+    and a selected node that it hides stays selected.
     """
 
     _renderer_key = "tree"
@@ -692,6 +736,18 @@ class TreeView(View):
     toggled: Signal[TreePath, bool] = attrs.Factory(Signal[TreePath, bool])
     #: the user selected a node; not emitted when `selected` is set in code
     selection_changed: Signal[TreePath] = attrs.Factory(Signal[TreePath])
+    #: whether a search field above the nodes shows only those that it finds (`found`)
+    has_search: bool = attrs.field(default=False, metadata={OMIT: True})
+    #: the text of the search field; not study data, but kept with the session (`SESSION`)
+    search: str = attrs.field(default="", metadata={OMIT: True, SESSION: True})
+    #: the search field's placeholder, as a screen reader names it too
+    search_text: str = attrs.field(default=T("Search"), metadata={UI_TEXT: True})
+    #: the name of the button that empties the search field
+    clear_search_text: str = attrs.field(default=T("Clear the search"), metadata={UI_TEXT: True})
+    #: what the tree shows when the search finds no node
+    no_match_text: str = attrs.field(
+        default=T("No node matches the search"), metadata={UI_TEXT: True}
+    )
     #: each `NodeMark`'s name, for screen readers (web) and as a tooltip (Qt)
     done_text: str = attrs.field(default=T("Done"), metadata={UI_TEXT: True})
     warning_text: str = attrs.field(default=T("Warning"), metadata={UI_TEXT: True})
@@ -702,6 +758,23 @@ class TreeView(View):
     def mark_text(self, mark: NodeMark) -> str:
         """Get the name of `mark` in the main view's language."""
         return name_mark(self, mark)
+
+    @property
+    def found(self) -> Optional[TreeFound]:
+        """Get what the search finds; None without a search field or a text in it."""
+        return self.found_once("search", self.search)
+
+    def found_once(self, name: str, value: Any) -> Optional[TreeFound]:
+        """Get `found` once the attribute `name` is set to `value`.
+
+        For renderers: they are notified of a change before it lands in the view (see
+        `notify_renderer`), so `found` itself still answers for the old value.
+        """
+        state = {"nodes": self.nodes, "has_search": self.has_search, "search": self.search}
+        state[name] = value
+        if not state["has_search"]:
+            return None
+        return find_in_tree(cast("list[TreeNode]", state["nodes"]), cast("str", state["search"]))
 
     def node(self, path: TreePath) -> TreeNode:
         """Get the node at `path`, e.g. the selected one's label; KeyError if none is there."""

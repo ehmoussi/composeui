@@ -5,19 +5,22 @@ from typing import TYPE_CHECKING, ClassVar, Final
 
 from rich.style import Style
 from rich.text import Text
-from textual.widgets import Tree
+from textual.containers import Horizontal, Vertical
+from textual.widgets import Button, Input, Static, Tree
 from typing_extensions import override
 
 from composeui.core.signal import Signal
 from composeui.core.view import NodeMark
+from composeui.textualcore.widgets.composesearchinput import CLEAR, ComposeSearchInput
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
+    from textual.app import ComposeResult
     from textual.widget import Widget
     from textual.widgets.tree import TreeNode as TextualTreeNode
 
-    from composeui.core.view import TreeNode, TreePath
+    from composeui.core.view import TreeFound, TreeNode, TreePath
 
 
 #: a `NodeMark` after its node's label: its glyph and color, as a log's are colored
@@ -64,7 +67,9 @@ class ComposeTree(Tree["TreePath"]):
     (`tree--selected`), as the cursor moves on its own. Space or a click on its arrow
     expands or collapses it. `selected` and `toggled` report the user's moves only:
     `set_nodes`, `set_expanded` and `set_selected` keep quiet, as Qt's renderers block
-    their widget's signals while refreshing it.
+    their widget's signals while refreshing it. A search's `TreeFound` leaves out the nodes
+    it doesn't find, as Textual hides none, and expands those above the ones it finds: a
+    collapse expands them again, unreported.
     """
 
     COMPONENT_CLASSES: ClassVar[set[str]] = {*Tree.COMPONENT_CLASSES, "tree--selected"}
@@ -85,25 +90,34 @@ class ComposeTree(Tree["TreePath"]):
         self.show_root = False
         self.auto_expand = False
         self.selected_path: TreePath | None = None
+        #: the nodes that the search expands, whatever the view's `expanded` says
+        self._opened: frozenset[TreePath] = frozenset()
         self._marks: dict[TreePath, NodeMark] = {}
         self._running_marks: list[TextualTreeNode[TreePath]] = []
         self.selected: Signal[TreePath] = Signal()
         self.toggled: Signal[TreePath, bool] = Signal()
 
     def set_nodes(
-        self, nodes: Iterable[TreeNode], expanded: Iterable[TreePath], selected: TreePath | None
+        self,
+        nodes: Iterable[TreeNode],
+        expanded: Iterable[TreePath],
+        selected: TreePath | None,
+        found: TreeFound | None,
     ) -> None:
         self.clear()
         self.selected_path = selected
         self._marks = {}
         self._running_marks = []
-        is_expanded = set(expanded)
+        self._opened = frozenset() if found is None else found.opened
+        is_expanded = {*expanded, *self._opened}
 
         def add(
             parent: TextualTreeNode[TreePath], nodes: Iterable[TreeNode], path: TreePath
         ) -> None:
             for node in nodes:
                 node_path = (*path, node.key)
+                if found is not None and node_path not in found.shown:
+                    continue
                 if node.mark is not None:
                     self._marks[node_path] = node.mark
                 # a `Text`, not markup: the label is the app's data
@@ -132,7 +146,7 @@ class ComposeTree(Tree["TreePath"]):
             node.refresh()  # its label, the mark turned
 
     def set_expanded(self, expanded: Iterable[TreePath]) -> None:
-        is_expanded = set(expanded)
+        is_expanded = {*expanded, *self._opened}
         with self.prevent(Tree.NodeExpanded, Tree.NodeCollapsed):
             for node in self._branch_nodes():
                 if node.allow_expand and node.is_expanded != (node.data in is_expanded):
@@ -143,6 +157,13 @@ class ComposeTree(Tree["TreePath"]):
         for node in self._branch_nodes():
             node.refresh()  # its label, marked or not
             if node.data == selected:
+                self.move_cursor(node)
+
+    def move_cursor_to_selected(self) -> None:
+        """Move the cursor to the selected node, if the tree shows it."""
+        for line in range(self.last_line + 1):
+            node = self.get_node_at_line(line)
+            if node is not None and node.data == self.selected_path:
                 self.move_cursor(node)
 
     @override
@@ -167,12 +188,29 @@ class ComposeTree(Tree["TreePath"]):
 
     def on_tree_node_expanded(self, event: Tree.NodeExpanded[TreePath]) -> None:
         # the hidden root's data is None: no event from it, as only the code expands it
-        if event.node.data is not None:  # pragma: no branch
+        if event.node.data is not None and self._holds(event.node):
             self.toggled.emit(event.node.data, True)  # noqa: FBT003 (the signal's argument)
 
     def on_tree_node_collapsed(self, event: Tree.NodeCollapsed[TreePath]) -> None:
+        if not self._holds(event.node):
+            return
+        if event.node.data in self._opened:
+            # the search shows what it finds
+            with self.prevent(Tree.NodeExpanded):
+                event.node.expand()
+            return
         if event.node.data is not None:  # pragma: no branch
             self.toggled.emit(event.node.data, False)  # noqa: FBT003 (the signal's argument)
+
+    def _holds(self, node: TextualTreeNode[TreePath]) -> bool:
+        """Whether the tree still shows `node`, not others built since its message was sent.
+
+        A toggle of a node gone, such as one before the app emptied the search, says nothing
+        of the nodes shown now.
+        """
+        while node.parent is not None:
+            node = node.parent
+        return node is self.root
 
     def _branch_nodes(self) -> Iterator[TextualTreeNode[TreePath]]:
         """Get the nodes under the root, depth first."""
@@ -181,3 +219,109 @@ class ComposeTree(Tree["TreePath"]):
             node = nodes.pop()
             yield node
             nodes.extend(reversed(node.children))
+
+
+class ComposeSearchTree(Vertical):
+    """A `ComposeTree` under a search field and its clear button, hidden until asked.
+
+    A line under the search says when it finds no node.
+    """
+
+    DEFAULT_CSS = """
+    ComposeSearchTree {
+        height: auto;
+        & > Horizontal {
+            height: auto;
+            display: none;
+            & > ComposeSearchInput {
+                width: 1fr;
+            }
+            & > Button {
+                min-width: 1;
+            }
+        }
+        &.-has-search > Horizontal {
+            display: block;
+        }
+        & > Static {
+            color: $text-muted;
+        }
+        &.-own-width {
+            & > Horizontal {
+                width: 24;
+            }
+            & > Static, & > ComposeTree {
+                width: auto;
+            }
+        }
+    }
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.search = ComposeSearchInput()
+        self.clear_search = Button(CLEAR, compact=True)
+        self.clear_search.display = False
+        self.no_match = Static("", markup=False)
+        self.no_match.display = False
+        self.node_tree = ComposeTree()
+        self._found: TreeFound | None = None
+
+    @override
+    def compose(self) -> ComposeResult:
+        with Horizontal():
+            yield self.search
+            yield self.clear_search
+        yield self.no_match
+        yield self.node_tree
+
+    def on_mount(self) -> None:
+        # without a share of its row, as wide as its nodes: Textual gives the whole row to a
+        # widget of automatic width whose children fill it
+        width = self.styles.width
+        self.set_class(width is not None and width.is_auto, "-own-width")
+
+    def set_has_search(self, *, has_search: bool) -> None:
+        self.set_class(has_search, "-has-search")
+
+    def set_search(self, text: str) -> None:
+        self.search.set_search(text)
+        self.clear_search.display = text != ""
+
+    def show_nodes(
+        self,
+        nodes: Iterable[TreeNode],
+        expanded: Iterable[TreePath],
+        selected: TreePath | None,
+        found: TreeFound | None,
+    ) -> None:
+        """Show `nodes`, or those that the search finds, and a line if it finds none."""
+        self._found = found
+        self.node_tree.set_nodes(nodes, expanded, selected, found)
+        self.no_match.display = found is not None and len(found.shown) == 0
+
+    def show_found(
+        self,
+        nodes: Iterable[TreeNode],
+        expanded: Iterable[TreePath],
+        selected: TreePath | None,
+        found: TreeFound | None,
+    ) -> None:
+        """Show what a search finds in the nodes shown, unless the tree shows it already."""
+        if found != self._found:
+            self.show_nodes(nodes, expanded, selected, found)
+            # built again, the tree keeps its cursor's line, now another node's
+            self.node_tree.move_cursor_to_selected()
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        event.stop()
+        # the field's text now, not the message's: the app may have set another since
+        self.clear_search.display = self.search.value != ""
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.search.value = ""  # searches at once, as the value is empty
+        self.search.focus()

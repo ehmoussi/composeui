@@ -14,6 +14,7 @@ from composeui.core.view import (
     MainView,
     MultiComboBoxView,
     RadioGroupView,
+    TreeNode,
     TreeView,
     define_view,
 )
@@ -96,6 +97,15 @@ class _BasesMainView(MainView):
 @define_view
 class _SiteMainView(MainView):
     site: TreeView = Factory(lambda: TreeView(nodes=SITE, expanded=[("Building A",)]))
+
+
+@define_view
+class _SearchedSiteMainView(MainView):
+    site: TreeView = Factory(
+        lambda: TreeView(
+            nodes=SITE, expanded=[("Building A",)], selected=("Parking",), has_search=True
+        )
+    )
 
 
 @pytest.mark.asyncio
@@ -338,3 +348,83 @@ async def test_a_tree_reports_the_user_s_selections_and_toggles_not_the_code_s(
             site.expanded = []
         assert (driver.expanded_nodes(site), driver.selected_node(site)) == ([], ("Parking",))
         assert (len(selections), len(toggles)) == (1, 1)
+
+
+@pytest.mark.asyncio
+async def test_a_tree_s_search_shows_what_it_finds_and_then_the_tree_as_the_user_left_it(
+    driver: Driver,
+) -> None:
+    view = _SearchedSiteMainView()
+    site = view.site
+    selections: list[tuple[str, ...]] = []
+    toggles: list[tuple[tuple[str, ...], bool]] = []
+    site.selection_changed.connect(selections.append)
+    site.toggled.connect(lambda path, is_expanded: toggles.append((path, is_expanded)))
+
+    async with driver.open(view):
+        # in any case; the nodes above expanded, those found as the user left them
+        await driver.search(site, "FLOOR 1")
+        assert (site.search, driver.shown_nodes(site), driver.expanded_nodes(site)) == (
+            "FLOOR 1",
+            [
+                ("Building A",),
+                ("Building A", "Floor 1"),
+                ("Building B",),
+                ("Building B", "Floor 1"),
+            ],
+            [("Building A",), ("Building B",)],
+        )
+        assert (site.expanded, site.selected, driver.tree_note(site)) == (
+            [("Building A",)],
+            ("Parking",),  # hidden, still selected
+            None,
+        )
+
+        # the arrow of a node that the search expands does nothing; the others, as always
+        await driver.toggle_node(site, ("Building A",))  # expanded by the user too
+        await driver.toggle_node(site, ("Building B",))
+        await driver.toggle_node(site, ("Building A", "Floor 1"))
+        assert (driver.expanded_nodes(site), toggles) == (
+            [("Building A",), ("Building A", "Floor 1"), ("Building B",)],
+            [(("Building A", "Floor 1"), True)],
+        )
+        assert ("Building A", "Floor 1", "Room 101") in driver.shown_nodes(site)
+
+        await driver.search(site, "lobby")
+        assert driver.shown_nodes(site) == [
+            ("Building B",),
+            ("Building B", "Floor 1"),
+            ("Building B", "Floor 1", "Lobby"),
+        ]
+        await driver.search(site, "basement")
+        assert (driver.shown_nodes(site), driver.tree_note(site)) == (
+            [],
+            "No node matches the search",
+        )
+        async with driver.by_code():
+            site.nodes = [*SITE, TreeNode("Garden", [TreeNode("Basement")])]
+        assert (driver.shown_nodes(site), driver.tree_note(site)) == (
+            [("Garden",), ("Garden", "Basement")],
+            None,
+        )
+        async with driver.by_code():
+            site.nodes = SITE
+
+        await driver.search(site, "")
+        assert (driver.shown_nodes(site), driver.expanded_nodes(site)) == (
+            [
+                ("Building A",),
+                ("Building A", "Floor 1"),
+                ("Building A", "Floor 1", "Room 101"),
+                ("Building A", "Floor 1", "Room 102"),
+                ("Building A", "Floor 2"),
+                ("Building B",),
+                ("Parking",),
+            ],
+            [("Building A",), ("Building A", "Floor 1")],
+        )
+        assert (driver.selected_node(site), driver.tree_note(site), selections) == (
+            ("Parking",),
+            None,
+            [],
+        )

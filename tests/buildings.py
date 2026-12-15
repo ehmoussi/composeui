@@ -58,6 +58,13 @@ class SiteMainView(MainView):
 
 
 @define_view
+class SearchedSiteMainView(MainView):
+    app_title = "Site"
+
+    site: TreeView = child(TreeView, nodes=SITE, expanded=[("Building A",)], has_search=True)
+
+
+@define_view
 class PlanPane(VerticalView):
     plan: LabelView = child(LabelView, text="Plan")
 

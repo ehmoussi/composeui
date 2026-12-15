@@ -83,7 +83,7 @@ from examples.pipeform import PipeMainView
 from examples.taskview import TASK_COUNT, TaskMainView
 from examples.webhello import HelloApp, HelloMainView, NameRowView
 from tests.bookings import BookingMainView
-from tests.buildings import SiteMainView, SitePlanMainView
+from tests.buildings import SearchedSiteMainView, SiteMainView, SitePlanMainView
 from tests.charts import ChartPagesMainView
 from tests.choices import (
     CheckedGroupMainView,
@@ -613,6 +613,14 @@ def data_files_table_base_url() -> Iterator[str]:
 def site_base_url() -> Iterator[str]:
     """Serve an app with a tree, for the whole module."""
     with _serve(WebApplication(build_main_view=SiteMainView).create_starlette_app()) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def searched_site_base_url() -> Iterator[str]:
+    """Serve an app with a tree under its search, for the whole module."""
+    app = WebApplication(build_main_view=SearchedSiteMainView).create_starlette_app()
+    with _serve(app) as url:
         yield url
 
 
@@ -5648,6 +5656,41 @@ def test_a_tree_node_keeps_the_focus_through_the_swap_its_toggle_or_selection_br
     selected = page.locator("[aria-current=true]")
     expect(selected).to_have_text("Floor 1")
     expect(selected).to_be_focused()
+    context.close()
+
+
+def test_typing_in_a_tree_s_search_keeps_the_caret_and_its_button_empties_it(
+    browser: Browser, searched_site_base_url: str
+) -> None:
+    context = browser.new_context(base_url=searched_site_base_url)
+    page = context.new_page()
+    page.goto("/")
+    search = page.get_by_label("Search", exact=True)
+    clear = page.get_by_role("button", name="Clear the search")
+    parking = page.get_by_role("button", name="Parking")
+    lobby = page.get_by_role("button", name="Lobby")
+    expect(clear).to_be_hidden()
+    with _posted(page):
+        search.press_sequentially("Lbby")
+    expect(page.get_by_text("No node matches the search")).to_be_visible()
+    expect(clear).to_be_visible()
+    search.press("Home")
+    search.press("ArrowRight")
+    with _posted(page):
+        search.press("o")
+    expect(lobby).to_be_visible()
+    expect(parking).to_have_count(0)
+    expect(search).to_have_value("Lobby")
+    expect(search).to_be_focused()
+    expect(search).to_have_js_property("selectionStart", 2)
+
+    with _posted(page):
+        clear.click()
+    expect(parking).to_be_visible()
+    expect(lobby).to_have_count(0)  # Building B collapsed, as the user left it
+    expect(search).to_have_value("")
+    expect(search).to_be_focused()
+    expect(clear).to_be_hidden()
     context.close()
 
 

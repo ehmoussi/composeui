@@ -163,6 +163,13 @@ class WebDriver:
         # partly checked, as the page's script shows it
         return None if "data-indeterminate" in box.attributes else "checked" in box.attributes
 
+    def shown_nodes(self, view: View) -> list[tuple[str, ...]]:
+        return list(self._tree_buttons(view, "node"))
+
+    def tree_note(self, view: View) -> Optional[str]:
+        note = _find(self._page(), f"{_widget_id(view.renderer)}-list")
+        return note.text.strip() if note is not None and note.tag == "p" else None
+
     async def select_node(self, view: View, labels: tuple[str, ...]) -> None:
         self._send(view, json.loads(str(self._tree_buttons(view, "node")[labels]["hx-vals"])))
 
@@ -273,12 +280,18 @@ class WebDriver:
         """
         buttons: dict[tuple[str, ...], Mapping[str, Optional[str]]] = {}
         above: list[str] = []
-        for control in self._controls(view):
-            if control.tag != "button":
-                continue
+        nodes = [
+            control
+            for control in self._controls(view)
+            if control.tag == "button" and "data-clear-search" not in control.attributes
+        ]
+        # the top-level nodes' depth: 1 in the lists under a search
+        top = min((control.depth for control in nodes), default=0)
+        for control in nodes:
+            depth = control.depth - top
             label = control.attributes.get("aria-label") or control.text
-            labels = (*above[: control.depth], label)
-            above[control.depth :] = [label]
+            labels = (*above[:depth], label)
+            above[depth:] = [label]
             is_toggle = "aria-expanded" in control.attributes
             if is_toggle == (kind == "toggle"):
                 buttons[labels] = control.attributes

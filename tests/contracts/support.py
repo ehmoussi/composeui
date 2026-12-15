@@ -95,7 +95,8 @@ class Driver(Protocol):
     async def search(self, view: View, text: str) -> None:
         """Replace the text of `view`'s search field with `text`.
 
-        Of a drop-down list for one choice, in its list, opened first.
+        Of a drop-down list for one choice, in its list, opened first. Of a tree, at once, as
+        Enter does: not once the user pauses.
         """
         ...
 
@@ -136,6 +137,14 @@ class Driver(Protocol):
 
     def expanded_nodes(self, view: View) -> list[tuple[str, ...]]:
         """Read the labels down to each node that `view`'s tree shows expanded, in order."""
+        ...
+
+    def shown_nodes(self, view: View) -> list[tuple[str, ...]]:
+        """Read the labels down to each node that `view`'s tree shows, in order."""
+        ...
+
+    def tree_note(self, view: View) -> Optional[str]:
+        """Read the line that `view`'s tree shows when its search finds no node, None for none."""
         ...
 
     def cell_look(

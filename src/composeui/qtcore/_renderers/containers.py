@@ -18,7 +18,6 @@ from qtpy.QtWidgets import (
     QTabBar,
     QTabWidget,
     QTextBrowser,
-    QTreeWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -54,6 +53,7 @@ from composeui.qtcore.widgets.qexpander import QExpander
 from composeui.qtcore.widgets.qflowlayout import QFlowLayout
 from composeui.qtcore.widgets.qpagearea import QPageArea
 from composeui.qtcore.widgets.qplaintext import plain_label
+from composeui.qtcore.widgets.qsearchtree import QSearchTree
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 from composeui.qtcore.widgets.qsplitter import QComposeSplitter
 
@@ -71,7 +71,7 @@ _SCROLLING_WIDGETS = (
     QTextBrowser,
     QConsoleBox,
     QScrollArea,
-    QTreeWidget,
+    QSearchTree,
     QSplitter,
     QDataFilterTable,
 )

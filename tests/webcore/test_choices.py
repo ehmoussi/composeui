@@ -234,6 +234,44 @@ def test_a_tree_posts_its_nodes_selections_and_toggles_swapping_itself_back() ->
         handle_event(tree, "select", _tree_post(buttons["Building A"]))
 
 
+def test_a_tree_s_search_swaps_its_lists_alone_and_needs_its_field() -> None:
+    view = SiteMainView()
+    view.render(RendererType.WEB)
+    site = view.site
+    tree = site.renderer
+    assert isinstance(tree, WebRenderer)
+    with pytest.raises(UnsupportedEventError):  # no field to search with: the route answers 400
+        handle_event(tree, "search", {"search": "lobby"})
+    site.has_search = True
+    search_id, list_id = f"{tree.widget_id}-search", f"{tree.widget_id}-list"
+    assert _element(tree.to_html(), search_id).attributes["aria-controls"] == list_id
+
+    site.nodes = [*site.nodes, TreeNode("Garden")]  # outside a request: left to the next one
+    fragments = handle_event(tree, "search", {"search": "lobby"})
+    # not the field, which keeps the focus and the text being typed
+    assert _find(fragments, search_id) is None
+    _swapped(fragments, list_id)
+    buttons = _tree_buttons(fragments, list_id)
+    assert list(buttons) == [
+        "toggle Building B",
+        "Building B",
+        "toggle Floor 1",
+        "Floor 1",
+        "Lobby",
+    ]
+    # expanded by the search, whose nodes it shows
+    assert "disabled" in buttons["toggle Building B"]
+    fragments = handle_event(tree, "select", _tree_post(buttons["Lobby"]))
+    assert _find(fragments, search_id) is None
+    assert _tree_buttons(fragments, list_id)["Lobby"]["aria-current"] == "true"
+    with collect_dirty() as dirty:
+        site.nodes = [TreeNode("Lobby")]  # the app's, e.g. as a job ends
+    assert list(dirty) == [tree.widget_id]
+    fragments = tree.to_html(oob=True)
+    assert _find(fragments, search_id) is None
+    assert list(_tree_buttons(fragments, list_id)) == ["Lobby"]
+
+
 def test_a_tree_shows_its_nodes_icon_style_and_mark_described_to_screen_readers(
     tmp_path: Path,
 ) -> None:

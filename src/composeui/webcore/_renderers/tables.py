@@ -331,7 +331,7 @@ class WebFilterBarRenderer(WebRenderer[TView]):
             ' hx-post="/_composeui/widget/{widget_id}"'
             ' hx-trigger="input changed delay:{delay}ms, search"'
             ' hx-vals=\'{{"event": "search"}}\' hx-swap="none" hx-sync="this:queue last"'
-            ' autocomplete="off" data-table-search{disabled}>'
+            ' autocomplete="off" data-search{disabled}>'
             '<button type="button" class="btn btn-ghost btn-xs btn-circle -me-1"'
             ' aria-label="{clear_label}" title="{clear_label}" data-clear-search'
             "{hidden}{disabled}>\u00d7</button></label>"

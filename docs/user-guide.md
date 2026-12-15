@@ -100,6 +100,7 @@ not in the package: run them from a clone of the repository (see
   - [Log message](user-guide/widgets.md#log-message)
   - [Expander](user-guide/widgets.md#expander)
   - [Tree](user-guide/widgets.md#tree)
+    - [Searching a tree](user-guide/widgets.md#searching-a-tree)
   - [Markdown](user-guide/widgets.md#markdown)
   - [Image](user-guide/widgets.md#image)
   - [Drawing](user-guide/widgets.md#drawing)

@@ -24,6 +24,7 @@ from composeui.core.view import (
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
+from composeui.qtcore.widgets.qsearchtree import QSearchTree
 from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox
 from examples.pipeform import EdgeType, PipeMainView
 from tests.buildings import SiteMainView, styled_site
@@ -126,14 +127,15 @@ def test_a_tree_selects_and_expands_its_nodes_by_click_and_key(qtbot: QtBot) -> 
     view.render(RendererType.QT)
     site = view.site
     assert isinstance(site.renderer, QtWidgetRenderer)
-    tree = site.renderer.qt_object
-    assert isinstance(tree, QTreeWidget)
-    qtbot.addWidget(tree)
+    widget = site.renderer.qt_object
+    assert isinstance(widget, QSearchTree)
+    qtbot.addWidget(widget)
+    tree = widget.tree
     selections: list[tuple[str, ...]] = []
     toggles: list[tuple[tuple[str, ...], bool]] = []
     site.selection_changed.connect(selections.append)
     site.toggled.connect(lambda path, is_expanded: toggles.append((path, is_expanded)))
-    tree.show()
+    widget.show()
     assert _tree_item(tree, "Building A").isExpanded()
     assert not _tree_item(tree, "Building B").isExpanded()
 
@@ -157,6 +159,33 @@ def test_a_tree_selects_and_expands_its_nodes_by_click_and_key(qtbot: QtBot) -> 
     assert tree.selectedItems() == [_tree_item(tree, "Building B", "Floor 1")]
 
 
+def test_a_tree_s_search_gives_the_arrow_keys_its_first_node_and_stops_with_its_field(
+    qtbot: QtBot,
+) -> None:
+    view = SiteMainView()
+    site = view.site
+    site.has_search, site.selected = True, ("Building A", "Floor 1")
+    view.render(RendererType.QT)
+    assert isinstance(site.renderer, QtWidgetRenderer)
+    widget = site.renderer.qt_object
+    assert isinstance(widget, QSearchTree)
+    qtbot.addWidget(widget)
+    widget.show()
+
+    site.search = "lobby"  # hides the node selected, where Qt would start from
+    site.search = ""
+    qtbot.keyClick(widget.tree, Qt.Key.Key_Down)  # from the node selected, shown again
+    assert site.selected == ("Building A", "Floor 2")
+    site.search = "lobby"
+    qtbot.keyClick(widget.tree, Qt.Key.Key_Down)
+    assert site.selected == ("Building B",)
+
+    site.search = ""
+    qtbot.keyClicks(widget.search, "floor")
+    site.has_search = False  # while the search waits for its delay: given up
+    assert (widget.search.text(), site.search) == ("", "")
+
+
 def test_a_tree_shows_its_nodes_icon_style_and_mark_named_by_a_tooltip(
     qtbot: QtBot, tmp_path: Path
 ) -> None:
@@ -168,9 +197,10 @@ def test_a_tree_shows_its_nodes_icon_style_and_mark_named_by_a_tooltip(
     view.render(RendererType.QT)
     site = view.site
     assert isinstance(site.renderer, QtWidgetRenderer)
-    tree = site.renderer.qt_object
-    assert isinstance(tree, QTreeWidget)
-    qtbot.addWidget(tree)
+    widget = site.renderer.qt_object
+    assert isinstance(widget, QSearchTree)
+    qtbot.addWidget(widget)
+    tree = widget.tree
     assert tree.isColumnHidden(1)  # no node marked: no column for the marks
 
     site.nodes = styled_site(str(icon))
@@ -200,10 +230,11 @@ def test_a_tree_s_running_mark_turns(qtbot: QtBot) -> None:
     view = SiteMainView()
     view.render(RendererType.QT)
     assert isinstance(view.site.renderer, QtWidgetRenderer)
-    tree = view.site.renderer.qt_object
-    assert isinstance(tree, QTreeWidget)
-    qtbot.addWidget(tree)
-    tree.show()
+    widget = view.site.renderer.qt_object
+    assert isinstance(widget, QSearchTree)
+    qtbot.addWidget(widget)
+    tree = widget.tree
+    widget.show()
     qtbot.waitExposed(tree)
     view.site.nodes = [TreeNode("Survey", mark=NodeMark.RUNNING)]
     survey = _tree_item(tree, "Survey")
@@ -297,10 +328,11 @@ def test_a_tree_keeps_its_node_selected_when_the_user_deselects_it(qtbot: QtBot)
     view = SiteMainView()
     view.render(RendererType.QT)
     site = view.site
-    tree = _widget(site)
-    assert isinstance(tree, QTreeWidget)
-    qtbot.addWidget(tree)
-    tree.show()
+    widget = _widget(site)
+    assert isinstance(widget, QSearchTree)
+    qtbot.addWidget(widget)
+    tree = widget.tree
+    widget.show()
     site.selected = ("Building A", "Floor 1")
     selections: list[tuple[str, ...]] = []
     site.selection_changed.connect(selections.append)
