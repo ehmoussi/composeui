@@ -43,14 +43,19 @@ from composeui.core.view import (
     ConsoleView,
     DialogView,
     FileUploadView,
+    InputView,
     LabelRowIntInputView,
     LabelView,
     ListSource,
     ListView,
     MainView,
+    PageView,
+    Router,
     SourceTableView,
     UploadedFile,
+    VerticalView,
     View,
+    child,
     define_view,
 )
 from composeui.webcore import session as session_module
@@ -66,6 +71,7 @@ from composeui.webcore.webapplication import (
     WebApplication,
     WebModelApplication,
 )
+from composeui.webcore.webrenderer import UnsupportedEventError
 from examples.webhello import HelloMainView, NameRowView
 from tests.console import RunMainView
 from tests.datafiles import DataFileMainView
@@ -125,6 +131,123 @@ def test_a_closed_session_runs_none_of_its_jobs_callbacks() -> None:
 
     assert not threads[0].is_alive()
     assert called == []
+
+
+@define_view
+class _OwnerColumn(VerticalView):
+    owner: InputView = Factory(InputView)
+
+
+@define_view
+class _ProjectPage(PageView):
+    route = "project"
+    page_title = "Project"
+
+    name: InputView = Factory(InputView)
+    project: LabelView = Factory(LabelView)
+    owner: _OwnerColumn = Factory(_OwnerColumn)
+
+
+@define_view
+class _BannerColumn(VerticalView):
+    """A banner of the app, after views that the window and the first page show too."""
+
+    note: InputView = Factory(InputView)
+    heading: Optional[LabelView] = None
+    project: Optional[LabelView] = None
+    owner: Optional[_OwnerColumn] = None
+    banner: Optional[LabelView] = None
+
+
+@define_view
+class _BannerPage(PageView):
+    route = "banner"
+    page_title = "Banner"
+
+    name: InputView = Factory(InputView)
+    confirm: DialogView = child(DialogView, title="Confirm", text="Sure?")
+    column: _BannerColumn = Factory(_BannerColumn)
+
+
+@define_view
+class _BannerRouter(Router):
+    project: _ProjectPage = Factory(_ProjectPage)
+    banner: _BannerPage = Factory(_BannerPage)
+
+
+@define_view
+class _BannerMainView(MainView):
+    app_title = "Banner"
+    extension = ".banner"
+
+    heading: LabelView = Factory(LabelView)
+    router: _BannerRouter = Factory(_BannerRouter)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        project, column = self.router.project, self.router.banner.column
+        column.heading, column.project = self.heading, project.project
+        column.owner = project.owner
+        project.name.text_changed.connect(self._show_name)
+
+    def _show_name(self, name: str) -> None:
+        self.heading.text = f"Heading {name}"
+        self.router.project.project.text = f"Project {name}"
+        self.router.project.owner.owner.text = f"Owner {name}"
+
+
+@define_view
+class _HeadedMainView(MainView):
+    app_title = "Headed"
+    extension = ".headed"
+
+    banner: Optional[LabelView] = None
+
+
+def test_a_session_refuses_a_view_that_another_one_shows() -> None:
+    banner = LabelView(text="Maintenance tonight")
+    first = WebSession(_HeadedMainView(banner=banner))
+
+    with pytest.raises(ValueError, match="A LabelView is shown in another web session"):
+        WebSession(_HeadedMainView(banner=banner))
+
+    first.close()
+
+
+def test_a_page_with_a_view_of_another_session_stays_not_built() -> None:
+    banner = LabelView(text="Maintenance tonight")
+    other = WebSession(_HeadedMainView(banner=banner))
+    main_view = _BannerMainView()
+    router, page = main_view.router, main_view.router.banner
+    page.column.banner = banner
+    session = WebSession(main_view)
+    renderers = dict(session.renderers)
+
+    for _try in range(2):  # the page shown again raises again, not half a page
+        with pytest.raises(ValueError, match="A LabelView is shown in another web session"):
+            router.navigate("banner")
+
+        assert session.renderers == renderers
+        assert (page.name.renderer, page.column.note.renderer) == (None, None)
+    page.confirm.open()  # the dialogs of a page not built open whatever page is shown
+    assert "Sure?" in session.page_html()
+    # the first page goes on, with the views that the other page holds too
+    name_id = _widget_id(router.project.name.renderer)
+    answer = session.handle_event(name_id, "change", {"value": "A"})
+    assert answer is not None
+    assert all(text in answer[0] for text in ("Heading A", "Project A", "Owner A"))
+
+    router.project.is_enabled = False
+    owner_id = _widget_id(router.project.owner.owner.renderer)
+    with pytest.raises(UnsupportedEventError):  # still disabled with its page
+        session.handle_event(owner_id, "change", {"value": "B"})
+
+    page.column.banner = LabelView(text="Maintenance over")
+    router.navigate("banner")
+    assert "Maintenance over" in session.page_html()
+    other.close()
+    session.close()
 
 
 def test_a_closed_session_starts_no_run_of_its_repeating_task(

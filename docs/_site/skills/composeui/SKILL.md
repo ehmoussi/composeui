@@ -155,7 +155,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   keyword-only. A class variable such as `app_title`, `extension`, `align`, or `width`
   configures the class and is not state.
 - **A child view is a field that builds it:** `Factory(MyView)`, or
-  `child(MyView, label="Name")` to set fields. Never share one instance between views.
+  `child(MyView, label="Name")` to set fields. Never share one instance between views, nor
+  between main views: on the web, each session has its own main view, and refuses another's view.
 - **Wire a view in `__attrs_post_init__`.** Call `super().__attrs_post_init__()` first,
   then set values and connect signals.
 - **Views are reactive.** Set an attribute (`view.text = "..."`) and the renderer shows it.

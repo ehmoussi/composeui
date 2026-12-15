@@ -290,7 +290,10 @@ class WebRenderer(Renderer[TView, str]):
         return True
 
     def _adopt(self, views: Iterable[View]) -> None:
-        """Make this renderer the parent of `views`' renderers (see `is_enabled`)."""
+        """Make this renderer the parent of `views`' renderers (see `is_enabled`).
+
+        Raises `ValueError` for a view of another session (`check_session`).
+        """
         for view in views:
             renderer: Any = view.renderer
             if renderer is None:  # e.g. on a page not built yet (see `_BuiltWhenShown`)
@@ -298,8 +301,27 @@ class WebRenderer(Renderer[TView, str]):
             children = renderer.renderers if isinstance(renderer, RendererContainer) else [renderer]
             for child in children:
                 if isinstance(child, WebRenderer) and child not in self.children:
+                    child.check_session(self._target)
                     child.parent = self
                     self.children.append(child)
+
+    def check_session(self, target: RenderTarget | None) -> None:
+        """Raise `ValueError` unless `target` is the session that rendered it.
+
+        Its view would show there what the other session's user does, and refuse every post.
+        """
+        if self._target is not target:
+            msg = (
+                f"A {type(self._view).__name__} is shown in another web session: a view belongs to"
+                " one main view. Build one for each main view, as a `child(...)` field does."
+            )
+            raise ValueError(msg)
+
+    def leave_children(self) -> None:
+        """Stop being the parent of its children, which another renderer may adopt."""
+        for child in self.children:
+            child.parent = None
+        self.children.clear()
 
     def _forget(self, views: Iterable[View]) -> None:
         """Drop the renderers of `views`, whose records are gone, from this one and the session.

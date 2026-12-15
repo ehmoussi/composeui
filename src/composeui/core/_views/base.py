@@ -897,6 +897,11 @@ class View:
             raise NotImplementedError(self._create_renderer)
         self.renderer = create_renderer(renderer_type, self._renderer_key, self)
 
+    def _drop_renderer(self) -> None:
+        """Forget the view's renderer: `render` makes a new one, and its fields can change."""
+        # not its renderer's to hear, as a field's change is
+        object.__setattr__(self, "renderer", None)
+
     @classmethod
     def _renderer_keys(cls) -> tuple[str, ...]:
         """Get the keys of the renderers that show the view: a backend needs each of them."""
