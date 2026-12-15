@@ -691,6 +691,130 @@ Data that the sessions query in SQL, or write, goes in a
 [database shared by every session](sqlite-model.md#a-database-shared-by-every-session) instead.
 Its `fill` runs once in the same way.
 
+## Services of the app
+
+A service, from `composeui.core.services`, is work of the whole app: it starts with the app and
+stops with it. Every session uses the same one, and no session ends it. Use it for a connection
+that the sessions share, for one poller of a server, or for computations that go on after their
+browser is closed.
+
+Decorate a generator function with `@service`. What comes before its `yield` opens the service,
+and what comes after closes it. Pass it to `run` as `services=[...]`:
+
+```python
+from collections.abc import Iterator
+
+from composeui.core.application import run
+from composeui.core.jobs import Job, Jobs
+from composeui.core.services import ServiceContext, service
+from composeui.core.view import ButtonView, LabelView, MainView, child, define_view
+
+
+def compute(job: Job[str, int]) -> str:
+    for step in range(1, 6):
+        job.sleep(1.0)
+        job.raise_if_canceled()
+        job.report_progress(step)
+    return "The computation is over"
+
+
+class Computations:
+    """The computations of every session."""
+
+    def __init__(self, jobs: Jobs) -> None:
+        self._jobs = jobs
+
+    def start(self) -> Job[str, int]:
+        return self._jobs.start(compute)
+
+
+@service
+def computations(context: ServiceContext) -> Iterator[Computations]:
+    yield Computations(context.jobs)
+
+
+def ask(job: Job[str, int]) -> str:
+    return computations.relay(job, Computations.start)
+
+
+@define_view
+class ComputeView(MainView):
+    start: ButtonView = child(ButtonView, text="Compute")
+    status: LabelView = child(LabelView)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.asking = self.jobs.task(ask)
+        self.asking.show_state(self.status)
+        self.asking.finished.connect(self.notify)
+        self.start.clicked.connect(self.asking.start)
+
+
+if __name__ == "__main__":
+    run(ComputeView, services=[computations])
+```
+
+A session's job reaches the value that the service yields with two methods. Each takes the job and
+a function of the value:
+
+- **`relay(job, function)`** starts a job of the service and waits for its outcome. The function
+  returns the job that it started. The session's job reports its progress, then returns its result
+  or raises its error. When the function returns `None`, there was nothing to start, and the
+  result is `None`.
+- **`call(job, function)`** runs a short function and returns its result, such as the state of a
+  computation or the cancel of one.
+
+The rules of a service:
+
+- **A thread of its own.** The setup, the functions of `relay` and `call`, and the callbacks of
+  the service's jobs run on the thread of the service, one at a time. Never use the value
+  elsewhere, for example a value kept by a session. A function that takes long holds back the
+  service: start a job in it.
+- **Jobs of its own.** `context.jobs` starts the jobs of the service. For repeated work, start a
+  task with `every=` before the `yield`, as in [Repeat a task](#repeat-a-task).
+  `context.main_view` is for code that takes a main view to start its jobs. Nobody sees this main
+  view: it shows no message and no dialog.
+- **A session that ends.** When a session ends, or its job is canceled, the session stops waiting.
+  The service's job goes on. Keep its result in a
+  [shared database](sqlite-model.md#a-database-shared-by-every-session), where a later session
+  finds it.
+- **Telling the sessions.** The service writes to a shared database, and each session shows the
+  change within 2 seconds. Do not connect a session's callback to a signal of the value: the
+  callback would change the session's views from another thread.
+- **A model for the service.** Build a model in the setup and close it at the end, with
+  `contextlib.closing`. Pass it to `context.use_model` before you connect to its signals. The
+  service then follows what the sessions write, within 2 seconds.
+- **Not in a transaction.** In a transaction of a database, `relay` and `call` raise
+  `RuntimeError`: the service could need the same database, and both would wait for ever. Call
+  them after the transaction.
+- **One result for all.** When several sessions wait for the same job of the service, they get the
+  same result object. Return a value that nobody changes.
+- **In a job only.** `relay` and `call` wait, so they raise `RuntimeError` outside the function of
+  the job that they get. A service's job can ask another service.
+- **The start.** The app does not wait for the setup: its window or its pages show at once. The
+  jobs that ask the service wait until the setup ends. To ask it as the app opens, start the job
+  in a `loaded` callback, not in `__attrs_post_init__`: the web also builds a main view of its own
+  before it serves, and its job would fail.
+- **A setup that fails.** The app logs the error, and tries again after 1 second, then after a
+  wait that doubles, up to 1 minute. Meanwhile, the jobs that ask get a `ServiceError`.
+- **The stop.** On the web, the service stops after the sessions. The app cancels the service's
+  jobs, and drops their results. Then the function goes on after its `yield`. The services have 5
+  seconds to end. A service that takes longer is logged, and the app ends without it. A long setup
+  can read `context.is_stopping`.
+- **An end that does not come.** After a crash, or when the system kills the app, nothing after
+  the `yield` runs. It is the same for a Qt app that Ctrl+C stops, and for a Qt or Textual app
+  that receives SIGTERM. At its start, the service must find what the previous run left, such as
+  the computations that still run on another computer.
+- **One per process.** Serve the app with one process, as `run` does.
+- **In a test.** On the web, the service runs while the test client is open as a context manager
+  (`with TestClient(...)`). On every backend, test the value that the service yields alone, with the
+  jobs of a main view that nobody shows: `Computations(MainView().jobs)`. `Jobs.wait` waits for
+  them.
+- **`--reload`.** A change starts the services again in a new process. On Qt, an app with services
+  does not keep its window on a reload.
+
+For data that is loaded once and needs no end, use [`@shared_data`](#data-shared-by-the-sessions).
+
 ## A limit on the jobs that run at once
 
 `JobSlots`, from `composeui.core.jobs`, lets at most a number of jobs run a block at once. The

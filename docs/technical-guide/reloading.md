@@ -60,13 +60,15 @@ On Qt, `--reload` works like this:
    previous bars, menus, and sidebar). Then the app removes the `taken` file
    (`acknowledge_changes`), and the supervisor keeps it running.
 6. **In a new process.** When the theme or ComposeUI's own code changes, the app exits after it
-   saves the study. It does the same when the new main view fails to show. It exits without the
-   question on unsaved changes (`_quit_without_asking`). Qt 6's `QApplication.quit` closes the
-   windows. If a window refuses to close, the app keeps running. The supervisor then starts
-   a new child, which opens the study (`load_reloaded_state`). It does the same when the app
-   does not take the request within 5 seconds, after it terminates it, and at once when the app
-   has not made the `following` file yet. When the program fails while it runs again, for
-   example on a syntax error, the app logs the error, keeps the previous code, and answers.
+   saves the study. So does an app with [services](architecture.md#services), or one whose change
+   adds or removes one: a service can't start again in the process until the previous one ends. It
+   does the same when the new main view fails to show. It exits without the question on unsaved
+   changes (`_quit_without_asking`). Qt 6's `QApplication.quit` closes the windows. If a window
+   refuses to close, the app keeps running. The supervisor then starts a new child, which opens
+   the study (`load_reloaded_state`). It does the same when the app does not take the request
+   within 5 seconds, after it terminates it, and at once when the app has not made the `following`
+   file yet. When the program fails while it runs again, for example on a syntax error, the app
+   logs the error, keeps the previous code, and answers.
 
 The supervisor stops its child when it exits, also on Ctrl+C or `kill` (SIGTERM).
 

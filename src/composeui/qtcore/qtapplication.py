@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import signal
 import sys
-from typing import TYPE_CHECKING, NamedTuple, TypeVar
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 
 from qtpy.QtCore import QThread, QTimer
 from qtpy.QtWidgets import QApplication, QMainWindow, QWidget
@@ -31,12 +31,13 @@ from composeui.qtcore.theme import apply_theme
 
 if TYPE_CHECKING:
     import argparse
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from composeui.core.autosave import Autosave
     from composeui.core.model import Model
     from composeui.core.qtstyle import QtStyle
+    from composeui.core.services import RunningServices, Service
     from composeui.core.theme import Theme
     from composeui.core.view import MainView, View
 
@@ -61,6 +62,7 @@ class _Run(NamedTuple):
     style: QtStyle | None
     #: the style's stylesheets as one, read as the app was built
     stylesheet: str
+    services: RunningServices
 
 
 def _add_reload_argument(parser: argparse.ArgumentParser) -> None:
@@ -102,26 +104,36 @@ def _exec(run: _Run) -> int:
             autosave.ask_restore()
         is_clean = False
         try:
+            run.services.start()
             code = app.exec()
             is_clean = code == 0
             return code
         finally:
-            if timer is not None:
-                timer.stop()
-            if autosave is not None:
-                # first: a snapshot being written reads the model's data
-                autosave.close(clean=is_clean)
-            if run.model is not None:
-                run.model.close()
+            run.services.cancel()  # they end while the app's own data is closed
+            try:
+                if timer is not None:
+                    timer.stop()
+                if autosave is not None:
+                    # first: a snapshot being written reads the model's data
+                    autosave.close(clean=is_clean)
+                if run.model is not None:
+                    run.model.close()
+            finally:
+                run.services.stop()
     reloads = _Reloads(run)
     try:
         # last, as no user input comes before the loop: a supervisor replacing the app as it
         # starts runs a new process, which opens the study of the previous run
         if not start_following():
             return 0
+        run.services.start()
         return app.exec()
     finally:
-        reloads.close()
+        run.services.cancel()
+        try:
+            reloads.close()
+        finally:
+            run.services.stop()
 
 
 def _autosave_timer(autosave: Autosave, main_view: MainView) -> QTimer:
@@ -178,7 +190,8 @@ class _Reloads:
             acknowledge_changes()
             return
         previous = self._run
-        if (run.theme, run.style, run.stylesheet) == (
+        has_services = len(previous.services) + len(run.services) > 0
+        if not has_services and (run.theme, run.style, run.stylesheet) == (
             previous.theme,
             previous.style,
             previous.stylesheet,
@@ -191,7 +204,8 @@ class _Reloads:
             else:
                 acknowledge_changes()
                 return
-        # A new QApplication starts from the system's style, font and stylesheet.
+        # A new QApplication starts from the system's style, font and stylesheet. A service
+        # can't start again in this process until it has ended.
         self._timer.stop()
         try:
             if run.model is not None and run.model is not self._run.model:
@@ -247,6 +261,7 @@ class QtApplication(Application[MainViewT]):
 
     backend = RendererType.QT
     can_autosave = True
+    has_one_session = True
 
     def __init__(
         self,
@@ -254,6 +269,7 @@ class QtApplication(Application[MainViewT]):
         build_main_view: Callable[[], MainViewT],
         theme: Theme | None = None,
         style: QtStyle | None = None,
+        services: Sequence[Service[Any]] = (),
     ) -> None:
         #: the colors that the app shows its views in, if not its own
         self.theme = theme
@@ -261,7 +277,7 @@ class QtApplication(Application[MainViewT]):
         self.style = style
         # first: a stylesheet that Qt couldn't load stops the app before it builds anything
         self._stylesheet = "" if style is None else read_stylesheets(style)
-        super().__init__(build_main_view=build_main_view)
+        super().__init__(build_main_view=build_main_view, services=services)
         _add_reload_argument(self._parser)
 
     @override
@@ -269,7 +285,14 @@ class QtApplication(Application[MainViewT]):
         super().run()
         assert self._args is not None
         run = _Run(
-            self._args, self.main_view, None, self.render, self.theme, self.style, self._stylesheet
+            self._args,
+            self.main_view,
+            None,
+            self.render,
+            self.theme,
+            self.style,
+            self._stylesheet,
+            self._running_services,
         )
         keep_rerun(run)
         sys.exit(_exec(run))
@@ -280,8 +303,9 @@ class QtModelApplication(ModelApplication[MainViewT, ModelT]):
 
     backend = RendererType.QT
     can_autosave = True
+    has_one_session = True
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 (the options of the app, each by its name)
         self,
         *,
         build_main_view: Callable[[], MainViewT],
@@ -289,6 +313,7 @@ class QtModelApplication(ModelApplication[MainViewT, ModelT]):
         setup_model: Callable[[MainViewT, ModelT], None] | None = None,
         theme: Theme | None = None,
         style: QtStyle | None = None,
+        services: Sequence[Service[Any]] = (),
     ) -> None:
         #: the colors that the app shows its views in, if not its own
         self.theme = theme
@@ -298,7 +323,10 @@ class QtModelApplication(ModelApplication[MainViewT, ModelT]):
         self._stylesheet = "" if style is None else read_stylesheets(style)
         try:
             super().__init__(
-                build_main_view=build_main_view, build_model=build_model, setup_model=setup_model
+                build_main_view=build_main_view,
+                build_model=build_model,
+                setup_model=setup_model,
+                services=services,
             )
         except BaseException:
             # built first: e.g. a reload of a program whose `setup_model` now fails
@@ -324,6 +352,7 @@ class QtModelApplication(ModelApplication[MainViewT, ModelT]):
             self.theme,
             self.style,
             self._stylesheet,
+            self._running_services,
         )
         keep_rerun(run)
         sys.exit(_exec(run))

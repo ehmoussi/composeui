@@ -51,6 +51,7 @@ from composeui.core.jobs import starting_study, stop_running_processes
 from composeui.core.reactivity import start_reactions
 from composeui.core.registry import RendererType
 from composeui.core.reload import has_change_events
+from composeui.core.services import RunningServices
 from composeui.core.study import open_study
 from composeui.core.translation import CATALOGS_DIR, translator
 from composeui.core.view import View
@@ -103,6 +104,7 @@ if TYPE_CHECKING:
     from composeui.core.application import _ConnectDecorator, _ConnectModelDecorator
     from composeui.core.client import ClientCapabilities
     from composeui.core.model import Model
+    from composeui.core.services import Service
     from composeui.core.signal import Signal
     from composeui.core.view import MainView
     from composeui.core.webstyle import WebStyle
@@ -174,6 +176,7 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
     user_headers: UserHeaders | None = None,
     logout_url: str | None = None,
     notice_look: NoticeLook | None = None,
+    services: Sequence[Service[Any]] = (),
 ) -> Starlette:
     """Create the Starlette app serving one main view per browser session.
 
@@ -187,7 +190,8 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
     seconds after the last answer, at most `MAX_COOKIE_AGE`: it holds the session's id and
     the browser's (`browser_id`). With `user_headers`, each request must name its user
     there, and each user gets sessions of their own (`MainView.user`). With `logout_url`,
-    the route of Log out sends the page there (`MainView.log_out`).
+    the route of Log out sends the page there (`MainView.log_out`). The server runs `services`
+    for all its sessions.
     """
     style_files = StyleFiles(style)
     # after the origin check, which refuses another site's request whoever its user
@@ -262,7 +266,7 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
             Middleware(_GZipMiddleware, minimum_size=1024, compresslevel=1),
         ],
         exception_handlers={DuplicatePostError: duplicate_post},
-        lifespan=_lifespan(sessions, reloading=reloading),
+        lifespan=_lifespan(sessions, RunningServices(services), reloading=reloading),
     )
     app.state.sessions = sessions
     #: the headers that name each request's user, or None without a login
@@ -409,14 +413,15 @@ _MIN_SWEEP_INTERVAL = 0.01
 
 
 def _lifespan(
-    sessions: SessionStore, *, reloading: bool
+    sessions: SessionStore, services: RunningServices, *, reloading: bool
 ) -> Callable[[Starlette], contextlib.AbstractAsyncContextManager[None]]:
-    """Get the server's lifespan: idle sessions saved to disk while it runs.
+    """Get the server's lifespan: its services run, and idle sessions are saved to disk.
 
     A session goes to disk once idle for `WebSettings.session_idle`. Once the server stops,
     the sessions are closed, their uploads removed, or kept in `WebSettings.session_folder`,
-    or a ``--reload`` server's saved for its next process. The programs that jobs still run
-    are stopped. A server started again takes its session folder again.
+    or a ``--reload`` server's saved for its next process. The services stop then, as no
+    session uses them. The programs that jobs still run are stopped. A server started again
+    takes its session folder again.
     """
 
     @contextlib.asynccontextmanager
@@ -433,25 +438,29 @@ def _lifespan(
             )
             sweeper = asyncio.ensure_future(_sweep(sessions, interval, stopping))
         try:
+            services.start()
             yield
         finally:
             stopping.set()
-            if sweeper is not None:
-                # not canceled: the session it's saving would be left half saved
-                await sweeper
-            if reloading:
-                sessions.save_all()
-            elif sessions.keeps_sessions:
-                sessions.keep_all()
-            else:
-                sessions.close_all()
-            # uvicorn ends on SIGTERM by sending it again: Python's exit then doesn't run
-            stop_running_processes()
-            # the closed sessions' jobs end their writes: the process's end would cut them
-            # (imported here: an app without a database doesn't load the module to start)
-            from composeui.core.sqlitemodel import wait_for_closed_writes  # noqa: PLC0415
+            try:
+                if sweeper is not None:
+                    # not canceled: the session it's saving would be left half saved
+                    await sweeper
+                if reloading:
+                    sessions.save_all()
+                elif sessions.keeps_sessions:
+                    sessions.keep_all()
+                else:
+                    sessions.close_all()
+            finally:  # also when an app's model fails to close
+                await run_in_threadpool(services.stop)
+                # uvicorn ends on SIGTERM by sending it again: Python's exit then doesn't run
+                stop_running_processes()
+                # the closed sessions' jobs end their writes: the process's end would cut them
+                # (imported here: an app without a database doesn't load the module to start)
+                from composeui.core.sqlitemodel import wait_for_closed_writes  # noqa: PLC0415
 
-            await run_in_threadpool(wait_for_closed_writes)
+                await run_in_threadpool(wait_for_closed_writes)
 
     return lifespan
 
@@ -571,6 +580,7 @@ class WebApplication(Application[MainViewT]):
         build_main_view: Callable[[], MainViewT],
         settings: WebSettings | None = None,
         style: WebStyle | None = None,
+        services: Sequence[Service[Any]] = (),
     ) -> None:
         #: the server's limits: `filter_patterns` is read here, the others as it starts
         self.settings = WebSettings() if settings is None else settings
@@ -581,7 +591,7 @@ class WebApplication(Application[MainViewT]):
         if not self.settings.filter_patterns:
             # the only switch that the tables read, and a reloaded server process inherits it
             os.environ[FILTER_PATTERNS_VARIABLE] = "off"
-        super().__init__(build_main_view=build_main_view)
+        super().__init__(build_main_view=build_main_view, services=services)
         self._parser.add_argument(
             "--host", metavar="HOST", help="Host to serve on.", default="127.0.0.1"
         )
@@ -678,6 +688,7 @@ class WebApplication(Application[MainViewT]):
                 ),
                 logout_url=settings.logout_url,
                 notice_look=self._notice_look(),
+                services=self.services,
             )
         except BaseException:
             # e.g. a stylesheet missing: the app fixed, the server made again takes it
@@ -810,7 +821,7 @@ class WebModelApplication(WebApplication[MainViewT], Generic[MainViewT, ModelT])
     view.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 (the options of the app, each by its name)
         self,
         *,
         build_main_view: Callable[[], MainViewT],
@@ -818,10 +829,13 @@ class WebModelApplication(WebApplication[MainViewT], Generic[MainViewT, ModelT])
         setup_model: Callable[[MainViewT, ModelT], None] | None = None,
         settings: WebSettings | None = None,
         style: WebStyle | None = None,
+        services: Sequence[Service[Any]] = (),
     ) -> None:
         self._build_model = build_model
         self._model_setup = setup_model
-        super().__init__(build_main_view=build_main_view, settings=settings, style=style)
+        super().__init__(
+            build_main_view=build_main_view, settings=settings, style=style, services=services
+        )
 
     @override
     def connect(

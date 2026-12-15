@@ -56,6 +56,10 @@ Ts = TypeVarTuple("Ts")
 #: the job a thread runs, in a job's thread (see `Jobs.start`)
 _CURRENT = threading.local()
 
+#: in a thread, `held`: how many turns on a database it holds (`sqlitemodel`), which another
+#: thread that it waits for could need
+TURNS = threading.local()
+
 #: seconds between two looks of a job waiting for a slot at whether it was canceled
 _SLOT_POLL = 0.1
 
@@ -117,6 +121,14 @@ def _call_all(callbacks: Sequence[Callable[[], None]]) -> None:
         callback()
 
 
+def _call_logged(callback: Callable[[], None]) -> None:
+    """Call `callback` of a service, logging what it raises."""
+    try:
+        callback()
+    except Exception:
+        LOGGER.exception("A callback of a service failed")
+
+
 def _check_main_thread(method: str) -> None:
     """Raise `CalledInJobError` in a job's thread: `Jobs` is only changed on the main one."""
     if current_job() is not None:
@@ -149,6 +161,8 @@ class Job(Generic[R, ProgressT]):
         self._dropped = False
         # set before `_canceled` when a newer run replaces it (`Task.start_latest`)
         self._superseded = False
+        # called on the main thread once it is over, or dropped (`_when_over`)
+        self._over: list[Callable[[], None]] = []
         # started with the study (`starting_study`): what it gives isn't the user's change
         self._is_the_study_s = False
 
@@ -160,6 +174,18 @@ class Job(Generic[R, ProgressT]):
     @property
     def is_canceled(self) -> bool:
         return self._canceled.is_set()
+
+    def _when_over(self, callback: Callable[[], None]) -> None:
+        """Call `callback` on the main thread once the jobs forget this one, after its outcome.
+
+        Also without an outcome, e.g. once dropped or after a programming error.
+        """
+        self._over.append(callback)
+
+    def _tell_over(self) -> None:
+        callbacks, self._over = self._over, []
+        for callback in callbacks:
+            callback()
 
     def cancel(self) -> None:
         """Ask the function to stop; it still finishes, as soon as it notices."""
@@ -1437,6 +1463,7 @@ class Jobs:
         job._superseded = True  # noqa: SLF001 (the jobs' own bookkeeping)
         job.cancel()
         self._running.discard(job)
+        job._tell_over()  # noqa: SLF001 (the jobs' own bookkeeping)
 
     def cancel(self) -> None:
         """Cancel every job running; each still finishes, as soon as it notices.
@@ -1462,6 +1489,11 @@ class Jobs:
         for job in self._running:
             job.cancel()
 
+    def _cancel_from_outside(self) -> None:
+        """Cancel the jobs of a service whose thread is stuck, from another thread."""
+        for job in self._running.copy():  # at once, as its thread may go on
+            job.cancel()
+
     def drop(self) -> None:
         """Cancel every job running and forget it: its result won't be emitted.
 
@@ -1473,7 +1505,10 @@ class Jobs:
             job._dropped = True  # noqa: SLF001 (the jobs' own bookkeeping)
         self._cancel_runs()  # the tasks' reset below stops their repeats
         was_running = self.is_running
+        dropped = list(self._running)
         self._running.clear()
+        for job in dropped:
+            job._tell_over()  # noqa: SLF001 (the jobs' own bookkeeping)
         tasks = self._live_tasks()
         for task in tasks:
             task._reset()  # noqa: SLF001 (reset all tasks before notifying their callbacks)
@@ -1532,6 +1567,31 @@ class Jobs:
             self._catch_up()
             emit()
         self._catch_up()
+
+    def _runs(self, job: Job[Any, Any]) -> bool:
+        """Tell whether `job` is one of these jobs, and not over yet; on the main thread."""
+        return job in self._running
+
+    def _serve(self, is_over: Callable[[], bool]) -> None:
+        """Be the main thread of these jobs until `is_over()`, read after each callback.
+
+        For a service, whose main view no toolkit shows (`composeui.core.services`). It calls
+        what the jobs hand over, and emits the sessions' writes to the service's databases.
+        `_post` wakes it to read `is_over()` again. What a callback raises is logged: the
+        service goes on, as a toolkit's event loop does.
+        """
+        while not is_over():
+            wait = FOLLOW_SECONDS if self.follows_others else None
+            try:
+                callback = self._results.get(timeout=wait)
+            except queue.Empty:
+                callback = None
+            if is_over():
+                return
+            _call_logged(self._catch_up)  # first: what the callback reads is up to date
+            if callback is not None:
+                _call_logged(callback)
+            callback = None  # not kept while nothing comes: it holds a job and its result
 
     def _catch_up(self) -> None:
         """Emit, here, the changes other sessions made since the last call (`Model._catch_up`).
@@ -1708,6 +1768,7 @@ class Jobs:
         try:
             self._deliver(job, functools.partial(signal.emit, outcome))
         finally:  # a callback that raises leaves the jobs over all the same
+            job._tell_over()  # noqa: SLF001 (the jobs' own bookkeeping)
             if not self.is_running:
                 self.running_changed.emit(False)  # noqa: FBT003 (the signal's argument)
 
@@ -1747,5 +1808,6 @@ class Jobs:
                     task._reset()  # noqa: SLF001 (shared job lifecycle)
                     task.changed.emit()
         finally:
+            job._tell_over()  # noqa: SLF001 (the jobs' own bookkeeping)
             if not self.is_running:
                 self.running_changed.emit(False)  # noqa: FBT003 (the signal's argument)

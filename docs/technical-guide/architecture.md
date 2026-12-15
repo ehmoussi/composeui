@@ -224,7 +224,7 @@ The state changes under one `threading.Condition`:
   thread. On the web, reporting takes the session's lock: one busy session doesn't hold back the
   load or the other sessions.
 - **An exception per job.** A failed load's exception, raised in every waiting thread, would
-  gather all their frames, and each session's task would keep the others'. `_own_copy` gives
+  gather all their frames, and each session's task would keep the others'. `own_copy` gives
   each job a copy, with the load's traceback. A class that can't be copied, as one whose
   `__init__` doesn't take its `args`, is raised as it is.
 - **The current run alone is kept.** When its last waiter is canceled, the run is canceled and
@@ -239,6 +239,34 @@ The state changes under one `threading.Condition`:
   the module again, and the old value goes with the sessions that hold it.
 
 `tests/test_shared.py` drives each order with gated loads.
+
+## Services
+
+`composeui.core.services` runs the work that no session owns (`@service`). The design keeps one
+rule: the service's thread is the main thread of its jobs, as a toolkit's is for a window.
+
+- **A main view that nobody renders.** The service's jobs belong to a bare `MainView`. So `Jobs`
+  and `Task` work without a change, and code that takes a main view runs in a service.
+  `Jobs._serve` empties the queue of its callbacks, and blocks while the queue is empty. The
+  service follows shared databases as a session does (`Jobs.follows_others`).
+- **A run per start.** A `Service` only describes the work. Each start makes a `_Run` with its own
+  thread, phase, and calls. So a web server that starts again has a new run, and a stuck thread
+  left behind shares nothing with it.
+- **The phase decides.** `_Starting` makes the calls wait, `_Ready` queues them, and `_Failed` and
+  `_Stopped` refuse them. The phase changes under one `threading.Condition`, with the set of the
+  calls that wait. `_Stopped` is final, and gives each of these calls an error.
+- **An answer by messages.** `_Call` has a queue that the service's thread fills with progress, a
+  result or an error. The session's job reads it in its own thread, so a session that is busy
+  never holds back the service. `Job._when_over` answers for a job that ends without an outcome.
+- **The turns on a database.** `TURNS` counts those of each thread, so that a call in a
+  transaction is refused, rather than wait for a thread that waits for the turn.
+- **The order of the end.** The web stops the services after it closes the sessions, also when a
+  session fails to close. Qt and Textual ask them to stop first, then close the autosave and the
+  model, and wait for the services last.
+- **Before the app runs.** On Qt and Textual, the app's own jobs can start as it is built. So the
+  application calls `RunningServices.expect` first: the calls then wait for a start to come.
+
+`tests/test_services.py` drives each order with events.
 
 ## View state
 

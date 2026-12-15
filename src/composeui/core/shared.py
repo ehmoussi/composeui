@@ -123,7 +123,7 @@ class SharedData(Generic[R, ProgressT]):
             msg = f"The job stopped waiting for {self.__name__}: it was canceled"
             raise JobCanceledError(msg)
         if run.error is not None:
-            raise _own_copy(run.error)
+            raise own_copy(run.error)
         return run.share(run.value)  # type: ignore[arg-type]  # set when it didn't fail
 
     def _shared(self, value: R) -> tuple[R, Callable[[R], R]]:
@@ -213,7 +213,7 @@ class _LoadJob(Job[R, ProgressT]):
         self._run.report(value)
 
 
-def _own_copy(error: BaseException) -> BaseException:
+def own_copy(error: BaseException) -> BaseException:
     """Get a copy of `error` for one waiting job, its traceback continuing into the load's.
 
     Raised in each job's thread, one exception would gather the frames of every thread, and
