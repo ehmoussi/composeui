@@ -869,7 +869,8 @@ backends' modules included, can change in any release without an entry here.
   filters and its count, and Qt shows a new `expand_text` or `collapse_text`.
 
 - On Qt and Textual, a `RecordTableView` no longer raises an `AssertionError` when the app removes
-  a column that the user filtered, unless the table is also sorted by that column.
+  a column that the user filtered. On every backend, it no longer raises one when the table is
+  sorted by that column too.
 
 - On Textual, an `IntInputView` checks the text typed against a `minimum` or a `maximum` that the
   app changes. Before, it kept the previous one.

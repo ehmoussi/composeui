@@ -391,6 +391,18 @@ def test_a_column_no_longer_sortable_or_filterable_drops_its_sort_and_filters() 
     assert (filtered_search, table.search) == ("room", "")
 
 
+def test_columns_that_code_removes_take_their_sort_and_filter_with_them() -> None:
+    table = SortedRoomsMainView().rooms
+    table.filters = {HEATED: "true"}
+    table.sort_by(HEATED)
+    assert len(table.shown_rows) < len(table.records)
+
+    table.columns = table.columns[:HEATED]
+
+    assert (table.sort_column, table.filters) == (None, {})
+    assert table.shown_rows == list(range(len(table.records)))
+
+
 def test_values_of_another_type_sort_by_their_text_and_match_no_comparison() -> None:
     table = SortedRoomsMainView().rooms
     # e.g. a column whose type changed since its records were made
