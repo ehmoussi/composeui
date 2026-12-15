@@ -36,6 +36,7 @@ from composeui.core.view import (
     Axis,
     BarMode,
     ChartKind,
+    ChartRegion,
     ChartView,
     CheckBoxView,
     CheckListView,
@@ -46,6 +47,8 @@ from composeui.core.view import (
     FloatRangeSliderView,
     FloatSliderView,
     Frame,
+    HeatmapGrid,
+    HeatmapView,
     HistogramSeries,
     HorizontalView,
     ImageView,
@@ -587,6 +590,47 @@ def test_a_horizontal_chart_holds_bars_alone_on_y_and_isn_t_a_study_s() -> None:
     chart.horizontal = False
     chart.series = [Series.line("Trend", [0, 1], [1, 2])]  # upright again: any series
     assert "horizontal" not in CONVERTER.unstructure(chart)  # the app's layout
+
+
+@pytest.mark.parametrize("bounds", [(2, 1), (1, 1), (0, math.inf), (math.nan, 1)])
+def test_a_chart_s_region_refuses_a_range_that_no_axis_shows(bounds: tuple[float, float]) -> None:
+    with pytest.raises(ValueError, match="Cannot show the x axis"):
+        ChartRegion(x=bounds)
+    with pytest.raises(ValueError, match="Cannot show the y axis"):
+        ChartRegion(y=bounds)
+
+
+def test_a_chart_s_region_takes_dates_and_isn_t_a_study_s() -> None:
+    first, last = datetime.date(1970, 1, 2), datetime.date(1970, 1, 3)
+    chart = ChartView(region=ChartRegion(x=(first, last)))
+    assert chart.region == ChartRegion(x=(86400, 2 * 86400))
+    assert "region" not in CONVERTER.unstructure(chart)  # where the user is
+
+    chart.region = ChartRegion()  # no range: all the data
+    assert chart.region is None
+
+
+def test_what_a_region_can_t_outlive_clears_it() -> None:
+    region = ChartRegion(x=(1, 2), y=(3, 4))
+    chart = ChartView(region=region, series=[Series.bars("Count", [1, 2])])
+
+    chart.series = [Series.bars("Count", [1, 2, 3])]
+    chart.y = attrs.evolve(chart.y, title="Pickups")
+    chart.horizontal = False  # as it lies already
+    assert chart.region == region  # nor new points nor a title
+
+    chart.y = attrs.evolve(chart.y, maximum=10)
+    assert chart.region == ChartRegion(x=(1, 2))  # the app's bounds, over the zoom of y
+    chart.horizontal = True
+    assert chart.region is None  # each side shows the other axis
+
+    days, hours = ["Mon", "Tue"], ["0h", "12h"]
+    heatmap = HeatmapView(grid=HeatmapGrid([[1, 2], [3, 4]], columns=hours, rows=days))
+    heatmap.region = region
+    heatmap.grid = HeatmapGrid([[5, 6], [7, 8]], columns=hours, rows=days)
+    assert heatmap.region == region
+    heatmap.grid = HeatmapGrid([[5, 6]], columns=hours, rows=days[:1])
+    assert heatmap.region is None  # other cells
 
 
 def test_an_x_axis_of_categories_or_bars_is_never_a_log_axis() -> None:

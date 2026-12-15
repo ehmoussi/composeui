@@ -21,11 +21,12 @@ if TYPE_CHECKING:
     from qtpy.QtWidgets import QWidget
 
     from composeui.core.colorscale import ColorScale
-    from composeui.core.signal import Signal
+    from composeui.core.signal import Signal, SignalNoArgs
     from composeui.core.view import (
         AnySeries,
         Axis,
         BarMode,
+        ChartRegion,
         HeatmapGrid,
         ReferenceLine,
         Slice,
@@ -47,6 +48,8 @@ class ChartViewLike(ViewLike, Protocol):
     clicked: Signal[float, float]
     range_selected: Signal[float, float]
     series_toggled: Signal[str, bool]
+    region: ChartRegion | None
+    region_changed: SignalNoArgs
     height: int | None
 
 
@@ -71,6 +74,8 @@ class QtChartRenderer(QtWidgetRenderer[ChartViewLike, QChart]):
                 "horizontal": self._refresh_horizontal,
                 "save_image_text": self._refresh_save_image_text,
                 "height": self._refresh_height,
+                # last: in the axes and over the data shown before it
+                "region": self._refresh_region,
             }
         )
 
@@ -82,6 +87,7 @@ class QtChartRenderer(QtWidgetRenderer[ChartViewLike, QChart]):
             self._rendered_object.point_clicked.connect(self._view.clicked.emit)
             self._relay(self._view.range_selected, self._rendered_object.range_selected)
             self._connect(self._rendered_object.series_toggled, self._toggle_series)
+            self._connect(self._rendered_object.region_changed, self._update_region)
             self.refresh()
 
     @staticmethod
@@ -145,6 +151,18 @@ class QtChartRenderer(QtWidgetRenderer[ChartViewLike, QChart]):
         with self.stop_refresh():
             self._view.hidden_series = list(self._rendered_object.hidden_series)
         self._view.series_toggled.emit(key, is_hidden)
+
+    @staticmethod
+    def _refresh_region(
+        _view: ChartViewLike, rendered_object: QChart, value: ChartRegion | None
+    ) -> None:
+        rendered_object.set_region(value)
+
+    def _update_region(self, region: ChartRegion | None) -> None:
+        """Keep the part that the user zoomed into or moved to."""
+        with self.stop_refresh():
+            self._view.region = region
+        self._view.region_changed.emit()
 
     def _save_image(self) -> None:
         """Ask where to save the chart's image, and save it as it shows, zoomed in too."""
@@ -290,6 +308,8 @@ class HeatmapViewLike(ViewLike, Protocol):
     value_color: str | None
     save_image_text: str
     clicked: Signal[int, int]
+    region: ChartRegion | None
+    region_changed: SignalNoArgs
     height: int | None
 
 
@@ -309,6 +329,8 @@ class QtHeatmapRenderer(QtWidgetRenderer[HeatmapViewLike, QHeatmap]):
                 "value_color": self._refresh_value_color,
                 "save_image_text": self._refresh_save_image_text,
                 "height": self._refresh_height,
+                # last: over the cells shown before it
+                "region": self._refresh_region,
             }
         )
 
@@ -318,6 +340,7 @@ class QtHeatmapRenderer(QtWidgetRenderer[HeatmapViewLike, QHeatmap]):
             self._rendered_object = QHeatmap()
             self._connect(self._rendered_object.save_image_requested, self._save_image)
             self._rendered_object.cell_clicked.connect(self._view.clicked.emit)
+            self._connect(self._rendered_object.region_changed, self._update_region)
             self.refresh()
 
     @staticmethod
@@ -382,6 +405,18 @@ class QtHeatmapRenderer(QtWidgetRenderer[HeatmapViewLike, QHeatmap]):
         _view: HeatmapViewLike, rendered_object: QHeatmap, value: int | None
     ) -> None:
         _set_height(rendered_object, value)
+
+    @staticmethod
+    def _refresh_region(
+        _view: HeatmapViewLike, rendered_object: QHeatmap, value: ChartRegion | None
+    ) -> None:
+        rendered_object.set_region(value)
+
+    def _update_region(self, region: ChartRegion | None) -> None:
+        """Keep the part that the user zoomed into or moved to."""
+        with self.stop_refresh():
+            self._view.region = region
+        self._view.region_changed.emit()
 
     def _save_image(self) -> None:
         """Ask where to save the heatmap's image, and save it as it shows, zoomed in too."""

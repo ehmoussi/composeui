@@ -23,6 +23,7 @@ from composeui.core.chartcolors import OVERLAID_OPACITY
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     BarMode,
+    ChartRegion,
     ChartView,
     HeatmapView,
     LineStyle,
@@ -50,7 +51,7 @@ from tests.heatmaps import PICKUPS, HeatmapsMainView
 from tests.piecharts import PiesMainView
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from starlette.testclient import TestClient
 
@@ -696,6 +697,98 @@ def test_only_ordered_finite_ranges_reach_an_enabled_chart() -> None:
     with pytest.raises(UnsupportedEventError):
         chart.renderer.dispatch("range", valid)
     assert ranges == [(-0.5, 2)]
+
+
+def _given_region(view: ChartView | HeatmapView) -> dict[str, Any]:
+    """Get the region that the view's figure gives the page, with its number."""
+    assert isinstance(view.renderer, (WebChartRenderer, WebHeatmapRenderer))
+    plot = _element(view.renderer.to_html(), f"{_widget_id(view.renderer)}-plot")
+    region: dict[str, Any] = json.loads(plot.attributes["data-chart-region"] or "")
+    return region
+
+
+def _line_chart() -> ChartView:
+    return ChartView(series=[Series.line("Load", [1, 10], [1, 2])])
+
+
+def _pickups_heatmap() -> HeatmapView:
+    return HeatmapView(grid=PICKUPS)
+
+
+#: what makes a new view with a region for each run of a test, which changes it
+_REGION_VIEWS = [
+    pytest.param(_line_chart, id="chart"),
+    pytest.param(_pickups_heatmap, id="heatmap"),
+]
+
+
+@pytest.mark.parametrize("new_view", _REGION_VIEWS)
+def test_the_region_that_the_user_zoomed_into_reaches_the_view(
+    new_view: Callable[[], ChartView | HeatmapView],
+) -> None:
+    view = new_view()
+    view.render(RendererType.WEB)
+    renderer = view.renderer
+    assert isinstance(renderer, (WebChartRenderer, WebHeatmapRenderer))
+    regions: list[ChartRegion | None] = []
+    view.region_changed.connect(lambda: regions.append(view.region))
+    x, y = {"x_min": "1", "x_max": "2"}, {"y_min": "0.5", "y_max": "1.5"}
+    number = {"number": str(_given_region(view)["number"])}
+
+    with collect_dirty() as dirty:
+        renderer.dispatch("region", {**number, **x, **y})
+        renderer.dispatch("region", {**number, **y})
+        renderer.dispatch("region", number)  # a double click
+    assert dirty == {}  # the page shows it already
+    assert regions == [ChartRegion((1, 2), (0.5, 1.5)), ChartRegion(y=(0.5, 1.5)), None]
+
+    for form in (
+        {"x_min": "bad", "x_max": "2"},
+        {"x_min": "-inf", "x_max": "2"},
+        {"x_min": "2", "x_max": "1"},
+        {"y_min": "1", "y_max": "1"},
+    ):
+        with pytest.raises(UnsupportedEventError):
+            renderer.dispatch("region", {**number, **form})
+    view.is_enabled = False
+    with pytest.raises(UnsupportedEventError):
+        renderer.dispatch("region", {**number, **x})
+    assert len(regions) == 3
+
+
+def test_the_app_s_region_is_sent_and_wins_over_the_user_s_late_one() -> None:
+    chart = ChartView(series=[Series.line("Load", [1, 10], [1, 2])])
+    chart.render(RendererType.WEB)
+    renderer = chart.renderer
+    assert isinstance(renderer, WebChartRenderer)
+    told: list[bool] = []
+    chart.region_changed.connect(lambda: told.append(True))
+    version, shown = _chart_version(chart), _given_region(chart)
+    assert (shown["x"], shown["y"]) == (None, None)
+
+    with collect_dirty() as dirty:
+        chart.region = ChartRegion(x=(2, 4))
+    assert list(dirty.values()) == [renderer]
+    # the page moves its chart there, without drawing it again
+    first = _given_region(chart)
+    assert (first["x"], first["y"], _chart_version(chart)) == ([2, 4], None, version)
+    assert first["number"] != shown["number"]
+
+    # zoomed before the page showed the app's: the number of the one before
+    late = {"number": str(shown["number"]), "x_min": "5", "x_max": "6"}
+    renderer.dispatch("region", late)
+    assert (chart.region, told) == (ChartRegion(x=(2, 4)), [])
+    # the same region again: the user may have zoomed since
+    chart.region = ChartRegion(x=(2, 4))
+    assert _given_region(chart)["number"] != first["number"]
+    # what a log axis can't show is left out
+    chart.region = ChartRegion(x=(0, 4), y=(1, 2))
+    chart.x = attrs.evolve(chart.x, title="Time")
+    chart.y = attrs.evolve(chart.y, scale=Scale.LOG)  # another scale clears its range
+    assert (_given_region(chart)["x"], _given_region(chart)["y"]) == ([0, 4], None)
+    log = ChartView(x=chart.y, series=chart.series, region=ChartRegion(x=(0, 4)))
+    log.render(RendererType.WEB)
+    assert _given_region(log)["x"] is None
 
 
 def test_a_click_on_the_chart_reaches_the_view() -> None:

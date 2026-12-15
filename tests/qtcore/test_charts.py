@@ -34,6 +34,7 @@ from composeui.core.chartcolors import OVERLAID_OPACITY, REST_COLORS, SERIES_COL
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     BarMode,
+    ChartRegion,
     ChartView,
     HeatmapGrid,
     HeatmapView,
@@ -47,6 +48,7 @@ from composeui.qtcore.widgets.qchart import QChart
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from composeui.qtcore.widgets.qheatmap import QHeatmap
 from composeui.qtcore.widgets.qpiechart import QPieArea, QPieChart
+from composeui.qtcore.widgets.qplotbox import _SETTLE_TIME, QPlotBox
 from examples.pipechart import PipeChartMainView
 from tests.charts import ChartPagesMainView
 from tests.colorscales import ColorsMainView
@@ -119,7 +121,7 @@ def _chart_scene(chart: pg.PlotWidget) -> pg.GraphicsScene:
     return scene
 
 
-def _view_box(chart: QChart) -> pg.ViewBox:
+def _view_box(chart: pg.PlotWidget) -> pg.ViewBox:
     view_box = _plot_item(chart).getViewBox()
     assert isinstance(view_box, pg.ViewBox)
     return view_box
@@ -395,7 +397,8 @@ def test_a_series_on_the_second_y_axis_is_drawn_against_an_axis_at_the_right(
     assert y2_range[0] <= 3.2
     assert y2_range[1] >= 200
     # a zoom into the lower half of the left axis: the right one shows its own lower half,
-    # the same part of the plot
+    # the same part of the plot; drawn first, as the user sees it: pyqtgraph 0.14 fits then
+    chart.grab()
     (low, high), (low2, high2) = view_box.viewRange()[1], view2.viewRange()[1]
     view_box.setRange(yRange=(low, (low + high) / 2), padding=0)
     assert view2.viewRange()[1] == [pytest.approx(low2), pytest.approx((low2 + high2) / 2)]
@@ -1101,6 +1104,116 @@ def test_the_user_s_way_back_from_a_zoom_fits_the_whole_data_again(qtbot: QtBot,
     qtbot.waitUntil(lambda: box.viewRange()[0][1] >= 6 and box.viewRange()[1][1] >= 60)
 
 
+def _drag(
+    plot: pg.PlotWidget, start: QPointF, end: QPointF, *, rest: Callable[[], None] | None = None
+) -> None:
+    """Drag the mouse over a plot, from a point of its view to another; `rest` before the release.
+
+    Through the window, as the system does: the application then knows the buttons held.
+    """
+    window = plot.window().windowHandle()
+    box = _view_box(plot)
+    first, last = (
+        plot.viewport().mapTo(plot.window(), plot.mapFromScene(box.mapViewToScene(point)))
+        for point in (start, end)
+    )
+    left, none = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+    QTest.mousePress(window, left, none, first)
+    for part in (0.5, 1):
+        QTest.mouseMove(window, first + (last - first) * part)
+    if rest is not None:
+        rest()
+    QTest.mouseRelease(window, left, none, last)
+
+
+def test_the_user_s_drag_reaches_the_view_once_as_its_region(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.series = [Series.line("Load", [0, 1, 2, 3], [0, 10, 20, 30])]
+    box = _view_box(chart)
+    qtbot.waitUntil(lambda: box.viewRange()[1][1] >= 30)
+    regions: list[ChartRegion | None] = []
+    view.chart.region_changed.connect(lambda: regions.append(view.chart.region))
+
+    def rest() -> None:
+        qtbot.wait(2 * _SETTLE_TIME)  # in the middle of the drag: nothing yet
+        assert regions == []
+
+    _drag(chart, QPointF(1, 10), QPointF(2, 20), rest=rest)
+    qtbot.waitUntil(lambda: len(regions) > 0)
+
+    # moved by 1 and 10, the axes' own units
+    (region,) = regions
+    assert region is not None
+    assert region.x == pytest.approx((-1, 2), abs=0.15)
+    assert region.y == pytest.approx((-10, 20), abs=2.5)
+
+    _double_click(chart, box)
+    qtbot.waitUntil(lambda: len(regions) > 1)
+    assert regions[1:] == [None]  # all the data
+
+    # the data shows whole already: nothing to tell
+    assert isinstance(box, QPlotBox)
+    with qtbot.waitSignal(box.user_changed):
+        _double_click(chart, box)
+    assert len(regions) == 2
+
+
+def test_the_app_s_region_zooms_the_chart_and_both_y_axes_without_a_signal(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.series = [
+        Series.line("Load", [1, 10, 100], [0, 10, 20]),
+        Series.line("Wear", [1, 10, 100], [0, 1, 2], on_y2=True),
+    ]
+    view.chart.x = attrs.evolve(view.chart.x, scale=Scale.LOG)
+    box = _view_box(chart)
+    view2 = _plot_item(chart).getAxis("right").linkedView()
+    assert isinstance(view2, pg.ViewBox)
+    told: list[bool] = []
+    view.chart.region_changed.connect(lambda: told.append(True))
+
+    view.chart.region = ChartRegion(x=(10, 100), y=(5, 10))
+
+    assert [*box.viewRange()[0], *box.viewRange()[1]] == pytest.approx([1, 2, 5, 10])
+    # in proportion, whatever the padding around the data
+    assert view2.viewRange()[1] == pytest.approx([0.5, 1], abs=0.02)
+    # no range of a log axis starts at 0: the x fits the data, the y's stays
+    view.chart.region = ChartRegion(x=(0, 100), y=(5, 10))
+    qtbot.waitUntil(lambda: box.viewRange()[0][0] <= 0)
+    assert box.viewRange()[1] == pytest.approx([5, 10])
+
+    # the same region, over what the user did since, which the view doesn't know yet
+    box.setRange(yRange=(0, 1), padding=0)
+    view.chart.region = ChartRegion(x=(0, 100), y=(5, 10))
+    assert box.viewRange()[1] == pytest.approx([5, 10])
+    view.chart.region = None
+    qtbot.waitUntil(lambda: box.viewRange()[1][1] >= 20)
+    qtbot.wait(2 * _SETTLE_TIME)
+    assert told == []
+
+
+def test_a_horizontal_chart_s_region_shows_its_categories_along_the_left_side(
+    qtbot: QtBot,
+) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.reference_lines = []
+    view.chart.categories = ["North", "Centre", "South"]
+    view.chart.series = [Series.bars("Weekdays", [40, 65, 30])]
+    view.chart.horizontal = True
+    box = _view_box(chart)
+    qtbot.waitUntil(lambda: box.viewRange()[0][1] >= 65)
+    shown = ChartRegion(x=(0.5, 2.5), y=(10, 20))
+
+    view.chart.region = shown
+
+    assert [*box.viewRange()[0], *box.viewRange()[1]] == pytest.approx([10, 20, 0.5, 2.5])
+    _drag(chart, QPointF(15, 1), QPointF(15, 1.5))
+    qtbot.waitUntil(lambda: view.chart.region != shown)
+    region = view.chart.region
+    assert region is not None
+    assert region.x == pytest.approx((0, 2), abs=0.05)
+    assert region.y == pytest.approx((10, 20), abs=0.2)
+
+
 def test_a_log_chart_s_shown_range_is_its_values_not_their_logs(qtbot: QtBot) -> None:
     view, chart = _rendered_chart(qtbot)
     view.chart.series = [Series.line("Decay", [1, 10, 100], [1, 10, 100])]
@@ -1488,6 +1601,30 @@ def test_a_double_click_shows_every_cell_of_a_zoomed_heatmap_again(qtbot: QtBot)
     _double_click(pickups.plot, box)
 
     qtbot.waitUntil(lambda: _fits(pickups, PICKUPS))
+
+
+def test_a_heatmap_s_region_is_the_app_s_then_the_user_s(qtbot: QtBot) -> None:
+    view, pickups, _sweep = _rendered_heatmaps(qtbot)
+    heatmap = view.heatmaps.pickups
+    regions: list[ChartRegion | None] = []
+    heatmap.region_changed.connect(lambda: regions.append(heatmap.region))
+
+    heatmap.region = ChartRegion(x=(0.5, 2.5))
+    assert pickups.shown_range()[0] == pytest.approx((0.5, 2.5))
+    assert pickups.shown_range()[1] == pytest.approx((-0.5, 2.5))  # every row
+    _drag(pickups.plot, QPointF(1, 1), QPointF(1.5, 1))
+    qtbot.waitUntil(lambda: len(regions) > 0)
+
+    (region,) = regions
+    assert region is not None
+    assert region.x == pytest.approx((0, 2), abs=0.05)
+    box = _heatmap_box(pickups)
+    assert isinstance(box, QPlotBox)
+    _double_click(pickups.plot, box)
+    qtbot.waitUntil(lambda: regions[1:] == [None])
+    with qtbot.waitSignal(box.user_changed):
+        _double_click(pickups.plot, box)
+    assert regions[1:] == [None]  # nothing changed
 
 
 @pytest.mark.parametrize(("picked", "saved_as"), [("pickups", ["pickups.svg"]), ("", [])])

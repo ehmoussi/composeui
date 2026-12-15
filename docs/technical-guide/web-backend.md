@@ -278,7 +278,7 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   with `setData`. The chart keeps the user's zoom and cursor, and the page skips the cost of a new
   uPlot chart. The chart follows its element's size, so it takes a new `height`, which htmx gives
   the element only once the swap settles. Another version destroys the chart and draws a new one, at
-  the user's x range. The points of stacked bars and histograms are in the version: `charts.js`
+  the region shown. The points of stacked bars and histograms are in the version: `charts.js`
   builds their bases and bins from the points once, when it draws them. Each series' `whole` flag is
   in the version too: a series whose values stop being whole numbers is drawn again.
 - **A chart's hidden series.** uPlot hides or shows series at a click in its legend, several with
@@ -288,6 +288,15 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   until the answer. A key that the chart no longer has, from a page not up to date, changes nothing.
   The server refuses a disabled chart's post, so the page stops the click before uPlot gets it
   (`data-chart-disabled`, outside the version): it never shows what the view does not hold.
+- **A chart's region.** The page keeps the part that a chart shows (`ChartPlace.region`), ahead of
+  the server: a range per axis, null while it fits the data. Each scale's range function returns
+  it first (`rangeShown`), so the zoom never goes through uPlot's own, which rounds a log axis
+  and can't tell a zoom from a fit. At the end of a drag, or at a double click, `charts.js` posts
+  the region, one post at a time and the last one after the answer (`postRegion`). The figure
+  gives the app's region in `data-chart-region`, apart from the version, with a number that counts
+  the regions that the app set. A swap with the same number keeps the page's region, which the
+  user may have changed since. Another number takes the app's. A post carries the number that
+  the page showed: the server drops the region of an older one, because the app's came after.
 - **A chart's colors.** The series take the stylesheet's `--cui-series-0` to `--cui-series-7`,
   a copy of `chartcolors.SERIES_COLORS` that a test checks: as CSS variables, they follow the
   light or the dark theme, as the browser or the header's Theme menu picks it, without the
@@ -298,9 +307,7 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   offset and width (`ChartView.bar_slots`), and the room between two bars' x. A series of
   another kind takes no room, so a line stands at the categories, over the bars. Without
   categories, `charts.js` adds half of that room to each end of the x range, so that the first
-  and the last bar show whole. It adds it only when the range is the whole data: uPlot runs a
-  scale's range function on a zoom too, and a zoom widened at each draw would drift as the
-  series change.
+  and the last bar show whole. A zoom shows as it is.
 - **A chart's stacked bars.** The server sends each stacked bar series its bars' bases
   (`ChartView.stack_bases`), by the points it sends, and each y axis how far its stacks reach,
   which its range takes in: uPlot fits a series' own values, which the legend keeps. The bars'
@@ -325,12 +332,10 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   from the same facets. uPlot gives a left axis a fixed width: `fittedAxisSize` measures its
   widest value, so that a category's name shows whole. A click posts the pointer's height as
   the x and its left offset as the y. The rest of `charts.js` names the scales as before: the
-  x range, the zoom kept across a swap, and the image's address stay those of the x.
+  x range, the region, and the image's address stay those of the x.
 - **A chart's bounds.** `charts.js` wraps each scale's range function last, so that an axis'
-  bounds (`Axis.minimum`, `Axis.maximum`) win over the bars' 0 and the reference lines. The x
-  range keeps a zoom as the user made it, which uPlot also asks the range function for. The
-  zoom kept across a swap, and the image's address, take the whole data at the bounds for no
-  zoom.
+  bounds (`Axis.minimum`, `Axis.maximum`) win over the bars' 0 and the reference lines. Only the
+  region wins over them. New bounds clear it in the core (`_fit_new_bounds`).
 - **A chart's times.** A time axis' values are seconds since 1970, in UTC, on every backend.
   The page shows them in UTC whatever the browser's time zone: uPlot's `tzDate` and the legend
   read them as `Etc/UTC`. So a naive `datetime`, which the core takes as UTC, shows as the app
@@ -348,8 +353,8 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   sends each value's color (`inks`), and the script writes a value only where it fits its
   cell: only the page knows the cell's size in pixels. The server sends every value's text,
   also when the cells write none: the legend shows the hovered cell's, which `cellAt` finds as
-  `HeatmapGrid.cell_at` does. A drag zooms across both axes. A swap keeps the zoom only while
-  the cells' edges stay the same (`ChartZoom.cells`): other cells show whole, as on Qt. A click
+  `HeatmapGrid.cell_at` does. A swap keeps the region: the
+  core clears it as the cells' edges change (`_fit_new_cells`). A click
   posts its point in the axes' values, and the server finds the cell.
 - **A text editor's Copy all and Save.** `page.js` copies the `<textarea>`'s value, and saves
   it as a file made in the page (a `Blob` URL with the `download` name of `export_filename`),

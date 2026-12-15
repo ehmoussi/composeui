@@ -381,6 +381,9 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   series, and `series_toggled` emits a key and whether the user hid it. A series' key is its name.
   Give `key="TE"` to one whose name changes, such as `f"TE ({time} s)"`. Do not add check boxes
   that rebuild `series` to hide one.
+  `region` is the part that a `ChartView` or a `HeatmapView` shows: set
+  `chart.region = ChartRegion(x=(10, 20))` to zoom, `None` to show all the data.
+  `region_changed` tells the user's zoom only, without arguments. A study does not save it.
   See https://ehmoussi.github.io/composeui/user-guide/charts.html
 - **Use `HeatmapView` for a grid of values colored by a `ColorScale`,** not a `ChartView`:
   `grid=HeatmapGrid(values, columns=[...], rows=[...])`, a row of values for each row label.

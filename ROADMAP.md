@@ -210,15 +210,15 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
   field, and fixed lines through the origin, such as the Morris method's.
 - **Contours** (Next). Lines of equal value over a heatmap.
 - **Parallel coordinates** (Next). Ranges on each axis that pick the samples shown.
-- **Linked charts and a scatter plot matrix** (Next). Charts that zoom together, and a helper
-  that builds a matrix of them.
+- **Linked charts and a scatter plot matrix** (Next). Charts that zoom together, on
+  `region` and `region_changed`, and a helper that builds a matrix of them.
 - **Timelines** (Next). Intervals on a time axis, one row per category.
 - **Points added to a series** (Now). The web sends the browser only the points added at the
   end of a series, or the points that a moving window adds and removes, for live data such as a
   solver's residual. The page gets the whole chart again when it doesn't have the version that
   the change starts from.
-- **Full resolution on zoom** (Next). The web fetches the points of the range shown, for long
-  series.
+- **Full resolution on zoom** (Next). The web fetches the points of the range shown (`region`), for
+  long series.
 
 ## Meshes
 

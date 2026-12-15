@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -20,6 +21,7 @@ from composeui.core.view import (
     Axis,
     BarMode,
     BarSeries,
+    ChartRegion,
     ChartView,
     HistogramSeries,
     LineSeries,
@@ -77,6 +79,14 @@ def _values(bounds: list[float], *, is_log: bool) -> tuple[float, float]:
     if is_log:
         return float(10**low), float(10**high)
     return float(low), float(high)
+
+
+def _view_range(bounds: tuple[float, float] | None, *, is_log: bool) -> tuple[float, float] | None:
+    """Get the range that a view takes to show the values from `bounds`: on a log axis, logs."""
+    if bounds is None or not is_log:
+        return bounds
+    low, high = bounds
+    return math.log10(low), math.log10(high)
 
 
 class _XExtent(pg.GraphicsObject):  # type: ignore[misc]
@@ -137,6 +147,8 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
     range_selected = QtSignal(float, float)
     #: the user hid (True) or showed the series of a key, from the legend
     series_toggled = QtSignal(str, bool)
+    #: the user changed the part shown: the `ChartRegion` now, None for all the data
+    region_changed = QtSignal(object)
     #: whether `__init__` is done: pyqtgraph's own changes the palette before it is
     _is_built = False
     _anchor: QPointF | None = None
@@ -144,7 +156,10 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
     hidden_series: Sequence[str] = ()
 
     def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent, viewBox=QPlotBox())
+        self._box = QPlotBox()
+        super().__init__(parent, viewBox=self._box)
+        #: the part shown as the app and the chart last told each other
+        self._region: ChartRegion | None = None
         self._band = QRubberBand(QRubberBand.Shape.Rectangle, self.viewport())
         self._series: list[AnySeries] = []
         #: what hovering needs of the series, kept from one move of the mouse to the next
@@ -190,12 +205,27 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         plot.getViewBox().sigYRangeChanged.connect(self._keep_y_bounds)
         plot.getViewBox().sigYRangeChanged.connect(self._follow_y)
         self._view2.sigYRangeChanged.connect(self._keep_y2_bounds)
+        self._box.user_changed.connect(self._tell_region)
+        # the corner's button, "A", which shows all the data again
+        plot.autoBtn.clicked.connect(self._box.note_user_change)
         self._legend = plot.addLegend()
         self._legend.setParentItem(self._overlay)
         # pyqtgraph thins and clips what it draws itself: a million points stay fluid
         plot.setDownsampling(auto=True, mode="peak")
         plot.setClipToView(True)
         self._show_grid()
+        self._add_hover()
+        #: beside pyqtgraph's own Export, which stays for CSV; only with matplotlib, which
+        #: draws the image
+        self.save_image_action = QAction(self)
+        self.save_image_action.triggered.connect(self.save_image_requested.emit)
+        if chartimage.is_available():
+            plot.getViewBox().menu.addAction(self.save_image_action)
+        self._is_built = True
+        self._apply_palette()
+
+    def _add_hover(self) -> None:
+        """Add the values at the cursor and the line under it, which follow the mouse."""
         self._crosshair = pg.InfiniteLine(angle=90, movable=False)
         self._crosshair.setVisible(False)
         self._hover = pg.TextItem(anchor=(0, 1))
@@ -209,14 +239,6 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         self._mouse_proxy = pg.SignalProxy(
             self.scene().sigMouseMoved, rateLimit=_HOVER_RATE, slot=self._on_mouse_moved
         )
-        #: beside pyqtgraph's own Export, which stays for CSV; only with matplotlib, which
-        #: draws the image
-        self.save_image_action = QAction(self)
-        self.save_image_action.triggered.connect(self.save_image_requested.emit)
-        if chartimage.is_available():
-            plot.getViewBox().menu.addAction(self.save_image_action)
-        self._is_built = True
-        self._apply_palette()
 
     def set_title(self, title: str) -> None:
         self.getPlotItem().setTitle(title or None)
@@ -245,6 +267,41 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
             index = 1 if side == "right" else self._view_index(is_x=side == "bottom")
             view.enableAutoRange(axis=index)
             self._keep_bounds(view, index)
+
+    def set_region(self, region: ChartRegion | None) -> None:
+        """Show the app's `region`, None for all the data; the second y axis in proportion.
+
+        A range that a log axis can't show is left out.
+        """
+        self._region = region
+        drawn = (region or ChartRegion()).drawn(x_log=self._x_log, y_log=self._y.is_log)
+        ranges = [
+            _view_range(drawn.x, is_log=self._x_log),
+            _view_range(drawn.y, is_log=self._y.is_log),
+        ]
+        if self._horizontal:
+            ranges.reverse()
+        # each axis at its fit first, which pyqtgraph leaves to the next drawing: the
+        # second y axis' range is in proportion to it
+        for box in (self._box, self._view2):
+            box.updateAutoRange()
+        self._box.show_ranges(ranges)
+
+    def _tell_region(self) -> None:
+        """Tell the region that the user changed, if it isn't the one that the app knows."""
+        ranges = [self._box.user_range(index) for index in (0, 1)]
+        if self._horizontal:
+            ranges.reverse()
+        # a log axis zoomed out past what a number holds has no region to tell
+        with contextlib.suppress(OverflowError, ValueError):
+            x, y = (
+                None if bounds is None else _values(list(bounds), is_log=is_log)
+                for bounds, is_log in zip(ranges, (self._x_log, self._y.is_log))
+            )
+            region = None if x is None and y is None else ChartRegion(x, y)
+            if region != self._region:
+                self._region = region
+                self.region_changed.emit(region)
 
     def _view_index(self, *, is_x: bool) -> int:
         """Get the index of the plot's view range that shows the x axis, or the y axis."""

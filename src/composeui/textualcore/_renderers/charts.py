@@ -24,6 +24,7 @@ if TYPE_CHECKING:
         AnySeries,
         Axis,
         BarMode,
+        ChartRegion,
         HeatmapGrid,
         ReferenceLine,
         Slice,
@@ -41,6 +42,7 @@ class ChartViewLike(ViewLike, Protocol):
     categories: list[str]
     bar_mode: BarMode
     horizontal: bool
+    region: ChartRegion | None
     save_image_text: str
     height: int | None
 
@@ -70,6 +72,7 @@ class TextualChartRenderer(TextualWidgetRenderer[ChartViewLike, ComposeChart]):
                 "categories": self._refresh_categories,
                 "bar_mode": self._refresh_bar_mode,
                 "horizontal": self._refresh_horizontal,
+                "region": self._refresh_region,
                 "save_image_text": self._refresh_save_image_text,
                 "height": self._refresh_height,
             }
@@ -145,6 +148,13 @@ class TextualChartRenderer(TextualWidgetRenderer[ChartViewLike, ComposeChart]):
         rendered_object.refresh()
 
     @staticmethod
+    def _refresh_region(
+        _view: ChartViewLike, rendered_object: ComposeChart, value: ChartRegion | None
+    ) -> None:
+        rendered_object.chart_region = value
+        rendered_object.refresh()
+
+    @staticmethod
     def _refresh_save_image_text(
         _view: ChartViewLike, rendered_object: ComposeChart, value: str
     ) -> None:
@@ -169,9 +179,16 @@ class TextualChartRenderer(TextualWidgetRenderer[ChartViewLike, ComposeChart]):
             self._refresh_height(self._view, chart, self._view.height)
 
     def _save_image(self, path: Path) -> None:
-        """Save the whole chart's image: a terminal has no zoom."""
-        assert isinstance(self._view, ChartView)
-        chartimage.save_chart_image(self._view, path)
+        """Save the chart's image as it shows, the app's region of it too."""
+        view, chart = self._view, self._rendered_object
+        assert isinstance(view, ChartView)
+        assert chart is not None
+        options = chartimage.ImageOptions(
+            x_range=chart.x_range,
+            y_range=chart.y_range(on_y2=False),
+            y2_range=chart.y_range(on_y2=True),
+        )
+        chartimage.save_chart_image(view, path, options)
 
 
 class PieChartViewLike(ViewLike, Protocol):
@@ -325,6 +342,8 @@ class TextualHeatmapRenderer(TextualWidgetRenderer[HeatmapViewLike, ComposeHeatm
                 "value_color": self._refresh_value_color,
                 "save_image_text": self._refresh_save_image_text,
                 "height": self._refresh_height,
+                # a terminal shows all the cells
+                "region": self._ignore,
             }
         )
 
@@ -333,6 +352,11 @@ class TextualHeatmapRenderer(TextualWidgetRenderer[HeatmapViewLike, ComposeHeatm
         if self._rendered_object is None:
             self._rendered_object = ComposeHeatmap()
             self._rendered_object.cells.image_path_chosen.connect(self._save_image)
+
+    def _ignore(
+        self, _view: HeatmapViewLike, _rendered_object: ComposeHeatmap, _value: object
+    ) -> None:
+        pass
 
     @staticmethod
     def _refresh_title(_view: HeatmapViewLike, rendered_object: ComposeHeatmap, value: str) -> None:

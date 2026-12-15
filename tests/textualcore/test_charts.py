@@ -22,6 +22,7 @@ from composeui.core.view import (
     AnySeries,
     Axis,
     BarMode,
+    ChartRegion,
     HeatmapGrid,
     HeatmapView,
     ReferenceLine,
@@ -47,6 +48,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from rich.text import Text
+
+    from composeui.core.chartimage import ImageOptions
+    from composeui.core.view import ChartView
 
 
 @pytest.mark.asyncio
@@ -543,6 +547,57 @@ async def test_a_series_that_the_bounds_leave_out_has_no_name_in_the_legend() ->
 
 
 @pytest.mark.asyncio
+async def test_a_chart_shows_the_app_s_region_on_each_of_its_axes() -> None:
+    view = ChartPagesMainView()
+    view.render(RendererType.TEXTUAL)
+    page = view.router.chart
+    charts = {
+        name: cast("ComposeChart", _widget(getattr(page, name)))
+        for name in ("load", "sales", "orders", "pickups")
+    }
+
+    async with _app_of(view).run_test(size=(120, 200)) as pilot:
+        view.router.current_route = "chart"
+        await pilot.pause()
+        # over the axes' bounds, 0 to 10 and 0 to the maximum's line
+        page.load.region = ChartRegion(x=(2, 4), y=(5, 8))
+        # on categories, the positions of the first two: plotext counts them from 1
+        page.orders.region = ChartRegion(x=(-0.5, 1.5))
+        page.pickups.region = ChartRegion(x=(0.5, 2.5), y=(10, 20))
+        await pilot.pause()
+
+        def limits(name: str) -> tuple[list[float], list[float]]:
+            charts[name].render()
+            plotted = _plot_monitor(charts[name])
+            return plotted.xlim[0], plotted.ylim[0]
+
+        assert limits("load") == ([2, 4], [5, 8])
+        assert limits("orders")[0] == [0.5, 2.5]
+        # horizontal: the values along the bottom, the first category at the top
+        count = len(page.pickups.categories)
+        assert limits("pickups") == ([10, 20], [count - 2.5, count - 0.5])
+        page.load.region = None
+        await pilot.pause()
+        assert limits("load") == ([0, 10], [0, 20])
+
+
+@pytest.mark.parametrize("scale", [Scale.LINEAR, Scale.LOG])
+def test_the_second_y_axis_follows_the_region_in_proportion(scale: Scale) -> None:
+    chart = ComposeChart()
+    chart.y2 = Axis(scale=scale)
+    chart.series = [
+        Series.line("Load", [0, 1], [0, 10]),
+        Series.line("Wear", [0, 1], [1, 100], on_y2=True),
+    ]
+    chart.chart_region = ChartRegion(y=(0, 5))
+
+    half = 10 if scale is Scale.LOG else 50.5  # halfway up the axis
+    assert chart.y_range(on_y2=True) == pytest.approx((1, half))
+    chart.series = chart.series[:1]
+    assert chart.y_range(on_y2=True) is None  # nothing on it
+
+
+@pytest.mark.asyncio
 async def test_bars_without_categories_are_plotted_at_their_x_on_a_linear_axis() -> None:
     view = ChartPagesMainView()
     view.render(RendererType.TEXTUAL)
@@ -721,10 +776,18 @@ async def test_a_step_series_is_plotted_in_steps() -> None:
         (None, []),  # cancelled
     ],
 )
-async def test_its_key_saves_the_chart_s_image(
-    picked: str | None, saved: list[str], tmp_path: Path
+async def test_its_key_saves_the_chart_s_image_as_it_shows(
+    picked: str | None, saved: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pytest.importorskip("matplotlib")
+    ranges: list[tuple[float, float] | None] = []
+    save = chartimage.save_chart_image
+
+    def save_chart_image(chart_view: ChartView, path: Path, options: ImageOptions) -> None:
+        ranges.extend((options.x_range, options.y_range, options.y2_range))
+        save(chart_view, path, options)
+
+    monkeypatch.setattr(chartimage, "save_chart_image", save_chart_image)
     view = PipeChartMainView()
     view.render(RendererType.TEXTUAL)
     assert isinstance(view.renderer, TextualMainRenderer)
@@ -736,6 +799,7 @@ async def test_its_key_saves_the_chart_s_image(
 
     async with app.run_test(size=(120, 60)) as pilot:
         view.add_curve()
+        view.chart.region = ChartRegion(x=(0.5, 1))
         chart.focus()
         await pilot.pause()
         footer = [binding.description for (_, binding, *_rest) in app.active_bindings.values()]
@@ -749,6 +813,7 @@ async def test_its_key_saves_the_chart_s_image(
         await pilot.pause()
 
     assert _names(tmp_path) == saved
+    assert ranges == ([(0.5, 1), None, None] if len(saved) > 0 else [])
 
 
 @pytest.mark.asyncio
