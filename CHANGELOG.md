@@ -26,6 +26,11 @@ backends' modules included, can change in any release without an entry here.
   the field, at its right, such as "MHz", on Qt, Textual and the web. The unit is never part of
   `value` or of the text that the field reports, and a study does not save it.
 
+- `ChartView.region` and `HeatmapView.region` hold the part shown, a `ChartRegion` of an `x` and a
+  `y` range. The app reads where the user zoomed, sets a region to zoom, and `None` to show all the
+  data. `region_changed` tells each zoom or move of the user's, on Qt and the web. Textual shows
+  the region of a `ChartView`. A page reloaded on the web keeps the region.
+
 - `ButtonView.icon` shows an image file before a button's text, and `icon_only` shows the icon
   alone, such as a plus that adds a row, with the text as its tooltip and its name to a screen
   reader. On Qt and the web, an SVG icon takes the color of the button's text. Textual shows the
@@ -547,6 +552,11 @@ backends' modules included, can change in any release without an entry here.
   search is already empty, Escape works as before, for example to close a dialog.
 
 ### Changed
+
+- On the web, a drag on a chart zooms into a rectangle when it is diagonal, and along one axis when
+  it is flat. A chart of categories zooms too. Before, a drag zoomed the x axis of numbers only.
+  A flat drag on a heatmap zooms along one axis too.
+  New bounds, or another scale, of an axis show over the user's zoom, as on Qt.
 
 - Each kind of chart series has its own class, with the options of that kind only:
   `LineSeries` (with `fill`, `fill_color` and `step`), `ScatterSeries`, `BarSeries` and

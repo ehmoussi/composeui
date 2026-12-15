@@ -136,13 +136,36 @@ declare global {
     y: uPlot.Scale;
     y2?: uPlot.Scale;
   };
-  /* the x range the user zoomed into, and a heatmap's y range */
-  interface ChartZoom {
-    min: number;
-    max: number;
-    y?: { min: number; max: number };
-    /* a heatmap's cells' edges, as JSON: its zoom applies only to them */
-    cells?: string;
+  type ChartRange = [number, number];
+  /* the part a chart shows: the range of each axis, null while it fits the data */
+  interface ChartRegion {
+    x: ChartRange | null;
+    y: ChartRange | null;
+    /* the second y axis' range, as the y's in proportion: the page's alone */
+    y2: ChartRange | null;
+  }
+  /* a figure's `data-chart-region` (`_WebRegionRenderer`), its number counting the regions
+     that the app set */
+  interface ChartRegionSpec {
+    number: number;
+    x: ChartRange | null;
+    y: ChartRange | null;
+  }
+  /* what a chart swapped out leaves to the one drawn in its place */
+  interface ChartLeft {
+    number: number;
+    region: ChartRegion;
+    /* the second y axis' scale and bounds, as JSON: others fit it again */
+    y2Axis: string;
+  }
+  /* a chart drawn: its element, which a swap of the same version changes, the spec it was
+     drawn from, whose points such a swap replaces, and the part it shows */
+  interface ChartPlace {
+    element: HTMLElement;
+    spec: ChartSpec | HeatmapSpec;
+    region: ChartRegion;
+    /* the number of the app's last region that it showed */
+    number: number;
   }
   /* a heatmap's JSON (`WebHeatmapRenderer.heatmap_json`) */
   interface HeatmapLabelsSpec {

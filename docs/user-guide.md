@@ -160,6 +160,7 @@ not in the package: run them from a clone of the repository (see
   - [Reference lines](user-guide/charts.md#reference-lines)
   - [Colors, fill, steps, and height](user-guide/charts.md#colors-fill-steps-and-height)
   - [What each backend draws](user-guide/charts.md#what-each-backend-draws)
+  - [The part shown](user-guide/charts.md#the-part-shown)
   - [Hide series](user-guide/charts.md#hide-series)
   - [Clicks on a chart](user-guide/charts.md#clicks-on-a-chart)
   - [Select an x range](user-guide/charts.md#select-an-x-range)

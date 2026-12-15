@@ -38,6 +38,9 @@ from composeui.core.reload import (
 )
 from composeui.core.study import open_study
 from composeui.core.view import (
+    Axis,
+    ChartRegion,
+    ChartView,
     CheckListView,
     CircleShape,
     ConsoleView,
@@ -1714,6 +1717,7 @@ class _OutputMainView(MainView):
     cases: CheckListView[str] = attrs.field(
         factory=lambda: CheckListView[str](values={"Wall": "wall", "Beam": "beam"}, has_search=True)
     )
+    chart: ChartView = child(ChartView, y=Axis(minimum=0))
 
 
 @define_view
@@ -1723,7 +1727,7 @@ class _ShorterOutputMainView(_OutputMainView):
     console: ConsoleView = attrs.field(factory=lambda: ConsoleView(ansi_colors=True, max_lines=1))
 
 
-def test_a_reload_shows_the_console_s_output_the_files_chosen_and_the_search_typed(
+def test_a_reload_shows_the_output_the_files_chosen_the_search_typed_and_the_chart_s_zoom(
     tmp_path: Path,
 ) -> None:
     """Where the user was, not study data: the output goes on in the style it was in."""
@@ -1736,6 +1740,7 @@ def test_a_reload_shows_the_console_s_output_the_files_chosen_and_the_search_typ
     previous.console.show_line(0, LogType.ERROR)
     previous.upload.take_files((UploadedFile.of_path(first), UploadedFile.of_path(second)))
     previous.cases.search = "be"
+    previous.chart.region = ChartRegion(x=(1, 2), y=(3, 4))
     save_reloaded_state(previous, None, tmp_path)
     reloaded = _OutputMainView()
     shorter = _ShorterOutputMainView()
@@ -1751,6 +1756,7 @@ def test_a_reload_shows_the_console_s_output_the_files_chosen_and_the_search_typ
     assert reloaded.console.mark == (0, LogType.ERROR)
     assert reloaded.upload.files == previous.upload.files
     assert reloaded.cases.search == "be"
+    assert reloaded.chart.region == ChartRegion(x=(1, 2), y=(3, 4))
     # its marked line dropped, with the lines the code keeps no longer
     assert shorter.console.text == "step 2 failed\nretrying"
     assert shorter.console.mark is None

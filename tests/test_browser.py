@@ -22,7 +22,7 @@ import struct
 import threading
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Union, cast
 from urllib.parse import parse_qs, urlsplit
 
 import attrs
@@ -51,6 +51,7 @@ from composeui.core.view import (
     ButtonView,
     CameraPreset,
     CellType,
+    ChartRegion,
     ChartView,
     DateInputView,
     FieldLocation,
@@ -6358,9 +6359,10 @@ def test_a_chart_of_other_series_is_drawn_again_at_the_zoom(chart_page: Page) ->
     add = chart_page.get_by_role("button", name="Add Curve")
     add.click()
     expect(chart_page.locator(".u-legend")).to_contain_text("D = 50 mm")
-    chart_page.evaluate(
-        "ComposeUI.charts.drawn.values().next().value.setScale('x', {min: 0.5, max: 1})"
-    )
+    with _posted(chart_page):
+        _drag_x(chart_page.locator("figure"), 0.5, 1)
+    zoom = _x_range(chart_page)
+    assert zoom == pytest.approx([0.5, 1], abs=0.02)
     old_canvas = chart_page.locator("figure canvas").element_handle()
 
     # the server has the new diameter before the click: the two would else race
@@ -6375,7 +6377,7 @@ def test_a_chart_of_other_series_is_drawn_again_at_the_zoom(chart_page: Page) ->
     expect(chart_page.locator(".u-legend")).to_have_count(1)
     assert chart_page.evaluate("ComposeUI.charts.drawn.size") == 1
     assert not old_canvas.evaluate("canvas => canvas.isConnected")
-    assert _x_range(chart_page) == [0.5, 1]
+    assert _x_range(chart_page) == zoom
 
 
 @define_view
@@ -6470,6 +6472,211 @@ def test_a_log_axis_has_round_ticks_from_any_bound(
         )
     assert shown[: len(ticks)] == ticks
     assert set(labels) <= set(texts)
+
+
+@define_view
+class _RegionMainView(MainView):
+    """A chart of two y axes, one of categories and a heatmap, with the part each shows."""
+
+    load: ChartView = child(
+        ChartView,
+        title="Load",
+        series=[
+            Series.line("Force", [0, 5, 10], [0, 10, 20]),
+            Series.line("Wear", [0, 5, 10], [0, 1, 2], on_y2=True),
+        ],
+    )
+    orders: ChartView = child(
+        ChartView,
+        title="Orders",
+        categories=["Mon", "Tue", "Wed", "Thu"],
+        series=[Series.bars("Orders", [4, 6, 5, 3])],
+    )
+    stress: HeatmapView = child(
+        HeatmapView,
+        title="Stress",
+        grid=HeatmapGrid([[1, 2, 3], [4, 5, 6]], columns=[1, 2, 3], rows=[10, 20]),
+    )
+    focus: ButtonView = child(ButtonView, text="Focus")
+    shown: LabelView = child(LabelView)
+    #: whether the app adds a series at each zoom: the answer then draws the chart again
+    redraws: bool = False
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        for chart in (self.load, self.orders, self.stress):
+            chart.region_changed.connect(functools.partial(self._show, chart))
+        self.focus.clicked.connect(lambda: setattr(self.load, "region", ChartRegion(x=(2, 4))))
+
+    def _show(self, chart: Union[ChartView, HeatmapView]) -> None:
+        region = chart.region or ChartRegion()
+        x, y = (
+            "all" if bounds is None else "{:.0f} to {:.0f}".format(*bounds)
+            for bounds in (region.x, region.y)
+        )
+        self.shown.text = f"{chart.title}: x {x}, y {y}"
+        if self.redraws and isinstance(chart, ChartView):
+            count = len(chart.series)
+            chart.series = [*chart.series, Series.line(f"Step {count}", [0, 10], [0, count])]
+
+
+@pytest.fixture(scope="module")
+def region_base_url() -> Iterator[str]:
+    with _serve(WebApplication(build_main_view=_RegionMainView).create_starlette_app()) as url:
+        yield url
+
+
+@pytest.fixture
+def region_page(browser: Browser, region_base_url: str) -> Iterator[Page]:
+    with browser.new_context(base_url=region_base_url) as context:
+        page = context.new_page()
+        page.goto("/")
+        expect(page.locator(".uplot")).to_have_count(3)
+        yield page
+
+
+def _figure(page: Page, caption: str) -> Locator:
+    return page.locator("figure").filter(has=page.get_by_text(caption, exact=True))
+
+
+def _ranges(figure: Locator) -> dict[str, list[float]]:
+    """Get the range that each scale of the chart of `figure` shows, by its key."""
+    ranges: dict[str, list[float]] = figure.locator("[data-chart]").evaluate(
+        "element => Object.fromEntries(Object.entries("
+        "ComposeUI.charts.drawn.get(element).scales).map(([key, s]) => [key, [s.min, s.max]]))"
+    )
+    return ranges
+
+
+def _drag(figure: Locator, start: tuple[float, float], end: tuple[float, float]) -> None:
+    """Drag the mouse across the chart of `figure`, from a point of its axes to another."""
+    plot = figure.locator(".u-over")
+    plot.scroll_into_view_if_needed()
+    box = plot.bounding_box()
+    assert box is not None
+    (first_x, first_y), (last_x, last_y) = (
+        figure.locator("[data-chart]").evaluate(
+            "(element, [x, y]) => { const chart = ComposeUI.charts.drawn.get(element);"
+            " return [chart.valToPos(x, 'x'), chart.valToPos(y, 'y')]; }",
+            list(point),
+        )
+        for point in (start, end)
+    )
+    mouse = figure.page.mouse
+    mouse.move(box["x"] + first_x, box["y"] + first_y)
+    mouse.down()
+    mouse.move(box["x"] + last_x, box["y"] + last_y, steps=5)
+    mouse.up()
+
+
+def test_a_drag_zooms_along_one_axis_or_into_a_rectangle_until_a_double_click(
+    region_page: Page,
+) -> None:
+    load = _figure(region_page, "Load")
+    whole = _ranges(load)
+
+    _drag(load, (2, 15), (6, 5))
+    expect(region_page.get_by_text("Load: x 2 to 6, y 5 to 15")).to_be_visible()
+    shown = _ranges(load)
+    assert shown["x"] == pytest.approx([2, 6], abs=0.05)
+    # the second y axis is at the same place of the plot
+    assert shown["y2"] == pytest.approx([y / 10 for y in shown["y"]], abs=0.02)
+
+    # along y, if not quite flat: the x zoomed into before stays
+    _drag(load, (4, 12), (4.04, 8))
+    expect(region_page.get_by_text("Load: x 2 to 6, y 8 to 12")).to_be_visible()
+    assert _ranges(load)["x"] == shown["x"]
+    zoomed = _ranges(load)
+
+    # where the user was, after a reload of the page
+    region_page.reload()
+    expect(region_page.locator(".uplot")).to_have_count(3)
+    assert _ranges(load) == {key: pytest.approx(zoomed[key], abs=0.03) for key in zoomed}
+
+    load.locator(".u-over").dblclick()
+    expect(region_page.get_by_text("Load: x all, y all")).to_be_visible()
+    assert _ranges(load) == whole
+
+
+def test_a_chart_of_categories_and_a_heatmap_zoom_too(region_page: Page) -> None:
+    orders, stress = _figure(region_page, "Orders"), _figure(region_page, "Stress")
+
+    _drag(orders, (0.8, 3), (2.2, 3))
+    expect(region_page.get_by_text("Orders: x 1 to 2, y all")).to_be_visible()
+    assert _ranges(orders)["x"] == pytest.approx([0.8, 2.2], abs=0.02)
+    orders.locator(".u-over").dblclick()
+    expect(region_page.get_by_text("Orders: x all, y all")).to_be_visible()
+    assert _ranges(orders)["x"] == [-0.5, 3.5]
+
+    whole = _ranges(stress)
+    _drag(stress, (1, 20), (2, 10))
+    expect(region_page.get_by_text("Stress: x 1 to 2, y 10 to 20")).to_be_visible()
+    stress.locator(".u-over").dblclick()
+    expect(region_page.get_by_text("Stress: x all, y all")).to_be_visible()
+    assert _ranges(stress) == whole
+    _drag(stress, (1, 15), (2, 15))
+    expect(region_page.get_by_text("Stress: x 1 to 2, y all")).to_be_visible()
+    assert _ranges(stress)["y"] == whole["y"]
+
+
+def test_the_app_s_region_moves_the_chart_and_its_new_points_keep_it(region_page: Page) -> None:
+    load = _figure(region_page, "Load")
+    drawn = load.locator("canvas").element_handle()
+    with _posted(region_page):
+        _drag(load, (6, 10), (8, 10))
+
+    for _ in range(2):  # the same region again, over the user's zoom since
+        with _posted(region_page):
+            region_page.get_by_role("button", name="Focus").click()
+        expect(load.locator(".uplot")).to_have_count(1)
+        region_page.wait_for_function(
+            "element => ComposeUI.charts.drawn.get(element)?.scales.x.max === 4",
+            arg=load.locator("[data-chart]").element_handle(),
+        )
+        assert _ranges(load)["x"] == [2, 4]
+        with _posted(region_page):
+            _drag(load, (2.5, 5), (3, 5))
+
+    assert drawn.evaluate("canvas => canvas.isConnected")  # not drawn again
+
+
+def test_a_zoom_out_while_the_zoom_s_answer_is_on_its_way_is_the_last_word(
+    browser: Browser,
+) -> None:
+    views: list[_RegionMainView] = []
+
+    def build() -> _RegionMainView:
+        views.append(_RegionMainView(redraws=True))
+        return views[-1]
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        held: list[tuple[Route, APIResponse]] = []
+
+        def hold(route: Route) -> None:
+            if "event=region" in (route.request.post_data or "") and len(held) == 0:
+                held.append((route, route.fetch()))  # until the test lets it through
+            else:
+                route.continue_()
+
+        page.route("**/_composeui/widget/*", hold)
+        page.goto("/")
+        load = _figure(page, "Load")
+        whole = _ranges(load)["x"]
+        _drag(load, (2, 10), (6, 10))
+        load.locator(".u-over").dblclick()
+        assert _ranges(load)["x"] == whole
+        assert len(held) == 1
+
+        # drawn again, with the series that the app added at the zoom, then at the zoom out
+        (route, answer) = held[0]
+        route.fulfill(response=answer)
+        expect(load.locator(".u-legend")).to_contain_text("Step 3")
+
+        assert _ranges(load)["x"] == whole
+        assert views[-1].load.region is None
 
 
 def _chart_state(page: Page) -> dict[str, Any]:
@@ -6725,9 +6932,10 @@ def test_the_chart_follows_the_theme(chart_page: Page) -> None:
     chart_page.goto("/")
     chart_page.get_by_role("button", name="Add Curve").click()
     expect(chart_page.locator(".u-legend")).to_contain_text("D = 50 mm")
-    chart_page.evaluate(
-        "ComposeUI.charts.drawn.values().next().value.setScale('x', {min: 0.5, max: 1})"
-    )
+    with _posted(chart_page):
+        _drag_x(chart_page.locator("figure"), 0.5, 1)
+    zoom = _x_range(chart_page)
+    assert zoom == pytest.approx([0.5, 1], abs=0.02)
     canvas = chart_page.locator("figure canvas")
     light = canvas.evaluate("canvas => canvas.toDataURL()")
 
@@ -6736,7 +6944,7 @@ def test_the_chart_follows_the_theme(chart_page: Page) -> None:
 
     assert canvas.evaluate("canvas => canvas.toDataURL()") != light
     expect(chart_page.locator(".uplot")).to_have_count(1)
-    assert _x_range(chart_page) == [0.5, 1]  # rebuilt at the same zoom
+    assert _x_range(chart_page) == zoom  # rebuilt at the same zoom
 
 
 def test_a_chart_s_series_take_the_series_colors_of_the_theme_in_use(chart_page: Page) -> None:
@@ -7123,15 +7331,15 @@ def test_bars_without_categories_show_whole_and_a_zoom_stays_as_it_is(
     # a linear axis, half a step of 10 past the first bar's x, 10, and the last's, 40
     assert plot.evaluate(scales) == [1, 5, 45]
 
-    plot.evaluate(
-        "element => ComposeUI.charts.drawn.get(element).setScale('x', {min: 12, max: 38})"
-    )
-    assert plot.evaluate(scales) == [1, 12, 38]
+    with _posted(chart_pages_page):
+        _drag_x(ages, 12, 38)
+    zoom = plot.evaluate(scales)
+    assert zoom == pytest.approx([1, 12, 38], abs=0.3)
     chart_pages_page.get_by_role("button", name="Theme").click()
     chart_pages_page.get_by_role("button", name="Dark").click()
     expect(ages.locator(".uplot")).to_have_count(1)
     # rebuilt at the same zoom: not widened by half a step at each draw
-    assert plot.evaluate(scales) == [1, 12, 38]
+    assert plot.evaluate(scales) == zoom
 
 
 def test_a_log_axis_draws_on_a_log_scale(chart_pages_page: Page) -> None:
@@ -7534,13 +7742,12 @@ def test_the_image_link_follows_the_zoom_and_the_format(chart_page: Page) -> Non
     # a plain link: its address names the page's session, which the route checks
     expect(link).to_have_attribute("href", re.compile(r"/image\?format=pdf&session=[0-9a-f]+$"))
 
-    chart_page.evaluate(
-        "ComposeUI.charts.drawn.values().next().value.setScale('x', {min: 0.5, max: 1})"
-    )
+    with _posted(chart_page):
+        _drag_x(chart_page.locator("figure"), 0.5, 1)
     chart_page.get_by_label("Image format").select_option("svg")
 
     expect(link).to_have_attribute(
-        "href", re.compile(r"\?format=svg&session=[0-9a-f]+&x_min=0\.5&x_max=1&y_min=")
+        "href", re.compile(r"\?format=svg&session=[0-9a-f]+&x_min=[\d.]+&x_max=[\d.]+&y_min=")
     )
     with chart_page.expect_download() as download_info:
         link.click()

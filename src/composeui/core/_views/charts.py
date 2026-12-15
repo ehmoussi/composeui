@@ -25,15 +25,18 @@ from composeui.core._views.base import (
     _COLOR_PATTERN,
     CONVERTER,
     OMIT,
+    SESSION,
     UI_TEXT,
     EnlargeMixin,
     ItemList,
     View,
     _check_height,
     define_view,
+    notify_renderer,
 )
 from composeui.core.colorscale import ColorScale, text_color
-from composeui.core.signal import Signal
+from composeui.core.renderer import Renderer, RendererContainer
+from composeui.core.signal import Signal, SignalNoArgs
 from composeui.core.translation import (
     T,
     Translate,
@@ -552,6 +555,79 @@ class Axis:
         return self if title is self.title else attrs.evolve(self, title=title)
 
 
+def _to_range(
+    bounds: Optional[tuple[ChartValue, ChartValue]],
+) -> Optional[tuple[float, float]]:
+    if bounds is None:
+        return None
+    low, high = bounds
+    return _chart_value(low), _chart_value(high)
+
+
+@attrs.frozen
+class ChartRegion:
+    """The part of a chart that it shows, e.g. where the user zoomed: a range of each axis.
+
+    E.g. ``ChartRegion(x=(10, 20))``. A range left None fits the data. The ranges are the
+    axes' values, not their logs: dates or times too on a time axis, and on an axis of names
+    the positions, 0 the first. A second y axis follows `y` in proportion.
+    """
+
+    #: from its lower value to its higher one; None: the x axis fits the data
+    x: Optional[tuple[float, float]] = attrs.field(default=None, converter=_to_range)
+    #: from its lower value to its higher one; None: the y axis fits the data
+    y: Optional[tuple[float, float]] = attrs.field(default=None, converter=_to_range)
+
+    def __attrs_post_init__(self) -> None:
+        for name, bounds in (("x", self.x), ("y", self.y)):
+            if bounds is None:
+                continue
+            low, high = bounds
+            if not (math.isfinite(low) and math.isfinite(high) and low < high):
+                msg = f"Cannot show the {name} axis from {low} to {high}: give the lower first."
+                raise ValueError(msg)
+
+    def drawn(self, *, x_log: bool, y_log: bool) -> ChartRegion:
+        """Get it without the range that a log axis can't show, one that starts at 0 or less."""
+        x = None if x_log and self.x is not None and self.x[0] <= 0 else self.x
+        y = None if y_log and self.y is not None and self.y[0] <= 0 else self.y
+        return ChartRegion(x, y)
+
+
+def _to_region(region: Optional[ChartRegion]) -> Optional[ChartRegion]:
+    """Get a view's `region`: None, rather than one without a range, shows all the data."""
+    return None if region == ChartRegion() else region
+
+
+def _show_region(
+    view: View, attribute: attrs.Attribute[Any], region: Optional[ChartRegion]
+) -> Optional[ChartRegion]:
+    """Push `region` to the view's renderer, the region that the view already has too.
+
+    The user may have zoomed since, and the view not know yet: what the app sets wins.
+    """
+    renderer = view.renderer
+    if isinstance(renderer, (Renderer, RendererContainer)) and not renderer.is_updating_state():
+        renderer.refresh_attribute(attribute.name, region)
+    return region
+
+
+def _fit_new_bounds(view: Any, attribute: attrs.Attribute[Any], axis: Axis) -> Axis:
+    """Show an axis' new bounds, or its new scale, over the user's zoom of that axis."""
+    old = getattr(view, attribute.name)
+    if (old.minimum, old.maximum, old.scale) != (axis.minimum, axis.maximum, axis.scale):
+        region = view.region
+        view.region = None if region is None else attrs.evolve(region, **{attribute.name: None})
+    return axis
+
+
+def _fit_turned(view: Any, _attribute: attrs.Attribute[Any], horizontal: bool) -> bool:
+    """Show all the data as the chart turns: each side then shows the other axis."""
+    if horizontal != view.horizontal:
+        view.region = None
+    return horizontal
+
+
 def _check_value_axis(view: View, attribute: attrs.Attribute[Any], axis: Axis) -> None:
     if axis.is_time:
         msg = f"Cannot show {type(view).__name__}.{attribute.name} as times: only x can."
@@ -637,8 +713,9 @@ class ChartView(EnlargeMixin, View):
     The view holds data and labels. Each backend draws its series in the same colors, in
     order, the rest in its own theme's colors and fonts, unless a series has a color of its own
     (`Series.color`). Assign a new `series`
-    list to redraw it, e.g. when a job adds points. The user's zoom stays, where the
-    backend has one. On Qt and the web, hold Shift and drag to select an x range.
+    list to redraw it, e.g. when a job adds points. `region` is the part shown, which the
+    user changes with the mouse on Qt and the web, and the app by setting it: new points
+    keep it. On Qt and the web, hold Shift and drag to select an x range.
     `range_selected` emits the lower and upper x values when the user releases the button.
 
     Its series are layers over the same axes, each drawn as its own kind: a line, dots,
@@ -670,8 +747,18 @@ class ChartView(EnlargeMixin, View):
     _renderer_key = "chart"
 
     title: str = attrs.field(default="", metadata={UI_TEXT: True})
-    x: Axis = attrs.field(factory=Axis, validator=[_check_horizontal], metadata={UI_TEXT: True})
-    y: Axis = attrs.field(factory=Axis, validator=[_check_value_axis], metadata={UI_TEXT: True})
+    x: Axis = attrs.field(
+        factory=Axis,
+        validator=[_check_horizontal],
+        on_setattr=[attrs.setters.validate, _fit_new_bounds, notify_renderer],
+        metadata={UI_TEXT: True},
+    )
+    y: Axis = attrs.field(
+        factory=Axis,
+        validator=[_check_value_axis],
+        on_setattr=[attrs.setters.validate, _fit_new_bounds, notify_renderer],
+        metadata={UI_TEXT: True},
+    )
     #: the second y axis, at the right, of the series and reference lines with `on_y2`
     y2: Axis = attrs.field(factory=Axis, validator=[_check_value_axis], metadata={UI_TEXT: True})
     #: its layers, each of its kind's class (see `Series`)
@@ -698,7 +785,19 @@ class ChartView(EnlargeMixin, View):
     #: the left side, its first category at the top, e.g. for long names. Bars alone, on
     #: `y`. The app's layout, not a study's
     horizontal: bool = attrs.field(
-        default=False, validator=[_check_horizontal], metadata={OMIT: True}
+        default=False,
+        validator=[_check_horizontal],
+        on_setattr=[attrs.setters.validate, _fit_turned, notify_renderer],
+        metadata={OMIT: True},
+    )
+    #: the part shown, e.g. where the user zoomed or moved to; None shows all the data. Set
+    #: it to zoom by code, None to zoom back out. New bounds or another scale of an axis
+    #: clear its range, and `horizontal` both. Not study data, but kept with the session (`SESSION`)
+    region: Optional[ChartRegion] = attrs.field(
+        default=None,
+        converter=_to_region,
+        metadata={OMIT: True, SESSION: True},
+        on_setattr=[attrs.setters.convert, attrs.setters.validate, _show_region],
     )
     #: the action saving the chart as a report's image (see `composeui.core.chartimage`),
     #: where the backend has one: with the `report` extra installed
@@ -716,6 +815,9 @@ class ChartView(EnlargeMixin, View):
     #: the user hid (True) or showed a series from the legend, on Qt and the web, by its key;
     #: not emitted when `hidden_series` is set in code
     series_toggled: Signal[str, bool] = attrs.Factory(Signal[str, bool])
+    #: the user zoomed, moved what the chart shows or went back to all the data, on Qt and
+    #: the web: `region` is then the new part; not emitted when `region` is set in code
+    region_changed: SignalNoArgs = attrs.Factory(SignalNoArgs)
 
     @staticmethod
     def is_x_log(x: Axis, categories: list[str], series: Sequence[Series]) -> bool:
@@ -1366,6 +1468,14 @@ def _index_at(edges: list[float], value: float) -> Optional[int]:
     return min(bisect.bisect_right(edges, value) - 1, len(edges) - 2)
 
 
+def _fit_new_cells(view: Any, _attribute: attrs.Attribute[Any], grid: HeatmapGrid) -> HeatmapGrid:
+    """Show all the cells of a grid of other ones: a region of the old ones means nothing."""
+    old = view.grid
+    if (old.column_edges(), old.row_edges()) != (grid.column_edges(), grid.row_edges()):
+        view.region = None
+    return grid
+
+
 def _check_grid_axis(view: View, attribute: attrs.Attribute[Any], axis: Axis) -> None:
     name = f"{type(view).__name__}.{attribute.name}"
     if axis.scale is not Scale.LINEAR:
@@ -1413,7 +1523,8 @@ class HeatmapView(EnlargeMixin, View):
     With `show_values`, each cell shows its value, in `value_format` or a short format, in
     black or white, whichever reads on its color, or in `value_color`. A value that doesn't
     fit its cell isn't shown. Hovering a cell shows its labels and its value, on Qt and the
-    web, and `clicked` emits the column and the row of the cell clicked. Its axes, `x` and
+    web, and `clicked` emits the column and the row of the cell clicked. `region` is the
+    part shown, which the user changes with the mouse there. Its axes, `x` and
     `y`, hold their titles and units (see `Axis`): linear, without bounds. A study saves
     nothing of it: its fields are the app's.
     """
@@ -1423,7 +1534,20 @@ class HeatmapView(EnlargeMixin, View):
     title: str = attrs.field(default="", metadata={UI_TEXT: True})
     x: Axis = attrs.field(factory=Axis, validator=[_check_grid_axis], metadata={UI_TEXT: True})
     y: Axis = attrs.field(factory=Axis, validator=[_check_grid_axis], metadata={UI_TEXT: True})
-    grid: HeatmapGrid = attrs.field(factory=HeatmapGrid, metadata={OMIT: True})
+    grid: HeatmapGrid = attrs.field(
+        factory=HeatmapGrid,
+        on_setattr=[attrs.setters.validate, _fit_new_cells, notify_renderer],
+        metadata={OMIT: True},
+    )
+    #: the part shown, e.g. where the user zoomed or moved to; None shows all the cells. Set
+    #: it to zoom by code, None to zoom back out. A grid of other cells clears it. Not study
+    #: data, but kept with the session (`SESSION`). Textual shows all the cells
+    region: Optional[ChartRegion] = attrs.field(
+        default=None,
+        converter=_to_region,
+        metadata={OMIT: True, SESSION: True},
+        on_setattr=[attrs.setters.convert, attrs.setters.validate, _show_region],
+    )
     #: the colors of the values
     color_scale: ColorScale = attrs.field(factory=ColorScale.sequential, metadata={OMIT: True})
     #: what the colors tell, e.g. "Pickups", over the legend and beside a hovered value
@@ -1449,6 +1573,9 @@ class HeatmapView(EnlargeMixin, View):
     #: the user clicked a cell: its column, then its row, as indexes of the grid's labels;
     #: where the backend has a pointer: Qt and the web, not Textual
     clicked: Signal[int, int] = attrs.Factory(Signal[int, int])
+    #: the user zoomed, moved what it shows or went back to all the cells, on Qt
+    #: and the web: `region` is then the new part; not emitted when `region` is set in code
+    region_changed: SignalNoArgs = attrs.Factory(SignalNoArgs)
 
     @staticmethod
     def color_range(grid: HeatmapGrid, scale: ColorScale) -> Optional[tuple[float, float]]:

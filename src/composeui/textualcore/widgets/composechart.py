@@ -4,6 +4,7 @@ import contextlib
 import math
 from typing import TYPE_CHECKING
 
+import attrs
 from textual.color import Color
 from textual_plotext import PlotextPlot
 from typing_extensions import assert_never, override
@@ -13,6 +14,7 @@ from composeui.core.view import (
     Axis,
     BarMode,
     BarSeries,
+    ChartRegion,
     ChartView,
     HistogramSeries,
     LineSeries,
@@ -67,6 +69,8 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
         self._unnamed: set[int] = set()
         #: the one series to draw, None for all of them
         self._alone: int | None = None
+        #: the part that the app shows, None for all the data
+        self.chart_region: ChartRegion | None = None
 
     @override
     def render(self) -> RenderResult:
@@ -140,13 +144,13 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
             plt.xlim(*x_limits)
         if ChartView.is_x_time(self.x, self.categories) and len(xs) > 0:
             # plotext takes dates as text: the ticks at round times, as many as fit
-            shown = self._shown(self.x, xs)
+            shown = self._shown_xs(xs)
             ticks, labels = ChartView.time_ticks(
                 min(shown), max(shown), self.size.width // _TIME_LABEL_WIDTH
             )
             plt.xticks(ticks, labels)
         for on_y2 in (False, True):
-            axis, ys = self._y_axis(on_y2=on_y2), self._y_values(lines, on_y2=on_y2)
+            axis, ys = self._y_shown(on_y2=on_y2), self._y_values(lines, on_y2=on_y2)
             y_log = axis.is_log and len(ys) > 0
             if y_log:
                 plt.yscale("log", yside=_SIDES[on_y2])
@@ -158,6 +162,7 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
         self._plot_histograms(colors)
         self._plot_curves(colors)
         self._plot_reference_lines()
+        self._show_x_region(is_log=x_log)
 
     def _fill_horizontal_figure(self, colors: list[tuple[int, int, int]]) -> None:
         """Give plotext the bars along its x axis, which shows `y`, and their lines.
@@ -175,14 +180,16 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
         is_log = self.y.is_log and len(values) > 0
         if is_log:
             plt.xscale("log")
-        limits = self._limits(self.y, values, is_log=is_log)
+        axis = self._y_shown(on_y2=False)
+        limits = self._limits(axis, values, is_log=is_log)
         if limits is not None:
             plt.xlim(*limits)
         self._plot_bars(colors)
         self._plot_histograms(colors)
+        self._show_x_region(is_log=False)
         ink = Color.parse(self.app.theme_variables["foreground"]).rgb if self.is_mounted else None
         # the range shown, at the axis' bounds: a label past them isn't drawn
-        values = self._shown(self.y, values)
+        values = self._shown(axis, values)
         for line in lines:
             color = Color.parse(line.color).rgb if line.color is not None else ink
             if line.vertical:
@@ -196,6 +203,63 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
                 self.plt.vline(line.value, color)
                 if line.label != "" and len(places) > 0:
                     self.plt.text(line.label, line.value, max(places), color, alignment="right")
+
+    @property
+    def _region_drawn(self) -> ChartRegion:
+        region = self.chart_region or ChartRegion()
+        return region.drawn(x_log=self._x_log, y_log=self.y.is_log)
+
+    def _show_x_region(self, *, is_log: bool) -> None:
+        """Show the region's x range, over the axis' bounds and the categories' own range."""
+        shown = self.x_range
+        if shown is None:
+            return
+        low, high = sorted(self._place(x) for x in shown)
+        limits = self.plt.ylim if self.horizontal else self.plt.xlim
+        limits(*((math.log10(low), math.log10(high)) if is_log else (low, high)))
+
+    def _shown_xs(self, xs: list[float]) -> list[float]:
+        """Get the ends of the x range shown, where plotext draws them; `xs` while it fits them."""
+        shown = self.x_range
+        if shown is not None:
+            return [x + self._offset for x in shown]
+        return xs if len(self.categories) > 0 else self._shown(self.x, xs)
+
+    @property
+    def x_range(self) -> tuple[float, float] | None:
+        """Get the region's x range; None while the axis fits its data."""
+        return self._region_drawn.x
+
+    def y_range(self, *, on_y2: bool) -> tuple[float, float] | None:
+        """Get the region's range of a y axis, the second one's in proportion of the first's.
+
+        None while the axis fits its data.
+        """
+        shown = self._region_drawn.y
+        if shown is None or not on_y2:
+            return shown
+        lines = self._drawn_lines()
+        fits = [
+            self._shown(self._y_axis(on_y2=side), self._y_values(lines, on_y2=side))
+            for side in (False, True)
+        ]
+        if any(len(values) == 0 or min(values) == max(values) for values in fits):
+            return None
+        (low, high), (low2, high2) = (
+            [math.log10(end) if axis.is_log else end for end in (min(values), max(values))]
+            for axis, values in zip((self.y, self.y2), fits)
+        )
+        scale = (high2 - low2) / (high - low)
+        ends = (math.log10(end) if self.y.is_log else end for end in shown)
+        low2, high2 = (low2 + (end - low) * scale for end in ends)
+        return (10**low2, 10**high2) if self.y2.is_log else (low2, high2)
+
+    def _y_shown(self, *, on_y2: bool) -> Axis:
+        """Get a y axis bounded at the region's range, if any, rather than at its own bounds."""
+        axis, shown = self._y_axis(on_y2=on_y2), self.y_range(on_y2=on_y2)
+        if shown is None:
+            return axis
+        return attrs.evolve(axis, minimum=shown[0], maximum=shown[1])
 
     def _place(self, x: float) -> float:
         """Get where plotext draws an x: from 1 with categories, and horizontal, upside down.
@@ -405,9 +469,8 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
                 if not other.vertical and other.is_on_y2 == line.is_on_y2
             ]
             # the range shown, at the axes' bounds: a label past them isn't drawn
-            if len(self.categories) == 0:
-                xs = self._shown(self.x, xs)
-            ys = self._shown(self._y_axis(on_y2=line.is_on_y2), ys)
+            xs = self._shown_xs(xs)
+            ys = self._shown(self._y_shown(on_y2=line.is_on_y2), ys)
             color = Color.parse(line.color).rgb if line.color is not None else ink
             if line.vertical:
                 x = line.value + offset

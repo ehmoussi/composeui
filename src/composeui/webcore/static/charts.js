@@ -7,20 +7,16 @@
    can't recolor a chart. One swapped for an element of the same version (`WebChartRenderer`:
    only its points or its hidden series changed, as a job adds some) moves into that element
    and takes them, keeping the user's zoom and cursor. One swapped for another version is
-   destroyed, leaving the x range the user zoomed into to the chart drawn in its place. A
-   click in the legend hides or shows a series: it is posted, and the server's answer holds
-   what is hidden. */
+   destroyed, leaving the region it shows to the chart drawn in its place. The page keeps that
+   region, and posts each one that the user zooms into; a region that the app set since, of
+   another number (`data-chart-region`), takes its place. A click in the legend hides or shows
+   a series: it is posted, and the server's answer holds what is hidden. */
 (function () {
   /** @type {Map<HTMLElement, uPlot | null>} each element drawn, or waiting for a width */
   var charts = new Map();
-  /** @type {Map<string, ChartZoom>} the zoom of a chart swapped out, by its element's id */
-  var chartZooms = new Map();
-  /** @type {WeakMap<uPlot, string>} the heatmaps, zoomed across both axes, to their cells'
-      edges: a zoom is kept only on the same cells */
-  var heatmaps = new WeakMap();
-  /** @type {WeakMap<uPlot, {element: HTMLElement, spec: ChartSpec | HeatmapSpec}>} each
-      chart's element, which a swap of the same version changes, and the spec it was drawn
-      from, whose points and hidden series such a swap replaces */
+  /** @type {Map<string, ChartLeft>} what a chart swapped out leaves, by its element's id */
+  var chartsLeft = new Map();
+  /** @type {WeakMap<uPlot, ChartPlace>} where each chart is, and what it shows */
   var places = new WeakMap();
   /* a CSS color as the canvas takes it: daisyUI's variables, mixed, resolved */
   /** @param {HTMLElement} element @param {string} color */
@@ -47,11 +43,12 @@
   }
   /**
    * @param {HTMLElement} element @param {ChartSpec} spec @param {number} width
-   * @param {ChartZoom} [zoom] an x range shown whatever the data, as an image of a zoom
+   * @param {{region: ChartRegion}} place the region to show, whatever the data: its own at
+   *   each change of the scales
    * @returns {uPlot.Options & {series: uPlot.Series[], axes: uPlot.Axis[],
    *   scales: ChartScales, hooks: {draw: ((chart: uPlot) => void)[]}}}
    */
-  function chartOptions(element, spec, width, zoom) {
+  function chartOptions(element, spec, width, place) {
     var ink = resolveColor(element, "var(--color-base-content)");
     var background = resolveColor(element, "var(--color-base-100)");
     var faint = resolveColor(
@@ -192,8 +189,9 @@
       };
       x.value = name;
       scales.x.range = function () { return [-0.5, names.length - 0.5]; };
-      axes[0].splits = function () {
-        return names.map(function (_, index) { return index; });
+      // those in the range shown
+      axes[0].splits = function (chart, axisIndex, min, max) {
+        return indexesWithin(names.length, min, max);
       };
       axes[0].values = function (chart, splits) {
         return splits.map(function (split) { return name(chart, split); });
@@ -226,12 +224,9 @@
       if (categories === undefined) {
         var half = barStep / 2;
         // the whole data: half a bar's room past the first and the last x, so that their
-        // bars show whole. A zoom as it is: a range widened at each draw would drift
+        // bars show whole
         scales.x.range = function (chart, min, max) {
-          var values = xs(chart);
-          if (min === null || max === null) return [-half, half];
-          if (min !== values[0] || max !== values[values.length - 1]) return [min, max];
-          return [min - half, max + half];
+          return min === null || max === null ? [-half, half] : [min - half, max + half];
         };
       }
     }
@@ -256,26 +251,27 @@
     if (spec.y.stack !== undefined) lineYs = lineYs.concat(spec.y.stack);
     if (y2 !== undefined && y2.stack !== undefined) lineY2s = lineY2s.concat(y2.stack);
     if (categories === undefined) {
-      scales.x.range = rangeWith(rangeFunction(scales.x), lineXs, spec.x.log, false, true);
+      scales.x.range = rangeWith(rangeFunction(scales.x), lineXs, spec.x.log, false);
     }
-    scales.y.range = rangeWith(rangeFunction(scales.y), lineYs, spec.y.log, true, false);
+    scales.y.range = rangeWith(rangeFunction(scales.y), lineYs, spec.y.log, true);
     if (scales.y2 !== undefined && y2 !== undefined) {
-      scales.y2.range = rangeWith(rangeFunction(scales.y2), lineY2s, y2.log, true, false);
+      scales.y2.range = rangeWith(rangeFunction(scales.y2), lineY2s, y2.log, true);
     }
-    // the app's bounds, over all that: the x's not over the user's zoom
+    // the app's bounds, over all that
     if (categories === undefined) {
-      scales.x.range = rangeBounded(rangeFunction(scales.x), spec.x, false, true);
-      if (spec.x.log) scales.x.range = rangeZoomed(rangeFunction(scales.x));
+      scales.x.range = rangeBounded(rangeFunction(scales.x), spec.x, false);
     }
-    scales.y.range = rangeBounded(rangeFunction(scales.y), spec.y, true, false);
+    scales.y.range = rangeBounded(rangeFunction(scales.y), spec.y, true);
     if (scales.y2 !== undefined && y2 !== undefined) {
-      scales.y2.range = rangeBounded(rangeFunction(scales.y2), y2, true, false);
+      scales.y2.range = rangeBounded(rangeFunction(scales.y2), y2, true);
     }
-    if (zoom !== undefined) {
-      var fixed = zoom;
-      scales.x.range = function () { return [fixed.min, fixed.max]; };
-    }
+    // the region shown, over the bounds; the y ranges fit what the x's shows
+    scales.x.range = rangeShown(rangeFunction(scales.x), place, "x", spec.x.log);
     if (categories === undefined) reachBins(spec, scales);
+    scales.y.range = rangeShown(rangeFunction(scales.y), place, "y", spec.y.log);
+    if (scales.y2 !== undefined && y2 !== undefined) {
+      scales.y2.range = rangeShown(rangeFunction(scales.y2), place, "y2", y2.log);
+    }
     return {
       width: width,
       height: element.clientHeight,
@@ -285,8 +281,10 @@
         dataIdx: heldIndex(spec),
         // no dot at a stacked bar's own value: its bar ends past the values before it
         points: { show: cursorPoint(spec) },
-        // a move within the slop is a click: no zoom (uPlot zooms from `dist` pixels)
-        drag: { dist: CLICK_SLOP + 1 },
+        // a move within the slop is a click: no zoom (uPlot drags from `dist` pixels). A
+        // flat drag selects along one axis, one past `uni` pixels across both a rectangle
+        drag: { x: true, y: true, uni: FLAT_DRAG, dist: CLICK_SLOP + 1, setScale: false },
+        bind: { dblclick: zoomOut },
       },
       scales: scales,
       axes: axes,
@@ -307,9 +305,10 @@
      Its legend shows the hovered cell's labels and value, each after its title */
   /**
    * @param {HTMLElement} element @param {HeatmapSpec} spec @param {number} width
+   * @param {{region: ChartRegion}} place the region to show
    * @returns {uPlot.Options & {hooks: {draw: ((chart: uPlot) => void)[]}}}
    */
-  function heatmapOptions(element, spec, width) {
+  function heatmapOptions(element, spec, width, place) {
     var ink = resolveColor(element, "var(--color-base-content)");
     var faint = resolveColor(
       element, "color-mix(in oklch, var(--color-base-content) 12%, transparent)"
@@ -327,9 +326,7 @@
       if (labels.named) {
         // a name at its index, those in the range shown
         options.splits = function (chart, axisIndex, min, max) {
-          return labels.texts.map(function (_, index) { return index; }).filter(function (index) {
-            return index >= min && index <= max;
-          });
+          return indexesWithin(labels.texts.length, min, max);
         };
         options.values = function (chart, splits) {
           return splits.map(function (split) { return labels.texts[split] || ""; });
@@ -341,8 +338,15 @@
     var axes = [axis(spec.x, spec.columns), axis(spec.y, spec.rows)];
     // wide enough for the rows' names
     axes[1].size = fittedAxisSize;
-    /** @type {uPlot.Range.Function} */
-    var exact = function (chart, min, max) { return [min, max]; };
+    /* all the cells along an axis: uPlot's own fit of the y's takes the data in the x range
+       alone, of which a zoom leaves none */
+    /** @param {number[]} edges @returns {uPlot.Range.Function} */
+    function whole(edges) {
+      return function () {
+        return edges.length === 0 ? [null, null]
+          : [/** @type {number} */ (edges[0]), /** @type {number} */ (edges[edges.length - 1])];
+      };
+    }
     /** @param {number} at @returns {uPlot.Series.Value} */
     function shown(at) {
       return function (chart) {
@@ -377,13 +381,17 @@
       height: element.clientHeight,
       cursor: {
         points: { show: false },
-        // a move within the slop is a click: no zoom. Across both axes
-        drag: { x: true, y: true, dist: CLICK_SLOP + 1 },
+        // a move within the slop is a click: no zoom
+        drag: { x: true, y: true, uni: FLAT_DRAG, dist: CLICK_SLOP + 1, setScale: false },
+        bind: { dblclick: zoomOut },
       },
       scales: {
-        x: { time: false, range: exact },
+        x: { time: false, range: rangeShown(whole(spec.columns.edges), place, "x", false) },
         // the first row of names at the top
-        y: { range: exact, dir: spec.rows.named ? -1 : 1 },
+        y: {
+          range: rangeShown(whole(spec.rows.edges), place, "y", false),
+          dir: spec.rows.named ? -1 : 1,
+        },
       },
       axes: axes,
       series: [entry(0), entry(1), entry(2)],
@@ -441,6 +449,16 @@
         return digits.length < FEW_TICKS ? splits : own(self, splits, axisIndex, space, increment);
       };
     });
+  }
+  /* the indexes of `count` names that an axis shows from `min` to `max` */
+  /** @param {number} count @param {number} min @param {number} max @returns {number[]} */
+  function indexesWithin(count, min, max) {
+    /** @type {number[]} */
+    var indexes = [];
+    for (var index = Math.max(0, Math.ceil(min)); index < count && index <= max; index++) {
+      indexes.push(index);
+    }
+    return indexes;
   }
   /* a heatmap's data: the ends of its columns, against those of its rows, twice */
   /** @param {HeatmapSpec} spec @returns {uPlot.AlignedData} */
@@ -744,20 +762,18 @@
   function rangeFunction(scale) {
     return /** @type {uPlot.Range.Function | undefined} */ (scale.range);
   }
-  /* a scale's range, uPlot's own unless given, widened to `values`; as given without any.
-     `keepsZoom`: the x's, which uPlot asks at a zoom too, left as the user put it */
+  /* a scale's range, uPlot's own unless given, widened to `values`; as given without any */
   /**
    * @param {uPlot.Range.Function | undefined} range @param {number[]} values
-   * @param {boolean} log @param {boolean} padded @param {boolean} keepsZoom
+   * @param {boolean} log @param {boolean} padded
    * @returns {uPlot.Range.Function | undefined}
    */
-  function rangeWith(range, values, log, padded, keepsZoom) {
+  function rangeWith(range, values, log, padded) {
     if (values.length === 0) return range;
     var given = range !== undefined ? range : fittedRange(log, padded);
     var low = Math.min.apply(null, values);
     var high = Math.max.apply(null, values);
     return function (chart, min, max, key) {
-      if (keepsZoom && isZoom(chart, min, max)) return given(chart, min, max, key);
       // no data: the lines alone
       return given(
         chart,
@@ -776,21 +792,18 @@
     };
   }
   /* a scale's range at its axis' bounds (see `Axis.bounded`); as given without any. A
-     bound past the other end leaves a unit on its side, a power of 10 on a log axis.
-     `keepsZoom`: the x's, which uPlot asks at a zoom too, left as the user put it */
+     bound past the other end leaves a unit on its side, a power of 10 on a log axis */
   /**
    * @param {uPlot.Range.Function | undefined} range @param {ChartAxisSpec} side
-   * @param {boolean} padded @param {boolean} keepsZoom
-   * @returns {uPlot.Range.Function | undefined}
+   * @param {boolean} padded @returns {uPlot.Range.Function | undefined}
    */
-  function rangeBounded(range, side, padded, keepsZoom) {
+  function rangeBounded(range, side, padded) {
     var minimum = side.minimum;
     var maximum = side.maximum;
     if (minimum === undefined && maximum === undefined) return range;
     var given = range !== undefined ? range : fittedRange(side.log, padded);
     return function (chart, min, max, key) {
       var fitted = given(chart, min, max, key);
-      if (keepsZoom && isZoom(chart, min, max)) return fitted;
       var low = minimum !== undefined ? minimum : /** @type {number} */ (fitted[0]);
       var high = maximum !== undefined ? maximum : /** @type {number} */ (fitted[1]);
       if (low < high) return [low, high];
@@ -798,20 +811,21 @@
       return [side.log ? high / 10 : high - 1, high];
     };
   }
-  /* a log x's range, the user's zoom as it is: uPlot's own widens it to powers of 10 */
-  /** @param {uPlot.Range.Function | undefined} range @returns {uPlot.Range.Function} */
-  function rangeZoomed(range) {
-    var given = range !== undefined ? range : fittedRange(true, false);
+  /* a scale's range: the region's that `place` shows, as it is, else as given, or uPlot's
+     own */
+  /**
+   * @param {uPlot.Range.Function | undefined} range @param {{region: ChartRegion}} place
+   * @param {"x" | "y" | "y2"} axis @param {boolean} log @returns {uPlot.Range.Function}
+   */
+  function rangeShown(range, place, axis, log) {
+    // uPlot's own pads a linear y alone, and fits a log axis to powers of 10
+    var fit = fittedRange(log, !log && axis !== "x");
     return function (chart, min, max, key) {
-      return min === null || isZoom(chart, min, max) ? [min, max] : given(chart, min, max, key);
+      var shown = place.region[axis];
+      if (shown !== null) return [shown[0], shown[1]];
+      if (range !== undefined) return range(chart, min, max, key);
+      return min === null ? [null, null] : fit(chart, min, max, key);
     };
-  }
-  /* whether uPlot asks the x range at the user's zoom, rather than at all the data */
-  /** @param {uPlot} chart @param {number | null} min @param {number | null} max */
-  function isZoom(chart, min, max) {
-    var values = xs(chart);
-    if (min === null || max === null || values.length === 0) return false;
-    return min !== values[0] || max !== values[values.length - 1];
   }
   /* a line's dash pattern, by its style, in CSS pixels: a series' or a reference line's */
   /** @type {Record<LineStyleName, number[]>} */
@@ -918,29 +932,36 @@
     // each series by its own x: joined on every x, a series' own gaps kept
     return uPlot.join(spec.pairs);
   }
-  /** @param {HTMLElement} element @param {ChartZoom | undefined} zoom */
-  function drawChart(element, zoom) {
+  /** @param {HTMLElement} element @param {ChartLeft | undefined} left */
+  function drawChart(element, left) {
     /** @type {ChartSpec | HeatmapSpec} */
     var spec = JSON.parse(/** @type {string} */ (element.dataset.chart));
+    var given = givenRegion(element);
+    // the page's region, unless the app set one since
+    var region = left !== undefined && left.number === given.number
+      ? left.region : { x: given.x, y: given.y, y2: null };
+    if (left === undefined || left.y2Axis !== y2Axis(spec)) region = withoutY2(region);
+    // the second y axis' range follows the y's from the ranges that fit the data
+    var waits = region.y !== null && region.y2 === null && y2Axis(spec) !== "";
+    /** @type {ChartPlace} */
+    var place = {
+      element: element, spec: spec, region: waits ? WHOLE : region, number: given.number,
+    };
     var options = "heatmap" in spec
-      ? heatmapOptions(element, spec, element.clientWidth)
-      : chartOptions(element, spec, element.clientWidth);
-    var place = { element: element, spec: spec };
-    // the image's download follows the zoom
+      ? heatmapOptions(element, spec, element.clientWidth, place)
+      : chartOptions(element, spec, element.clientWidth, place);
     var hooks = /** @type {uPlot.Hooks.Arrays} */ (options.hooks);
+    // the image's download follows the zoom
     hooks.setScale = [function (chart) { updateImageLink(place.element, chart); }];
     hooks.setLegend = [function () { keepLegendWidths(place.element.chartLegend); }];
+    hooks.setSelect = [zoomIntoSelection];
     var chart = new uPlot(options, "heatmap" in spec ? heatmapData(spec) : chartData(spec), element);
     places.set(chart, place);
-    if ("heatmap" in spec) {
-      heatmaps.set(chart, JSON.stringify([spec.columns.edges, spec.rows.edges]));
-    }
-    // a heatmap's zoom on other cells is dropped: the new ones show whole
-    if (zoom !== undefined && zoom.cells === heatmaps.get(chart)) {
-      chart.setScale("x", zoom);
-      if (zoom.y !== undefined) chart.setScale("y", zoom.y);
-    }
     charts.set(element, chart);
+    if (waits) {
+      chart.batch(function () {});  // its ranges now, rather than once this script ends
+      showRegion(chart, region);
+    }
     updateImageLink(element, chart);
     if (!("heatmap" in spec)) {
       postRanges(place, chart);
@@ -949,18 +970,19 @@
     postClicks(place, chart);
   }
   /* a chart swapped for an element of the same version: moved into it, its legend after it,
-     with the element's points, its hidden series hidden; at the user's zoom, the y ranges
+     with the element's points, its hidden series hidden; at the region shown, the y ranges
      fitted to the points in it */
   /** @param {uPlot} chart @param {HTMLElement} element */
   function moveChart(chart, element) {
-    var place = /** @type {{element: HTMLElement, spec: ChartSpec}} */ (places.get(chart));
+    var place = placeOf(chart);
+    var drawn = /** @type {ChartSpec} */ (place.spec);
     /** @type {ChartSpec} */
     var spec = JSON.parse(/** @type {string} */ (element.dataset.chart));
-    var zoom = chartZoom(chart);
+    var given = givenRegion(element);
     var legend = place.element.chartLegend;
     // the chart's functions read the points of the spec it was drawn from
-    place.spec.data = spec.data;
-    place.spec.pairs = spec.pairs;
+    drawn.data = spec.data;
+    drawn.pairs = spec.pairs;
     place.element = element;
     element.appendChild(chart.root);
     if (legend !== undefined) {
@@ -969,14 +991,17 @@
     }
     charts.set(element, chart);
     spec.series.forEach(function (series, index) {
-      /** @type {ChartSeriesSpec} */ (place.spec.series[index]).hidden = series.hidden;
+      /** @type {ChartSeriesSpec} */ (drawn.series[index]).hidden = series.hidden;
       var shown = !series.hidden;
       if (/** @type {uPlot.Series} */ (chart.series[index + 1]).show !== shown) {
         chart.setSeries(index + 1, { show: shown });
       }
     });
-    chart.setData(chartData(place.spec), zoom === undefined);
-    if (zoom !== undefined) chart.setScale("x", zoom);
+    if (given.number !== place.number) {
+      place.number = given.number;
+      place.region = withY2(chart, { x: given.x, y: given.y, y2: null });
+    }
+    chart.setData(chartData(drawn));
     updateImageLink(element, chart);
   }
   /* each value of the legend as wide as the widest it has shown: a value of other digits
@@ -1132,7 +1157,7 @@
     if (session) query.set("session", session);
     var tab = document.body.dataset.sessionTab;
     if (tab) query.set("tab", tab);
-    if (chart !== null && chart !== undefined && chartZoom(chart) !== undefined) {
+    if (chart !== null && chart !== undefined && isZoomed(placeOf(chart).region)) {
       ["x", "y", "y2"].forEach(function (axis) {
         var scale = /** @type {uPlot.Scale | undefined} */ (chart.scales[axis]);
         // no range without a series shown on it
@@ -1171,7 +1196,7 @@
     /** @type {ChartSpec} */
     var spec = JSON.parse(/** @type {string} */ (element.dataset.chart));
     var shown = charts.get(element);
-    var zoom = shown === null || shown === undefined ? undefined : chartZoom(shown);
+    var region = shown === null || shown === undefined ? WHOLE : placeOf(shown).region;
     var titleHeight = spec.title === "" ? 0 : PNG_TITLE_HEIGHT;
     var stage = document.createElement("div");
     stage.dataset.theme = "composeui";
@@ -1181,7 +1206,7 @@
     plot.style.height = PNG_HEIGHT - titleHeight - PNG_LEGEND_HEIGHT + "px";
     stage.appendChild(plot);
     document.body.appendChild(stage);
-    var options = chartOptions(plot, spec, PNG_WIDTH, zoom);
+    var options = chartOptions(plot, spec, PNG_WIDTH, { region: region });
     options.legend = { show: false };
     // the screen's fonts would be tiny on an image this large
     options.axes.forEach(function (axis, index) {
@@ -1260,43 +1285,158 @@
     });
     return canvas;
   }
-  /* the x range the user zoomed into, and a heatmap's y range; undefined while the chart
-     shows all its data */
-  /** @param {uPlot} chart @returns {ChartZoom | undefined} */
-  function chartZoom(chart) {
-    if (heatmaps.has(chart)) return heatmapZoom(chart);
-    var xs = chart.data[0];
-    var min = /** @type {number} */ (chartScales(chart).x.min);
-    var max = /** @type {number} */ (chartScales(chart).x.max);
-    if (xs.length === 0) return undefined;
-    var first = /** @type {number} */ (xs[0]);
-    var last = /** @type {number} */ (xs[xs.length - 1]);
-    var range = rangeFunction(chartScales(chart).x);
-    var full = range !== undefined ? range(chart, first, last, "x") : [first, last];
-    var low = /** @type {number} */ (full[0]);
-    var high = /** @type {number} */ (full[1]);
-    // all the data and the vertical lines past it
-    if (min <= Math.min(first, low) && max >= Math.max(last, high)) return undefined;
-    // all the data at the axis' bounds, narrower than the data: no zoom either
-    if (min === low && max === high) return undefined;
-    return { min: min, max: max };
+  /** @type {ChartRegion} */
+  var WHOLE = { x: null, y: null, y2: null };
+  /* a drag past this many pixels across both axes selects a rectangle, else along one */
+  var FLAT_DRAG = 20;
+  /** @param {uPlot} chart */
+  function placeOf(chart) {
+    return /** @type {ChartPlace} */ (places.get(chart));
   }
-  /* the ranges a heatmap shows, while not all its cells: its data are their ends */
-  /** @param {uPlot} chart @returns {ChartZoom | undefined} */
-  function heatmapZoom(chart) {
+  /** @param {ChartRegion} region */
+  function isZoomed(region) {
+    return region.x !== null || region.y !== null;
+  }
+  /* the region that the server shows, with its number */
+  /** @param {HTMLElement} element @returns {ChartRegionSpec} */
+  function givenRegion(element) {
+    return JSON.parse(/** @type {string} */ (element.dataset.chartRegion));
+  }
+  /** @param {ChartRegion} region @returns {ChartRegion} */
+  function withoutY2(region) {
+    return { x: region.x, y: region.y, y2: null };
+  }
+  /* the second y axis' scale and bounds, as text; "" without one */
+  /** @param {ChartSpec | HeatmapSpec} spec */
+  function y2Axis(spec) {
+    if ("heatmap" in spec || spec.y2 === undefined) return "";
+    return JSON.stringify([spec.y2.log, spec.y2.minimum, spec.y2.maximum]);
+  }
+  /* `region` with the range of the second y axis: it moves as the y's does from the ranges
+     shown now, so that both show the same part of the plot */
+  /** @param {uPlot} chart @param {ChartRegion} region @returns {ChartRegion} */
+  function withY2(chart, region) {
     var scales = chartScales(chart);
-    var xs = chart.data[0];
-    var ys = /** @type {uPlot.AlignedData[number]} */ (chart.data[1]);
-    if (xs.length === 0) return undefined;
-    var zoom = {
-      min: /** @type {number} */ (scales.x.min), max: /** @type {number} */ (scales.x.max),
-      y: { min: /** @type {number} */ (scales.y.min), max: /** @type {number} */ (scales.y.max) },
-      cells: heatmaps.get(chart),
-    };
-    if (zoom.min === xs[0] && zoom.max === xs[1] && zoom.y.min === ys[0] && zoom.y.max === ys[1]) {
-      return undefined;
+    var y2 = scales.y2;
+    if (region.y === null || y2 === undefined) return withoutY2(region);
+    if (region.y2 !== null || !hasRange(scales.y) || !hasRange(y2)) return region;
+    var second = y2;
+    var moved = region.y.map(function (value) {
+      return valueAt(second, partAt(scales.y, value));
+    });
+    return { x: region.x, y: region.y, y2: /** @type {ChartRange} */ (moved) };
+  }
+  /** @param {uPlot.Scale} scale */
+  function hasRange(scale) {
+    return typeof scale.min === "number" && typeof scale.max === "number";
+  }
+  /* how far along a scale's range a value is, from 0 to 1, and back */
+  /** @param {uPlot.Scale} scale @param {number} value */
+  function partAt(scale, value) {
+    var place = scale.distr === 3 ? Math.log10 : Number;
+    var low = place(/** @type {number} */ (scale.min));
+    return (place(value) - low) / (place(/** @type {number} */ (scale.max)) - low);
+  }
+  /** @param {uPlot.Scale} scale @param {number} part */
+  function valueAt(scale, part) {
+    var log = scale.distr === 3;
+    var place = log ? Math.log10 : Number;
+    var low = place(/** @type {number} */ (scale.min));
+    var value = low + part * (place(/** @type {number} */ (scale.max)) - low);
+    return log ? Math.pow(10, value) : value;
+  }
+  /** @param {uPlot} chart @param {ChartRegion} region */
+  function showRegion(chart, region) {
+    placeOf(chart).region = withY2(chart, region);
+    // each scale asks its range again (see `rangeShown`)
+    chart.setData(chart.data);
+  }
+  /* the region that the user's gesture ends at: shown, then posted with the number of the
+     app's last one shown. The server drops it if the app set another since */
+  /** @param {uPlot} chart @param {ChartRegion} region */
+  function changeRegion(chart, region) {
+    var place = placeOf(chart);
+    showRegion(chart, region);
+    /** @type {Record<string, string | number>} */
+    var values = { event: "region", number: place.number };
+    if (region.x !== null) {
+      values.x_min = region.x[0];
+      values.x_max = region.x[1];
     }
-    return zoom;
+    if (region.y !== null) {
+      values.y_min = region.y[0];
+      values.y_max = region.y[1];
+    }
+    postRegion(/** @type {HTMLElement} */ (place.element.closest("figure")).id, values);
+  }
+  /** @type {Map<string, Record<string, string | number> | null>} by the id of each figure
+     whose region is being posted, the one to post next, if any */
+  var regionsPosted = new Map();
+  /* one region at a time, the last one once the answer to the one before is shown: htmx
+     drops a request that waits on an element, when the answer swaps that element */
+  /** @param {string} id @param {Record<string, string | number>} values */
+  function postRegion(id, values) {
+    if (regionsPosted.has(id)) {
+      regionsPosted.set(id, values);
+      return;
+    }
+    // not the figure, whose clicks wait for each other
+    var source = document.getElementById(id + "-plot");
+    if (source === null) return;  // the page left
+    regionsPosted.set(id, null);
+    function next() {
+      var waiting = regionsPosted.get(id);
+      regionsPosted.delete(id);
+      if (waiting) postRegion(id, waiting);
+    }
+    htmx.ajax("post", "/_composeui/widget/" + id, {
+      source: source,
+      swap: "none",
+      values: values,
+    }).then(next, next);
+  }
+  /* the user's drag ended: the part of the plot that it selected, along one axis or both */
+  /** @param {uPlot} chart */
+  function zoomIntoSelection(chart) {
+    var select = chart.select;
+    var isTurned = chartScales(chart).x.ori === 1;
+    var across = [select.left, select.width, chart.over.clientWidth];
+    var down = [select.top, select.height, chart.over.clientHeight];
+    var xRange = selectedRange(chart, "x", isTurned ? down : across);
+    var yRange = selectedRange(chart, "y", isTurned ? across : down);
+    chart.setSelect({ left: 0, top: 0, width: 0, height: 0 }, false);
+    if (xRange === null && yRange === null) return;
+    var old = placeOf(chart).region;
+    changeRegion(chart, {
+      x: xRange === null ? old.x : xRange,
+      y: yRange === null ? old.y : yRange,
+      y2: yRange === null ? old.y2 : null,  // as the y's (`withY2`)
+    });
+  }
+  /* the range of a scale that a selection covers, from its start, its size and the plot's;
+     null for all of it, which uPlot gives the axis that a flat drag leaves alone */
+  /** @param {uPlot} chart @param {string} key @param {number[]} along @returns {ChartRange | null} */
+  function selectedRange(chart, key, along) {
+    var start = /** @type {number} */ (along[0]);
+    var size = /** @type {number} */ (along[1]);
+    if (size >= /** @type {number} */ (along[2])) return null;
+    var a = chart.posToVal(start, key);
+    var b = chart.posToVal(start + size, key);
+    return a === b ? null : [Math.min(a, b), Math.max(a, b)];
+  }
+  /* a double click shows all the data again (uPlot's own would keep the region) */
+  /** @param {uPlot} chart @returns {(event: MouseEvent) => null} */
+  function zoomOut(chart) {
+    return function (event) {
+      if (event.button === 0 && isZoomed(placeOf(chart).region)) changeRegion(chart, WHOLE);
+      return null;
+    };
+  }
+  /* what a chart leaves to the one drawn in its place */
+  /** @param {uPlot} chart @returns {ChartLeft} */
+  function leftBy(chart) {
+    var place = placeOf(chart);
+    return { number: place.number, region: place.region, y2Axis: y2Axis(place.spec) };
   }
   /* a chart's scales: the x and the y, which every chart has, and the second y */
   /** @param {uPlot} chart @returns {ChartScales} */
@@ -1329,8 +1469,7 @@
     });
     left.forEach(function (old, id) {
       if (old.chart === null || old.chart === undefined) return;
-      var zoom = chartZoom(old.chart);
-      if (zoom !== undefined) chartZooms.set(id, zoom);
+      chartsLeft.set(id, leftBy(old.chart));
       old.chart.destroy();
     });
   }
@@ -1343,8 +1482,8 @@
       var width = element.clientWidth;
       if (width === 0) return;
       if (chart === null) {
-        drawChart(element, chartZooms.get(element.id));
-        chartZooms.delete(element.id);
+        drawChart(element, chartsLeft.get(element.id));
+        chartsLeft.delete(element.id);
       } else if (
         chart !== undefined && (chart.width !== width || chart.height !== element.clientHeight)
       ) {
@@ -1358,9 +1497,9 @@
   function redrawCharts() {
     charts.forEach(function (chart, element) {
       if (chart === null) return;
-      var zoom = chartZoom(chart);
+      var left = leftBy(chart);
       chart.destroy();
-      drawChart(element, zoom);
+      drawChart(element, left);
     });
   }
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redrawCharts);

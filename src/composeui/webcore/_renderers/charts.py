@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, TypeVar
 
 from markupsafe import Markup
 from typing_extensions import Protocol, override
@@ -19,6 +19,7 @@ from composeui.core.chartcolors import OVERLAID_OPACITY, SERIES_COLORS
 from composeui.core.renderer import ViewLike
 from composeui.core.view import (
     BarMode,
+    ChartRegion,
     ChartView,
     ColorLegendView,
     HeatmapGrid,
@@ -36,7 +37,7 @@ if TYPE_CHECKING:
 
     from composeui.core._views.charts import GridLabel
     from composeui.core.colorscale import ColorScale
-    from composeui.core.signal import Signal
+    from composeui.core.signal import Signal, SignalNoArgs
     from composeui.core.view import AnySeries, Axis, DrawnSlice, ReferenceLine, Series, Slice
     from composeui.webcore.rendertarget import RenderTarget
 
@@ -56,6 +57,8 @@ class ChartViewLike(ViewLike, Protocol):
     clicked: Signal[float, float]
     range_selected: Signal[float, float]
     series_toggled: Signal[str, bool]
+    region: ChartRegion | None
+    region_changed: SignalNoArgs
     height: int | None
 
 
@@ -210,7 +213,7 @@ def _axis_spec(axis: Axis, *, is_log: bool, is_bounded: bool = True) -> dict[str
 
 
 def _query_range(query: Mapping[str, str], axis: str) -> tuple[float, float] | None:
-    """Get an axis' range from a query's `x_min` and `x_max` (or `y_...`, `y2_...`), if any."""
+    """Get an axis' range from a query's or a form's `x_min` and `x_max` (or `y_...`), if any."""
     low, high = query.get(f"{axis}_min"), query.get(f"{axis}_max")
     if low is None or high is None:
         return None
@@ -221,15 +224,66 @@ def _query_range(query: Mapping[str, str], axis: str) -> tuple[float, float] | N
     return bounds
 
 
-class WebChartRenderer(WebRenderer[ChartViewLike]):
+class _RegionViewLike(ViewLike, Protocol):
+    region: ChartRegion | None
+    region_changed: SignalNoArgs
+
+
+_RegionViewT = TypeVar("_RegionViewT", bound=_RegionViewLike)
+
+
+class _WebRegionRenderer(WebRenderer[_RegionViewT]):
+    """A figure whose region the user changes in the page: a chart's, or a heatmap's.
+
+    The page keeps the region that it shows, ahead of the server: it posts each change once
+    the user's gesture ends. The number of a region counts those that the app set. The page
+    sends its number back: a region that the user changed before the page showed the app's
+    last one is dropped, as the app's comes after it.
+    """
+
+    def __init__(self, view: _RegionViewT) -> None:
+        super().__init__(view)
+        self._region_number = 0
+        self._refresh_dispatcher["region"] = self._refresh_region
+
+    def _refresh_region(
+        self, view: _RegionViewT, rendered_object: str, value: ChartRegion | None
+    ) -> None:
+        self._region_number += 1
+        self._mark_dirty(view, rendered_object, value)
+
+    def _region_json(self, *, x_log: bool, y_log: bool) -> str:
+        """Get the region that the page shows, with its number, as JSON.
+
+        Apart from what the page draws: a region of the same number never moves a chart.
+        """
+        region = (self._view.region or ChartRegion()).drawn(x_log=x_log, y_log=y_log)
+        return json.dumps(
+            {"number": self._region_number, "x": region.x, "y": region.y}, separators=(",", ":")
+        )
+
+    def _take_region(self, form: Mapping[str, str]) -> None:
+        """Keep the region that the user zoomed into or moved to; neither range: all the data."""
+        try:
+            region = ChartRegion(_query_range(form, "x"), _query_range(form, "y"))
+        except ValueError:
+            raise UnsupportedEventError(self, "region") from None
+        if form.get("number") != str(self._region_number):
+            return
+        with self.stop_refresh():
+            self._view.region = region
+        self._view.region_changed.emit()
+
+
+class WebChartRenderer(_WebRegionRenderer[ChartViewLike]):
     """A chart the page's script draws with uPlot, from the JSON in its `data-chart`.
 
-    The user zooms by dragging across it, back out with a double click, and reads the
-    values at the cursor in its legend. A series' legend entry hides or shows it, and posts
-    it: `hidden_series` is what the page shows, after a new drawing too. A new
-    `series` list swaps the figure, the page keeping the user's zoom (see `charts.js`). A
-    figure of the same version, only its points or its hidden series changed, keeps the uPlot
-    chart, which takes them in place (`data-chart-version`).
+    The user zooms by dragging across it, flat along one axis or a rectangle, back out with a
+    double click, and reads the values at the cursor in its legend. A series' legend entry
+    hides or shows it, and posts it: `hidden_series` is what the page shows, after a new
+    drawing too. A new `series` list swaps the figure, the page keeping the part shown (see
+    `_WebRegionRenderer`). A figure of the same version, only its points or its hidden series
+    changed, keeps the uPlot chart, which takes them in place (`data-chart-version`).
 
     A click on the plot, rather than the end of a drag, posts its point: `clicked` emits
     it. A drag with Shift posts the x range to `range_selected` and keeps the zoom.
@@ -375,6 +429,9 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
 
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        if event == "region" and self.is_enabled:
+            self._take_region(form)
+            return
         if event == "range" and self.is_enabled:
             try:
                 low, high = float(form["low"]), float(form["high"])
@@ -456,6 +513,10 @@ class WebChartRenderer(WebRenderer[ChartViewLike]):
             spec,
             self._description(),
             view.height,
+            self._region_json(
+                x_log=ChartView.is_x_log(view.x, view.categories, view.series),
+                y_log=view.y.is_log,
+            ),
             version=version,
             is_enabled=self.is_enabled,
         )
@@ -515,6 +576,7 @@ def _figure_html(  # noqa: PLR0913 (the parts of a figure, each by its name)
     spec: str,
     description: str,
     height: int | None,
+    region: str,
     under: Markup = Markup(),  # noqa: B008 (an immutable, empty Markup)
     version: str | None = None,
     *,
@@ -522,8 +584,9 @@ def _figure_html(  # noqa: PLR0913 (the parts of a figure, each by its name)
 ) -> Markup:
     """Get a figure that the page's script draws from `spec`, its title and `corner` over it.
 
-    The plot is `height` pixels tall, or the page's own height; `under` goes under it. A
-    plot of the `version` shown takes the new points in place; without one, it is drawn again.
+    The plot is `height` pixels tall, or the page's own height, and shows `region`, unless the
+    user changed it since (see `_WebRegionRenderer`); `under` goes under it. A plot of the
+    `version` shown takes the new points in place; without one, it is drawn again.
     The legend of one that isn't `is_enabled` takes no click.
     """
     # the corner's controls at the end of the row, the title in the middle of the rest
@@ -540,7 +603,8 @@ def _figure_html(  # noqa: PLR0913 (the parts of a figure, each by its name)
         # a column: a card's figures are rows of images otherwise (daisyUI's `card`)
         '<figure {root_attributes} class="flex w-full flex-col gap-2">'
         '<div class="flex w-full items-center gap-2">{caption}{corner}</div>'
-        '<div id="{widget_id}-plot" data-chart="{spec}" data-enlarge-body'
+        '<div id="{widget_id}-plot" data-chart="{spec}" data-chart-region="{region}"'
+        " data-enlarge-body"
         ' role="img" aria-label="{description}"'
         "{height_attributes}></div>{under}</figure>"
     ).format(
@@ -549,6 +613,7 @@ def _figure_html(  # noqa: PLR0913 (the parts of a figure, each by its name)
         corner=corner,
         widget_id=widget_id,
         spec=spec,
+        region=region,
         description=description,
         height_attributes=height_attributes,
         under=under,
@@ -748,6 +813,8 @@ class HeatmapViewLike(ViewLike, Protocol):
     value_color: str | None
     save_image_text: str
     clicked: Signal[int, int]
+    region: ChartRegion | None
+    region_changed: SignalNoArgs
     height: int | None
 
 
@@ -765,7 +832,7 @@ def _labels_spec(labels: tuple[GridLabel, ...], edges: list[float]) -> dict[str,
     return spec
 
 
-class WebHeatmapRenderer(WebRenderer[HeatmapViewLike]):
+class WebHeatmapRenderer(_WebRegionRenderer[HeatmapViewLike]):
     """A heatmap the page's script draws with uPlot, from the JSON in its `data-chart`.
 
     The server gives each cell its color, its value's text and the color of that text
@@ -840,6 +907,9 @@ class WebHeatmapRenderer(WebRenderer[HeatmapViewLike]):
 
     @override
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        if event == "region" and self.is_enabled:
+            self._take_region(form)
+            return
         # a click on the plot (see `charts.js`), at a point in the axes' values
         if event != "click" or not self.is_enabled:
             super().dispatch(event, form)
@@ -890,6 +960,7 @@ class WebHeatmapRenderer(WebRenderer[HeatmapViewLike]):
             self.heatmap_json(),
             self._description(),
             view.height,
+            self._region_json(x_log=False, y_log=False),
             legend,
         )
 

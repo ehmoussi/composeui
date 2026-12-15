@@ -7,7 +7,7 @@ legend. The chart draws its series over the same axes. A NaN is a point that the
 not draw.
 
 These sections cover the kinds of chart, axes and reference lines, colors, what each backend
-draws, hidden series, clicks, pie charts, heatmaps, and report images.
+draws, the part shown, hidden series, clicks, pie charts, heatmaps, and report images.
 
 ```python
 from composeui.core.view import Axis, ChartView, Series, child
@@ -155,7 +155,7 @@ languages = ChartView(
   the chart.
 - **Hover, clicks, and zoom.** Qt and the web show the values of the category at the
   pointer's height. `clicked` emits the x, then the y, as in a chart that stands. On the web,
-  a drag down the side zooms an x axis of numbers.
+  a drag down the side zooms the x axis.
 - **Not saved.** `horizontal` belongs to the code of the app, as `bar_mode` does. A study
   checks its series against a new chart of the app: when that chart is horizontal, a study
   that saved a line in it doesn't open.
@@ -261,8 +261,8 @@ chart.y = Axis("Load", unit="kN", minimum=0)
   line past the data, or bars that stand on 0. The chart does not draw a reference line past
   the bounds.
 - **The user's zoom.** The user can still zoom past the bounds on Qt and the web. Back out
-  (a double click), the axis shows its bounds again. On Qt, when the app sets new bounds, the
-  axis shows them over the user's zoom.
+  (a double click), the axis shows its bounds again. When the app sets new bounds, the axis
+  shows them over the user's zoom (see [The part shown](#the-part-shown)).
 - **Checked when made.** `minimum` must be below `maximum`, and the bounds of a log axis
   above 0, else `Axis` raises `ValueError`.
 - **Not on categories.** An x axis that shows categories keeps their range.
@@ -334,7 +334,8 @@ sales: ChartView = child(
 
 On Qt, when the mouse zooms or pans the first y axis, the second one follows in proportion:
 both show the same part of the plot. When the first axis fits its data again, for example
-after a double click, the second fits its own. On the web, a drag zooms the x axis, and each y
+after a double click, the second fits its own. On the web, a drag that zooms the first y axis
+zooms the second one to the same part of the plot. A drag flat along x zooms x alone, and each y
 axis fits what it shows. Textual shows the second axis at the right of the plot. A report image puts
 its legend beside the plot, because the legend can cover what either axis draws.
 
@@ -404,10 +405,12 @@ height to the backend.
   data again. When the user hovers over the chart, it shows the value of each series at the
   cursor.
 - **The web** draws the chart with [uPlot](https://github.com/leeoniya/uPlot). The page loads
-  uPlot once it shows a chart. A drag across the chart zooms, and a double click zooms back
-  out. The legend shows the values at the cursor. Before the server sends a long series, it
-  thins the series to the extremes of each bucket of its points.
-- **Textual** draws the chart with `textual-plotext` (in the `tui` extra), without zoom or hover.
+  uPlot once it shows a chart. A drag zooms: flat along an axis, it zooms that axis, and
+  diagonal, it zooms into a rectangle. A double click zooms back out. The legend shows the
+  values at the cursor. Before the server sends a long series, it thins the series to the
+  extremes of each bucket of its points.
+- **Textual** draws the chart with `textual-plotext` (in the `tui` extra). The user cannot zoom or
+  hover, but the chart shows the [region](#the-part-shown) that the app sets.
   Its legend names the bars before the lines and the dots.
 
 | Qt | Textual | Web |
@@ -422,6 +425,48 @@ histograms are the exception: a change of their points draws the chart again.
 [`src/examples/pipechart.py`](../../src/examples/pipechart.py) plots the pressure drop of a
 pipe against its flow rate, with measurements over it, and the pressure of the pump as a
 reference line (`uv run python -m examples.pipechart --backend qt`, or `textual`, or `web`).
+
+## The part shown
+
+`region` is the part of a chart that shows: a `ChartRegion`, with a range for `x` and one for
+`y`. The app reads it to know where the user zoomed, and sets it to zoom by code:
+
+```python
+from composeui.core.view import ChartRegion
+
+chart.region = ChartRegion(x=(10, 20))  # y fits its data
+chart.region = None  # all the data again
+```
+
+`region_changed` tells that the user changed it, for example to show the same part on another
+chart:
+
+```python
+def follow_pressure() -> None:
+    temperature.region = pressure.region
+
+
+pressure.region_changed.connect(follow_pressure)
+```
+
+- **The values of the axes.** Each range goes from its lower value to its higher one, and else
+  raises `ValueError`. A range can be dates on a time axis. With categories, it is
+  positions: 0 is the middle of the first category. A range left `None` fits the data. A log
+  axis cannot show a range that starts at 0 or less, and fits its data.
+- **The second y axis.** It has no range of its own: `y2` follows `y` in proportion.
+- **The user's changes only.** `region_changed` is emitted once for each zoom or move, when it
+  ends, and once when the user goes back to all the data. It is not emitted when the app sets
+  `region`.
+- **The last one wins.** A region that the app sets takes the place of the user's, also when it
+  is the region that the app set before.
+- **What clears it.** New points, colors or titles keep the region. New bounds or another scale
+  of an axis clear the range of that axis. A change of `horizontal` clears both ranges.
+- **Not saved in a study.** The region is where the user is, not data: it comes back with the
+  session, after the page reloads or the code changes.
+
+A `HeatmapView` has the same `region`, with the two ranges in the values of its labels when they
+are numbers. A `grid` with other cells clears it. Qt and the web show the region, and Textual shows
+it on a `ChartView` only.
 
 ## Hide series
 
@@ -582,12 +627,13 @@ pickups: HeatmapView = child(
 - **What a study saves.** Nothing of a heatmap: its grid, its scale, its axes, and how it
   writes its values belong to the app.
 
-Set a new `grid` to draw the heatmap again. A grid of the same cells keeps the user's zoom.
+Set a new `grid` to draw the heatmap again. A grid of the same cells keeps the user's zoom,
+which `region` holds (see [The part shown](#the-part-shown)).
 
 - **Qt** draws the cells over [pyqtgraph](https://www.pyqtgraph.org/) axes. The mouse zooms and
   pans, and a double click shows all the cells again.
 - **The web** draws the cells over [uPlot](https://github.com/leeoniya/uPlot) axes. A drag zooms
-  across both axes, and a double click zooms back out. The legend under the plot shows the cell
+  as on a chart, and a double click zooms back out. The legend under the plot shows the cell
   under the pointer.
 - **Textual** draws each cell as colored characters, as large as the room allows, without zoom.
 - **The legend** of the colors is under the cells on each backend, as a `ColorLegendView` shows

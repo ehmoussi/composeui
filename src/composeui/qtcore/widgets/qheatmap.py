@@ -13,7 +13,7 @@ from typing_extensions import override
 
 from composeui.core import chartimage
 from composeui.core.colorscale import ColorScale
-from composeui.core.view import Axis, HeatmapGrid, HeatmapView
+from composeui.core.view import Axis, ChartRegion, HeatmapGrid, HeatmapView
 from composeui.qtcore.widgets.qchart import _tabular_font
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from composeui.qtcore.widgets.qplotbox import QPlotBox
@@ -119,6 +119,8 @@ class QHeatmap(QWidget):
     save_image_requested = QtSignal()
     #: the user clicked a cell: its column, then its row
     cell_clicked = QtSignal(int, int)
+    #: the user changed the part shown: the `ChartRegion` now, None for all the cells
+    region_changed = QtSignal(object)
     #: whether `__init__` is done: pyqtgraph's own changes the palette before it is
     _is_built = False
 
@@ -134,7 +136,11 @@ class QHeatmap(QWidget):
         self._value_color: str | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.plot = pg.PlotWidget(viewBox=QPlotBox())
+        #: the part shown as the app and the heatmap last told each other
+        self._region: ChartRegion | None = None
+        self._box = QPlotBox()
+        self._box.user_changed.connect(self._tell_region)
+        self.plot = pg.PlotWidget(viewBox=self._box)
         layout.addWidget(self.plot, 1)
         self.legend = QColorLegend()
         layout.addWidget(self.legend)
@@ -222,6 +228,19 @@ class QHeatmap(QWidget):
         self._cells.set_cells(grid, colors, texts, inks)
         span = HeatmapView.color_range(grid, self._scale)
         self.legend.show_scale(self._scale, *(span or (None, None)))
+
+    def set_region(self, region: ChartRegion | None) -> None:
+        """Show the app's `region`, None for all the cells."""
+        self._region = region
+        self._box.show_ranges((None, None) if region is None else (region.x, region.y))
+
+    def _tell_region(self) -> None:
+        """Tell the region that the user changed, if it isn't the one that the app knows."""
+        x, y = self._box.user_range(0), self._box.user_range(1)
+        region = None if x is None and y is None else ChartRegion(x, y)
+        if region != self._region:
+            self._region = region
+            self.region_changed.emit(region)
 
     def shown_range(self) -> tuple[tuple[float, float], tuple[float, float]]:
         """Get the x and y ranges the plot shows, e.g. zoomed into."""
