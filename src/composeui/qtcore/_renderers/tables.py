@@ -267,12 +267,13 @@ class QtSourceTableRenderer(QtWidgetRenderer[SourceTableViewLike, QDataFilterTab
                 filepath = filepath.with_name(f"{filepath.name}.csv")
             self._view.export_csv(filepath)
 
-    @staticmethod
+    @classmethod
     def _refresh_filter_texts(
-        view: SourceTableViewLike, rendered_object: QDataFilterTable, value: dict[str, str]
+        cls, view: SourceTableViewLike, rendered_object: QDataFilterTable, value: dict[str, str]
     ) -> None:
         rendered_object.bar.set_texts(value)
         rendered_object.bar.set_count(view.count_text)
+        cls._refresh_filters(view, rendered_object, view.filters)
         rendered_object.empty.setText(value.get("no_match", ""))
 
     @staticmethod
@@ -426,12 +427,13 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
         cls._refresh_filters(view, rendered_object, view.filters)
         cls._refresh_sort(view, rendered_object, None)
 
-    @staticmethod
+    @classmethod
     def _refresh_filter_texts(
-        view: TableViewLike, rendered_object: QFilterTable, value: dict[str, str]
+        cls, view: TableViewLike, rendered_object: QFilterTable, value: dict[str, str]
     ) -> None:
         rendered_object.bar.set_texts(value)
         rendered_object.bar.set_count(_count_text(view, view.shown_rows))
+        cls._refresh_filters(view, rendered_object, view.filters)
         rendered_object.empty.setText(value.get("no_match", ""))
 
     @staticmethod

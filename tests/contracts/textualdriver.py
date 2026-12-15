@@ -285,7 +285,7 @@ class TextualDriver:
 
     def table_texts(self, view: View) -> list[str]:
         widget = _widget(view)
-        assert isinstance(widget, ComposeDataFilterTable)
+        assert isinstance(widget, (ComposeDataFilterTable, ComposeFilterTable))
         # the lines as last drawn, which Textual keeps until the widget asks to draw again
         lines = widget.table.render_lines(Region(0, 0, *widget.table.size))
         return [
@@ -295,6 +295,7 @@ class TextualDriver:
                 str(chip.query(Button).first().label)
                 for chip in widget.bar.query(ComposeFilterChip)
             ),
+            str(widget.bar.count.render()),
         ]
 
     async def open_row_menu(self, view: View, position: int) -> None:
