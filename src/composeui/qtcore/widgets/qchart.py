@@ -26,6 +26,7 @@ from composeui.core.view import (
     ScatterSeries,
 )
 from composeui.qtcore.widgets.qpenstyle import pen_style
+from composeui.qtcore.widgets.qplotbox import QPlotBox
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -143,7 +144,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
     hidden_series: Sequence[str] = ()
 
     def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
+        super().__init__(parent, viewBox=QPlotBox())
         self._band = QRubberBand(QRubberBand.Shape.Rectangle, self.viewport())
         self._series: list[AnySeries] = []
         #: what hovering needs of the series, kept from one move of the mouse to the next
