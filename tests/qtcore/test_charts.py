@@ -10,6 +10,7 @@ import attrs
 import numpy as np
 import pyqtgraph as pg
 import pytest
+from pyqtgraph.graphicsItems.ViewBox.ViewBoxMenu import ViewBoxMenu
 from qtpy.QtCore import QEvent, QPoint, QPointF, Qt
 from qtpy.QtGui import (
     QColor,
@@ -25,6 +26,7 @@ from qtpy.QtWidgets import (
     QMainWindow,
     QMenu,
     QRubberBand,
+    QToolButton,
     QToolTip,
     QWidget,
 )
@@ -36,6 +38,7 @@ from composeui.core.view import (
     BarMode,
     ChartRegion,
     ChartView,
+    DragMode,
     HeatmapGrid,
     HeatmapView,
     LineStyle,
@@ -45,6 +48,7 @@ from composeui.core.view import (
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchart import QChart
+from composeui.qtcore.widgets.qcharttoolbar import TOOLBAR_HEIGHT
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from composeui.qtcore.widgets.qheatmap import QHeatmap
 from composeui.qtcore.widgets.qpiechart import QPieArea, QPieChart
@@ -285,7 +289,7 @@ def _chart_page_chart(qtbot: QtBot, name: str = "energy") -> tuple[ChartPagesMai
     window = view.renderer.qt_object
     assert isinstance(window, QMainWindow)
     qtbot.addWidget(window)
-    window.resize(900, 1000)
+    window.resize(900, 1400)  # its charts share it, each with its toolbar
     window.show()
     view.router.current_route = "chart"
     chart_view = getattr(view.router.chart, name)
@@ -862,9 +866,13 @@ def test_the_chart_is_as_tall_as_its_view_says(qtbot: QtBot) -> None:
     view, chart = _rendered_chart(qtbot)
     assert chart.height() > 250  # its share of the window's 700 pixels
 
-    view.chart.height = 250
+    view.chart.height = 250  # the plot's, its toolbar over it
+    qtbot.waitUntil(lambda: chart.height() == 250 + TOOLBAR_HEIGHT)
+    assert chart.minimumHeight() == chart.maximumHeight() == 250 + TOOLBAR_HEIGHT
+
+    view.chart.show_toolbar = False
+    assert not chart.toolbar.isVisible()
     qtbot.waitUntil(lambda: chart.height() == 250)
-    assert (chart.minimumHeight(), chart.maximumHeight()) == (250, 250)
 
     view.chart.height = None  # as tall as the layout makes it again
     assert (chart.minimumHeight(), chart.maximumHeight()) == (0, 16777215)
@@ -1104,6 +1112,10 @@ def test_the_user_s_way_back_from_a_zoom_fits_the_whole_data_again(qtbot: QtBot,
     qtbot.waitUntil(lambda: box.viewRange()[0][1] >= 6 and box.viewRange()[1][1] >= 60)
 
 
+#: the pause before each move of the mouse, in ms
+_MOVE_DELAY = 30
+
+
 def _drag(
     plot: pg.PlotWidget, start: QPointF, end: QPointF, *, rest: Callable[[], None] | None = None
 ) -> None:
@@ -1111,6 +1123,9 @@ def _drag(
 
     Through the window, as the system does: the application then knows the buttons held.
     """
+    for _ in range(2):
+        plot.grab()  # painted, an axis takes the width of its ticks' texts, which moves the plot
+        QApplication.processEvents()
     window = plot.window().windowHandle()
     box = _view_box(plot)
     first, last = (
@@ -1120,6 +1135,8 @@ def _drag(
     left, none = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
     QTest.mousePress(window, left, none, first)
     for part in (0.5, 1):
+        # pyqtgraph skips a move too soon after another (its `mouseRateLimit`)
+        QTest.qWait(_MOVE_DELAY)
         QTest.mouseMove(window, first + (last - first) * part)
     if rest is not None:
         rest()
@@ -1158,6 +1175,141 @@ def test_the_user_s_drag_reaches_the_view_once_as_its_region(qtbot: QtBot) -> No
     assert len(regions) == 2
 
 
+def _click(button: QToolButton) -> None:
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+
+
+def test_a_drag_zooms_once_the_toolbar_says_so_and_its_reset_shows_all_the_data(
+    qtbot: QtBot,
+) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.series = [Series.line("Load", [0, 1, 2, 3], [0, 10, 20, 30])]
+    box, toolbar = _view_box(chart), chart.toolbar
+    qtbot.waitUntil(lambda: box.viewRange()[1][1] >= 30)
+    regions: list[ChartRegion | None] = []
+    view.chart.region_changed.connect(lambda: regions.append(view.chart.region))
+    # what a drag does by itself on Qt
+    assert (toolbar.zoom_button.isChecked(), toolbar.pan_button.isChecked()) == (False, True)
+    assert not toolbar.reset_button.isEnabled()
+
+    _click(toolbar.zoom_button)
+    assert view.chart.drag_mode is DragMode.ZOOM
+    _drag(chart, QPointF(0.5, 5), QPointF(2.5, 25))
+    qtbot.waitUntil(lambda: len(regions) == 1)
+    # flat: along x alone
+    _drag(chart, QPointF(1, 10), QPointF(2, 10.2))
+    qtbot.waitUntil(lambda: len(regions) == 2)
+
+    rectangle, flat = regions
+    assert rectangle is not None
+    assert flat is not None
+    assert rectangle.x == pytest.approx((0.5, 2.5), abs=0.02)
+    assert rectangle.y == pytest.approx((5, 25), abs=0.2)
+    assert flat.x == pytest.approx((1, 2), abs=0.02)
+    assert flat.y == rectangle.y
+
+    _click(toolbar.reset_button)
+    qtbot.waitUntil(lambda: len(regions) == 3)
+    assert view.chart.region is None
+    assert not toolbar.reset_button.isEnabled()
+
+    # flat along y, as a first zoom
+    _drag(chart, QPointF(1, 5), QPointF(1.01, 15))
+    qtbot.waitUntil(lambda: len(regions) == 4)
+    assert view.chart.region is not None
+    assert view.chart.region.x is None
+    assert view.chart.region.y == pytest.approx((5, 15), abs=0.2)
+
+    _click(toolbar.pan_button)
+    assert view.chart.drag_mode is DragMode.PAN
+    _drag(chart, QPointF(1, 10), QPointF(2, 10))
+    qtbot.waitUntil(lambda: len(regions) == 5)
+    assert view.chart.region.x == pytest.approx((-1, 2), abs=0.15)
+
+    # a few pixels, flat along neither: along the axis that the mouse crossed most of
+    _click(toolbar.zoom_button)
+    y = view.chart.region.y
+    width, height = box.viewPixelSize()
+    _drag(chart, QPointF(0, 10), QPointF(16 * width, 10 + 8 * height))
+    qtbot.waitUntil(lambda: len(regions) == 6)
+    assert view.chart.region.x == pytest.approx((0, 16 * width), abs=1.5 * width)
+    assert view.chart.region.y == y
+
+
+def test_the_app_sets_what_a_drag_does_and_the_context_menu_tells_it(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    box, toolbar = _view_box(chart), chart.toolbar
+
+    view.chart.drag_mode = DragMode.ZOOM
+    assert toolbar.zoom_button.isChecked()
+    assert box.state["mouseMode"] == pg.ViewBox.RectMode
+    view.chart.drag_mode = None  # the backend's own again
+    assert toolbar.pan_button.isChecked()
+    assert box.state["mouseMode"] == pg.ViewBox.PanMode
+    assert view.chart.drag_mode is None
+
+    assert isinstance(box.menu, ViewBoxMenu)
+    (rectangle,) = [action for action in box.menu.mouseModes if action.text() == "1 button"]
+    rectangle.trigger()
+    assert view.chart.drag_mode is DragMode.ZOOM
+    assert toolbar.zoom_button.isChecked()
+
+
+def test_a_heatmap_s_toolbar_works_its_plot_too(qtbot: QtBot) -> None:
+    view, pickups, _sweep = _rendered_heatmaps(qtbot)
+    heatmap = view.heatmaps.pickups
+    regions: list[ChartRegion | None] = []
+    heatmap.region_changed.connect(lambda: regions.append(heatmap.region))
+
+    _click(pickups.toolbar.zoom_button)
+    assert heatmap.drag_mode is DragMode.ZOOM
+    _drag(pickups.plot, QPointF(0, 0), QPointF(1, 1))
+    qtbot.waitUntil(lambda: len(regions) == 1)
+    assert heatmap.region is not None
+    assert heatmap.region.x == pytest.approx((0, 1), abs=0.02)
+
+    _click(pickups.toolbar.reset_button)
+    qtbot.waitUntil(lambda: len(regions) == 2)
+    assert heatmap.region is None
+    heatmap.drag_mode = None
+    assert pickups.toolbar.pan_button.isChecked()
+
+
+def test_the_toolbars_buttons_are_named_by_their_tooltips_and_save_the_image(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _view, chart = _rendered_chart(qtbot)
+    buttons = [
+        chart.toolbar.zoom_button,
+        chart.toolbar.pan_button,
+        chart.toolbar.reset_button,
+        chart.toolbar.save_button,
+    ]
+    texts = ["Zoom", "Pan", "Reset View", "Save Image"]
+    assert [button.toolTip() for button in buttons] == texts
+    assert [button.accessibleName() for button in buttons] == texts
+
+    # drawn in the theme's text color
+    palette = chart.palette()
+    palette.setColor(QPalette.ColorRole.ButtonText, QColor("#ff0000"))
+    chart.setPalette(palette)
+    icon = chart.toolbar.zoom_button.icon().pixmap(16, 16).toImage()
+    colors = {
+        icon.pixelColor(x, y).name()
+        for x in range(icon.width())
+        for y in range(icon.height())
+        if icon.pixelColor(x, y).alpha() == 255
+    }
+    assert colors == {"#ff0000"}
+
+    filepath = tmp_path / "chart.png"
+    monkeypatch.setattr(
+        QFileDialog, "getSaveFileName", lambda *_args, **_options: (str(filepath), "PNG (*.png)")
+    )
+    _click(chart.toolbar.save_button)
+    assert filepath.exists()
+
+
 def test_the_app_s_region_zooms_the_chart_and_both_y_axes_without_a_signal(qtbot: QtBot) -> None:
     view, chart = _rendered_chart(qtbot)
     view.chart.series = [
@@ -1174,6 +1326,7 @@ def test_the_app_s_region_zooms_the_chart_and_both_y_axes_without_a_signal(qtbot
     view.chart.region = ChartRegion(x=(10, 100), y=(5, 10))
 
     assert [*box.viewRange()[0], *box.viewRange()[1]] == pytest.approx([1, 2, 5, 10])
+    assert chart.toolbar.reset_button.isEnabled()
     # in proportion, whatever the padding around the data
     assert view2.viewRange()[1] == pytest.approx([0.5, 1], abs=0.02)
     # no range of a log axis starts at 0: the x fits the data, the y's stays
@@ -1338,7 +1491,10 @@ def test_the_pie_chart_paints_its_slices_in_the_theme_s_colors_and_lists_them(
     assert _color_at(area, 0.25, 0.2) == background  # the hole
     votes = _pie(view.pies.votes)
     assert _color_at(votes.area, 0.3, 0.5) == "#228833"  # the app's color
-    assert votes.height() == 160
+    assert votes.height() == 160 + TOOLBAR_HEIGHT
+    view.pies.votes.show_toolbar = False
+    assert not votes.toolbar.isVisible()
+    qtbot.waitUntil(lambda: votes.height() == 160)
 
     palette = area.palette()
     palette.setColor(QPalette.ColorRole.Window, QColor("#202020"))
@@ -1419,7 +1575,7 @@ def test_the_pie_chart_s_menu_saves_its_image(
         assert "Rent: 500 (50%)" in (tmp_path / name).read_text()
 
 
-def test_without_matplotlib_the_pie_chart_has_no_menu(
+def test_without_matplotlib_the_pie_chart_has_no_menu_nor_an_empty_toolbar(
     qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(chartimage, "is_available", lambda: False)
@@ -1427,6 +1583,8 @@ def test_without_matplotlib_the_pie_chart_has_no_menu(
     pie = _pie(_rendered_pies(qtbot).pies.votes)
 
     assert pie.actions() == []
+    assert not pie.toolbar.isVisible()
+    assert pie.height() == 160  # the view's own, without the toolbar's
 
 
 def _rendered_heatmaps(qtbot: QtBot) -> tuple[HeatmapsMainView, QHeatmap, QHeatmap]:
@@ -1696,7 +1854,10 @@ def test_a_heatmap_follows_the_palette(qtbot: QtBot) -> None:
 
 def test_a_heatmap_takes_the_height_it_is_given(qtbot: QtBot) -> None:
     view, pickups, _sweep = _rendered_heatmaps(qtbot)
-    assert pickups.height() == 300
+    assert pickups.height() == 300 + TOOLBAR_HEIGHT
+    view.heatmaps.pickups.show_toolbar = False
+    assert not pickups.toolbar.isVisible()
+    qtbot.waitUntil(lambda: pickups.height() == 300)
 
     view.heatmaps.pickups.height = None
 

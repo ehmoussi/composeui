@@ -23,10 +23,12 @@ from composeui.core.view import (
     BarSeries,
     ChartRegion,
     ChartView,
+    DragMode,
     HistogramSeries,
     LineSeries,
     ScatterSeries,
 )
+from composeui.qtcore.widgets.qcharttoolbar import TOOLBAR_HEIGHT, QChartToolbar
 from composeui.qtcore.widgets.qpenstyle import pen_style
 from composeui.qtcore.widgets.qplotbox import QPlotBox
 
@@ -34,7 +36,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     import numpy.typing as npt
-    from qtpy.QtGui import QMouseEvent
+    from qtpy.QtGui import QMouseEvent, QResizeEvent
     from qtpy.QtWidgets import QWidget
 
     from composeui.core.view import AnySeries, ReferenceLine, Series
@@ -149,6 +151,8 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
     series_toggled = QtSignal(str, bool)
     #: the user changed the part shown: the `ChartRegion` now, None for all the data
     region_changed = QtSignal(object)
+    #: the user changed what a drag does: the `DragMode` now
+    drag_mode_changed = QtSignal(object)
     #: whether `__init__` is done: pyqtgraph's own changes the palette before it is
     _is_built = False
     _anchor: QPointF | None = None
@@ -215,6 +219,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         plot.setClipToView(True)
         self._show_grid()
         self._add_hover()
+        self._add_toolbar()
         #: beside pyqtgraph's own Export, which stays for CSV; only with matplotlib, which
         #: draws the image
         self.save_image_action = QAction(self)
@@ -223,6 +228,30 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
             plot.getViewBox().menu.addAction(self.save_image_action)
         self._is_built = True
         self._apply_palette()
+
+    def _add_toolbar(self) -> None:
+        """Add the buttons over the plot, which leaves them its top (`show_toolbar`)."""
+        self.toolbar = QChartToolbar(self, moves=True, saves=chartimage.is_available())
+        self.toolbar.serve(self._box)
+        self.toolbar.save_requested.connect(self.save_image_requested.emit)
+        self._box.mode_changed.connect(self.drag_mode_changed.emit)
+        self.show_toolbar(shown=True)
+
+    def show_toolbar(self, *, shown: bool) -> None:
+        self.toolbar.setVisible(shown)
+        top = TOOLBAR_HEIGHT if shown else 0
+        # 1: pyqtgraph's own margin
+        self.getPlotItem().layout.setContentsMargins(1, 1 + top, 1, 1)
+
+    def set_drag_mode(self, mode: DragMode | None) -> None:
+        """Set what a drag does; None: pyqtgraph's own, which moves what the chart shows."""
+        self._box.set_drag_mode(mode or DragMode.PAN)
+
+    @override
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if self._is_built:
+            self.toolbar.setFixedWidth(self.width())
 
     def _add_hover(self) -> None:
         """Add the values at the cursor and the line under it, which follow the mouse."""

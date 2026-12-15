@@ -13,8 +13,9 @@ from typing_extensions import override
 
 from composeui.core import chartimage
 from composeui.core.colorscale import ColorScale
-from composeui.core.view import Axis, ChartRegion, HeatmapGrid, HeatmapView
+from composeui.core.view import Axis, ChartRegion, DragMode, HeatmapGrid, HeatmapView
 from composeui.qtcore.widgets.qchart import _tabular_font
+from composeui.qtcore.widgets.qcharttoolbar import QChartToolbar
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from composeui.qtcore.widgets.qplotbox import QPlotBox
 
@@ -121,6 +122,8 @@ class QHeatmap(QWidget):
     cell_clicked = QtSignal(int, int)
     #: the user changed the part shown: the `ChartRegion` now, None for all the cells
     region_changed = QtSignal(object)
+    #: the user changed what a drag does: the `DragMode` now
+    drag_mode_changed = QtSignal(object)
     #: whether `__init__` is done: pyqtgraph's own changes the palette before it is
     _is_built = False
 
@@ -140,6 +143,11 @@ class QHeatmap(QWidget):
         self._region: ChartRegion | None = None
         self._box = QPlotBox()
         self._box.user_changed.connect(self._tell_region)
+        self._box.mode_changed.connect(self.drag_mode_changed.emit)
+        self.toolbar = QChartToolbar(moves=True, saves=chartimage.is_available())
+        self.toolbar.serve(self._box)
+        self.toolbar.save_requested.connect(self.save_image_requested.emit)
+        layout.addWidget(self.toolbar)
         self.plot = pg.PlotWidget(viewBox=self._box)
         layout.addWidget(self.plot, 1)
         self.legend = QColorLegend()
@@ -228,6 +236,13 @@ class QHeatmap(QWidget):
         self._cells.set_cells(grid, colors, texts, inks)
         span = HeatmapView.color_range(grid, self._scale)
         self.legend.show_scale(self._scale, *(span or (None, None)))
+
+    def show_toolbar(self, *, shown: bool) -> None:
+        self.toolbar.setVisible(shown)
+
+    def set_drag_mode(self, mode: DragMode | None) -> None:
+        """Set what a drag does; None: pyqtgraph's own, which moves what the plot shows."""
+        self._box.set_drag_mode(mode or DragMode.PAN)
 
     def set_region(self, region: ChartRegion | None) -> None:
         """Show the app's `region`, None for all the cells."""

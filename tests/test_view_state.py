@@ -43,6 +43,7 @@ from composeui.core.view import (
     ColorScheme,
     ComboBoxView,
     DateRangeInputView,
+    DragMode,
     FloatInputMixin,
     FloatRangeSliderView,
     FloatSliderView,
@@ -608,6 +609,11 @@ def test_a_chart_s_region_takes_dates_and_isn_t_a_study_s() -> None:
 
     chart.region = ChartRegion()  # no range: all the data
     assert chart.region is None
+
+
+def test_a_chart_s_toolbar_and_its_drag_mode_aren_t_a_study_s() -> None:
+    chart = ChartView(show_toolbar=False, drag_mode=DragMode.PAN)
+    assert {"show_toolbar", "drag_mode"}.isdisjoint(CONVERTER.unstructure(chart))
 
 
 def test_what_a_region_can_t_outlive_clears_it() -> None:

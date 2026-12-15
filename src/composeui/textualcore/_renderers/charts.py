@@ -31,6 +31,10 @@ if TYPE_CHECKING:
     )
 
 
+#: what shows on a toolbar over a chart, with a mouse
+_TOOLBAR_FIELDS = ("show_toolbar", "drag_mode", "zoom_text", "pan_text", "reset_text")
+
+
 class ChartViewLike(ViewLike, Protocol):
     title: str
     x: Axis
@@ -73,6 +77,8 @@ class TextualChartRenderer(TextualWidgetRenderer[ChartViewLike, ComposeChart]):
                 "bar_mode": self._refresh_bar_mode,
                 "horizontal": self._refresh_horizontal,
                 "region": self._refresh_region,
+                # its keys do what a toolbar does, and it has no mouse
+                **dict.fromkeys(_TOOLBAR_FIELDS, self._ignore),
                 "save_image_text": self._refresh_save_image_text,
                 "height": self._refresh_height,
             }
@@ -83,6 +89,9 @@ class TextualChartRenderer(TextualWidgetRenderer[ChartViewLike, ComposeChart]):
         if self._rendered_object is None:
             self._rendered_object = ComposeChart()
             self._rendered_object.image_path_chosen.connect(self._save_image)
+
+    def _ignore(self, _view: ChartViewLike, _rendered_object: object, _value: object) -> None:
+        pass
 
     @staticmethod
     def _refresh_title(_view: ChartViewLike, rendered_object: ComposeChart, value: str) -> None:
@@ -213,6 +222,7 @@ class TextualPieChartRenderer(TextualWidgetRenderer[PieChartViewLike, ComposePie
                 "hole": self._refresh_hole,
                 "save_image_text": self._refresh_save_image_text,
                 "height": self._refresh_height,
+                "show_toolbar": self._ignore,
             }
         )
 
@@ -221,6 +231,9 @@ class TextualPieChartRenderer(TextualWidgetRenderer[PieChartViewLike, ComposePie
         if self._rendered_object is None:
             self._rendered_object = ComposePieChart()
             self._rendered_object.image_path_chosen.connect(self._save_image)
+
+    def _ignore(self, _view: PieChartViewLike, _rendered_object: object, _value: object) -> None:
+        pass
 
     @staticmethod
     def _refresh_title(
@@ -342,8 +355,8 @@ class TextualHeatmapRenderer(TextualWidgetRenderer[HeatmapViewLike, ComposeHeatm
                 "value_color": self._refresh_value_color,
                 "save_image_text": self._refresh_save_image_text,
                 "height": self._refresh_height,
-                # a terminal shows all the cells
-                "region": self._ignore,
+                # a terminal shows all the cells, and has no mouse: its keys do the rest
+                **dict.fromkeys(("region", *_TOOLBAR_FIELDS), self._ignore),
             }
         )
 
@@ -353,9 +366,7 @@ class TextualHeatmapRenderer(TextualWidgetRenderer[HeatmapViewLike, ComposeHeatm
             self._rendered_object = ComposeHeatmap()
             self._rendered_object.cells.image_path_chosen.connect(self._save_image)
 
-    def _ignore(
-        self, _view: HeatmapViewLike, _rendered_object: ComposeHeatmap, _value: object
-    ) -> None:
+    def _ignore(self, _view: HeatmapViewLike, _rendered_object: object, _value: object) -> None:
         pass
 
     @staticmethod

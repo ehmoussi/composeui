@@ -658,6 +658,14 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   );
 }
 
+/* a chart whose drag moves what it shows */
+[data-chart-drag="pan"]:not([data-chart-disabled]) .u-over {
+  cursor: grab;
+}
+[data-chart-drag="pan"]:not([data-chart-disabled]) .u-over:active {
+  cursor: grabbing;
+}
+
 /* a chart's x without a title: its value in the legend has no name, so no colon either */
 .u-inline.u-live .chart-unnamed th::after {
   content: none;

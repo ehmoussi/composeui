@@ -164,6 +164,8 @@ declare global {
     element: HTMLElement;
     spec: ChartSpec | HeatmapSpec;
     region: ChartRegion;
+    /* the region before the drag moving it, else the same: the one that the server knows */
+    settled: ChartRegion;
     /* the number of the app's last region that it showed */
     number: number;
   }

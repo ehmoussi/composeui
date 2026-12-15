@@ -25,8 +25,10 @@ from composeui.core.view import (
     BarMode,
     ChartRegion,
     ChartView,
+    DragMode,
     HeatmapView,
     LineStyle,
+    PieChartView,
     Scale,
     Series,
     Slice,
@@ -668,7 +670,11 @@ def test_without_matplotlib_the_page_draws_the_chart_s_png(
     tags = [tag for tag, _ in figure.descendants]
     assert "select" not in tags
     assert "a" not in tags
-    (button,) = [attributes for tag, attributes in figure.descendants if tag == "button"]
+    (button,) = [
+        attributes
+        for tag, attributes in figure.descendants
+        if tag == "button" and "data-chart-png" in attributes
+    ]
     assert button["data-chart-png"] == "Pressure Drop.png"
     address = f"/_composeui/widget/{chart_id}/image"
     assert chart_client.get(address, params={"session": _page_tag(page)}).status_code == 404
@@ -789,6 +795,78 @@ def test_the_app_s_region_is_sent_and_wins_over_the_user_s_late_one() -> None:
     log = ChartView(x=chart.y, series=chart.series, region=ChartRegion(x=(0, 4)))
     log.render(RendererType.WEB)
     assert _given_region(log)["x"] is None
+
+
+def _tools(view: ChartView | HeatmapView | PieChartView) -> dict[str, dict[str, str | None]]:
+    """Get the attributes of the buttons and the links over the view's figure, by their names."""
+    assert isinstance(view.renderer, (WebChartRenderer, WebHeatmapRenderer, WebPieChartRenderer))
+    figure = _element(view.renderer.to_html(), _widget_id(view.renderer))
+    return {
+        attributes.get("aria-label") or "": attributes  # Enlarge shows its text
+        for tag, attributes in figure.descendants
+        if tag in {"button", "a"}
+    }
+
+
+@pytest.mark.parametrize("new_view", _REGION_VIEWS)
+def test_the_toolbar_shows_what_a_drag_does_and_the_user_changes_it(
+    new_view: Callable[[], ChartView | HeatmapView],
+) -> None:
+    view = new_view()
+    view.render(RendererType.WEB)
+    renderer = view.renderer
+    assert isinstance(renderer, (WebChartRenderer, WebHeatmapRenderer))
+    plot_id = f"{_widget_id(renderer)}-plot"
+
+    def shown() -> tuple[str | None, str | None, str | None]:
+        tools = _tools(view)
+        drag = _element(renderer.to_html(), plot_id).attributes["data-chart-drag"]
+        return drag, tools["Zoom"]["aria-pressed"], tools["Pan"]["aria-pressed"]
+
+    assert list(_tools(view)) == ["Zoom", "Pan", "Reset View", "Save Image"]
+    assert shown() == ("zoom", "true", "false")  # what a drag does by itself on the web
+    assert "disabled" in _tools(view)["Reset View"]
+
+    with collect_dirty() as dirty:
+        renderer.dispatch("drag_mode", {"mode": "pan"})
+    # drawn again: an answer on its way may hold the figure of the mode before
+    assert list(dirty.values()) == [renderer]
+    assert (view.drag_mode, shown()) == (DragMode.PAN, ("pan", "false", "true"))
+    view.region = ChartRegion(x=(1, 2))
+    assert "disabled" not in _tools(view)["Reset View"]
+    for mode in ({}, {"mode": "turn"}):
+        with pytest.raises(UnsupportedEventError):
+            renderer.dispatch("drag_mode", mode)
+
+    view.is_enabled = False
+    with pytest.raises(UnsupportedEventError):
+        renderer.dispatch("drag_mode", {"mode": "zoom"})
+    plot = _element(renderer.to_html(), plot_id).attributes
+    assert "data-chart-disabled" in plot  # no gesture
+    disabled = [name for name, tool in _tools(view).items() if "disabled" in tool]
+    assert disabled == ["Zoom", "Pan", "Reset View"]  # the image stays
+    assert view.drag_mode is DragMode.PAN
+
+
+def _one_slice_pie() -> PieChartView:
+    return PieChartView(slices=[Slice("A", 1)])
+
+
+@pytest.mark.parametrize("new_view", [*_REGION_VIEWS, pytest.param(_one_slice_pie, id="pie")])
+def test_a_figure_without_its_toolbar_keeps_only_enlarge(
+    new_view: Callable[[], ChartView | HeatmapView | PieChartView],
+) -> None:
+    view = new_view()
+    view.can_enlarge = True
+    view.render(RendererType.WEB)
+    assert "Save Image" in _tools(view)
+
+    view.show_toolbar = False
+
+    assert isinstance(view.renderer, (WebChartRenderer, WebHeatmapRenderer, WebPieChartRenderer))
+    figure = _element(view.renderer.to_html(), _widget_id(view.renderer))
+    tools = [attributes for tag, attributes in figure.descendants if tag in {"button", "a"}]
+    assert ["data-enlarge" in tool for tool in tools] == [True]
 
 
 def test_a_click_on_the_chart_reaches_the_view() -> None:
@@ -955,7 +1033,11 @@ def test_the_pie_chart_is_an_svg_of_its_slices_in_the_series_colors_and_a_legend
 
     figure = _element(html, pie_id)
     assert figure.tag == "figure"
-    paths = [attributes for tag, attributes in figure.descendants if tag == "path"]
+    paths = [
+        attributes
+        for tag, attributes in figure.descendants
+        if tag == "path" and "style" in attributes  # not the toolbar's icon
+    ]
     fills = [re.search(r"fill: ([^;]+);", path["style"] or "") for path in paths]
     assert [fill.group(1) if fill else None for fill in fills] == [
         "var(--cui-series-0)",
@@ -981,7 +1063,11 @@ def test_the_pie_chart_is_an_svg_of_its_slices_in_the_series_colors_and_a_legend
     assert len(legend) == 4
     for text in shown:
         assert text in figure.text
-    (svg,) = [attributes for tag, attributes in figure.descendants if tag == "svg"]
+    (svg,) = [
+        attributes
+        for tag, attributes in figure.descendants
+        if tag == "svg" and "role" in attributes  # not the toolbar's icon
+    ]
     assert svg["aria-label"] == (
         "Expenses: Rent 500 (50%), Food 250 (25%), Transport 100 (10%), Other 150 (15%)"
     )
@@ -989,9 +1075,13 @@ def test_the_pie_chart_is_an_svg_of_its_slices_in_the_series_colors_and_a_legend
     assert "Expenses" in figure.text
 
     votes, votes_id = _pie_html(main_view, "votes")
-    votes_svg = _element(votes, votes_id).descendants
-    assert "height: 160px" in next(a["style"] or "" for tag, a in votes_svg if tag == "svg")
-    assert "fill: #228833;" in next(a["style"] or "" for tag, a in votes_svg if tag == "path")
+    styles = {
+        tag: attributes["style"] or ""
+        for tag, attributes in reversed(_element(votes, votes_id).descendants)
+        if "style" in attributes  # not the toolbar's icon
+    }
+    assert "height: 160px" in styles["svg"]
+    assert "fill: #228833;" in styles["path"]  # the first slice's
 
 
 def test_a_pie_chart_shows_a_whole_turn_and_its_text_as_set() -> None:
@@ -1005,7 +1095,11 @@ def test_a_pie_chart_shows_a_whole_turn_and_its_text_as_set() -> None:
     html, pie_id = _pie_html(main_view, "votes")
 
     figure = _element(html, pie_id)
-    (path,) = [attributes for tag, attributes in figure.descendants if tag == "path"]
+    (path,) = [
+        attributes
+        for tag, attributes in figure.descendants
+        if tag == "path" and "style" in attributes  # not the toolbar's icon
+    ]
     # a whole turn in two halves, by the bottom: one arc from a point to itself draws none
     assert path["d"] == (
         "M 0.00000 -1.00000 A 1 1 0 0 1 0.00000 1.00000 A 1 1 0 0 1 0.00000 -1.00000 L 0 0 Z"
@@ -1210,6 +1304,8 @@ def test_without_matplotlib_a_heatmap_has_no_image_to_download(
     (main_view,) = heatmap_views
     heatmap_id = _widget_id(main_view.heatmaps.pickups.renderer)
 
-    tags = [tag for tag, _ in _element(page, heatmap_id).descendants]
+    figure = _element(page, heatmap_id)
 
-    assert ("a" not in tags, "button" not in tags) == (True, True)
+    assert "a" not in [tag for tag, _ in figure.descendants]
+    buttons = [attributes for tag, attributes in figure.descendants if tag == "button"]
+    assert [button["aria-label"] for button in buttons] == ["Zoom", "Pan", "Reset View"]

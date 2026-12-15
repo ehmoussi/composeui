@@ -284,7 +284,7 @@
         // a move within the slop is a click: no zoom (uPlot drags from `dist` pixels). A
         // flat drag selects along one axis, one past `uni` pixels across both a rectangle
         drag: { x: true, y: true, uni: FLAT_DRAG, dist: CLICK_SLOP + 1, setScale: false },
-        bind: { dblclick: zoomOut },
+        bind: { dblclick: zoomOut, mousedown: startZoom },
       },
       scales: scales,
       axes: axes,
@@ -383,7 +383,7 @@
         points: { show: false },
         // a move within the slop is a click: no zoom
         drag: { x: true, y: true, uni: FLAT_DRAG, dist: CLICK_SLOP + 1, setScale: false },
-        bind: { dblclick: zoomOut },
+        bind: { dblclick: zoomOut, mousedown: startZoom },
       },
       scales: {
         x: { time: false, range: rangeShown(whole(spec.columns.edges), place, "x", false) },
@@ -945,7 +945,8 @@
     var waits = region.y !== null && region.y2 === null && y2Axis(spec) !== "";
     /** @type {ChartPlace} */
     var place = {
-      element: element, spec: spec, region: waits ? WHOLE : region, number: given.number,
+      element: element, spec: spec, region: waits ? WHOLE : region, settled: region,
+      number: given.number,
     };
     var options = "heatmap" in spec
       ? heatmapOptions(element, spec, element.clientWidth, place)
@@ -963,10 +964,12 @@
       showRegion(chart, region);
     }
     updateImageLink(element, chart);
+    updateReset(chart);
     if (!("heatmap" in spec)) {
       postRanges(place, chart);
       postToggles({ place: place, spec: spec }, chart);
     }
+    moveWithDrag(place, chart);
     postClicks(place, chart);
   }
   /* a chart swapped for an element of the same version: moved into it, its legend after it,
@@ -1000,9 +1003,11 @@
     if (given.number !== place.number) {
       place.number = given.number;
       place.region = withY2(chart, { x: given.x, y: given.y, y2: null });
+      place.settled = place.region;
     }
     chart.setData(chartData(drawn));
     updateImageLink(element, chart);
+    updateReset(chart);
   }
   /* each value of the legend as wide as the widest it has shown: a value of other digits
      at the cursor, e.g. a minus sign or an exponent, would move its neighbours */
@@ -1035,7 +1040,7 @@
         : Math.max(0, Math.min(rect.width, event.clientX - rect.left));
     }
     over.addEventListener("pointerdown", function (event) {
-      if (!event.shiftKey || event.button !== 0 || drag !== null) return;
+      if (!event.shiftKey || event.button !== 0 || drag !== null || dragMode(place) === "") return;
       event.preventDefault();
       over.setPointerCapture(event.pointerId);
       drag = { id: event.pointerId, start: position(event) };
@@ -1102,6 +1107,114 @@
     });
   }
 
+  /* what a drag does: "zoom" or "pan"; "" while the view is disabled, which takes no gesture */
+  /** @param {{element: HTMLElement}} place */
+  function dragMode(place) {
+    var data = place.element.dataset;
+    return "chartDisabled" in data ? "" : data.chartDrag;
+  }
+  /* uPlot's own drag, which selects what to zoom into: in that mode alone */
+  /** @type {uPlot.Cursor.MouseListenerFactory} */
+  function startZoom(chart, _target, handler) {
+    return function (event) {
+      if (event.button === 0 && dragMode(placeOf(chart)) === "zoom") handler(event);
+      return null;
+    };
+  }
+  /* in the mode "pan", a drag moves what the plot shows, each axis by as much of the plot as
+     the mouse crossed, from the ranges at its start; an axis that it never left the slop
+     along stays as it was. Posted once, at its end */
+  /** @param {ChartPlace} place @param {uPlot} chart */
+  function moveWithDrag(place, chart) {
+    var over = chart.over;
+    var isTurned = chartScales(chart).x.ori === 1;
+    /** @typedef {{log: boolean, min: number, max: number, turn: number}} Start */
+    /** @type {{id: number, x: number, y: number, region: ChartRegion, frame: number,
+         moved: {x: boolean, y: boolean}, scales: Record<string, Start | null>} | null} */
+    var drag = null;
+    /** @type {{x: number, y: number}} where the mouse is */
+    var at = { x: 0, y: 0 };
+
+    /** @param {uPlot.Scale | undefined} scale @returns {Start | null} */
+    function start(scale) {
+      if (scale === undefined || !hasRange(scale)) return null;
+      return {
+        log: scale.distr === 3, min: /** @type {number} */ (scale.min),
+        max: /** @type {number} */ (scale.max), turn: scale.dir === -1 ? -1 : 1,
+      };
+    }
+    /** @param {Start | null | undefined} scale @param {number} part @returns {ChartRange | null} */
+    function movedRange(scale, part) {
+      if (!scale) return null;
+      var drawn = { distr: /** @type {1 | 3} */ (scale.log ? 3 : 1), min: scale.min, max: scale.max };
+      var low = valueAt(drawn, part * scale.turn);
+      var high = valueAt(drawn, 1 + part * scale.turn);
+      return isFinite(low) && isFinite(high) && low < high ? [low, high] : null;
+    }
+    /* the region where the mouse is; null while a click */
+    function regionAtMouse() {
+      if (drag === null) return null;
+      var right = at.x - drag.x;
+      var down = at.y - drag.y;
+      var isFirst = !drag.moved.x && !drag.moved.y;
+      if (isFirst && Math.abs(right) + Math.abs(down) <= CLICK_SLOP) return null;
+      // the values follow the mouse: the ranges go the other way, a value down the plot lower
+      var across = -right / over.clientWidth;
+      var along = down / over.clientHeight;
+      if (Math.abs(right) > CLICK_SLOP) drag.moved[isTurned ? "y" : "x"] = true;
+      if (Math.abs(down) > CLICK_SLOP) drag.moved[isTurned ? "x" : "y"] = true;
+      var old = drag.region;
+      var x = drag.moved.x ? movedRange(drag.scales.x, isTurned ? along : across) : null;
+      var part = isTurned ? across : along;
+      var y = drag.moved.y ? movedRange(drag.scales.y, part) : null;
+      return {
+        x: x === null ? old.x : x,
+        y: y === null ? old.y : y,
+        y2: y === null ? old.y2 : movedRange(drag.scales.y2, part),
+      };
+    }
+    function show() {
+      var region = regionAtMouse();
+      if (drag !== null) drag.frame = 0;
+      if (region !== null) drawRegion(chart, region);
+    }
+    function end() {
+      if (drag === null) return;
+      cancelAnimationFrame(drag.frame);
+      var region = regionAtMouse();
+      drag = null;
+      if (region !== null) changeRegion(chart, region);
+    }
+    over.addEventListener("pointerdown", function (event) {
+      // Shift selects a range (`postRanges`)
+      if (event.defaultPrevented || event.button !== 0 || dragMode(place) !== "pan") return;
+      if (drag !== null) return;
+      var scales = chartScales(chart);
+      at = { x: event.clientX, y: event.clientY };
+      drag = {
+        id: event.pointerId, x: at.x, y: at.y, region: place.region, frame: 0,
+        moved: { x: false, y: false },
+        scales: { x: start(scales.x), y: start(scales.y), y2: start(scales.y2) },
+      };
+      over.setPointerCapture(event.pointerId);
+    });
+    over.addEventListener("pointermove", function (event) {
+      if (drag === null || drag.id !== event.pointerId) return;
+      if ((event.buttons & 1) === 0) {
+        end();  // released out of the plot, whose element a swap moved: the capture was lost
+        return;
+      }
+      at = { x: event.clientX, y: event.clientY };
+      if (drag.frame === 0) drag.frame = requestAnimationFrame(show);
+    });
+    over.addEventListener("pointerup", function (event) {
+      if (drag === null || drag.id !== event.pointerId) return;
+      at = { x: event.clientX, y: event.clientY };
+      end();
+    });
+    over.addEventListener("pointercancel", end);
+  }
+
   /* a click on the plot posts its point, in the axes' values (see `WebChartRenderer`);
      not the end of a drag, which zooms */
   var CLICK_SLOP = 3;
@@ -1126,7 +1239,7 @@
     };
     // a click, then: pressed here, and the mouse moved within the slop, if at all
     chart.over.addEventListener("click", function (event) {
-      if (down === null) return;
+      if (down === null || dragMode(place) === "") return;
       down = null;
       var figure = /** @type {HTMLElement} */ (place.element.closest("figure"));
       // a horizontal chart's x down its side, its y along the bottom
@@ -1169,6 +1282,37 @@
     var address = /** @type {string} */ (link.getAttribute("href"));
     link.setAttribute("href", address.split("?")[0] + "?" + query);
   }
+  /* the way back to all the data, only from a part of it */
+  /** @param {uPlot} chart */
+  function updateReset(chart) {
+    var place = placeOf(chart);
+    var figure = /** @type {HTMLElement} */ (place.element.closest("figure"));
+    var button = /** @type {HTMLButtonElement | null} */ (
+      figure.querySelector("[data-chart-reset]")
+    );
+    if (button === null) return;
+    button.disabled = !isZoomed(place.region) || dragMode(place) === "";
+  }
+  /* the toolbar's buttons. A mode shows at the click: htmx posts it, and the answer draws the
+     figure again */
+  document.addEventListener("click", function (event) {
+    var target = /** @type {Element} */ (event.target);
+    var button = target.closest("[data-chart-mode], [data-chart-reset]");
+    if (!(button instanceof HTMLElement)) return;
+    var figure = /** @type {HTMLElement} */ (button.closest("figure"));
+    var element = /** @type {HTMLElement} */ (figure.querySelector("[data-chart]"));
+    var mode = button.dataset.chartMode;
+    if (mode === undefined) {
+      var chart = charts.get(element);
+      if (chart) changeRegion(chart, WHOLE);
+      return;
+    }
+    element.dataset.chartDrag = mode;
+    figure.querySelectorAll("[data-chart-mode]").forEach(function (other) {
+      other.setAttribute("aria-pressed", String(other === button));
+      other.classList.toggle("btn-active", other === button);
+    });
+  });
   document.addEventListener("change", function (event) {
     var target = /** @type {HTMLElement} */ (event.target);
     if (!("chartFormat" in target.dataset)) return;
@@ -1331,13 +1475,14 @@
     return typeof scale.min === "number" && typeof scale.max === "number";
   }
   /* how far along a scale's range a value is, from 0 to 1, and back */
-  /** @param {uPlot.Scale} scale @param {number} value */
+  /** @typedef {{distr?: uPlot.Scale["distr"], min?: number, max?: number}} Drawn */
+  /** @param {Drawn} scale @param {number} value */
   function partAt(scale, value) {
     var place = scale.distr === 3 ? Math.log10 : Number;
     var low = place(/** @type {number} */ (scale.min));
     return (place(value) - low) / (place(/** @type {number} */ (scale.max)) - low);
   }
-  /** @param {uPlot.Scale} scale @param {number} part */
+  /** @param {Drawn} scale @param {number} part */
   function valueAt(scale, part) {
     var log = scale.distr === 3;
     var place = log ? Math.log10 : Number;
@@ -1347,9 +1492,17 @@
   }
   /** @param {uPlot} chart @param {ChartRegion} region */
   function showRegion(chart, region) {
-    placeOf(chart).region = withY2(chart, region);
+    drawRegion(chart, withY2(chart, region));
+    var place = placeOf(chart);
+    place.settled = place.region;
+  }
+  /* the same, which the next move of the mouse changes */
+  /** @param {uPlot} chart @param {ChartRegion} region */
+  function drawRegion(chart, region) {
+    placeOf(chart).region = region;
     // each scale asks its range again (see `rangeShown`)
     chart.setData(chart.data);
+    updateReset(chart);
   }
   /* the region that the user's gesture ends at: shown, then posted with the number of the
      app's last one shown. The server drops it if the app set another since */
@@ -1428,7 +1581,10 @@
   /** @param {uPlot} chart @returns {(event: MouseEvent) => null} */
   function zoomOut(chart) {
     return function (event) {
-      if (event.button === 0 && isZoomed(placeOf(chart).region)) changeRegion(chart, WHOLE);
+      var place = placeOf(chart);
+      if (event.button === 0 && isZoomed(place.region) && dragMode(place) !== "") {
+        changeRegion(chart, WHOLE);
+      }
       return null;
     };
   }
@@ -1436,7 +1592,8 @@
   /** @param {uPlot} chart @returns {ChartLeft} */
   function leftBy(chart) {
     var place = placeOf(chart);
-    return { number: place.number, region: place.region, y2Axis: y2Axis(place.spec) };
+    // a drag that the swap stops, not told to the server, leaves nothing
+    return { number: place.number, region: place.settled, y2Axis: y2Axis(place.spec) };
   }
   /* a chart's scales: the x and the y, which every chart has, and the second y */
   /** @param {uPlot} chart @returns {ChartScales} */

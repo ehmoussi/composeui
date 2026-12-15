@@ -297,6 +297,18 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   the regions that the app set. A swap with the same number keeps the page's region, which the
   user may have changed since. Another number takes the app's. A post carries the number that
   the page showed: the server drops the region of an older one, because the app's came after.
+- **A chart's toolbar.** The element of the plot holds what a drag does (`data-chart-drag`), also
+  when the toolbar is hidden. A disabled plot takes no gesture (`data-chart-disabled`). A click on
+  Zoom or Pan changes it in the page at once, and posts `drag_mode`. The server answers with the
+  figure, though the page shows the mode already: an answer on its way, drawn before the click,
+  would else leave the page in the other mode. uPlot has no pan. Its own drag starts in the mode
+  `zoom` alone (`startZoom`), and `moveWithDrag` moves each axis by the part of the plot that the
+  mouse crossed, a log axis in its logs, once per frame. It posts the region at the end of the drag.
+  A swap that draws the chart again in the middle of a drag goes back to the last region that the
+  server knows (`ChartPlace.settled`).
+- **A chart's log ticks.** uPlot starts the ticks of a log axis at the start of its range, which
+  gives ticks that are not round, or no end to them. `logTicks` gives them instead: the digits of
+  each power of 10, or even steps when the range holds few of these.
 - **A chart's colors.** The series take the stylesheet's `--cui-series-0` to `--cui-series-7`,
   a copy of `chartcolors.SERIES_COLORS` that a test checks: as CSS variables, they follow the
   light or the dark theme, as the browser or the header's Theme menu picks it, without the
@@ -353,8 +365,8 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   sends each value's color (`inks`), and the script writes a value only where it fits its
   cell: only the page knows the cell's size in pixels. The server sends every value's text,
   also when the cells write none: the legend shows the hovered cell's, which `cellAt` finds as
-  `HeatmapGrid.cell_at` does. A swap keeps the region: the
-  core clears it as the cells' edges change (`_fit_new_cells`). A click
+  `HeatmapGrid.cell_at` does. A swap keeps the region: the core clears it as the cells' edges
+  change (`_fit_new_cells`). A click
   posts its point in the axes' values, and the server finds the cell.
 - **A text editor's Copy all and Save.** `page.js` copies the `<textarea>`'s value, and saves
   it as a file made in the page (a `Blob` URL with the `download` name of `export_filename`),

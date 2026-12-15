@@ -7,7 +7,8 @@ legend. The chart draws its series over the same axes. A NaN is a point that the
 not draw.
 
 These sections cover the kinds of chart, axes and reference lines, colors, what each backend
-draws, the part shown, hidden series, clicks, pie charts, heatmaps, and report images.
+draws, the part shown, the toolbar, hidden series, clicks, pie charts, heatmaps, and report
+images.
 
 ```python
 from composeui.core.view import Axis, ChartView, Series, child
@@ -396,17 +397,17 @@ plot and legend. These are the exceptions:
 
 `height` sets the height of the chart on screen, in pixels, for example to keep the
 proportions of a shape. A terminal row is about 16 pixels. `None`, the default, leaves the
-height to the backend.
+height to the backend. On Qt, the [toolbar](#the-toolbar) adds its own height, 29 pixels.
 
 ## What each backend draws
 
 - **Qt** draws the chart with [pyqtgraph](https://www.pyqtgraph.org/) (in the `pyside6` extra).
-  The mouse zooms and pans. A double click, or "View All" in the context menu, shows all the
-  data again. When the user hovers over the chart, it shows the value of each series at the
-  cursor.
+  A drag moves what the chart shows, or zooms, as the [toolbar](#the-toolbar) says. The wheel
+  zooms. A double click, or "View All" in the context menu, shows all the data again. When the
+  user hovers over the chart, it shows the value of each series at the cursor.
 - **The web** draws the chart with [uPlot](https://github.com/leeoniya/uPlot). The page loads
-  uPlot once it shows a chart. A drag zooms: flat along an axis, it zooms that axis, and
-  diagonal, it zooms into a rectangle. A double click zooms back out. The legend shows the
+  uPlot once it shows a chart. A drag zooms, or moves what the chart shows, as the
+  [toolbar](#the-toolbar) says. A double click zooms back out. The legend shows the
   values at the cursor. Before the server sends a long series, it thins the series to the
   extremes of each bucket of its points.
 - **Textual** draws the chart with `textual-plotext` (in the `tui` extra). The user cannot zoom or
@@ -467,6 +468,49 @@ pressure.region_changed.connect(follow_pressure)
 A `HeatmapView` has the same `region`, with the two ranges in the values of its labels when they
 are numbers. A `grid` with other cells clears it. Qt and the web show the region, and Textual shows
 it on a `ChartView` only.
+
+## The toolbar
+
+On Qt and the web, a `ChartView` and a `HeatmapView` have a row of buttons over them. Each one is
+an icon, named by its tooltip:
+
+- **Zoom.** A drag zooms into what the mouse crosses. Flat along an axis, it zooms that axis.
+  Diagonal, it zooms into a rectangle.
+- **Pan.** A drag moves what the chart shows.
+- **Reset View.** It shows all the data again, as a double click does. It is enabled only when the
+  chart shows a part of the data.
+- **Save Image.** It saves the chart as a [report image](#report-images).
+
+`drag_mode` is what a drag does: `DragMode.ZOOM` or `DragMode.PAN`. The buttons change it, and so
+can the app. The default, `None`, leaves it to the backend: a drag moves what a chart shows on Qt,
+and zooms on the web. A click, and Shift with a drag, act the same in both modes. A
+study does not save `drag_mode`. It comes back with the session, as `region` does.
+
+Set `show_toolbar=False` to hide the buttons, for example for buttons of the app's own:
+
+```python
+from composeui.core.view import ButtonView, ChartView, DragMode, MainView, child, define_view
+
+
+@define_view
+class FlowMainView(MainView):
+    flow: ChartView = child(ChartView, title="Flow", show_toolbar=False, drag_mode=DragMode.ZOOM)
+    show_all: ButtonView = child(ButtonView, text="Show all")
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.show_all.clicked.connect(self.reset)
+
+    def reset(self) -> None:
+        self.flow.region = None
+```
+
+Without its toolbar, a chart still zooms with the mouse, and Qt keeps its context menu. The
+button of [`can_enlarge`](building-views.md#enlarge-a-view) also stays. `zoom_text`, `pan_text`,
+`reset_text` and `save_image_text` are the names of the buttons, which are translated.
+
+A `PieChartView` has Save Image alone in its toolbar. Textual has no toolbar: the `s` key saves
+the image.
 
 ## Hide series
 
@@ -558,6 +602,8 @@ expenses: PieChartView = child(
   that the values of a job never make the chart fail.
 - **The legend.** It names each slice with its value and its share, for example "Rent: 500
   (59%)". A value that is a whole number shows without decimals.
+- **Its toolbar.** It has Save Image alone, and `show_toolbar=False` hides it (see
+  [The toolbar](#the-toolbar)).
 - **Colors.** Each backend colors the slices in the order of the series' colors, as a chart's,
   and the rest in gray. A slice with a `color` of its own, as `#rrggbb`, has that color in every
   theme.
@@ -630,11 +676,12 @@ pickups: HeatmapView = child(
 Set a new `grid` to draw the heatmap again. A grid of the same cells keeps the user's zoom,
 which `region` holds (see [The part shown](#the-part-shown)).
 
-- **Qt** draws the cells over [pyqtgraph](https://www.pyqtgraph.org/) axes. The mouse zooms and
-  pans, and a double click shows all the cells again.
-- **The web** draws the cells over [uPlot](https://github.com/leeoniya/uPlot) axes. A drag zooms
-  as on a chart, and a double click zooms back out. The legend under the plot shows the cell
-  under the pointer.
+- **Qt** draws the cells over [pyqtgraph](https://www.pyqtgraph.org/) axes. A drag moves what the
+  heatmap shows, or zooms, as its [toolbar](#the-toolbar) says. A double click shows all the
+  cells again.
+- **The web** draws the cells over [uPlot](https://github.com/leeoniya/uPlot) axes. A drag zooms,
+  or moves what the heatmap shows, as its [toolbar](#the-toolbar) says. A double click zooms back
+  out. The legend under the plot shows the cell under the pointer.
 - **Textual** draws each cell as colored characters, as large as the room allows, without zoom.
 - **The legend** of the colors is under the cells on each backend, as a `ColorLegendView` shows
   it.
@@ -666,10 +713,10 @@ figure = chart_figure(chart)  # a Matplotlib `Figure`, to annotate before saving
 
 Each backend offers this as Save Image. Its text is translated like the other built-in text.
 
-- **Qt** offers it in the context menu of the chart, at the region shown.
-- **The web** offers it in the corner of the figure, with a format to pick, at the user's zoom.
+- **Qt** offers it in the toolbar and in the context menu of the chart, at the region shown.
+- **The web** offers it in the toolbar, with a format to pick, at the user's zoom.
 - **Textual** offers it with the `s` key on a chart or a heatmap.
 
-Without the `report` extra, Qt keeps the Export of pyqtgraph, and the web page draws a PNG
-of the chart itself. A pie chart then has no Save Image on any backend, and a heatmap no
-image.
+Without the `report` extra, the toolbar of Qt has no Save Image, and the context menu keeps the
+Export of pyqtgraph. The web page draws a PNG of the chart itself. A pie chart then has no Save
+Image on any backend, nor a toolbar on Qt, and a heatmap no image.

@@ -26,6 +26,12 @@ backends' modules included, can change in any release without an entry here.
   the field, at its right, such as "MHz", on Qt, Textual and the web. The unit is never part of
   `value` or of the text that the field reports, and a study does not save it.
 
+- On Qt and the web, a `ChartView` and a `HeatmapView` have a toolbar: Zoom, Pan, Reset View and
+  Save Image. On Qt, a drag can then zoom into a rectangle. On the web, a drag can then move what
+  the chart shows. `drag_mode` (`DragMode.ZOOM` or `DragMode.PAN`) holds what a drag does. A
+  `PieChartView` has Save Image alone. `show_toolbar=False` hides the toolbar. On Qt, it adds 29
+  pixels to the `height` of the view.
+
 - `ChartView.region` and `HeatmapView.region` hold the part shown, a `ChartRegion` of an `x` and a
   `y` range. The app reads where the user zoomed, sets a region to zoom, and `None` to show all the
   data. `region_changed` tells each zoom or move of the user's, on Qt and the web. Textual shows
@@ -555,8 +561,11 @@ backends' modules included, can change in any release without an entry here.
 
 - On the web, a drag on a chart zooms into a rectangle when it is diagonal, and along one axis when
   it is flat. A chart of categories zooms too. Before, a drag zoomed the x axis of numbers only.
-  A flat drag on a heatmap zooms along one axis too.
-  New bounds, or another scale, of an axis show over the user's zoom, as on Qt.
+  A flat drag on a heatmap zooms along one axis too. New bounds, or another scale, of an axis show
+  over the user's zoom, as on Qt.
+
+- On the web, Save Image over a chart, a heatmap or a pie chart is an icon, named by its tooltip. A
+  disabled chart or heatmap takes no zoom, as on Qt.
 
 - Each kind of chart series has its own class, with the options of that kind only:
   `LineSeries` (with `fill`, `fill_color` and `step`), `ScatterSeries`, `BarSeries` and

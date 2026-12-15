@@ -13,6 +13,7 @@ from typing_extensions import override
 from composeui.core import chartimage
 from composeui.core.chartcolors import slice_color
 from composeui.core.view import PieChartView
+from composeui.qtcore.widgets.qcharttoolbar import QChartToolbar
 from composeui.qtcore.widgets.qplaintext import plain_label, plain_tool_tip
 
 if TYPE_CHECKING:
@@ -150,13 +151,16 @@ class QPieChart(QWidget):
     Its context menu saves its image, with matplotlib.
     """
 
-    #: the user asked for the chart's image, from its context menu's Save Image
+    #: the user asked for the chart's image, from its toolbar or its context menu
     save_image_requested = QtSignal()
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        self.toolbar = QChartToolbar(moves=False, saves=chartimage.is_available())
+        self.toolbar.save_requested.connect(self.save_image_requested.emit)
+        layout.addWidget(self.toolbar)
         self.title = plain_label()
         self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title.setVisible(False)
@@ -168,6 +172,10 @@ class QPieChart(QWidget):
         if chartimage.is_available():  # matplotlib draws the image
             self.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
             self.addAction(self.save_image_action)
+
+    def show_toolbar(self, *, shown: bool) -> None:
+        """Show the toolbar, unless it has no button: matplotlib draws the image."""
+        self.toolbar.setVisible(shown and chartimage.is_available())
 
     def set_title(self, title: str) -> None:
         """Show `title` over the pie; an empty one hides it."""
