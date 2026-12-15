@@ -363,7 +363,8 @@ class Mesh:
         have the same surfaces.
         """
         if self._digest is None:
-            parts = [self._points.data]
+            # the count of kinds tells where the groups start: one can have a kind's name
+            parts = [self._points.data, memoryview(str(len(self._cells)).encode())]
             for kind, indices in self._cells.items():
                 parts += [memoryview(kind.value.encode()), indices.data]
             for name, numbers in self._groups.items():

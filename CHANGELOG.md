@@ -867,6 +867,10 @@ backends' modules included, can change in any release without an entry here.
   such as a click on a choice as soon as a search shows it. Before, the page lost it during the
   first 20 ms or more.
 
+- On the web, a `MeshView` shows a new mesh whose cells replace a group of the same name and
+  numbers, such as "tetra". Before, both meshes had the same `Mesh.digest`, so the page kept the
+  old surfaces.
+
 - On the web, the Open action of a `FileMenu` on a page or a tab shown later, or in a list's record
   added later, offers the app's files only. Before, its file picker offered every file.
 

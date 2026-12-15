@@ -714,6 +714,10 @@ def test_a_mesh_s_digest_names_its_content_and_survives_a_pickle() -> None:
         Mesh(np.array(_POINTS) * 2, {CellType.TETRA: [[0, 1, 2, 3]]}, {"volume": [0]}),
     ]
     assert len({_TETRA.digest, *(mesh.digest for mesh in others)}) == 5
+    # a group can have the name of a kind of cells, and its numbers be those of a cell's points
+    lines = {CellType.LINE: [[0, 1], [1, 2], [2, 3], [3, 0]]}
+    grouped = Mesh(_POINTS, lines, {"tetra": [0, 1, 2, 3]})
+    assert grouped.digest != Mesh(_POINTS, {**lines, CellType.TETRA: [[0, 1, 2, 3]]}).digest
 
 
 def _with_field(name: str, values: Any, on: FieldLocation = FieldLocation.POINTS) -> Mesh:
