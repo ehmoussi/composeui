@@ -142,6 +142,7 @@ class QtSourceTableRenderer(QtWidgetRenderer[SourceTableViewLike, QDataFilterTab
         self._refresh_dispatcher.update(
             {
                 "source": self._refresh_source,
+                "headers": self._refresh_headers,
                 "row_count": self._reset,
                 "column_formats": self._repaint,
                 "column_colors": self._repaint,
@@ -199,6 +200,15 @@ class QtSourceTableRenderer(QtWidgetRenderer[SourceTableViewLike, QDataFilterTab
         cls._refresh_filterable_columns(view, rendered_object, view.filterable_columns)
         cls._refresh_filters(view, rendered_object, view.filters)
         cls._reset(view, rendered_object, value)
+
+    @classmethod
+    def _refresh_headers(
+        cls, view: SourceTableViewLike, rendered_object: QDataFilterTable, _value: Any
+    ) -> None:
+        """Show the headers in a new language, in the bar too, and the same rows read again."""
+        cls._refresh_filterable_columns(view, rendered_object, view.filterable_columns)
+        cls._refresh_filters(view, rendered_object, view.filters)
+        rendered_object.table.data_model.relabel()
 
     @staticmethod
     def _reset(view: SourceTableViewLike, rendered_object: QDataFilterTable, _value: Any) -> None:

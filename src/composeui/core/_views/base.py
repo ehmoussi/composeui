@@ -96,6 +96,9 @@ UI_TEXT = "ui_text"
 #: is saved and opened again, idle on the web (`WebSettings.session_idle`) or across a
 #: ``--reload``: where the user is, such as the tab shown, not study data
 SESSION = "session"
+#: Field metadata key for a private field that holds an app's data, not the view's text: a
+#: change of language leaves it as it is
+_DATA = "data"
 #: what applying structurally wrong state can raise (from cattrs or a field's own
 #: conversion, e.g. ``float("abc")``)
 _BAD_STATE_ERRORS = (
@@ -223,6 +226,8 @@ def _retranslate(view: View, translate: Translate) -> None:
         _retranslate(child, translate)
     view._tr = translate  # noqa: SLF001 (set as the views are translated)
     for f in view_fields(type(view)):
+        if f.metadata.get(_DATA, False):
+            continue
         value = getattr(view, f.name)
         translated = translate_again(value, translate)
         if translated is value:
@@ -234,6 +239,7 @@ def _retranslate(view: View, translate: Translate) -> None:
             set_value(view, f.name, translated)
         else:
             setattr(view, f.name, translated)
+    view._show_language()  # noqa: SLF001 (View's hook for this)
     view.retranslate()
     view._check_again()  # noqa: SLF001 (View's hook for this)
 
@@ -819,6 +825,12 @@ class View:
         Called once while the view is built, before the rest of `__attrs_post_init__`. Then
         `MainView.set_language` calls it on every view once their text is translated,
         children before their parent.
+        """
+
+    def _show_language(self) -> None:
+        """Show again what the view reads in the language, but keeps in no field of its own.
+
+        `MainView.set_language` calls it once the fields are translated, before `retranslate`.
         """
 
     def _check_again(self) -> None:

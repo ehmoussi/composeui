@@ -1971,7 +1971,14 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         self._refresh_dispatcher.update(
             {
                 **dict.fromkeys(
-                    ("source", "texts", "filter_texts", "filterable_columns", "export_filename"),
+                    (
+                        "source",
+                        "headers",
+                        "texts",
+                        "filter_texts",
+                        "filterable_columns",
+                        "export_filename",
+                    ),
                     self._mark_dirty,
                 ),
                 "row_count": self._reorder,

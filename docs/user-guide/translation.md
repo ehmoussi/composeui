@@ -58,6 +58,12 @@ base language (`fr.json`). Text that no catalog translates shows as written.
   (`self.tr("Name") + ":"`, an f-string, `str.join`). For text that a view builds from other
   text, override `retranslate`. It runs once when the view is built, then on each change of
   language, once the text is translated.
+- **The cells of a `SourceTableView` and a `RecordTableView` show the text of their records.**
+  Their headers and filters follow the language, but a record keeps the text that it was built
+  with. To translate the cells, give the table new records in `retranslate`, for example
+  `self.source.records = [...]` for a `ListSource`. The search, the filters, and the sort then
+  use the text shown. A `SourceTableView` reads its source again on each change of language, so
+  a source that translates its text as it is read needs no new records.
 - **A choice keeps its value.** The value stays selected when its labels change. A study
   saves it by a key that no language changes: the name of an enum member, a string value
   itself, else its position.

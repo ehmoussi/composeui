@@ -53,9 +53,9 @@ class QSourceTableModel(QAbstractTableModel):
 
     Qt asks for the cells it draws, and the view reads them from its source a window at
     a time. `reset` shows a new order of the rows; `repaint` the same rows, formatted or
-    selected again. The rows' headers are their positions, from 1. A selected row has the
-    palette's highlight colors; else a cell of a colored column has its color, its text
-    black or white on it.
+    selected again; `relabel` new headers over the same rows. The rows' headers are their
+    positions, from 1. A selected row has the palette's highlight colors; else a cell of a
+    colored column has its color, its text black or white on it.
 
     Qt asks for each cell's text and colors apart: the model keeps the row it read last.
     So the view formats each row drawn once, not once a cell and a role.
@@ -80,6 +80,12 @@ class QSourceTableModel(QAbstractTableModel):
         if self.rowCount() > 0 and self.columnCount() > 0:
             last = self.index(self.rowCount() - 1, self.columnCount() - 1)
             self.dataChanged.emit(self.index(0, 0), last)
+
+    def relabel(self) -> None:
+        """Show new headers over the same columns, and the same rows read again."""
+        if self.columnCount() > 0:
+            self.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, self.columnCount() - 1)
+        self.repaint()
 
     @override
     def rowCount(self, parent: _Index = QModelIndex()) -> int:  # noqa: B008 (Qt's default parent)

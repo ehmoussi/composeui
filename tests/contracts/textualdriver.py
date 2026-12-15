@@ -7,7 +7,9 @@ from typing import TYPE_CHECKING, Any, Literal, Optional, cast
 
 from rich.style import Style
 from rich.text import Text
+from textual.geometry import Region
 from textual.widgets import (
+    Button,
     Checkbox,
     Input,
     Label,
@@ -30,7 +32,7 @@ from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composechecklist import ComposeCheckList, ComposeMultiComboBox
 from composeui.textualcore.widgets.composecombobox import ComposeComboBox
-from composeui.textualcore.widgets.composefiltertable import ComposeFilterTable
+from composeui.textualcore.widgets.composefiltertable import ComposeFilterChip, ComposeFilterTable
 from composeui.textualcore.widgets.composelink import ComposeBreadcrumb, ComposeLink
 from composeui.textualcore.widgets.composemenubutton import ComposeMenuPopup
 from composeui.textualcore.widgets.composeradioset import ComposeRadioSet
@@ -280,6 +282,20 @@ class TextualDriver:
         assert style.bgcolor is not None
         assert style.color is not None
         return style.bgcolor.get_truecolor().hex, style.color.get_truecolor().hex
+
+    def table_texts(self, view: View) -> list[str]:
+        widget = _widget(view)
+        assert isinstance(widget, ComposeDataFilterTable)
+        # the lines as last drawn, which Textual keeps until the widget asks to draw again
+        lines = widget.table.render_lines(Region(0, 0, *widget.table.size))
+        return [
+            *(text for line in lines if (text := line.text.strip()) != ""),
+            *(str(option.prompt) for option in widget.bar.column.query_one(SelectOverlay).options),
+            *(
+                str(chip.query(Button).first().label)
+                for chip in widget.bar.query(ComposeFilterChip)
+            ),
+        ]
 
     async def open_row_menu(self, view: View, position: int) -> None:
         assert self._pilot is not None

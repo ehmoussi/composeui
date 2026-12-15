@@ -2,21 +2,31 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import attrs
 import pytest
+from typing_extensions import override
 
 from composeui.core.colorscale import ColorScale
-from composeui.core.view import CellWidget, ListSource, MainView, TableView, define_view
+from composeui.core.view import (
+    CellWidget,
+    ListSource,
+    MainView,
+    SourceTableView,
+    T,
+    TableView,
+    define_view,
+)
 from tests.colorscales import SAMPLES, ColoredTablesMainView
 from tests.links import LinksMainView
 from tests.tables import ORDERS, OrderMenusMainView
 
 if TYPE_CHECKING:
+    from collections.abc import Hashable, Sequence
     from pathlib import Path
 
-    from composeui.core.view import RecordTableView, SourceTableView
+    from composeui.core.view import RecordTableView
     from tests.colorscales import Sample
     from tests.contracts.support import Driver
 
@@ -142,6 +152,57 @@ async def test_a_link_cell_shows_the_page_of_its_row(driver: Driver) -> None:
             router.runs.runs.sort_column = 0
         await driver.click_cell(router.runs.runs, 1, 1)
         assert (router.current_route, router.current_query) == ("run", {"run": "7"})
+
+
+@attrs.frozen
+class _Run:
+    state: str
+
+
+class _TranslatingSource(ListSource[_Run]):
+    """A source that gives its text in the main view's language, as it is read."""
+
+    main_view: MainView
+
+    @override
+    def cells(self, ids: Sequence[Hashable], columns: Sequence[str]) -> dict[Hashable, list[Any]]:
+        cells = super().cells(ids, columns)
+        return {
+            row_id: [str(self.main_view.tr(text)) for text in row] for row_id, row in cells.items()
+        }
+
+
+@define_view
+class _RunsMainView(MainView):
+    runs: SourceTableView = attrs.Factory(
+        lambda: SourceTableView(
+            source=_TranslatingSource(_Run, {"state": T("Open")}, [_Run("Cancel")]),
+            filterable_columns=["state"],
+            filters={"state": "c"},
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_large_table_follows_the_language_in_its_headers_its_filters_and_its_source(
+    driver: Driver,
+) -> None:
+    main_view = _RunsMainView()
+    assert isinstance(main_view.runs.source, _TranslatingSource)
+    main_view.runs.source.main_view = main_view
+    async with driver.open(main_view):
+        shown = " ".join(driver.table_texts(main_view.runs))
+        assert "Open: c" in shown  # the filter's chip
+        assert "Cancel" in shown
+
+        async with driver.by_code():
+            main_view.set_language("fr")
+
+        shown = " ".join(driver.table_texts(main_view.runs)).replace("\xa0", " ")
+        assert "Ouvrir : c" in shown
+        assert "Annuler" in shown
+        assert "Open" not in shown  # nor the header, nor the columns to filter
+        assert "Cancel" not in shown
 
 
 @define_view

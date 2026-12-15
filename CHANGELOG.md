@@ -855,6 +855,14 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- A change of language no longer breaks a `SourceTableView` that showed text translated with `tr`.
+  Before, its next read raised an `AttributeError`, and Qt could crash. The table now asks its
+  source for the rows again. Its cells show the text that the source gives: to translate the text
+  of records, give the source new ones in `retranslate`.
+
+- On Qt and Textual, the filter bar of a `SourceTableView` shows the names of its columns in the
+  new language after a change of language, and Qt draws the headers and the rows again at once.
+
 - On the web, a click or a key on a part of the page that the server just changed always acts,
   such as a click on a choice as soon as a search shows it. Before, the page lost it during the
   first 20 ms or more.

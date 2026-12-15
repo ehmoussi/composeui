@@ -221,6 +221,30 @@ def test_rows_known_by_text_ids_read_as_rows_known_by_numbers() -> None:
     assert table.rows(0, 2) == [("s0002", ["0.5"]), ("s0001", ["0.25"])]
 
 
+def test_a_new_language_leaves_the_cells_as_the_source_gives_them() -> None:
+    main_view = SamplesMainView()
+    table = main_view.samples
+    count = 2 * SOURCE_TABLE_CACHE
+
+    def samples() -> list[Sample]:
+        return [Sample(main_view.tr("Cancel"), index) for index in range(count)]
+
+    source = ListSource(Sample, {"name": "Name"}, samples())
+    table.source = source
+    table.rows(0, 1)
+
+    main_view.set_language("fr")
+
+    # the rows read before the change and the others alike, past what the cache keeps
+    starts = range(0, count, SOURCE_TABLE_WINDOW)
+    assert [table.rows(start, start + 1) for start in (*starts, 0)] == [
+        [(start, ["Cancel"])] for start in (*starts, 0)
+    ]
+
+    source.records = samples()  # as the app's `retranslate` does
+    assert table.rows(0, 1) == [(0, ["Annuler"])]
+
+
 def test_rows_format_each_column_s_values(source: CountingSource) -> None:
     source.records = [Sample("a", 1.25, Kind.GAUGE, None), Sample("b", 2.0, note=0.5)]
     table = SourceTableView(source=source, column_formats={"value": ".1f", "note": ".0%"})
