@@ -16,6 +16,7 @@ from composeui.core.view import (
     CellStyle,
     CellWidget,
     Column,
+    FormView,
     HeaderGroup,
     ListSource,
     MainView,
@@ -28,6 +29,7 @@ from composeui.core.view import (
     T,
     TableView,
     Tone,
+    TypedFormDialogView,
     child,
     define_view,
 )
@@ -52,6 +54,28 @@ class EditableTableMainView(MainView):
         # the harbour has no note yet: its row is short of the cell
         self.places.rows = [["Lake", "Calm"], ["Harbour"]]
         self.places.editable_columns = [1]
+
+
+@define_view
+class PlacesForm(FormView):
+    places: TableView = child(
+        TableView, headers=["Place", "Note"], rows=[["Lake", "Calm"]], editable_columns=[1]
+    )
+
+
+@define_view
+class PlacesDialog(TypedFormDialogView[PlacesForm]):
+    form: PlacesForm = Factory(PlacesForm)
+
+
+@define_view
+class PlacesDialogMainView(MainView):
+    """Places edited in the table of a form dialog."""
+
+    app_title = "Places"
+    extension = ".places"
+
+    dialog: PlacesDialog = Factory(PlacesDialog)
 
 
 @attrs.define
