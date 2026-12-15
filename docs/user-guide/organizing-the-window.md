@@ -443,6 +443,8 @@ class AppMainView(MainView):
 | ![The Pipe menu has a Reset Dimensions action](../images/guide/pipe-menu-qt.png) | ![The terminal shows the Reset Dimensions shortcut](../images/guide/pipe-menu-textual.png) | ![The open Pipe menu shows Reset Dimensions](../images/guide/pipe-menu-web.png) |
 
 - `triggered` emits when the user picks the entry, or presses its `shortcut`.
+- The shortcut of a hidden or disabled entry does nothing. Two entries can share a shortcut
+  when only one of them is shown and enabled at a time, such as Run and Stop: it runs that one.
 - A checkable entry (`is_checkable`) changes `is_checked` before `triggered` emits, so the
   callbacks see the new state.
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+
 import pytest
 
 pytest.importorskip("textual")
@@ -16,14 +18,17 @@ from textual.widgets import (
     Footer,
     Input,
 )
+from textual.widgets._footer import FooterKey
 from textual_fspicker.base_dialog import FileSystemPickerScreen
 from textual_fspicker.parts import DirectoryNavigation
+from typing_extensions import override
 
 from composeui.core.application import _add_reference_to_signals
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     ActionView,
     MainView,
+    Menu,
     define_view,
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
@@ -584,6 +589,97 @@ async def test_a_ribbon_action_s_key_works_only_while_its_group_and_tab_let_it()
             holder.is_visible = True
         await pilot.press("ctrl+r")
         await _wait_until(pilot, lambda: view.last.text == "Ran")
+
+
+@define_view
+class _RunMenu(Menu):
+    run: ActionView = Factory(ActionView)
+    stop: ActionView = Factory(ActionView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.run.text = "Start"
+        self.stop.text = "Stop"
+        self.run.shortcut = "Ctrl+y"
+        self.stop.shortcut = "Ctrl+Y"  # the same key
+
+
+@define_view
+class _RunMainView(MainView):
+    run_menu: _RunMenu = Factory(_RunMenu)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["is_visible", "is_enabled"])
+async def test_a_key_that_two_actions_share_runs_the_one_shown_and_enabled(field: str) -> None:
+    view = _RunMainView()
+    run, stop = view.run_menu.run, view.run_menu.stop
+    ran: list[str] = []
+    run.triggered.connect(lambda: ran.append("Start"))
+    stop.triggered.connect(lambda: ran.append("Stop"))
+    setattr(stop, field, False)
+    app = _app_of(view)
+
+    def footer() -> list[str]:
+        return [key.description for key in app.query(FooterKey) if key.key == "ctrl+y"]
+
+    async with app.run_test() as pilot:
+        await _wait_until(pilot, lambda: footer() == ["Start"])
+        await pilot.press("ctrl+y")
+        assert ran == ["Start"]
+
+        setattr(stop, field, True)
+        setattr(run, field, False)
+        await _wait_until(pilot, lambda: footer() == ["Stop"])
+        await pilot.press("ctrl+y")
+        assert ran == ["Start", "Stop"]
+
+        # none to run: the key does nothing
+        setattr(stop, field, False)
+        await pilot.press("ctrl+y")
+        assert ran == ["Start", "Stop"]
+
+
+@pytest.mark.asyncio
+async def test_the_footer_shows_the_action_of_a_shared_key_as_its_ribbon_s_parts_change() -> None:
+    view = RibbonMainView()
+    project = view.ribbon.project
+    view.ribbon.compute.run.run.shortcut = project.geometry.mesh.shortcut
+    app = _app_of(view)
+
+    def shows(label: str) -> bool:
+        keys = app.screen_stack[0].query(FooterKey)
+        return [key.description for key in keys if key.key == "ctrl+m"] == [label]
+
+    async with app.run_test() as pilot:
+        await _wait_until(pilot, lambda: shows("Mesh"))
+        for holder in (project.geometry, project):
+            for field in ("is_enabled", "is_visible"):
+                for value, label in ((False, "Run"), (True, "Mesh")):
+                    # the footer laid out, else that layout shows this change too
+                    await pilot.pause(0.1)
+                    setattr(holder, field, value)
+                    await _wait_until(pilot, functools.partial(shows, label))
+
+        # behind an open list, whose screen has no footer of its own
+        await pilot.press("f10")
+        await _ribbon_list(pilot)
+        await pilot.pause(0.1)
+        project.is_enabled = False
+        await _wait_until(pilot, lambda: shows("Run"))
+
+
+@pytest.mark.asyncio
+async def test_the_next_app_of_a_process_has_its_own_keys_only() -> None:
+    async def run_until_the_footer_shows() -> None:
+        app = _app_of(_RunMainView())
+        async with app.run_test() as pilot:
+            await _wait_until(pilot, lambda: len(app.query(FooterKey)) > 0)
+
+    # File's Exit has Ctrl+Q, a key of Textual's own, whose list its apps share
+    await run_until_the_footer_shows()
+    await run_until_the_footer_shows()
 
 
 @pytest.mark.asyncio

@@ -149,11 +149,15 @@
   });
   /* menu shortcuts: Alt+Shift+<key> clicks the item marked with that key. Matched on the
      physical key (`code`), so it works whatever character the keyboard layout, or the
-     Option key on macOS, would type. */
+     Option key on macOS, would type. An action hidden, or in a hidden part, leaves its key
+     to the one shown; an item of a closed menu is shown. A file's input is always hidden:
+     its label, around it, tells whether the action is. */
   document.addEventListener("keydown", function (event) {
     if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return;
     var item = /** @type {HTMLElement | null} */ (
-      document.querySelector('[data-shortcut="' + event.code + '"]')
+      document.querySelector(
+        '[data-shortcut="' + event.code + '"]:not([hidden] *, [hidden]:not([type="file"]))'
+      )
     );
     if (item === null) return;
     event.preventDefault();

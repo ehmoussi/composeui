@@ -131,6 +131,7 @@ from tests.opening import OpeningMainView
 from tests.pages import PagesMainView, SectionsMainView, WidePageMainView
 from tests.piecharts import PiesMainView
 from tests.ranges import RangesMainView
+from tests.ribbon import RibbonMainView
 from tests.sidebar import SidebarMainView
 from tests.splitter import SplitterMainView, VerticalSplitterMainView
 from tests.studyfiles import StudyFileMainView, StudyFilesTableMainView
@@ -3826,6 +3827,29 @@ def test_a_picked_file_is_uploaded_and_shown(help_page: Page, tmp_path: Path) ->
         picker.set_input_files(huge)
     expect(page.get_by_role("alert")).to_contain_text("'huge.md': the file is larger than 5 MiB.")
     expect(markdown.get_by_role("heading", name="Notes again")).to_be_visible()
+
+
+def _main_view_sharing_a_shortcut() -> RibbonMainView:
+    """Build a ribbon whose Run has the shortcut of Mesh, in a hidden group before it."""
+    main_view = RibbonMainView()
+    main_view.ribbon.project.geometry.is_visible = False
+    main_view.ribbon.compute.run.run.shortcut = main_view.ribbon.project.geometry.mesh.shortcut
+    return main_view
+
+
+def test_a_shortcut_runs_the_action_shown_not_a_hidden_one_before_it(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_main_view_sharing_a_shortcut)
+    with _serve(app.create_starlette_app()) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+        # the list of a ribbon's tab is closed: its shown action runs all the same
+        expect(page.get_by_text("Run", exact=True).last).to_be_hidden()
+
+        with _posted(page):
+            page.keyboard.press("Alt+Shift+KeyM")
+        expect(page.get_by_text("Ran")).to_be_visible()
+        context.close()
 
 
 def test_a_dialog_opens_as_a_modal_and_closes_on_its_answer(dialogs_page: Page) -> None:
