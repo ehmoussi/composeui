@@ -37,8 +37,9 @@ On Qt, `--reload` works like this:
    file before it starts each child.
 4. **The change request.** On a change, the supervisor writes the paths of the changed files
    to the `changes` file of the scratch directory. Once its event loop runs, the app looks for
-   it every 200 ms, and takes the request by renaming the file to `taken` (`take_changes`).
-   Once the app takes the request, the supervisor waits without a timeout. The timer can take
+   it every 200 ms, reads it, and takes the request by renaming it to `taken` (`take_changes`).
+   Once the app takes the request, the supervisor waits without a timeout. So the app
+   reads the list first: it can't take a request that it couldn't read. The timer can take
    the request in a dialog's nested event loop. The callback returns without reloading while
    that loop runs. Back in the main event loop, the app saves the study to the same directory
    (`save_reloaded_state`): the view state, the model's data, and in `session.json` the
@@ -50,8 +51,10 @@ On Qt, `--reload` works like this:
 5. **In place.** When only the app's own code changed (`can_reload_in_place`),
    `rerun_program` removes the program's modules from `sys.modules`. These are the modules
    under the current directory, without ComposeUI's. Then it runs the program again as a new
-   `__main__`. The app's `run` calls `keep_rerun`, which keeps the new app and ends the
-   program there, as `run` would. If the theme stays the same, `_Reloads` opens the study in
+   `__main__`. This run reads no compiled code, which can be the previous code's after an edit
+   within the same second, and writes none. The app's `run` calls `keep_rerun`, which keeps the
+   new app and ends the program there, as `run` would.
+   If the theme stays the same, `_Reloads` opens the study in
    the new main view. It detaches the previous views from their widgets (`_forget_widgets`), then
    renders the new main view into the same `QMainWindow` (`QtMainRenderer(view, window)` removes the
    previous bars, menus, and sidebar). Then the app removes the `taken` file
@@ -66,6 +69,12 @@ On Qt, `--reload` works like this:
    example on a syntax error, the app logs the error, keeps the previous code, and answers.
 
 The supervisor stops its child when it exits, also on Ctrl+C or `kill` (SIGTERM).
+
+**Files that another program holds.** On Windows, a program that has a file open, such as an
+antivirus, can stop the others from reading, renaming, or removing it. When the app can't read or
+rename the `changes` file, it looks again 200 ms later, and the 5 seconds still apply. The app and
+the supervisor try their other renames and removals of these files again for 2 seconds
+(`_once_free`). After that, the error is raised.
 
 ## Reloading on Textual
 

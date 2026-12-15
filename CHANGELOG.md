@@ -814,6 +814,11 @@ backends' modules included, can change in any release without an entry here.
   The shortcut of a hidden action of a menu or a toolbar does nothing on Textual now, as on Qt
   and the web.
 
+- With `--reload` on Windows, a file that another program, such as an antivirus, holds for a
+  moment no longer stops a reload. Before, the Qt app could say that the changed code failed, and
+  keep the previous code. `--reload` could also stop with an error and close the app, or stop
+  reloading until it was started again.
+
 - A status bar's message on a page not built yet clears on Qt's GUI thread, and on the web
   under the session's lock, with the session's other changes. Before, its timer cleared it on
   its own thread. A reactive method that read the message ran there too, and on the web the
