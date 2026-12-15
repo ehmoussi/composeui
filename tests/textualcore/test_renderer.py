@@ -42,6 +42,7 @@ from composeui.textualcore.widgets.composefiltertable import (
     ComposeFilterChip,
     ComposeFilterTable,
 )
+from composeui.textualcore.widgets.composestatusbar import ComposeStatusBar
 from examples.pipecatalogue import PipeCatalogueMainView
 from examples.pipeform import PipeMainView
 from examples.textual_demo import TextualDemoMainView
@@ -68,6 +69,7 @@ from tests.ranges import RangesMainView
 from tests.ribbon import RibbonMainView
 from tests.sidebar import SidebarMainView
 from tests.splitter import SplitterMainView
+from tests.statuszones import ZonesMainView
 from tests.tables import (
     CellWidgetsMainView,
     RoomsDataMainView,
@@ -170,7 +172,9 @@ async def test_a_text_like_markup_shows_as_it_is() -> None:
         assert isinstance(label, TextualWidgetRenderer)
         assert label.widget is not None
         assert str(label.widget.render()) == f"{MARKUP}\n{MARKUP}"  # the label, its help
-        assert str(_widget(view.status_bar).render()) == MARKUP
+        status_bar = _widget(view.status_bar)
+        assert isinstance(status_bar, ComposeStatusBar)
+        assert str(status_bar.message.render()) == MARKUP
         box = _widget(view.notes)
         assert isinstance(box, ComposeFilterTable)
         (chip,) = box.bar.chips.query(ComposeFilterChip)
@@ -396,6 +400,7 @@ def _textual_widgets_of(view: View) -> list[object]:
         RangesMainView,
         DeckMainView,
         LinksMainView,
+        ZonesMainView,
     ],
 )
 def test_a_main_view_rendered_again_keeps_every_widget(main_view_type: type[MainView]) -> None:

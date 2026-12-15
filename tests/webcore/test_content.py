@@ -54,10 +54,12 @@ from tests.console import (
 )
 from tests.markdown import HelpMainView
 from tests.pagestatus import ReportMainView, report_main_view
+from tests.statuszones import ZonesMainView
 from tests.webcore.support import (
     _Browser,
     _Element,
     _element,
+    _find,
     _page_tag,
     _part,
     _RowsMainView,
@@ -179,6 +181,37 @@ def test_a_timed_message_makes_the_status_bar_fetch_itself_after_the_timeout(
 
     status_bar.timeout = 0  # a message that never times out needs no fetch
     assert "hx-get" not in attributes()
+
+
+def test_a_status_bar_and_its_zones_are_swapped_and_announced_apart() -> None:
+    main_view = ZonesMainView()
+    bar, zones = main_view.status_bar, main_view.zones
+    bar.timeout = 0
+
+    def run() -> None:
+        zones.state.text = "Running"
+
+    main_view.save.clicked.connect(lambda: bar.show_message("Saved"))
+    main_view.run.clicked.connect(run)
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _Browser(app) as client:
+        page = client.get("/").text
+        bar_id, state_id = _widget_id(bar.renderer), _widget_id(zones.state.renderer)
+        saved, running = (
+            client.post(
+                f"/_composeui/widget/{_widget_id(button.renderer)}", data={"event": "click"}
+            ).text
+            for button in (main_view.save, main_view.run)
+        )
+
+    # the zones stay as they are: a message swapping them would restart a busy bar's animation
+    assert _swapped(saved, bar_id).text == "Saved"
+    assert _swapped(running, state_id).text == "Running"
+    assert [_find(saved, state_id), _find(running, bar_id)] == [None, None]
+    # a screen reader reads out the bar's changes: its message alone, not a duration each second
+    footer = _element(page, bar_id)
+    assert "aria-live" in footer.attributes
+    assert footer.descendants == []
 
 
 def test_a_message_cleared_on_a_page_not_built_reaches_the_page_at_the_next_request() -> None:

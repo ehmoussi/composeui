@@ -14,6 +14,8 @@ from qtpy.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QProgressBar,
+    QSizePolicy,
     QStatusBar,
     QStyle,
     QSystemTrayIcon,
@@ -37,8 +39,10 @@ from composeui.core.view import (
     NotificationBar,
     NotificationPermission,
     StatusBar,
+    StatusZones,
     TextRole,
 )
+from composeui.qtcore._renderers.forms import _widget_of
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
 from composeui.qtcore.theme import set_theme_style, theme_color, theme_text_color
 from composeui.qtcore.widgets.qconsole import QConsoleBox
@@ -638,3 +642,34 @@ class QtStatusBarRenderer(QtWidgetRenderer[StatusBar, QStatusBar]):
     @staticmethod
     def _noop(_view: StatusBar, _bar: QStatusBar, _value: Any) -> None:
         pass
+
+
+#: the width of a status bar's progress bar, in pixels: it leaves the message its room
+_ZONE_PROGRESS_WIDTH = 160
+
+
+class QtStatusZonesRenderer(QtWidgetRenderer[StatusZones, QWidget]):
+    """The zones side by side, which the main window makes a permanent widget of its status bar."""
+
+    @override
+    def render(self) -> None:
+        if self._rendered_object is None:
+            self._rendered_object = QWidget()
+            # at the bar's right: else Qt gives them half the bar, and spreads them
+            self._rendered_object.setSizePolicy(
+                QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred
+            )
+            layout = QHBoxLayout(self._rendered_object)
+            layout.setContentsMargins(0, 0, 0, 0)
+            zones = [
+                widget
+                for zone in self._view.children_views
+                if (widget := _widget_of(zone)) is not None
+            ]
+            for widget in zones:
+                layout.addWidget(widget)
+            for label in self._rendered_object.findChildren(QLabel):
+                label.setWordWrap(False)  # the bar is a line
+            for progress in self._rendered_object.findChildren(QProgressBar):
+                progress.setFixedWidth(_ZONE_PROGRESS_WIDTH)
+            self.refresh()

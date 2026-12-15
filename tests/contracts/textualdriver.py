@@ -7,7 +7,16 @@ from typing import TYPE_CHECKING, Any, Literal, Optional, cast
 
 from rich.style import Style
 from rich.text import Text
-from textual.widgets import Checkbox, Input, Label, OptionList, RadioButton, Select, TextArea
+from textual.widgets import (
+    Checkbox,
+    Input,
+    Label,
+    OptionList,
+    ProgressBar,
+    RadioButton,
+    Select,
+    TextArea,
+)
 from textual.widgets._select import SelectCurrent, SelectOverlay
 from textual.widgets.collapsible import CollapsibleTitle
 from textual.widgets.selection_list import Selection
@@ -28,6 +37,7 @@ from composeui.textualcore.widgets.composeradioset import ComposeRadioSet
 from composeui.textualcore.widgets.composerange import ComposeRangeSlider
 from composeui.textualcore.widgets.composeslider import ComposeSlider
 from composeui.textualcore.widgets.composesourcetable import ComposeDataFilterTable
+from composeui.textualcore.widgets.composestatusbar import ComposeStatusBar
 from composeui.textualcore.widgets.composetable import ComposeRowEditor
 from composeui.textualcore.widgets.composetexteditor import ComposeTextEditorBox
 from composeui.textualcore.widgets.composetree import ComposeSearchTree, ComposeTree
@@ -119,7 +129,18 @@ class TextualDriver:
         return drawn.plain.lstrip("\u2500\u2501\u25cf").strip()  # the track's ─━●, then the value
 
     def status_message(self, view: View) -> str:
-        return str(_widget(view).render())
+        bar = _widget(view)
+        assert isinstance(bar, ComposeStatusBar)
+        return str(bar.message.render())
+
+    def status_zones(self, view: MainView) -> list[str]:
+        bar = _widget(view.status_bar)
+        # no width: hidden, or in a group hidden
+        zones = [zone for zone in bar.query("ComposeLabel, ProgressBar") if zone.region.width > 0]
+        return [
+            f"{zone.progress:.0f}" if isinstance(zone, ProgressBar) else str(zone.render())
+            for zone in sorted(zones, key=lambda zone: zone.region.x)
+        ]
 
     def log_text(self, view: View) -> str:
         return str(_widget(view).render())

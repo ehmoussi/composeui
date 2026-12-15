@@ -140,6 +140,22 @@ class StatusBar(View):
         self.message = ""
 
 
+@define_view
+class StatusZones(View):
+    """Views that stay shown at the right of the status bar, e.g. the app's state or a progress bar.
+
+    Its view fields are the zones, in order: a `LabelView` for a state or a date, a
+    `ProgressBarView` for a computation. Make it a field of the main view, which docks it in
+    its ``status_bar``: a message of the bar leaves the zones shown.
+
+    The zones show what the app does now: they are not part of a study. New and Open leave them
+    as they are, and an autosave restored, a web session woken from disk, or a reload starts
+    with the zones as the code builds them.
+    """
+
+    _renderer_key = "status_zones"
+
+
 # class FileType(enum.Enum):
 #     OpenFile = enum.auto()
 #     SaveFile = enum.auto()

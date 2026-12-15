@@ -11,7 +11,13 @@ from markupsafe import Markup
 from typing_extensions import assert_never, override
 
 from composeui.core.renderer import ViewLike
-from composeui.core.view import FormRowView, NotificationBar, NotificationPermission, StatusBar
+from composeui.core.view import (
+    FormRowView,
+    NotificationBar,
+    NotificationPermission,
+    StatusBar,
+    StatusZones,
+)
 from composeui.webcore.markup import Html
 
 if TYPE_CHECKING:
@@ -30,7 +36,7 @@ from composeui.core._views.content import (
     shown_lines_after,
 )
 from composeui.core.view import ConsoleView, LogType, MetricView, TextRole, TextStyle
-from composeui.webcore.webrenderer import WebRenderer, _icon
+from composeui.webcore.webrenderer import WebRenderer, _icon, _is_shown, _view_html
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -631,6 +637,32 @@ class WebNotificationBarRenderer(WebRenderer[NotificationBar]):
         if event != "close" or not (number.isascii() and number.isdigit()):
             super().dispatch(event, form)
         self._view.dismiss(int(number))
+
+
+class WebStatusZonesRenderer(WebRenderer[StatusZones]):
+    """The zones side by side, which the main renderer draws in a line with the status bar.
+
+    Apart from the bar: a message swaps the bar alone, and a screen reader, which reads out
+    the bar's changes, doesn't read a duration at each second.
+    """
+
+    _role = "status_zones"
+
+    @override
+    def render(self) -> None:
+        super().render()
+        self._adopt(self._view.children_views)
+
+    @override
+    def to_html(self, *, oob: bool = False) -> Markup:
+        return Html(
+            '<div {} class="status-zones ml-auto flex flex-wrap items-center gap-x-4">{}</div>'
+        ).format(
+            self._root_attributes(oob=oob),
+            Markup("").join(
+                _view_html(view) for view in self._view.children_views if _is_shown(view)
+            ),
+        )
 
 
 class WebStatusBarRenderer(WebRenderer[StatusBar]):

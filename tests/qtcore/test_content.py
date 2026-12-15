@@ -58,6 +58,7 @@ from tests.markdown import HelpMainView
 from tests.metrics import JobsMainView
 from tests.notifications import RunsMainView, runs_main_view
 from tests.pagestatus import report_main_view
+from tests.statuszones import ZonesMainView
 
 if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
@@ -467,6 +468,21 @@ def test_status_bar_renderer_shows_a_message_on_the_widget(qtbot: QtBot) -> None
 
     view.status_bar.show_message("hi there")
     assert widget.currentMessage() == "hi there"
+
+
+def test_status_bar_zones_stay_side_by_side_on_one_line_in_a_wide_window(qtbot: QtBot) -> None:
+    view = ZonesMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(1600, 300)
+    window.show()
+    zones = _widget(view.zones)
+    label = _widget(view.zones.last_run)
+    assert isinstance(label, QLabel)
+
+    assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
+    assert zones.width() == zones.sizeHint().width()  # at the right, not spread over the bar
 
 
 def test_a_notification_shows_above_the_pages_until_the_user_closes_it(qtbot: QtBot) -> None:

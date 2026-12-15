@@ -48,6 +48,7 @@ from composeui.textualcore._renderers.content import (
     TextualMetricRenderer,
     TextualNotificationBarRenderer,
     TextualStatusBarRenderer,
+    TextualStatusZonesRenderer,
 )
 from composeui.textualcore._renderers.controls import (
     TextualButtonRenderer,
@@ -165,6 +166,7 @@ RENDERERS: dict[str, Callable[[Any], Renderer[Any, Any]]] = {
     "splitter": TextualSplitterRenderer,
     "notification_bar": TextualNotificationBarRenderer,
     "status_bar": TextualStatusBarRenderer,
+    "status_zones": TextualStatusZonesRenderer,
     "table": TextualTableRenderer,
     "text_area": TextualTextAreaRenderer,
     "text_editor": TextualTextEditorRenderer,

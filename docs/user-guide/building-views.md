@@ -588,6 +588,62 @@ exported. It shows a failure in a [notification](#notifications). Qt shows a `QS
 Textual a line at the bottom of the screen, and the web a footer at the bottom of the page. On
 the web, the page clears the message itself after its timeout.
 
+### Status bar zones
+
+A zone is a view that stays in the status bar, on the right of the message: the state of the app,
+the date of the last run, or the progress of a computation. The view fields of a `StatusZones`
+are the zones, in the order of the fields. Make it a field of the main view, as a `ToolBar`:
+
+```python
+from composeui.core.view import (
+    LabelView,
+    MainView,
+    ProgressBarView,
+    StatusZones,
+    TextRole,
+    child,
+    define_view,
+)
+
+
+@define_view
+class RunZones(StatusZones):
+    state: LabelView = child(LabelView, text="● Ready", role=TextRole.SUCCESS)
+    last_run: LabelView = child(LabelView, text="No run yet", role=TextRole.MUTED)
+    progress: ProgressBarView = child(ProgressBarView)
+
+
+@define_view
+class RunView(MainView):
+    zones: RunZones = child(RunZones)
+
+
+main_view = RunView()
+main_view.zones.last_run.text = "Last run: 12:03"
+main_view.zones.progress.value = 40
+main_view.status_bar.show_message("Saved")  # the zones stay shown
+```
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![The status bar shows Saved on the left, and a state, a date and a progress bar on the right](../images/guide/status-zones-qt.png) | ![The terminal status bar shows Saved, then a state, a date and a progress bar](../images/guide/status-zones-textual.png) | ![The web status bar shows Saved on the left, and a state, a date and a progress bar on the right](../images/guide/status-zones-web.png) |
+
+- **The views to use.** The bar is one line: use a `LabelView` or a `ProgressBarView`. The
+  `role` of a label gives its color. Set `is_visible` to `False` to hide a zone, such as the
+  progress bar between two runs.
+- **A zone is not part of a study.** It shows what the app does now: a change of a zone is not an
+  unsaved change, and New and Open leave the zones as they are. An autosave restored, a web
+  session woken from disk, or a reload starts with the zones as the code builds them. To show a
+  zone about the study opened, set it in a callback of `loaded`
+  (see [Saving and loading state](#saving-and-loading-state)).
+- **A value that changes on its own,** such as the memory used or the duration of a run: measure it
+  in a task that [repeats](threads.md#repeat-a-task), and set the zone in its `finished` callback.
+  The web also shows the change then.
+- **On a narrow screen,** the web moves the zones to a second line when they don't fit beside the
+  message. Textual keeps the bar on one line: it cuts a long message, then the last zones.
+
+On the web, a screen reader reads out each message, but not the changes of the zones.
+
 ### Notifications
 
 `notify` shows a message above the page, with its severity, a `LogType`, in the main view's
@@ -869,6 +925,8 @@ otherwise:
 - **The language** shown, which the main view or `--language` sets.
 - **The message of the [status bar](#the-status-bar),** a passing message: New and Open
   clear it.
+- **The [zones](#status-bar-zones) of the status bar,** which show what the app does now: New and
+  Open leave them as they are.
 
 A session keeps some of this as it's saved and opened again: on a
 [reload](running-the-app.md#reloading-the-app-on-a-change), and on the web while it's idle
@@ -988,7 +1046,8 @@ are those since the study was last saved, opened, or started. An app without a F
 
 A change is what Save would write differently: a field of the study, or the model's data. A
 field changed back to its saved value is no change. UI text, a dialog, a notification, and the tab
-shown are not changes (see the list above). The status bar's message is not a change either.
+shown are not changes (see the list above). The status bar's message and zones are not changes
+either.
 
 A model tells its changes with `Model.data_version`. `DatabaseModel` counts its committed writes,
 but not those of the jobs that the study's start started (see below). It does not compare the

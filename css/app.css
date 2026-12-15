@@ -279,7 +279,8 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
 /* the status bar: frosted over the content scrolling under it; a message gets a dot in
    the theme's colour and fades in, each time it is swapped in. The dot is drawn here,
    not in the markup: an empty bar stays an empty element */
-.status-bar {
+.status-bar,
+.status-line {
   background-color: color-mix(in oklch, var(--color-base-100) 85%, transparent);
   backdrop-filter: blur(8px);
   color: color-mix(in oklch, var(--color-base-content) 80%, transparent);
@@ -294,6 +295,24 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   height: 0.5rem;
   border-radius: 9999px;
   background-color: var(--color-primary);
+}
+/* the bar beside its zones: the line that holds both is docked and frosted, in its place */
+.status-line > .status-bar {
+  position: static;
+  flex: auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  backdrop-filter: none;
+}
+.status-line:has(> .status-bar[hidden]) {
+  display: none;
+}
+/* a progress bar takes its column's width elsewhere: here, it leaves the message its room */
+.status-zones > progress {
+  width: 10rem;
 }
 @keyframes status-in {
   from {

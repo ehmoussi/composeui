@@ -22,7 +22,7 @@ from typing_extensions import override
 
 from composeui.core._views.navigation import address_of
 from composeui.core.renderer import RendererContainer
-from composeui.core.view import Router
+from composeui.core.view import Router, StatusZones
 from composeui.webcore.webapplication import WebApplication
 from tests.webcore.support import _Browser, _element, _find, _widget_id
 
@@ -108,6 +108,25 @@ class WebDriver:
     def status_message(self, view: View) -> str:
         assert self._client is not None
         return _element(self._page(), _widget_id(view.renderer)).text
+
+    def status_zones(self, view: MainView) -> list[str]:
+        page = self._page()
+        # the status bar's line, after the page's content: what it doesn't hold isn't found
+        line = page[page.index('data-cui="status_line"') :]
+        zones = [
+            zone
+            for group in view.children_views
+            if isinstance(group, StatusZones)
+            and "hidden" not in _element(line, _widget_id(group.renderer)).attributes
+            for zone in group.children_views
+        ]
+        ids = sorted((_widget_id(zone.renderer) for zone in zones), key=line.index)
+        shown = [_element(line, zone_id) for zone_id in ids]
+        return [
+            element.attributes.get("value") or element.text
+            for element in shown
+            if "hidden" not in element.attributes
+        ]
 
     def log_text(self, view: View) -> str:
         assert self._client is not None

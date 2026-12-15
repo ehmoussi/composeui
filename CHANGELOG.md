@@ -11,6 +11,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `StatusZones` keeps views shown at the right of the status bar's message, on Qt, Textual and the
+  web: its fields are a `LabelView` for the state of the app or the date of the last run, and a
+  `ProgressBarView` for a computation. It is a field of the main view. The zones are not part of a
+  study.
+
 - `Ribbon` shows the window's commands as tabs (`RibbonTab`) of titled groups (`RibbonGroup`) of
   actions. Qt shows a ribbon of large buttons, the text under the icon. The web shows each tab as
   a menu of the page header. Textual shows it as a button that lists the tab's actions: F10

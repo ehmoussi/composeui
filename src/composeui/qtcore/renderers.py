@@ -48,6 +48,7 @@ from composeui.qtcore._renderers.content import (
     QtMetricRenderer,
     QtNotificationBarRenderer,
     QtStatusBarRenderer,
+    QtStatusZonesRenderer,
 )
 from composeui.qtcore._renderers.controls import (
     QtButtonRenderer,
@@ -168,6 +169,7 @@ RENDERERS: dict[str, Callable[[Any], Renderer[Any, Any]]] = {
     "sidebar": QtSidebarRenderer,
     "splitter": QtSplitterRenderer,
     "status_bar": QtStatusBarRenderer,
+    "status_zones": QtStatusZonesRenderer,
     "table": QtTableRenderer,
     "text_area": QtTextAreaRenderer,
     "text_editor": QtTextEditorRenderer,
