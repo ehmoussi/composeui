@@ -53,6 +53,7 @@ from composeui.core.view import (
     ChartView,
     DateInputView,
     FieldLocation,
+    FloatInputView,
     HeatmapGrid,
     HeatmapView,
     LabelView,
@@ -8610,3 +8611,60 @@ def test_an_enlarged_table_leaves_escape_to_its_search_and_keeps_its_button_s_te
 
     table.get_by_role("button", name="Restore").press("Escape")
     expect(table.get_by_role("button", name="Enlarge")).to_be_visible()
+
+
+#: the theme's error color, as the browser computes it
+_ERROR_COLOR = """() => {
+  const probe = document.body.appendChild(document.createElement("span"));
+  probe.style.color = "var(--color-error)";
+  const color = getComputedStyle(probe).color;
+  probe.remove();
+  return color;
+}"""
+
+
+@define_view
+class _UnitMainView(MainView):
+    frequency: FloatInputView = child(FloatInputView, value=868.0, unit="MHz")
+
+
+@pytest.fixture(scope="module")
+def unit_base_url() -> Iterator[str]:
+    """Serve an app with a number field that has a unit, for the whole module."""
+    with _serve(WebApplication(build_main_view=_UnitMainView).create_starlette_app()) as url:
+        yield url
+
+
+def test_a_number_field_s_unit_shows_at_its_right_the_text_stopping_before_it(
+    browser: Browser, unit_base_url: str
+) -> None:
+    with browser.new_context(base_url=unit_base_url) as context:
+        page = context.new_page()
+        page.goto("/")
+        frame = page.locator('[data-cui="float_input"]')
+        field, unit = frame.locator("input"), frame.locator("label")
+        expect(unit).to_have_text("MHz")
+        frame_box, field_box, unit_box = (box.bounding_box() for box in (frame, field, unit))
+        assert frame_box is not None
+        assert field_box is not None
+        assert unit_box is not None
+        # the text's box ends where the unit starts, and the unit at the frame's right
+        assert field_box["x"] + field_box["width"] <= unit_box["x"]
+        frame_right = frame_box["x"] + frame_box["width"]
+        assert 0 < frame_right - (unit_box["x"] + unit_box["width"]) < 24
+        assert frame_box["y"] < unit_box["y"] < frame_box["y"] + frame_box["height"]
+
+        unit.click()  # it puts the focus in the field
+        expect(field).to_be_focused()
+
+        # the frame, not the field in it, takes the color of a text that isn't a number
+        valid_border = frame.evaluate("frame => getComputedStyle(frame).borderColor")
+        page.keyboard.press("End")
+        page.keyboard.type("9")
+        page.keyboard.press("Tab")
+        unit.click()
+        focused_border = frame.evaluate("frame => getComputedStyle(frame).borderColor")
+        page.keyboard.type("x")
+        error = page.evaluate(_ERROR_COLOR)
+        expect(frame).to_have_css("border-color", error)
+        assert error not in (valid_border, focused_border)

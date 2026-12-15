@@ -53,7 +53,8 @@ class WebFormLabelRenderer(WebRenderer[FormLabelRowView]):
         field = self._field_renderer()
         # a radio group or a checkbox is a `<div>`, which isn't labelable: its
         # `aria-labelledby` names it instead
-        target = Html(' for="{}"').format(field.widget_id) if field.is_labelable else ""
+        target_id = field.label_target
+        target = "" if target_id is None else Html(' for="{}"').format(target_id)
         return Html(
             '<div {root_attributes} class="flex items-center gap-1">'
             '<label id="{text_id}"{target}'

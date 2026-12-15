@@ -265,7 +265,8 @@ What each backend shows:
 ## Integer input
 
 An `IntInputView` takes a whole number between its `minimum` and `maximum`, for example
-an hour of the day.
+an hour of the day. Its [`unit`](building-views.md#a-numbers-unit) shows at its right, such as
+"h".
 
 | Qt | Textual | Web |
 | --- | --- | --- |

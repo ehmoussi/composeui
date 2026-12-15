@@ -174,6 +174,37 @@ def test_float_input_renders_a_decimal_text_field(rows: _RowsMainView) -> None:
     assert _element(field.to_html(), field.widget_id).attributes["value"] == "20"
 
 
+def test_a_number_field_s_unit_shows_in_its_frame_its_label_naming_the_field_inside(
+    rows: _RowsMainView,
+) -> None:
+    label, field = _part(rows.length, "label"), _part(rows.length, "field")
+    assert isinstance(label, WebFormLabelRenderer)
+    field_id, unit_id = f"{field.widget_id}-field", f"{field.widget_id}-unit"
+    log_id = _part(rows.length, "log").widget_id
+    assert _element(field.to_html(), field.widget_id).tag == "input"  # no unit, no frame
+
+    with collect_dirty() as dirty:
+        rows.length.unit = "mm"
+    html = render_dirty(dirty)
+    frame = _swapped(html, field.widget_id)
+    assert (frame.tag, frame.attributes["class"]) == ("div", "input w-full")
+    text_box = _element(html, field_id).attributes
+    assert (text_box["name"], text_box["value"]) == ("value", "20.0")  # the text, no unit
+    # read out after the field's name, before the row's log
+    assert text_box["aria-describedby"] == f"{unit_id} {log_id}"
+    unit = _element(html, unit_id)
+    assert (unit.text, unit.attributes["for"]) == ("mm", field_id)  # a click focuses the field
+    assert _element(html, label.text_id).attributes["for"] == field_id
+    # named by the row's label alone, though the unit's `<label>` names it too
+    assert text_box["aria-labelledby"] == label.text_id
+
+    with collect_dirty() as dirty:
+        rows.length.unit = ""
+    html = render_dirty(dirty)
+    assert _swapped(html, field.widget_id).tag == "input"
+    assert _element(html, label.text_id).attributes["for"] == field.widget_id
+
+
 def test_a_date_input_is_typed_in_the_language_s_format_or_picked_in_the_browser() -> None:
     view = BookingMainView()
     view.render(RendererType.WEB)

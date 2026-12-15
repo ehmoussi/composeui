@@ -41,13 +41,19 @@ class _WebTextFieldRenderer(WebRenderer[TTextField]):
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
+        return self._field_html(
+            self._root_attributes(oob=oob) + self._row_attributes(), "input w-full"
+        )
+
+    def _field_html(self, attributes: Markup, classes: str) -> Markup:
+        """Get the `<input>` the user types in, with `attributes` and `classes`."""
         # `hx-swap="none"`: the field being typed in is never swapped back (it would
         # reset the caret); everything else arrives out of band. `queue all` keeps a
         # `change` from being dropped behind an in-flight debounced edit.
         disabled = "" if self.is_enabled else " disabled"
         return Html(
-            "<input {root_attributes}{row_attributes}"
-            ' class="input w-full" type="text"'
+            "<input {attributes}"
+            ' class="{classes}" type="text"'
             ' name="value" value="{text}"'
             ' placeholder="{placeholder}"{extra_attributes}'
             ' hx-post="/_composeui/widget/{widget_id}"'
@@ -57,8 +63,8 @@ class _WebTextFieldRenderer(WebRenderer[TTextField]):
             ' autocomplete="off"'
             "{disabled}>"
         ).format(
-            root_attributes=self._root_attributes(oob=oob),
-            row_attributes=self._row_attributes(),
+            attributes=attributes,
+            classes=classes,
             text=self._text(),
             placeholder=self._view.placeholder,
             extra_attributes=self._extra_attributes(),
@@ -335,6 +341,7 @@ class WebTextEditorRenderer(WebTextAreaRenderer):
 
 class _NumberFieldViewLike(TextFieldViewLike, Protocol):
     value: Any
+    unit: str
 
 
 TNumberField = TypeVar("TNumberField", bound=_NumberFieldViewLike)
@@ -351,6 +358,10 @@ class _WebNumberFieldRenderer(_WebTextFieldRenderer[TNumberField]):
     Leaving the field (`change`) with unparsable text puts the value back. Qt never
     lets such text in at all, and a field showing "4a" while the view (and its
     validators) still sees 4 would contradict every message around it.
+
+    With a `unit`, daisyUI's frame holds the `<input>` and the unit at its right, as a date
+    field's holds its button: the unit is no part of the text, and the browser keeps the
+    text out of its room. Without one, the field is its `<input>`, as a text field's.
     """
 
     def __init__(self, view: TNumberField) -> None:
@@ -362,8 +373,50 @@ class _WebNumberFieldRenderer(_WebTextFieldRenderer[TNumberField]):
                 "placeholder": self._mark_dirty,
                 "minimum": self._mark_dirty,
                 "maximum": self._mark_dirty,
+                "unit": self._refresh_unit,
             }
         )
+
+    @property
+    @override
+    def label_target(self) -> str:
+        return self.widget_id if self._view.unit == "" else self._field_id
+
+    @property
+    def _field_id(self) -> str:
+        """The id of the `<input>` inside the frame of a field with a unit."""
+        return f"{self.widget_id}-field"
+
+    @override
+    def to_html(self, *, oob: bool = False) -> Markup:
+        if self._view.unit == "":
+            return super().to_html(oob=oob)
+        unit_id = f"{self.widget_id}-unit"
+        field = self._field_html(
+            Html('id="{}"{}').format(self._field_id, self._row_attributes(described_by=(unit_id,))),
+            "min-w-0 grow",
+        )
+        # the unit is read out as the field's description, not with its name; a click on it
+        # goes to the field, as on Qt and Textual
+        return Html(
+            '<div {root_attributes} class="input w-full">{field}'
+            '<label id="{unit_id}" for="{field_id}" aria-hidden="true"'
+            ' class="text-base-content/60">{unit}</label></div>'
+        ).format(
+            root_attributes=self._root_attributes(oob=oob),
+            field=field,
+            unit_id=unit_id,
+            field_id=self._field_id,
+            unit=self._view.unit,
+        )
+
+    def _refresh_unit(self, view: TNumberField, rendered_object: str, value: str) -> None:
+        self._mark_dirty(view, rendered_object, value)
+        dirty = _DIRTY.get()
+        label = self._row_renderer("label")
+        if dirty is not None and label is not None and (view.unit == "") != (value == ""):
+            # its `<label for>` names the `<input>`, now in a frame or no longer
+            dirty[label.widget_id] = label
 
     @staticmethod
     @abstractmethod

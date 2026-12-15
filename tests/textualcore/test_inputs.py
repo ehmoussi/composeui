@@ -10,8 +10,10 @@ pytest.importorskip("textual_fspicker")
 import datetime
 from typing import TYPE_CHECKING, Any, Optional
 
+import attrs
 from attrs import Factory
 from rich.text import Text
+from textual.geometry import Region
 from textual.widgets import (
     Input,
     TextArea,
@@ -21,7 +23,11 @@ from textual_fspicker import FileSave
 from composeui.core._views.inputs import HIGHLIGHT_COLORS, MAX_HIGHLIGHT_SIZE
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    STRETCH,
+    FloatInputView,
+    HorizontalView,
     InputView,
+    IntInputView,
     MainView,
     define_view,
 )
@@ -48,6 +54,7 @@ if TYPE_CHECKING:
 
     from textual.app import App
     from textual.pilot import Pilot
+    from textual.widget import Widget
 
 
 from tests.textualcore.support import (
@@ -56,6 +63,7 @@ from tests.textualcore.support import (
     _field_widget,
     _names,
     _wait_for_screen,
+    _wait_until,
     _widget,
 )
 
@@ -335,6 +343,108 @@ async def test_an_int_input_takes_only_whole_numbers_marking_those_out_of_range(
         await pilot.pause()
         assert view.form.opening.value == 30
         assert widget.has_class("-invalid")  # past 23
+
+
+@define_view
+class _UnitsMainView(MainView):
+    frequency: FloatInputView = Factory(lambda: FloatInputView(value=868.0, unit="MHz"))
+    azimuth: IntInputView = Factory(lambda: IntInputView(value=90, unit="°"))
+
+
+def _text_row(widget: Widget) -> str:
+    """Get the row of `widget` that shows its text, between its borders, as drawn."""
+    rows = widget.render_lines(Region(0, 0, *widget.outer_size))
+    return rows[widget.styles.gutter.top].text[1:-1]
+
+
+@pytest.mark.asyncio
+async def test_a_number_field_shows_its_unit_at_its_right_the_text_stopping_before_it() -> None:
+    view = _UnitsMainView()
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+
+    async with app.run_test(size=(40, 12)) as pilot:
+        frequency = _widget(view.frequency)
+        await pilot.pause()
+        assert _text_row(frequency).rstrip().endswith(" MHz")
+        assert _text_row(_widget(view.azimuth)).rstrip().endswith(" °")
+        # its bottom border drawn alone, as Textual can: no unit on it
+        (border,) = frequency.render_lines(Region(0, 2, frequency.outer_size.width, 1))
+        assert "MHz" not in border.text
+
+        frequency.focus()
+        await pilot.press("end", *"1234567890" * 4)  # past the field's width
+        await pilot.pause()
+        row = _text_row(frequency).rstrip()
+        assert row.endswith(" MHz")
+        assert row[: -len(" MHz")].rstrip().endswith("890")  # scrolled, ending before it
+        assert view.frequency.value == float("868.0" + "1234567890" * 4)  # never the unit
+
+        view.frequency.unit = "GHz"
+        await pilot.pause()
+        assert _text_row(frequency).rstrip().endswith(" GHz")
+        view.frequency.unit = ""
+        await pilot.pause()
+        assert "GHz" not in _text_row(frequency)
+
+
+@pytest.mark.asyncio
+async def test_a_narrow_number_field_gives_up_its_margins_then_its_unit_for_its_number() -> None:
+    view = _UnitsMainView()
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+
+    async with app.run_test(size=(40, 12)) as pilot:
+        frequency = _widget(view.frequency)
+
+        async def shows(width: int, row: str) -> None:
+            frequency.styles.width = width
+            # with its borders: no padding makes it wider than asked
+            await _wait_until(
+                pilot,
+                lambda: (frequency.outer_size.width, _text_row(frequency)) == (width, row),
+            )
+
+        await shows(16, "  868.0  MHz  ")
+        await shows(12, "868.0  MHz")
+        await shows(11, "868.0    ")  # the cursor after the number would scroll it: "68.0"
+        await shows(8, "868.0 ")
+        view.frequency.unit = "kg/m²·s"
+        await shows(12, "  868.0   ")  # too long a unit, but room for the margins
+        view.frequency.unit = "MHz"
+        await shows(16, "  868.0  MHz  ")
+
+
+@define_view
+class _UnitRow(HorizontalView):
+    azimuth: IntInputView = attrs.field(
+        factory=lambda: IntInputView(value=90, unit="°"), metadata={STRETCH: 0}
+    )
+    frequency: FloatInputView = Factory(FloatInputView)
+
+
+@define_view
+class _UnitRowMainView(MainView):
+    row: _UnitRow = Factory(_UnitRow)
+
+
+@pytest.mark.asyncio
+async def test_a_field_as_wide_as_its_number_keeps_its_unit_however_short_the_number() -> None:
+    view = _UnitRowMainView()
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+
+    async with app.run_test(size=(40, 12)) as pilot:
+        azimuth = _widget(view.row.azimuth)
+        await _wait_until(pilot, lambda: _text_row(azimuth) == "  90  °  ")
+        view.row.azimuth.value = 5
+        await _wait_until(pilot, lambda: _text_row(azimuth) == "  5  °  ")
 
 
 #: clears a Textual field of up to 12 characters, the cursor first at its end
