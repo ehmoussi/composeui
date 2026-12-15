@@ -47,6 +47,7 @@ from composeui.core.colorscale import ColorScale
 from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, shared, table
 from composeui.core.view import (
     FILL,
+    Axis,
     ButtonView,
     CameraPreset,
     CellType,
@@ -66,6 +67,7 @@ from composeui.core.view import (
     MeshField,
     MeshView,
     OtherCells,
+    Scale,
     SelectionMode,
     Series,
     SidebarView,
@@ -6404,6 +6406,42 @@ def test_shift_drag_selects_an_x_range_without_zooming(browser: Browser) -> None
         with _posted(page):
             page.get_by_role("button", name="Taller").click()
         assert not [form for form in points if "x" in form]
+
+
+@pytest.mark.parametrize(
+    ("bounds", "ticks", "labels"),
+    [
+        # just under a power of 10, from where uPlot's own ticks never ended
+        ((0.0995, 10), [0.1, 0.2, 0.3], ["0.1", "1", "10"]),
+        ((0.97, 1000), [1, 2, 3], ["1", "10", "100", "1,000"]),
+        # within a decade: even steps, each with its label
+        ((2.1, 4), [2.5, 3, 3.5, 4], ["2.5", "3", "3.5", "4"]),
+    ],
+)
+def test_a_log_axis_has_round_ticks_from_any_bound(
+    browser: Browser, bounds: tuple[float, float], ticks: list[float], labels: list[str]
+) -> None:
+    @define_view
+    class GainMainView(MainView):
+        gain: ChartView = child(
+            ChartView,
+            title="Gain",
+            y=Axis("Gain", scale=Scale.LOG, minimum=bounds[0], maximum=bounds[1]),
+            series=[Series.line("Gain", [0, 1, 2], [0.1, 3, 1000])],
+        )
+
+    app = WebApplication(build_main_view=GainMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        expect(page.locator(".uplot")).to_have_count(1)
+        # uPlot draws the ticks and their labels on its canvas: its `_splits` and `_values`
+        shown, texts = page.locator("[data-chart]").evaluate(
+            "element => { const axis = ComposeUI.charts.drawn.get(element).axes[1];"
+            " return [axis._splits, axis._values.filter(text => text)]; }"
+        )
+    assert shown[: len(ticks)] == ticks
+    assert set(labels) <= set(texts)
 
 
 def _chart_state(page: Page) -> dict[str, Any]:
