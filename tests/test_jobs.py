@@ -814,6 +814,42 @@ def test_waiting_until_a_task_is_over_emits_its_outcome_while_another_job_goes_o
     assert run == ["over"]
 
 
+def test_waiting_until_a_jobs_thread_sets_an_event_needs_no_result_after_it(
+    app: ModelApplication[MainView, _Model],
+) -> None:
+    jobs = app.main_view.jobs
+    checked, arrived, release = threading.Event(), threading.Event(), threading.Event()
+
+    def work(_job: Job[None]) -> None:
+        # once `wait` found the condition false, it waits for a result: none comes
+        checked.wait(10)
+        arrived.set()
+        release.wait()
+
+    def has_arrived() -> bool:
+        found = arrived.is_set()
+        checked.set()  # after the read: the first one is always false
+        return found
+
+    jobs.start(work)
+    try:
+        jobs.wait(until=has_arrived)
+
+        assert jobs.is_running
+    finally:
+        release.set()
+    jobs.wait()
+
+
+def test_waiting_until_a_condition_true_at_the_deadline_does_not_time_out(
+    app: ModelApplication[MainView, _Model],
+) -> None:
+    # true by the deadline, which `wait` sets later, and false at the checks before it
+    end = time.monotonic() + 0.1
+
+    app.main_view.jobs.wait(timeout=0.1, until=lambda: time.monotonic() >= end)
+
+
 def test_progress_values_and_handlers_keep_the_workers_type(tmp_path: Path) -> None:
     script = tmp_path / "progress_types.py"
     script.write_text(

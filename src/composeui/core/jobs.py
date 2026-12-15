@@ -59,6 +59,9 @@ _CURRENT = threading.local()
 #: seconds between two looks of a job waiting for a slot at whether it was canceled
 _SLOT_POLL = 0.1
 
+#: seconds between two looks of `Jobs.wait` at its `until()` while no result comes
+_UNTIL_POLL = 0.05
+
 
 class CalledInJobError(RuntimeError):
     """A job's function tried to start or change jobs instead of using a main-thread callback."""
@@ -1485,7 +1488,8 @@ class Jobs:
         wrote to, as a web session's request does: before each result, and before it returns.
         With `until`, it emits the results one by one and returns once `until()` is true,
         e.g. ``until=lambda: not task.is_running``, the other jobs still running: the results
-        that come after it wait for a later call.
+        that come after it wait for a later call. While no result comes, it checks `until()`
+        every 50 ms: a job's thread can make it true, e.g. by setting an event.
         Raises `TimeoutError` if jobs are still running, or `until()` is still false, after
         `timeout` seconds.
         """
@@ -1497,12 +1501,18 @@ class Jobs:
         self._catch_up()
         # with `until`, also wait with no job running: a repeating task's next run can still
         # come, and make it true
-        while not until() if until is not None else self._has_results_to_come():
+        while True:
+            # read before the condition: the last check comes after the deadline
             remaining = deadline - time.monotonic()
+            if until() if until is not None else not self._has_results_to_come():
+                break
+            pause = remaining if until is None else min(remaining, _UNTIL_POLL)
             try:
-                emit = self._results.get(timeout=max(remaining, 0))
+                emit = self._results.get(timeout=max(pause, 0))
             except queue.Empty:
                 if until is not None:
+                    if remaining > 0:
+                        continue  # no result to emit, but a job's thread may have made it true
                     msg = f"The condition is still false after {timeout} s"
                 else:
                     msg = f"{len(self._running)} jobs still running after {timeout} s"
