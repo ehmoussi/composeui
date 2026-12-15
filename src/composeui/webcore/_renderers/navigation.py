@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Callable, Final
 from markupsafe import Markup
 from typing_extensions import assert_never, override
 
-from composeui.core._views.actions import THEME_TEXT, OpenFileAction, scheme_text
+from composeui.core._views.actions import THEME_TEXT, scheme_text
 from composeui.core._views.base import filled_view
 from composeui.core._views.main import LOG_OUT_TEXT
 from composeui.core._views.navigation import address_of
@@ -561,13 +561,6 @@ class WebMainRenderer(MainRenderer[MainView, str]):
             self._rendered_object = f"cui-{widget_key(self._view, self._target)}-main"
         check_routes(self._view)
         self._router = _router_of(self._view)
-        # the children are rendered first: hand the Open actions the file type they load
-        views: list[View] = list(self._view.children_views)
-        while len(views) > 0:
-            view = views.pop()
-            views.extend(view.children_views)
-            if isinstance(view, OpenFileAction) and isinstance(view.renderer, WebActionRenderer):
-                view.renderer.accept = self._view.extension
 
     @override
     def call_on_main_thread(self, callback: Callable[[], None]) -> None:

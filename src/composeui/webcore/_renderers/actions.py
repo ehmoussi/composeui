@@ -18,6 +18,7 @@ from composeui.core._views.actions import (
 )
 from composeui.core.view import (
     ActionView,
+    MainView,
     Menu,
     MenuButtonView,
     PickFileAction,
@@ -217,9 +218,6 @@ class WebActionRenderer(WebRenderer[ActionView]):
 
     def __init__(self, view: ActionView) -> None:
         super().__init__(view)
-        #: the file types Open's picker offers, e.g. ".hello"; an action doesn't know its
-        #: main view, so `WebMainRenderer.render` sets it
-        self.accept: str | None = None
         #: set by its menu or toolbar: kept for when the action is swapped on its own
         self.placement = Placement.ITEM
         #: the address of the page a page's action shows, set by `WebRouterRenderer`
@@ -396,7 +394,13 @@ class WebActionRenderer(WebRenderer[ActionView]):
                 label=label,
             )
         if isinstance(view, OpenFileAction):
-            accept = "" if self.accept is None else Html(' accept="{}"').format(self.accept)
+            # an action doesn't know its main view: its session does
+            main_view = None if self._target is None else self._target.root_view
+            accept = (
+                Html(' accept="{}"').format(main_view.extension)
+                if isinstance(main_view, MainView)
+                else ""
+            )
             return Html(
                 '<label {attributes}>{label}<input type="file" name="file"{accept}'
                 ' hidden hx-post="/_composeui/state" hx-encoding="multipart/form-data"'
