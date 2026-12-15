@@ -147,6 +147,16 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   answer is a file, such as Save's action. A comparison with the state at the request's start
   would miss those changes. `test_a_page_shows_what_its_request_changed_whatever_the_route`
   follows the answer of each route that acts, as htmx does.
+- **A swap that settles at once.** htmx 2 inserts a fragment, then settles the swap 20 ms later by
+  default: only then does it bind the fragment's `hx-post` and give it its own `class` and
+  `style`. A click or a key in between was lost. `defaultSettleDelay` is 0 in `htmx-config`
+  (`page.py`), so the swap settles in the task that inserts the fragment, and no event of the
+  user's comes in between. The page's `MutationObserver` runs after that task, on a fragment
+  that is bound and has its own attributes. CSS can't animate a fragment from the old one's
+  classes to its own: the two change in one task. htmx focuses an `autofocus` button of a dialog
+  as the swap settles, before `page.js` opens the dialog. The browser then computes the closed
+  dialog's style, from which daisyUI would zoom its box in: the stylesheet opens the box without
+  a transition.
 - **htmx patched for many out-of-band swaps.** htmx 2, up to 2.0.11 at least, fires
   `htmx:oobAfterSwap` after each out-of-band swap on every element that the answer swapped so
   far: an answer of K fragments fires K²/2 events. An answer that changes 1,000 labels took
@@ -206,20 +216,18 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
 - **A drop-down list for one choice with a search.** With `has_search`, a combobox is a daisyUI
   dropdown, not a `<select>`, whose list a browser can't filter or change while it is open. Each
   choice is a button that posts its key as the `<select>` does (`change`). The server filters the
-  choices, and sends at most `max_shown` of them: the page never holds a list of thousands. A
-  search swaps only the list, and a pick the list and the summary, never the search field, which
-  keeps the focus and the text being typed. A pick closes the dropdown (`data-close-dropdown`).
-  Enter in the search field posts its text (`pick`), and the server picks the current choice if
-  the text finds it, else the first one. The page doesn't choose: until the answer to the last
-  keys, it shows the choices of an older text, and it can't click a choice swapped in before the
-  swap settles. The answer closes the list, unless the text finds nothing.
-  The page posts `opened` as the focus comes into the dropdown from outside. An app's change
-  of the choices or of the choice, such as in the callback of `opened`, swaps the list and the
-  summary only. htmx takes the keys of a search field swapped in only once the swap settles,
-  20 ms later, so the user's first keys would be lost. When a swap takes the element that has
-  the focus, htmx gives the focus back to the element of the same id, which is not an opening:
-  `page.js` keeps the ids of the dropdowns open, and drops one once the focus is out of it,
-  after a `focusout` or a swap.
+  choices, and sends at most `max_shown` of them: the page never holds a list of thousands. A search
+  swaps only the list, and a pick the list and the summary, never the search field, which keeps the
+  focus and the text being typed. A pick closes the dropdown (`data-close-dropdown`). Enter in the
+  search field posts its text (`pick`), and the server picks the current choice if the text finds
+  it, else the first one. The page doesn't choose: until the answer to the last keys, it shows the
+  choices of an older text. The answer closes the list, unless the text finds nothing. The page
+  posts `opened` as the focus comes into the dropdown from outside. An app's change of the choices
+  or of the choice, such as in the callback of `opened`, swaps the list and the summary only. A new
+  search field would come empty, without the first keys that the user typed while the answer was on
+  its way. When a swap takes the element that has the focus, htmx gives the focus back to the
+  element of the same id, which is not an opening: `page.js` keeps the ids of the dropdowns open,
+  and drops one once the focus is out of it, after a `focusout` or a swap.
 - **A tree with a search.** With `has_search`, the tree's lists of nodes come under a search
   field. The server filters the nodes (`TreeView.found`) and sends only those shown. A search, a
   click on a node, or an app's change of the nodes swaps only the lists (`-list`), never the
@@ -233,7 +241,7 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   Each box has an id made from its key, so htmx gives it the focus back. But the dropdown is
   open only while the focus is in it, and a closed one's boxes take no focus. So `page.js` keeps
   it open through the swap with `dropdown-open`, on the element swapped out too: htmx gives the
-  new element the old one's classes until it settles.
+  new element the old one's classes until it settles, and gives the focus back before.
 - **Ranges.** A range slider stacks two range inputs on one track, only their handles taking
   the pointer. The lower input draws the track and the fill between the handles, from the
   handles' positions (`--range-low`, `--range-high`), as daisyUI's fill only reaches one
@@ -280,11 +288,11 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   hidden series (`data-chart-version`). When a swap brings an element of the same version,
   `charts.js` moves the uPlot chart into it, hides and shows its series, and gives it the new points
   with `setData`. The chart keeps the user's zoom and cursor, and the page skips the cost of a new
-  uPlot chart. The chart follows its element's size, so it takes a new `height`, which htmx gives
-  the element only once the swap settles. Another version destroys the chart and draws a new one, at
-  the region shown. The points of stacked bars and histograms are in the version: `charts.js`
-  builds their bases and bins from the points once, when it draws them. Each series' `whole` flag is
-  in the version too: a series whose values stop being whole numbers is drawn again.
+  uPlot chart. The chart follows its element's size, so it takes a new `height`. Another version
+  destroys the chart and draws a new one, at the region shown. The points of stacked bars and
+  histograms are in the version: `charts.js` builds their bases and bins from the points once, when
+  it draws them. Each series' `whole` flag is in the version too: a series whose values stop being
+  whole numbers is drawn again.
 - **A chart's hidden series.** uPlot hides or shows series at a click in its legend, several with
   Ctrl held. `charts.js` then posts what changed, by the series' keys, as the state wanted rather
   than a toggle. The answer always holds the figure, with the hidden series of the view: a figure
@@ -377,21 +385,19 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   not by a route of the server. The field posts an edit after a pause, or as it loses the
   focus: a click on Save fires that post, which a download from the server could overtake.
   The `Blob` URL is a top-level download, not a fetch, so the page's policy allows it.
-- **A text editor's colors.** The `<textarea>`'s own text is transparent, over a `<pre>` that
-  shows the text: a `<textarea>` can't color its text or highlight a search's matches, which
-  the Custom Highlight API draws in the `<pre>`. Both have the same font, line height and
-  padding, and `page.js` gives the `<pre>` the field's scrolling. Typing writes the new text
-  in the `<pre>` at once, plain. The answer to an edit's post brings the `<pre>` alone, colored
-  for the text posted (`WebTextEditorRenderer.dispatch`), never the field. `page.js` keeps it
-  only while its text is the field's: the answer to an older edit is replaced by the plain
-  text, until the next answer. The numbers of the lines are a third `<pre>`, at the left. Each
-  line of the text under the field, and each number, is a block: in a narrow frame, where the
-  field and that text wrap at the same places, `page.js` gives each number its line's height,
-  again when the field's size changes (a `ResizeObserver`). It does so again after htmx settles
-  a swap (`htmx:afterSettle`): the settle step gives the `<pre>` the server's `style` again,
-  without the padding that `page.js` set, and the lines wrap anew. The renderer keeps the colored
-  lines of the last text it rendered: a page load colors them again only for another text,
-  language, or read-only state, as a read-only text of 1 MB takes about 2 s.
+- **A text editor's colors.** The `<textarea>`'s own text is transparent, over a `<pre>` that shows
+  the text: a `<textarea>` can't color its text or highlight a search's matches, which the Custom
+  Highlight API draws in the `<pre>`. Both have the same font, line height and padding, and
+  `page.js` gives the `<pre>` the field's scrolling. Typing writes the new text in the `<pre>` at
+  once, plain. The answer to an edit's post brings the `<pre>` alone, colored for the text posted
+  (`WebTextEditorRenderer.dispatch`), never the field. `page.js` keeps it only while its text is the
+  field's: the answer to an older edit is replaced by the plain text, until the next answer. The
+  numbers of the lines are a third `<pre>`, at the left. Each line of the text under the field, and
+  each number, is a block: in a narrow frame, where the field and that text wrap at the same places,
+  `page.js` gives each number its line's height, again when the field's size changes (a
+  `ResizeObserver`) and after each swap. The renderer keeps the colored lines of the last text it
+  rendered: a page load colors them again only for another text, language, or read-only state, as a
+  read-only text of 1 MB takes about 2 s.
 - **A text editor's Tab.** `page.js` inserts the spaces with `document.execCommand`, so that
   the browser's undo takes them back and the field posts them as it posts typing. Escape, then
   Tab, lets the browser move the focus, so that the keyboard can leave the field.
@@ -998,19 +1004,17 @@ list took the id of a record deleted.
   boxes are as tall as their content too: a row's views that don't fill, or its cells stacked
   on a narrow screen, make the page scroll rather than overflow the card. The view at the end
   of the boxes scrolls on its own (`min-height: 0`), so a long log never grows the page.
-- **An enlarged view** (`can_enlarge`) is enlarged by the browser alone: the server never
-  knows it, and sends the view as it does in its place. `page.js` makes the view's element a
-  manual popover (`showPopover`), in the top layer, over the whole window
-  (`[data-enlarged]` in the stylesheet). A `fixed` element would stay under a later sibling with
-  a `z-index`, such as the sticky header. The view never leaves its parent, so a swap of the
-  view, or of a view around it, still finds it. An empty box of the view's size takes its place,
-  so the page keeps its layout and its scroll position. At each swap (`htmx:afterSwap`,
-  `htmx:oobAfterSwap`), and once it settled, `page.js` finds the enlarged view again by its
-  id. It enlarges the element swapped in its place, or puts the view back when it is gone, in
-  a hidden view, or no longer `data-enlargeable`. At the swap, not only once settled: htmx
-  settles 20 ms later, when a later swap can have shown the view again. Escape puts the view
-  back, unless the event comes from a text field, a list, a dialog, or another popover, such
-  as a table's search that empties its text.
+- **An enlarged view** (`can_enlarge`) is enlarged by the browser alone: the server never knows it,
+  and sends the view as it does in its place. `page.js` makes the view's element a manual popover
+  (`showPopover`), in the top layer, over the whole window (`[data-enlarged]` in the stylesheet). A
+  `fixed` element would stay under a later sibling with a `z-index`, such as the sticky header. The
+  view never leaves its parent, so a swap of the view, or of a view around it, still finds it. An
+  empty box of the view's size takes its place, so the page keeps its layout and its scroll
+  position. At each swap (`htmx:afterSwap`, `htmx:oobAfterSwap`), and once it settled, `page.js`
+  finds the enlarged view again by its id. It enlarges the element swapped in its place, or puts the
+  view back when it is gone, in a hidden view, or no longer `data-enlargeable`. Escape puts the view
+  back, unless the event comes from a text field, a list, a dialog, or another popover, such as a
+  table's search that empties its text.
 
 ## The header, icons, and images
 

@@ -45,9 +45,12 @@ _PAGE = Template(
     _PAGE_START
     + """<!-- no copies of past pages: going back or forward reloads the page from the server,
      whose state they would contradict, at the address of a page of the app. Nothing
-     htmx would run or style inline, which the page's policy refuses (`headers.py`). -->
+     htmx would run or style inline, which the page's policy refuses (`headers.py`). A swap
+     settles in its own task: htmx binds what it swapped in only then, and a click before is
+     lost. -->
 <meta name="htmx-config" content='{"historyCacheSize": 0, "refreshOnHistoryMiss": true,
-  "allowEval": false, "allowScriptTags": false, "includeIndicatorStyles": false}' />
+  "allowEval": false, "allowScriptTags": false, "includeIndicatorStyles": false,
+  "defaultSettleDelay": 0}' />
 <script src="$htmx_url"></script>
 <!-- built from css/app.css by `make css`: no CDN, so the page works offline -->
 <link href="$css_url" rel="stylesheet" type="text/css" />

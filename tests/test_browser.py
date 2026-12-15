@@ -5346,9 +5346,7 @@ def test_a_text_editor_on_a_phone_wraps_its_long_lines_each_beside_its_number(
         beside(2)
         beside(3)
     expect(lines.nth(2).locator(".cui-hl-string")).to_have_count(1)
-    # and once htmx settled them: it gives the colors the server's attributes again
-    expect(page.locator(".cui-editor-colors")).not_to_have_class(re.compile("htmx-settling"))
-    beside(3)
+    beside(3)  # in the server's colors
     assert field.evaluate("field => field.scrollWidth - field.clientWidth") == 0
     page.close()
 
@@ -5449,8 +5447,6 @@ def test_a_table_row_is_selected_by_click_or_enter_and_keeps_the_focus(
     with _posted(page):
         north.click()
     expect(north).to_have_attribute("aria-current", "true")
-    # htmx binds the swapped rows' triggers once the swap has settled
-    expect(page.locator(".htmx-added")).to_have_count(0)
 
     south.focus()
     with _posted(page):
@@ -5694,7 +5690,6 @@ def test_a_tree_node_keeps_the_focus_through_the_swap_its_toggle_or_selection_br
         page.keyboard.press("Enter")
     expanded = page.get_by_role("button", name="Building B", expanded=True)
     expect(expanded).to_be_focused()
-    expect(page.locator(".htmx-added")).to_have_count(0)
 
     # past the node's own button and its child's arrow, onto its child, then selected
     for _ in range(3):
@@ -5801,11 +5796,9 @@ def test_a_table_s_cell_widgets_change_their_cells_without_selecting_their_row(
     with _posted(page):
         stress.get_by_label("Keep").check()
     expect(keep_all).to_be_checked()
-    expect(page.locator(".htmx-added")).to_have_count(0)  # its rows take clicks
     length.get_by_label("Role").focus()  # as the keyboard picks
     with _posted(page):
         length.get_by_label("Role").select_option("Output")
-    expect(page.locator(".htmx-added")).to_have_count(0)
     expect(length.get_by_label("Role")).to_be_focused()
     with _posted(page):
         stress.get_by_role("button", name="Distribution: \u2026").click()
@@ -5857,20 +5850,16 @@ def test_a_double_click_or_f2_edits_a_cell_keeping_what_is_typed_through_a_swap(
     expect(lake).to_have_attribute("aria-current", "true")
     expect(note).to_have_value("Windy")
     expect(note).to_be_focused()
-    # htmx binds the swapped field's trigger once the swap has settled
-    expect(page.locator(".htmx-added")).to_have_count(0)
     with _posted(page):
         note.press("Enter")
     expect(note).to_have_count(0)
     expect(lake).to_contain_text("Windy")
 
     # F2 on the row edits its note too; Escape leaves it as it was
-    expect(page.locator(".htmx-added")).to_have_count(0)
     lake.focus()
     with _posted(page):
         page.keyboard.press("F2")
     expect(note).to_be_focused()
-    expect(page.locator(".htmx-added")).to_have_count(0)
     note.press_sequentially("Foggy")
     with _posted(page):
         note.press("Escape")
@@ -5911,7 +5900,6 @@ def test_escape_in_a_cell_of_a_phone_s_sidebar_leaves_the_cell_as_it_was(
         with _posted(page):
             lake.get_by_text("Calm").dblclick()
         expect(note).to_be_focused()
-        expect(page.locator(".htmx-added")).to_have_count(0)
         note.press_sequentially("Foggy")
 
         with _posted(page):
@@ -5934,19 +5922,16 @@ def test_a_double_click_or_enter_opens_a_table_row_once_selected_unless_it_edits
     with _posted(page):
         harbour.get_by_text("Harbour").click()
     expect(harbour).to_have_attribute("aria-current", "true")
-    expect(page.locator(".htmx-added")).to_have_count(0)
     with _posted(page):
         lake.get_by_text("Lake").dblclick()
     expect(status_bar).to_have_text("Opened Lake (1)")
     expect(lake).to_have_attribute("aria-current", "true")
-    expect(page.locator(".htmx-added")).to_have_count(0)
 
     harbour.focus()
     with _posted(page):
         page.keyboard.press("Enter")
     expect(status_bar).to_have_text("Opened Harbour (2)")
     expect(harbour).to_have_attribute("aria-current", "true")
-    expect(page.locator(".htmx-added")).to_have_count(0)
 
     # a double click on a note edits it, and Enter in its field opens nothing
     with _posted(page):
@@ -6010,24 +5995,20 @@ def test_a_click_opens_a_table_row_once_selected_unless_it_edits(browser: Browse
         expect(lake).to_have_attribute("aria-current", "true")
         # a double click opens it once, by its first click (the row selected stays, so the
         # browser sends the double click); Ctrl+click only selects
-        expect(page.locator(".htmx-added")).to_have_count(0)
         lake.get_by_text("Lake").dblclick()
         expect(status_bar).to_have_text("Opened Lake (2)")
         with _posted(page):
             harbour.get_by_text("Harbour").click(modifiers=["Control"])
         expect(harbour).to_have_attribute("aria-current", "true")
         # a note's clicks open nothing: its double click edits it
-        expect(page.locator(".htmx-added")).to_have_count(0)
         with _posted(page):
             lake.get_by_text("Calm").dblclick()
         note = lake.get_by_label("Note")
         expect(note).to_be_focused()
-        expect(page.locator(".htmx-added")).to_have_count(0)
         with _posted(page):
             note.press("Escape")
         expect(note).to_have_count(0)
         # Enter opens a row too: the count shows that nothing else opened one
-        expect(page.locator(".htmx-added")).to_have_count(0)
         harbour.focus()
         page.keyboard.press("Enter")
         expect(status_bar).to_have_text("Opened Harbour (3)")
@@ -8333,8 +8314,6 @@ def test_the_filter_editor_marks_a_value_it_can_t_take_and_focuses_the_chip_it_a
     page.get_by_label("Column").select_option(label="Temperature")
     expect(value).to_have_attribute("placeholder", ">=20, 18..24")
 
-    # The swapped form must have its htmx submit handler before Enter submits it.
-    expect(page.locator(".htmx-added")).to_have_count(0)
     with _posted(page):
         value.press_sequentially("warm")
         value.press("Enter")
@@ -8354,8 +8333,7 @@ def test_the_filter_editor_marks_a_value_it_can_t_take_and_focuses_the_chip_it_a
         page.keyboard.press("Enter")
     expect(value).to_have_value(">=20")
 
-    # Escape closes the editor, changing nothing, the focus on "+ Filter"; focused once
-    # the swap has settled, its triggers bound
+    # Escape closes the editor, changing nothing, the focus on "+ Filter"
     expect(value).to_be_focused()
     with _posted(page):
         value.press("Escape")
@@ -8372,8 +8350,6 @@ def test_a_table_s_body_swapped_with_another_table_leaves_that_one_whole(
     with _posted(page):
         page.get_by_role("row").filter(has_text="Hall").click()
     expect(page.get_by_role("cell", name="1 selected")).to_be_visible()
-    # htmx binds the swapped table's triggers once the swap has settled
-    expect(page.locator(".htmx-added")).to_have_count(0)
     # hiding the hall deselects it: the rooms' body, then the notes whole, in one answer
     with _posted(page):
         page.get_by_label("Search", exact=True).press_sequentially("room")
@@ -8466,14 +8442,12 @@ def test_a_double_click_whose_first_click_gave_new_rows_opens_the_row_it_selecte
             page.mouse.down()
             page.mouse.up()
         expect(page.get_by_role("row").nth(3)).to_contain_text("Lake")
-        expect(page.locator(".htmx-added")).to_have_count(0)  # its rows take clicks
         page.mouse.down(click_count=2)
         page.mouse.up(click_count=2)
         expect(page.locator("footer")).to_have_text("Opened Lake (1)")
         # the second click posted no select: none waits for its answer, which would show
         # the bay selected
         expect(page.locator(".htmx-request")).to_have_count(0)
-        expect(page.locator(".htmx-added")).to_have_count(0)
         expect(lake).to_have_attribute("aria-current", "true")
 
 
@@ -8505,7 +8479,6 @@ def test_a_large_table_s_row_opens_on_a_double_click_or_enter_once_selected(
         rows.nth(3).dblclick()
     expect(status_bar).to_have_text("Opened row 3")
     expect(rows.nth(3)).to_have_attribute("aria-current", "true")
-    expect(page.locator(".htmx-added")).to_have_count(0)
 
     rows.nth(5).focus()
     with _posted(page):
@@ -8747,8 +8720,6 @@ def test_a_combobox_s_search_takes_the_keys_and_its_list_closes_on_a_pick(
         expect(page.get_by_role("option", name="Wall 1", exact=True)).to_have_attribute(
             "aria-selected", "true"
         )
-        # htmx binds the choices that the pick swapped in once the swap has settled
-        expect(page.locator(".htmx-added")).to_have_count(0)
         with _posted(page):
             page.get_by_role("option", name="Wall 12").click()
         expect(group).to_have_text("Wall 12")
@@ -8762,6 +8733,32 @@ def test_a_combobox_s_search_takes_the_keys_and_its_list_closes_on_a_pick(
         search.click()
         page.keyboard.press("Tab")  # the choices are no stops of Tab: out of the combobox
         expect(search).to_be_hidden()
+        context.close()
+
+
+#: clicks the last choice once a search swapped the four of "wall 1" in. From the page, as the
+#: click must come as soon as they land: one of Playwright's comes some milliseconds later.
+_CLICK_AT_THE_SWAP = """() => {
+  new MutationObserver((_, observer) => {
+    const options = document.querySelectorAll('[role="option"]');
+    if (options.length !== 4) return;
+    observer.disconnect();
+    options[3].click();
+  }).observe(document.body, { childList: true, subtree: true });
+}"""
+
+
+def test_a_click_as_soon_as_a_swap_lands_acts(browser: Browser) -> None:
+    with _serve(WebApplication(build_main_view=GroupMainView).create_starlette_app()) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+        group = page.get_by_role("button", name="Group")
+        group.click()
+
+        page.evaluate(_CLICK_AT_THE_SWAP)
+        page.get_by_role("searchbox", name="Search").press_sequentially("wall 1")
+        expect(group).to_have_text("Wall 12")
         context.close()
 
 
@@ -9189,8 +9186,6 @@ def test_a_row_s_menu_opens_by_its_button_or_the_menu_key_and_moves_by_arrows(
         with _posted(page):
             page.keyboard.press("ContextMenu")
         expect(clear).to_be_enabled()
-        # htmx binds the swapped list's entries once the swap has settled
-        expect(page.locator(".htmx-added")).to_have_count(0)
         page.keyboard.press("ArrowDown")
         page.keyboard.press("ArrowDown")
         page.keyboard.press("ArrowUp")
@@ -9200,7 +9195,6 @@ def test_a_row_s_menu_opens_by_its_button_or_the_menu_key_and_moves_by_arrows(
             page.keyboard.press("Enter")
         expect(clear).to_be_hidden()  # closed on the entry picked
         expect(martin).to_be_focused()
-        expect(page.locator(".htmx-added")).to_have_count(0)  # the table swapped, settled
         with _posted(page):
             page.keyboard.press("Shift+F10")  # on the row, which has the focus back
         expect(clear).to_be_disabled()  # its parts cleared
@@ -9219,7 +9213,6 @@ def test_a_row_s_menu_shows_whole_past_the_table_s_frame_and_closes_as_the_focus
         bernard = page.get_by_role("row").filter(has_text="Bernard")
         with _posted(page):
             bernard.get_by_role("button", name="Actions").click()
-        expect(page.locator(".htmx-added")).to_have_count(0)
         expect(clear).to_be_enabled()  # Bernard's order has parts
         on_top = "e => { const r = e.getBoundingClientRect();"
         on_top += " return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === e }"
@@ -9228,7 +9221,6 @@ def test_a_row_s_menu_shows_whole_past_the_table_s_frame_and_closes_as_the_focus
             clear.click()
         expect(clear).to_be_hidden()
         expect(bernard).to_be_focused()
-        expect(page.locator(".htmx-added")).to_have_count(0)
         with _posted(page):
             page.keyboard.press("Shift+F10")
         expect(clear).to_be_disabled()  # picked: its parts cleared
@@ -9284,7 +9276,6 @@ def test_a_row_s_menu_closed_stays_closed_as_a_job_s_result_swaps_its_table(
             # the page asks for the job's result: the table's body swapped, with the list of
             # the row whose menu opened last, and its button given the focus back
             expect(page.get_by_role("cell", name="Dupont SA")).to_be_visible()
-            expect(page.locator(".htmx-added")).to_have_count(0)
             expect(button).to_be_focused()
             listed = page.get_by_role("menuitem", name="Open", include_hidden=True)
             expect(listed).to_have_count(1)

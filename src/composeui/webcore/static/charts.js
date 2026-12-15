@@ -1631,7 +1631,7 @@
     });
   }
   /* drawn once it has a width, then at its element's size: a chart moved into it takes its
-     height too, which htmx gives it once the swap settles */
+     height too */
   /** @param {HTMLElement} element */
   function observeChart(element) {
     var observer = new ResizeObserver(function () {

@@ -166,7 +166,7 @@ class WebComboBoxRenderer(_WebValuesRenderer[TValue]):
         """Swap the choices and the summary of a list with a search, else the whole.
 
         Not the search field, which an app's change, such as of the choices as the list opens,
-        would swap under the user's typing: htmx takes the new field's keys only once it settles.
+        would swap under the user's typing: the new field would come without the keys typed.
         """
         if self._view.has_search and _DIRTY.get() is not None:
             self._mark_parts("summary", "list")

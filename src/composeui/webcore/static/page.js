@@ -180,7 +180,7 @@
   /* opens each dialog the server shows: one swapped in arrives closed, and the browser
      opens a modal `<dialog>` only from a script. Each element opens once: a button closes
      its dialog before the server's answer swaps it closed too. htmx processes it first:
-     this runs as soon as it lands, maybe before htmx would, and Escape must post its
+     this runs as the page loads too, maybe before htmx would, and Escape must post its
      `cancel` however soon it comes. */
   function openDialogs() {
     document.querySelectorAll("dialog[data-dialog]:not([hidden]):not([data-opened])").forEach(
@@ -817,7 +817,7 @@
      app changed: it's open only while the focus is in it, and htmx gives the focus back to
      the element of the same id, which a closed list hides. So the list stays open through the
      swap: on the element swapped out too, as htmx first gives the new one the old one's
-     classes, and its own only once settled. */
+     classes, then the focus, and its own classes only as the swap settles. */
   document.addEventListener("htmx:oobBeforeSwap", function (event) {
     var field = document.activeElement;
     if (field === null || field.id === "") return;
@@ -1271,9 +1271,8 @@
     if (/** @type {Element} */ (event.target).closest(OWN_ESCAPE) !== null) return;
     putBack();
   });
-  /* at the swap, so that a view hidden then shown within htmx's settle delay (20 ms) goes back
-     meanwhile, and a view drawn again shows in its place for no frame; the `hidden` attribute
-     is final there, which htmx doesn't settle. Once settled too, as a last check. */
+  /* at the swap, whose `hidden` attribute is final, which htmx doesn't settle. Once settled
+     too, as a last check. */
   document.addEventListener("htmx:afterSwap", syncEnlarged);
   document.addEventListener("htmx:oobAfterSwap", syncEnlarged);
   document.addEventListener("htmx:afterSettle", syncEnlarged);
@@ -1668,16 +1667,6 @@
   var editorSizes = new ResizeObserver(function (entries) {
     entries.forEach(function (entry) {
       syncEditor(/** @type {HTMLTextAreaElement} */ (entry.target));
-    });
-  });
-  /* colors swapped in, or a whole editor: htmx settles the swap 20 ms later, and gives the
-     `<pre>` the server's `style` again, without the padding of `syncEditor`, so the lines wrap
-     anew. The page's observers don't see it: they watch the children and the field's size. */
-  document.addEventListener("htmx:afterSettle", function (event) {
-    var settled = /** @type {Element} */ (event.target);
-    var editor = settled.closest(".cui-editor") || settled;
-    editor.querySelectorAll("[data-text-editor]").forEach(function (element) {
-      syncEditor(/** @type {HTMLTextAreaElement} */ (element));
     });
   });
   /** @param {HTMLTextAreaElement} field */
