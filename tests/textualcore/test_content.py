@@ -129,9 +129,8 @@ async def test_a_notification_stays_above_the_scrolling_content_until_the_user_c
         assert not bar.display  # an empty bar takes no room
 
         view.notify("Can't save to a.pipe: the disk is full.", LogType.ERROR)
-        await pilot.pause()
+        await _wait_until(pilot, lambda: bar.region.height > 0)  # laid out, late on a slow machine
 
-        assert bar.display
         assert "the disk is full" in str(bar.query_one(Static).render())
         content = app.screen.query_one(VerticalScroll)
         assert bar.region.bottom <= content.region.y
