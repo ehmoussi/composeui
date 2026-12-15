@@ -17,6 +17,7 @@ from composeui.qtcore.widgets.qdatefield import QDateField, QDateRangeField
 from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 from composeui.qtcore.widgets.qtextarea import QTextArea
 from composeui.qtcore.widgets.qtexteditor import QTextEditorBox
+from composeui.qtcore.widgets.qunitlabel import QUnitLabel, QUnitSpinBox
 
 if TYPE_CHECKING:
     import datetime
@@ -227,6 +228,7 @@ class FloatInputViewLike(_InputViewLike, Protocol):
     minimum: float | None
     maximum: float | None
     decimals: int | None
+    unit: str
 
     def shown_text(self, value: float | None, decimals: int | None) -> str: ...
 
@@ -243,6 +245,7 @@ class QtFloatInputRenderer(QtWidgetRenderer[FloatInputViewLike, QLineEdit]):
                 "minimum": self._refresh_minimum,
                 "maximum": self._refresh_maximum,
                 "decimals": self._refresh_decimals,
+                "unit": self._refresh_unit,
             }
         )
 
@@ -303,12 +306,30 @@ class QtFloatInputRenderer(QtWidgetRenderer[FloatInputViewLike, QLineEdit]):
         validator.setDecimals(-1 if value is None else value)
         rendered_object.setText(view.shown_text(view.value, value))
 
+    @staticmethod
+    def _refresh_unit(_view: FloatInputViewLike, rendered_object: QLineEdit, value: str) -> None:
+        _show_unit(rendered_object, value)
+        rendered_object.setAccessibleDescription(value)  # the unit isn't in the text read out
+
     def _update_text(self, text: str) -> None:
         with self.stop_refresh():
             if text != "":
                 self._view.value = float(text)
             else:
                 self._view.value = None
+
+
+def _show_unit(field: QLineEdit, unit: str) -> None:
+    """Show `unit` in a number's `field`, or none for "".
+
+    The unit's label is made with the first unit: a field without one has none.
+    """
+    label = field.findChild(QUnitLabel)
+    if label is None:
+        if unit == "":
+            return
+        label = QUnitLabel(field)
+    label.set_unit(unit)
 
 
 def _line_edit(rendered_object: QAbstractSpinBox) -> QLineEdit:
@@ -323,6 +344,7 @@ class IntInputViewLike(_InputViewLike, Protocol):
     value: int | None
     minimum: int | None
     maximum: int | None
+    unit: str
 
 
 #: a spin box's widest range: Qt's spin box holds a 32-bit int
@@ -346,13 +368,14 @@ class QtIntInputRenderer(QtWidgetRenderer[IntInputViewLike, QSpinBox]):
                 "placeholder": self._refresh_placeholder,
                 "minimum": self._refresh_minimum,
                 "maximum": self._refresh_maximum,
+                "unit": self._refresh_unit,
             }
         )
 
     @override
     def render(self) -> None:
         if self._rendered_object is None:
-            self._rendered_object = QSpinBox()
+            self._rendered_object = QUnitSpinBox()
             self._rendered_object.setRange(_INT_MINIMUM, _INT_MAXIMUM)
             # its text only changes once acceptable, so never for a transient "-"
             self._connect(self._rendered_object.valueChanged, self._update_value)
@@ -394,6 +417,13 @@ class QtIntInputRenderer(QtWidgetRenderer[IntInputViewLike, QSpinBox]):
     ) -> None:
         rendered_object.setMaximum(_INT_MAXIMUM if value is None else value)
         QtIntInputRenderer._refresh_value(view, rendered_object, view.value)
+
+    @staticmethod
+    def _refresh_unit(_view: IntInputViewLike, rendered_object: QSpinBox, value: str) -> None:
+        # in its field, before its arrows; not its suffix, which Qt writes in its text
+        _show_unit(_line_edit(rendered_object), value)
+        # the spin box's, not its field's: a screen reader doesn't see that one
+        rendered_object.setAccessibleDescription(value)
 
     def _update_value(self, value: int) -> None:
         with self.stop_refresh():

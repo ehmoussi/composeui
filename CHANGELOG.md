@@ -17,6 +17,10 @@ backends' modules included, can change in any release without an entry here.
   opens the first tab's list, and Left and Right the list of the tab beside it. A shortcut works
   whatever tab shows.
 
+- `FloatInputView.unit` and `IntInputView.unit`, and those of their row views, show a unit in
+  the field, at its right, such as "MHz", on Qt, Textual and the web. The unit is never part of
+  `value` or of the text that the field reports, and a study does not save it.
+
 - `ButtonView.icon` shows an image file before a button's text, and `icon_only` shows the icon
   alone, such as a plus that adds a row, with the text as its tooltip and its name to a screen
   reader. On Qt and the web, an SVG icon takes the color of the button's text. Textual shows the

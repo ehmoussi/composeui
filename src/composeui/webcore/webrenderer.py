@@ -380,29 +380,40 @@ class WebRenderer(Renderer[TView, str]):
             ' data-enlarge-text="{enlarge}" data-restore-text="{restore}">{enlarge}</button>'
         ).format(enlarge=view.enlarge_text, restore=view.restore_text)
 
-    def _row_attributes(self) -> Markup:
-        """ARIA links from a form row's field to the row's log and label.
+    @property
+    def label_target(self) -> str | None:
+        """Get the id of the element that a row's `<label for>` names: None for none.
 
-        The field is described by the row's help, if any, and its log, read out with the
-        field, and is `aria-invalid` while the log shows an error (the page script keeps
-        that in step when only the log is swapped, see `page.js`). A field a `<label for>`
-        can't name, a radio group or a checkbox, is labelled by the row's label instead.
-        Nothing outside a row.
+        Its root, by default, when `is_labelable`. A field drawn in a frame of its own, such
+        as a number field with a unit, names its `<input>`.
+        """
+        return self.widget_id if self.is_labelable else None
+
+    def _row_attributes(self, *, described_by: tuple[str, ...] = ()) -> Markup:
+        """ARIA links from a field to what describes it, and from a form row's to its label.
+
+        The field is described by `described_by`, such as its unit, then in a row by the
+        row's help, if any, and its log, read out with the field. It is `aria-invalid` while
+        the log shows an error (the page script keeps that in step when only the log is
+        swapped, see `page.js`). A field a `<label for>` can't name, a radio group or a
+        checkbox, is labelled by the row's label instead. So is a field in a frame of its own,
+        such as a number's with a unit: the unit is a `<label for>` too, which some browsers
+        would read out in the field's name.
         """
         attributes: list[Markup] = []
         log = self._row_renderer("log")
         # a row's label is a form label's: a cast, so the base names no renderer at run time
         label = cast("WebFormLabelRenderer | None", self._row_renderer("label"))
+        descriptions = list(described_by)
         if log is not None:
-            described_by = (
-                f"{label.help_id} {log.widget_id}"
-                if label is not None and label.has_help()
-                else log.widget_id
-            )
-            attributes.append(Html('aria-describedby="{}"').format(described_by))
-            if isinstance(self._view, FormRowView) and self._view.is_invalid:
-                attributes.append(Markup('aria-invalid="true"'))
-        if not self.is_labelable and label is not None:
+            if label is not None and label.has_help():
+                descriptions.append(label.help_id)
+            descriptions.append(log.widget_id)
+        if descriptions:
+            attributes.append(Html('aria-describedby="{}"').format(" ".join(descriptions)))
+        if log is not None and isinstance(self._view, FormRowView) and self._view.is_invalid:
+            attributes.append(Markup('aria-invalid="true"'))
+        if self.label_target != self.widget_id and label is not None:
             attributes.append(Html('aria-labelledby="{}"').format(label.text_id))
         return Markup("").join(Html(" {}").format(attribute) for attribute in attributes)
 

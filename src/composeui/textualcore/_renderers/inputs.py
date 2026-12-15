@@ -227,11 +227,16 @@ class FloatInputViewLike(ViewLike, Protocol):
     minimum: float | None
     maximum: float | None
     decimals: int | None
+    unit: str
     text_changed: Signal[str]
     text_edited: Signal[str]
     editing_finished: SignalNoArgs
 
     def shown_text(self, value: float | None, decimals: int | None) -> str: ...
+
+
+def _refresh_unit(_view: ViewLike, rendered_object: ComposeInput, value: str) -> None:
+    rendered_object.set_unit(value)
 
 
 class TextualFloatInputRenderer(TextualWidgetRenderer[FloatInputViewLike, ComposeInput]):
@@ -248,6 +253,7 @@ class TextualFloatInputRenderer(TextualWidgetRenderer[FloatInputViewLike, Compos
                 # shown, not enforced: Textual's `Number` validator only bounds min/max,
                 # with no equivalent of Qt's `QDoubleValidator.setDecimals`
                 "decimals": self._refresh_decimals,
+                "unit": _refresh_unit,
             }
         )
 
@@ -310,6 +316,7 @@ class IntInputViewLike(ViewLike, Protocol):
     value: int | None
     minimum: int | None
     maximum: int | None
+    unit: str
     text_changed: Signal[str]
     text_edited: Signal[str]
     editing_finished: SignalNoArgs
@@ -331,6 +338,7 @@ class TextualIntInputRenderer(TextualWidgetRenderer[IntInputViewLike, ComposeInp
                 "placeholder": self._refresh_placeholder,
                 "minimum": self._refresh_range,
                 "maximum": self._refresh_range,
+                "unit": _refresh_unit,
             }
         )
 

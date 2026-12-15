@@ -338,7 +338,8 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
 .select:has(+ [data-form-error]),
 [data-file-path]:has(+ [data-log="error"]:not([hidden])) .input,
 [data-file-path]:has(+ [data-form-error]) .input,
-.input:user-invalid {
+.input:user-invalid,
+.input:has(> input:user-invalid) {
   --input-color: var(--color-error);
   border-color: var(--color-error);
   outline-color: var(--color-error);

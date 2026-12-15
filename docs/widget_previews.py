@@ -211,8 +211,8 @@ _VALUES = {"North": "north", "South": "south"}
 _FIELD_OPTIONS: dict[str, dict[str, Any]] = {
     "input": {"text": "Meeting room"},
     "text_area": {"text": "Windows face the courtyard.\nOpen weekdays from 9 to 5."},
-    "float_input": {"value": 21.5},
-    "int_input": {"value": 12},
+    "float_input": {"value": 21.5, "unit": "°C"},
+    "int_input": {"value": 12, "unit": "h"},
     "date_input": {"value": _DATE},
     "date_range_input": {"value": (_DATE, dt.date(2026, 5, 18))},
     "file_path_input": {"text": "rooms.csv"},

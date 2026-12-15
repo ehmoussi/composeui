@@ -36,8 +36,9 @@ if TYPE_CHECKING:
 @define_view
 class _FieldsMainView(MainView):
     name: InputView = Factory(InputView)
-    ratio: FloatInputView = Factory(FloatInputView)
-    count: IntInputView = Factory(IntInputView)
+    # with a unit, which the text the field reports never holds
+    ratio: FloatInputView = Factory(lambda: FloatInputView(unit="kg"))
+    count: IntInputView = Factory(lambda: IntInputView(unit="°"))
     # bounded, as an app's date mostly is: a field cleared has both bounds
     day: DateInputView = Factory(
         lambda: DateInputView(
@@ -60,10 +61,12 @@ def _set_name(view: _FieldsMainView) -> None:
 
 def _set_ratio(view: _FieldsMainView) -> None:
     view.ratio.value = 2.5
+    view.ratio.unit = "g"
 
 
 def _set_count(view: _FieldsMainView) -> None:
     view.count.value = 3
+    view.count.unit = "rad"
 
 
 def _set_day(view: _FieldsMainView) -> None:

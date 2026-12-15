@@ -249,7 +249,7 @@ class TextEditorView(TextAreaMixin, View):
 
 @define_view
 class FloatInputMixin(_InputView):
-    """The fields of a field for a decimal number: its `value`, range and decimals."""
+    """The fields of a field for a decimal number: its `value`, range, decimals and unit."""
 
     # properties
     value: Optional[float] = attrs.field(default=None)
@@ -257,6 +257,8 @@ class FloatInputMixin(_InputView):
     maximum: Optional[float] = attrs.field(default=None)
     #: the most decimals the field shows (and, on Qt, takes); None: as many as `str` writes
     decimals: Optional[int] = attrs.field(default=None)
+    #: the unit shown in the field, at its right, e.g. "MHz"; never part of `value`
+    unit: str = attrs.field(default="", metadata={UI_TEXT: True})
 
     @staticmethod
     def shown_text(value: Optional[float], decimals: Optional[int]) -> str:
@@ -282,7 +284,8 @@ class FloatInputMixin(_InputView):
 class FloatInputView(FloatInputMixin, View):
     """A field where the user types a decimal number, for example a length.
 
-    `value` is None while the field is empty.
+    `value` is None while the field is empty. Its `unit`, such as "mm", shows in the field, at
+    its right.
     """
 
     _renderer_key = "float_input"
@@ -290,17 +293,22 @@ class FloatInputView(FloatInputMixin, View):
 
 @define_view
 class IntInputMixin(_InputView):
-    """The fields of a field for a whole number: its `value` and its range."""
+    """The fields of a field for a whole number: its `value`, its range and its unit."""
 
     # properties
     value: Optional[int] = attrs.field(default=None)
     minimum: Optional[int] = attrs.field(default=None)
     maximum: Optional[int] = attrs.field(default=None)
+    #: the unit shown in the field, at its right, e.g. "°"; never part of `value`
+    unit: str = attrs.field(default="", metadata={UI_TEXT: True})
 
 
 @define_view
 class IntInputView(IntInputMixin, View):
-    """A whole number, e.g. an hour of the day; a spin box where the toolkit has one."""
+    """A whole number, e.g. an hour of the day; a spin box where the toolkit has one.
+
+    Its `unit`, such as "h", shows in the field, at its right.
+    """
 
     _renderer_key = "int_input"
 

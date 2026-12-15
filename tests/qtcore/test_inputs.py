@@ -19,6 +19,7 @@ from qtpy.QtWidgets import (
 
 from composeui.core._views.inputs import HIGHLIGHT_COLORS, MAX_HIGHLIGHT_SIZE
 from composeui.core.registry import RendererType
+from composeui.core.theme import Theme
 from composeui.core.view import (
     FloatInputView,
     InputView,
@@ -27,6 +28,7 @@ from composeui.core.view import (
 )
 from composeui.qtcore.widgets.qdatefield import QDateField, QDateRangeField
 from composeui.qtcore.widgets.qtexteditor import QTextEditorBox
+from composeui.qtcore.widgets.qunitlabel import QUnitLabel
 from examples.pipeform import PipeMainView
 from tests.bookings import BookingMainView
 from tests.deck import EXPORT, DeckMainView
@@ -41,6 +43,7 @@ if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
     from qtpy.QtWidgets import QWidget
 
+    from composeui.qtcore.theme import AppTheme
 
 from tests.qtcore.support import _field_widget, _widget
 
@@ -422,6 +425,105 @@ def test_an_int_input_keeps_its_value_while_a_minus_sign_is_typed(qtbot: QtBot) 
     qtbot.keyClicks(spin_box, "2")
 
     assert (kept, view.value) == (3, -2)
+
+
+def _unit_label(field: QLineEdit) -> QUnitLabel:
+    label = field.findChild(QUnitLabel)
+    assert label is not None
+    return label
+
+
+def _assert_unit_at_right_edge(field: QLineEdit, unit: str) -> None:
+    """Check that `field` shows `unit` against its right edge, its text stopping before it."""
+    label = _unit_label(field)
+    assert (label.isVisible(), label.unit) == (True, unit)
+    image = label.grab().toImage()
+    pixels = {image.pixel(x, y) for x in range(image.width()) for y in range(image.height())}
+    assert len(pixels) > 1  # drawn on the field's background
+    geometry = label.geometry()
+    assert field.width() - 10 < geometry.right() < field.width()
+    # the text's room ends where the unit starts
+    assert field.width() - field.textMargins().right() <= geometry.left()
+
+
+def test_a_decimal_field_shows_its_unit_at_its_right_edge_out_of_the_text_s_way(
+    qtbot: QtBot,
+) -> None:
+    view = FloatInputView(value=868.0, unit="MHz")
+    view.render(RendererType.QT)
+    field = _widget(view)
+    assert isinstance(field, QLineEdit)
+    qtbot.addWidget(field)
+    field.resize(300, field.sizeHint().height())
+    field.show()
+    _assert_unit_at_right_edge(field, "MHz")
+    assert field.text() == "868.0"  # the text only, without the unit
+    assert field.accessibleDescription() == "MHz"
+
+    field.resize(500, field.height())  # it follows the edge
+    _assert_unit_at_right_edge(field, "MHz")
+    view.unit = "GHz"
+    _assert_unit_at_right_edge(field, "GHz")
+
+    view.unit = ""
+    assert (_unit_label(field).isVisible(), field.textMargins().right()) == (False, 0)
+
+
+def test_a_whole_number_field_shows_its_unit_before_its_arrows_not_in_its_text(
+    qtbot: QtBot,
+) -> None:
+    view = IntInputView(value=90, unit="°")
+    view.render(RendererType.QT)
+    spin_box = _widget(view)
+    assert isinstance(spin_box, QSpinBox)
+    qtbot.addWidget(spin_box)
+    spin_box.resize(300, spin_box.sizeHint().height())
+    spin_box.show()
+    field = spin_box.findChild(QLineEdit)
+    assert field is not None
+    # in the spin box's field, which ends before its arrows; not Qt's suffix, which its text has
+    _assert_unit_at_right_edge(field, "°")
+    assert (spin_box.text(), spin_box.suffix()) == ("90", "")
+    # of the spin box: a screen reader doesn't see its field
+    assert spin_box.accessibleDescription() == "°"
+
+
+def test_a_whole_number_field_at_its_smallest_width_keeps_its_number_s_room(
+    qtbot: QtBot,
+) -> None:
+    def room(unit: str) -> int:
+        """Get the width left to the number in a spin box at its smallest width."""
+        view = IntInputView(value=359, minimum=0, maximum=359, unit=unit)
+        view.render(RendererType.QT)
+        spin_box = _widget(view)
+        qtbot.addWidget(spin_box)
+        spin_box.resize(spin_box.minimumSizeHint())
+        spin_box.show()
+        field = spin_box.findChild(QLineEdit)
+        assert field is not None
+        return field.width() - field.textMargins().right()
+
+    assert room("mm/s²") == room("")
+
+
+def test_a_unit_follows_the_theme_s_padding_and_the_app_s_font(
+    qtbot: QtBot, themed: Callable[..., AppTheme]
+) -> None:
+    view = FloatInputView(value=868.0, unit="MHz")
+    view.render(RendererType.QT)
+    field = _widget(view)
+    assert isinstance(field, QLineEdit)
+    qtbot.addWidget(field)
+    field.resize(300, field.sizeHint().height())
+    field.show()
+    label = _unit_label(field)
+
+    themed(Theme(radius_field="0.5rem"))  # once shown
+    # out of the theme's padding (6 px) and its border, as the text at the left is
+    assert field.width() - label.geometry().right() > 6
+    themed(Theme(radius_field="0.5rem"), "QLineEdit { font-size: 22px }")
+    assert field.fontInfo().pixelSize() == 22
+    assert label.width() == field.fontMetrics().horizontalAdvance("MHz")
 
 
 def test_a_date_input_s_calendar_offers_its_new_limits_at_once(qtbot: QtBot) -> None:

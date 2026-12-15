@@ -379,8 +379,8 @@ The fields:
 | --- | --- | --- |
 | `InputView` | `text` | Types a line of text |
 | `TextAreaView` | `text`, with its lines (see [Text area](widgets.md#text-area)) | Types several lines of text |
-| `FloatInputView` | `value`, a `float` or `None`, from `minimum` to `maximum`, with `decimals` | Types a decimal number |
-| `IntInputView` | `value`, an `int` or `None` (see [Integer input](widgets.md#integer-input)) | Types a whole number |
+| `FloatInputView` | `value`, a `float` or `None`, from `minimum` to `maximum`, with `decimals` and a [`unit`](#a-numbers-unit) | Types a decimal number |
+| `IntInputView` | `value`, an `int` or `None`, with a [`unit`](#a-numbers-unit) (see [Integer input](widgets.md#integer-input)) | Types a whole number |
 | `ParsedInputView` | `value`, read from `text` by the app's `parse` (see [Text read by the app](widgets.md#text-read-by-the-app)) | Types a value in the app's format, such as "4 GB" |
 | `DateInputView` | `value`, a `datetime.date` or `None` (see [Date input](widgets.md#date-input)) | Types or picks a date |
 | `DateRangeInputView` | `value`, a pair of dates, either `None` (see [Date range](widgets.md#date-range)) | Types or picks the first and the last day |
@@ -439,6 +439,48 @@ rows only.
 - **The [status bar](#the-status-bar)** of the main view shows a short message, for
   example the result of a form. A [notification](#notifications) shows an error above the
   page until the user closes it.
+
+### A number's unit
+
+A `FloatInputView` or an `IntInputView` shows its `unit` in the field, at its right, such as
+"MHz" or "°C". Their row views have it too:
+
+```python
+from composeui.core.view import (
+    FormView,
+    LabelRowFloatInputView,
+    LabelRowIntInputView,
+    child,
+    define_view,
+)
+
+
+@define_view
+class AntennaForm(FormView):
+    frequency: LabelRowFloatInputView = child(
+        LabelRowFloatInputView, label="Frequency", unit="MHz", value=868.0
+    )
+    azimuth: LabelRowIntInputView = child(
+        LabelRowIntInputView, label="Azimuth", unit="°", minimum=0, maximum=359
+    )
+```
+
+- **Not in the value.** The user types the number only. `value`, `text_changed` and
+  `text_edited` never hold the unit.
+- **Text of the app.** Mark the unit with `T("...")` to translate it. A study does not save
+  `unit`. Code that changes it, for example after a choice between MHz and GHz, changes the
+  text shown only: it does not convert `value`.
+- **On each backend.** Qt and Textual draw the unit in the placeholder's color, against the
+  field's right edge. On Qt, it shows before the arrows of an `IntInputView`'s spin box. The
+  web shows it in the field's frame. On every backend, the text that the user types stops
+  before the unit, and a click on the unit puts the focus in the field. On Qt and the web, a
+  screen reader reads the unit as the field's description.
+- **In a narrow field.** Textual keeps room for 5 characters of the number and the cursor. When
+  they do not fit, it removes the field's margins. If they still do not fit, it hides the unit
+  until the field is wider.
+
+To read a value with its unit, such as "4 GB" or "4096 MB", use a
+[`ParsedInputView`](widgets.md#text-read-by-the-app).
 
 ## Check a form
 
