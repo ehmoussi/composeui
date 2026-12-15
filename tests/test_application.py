@@ -17,6 +17,7 @@ import pytest
 from typing_extensions import override
 
 from composeui.core.application import (
+    _STREAM_HANDLER,
     BACKEND_VARIABLE,
     Application,
     ModelApplication,
@@ -952,14 +953,13 @@ def _log_record(message: str) -> logging.LogRecord:
 def test_a_message_logged_as_the_block_ends_goes_to_the_output_without_reopening_the_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    logger = logging.getLogger("COMPOSEUI")
-    stream_handler = logger.handlers[0]
     output = io.StringIO()
-    monkeypatch.setattr(stream_handler, "stream", output)
+    # named, not the logger's first handler: another one can come before it
+    monkeypatch.setattr(_STREAM_HANDLER, "stream", output)
     path = tmp_path / "app.log"
 
     with logs_in_file(path):
-        log_file = next(handler for handler in logger.handlers if handler is not stream_handler)
+        log_file = logging.getLogger("COMPOSEUI").handlers[-1]  # the one just added
     log_file.handle(_log_record("late message"))  # as a thread past the handlers' list does
 
     assert "late message" in output.getvalue()
