@@ -6138,6 +6138,34 @@ def _x_range(page: Page) -> list[float]:
     return x_range
 
 
+def _x_range_of(figure: Locator) -> list[float]:
+    """Get the x range of the chart of `figure`."""
+    x_range: list[float] = figure.locator("[data-chart]").evaluate(
+        "element => { const x = ComposeUI.charts.drawn.get(element).scales.x;"
+        " return [x.min, x.max]; }"
+    )
+    return x_range
+
+
+def _drag_x(figure: Locator, start: float, end: float) -> None:
+    """Drag the mouse flat across the chart of `figure`, from the x axis' `start` to its `end`."""
+    plot = figure.locator(".u-over")
+    plot.scroll_into_view_if_needed()
+    box = plot.bounding_box()
+    assert box is not None
+    first, last = (
+        figure.locator("[data-chart]").evaluate(
+            "(element, x) => ComposeUI.charts.drawn.get(element).valToPos(x, 'x')", value
+        )
+        for value in (start, end)
+    )
+    mouse, y = figure.page.mouse, box["y"] + box["height"] / 2
+    mouse.move(box["x"] + first, y)
+    mouse.down()
+    mouse.move(box["x"] + last, y, steps=5)
+    mouse.up()
+
+
 @define_view
 class _SwappingMainView(MainView):
     """A button that swaps a label: a change of the page that a user makes."""
@@ -7117,6 +7145,11 @@ def test_a_log_axis_draws_on_a_log_scale(chart_pages_page: Page) -> None:
     )
 
     assert scales == [3, 3, True]  # uPlot's log scales, from above 0
+
+    # the user's zoom, as dragged: not widened to the powers of 10 around it
+    _drag_x(decay, 4, 30)
+    expect(decay.locator("canvas")).to_have_count(1)
+    assert _x_range_of(decay) == pytest.approx([4, 30], rel=0.05)
 
 
 def _is_near(pixel: str, color: tuple[int, int, int]) -> bool:
