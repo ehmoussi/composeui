@@ -94,21 +94,22 @@ def test_a_failing_pipe_check_outlines_the_fields_it_names(qtbot: QtBot) -> None
 
 
 @pytest.mark.parametrize(
-    ("view", "read"),
+    ("make_view", "read"),
     [
-        (InputView(), lambda view: view.text),
-        (FloatInputView(), lambda view: view.value),
-        (IntInputView(), lambda view: view.value),
-        (TextAreaView(), lambda view: view.text),
+        (InputView, lambda view: view.text),
+        (FloatInputView, lambda view: view.value),
+        (IntInputView, lambda view: view.value),
+        (TextAreaView, lambda view: view.text),
     ],
     ids=["text", "float", "int", "text_area"],
 )
 def test_an_edit_is_reported_once_the_view_has_it(
     qtbot: QtBot,
-    view: InputView | FloatInputView | IntInputView | TextAreaView,
+    make_view: Callable[[], InputView | FloatInputView | IntInputView | TextAreaView],
     read: Callable[[Any], object],
 ) -> None:
     """A check run on each edit (`text_edited`) reads the edited value, not the one before."""
+    view = make_view()
     view.render(RendererType.QT)
     field = _widget(view)
     qtbot.addWidget(field)
