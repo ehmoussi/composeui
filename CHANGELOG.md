@@ -871,6 +871,9 @@ backends' modules included, can change in any release without an entry here.
 - On Qt and Textual, a `RecordTableView` no longer raises an `AssertionError` when the app removes
   a column that the user filtered, unless the table is also sorted by that column.
 
+- On Textual, an `IntInputView` checks the text typed against a `minimum` or a `maximum` that the
+  app changes. Before, it kept the previous one.
+
 - On the web, a click or a key on a part of the page that the server just changed always acts,
   such as a click on a choice as soon as a search shows it. Before, the page lost it during the
   first 20 ms or more.

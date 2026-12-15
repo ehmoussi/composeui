@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import contextlib
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 from textual.content import Content
 from textual.validation import Integer, Number
@@ -336,8 +336,8 @@ class TextualIntInputRenderer(TextualWidgetRenderer[IntInputViewLike, ComposeInp
             {
                 "value": self._refresh_value,
                 "placeholder": self._refresh_placeholder,
-                "minimum": self._refresh_range,
-                "maximum": self._refresh_range,
+                "minimum": self._refresh_minimum,
+                "maximum": self._refresh_maximum,
                 "unit": _refresh_unit,
             }
         )
@@ -362,13 +362,26 @@ class TextualIntInputRenderer(TextualWidgetRenderer[IntInputViewLike, ComposeInp
     ) -> None:
         rendered_object.placeholder = value
 
+    # the view's field changes after its renderer hears of it
+    @classmethod
+    def _refresh_minimum(
+        cls, view: IntInputViewLike, rendered_object: ComposeInput, value: int | None
+    ) -> None:
+        cls._set_range(rendered_object, value, view.maximum)
+
+    @classmethod
+    def _refresh_maximum(
+        cls, view: IntInputViewLike, rendered_object: ComposeInput, value: int | None
+    ) -> None:
+        cls._set_range(rendered_object, view.minimum, value)
+
     @staticmethod
-    def _refresh_range(view: IntInputViewLike, rendered_object: ComposeInput, _value: Any) -> None:
+    def _set_range(rendered_object: ComposeInput, minimum: int | None, maximum: int | None) -> None:
         # `type="integer"` adds an `Integer` validator of its own, without a range
         rendered_object.validators = [
             v for v in rendered_object.validators if not isinstance(v, Number)
         ]
-        rendered_object.validators.append(Integer(minimum=view.minimum, maximum=view.maximum))
+        rendered_object.validators.append(Integer(minimum=minimum, maximum=maximum))
 
     def _update_text(self, text: str) -> None:
         # transient invalid text while typing (e.g. "-"); ignore it
