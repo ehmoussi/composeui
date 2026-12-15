@@ -265,6 +265,7 @@
     // the app's bounds, over all that: the x's not over the user's zoom
     if (categories === undefined) {
       scales.x.range = rangeBounded(rangeFunction(scales.x), spec.x, false, true);
+      if (spec.x.log) scales.x.range = rangeZoomed(rangeFunction(scales.x));
     }
     scales.y.range = rangeBounded(rangeFunction(scales.y), spec.y, true, false);
     if (scales.y2 !== undefined && y2 !== undefined) {
@@ -795,6 +796,14 @@
       if (low < high) return [low, high];
       if (maximum === undefined) return [low, side.log ? low * 10 : low + 1];
       return [side.log ? high / 10 : high - 1, high];
+    };
+  }
+  /* a log x's range, the user's zoom as it is: uPlot's own widens it to powers of 10 */
+  /** @param {uPlot.Range.Function | undefined} range @returns {uPlot.Range.Function} */
+  function rangeZoomed(range) {
+    var given = range !== undefined ? range : fittedRange(true, false);
+    return function (chart, min, max, key) {
+      return min === null || isZoom(chart, min, max) ? [min, max] : given(chart, min, max, key);
     };
   }
   /* whether uPlot asks the x range at the user's zoom, rather than at all the data */
