@@ -40,6 +40,7 @@ This guide explains how ComposeUI works and how to contribute to it. To build an
   - [Widget ids](technical-guide/web-backend.md#widget-ids)
   - [Order and sessions](technical-guide/web-backend.md#order-and-sessions)
   - [Pages, tabs, and dialogs](technical-guide/web-backend.md#pages-tabs-and-dialogs)
+    - [Pages freed and built again](technical-guide/web-backend.md#pages-freed-and-built-again)
   - [The header, icons, and images](technical-guide/web-backend.md#the-header-icons-and-images)
   - [Testing the web backend](technical-guide/web-backend.md#testing-the-web-backend)
 - [File transfers on the web](technical-guide/web-file-transfers.md)

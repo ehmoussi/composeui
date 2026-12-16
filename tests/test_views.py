@@ -396,6 +396,16 @@ def test_a_console_marks_a_line_by_its_number_until_the_line_goes() -> None:
     assert console.mark is None
 
 
+def test_two_consoles_that_mark_the_same_line_are_equal_however_often_each_marked_it() -> None:
+    consoles = ConsoleView(), ConsoleView()
+    for console, times in zip(consoles, (1, 2)):
+        console.append("Ready\n")
+        for _ in range(times):
+            console.show_line(0)
+
+    assert consoles[0] == consoles[1]
+
+
 @given(
     labels=st.lists(
         st.sampled_from(["Wall", "wall 2", "WALL 10", "Roof", "Straße", "STRASSE"]), unique=True

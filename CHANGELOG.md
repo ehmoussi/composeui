@@ -565,6 +565,12 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- On the web, a session keeps the widgets of the last three pages shown, and makes those of the
+  others again as they show, from their views: an app with many pages takes less memory per user.
+  The page comes back as the user left it. `WebSettings(kept_pages=...)` changes the number, and
+  `None` keeps them all. A tab that still shows a page whose widgets went, as another tab of its
+  session showed other pages, reloads at its next action and says that the action was lost.
+
 - On the web, a drag on a chart zooms into a rectangle when it is diagonal, and along one axis when
   it is flat. A chart of categories zooms too. Before, a drag zoomed the x axis of numbers only.
   A flat drag on a heatmap zooms along one axis too. New bounds, or another scale, of an axis show

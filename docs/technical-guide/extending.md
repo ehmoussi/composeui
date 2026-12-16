@@ -62,7 +62,25 @@ ComposeUI adds a widget.
    [A button click on the web](web-backend.md#a-button-click-on-the-web). Put it in the module of
    its family in `webcore/_renderers/`, or in a new module for a new family, and its entry in
    `webcore/renderers.py`, not in `webrenderer.py` (see
-   [Requests and updates](web-backend.md#requests-and-updates)).
+   [Requests and updates](web-backend.md#requests-and-updates)). Its `_role` ends the id of the
+   widget's element, and is in the address that its events post to: write it with letters, digits,
+   hyphens and underscores, such as `"gauge"`.
+
+   The session frees a web renderer when the user leaves its page for enough other pages, and
+   makes a new one from the view when the page shows again
+   ([Pages freed and built again](web-backend.md#pages-freed-and-built-again)). So keep what the
+   widget shows in the view. When the renderer holds something that the view doesn't, return it
+   from `kept_state`, and take it back in `restore_state`. Do it in these cases only:
+
+   - **The user would lose it,** such as a text being written or a list being browsed.
+   - **The browser keeps something by it,** such as the number of a chart's region.
+   - **It is a result long to make again.** Measure how long the page takes to show without it.
+
+   The view can change while it has no renderer. `restore_state` drops what no longer fits it, such
+   as a cell being edited once the rows changed. What `kept_state` returns stays in the memory of
+   each session until the page shows again: measure its size, and return `None` when there is
+   nothing to keep. Never put the renderer itself in it, nor a method of it. When `kept_state`
+   raises, the server logs the error, and the widget comes back without its state.
 
 3. Add tests for each backend that exercise the real rendered widgets. Put them in the module
    of the widget's family in `tests/qtcore/`, `tests/textualcore/` and `tests/webcore/`. See

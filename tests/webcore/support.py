@@ -497,6 +497,15 @@ class _RowsMainView(MainView):
         self.length.value = 20.0
 
 
+def _show_pages(session: WebSession, *routes: str) -> str:
+    """Show the pages on `routes`, a request each, as a user does; get the last one."""
+    page = ""
+    for route in routes:
+        assert session.open_route(route)
+        page = session.page_html()
+    return page
+
+
 def _pick_file(
     session: WebSession,
     widget_id: str,

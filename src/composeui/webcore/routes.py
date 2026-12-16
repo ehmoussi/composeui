@@ -382,6 +382,11 @@ async def duplicate_post(_request: Request, _error: Exception) -> Response:
     return Response(status_code=204, headers=_NO_STORE)
 
 
+async def freed_widget(_request: Request, _error: Exception) -> Response:
+    """Reload a page that names a widget whose page the session freed, such as another tab's."""
+    return reload_response(ReloadReason.OUTDATED)
+
+
 async def widget_event(request: Request) -> Response:
     """Dispatch a browser event to a widget; respond with every fragment it changed."""
     session = await _session_off_loop(request)

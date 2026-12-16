@@ -38,6 +38,7 @@ from composeui.webcore._renderers.content import (
     WebStatusBarRenderer,
 )
 from composeui.webcore.changes import collect_dirty
+from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import (
     WebRenderer,
@@ -52,6 +53,7 @@ from tests.console import (
     RunMainView,
     is_step_of_five,
 )
+from tests.leftpages import LeftPagesMainView
 from tests.markdown import HelpMainView
 from tests.pagestatus import ReportMainView, report_main_view
 from tests.statuszones import ZonesMainView
@@ -64,6 +66,7 @@ from tests.webcore.support import (
     _part,
     _RowsMainView,
     _session_of,
+    _show_pages,
     _swapped,
     _widget_id,
 )
@@ -878,3 +881,25 @@ def test_a_widget_that_is_no_image_serves_nothing_at_an_image_s_address() -> Non
         note = views[0].note.renderer
         assert isinstance(note, WebRenderer)
         assert browser.get(f"/_composeui/widget/{note.widget_id}/picture").status_code == 404
+
+
+def test_a_console_built_again_tells_the_line_shown_since_from_the_one_shown_before() -> None:
+    """The browser scrolls to the marked line as the count of the lines shown changes."""
+    main_view = LeftPagesMainView()
+    log = main_view.router.pipe.log
+    session = WebSession(main_view, kept_pages=2)
+    log.text = "One\nTwo\nThree\n"
+    log.show_line(1)
+
+    def shows() -> tuple[str | None, str | None]:
+        page = _show_pages(session, "pipe")
+        mark = _element(page, f"{_widget_id(log.renderer)}-mark").attributes
+        return mark["data-line"], mark["data-shows"]
+
+    assert shows() == ("1", "1")
+    _show_pages(session, "pump", "help")
+    assert shows() == ("1", "1")
+    _show_pages(session, "pump", "help")
+    log.show_line(1)  # again, while its page is freed
+    assert shows() == ("1", "2")
+    session.close()

@@ -656,6 +656,10 @@ class ConsoleView(View):
     _mark: Optional[tuple[int, LogType]] = attrs.field(
         default=None, init=False, repr=False, metadata={OMIT: True}
     )
+    #: how many times `show_line` marked one: the web scrolls to the line as it changes
+    _mark_shows: int = attrs.field(
+        default=0, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
     #: see `line_filter`: its renderer shows a change once the view holds it
     _line_filter: Optional[Callable[[str], bool]] = attrs.field(
         default=None, alias="line_filter", repr=False, metadata={OMIT: True}
@@ -800,6 +804,7 @@ class ConsoleView(View):
             )
             raise ValueError(msg)
         self._mark = (number, level)
+        self._mark_shows += 1
         self._refresh("mark")
 
     def append(self, text: str) -> None:

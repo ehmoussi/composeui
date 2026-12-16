@@ -565,6 +565,12 @@ class WebSettings:
     #: work on different things. Each tab then holds its main view in memory until its
     #: session ends, also once closed (see `session_ttl` and `session_idle`).
     session_per_tab: bool = False
+    #: The pages whose widgets a session keeps in memory, the one shown included: the last ones
+    #: shown of each router, at least 2. The session frees the widgets of the others, and makes
+    #: them again as their page shows. The views stay, with what the app and the user set. None
+    #: keeps every page: set it when the users go back and forth between many pages, and their
+    #: pages take long to show.
+    kept_pages: Optional[int] = attrs.field(default=3)
     #: Seconds without a request before a session is saved to disk and its memory freed.
     #: Its next request opens it again and reloads its page. None keeps every session in
     #: memory. Set it when dozens of sessions stay open but idle. A session that holds what
@@ -622,6 +628,13 @@ class WebSettings:
     #: then has a Log out entry, which calls `MainView.on_log_out`. None, the default, has no
     #: Log out.
     logout_url: Optional[str] = attrs.field(default=None)
+
+    @kept_pages.validator
+    def _check_kept_pages(self, _attribute: attrs.Attribute[object], value: int | None) -> None:
+        # the page shown, and the one left, which the browser still shows until its answer
+        if value is not None and value < 2:  # noqa: PLR2004
+            msg = f"kept_pages={value} is below 2: the page shown and the one left last"
+            raise ValueError(msg)
 
     @logout_url.validator
     def _check_logout_url(self, _attribute: attrs.Attribute[object], value: str | None) -> None:

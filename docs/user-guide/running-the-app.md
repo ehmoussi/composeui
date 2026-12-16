@@ -627,6 +627,14 @@ Read this section before other people use the app, on a network or behind a reve
   writes are sent at once (`max_download_streams`), and 2 for one session
   (`max_session_download_streams`). A server that stops waits 5 seconds for the requests in
   progress (`shutdown_timeout`), then ends them.
+- **A session keeps the widgets of the last three pages shown.** It makes those of the other pages
+  again as they show, so that an app with many pages takes less memory. The views keep their
+  values, and the page comes back as the user left it: the filter being written, the cell being
+  edited, where a table is scrolled. `kept_pages` changes the number of pages, 2 or more, and `None`
+  keeps them all, for example when the users go back and forth between many pages that take long
+  to show. When two tabs share a session, a tab can show a page whose widgets the other tab's
+  navigation freed: its next action reloads it, and the page says that the action was lost. It
+  does not happen with [a session per tab](#a-session-per-tab).
 - **Idle sessions can wait on disk.** Set `session_idle`, in seconds, for example
   `WebSettings(session_idle=300.0)`. The server then saves each session that is idle for that
   long to the system's temporary folder, and frees its memory. Its next request

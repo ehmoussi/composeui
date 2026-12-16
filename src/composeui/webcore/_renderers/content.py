@@ -317,8 +317,6 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
         #: how many of the view's lines had ended when the page last got them
         self._sent: int | None = None
         self._is_whole = True
-        #: how many times the app showed a line, which the page scrolls to on a change
-        self._mark_shows = 0
         self._is_mark_sent = True
         self._refresh_dispatcher.update(
             {
@@ -426,7 +424,7 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
         return Html(
             '<span id="{}-mark"{} hidden data-console-mark data-line="{}" data-level="{}"'
             ' data-shows="{}"></span>'
-        ).format(self.widget_id, swap, line, view.mark[1].name.lower(), self._mark_shows)
+        ).format(self.widget_id, swap, line, view.mark[1].name.lower(), view._mark_shows)  # noqa: SLF001 (the view's count, for its renderers)
 
     def _styled_html(self, line: str, styles: Sequence[tuple[int, int, TextStyle]]) -> Markup:
         """Render a line's text, its styled parts in their styles if the view shows them."""
@@ -449,7 +447,6 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
         super()._mark_dirty(view, rendered_object, value)
 
     def _mark_shown(self, view: ConsoleViewLike, rendered_object: str, value: Any) -> None:
-        self._mark_shows += 1
         self._is_mark_sent = False
         super()._mark_dirty(view, rendered_object, value)
 

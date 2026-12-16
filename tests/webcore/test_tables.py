@@ -41,6 +41,7 @@ from composeui.webcore.webrenderer import (
 )
 from examples.studyinputs import INPUT_FOLDER, OUTPUT_FILE, PATH, StudyInputsMainView
 from tests.growth import growth
+from tests.leftpages import LeftPagesMainView, PipePage, RoomMenu
 from tests.studyfiles import StudyFilesTableMainView, StudyPathsMainView
 from tests.tables import (
     ORDERS,
@@ -83,6 +84,7 @@ from tests.webcore.support import (
     _listed,
     _page_tag,
     _pick_cell_file,
+    _show_pages,
     _shows_files,
     _swapped,
     _widget_id,
@@ -2304,3 +2306,167 @@ def test_a_row_s_detail_that_the_app_gives_back_takes_events_again() -> None:
     assert taken is not None
     assert detail.selected_rows == [1]
     session.close()
+
+
+@pytest.fixture
+def left_pages() -> Iterator[tuple[WebSession, PipePage]]:
+    """Get a session that frees the pages past the last two, and its page of tables."""
+    main_view = LeftPagesMainView()
+    main_view.router.pipe.readings.source = MillionSource()
+    main_view.router.pipe.readings.filterable_columns = ["value"]
+    session = WebSession(main_view, kept_pages=2)
+    yield session, main_view.router.pipe
+    session.close()
+
+
+def _leave_for_long(session: WebSession) -> None:
+    """Show two other pages: the first page's widgets are freed."""
+    _show_pages(session, "pump", "help")
+
+
+@pytest.mark.parametrize("changed", ["before", "while", "never"])
+def test_a_table_built_again_refuses_an_index_of_the_rows_before(
+    left_pages: tuple[WebSession, PipePage], changed: str
+) -> None:
+    """Another tab shows the table as it was: its index is of another row, once rows changed."""
+    session, page = left_pages
+    table = page.rooms
+    table_id = _widget_id(table.renderer)
+    activated: list[int] = []
+    table.row_activated.connect(activated.append)
+    version = _version(session.page_html(), f"{table_id}-body")
+
+    if changed == "before":
+        table.rows = list(reversed(table.rows))
+    _leave_for_long(session)
+    assert table.renderer is None
+    if changed == "while":
+        table.rows = list(reversed(table.rows))
+    shown = _version(_show_pages(session, "pipe"), f"{table_id}-body")
+
+    # the page keeps the place it scrolled to for the same version alone (`tables.js`)
+    assert (shown == version) == (changed == "never")
+    session.handle_event(
+        table_id, "activate_row", {"event": "activate_row", "row": "1", "version": version}
+    )
+    assert activated == ([1] if changed == "never" else [])
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_a_large_table_built_again_shows_its_place_in_the_same_order_alone(
+    left_pages: tuple[WebSession, PipePage], *, changed: bool
+) -> None:
+    session, page = left_pages
+    table = page.readings
+    table_id = _widget_id(table.renderer)
+    activated: list[object] = []
+    table.row_activated.connect(activated.append)
+    session.handle_event(table_id, "scroll", {"start": "500000", "offset": "200000.5"})
+    before = _element(session.page_html(), f"{table_id}-rows")
+
+    _leave_for_long(session)
+    if changed:
+        table.sort_by("value")
+    html = _show_pages(session, "pipe")
+
+    after = _element(html, f"{table_id}-rows")
+    version = before.attributes["data-version"]
+    assert version is not None
+    assert (after.attributes["data-version"] == version) != changed
+    # the rows that the page scrolled to, and the fillers' heights around them
+    assert (after.descendants == before.descendants) != changed
+    if changed:
+        assert _window(html, table_id)[0].get("aria-rowindex") == "2"
+    session.handle_event(table_id, "activate_row", {"row": "500000", "version": version})
+    assert activated == ([] if changed else [500_000])
+
+
+def test_a_row_s_menu_of_a_table_built_again_refuses_an_entry_of_an_older_list(
+    left_pages: tuple[WebSession, PipePage],
+) -> None:
+    session, page = left_pages
+    table = page.rooms
+    menu = table.row_menu
+    assert isinstance(menu, RoomMenu)
+    table_id = _widget_id(table.renderer)
+    renamed: list[int | None] = []
+    menu.rename.triggered.connect(lambda: renamed.append(table.menu_row))
+    session.handle_event(table_id, "open_menu", {"row": "0"})
+
+    _leave_for_long(session)
+    _show_pages(session, "pipe")
+    session.handle_event(table_id, "open_menu", {"row": "1"})
+    session.handle_event(table_id, "menu_entry", {"entry": "0", "opening": "1"})  # the first list
+    assert renamed == []
+    session.handle_event(table_id, "menu_entry", {"entry": "0", "opening": "2"})
+    assert renamed == [1]
+
+
+def test_a_filter_being_written_stays_with_its_error_once_its_table_is_built_again(
+    left_pages: tuple[WebSession, PipePage],
+) -> None:
+    session, page = left_pages
+    no_pattern, no_number = (page.rooms, "/(/", "("), (page.readings, "warm", "warm")
+    for table, text, _shown in (no_pattern, no_number):
+        table_id = _widget_id(table.renderer)
+        session.handle_event(table_id, "open_editor", {"column": "0"})
+        session.handle_event(table_id, "add_filter", {"column": "0", "value": text})
+
+    _leave_for_long(session)
+    html = _show_pages(session, "pipe")
+
+    for table, _text, shown in (no_pattern, no_number):
+        value_id = f"{_widget_id(table.renderer)}-value"
+        assert _element(html, value_id).attributes["value"] == shown
+        error = _element(html, f"{value_id}-error")
+        assert error.attributes["data-log"] == "error"
+        assert len(error.text) > 0
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_a_cell_being_edited_stays_open_once_its_table_is_built_again_on_the_same_rows(
+    left_pages: tuple[WebSession, PipePage], *, changed: bool
+) -> None:
+    session, page = left_pages
+    table = page.rooms
+    table_id = _widget_id(table.renderer)
+    cells = {"row": "1", "column": "0", "cells": _cells(table.renderer, 1)}
+    session.handle_event(table_id, "start_edit", cells)
+
+    _leave_for_long(session)
+    if changed:
+        table.rows = [["Attic", ""], *table.rows]
+    html = _show_pages(session, "pipe")
+
+    values = [a.get("value") for tag, a in _element(html, table_id).descendants if tag == "input"]
+    # not the row that has its index now
+    assert [name for name in values if name in {"Kitchen", "Hall"}] == ([] if changed else ["Hall"])
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_a_cell_s_list_of_the_server_s_files_stays_open_once_built_again_on_the_same_rows(
+    left_pages: tuple[WebSession, PipePage], tmp_path: Path, *, changed: bool
+) -> None:
+    session, page = left_pages
+    table = page.rooms
+    (tmp_path / "plans").mkdir()
+    (tmp_path / "plans" / "hall.pdf").write_text("")
+    table.cell_widgets = {1: CellWidget.file_path({"Plan": (".pdf",)}, server_roots=(tmp_path,))}
+    renderer = table.renderer
+    table_id = _widget_id(renderer)
+    session.handle_event(
+        table_id, "browse", {"row": "1", "column": "1", "cells": _cells(renderer, 1)}
+    )
+    session.handle_event(table_id, "browse-folder", {"name": "plans"})
+
+    _leave_for_long(session)
+    if changed:
+        table.rows = [["Attic", ""], *table.rows]
+    _show_pages(session, "pipe")
+
+    renderer = table.renderer
+    assert isinstance(renderer, WebTableRenderer)
+    assert _shows_files(renderer) != changed
+    if not changed:
+        session.handle_event(table_id, "browse-file", {"name": "hall.pdf"})
+        assert table.rows[1] == ["Hall", str(tmp_path.resolve() / "plans" / "hall.pdf")]

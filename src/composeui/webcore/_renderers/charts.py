@@ -274,6 +274,17 @@ class _WebRegionRenderer(WebRenderer[_RegionViewT]):
         self._region_number += 1
         self._mark_dirty(view, rendered_object, value)
 
+    @override
+    def kept_state(self) -> object | None:
+        # the page keeps the user's region of this number, by the widget's id
+        return self._region_number, self._view.region
+
+    @override
+    def restore_state(self, state: Any) -> None:
+        number, region = state
+        # one that the app set while the page was freed: the page shows it
+        self._region_number = number + (self._view.region is not region)
+
     def _region_json(self, *, x_log: bool, y_log: bool) -> str:
         """Get the region that the page shows, with its number, as JSON.
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import math
 import weakref
 from abc import abstractmethod
@@ -38,7 +39,7 @@ if TYPE_CHECKING:
 
     from composeui.webcore.rendertarget import FieldPath
 
-from composeui.webcore.rendertarget import widget_key
+from composeui.webcore.rendertarget import process_number
 from composeui.webcore.webrenderer import (
     UnsupportedEventError,
     WebRenderer,
@@ -47,6 +48,8 @@ from composeui.webcore.webrenderer import (
     _own_renderers,
     _view_html,
 )
+
+LOGGER = logging.getLogger("COMPOSEUI")
 
 TBuilt = TypeVar("TBuilt", bound=View)
 TLayout = TypeVar("TLayout", bound="HorizontalView | VerticalView | GridView")
@@ -81,14 +84,15 @@ class _BuiltWhenShown(WebRenderer[TBuilt]):
     @override
     def render(self) -> None:
         super().render()
+        path = None if self._target is None else self._target.field_path(self._view)
+        if path is not None:  # else in no field, or rendered again, outside a render pass
+            self._field_path = path
         if self.is_built:  # else `defer` takes its dialogs, and `build` the others
             self._adopt(self._content_views())
 
     def defer(self) -> None:
         """Leave its views unbuilt until `build`, adopting the dialogs inside them meanwhile."""
         self.is_built = False
-        target = self._target
-        self._field_path = None if target is None else target.field_path(self._view)
         self._take_dialogs()
 
     def _take_dialogs(self) -> None:
@@ -159,12 +163,16 @@ class _BuiltWhenShown(WebRenderer[TBuilt]):
 
         One that raises, such as for a view of another session, leaves it as it was, not
         built: the session goes on, and it is built again the next time it's shown.
+
+        Its views freed with their page (`WebPageRenderer.free`) get their ids back, and what
+        their renderers kept.
         """
         if self.is_built:
             return
         self.is_built = True
         self._release_dialogs()
         target, path = self._target, self._field_path
+        pages = [page for page in self._pages() if len(page.freed_views) > 0]
         try:
             # its views in fields take their field's number, as at the session's start
             with (
@@ -172,6 +180,7 @@ class _BuiltWhenShown(WebRenderer[TBuilt]):
                 contextlib.nullcontext()
                 if target is None or path is None
                 else target.numbering_fields((self._view, path)),
+                contextlib.nullcontext() if target is None else target.claiming(pages),
             ):
                 for view in self._content_views():
                     view.render(RendererType.WEB)
@@ -179,43 +188,70 @@ class _BuiltWhenShown(WebRenderer[TBuilt]):
         except BaseException:
             self._unbuild()
             raise
+        for page in pages:
+            page.let_go_of_built()
+
+    def _pages(self) -> Iterator[WebPageRenderer]:
+        """Get the pages around its views, itself first: they keep the views freed with them."""
+        renderer: WebRenderer[Any] | None = self
+        while renderer is not None:
+            if isinstance(renderer, WebPageRenderer):
+                yield renderer
+            renderer = renderer.parent
 
     def _unbuild(self) -> None:
-        """Take down its views' renderers, and wait for the next `build`.
-
-        Not its dialogs', nor those of a view that the session shows elsewhere too.
-        """
-        self.leave_children()
-        views = list(_views_apart_from_dialogs(self._content_views()))
-        kept = self._kept_elsewhere({r for view in views for r in _own_renderers(view)})
-        for view in views:
-            renderers = _own_renderers(view)
-            if any(renderer in kept for renderer in renderers):
-                continue
+        """Take down what a build that raised made: the views are as they were before it."""
+        target = self._target
+        assert target is not None  # only a session builds a page apart
+        # any of its views may be on another page too: the build stopped before it adopted some
+        for view, renderers in self._take_down(is_built=False):
             for renderer in renderers:
-                renderer.leave_children()
-                assert self._target is not None  # only a session builds a page apart
-                del self._target.renderers[renderer.widget_id]
+                # gone already when a copy of the view, in the page too, holds its renderer
+                target.renderers.pop(renderer.widget_id, None)
             view._drop_renderer()  # noqa: SLF001 (View's hook for this)
+        self.defer()
+
+    def _take_down(self, *, is_built: bool) -> Iterator[tuple[View, list[WebRenderer[Any]]]]:
+        """Get each of its views rendered, with its renderers, left by the others, to take down.
+
+        Not its dialogs, nor a view that the session shows elsewhere too, whose renderers stay.
+        """
+        views = [
+            (view, _own_renderers(view))
+            for view in _views_apart_from_dialogs(self._content_views())
+        ]
+        kept = self._kept_elsewhere(
+            {renderer for _view, renderers in views for renderer in renderers}, is_built=is_built
+        )
+        self.leave_children()
+        for view, renderers in views:
+            if len(renderers) > 0 and not any(renderer in kept for renderer in renderers):
+                for renderer in renderers:
+                    renderer.leave_children()
+                yield view, renderers
         for renderer, holder in kept.items():
             renderer.parent = holder
-        self.is_built = False
-        self._take_dialogs()
 
     def _kept_elsewhere(
-        self, renderers: set[WebRenderer[Any]]
+        self, renderers: set[WebRenderer[Any]], *, is_built: bool
     ) -> dict[WebRenderer[Any], WebRenderer[Any] | None]:
         """Get those of `renderers`, under it, that the session shows elsewhere too.
 
         Each with what holds it there: None for one in a field of the main view, which no
-        renderer adopts, or of another session (`check_session`).
+        renderer adopts, or of another session (`check_session`). Once built, its views lead to
+        it by their `parent`, and only those that a second renderer adopted
+        (`RenderTarget.shared`) need the search of the session's renderers.
         """
         target = self._target
         assert target is not None  # only a session builds a page apart
         kept: dict[WebRenderer[Any], WebRenderer[Any] | None] = {
             renderer: renderer.parent
             for renderer in renderers
-            if target.renderers.get(renderer.widget_id) is not renderer
+            if (
+                renderer.parent is not self and renderer.parent not in renderers
+                if is_built
+                else renderer._target is not target  # noqa: SLF001 (a renderer of this backend)
+            )
         }
         kept.update(
             (renderer, None)
@@ -223,9 +259,10 @@ class _BuiltWhenShown(WebRenderer[TBuilt]):
             for renderer in _own_renderers(view)
             if renderer in renderers
         )
-        for outer in target.renderers.values():
-            if outer not in renderers:
-                kept.update((child, outer) for child in outer.children if child in renderers)
+        if not is_built or any(renderer in target.shared for renderer in renderers):
+            for outer in target.renderers.values():
+                if outer is not self and outer not in renderers:
+                    kept.update((child, outer) for child in outer.children if child in renderers)
         left = list(kept)
         while len(left) > 0:  # and what they hold
             outer = left.pop()
@@ -276,9 +313,71 @@ def _dialogs_with_views_around(view: View) -> Iterator[tuple[DialogView, tuple[V
 
 
 class WebPageRenderer(_BuiltWhenShown[PageView]):
-    """A page's views in a column, like the main view's own."""
+    """A page's views in a column, like the main view's own.
+
+    Once the user left it for enough others, its router frees its views' renderers (`free`),
+    and builds them again as it shows: the views keep what the app and the user set.
+    """
 
     _role = "page"
+
+    def __init__(self, view: PageView) -> None:
+        super().__init__(view)
+        #: the views freed, until they are built again: those in a tab or a page under it too.
+        #: They keep the numbers of their ids (`WEB_KEY`), which a copy of one has too: only
+        #: the views here take them back
+        self.freed_views: tuple[View, ...] = ()
+        #: what their renderers kept (`WebRenderer.kept_state`), by the view's `id()` and the
+        #: renderer's role
+        self.kept_states: dict[tuple[int, str], object] = {}
+
+    def free(self) -> None:
+        """Free the renderers of its views, as if it was not built yet: the user left it.
+
+        Its dialogs stay, which the app opens whatever is shown, and so does a view that another
+        page shows too. A view's post then reloads its page (`WebSession`).
+        """
+        target = self._target
+        assert target is not None  # its router's session frees it
+        freed = list(self.freed_views)
+        for view, renderers in self._take_down(is_built=True):
+            view._drop_renderer()  # noqa: SLF001 (View's hook for this)
+            for renderer in renderers:
+                target.free(renderer)
+            if renderers[0]._view is not view:  # noqa: SLF001 (a renderer of this backend)
+                continue  # a copy of a view, which holds the view's renderer: the id is the view's
+            freed.append(view)
+            for renderer in renderers:
+                try:
+                    state = renderer.kept_state()
+                except Exception:
+                    # of another package's widget, perhaps: the page is freed all the same, and
+                    # the user's answer goes out
+                    LOGGER.exception("%s lost what it keeps as its page is freed", renderer.role)
+                    state = None
+                if state is not None:
+                    self.kept_states[id(view), renderer.role] = state
+                if isinstance(renderer, WebPageRenderer):  # of a router in this page
+                    freed += renderer.freed_views
+                    self.kept_states.update(renderer.kept_states)
+        self.freed_views = tuple(freed)
+        self.defer()
+
+    def let_go_of_built(self) -> None:
+        """Forget the views freed that are built again, or no longer in the page.
+
+        Not those of a tab or a page under it that isn't shown yet.
+        """
+        here = {id(view) for view in _views_apart_from_dialogs(self._content_views())}
+        self.freed_views = tuple(
+            view for view in self.freed_views if view.renderer is None and id(view) in here
+        )
+        left = {id(view) for view in self.freed_views}
+        self.kept_states = {
+            (view_id, role): state
+            for (view_id, role), state in self.kept_states.items()
+            if view_id in left
+        }
 
     @override
     def _content_views(self) -> list[View]:
@@ -688,7 +787,7 @@ class WebListRenderer(WebRenderer["ListView[Any]"]):
             (
                 view,
                 numbers.get(id(view))
-                or (widget_key(view, None) if target is None else target.next_number()),
+                or (process_number() if target is None else target.next_number()),
             )
             for view in views
         ]

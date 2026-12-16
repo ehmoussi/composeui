@@ -44,7 +44,7 @@ from composeui.webcore.rendertarget import (
     _RENDER_TARGET,
     RenderTarget,
     call_in_session,
-    widget_key,
+    process_number,
 )
 from composeui.webcore.stale import reloaded_notice
 
@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
-    from composeui.core.view import DownloadedFile
+    from composeui.core.view import DownloadedFile, PageView
 from composeui.webcore._renderers.actions import Placement, WebActionRenderer
 from composeui.webcore._renderers.containers import WebPageRenderer
 from composeui.webcore._renderers.dialogs import WebDialogRenderer
@@ -213,6 +213,11 @@ class WebRouterRenderer(WebRenderer[Router]):
     def __init__(self, view: Router) -> None:
         super().__init__(view)
         self._refresh_dispatcher["current_route"] = self._refresh_current_route
+        #: the pages built, the most recently shown first
+        self._shown: list[WebPageRenderer] = []
+        #: the page shown as the session's last answer went out: the browser's, whose posts
+        #: may still arrive until it gets the next answer
+        self._answered: WebPageRenderer | None = None
         # the page's to read, which shows it: the router shows the same slot
         self._refresh_dispatcher["current_query"] = self._no_change
 
@@ -228,8 +233,12 @@ class WebRouterRenderer(WebRenderer[Router]):
                 renderer.defer()
         # not the toolbar: apart from the pages, like Qt's, it still switches them
         self._adopt(self._view.pages)
+        if self._target is not None:
+            self._target.routers.add(self)
         # the children are rendered first: make each page's action a link to it
         for page in self._view.pages:
+            if page.route == self._view.current_route:
+                self._note_shown(page)
             assert isinstance(page.action.renderer, WebActionRenderer)
             page.action.renderer.placement = Placement.PAGE
             page.action.renderer.href = page_path(page.route)
@@ -243,7 +252,28 @@ class WebRouterRenderer(WebRenderer[Router]):
         if page is not None:
             assert isinstance(page.renderer, WebPageRenderer)  # rendered with the router
             page.renderer.build()
+            self._note_shown(page)
         self._mark_dirty(view, rendered_object, value)
+
+    def _note_shown(self, page: PageView) -> None:
+        assert isinstance(page.renderer, WebPageRenderer)  # rendered with the router
+        others = [shown for shown in self._shown if shown is not page.renderer]
+        self._shown = [page.renderer, *others]
+
+    def free_left_pages(self, kept_pages: int) -> None:
+        """Free the pages that the user left, but for the last shown: `kept_pages` with this one.
+
+        Nor the page that the browser still shows (`note_answered`), such as when one click
+        navigated several times: a later answer frees it.
+        """
+        for page in self._shown[kept_pages:]:
+            if page is not self._answered:
+                page.free()
+                self._shown.remove(page)
+
+    def note_answered(self) -> None:
+        """Take the page shown as the browser's: the session's answer sends it."""
+        self._answered = self._shown[0] if len(self._shown) > 0 else None
 
     @override
     def shows(self, child: WebRenderer[Any]) -> bool:
@@ -559,7 +589,12 @@ class WebMainRenderer(MainRenderer[MainView, str]):
     def render(self) -> None:
         if self._rendered_object is None:
             self._target = _RENDER_TARGET.get()
-            self._rendered_object = f"cui-{widget_key(self._view, self._target)}-main"
+            number = (
+                process_number()
+                if self._target is None
+                else self._target.new_number(self._view, "main")
+            )
+            self._rendered_object = f"cui-{number}-main"
         check_routes(self._view)
         self._router = _router_of(self._view)
 

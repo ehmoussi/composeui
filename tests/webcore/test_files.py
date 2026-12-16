@@ -55,6 +55,7 @@ from composeui.webcore.webrenderer import (
     handle_event,
 )
 from tests.datafiles import DataFileMainView
+from tests.leftpages import LeftPagesMainView
 from tests.studyfiles import StudyFileMainView
 from tests.tables import (
     DataFilesTableMainView,
@@ -76,6 +77,7 @@ from tests.webcore.support import (
     _part,
     _pick_cell_file,
     _pick_file,
+    _show_pages,
     _shows_files,
     _swapped,
     _widget_id,
@@ -1521,3 +1523,27 @@ def test_a_disabled_file_path_field_refuses_an_upload(tmp_path: Path) -> None:
     with pytest.raises(UnsupportedEventError):  # the route answers 400
         field.pick_file(tmp_path / "data.csv")
     assert view.form.measurements.text == ""
+
+
+def test_a_file_path_s_open_list_of_the_server_s_files_stays_once_its_page_is_built_again(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "beam").mkdir()
+    (tmp_path / "beam" / "beam.export").write_text("")
+    main_view = LeftPagesMainView()
+    plan = main_view.router.pipe.plan
+    plan.server_roots = (tmp_path,)
+    session = WebSession(main_view, kept_pages=2)
+    plan_id = _widget_id(plan.renderer)
+    session.handle_event(plan_id, "browse", {})
+    session.handle_event(plan_id, "browse-folder", {"name": "beam"})
+
+    _show_pages(session, "pump", "help", "pipe")
+
+    assert isinstance(plan.renderer, WebRenderer)
+    assert _shows_files(plan.renderer)
+    session.handle_event(plan_id, "browse-file", {"name": "beam.export"})
+    assert plan.path == tmp_path.resolve() / "beam" / "beam.export"
+    _show_pages(session, "pump", "help", "pipe")
+    assert not _shows_files(plan.renderer)
+    session.close()
