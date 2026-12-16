@@ -342,6 +342,12 @@ view = MeshView(
   A field on the cells colors each cell in one color. A point or a cell without a value is grey.
 - **With groups.** With `shown_groups`, the field colors the cells of the shown groups only.
   `other_cells` draws the other cells, as without a field.
+- **2D cells on 3D cells.** The skin of a MED mesh holds 2D cells on the faces of its 3D cells.
+  The view draws one face there. It shows the value of the 3D cell, or the value of the 2D cell
+  when the 3D cell has none. A 3D cell outside the shown groups gives no value: a group of the
+  skin alone is grey in a field that only the 3D cells have. Without a field, the face has the
+  color of the 2D cell's group. When several shown groups have a 2D cell there, the last one in
+  `shown_groups` gives the color.
 - **The legend.** The legend names the field, and its component for a field of several
   components, for example "Displacement (DZ)" or "Displacement (Magnitude)". `magnitude_text`
   holds the text of the magnitude, "Magnitude" in English, as ComposeUI's other texts.

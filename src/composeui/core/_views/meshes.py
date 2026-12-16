@@ -1535,6 +1535,22 @@ _FACES: Final = {
 _INDEX_BITS = 32
 
 
+def cell_dimension(kind: CellType) -> int:
+    """Get 1 for a line, 2 for a flat cell and 3 for a solid one."""
+    if kind is CellType.LINE:
+        return 1
+    if kind is CellType.TRIANGLE or kind is CellType.QUAD:
+        return _PLANE
+    if (
+        kind is CellType.TETRA
+        or kind is CellType.PYRAMID
+        or kind is CellType.WEDGE
+        or kind is CellType.HEXAHEDRON
+    ):
+        return _SPACE
+    assert_never(kind)
+
+
 class MeshSurface(NamedTuple):
     """The surface of some of a mesh's cells, as a backend draws it: indices of its points.
 
@@ -1545,6 +1561,9 @@ class MeshSurface(NamedTuple):
     triangles: NDArray[Any]
     #: the number of the cell that each triangle comes from, an array of shape (t,)
     triangle_cells: NDArray[Any]
+    #: the number of the cell whose value colors each triangle first, or `triangle_cells`
+    #: (see `OwnPlaces.value_cells`), an array of shape (t,)
+    triangle_value_cells: NDArray[Any]
     #: the faces' edges, without the diagonals that split a quad, an array of shape (e, 2)
     edges: NDArray[Any]
     #: the line cells, an array of shape (s, 2)
@@ -1553,53 +1572,196 @@ class MeshSurface(NamedTuple):
     segment_cells: NDArray[Any]
 
 
-def mesh_surface(mesh: Mesh, numbers: ArrayLike) -> MeshSurface:
-    """Get the surface of the cells `numbers` of `mesh`.
+class MeshFaces(NamedTuple):
+    """Faces of as many points each, of some of a mesh's cells."""
 
-    A 3D cell gives its faces that no other of these cells shares, a 2D cell itself, and a line
-    cell a segment.
+    #: the points of each face, an array of shape (f, 3) or (f, 4)
+    points: NDArray[Any]
+    #: the number of the cell of each face, an array of shape (f,)
+    cells: NDArray[Any]
+    #: whether each face is a 3D cell's, not a 2D cell itself, an array of shape (f,)
+    is_solid: NDArray[Any]
+
+
+class OwnPlaces(NamedTuple):
+    """Which faces a view draws, so that a 2D cell and a 3D cell's face never lie together."""
+
+    #: whether each face is drawn, an array of shape (f,)
+    is_drawn: NDArray[Any]
+    #: the number of the cell whose value colors each face: the 3D cell that a 2D cell lies on,
+    #: else the face's own. A value that it lacks is the face's own cell's (`first_values`)
+    value_cells: NDArray[Any]
+
+
+def own_places(parts: Sequence[MeshFaces]) -> list[OwnPlaces]:
+    """Get the faces of each of `parts` that a view draws, all of as many points.
+
+    Two surfaces at one place would flicker: a 2D cell takes the place of the faces of 3D cells
+    and of the 2D cells of the same points, the last one of the last part. The faces that 3D
+    cells only have at a place are all drawn, one per part: between two parts that touch, they
+    are inside, and the same cell in two parts gives each the same face.
     """
     import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 
-    chosen = np.asarray(numbers, dtype=np.int64).reshape(-1)
-    faces: list[tuple[NDArray[Any], NDArray[Any]]] = []
-    solid_faces: dict[int, list[tuple[NDArray[Any], NDArray[Any]]]] = {}
-    segments: list[NDArray[Any]] = [np.zeros((0, 2), dtype=np.uint32)]
-    segment_cells: list[NDArray[Any]] = [np.zeros(0, dtype=np.int64)]
+    cells = np.concatenate([part.cells for part in parts])
+    is_solid = np.concatenate([part.is_solid for part in parts])
+    sizes = [len(part.cells) for part in parts]
+    if is_solid.all():
+        is_drawn, value_cells = np.ones(len(cells), dtype=bool), cells
+    else:
+        high, low = _face_keys(np.concatenate([part.points for part in parts]))
+        # at each place, the 3D cells' faces, then the 2D cells, those of the last part last:
+        # the sort is stable
+        order = np.lexsort((~is_solid, low, high))
+        high, low = high[order], low[order]
+        is_first = np.ones(len(order), dtype=bool)
+        is_first[1:] = (high[1:] != high[:-1]) | (low[1:] != low[:-1])
+        firsts = np.flatnonzero(is_first)
+        counts = np.diff(np.append(firsts, len(order)))
+        lasts = firsts + counts - 1
+        sorted_solid, sorted_cells = is_solid[order], cells[order]
+        is_drawn = np.empty(len(order), dtype=bool)
+        is_drawn[order] = np.where(
+            sorted_solid,
+            np.repeat(sorted_solid[lasts], counts),
+            np.arange(len(order)) == np.repeat(lasts, counts),
+        )
+        value_cells = np.empty(len(order), dtype=cells.dtype)
+        # the first one's where it is a 3D cell, else each one's own
+        first_is_solid = np.repeat(sorted_solid[firsts], counts)
+        value_cells[order] = np.where(
+            first_is_solid & ~sorted_solid, np.repeat(sorted_cells[firsts], counts), sorted_cells
+        )
+    ends = np.cumsum(sizes)[:-1]
+    return [
+        OwnPlaces(drawn, numbers)
+        for drawn, numbers in zip(np.split(is_drawn, ends), np.split(value_cells, ends))
+    ]
+
+
+def first_values(values: NDArray[Any], first: NDArray[Any], second: NDArray[Any]) -> NDArray[Any]:
+    """Get the values at the indices `first`, those at `second` where they are NaN."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    found: NDArray[Any] = values[first]
+    if second is not first:
+        is_missing = np.isnan(found)
+        found[is_missing] = values[second[is_missing]]
+    return found
+
+
+def mesh_surfaces(mesh: Mesh, parts: Sequence[ArrayLike]) -> list[MeshSurface]:
+    """Get the surfaces of `parts`, the numbers of some cells of `mesh` each.
+
+    A 3D cell gives its faces that no other cell of its part shares, a 2D cell itself, and a
+    line cell a segment. A 2D cell takes the place of the faces that it lies on, in any part
+    (`own_places`).
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    chosen = [np.asarray(numbers, dtype=np.int64).reshape(-1) for numbers in parts]
+    part_faces = [_part_faces(mesh, numbers) for numbers in chosen]
+    places = [own_places([faces[size] for faces in part_faces]) for size in _FACE_SIZES]
+    return [
+        _triangulated(
+            [(faces[size], own[index]) for size, own in zip(_FACE_SIZES, places)],
+            *_segments(mesh, numbers),
+        )
+        for index, (numbers, faces) in enumerate(zip(chosen, part_faces))
+    ]
+
+
+#: how many points a face has: a triangle or a quad
+_FACE_SIZES: Final = (3, 4)
+
+
+def _part_faces(mesh: Mesh, chosen: NDArray[Any]) -> dict[int, MeshFaces]:
+    """Get the faces of the cells `chosen`, by their count of points: one that two share is out."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    flat: dict[int, tuple[NDArray[Any], NDArray[Any]]] = {
+        size: (np.zeros((0, size), dtype=np.uint32), np.zeros(0, dtype=np.int64))
+        for size in _FACE_SIZES
+    }
+    solid: dict[int, list[tuple[NDArray[Any], NDArray[Any]]]] = {size: [] for size in _FACE_SIZES}
+    for kind, cells, cell_numbers in _chosen_cells(mesh, chosen):
+        dimension = cell_dimension(kind)
+        if dimension == _PLANE:
+            flat[kind.point_count] = (cells, cell_numbers)
+        elif dimension == _SPACE:
+            for face in _FACES[kind]:
+                solid[len(face)].append((cells[:, face], cell_numbers))
+    faces: dict[int, MeshFaces] = {}
+    for size, (points, numbers) in flat.items():
+        faces[size] = MeshFaces(points, numbers, np.zeros(len(numbers), dtype=bool))
+        if len(solid[size]) > 0:
+            outer, outer_numbers = _outer_faces(solid[size])
+            faces[size] = MeshFaces(
+                np.concatenate([points, outer]),
+                np.concatenate([numbers, outer_numbers]),
+                np.repeat([False, True], [len(numbers), len(outer_numbers)]),
+            )
+    return faces
+
+
+def _chosen_cells(
+    mesh: Mesh, chosen: NDArray[Any]
+) -> Iterator[tuple[CellType, NDArray[Any], NDArray[Any]]]:
+    """Get the points and the numbers of the cells `chosen`, kind by kind."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
     first = 0
     for kind, indices in mesh.cells.items():
         cell_numbers = chosen[(chosen >= first) & (chosen < first + len(indices))]
         # half the memory of int64: a mesh of 2**32 points would take 100 GB
-        cells = indices[cell_numbers - first].astype(np.uint32)
+        yield kind, indices[cell_numbers - first].astype(np.uint32), cell_numbers
         first += len(indices)
+
+
+def _segments(mesh: Mesh, chosen: NDArray[Any]) -> tuple[NDArray[Any], NDArray[Any]]:
+    """Get the points and the numbers of the line cells among `chosen`."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    for kind, cells, cell_numbers in _chosen_cells(mesh, chosen):
         if kind is CellType.LINE:
-            segments.append(cells)
-            segment_cells.append(cell_numbers)
-        elif kind in (CellType.TRIANGLE, CellType.QUAD):
-            faces.append((cells, cell_numbers))
-        else:
-            for face in _FACES[kind]:
-                solid_faces.setdefault(len(face), []).append((cells[:, face], cell_numbers))
-    faces += [_outer_faces(parts) for parts in solid_faces.values()]
+            return cells.astype(np.int64), cell_numbers
+    return np.zeros((0, 2), dtype=np.int64), np.zeros(0, dtype=np.int64)
+
+
+def _triangulated(
+    faces: Iterable[tuple[MeshFaces, OwnPlaces]],
+    segments: NDArray[Any],
+    segment_cells: NDArray[Any],
+) -> MeshSurface:
+    """Get the surface of the faces drawn of one part, as triangles and edges."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
     triangles: list[NDArray[Any]] = [np.zeros((0, 3), dtype=np.uint32)]
     triangle_cells: list[NDArray[Any]] = [np.zeros(0, dtype=np.int64)]
+    value_cells: list[NDArray[Any]] = [np.zeros(0, dtype=np.int64)]
     edges: list[NDArray[Any]] = [np.zeros(0, dtype=np.uint64)]
-    for points, cell_numbers in faces:
+    for (all_points, all_cells, _is_solid), own in faces:
+        points, cell_numbers = all_points[own.is_drawn], all_cells[own.is_drawn]
+        values = own.value_cells[own.is_drawn]
         size = points.shape[1]
         # a quad as two triangles that share its diagonal 0-2
         for corners in ((0, 1, 2), (0, 2, 3))[: size - 2]:
             triangles.append(points[:, corners])
             triangle_cells.append(cell_numbers)
+            value_cells.append(values)
         edges.extend(
             _pair_keys(points[:, corner], points[:, (corner + 1) % size]) for corner in range(size)
         )
     keys = np.unique(np.concatenate(edges))
+    numbers, value_numbers = np.concatenate(triangle_cells), np.concatenate(value_cells)
     return MeshSurface(
         triangles=np.concatenate(triangles).astype(np.int64),
-        triangle_cells=np.concatenate(triangle_cells),
+        triangle_cells=numbers,
+        # one array for both where no 2D cell lies on a 3D one: a renderer keeps them
+        triangle_value_cells=numbers if np.array_equal(numbers, value_numbers) else value_numbers,
         edges=np.column_stack([keys >> _INDEX_BITS, keys & (2**_INDEX_BITS - 1)]).astype(np.int64),
-        segments=np.concatenate(segments).astype(np.int64),
-        segment_cells=np.concatenate(segment_cells),
+        segments=segments,
+        segment_cells=segment_cells,
     )
 
 
@@ -1643,6 +1805,20 @@ def _pair_keys(first: NDArray[Any], second: NDArray[Any]) -> NDArray[Any]:
     return keys
 
 
+def _face_keys(points: NDArray[Any]) -> tuple[NDArray[Any], NDArray[Any]]:
+    """Get two keys per face, the same for two faces of the same points in any order.
+
+    Sorting them puts such faces side by side, faster than np.unique on the rows.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    corners = np.sort(points, axis=1)
+    high = _pair_keys(corners[:, 0], corners[:, 1])
+    if points.shape[1] > _PLANE + 1:
+        return high, _pair_keys(corners[:, 2], corners[:, 3])
+    return high, corners[:, 2].copy()  # a copy: room for the sort, without the other columns
+
+
 def _outer_faces(
     parts: list[tuple[NDArray[Any], NDArray[Any]]],
 ) -> tuple[NDArray[Any], NDArray[Any]]:
@@ -1651,14 +1827,7 @@ def _outer_faces(
 
     points = np.concatenate([face for face, _numbers in parts])
     cell_numbers = np.concatenate([numbers for _face, numbers in parts])
-    corners = np.sort(points, axis=1)
-    # two keys per face, the same for the faces of two cells, whatever the order of their
-    # points: sorting them puts such faces side by side, faster than np.unique on the rows
-    high = _pair_keys(corners[:, 0], corners[:, 1])
-    low = (
-        _pair_keys(corners[:, 2], corners[:, 3]) if points.shape[1] > _PLANE + 1 else corners[:, 2]
-    )
-    del corners  # the largest array: room for the sort
+    high, low = _face_keys(points)
     order = np.lexsort((low, high))
     high, low = high[order], low[order]
     same = (high[1:] == high[:-1]) & (low[1:] == low[:-1])

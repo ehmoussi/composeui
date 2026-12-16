@@ -26,8 +26,9 @@ from composeui.core._views.meshes import (
     MeshDisplacements,
     MeshFit,
     corner_numbers,
+    first_values,
     mesh_fit,
-    mesh_surface,
+    mesh_surfaces,
 )
 from composeui.core.chartcolors import series_color
 from composeui.core.renderer import ViewLike
@@ -190,9 +191,14 @@ class MeshViewLike(ViewLike, Protocol):
     camera_changed: SignalNoArgs
 
 
+#: raised when `_geometry` makes other surfaces from the same mesh
+_GEOMETRY_FORMAT: Final = 2
+
+
 def _geometry_version(mesh: Mesh, groups: list[str], other_cells: OtherCells) -> str:
     """Get the version of the surfaces that a mesh view shows: what they are made from."""
-    parts = [mesh.digest, *groups, other_cells.value if groups else ""]
+    # a browser keeps a geometry for a year at its version: another way to make it is another one
+    parts = [_GEOMETRY_FORMAT, mesh.digest, *groups, other_cells.value if groups else ""]
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
 
 
@@ -205,6 +211,8 @@ class _Geometry(NamedTuple):
     used: NDArray[Any]
     #: each part's cell of each triangle, then of each segment, in the body's order
     cells: list[NDArray[Any]]
+    #: the same, the cell whose value comes first (`MeshSurface.triangle_value_cells`)
+    value_cells: list[NDArray[Any]]
     #: where each part's triangles and segments are in the body: the offset of the triangles'
     #: points, in bytes, and their count of triangles, then the same of the segments. A field
     #: on the cells' corners reads them back, rather than the geometry keep them twice
@@ -227,7 +235,11 @@ def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _
         cells = [mesh.group_cells([name]) for name in groups]
         if other_cells is not OtherCells.HIDDEN:
             cells.append(np.setdiff1d(np.arange(mesh.cell_count), mesh.group_cells(groups)))
-    surfaces = [mesh_surface(mesh, numbers) for numbers in cells]
+    # the other cells apart: the groups' faces already come forward of theirs (`meshes.js`)
+    group_count = max(1, len(groups))
+    surfaces = mesh_surfaces(mesh, cells[:group_count])
+    if len(cells) > group_count:
+        surfaces += mesh_surfaces(mesh, cells[group_count:])
     has_edges = [len(groups) == 0 or index < len(groups) for index in range(len(cells))]
     edges = [
         surface.edges if shown else surface.edges[:0] for surface, shown in zip(surfaces, has_edges)
@@ -270,12 +282,14 @@ def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _
         places.append((offset, len(surface.triangles), segments_at, len(surface.segments)))
         offset += sum(map(len, part))
         blocks += part
-    return _Geometry(
-        b"".join(blocks),
-        used,
-        [np.concatenate([s.triangle_cells, s.segment_cells]) for s in surfaces],
-        places,
-    )
+    part_cells = [np.concatenate([s.triangle_cells, s.segment_cells]) for s in surfaces]
+    value_cells = [
+        numbers
+        if s.triangle_value_cells is s.triangle_cells
+        else np.concatenate([s.triangle_value_cells, s.segment_cells])
+        for s, numbers in zip(surfaces, part_cells)
+    ]
+    return _Geometry(b"".join(blocks), used, part_cells, value_cells, places)
 
 
 def _field_version(
@@ -310,19 +324,37 @@ def _field(geometry: _Geometry, mesh: Mesh, coloring: FieldColoring) -> bytes:
     if coloring.on is FieldLocation.POINTS:
         values = positions[geometry.used]
     elif coloring.on is FieldLocation.CELLS:
-        values = np.concatenate([np.zeros(0)] + [positions[cells] for cells in geometry.cells])
+        values = np.concatenate(
+            [np.zeros(0)]
+            + [
+                first_values(positions, value_cells, cells)
+                for value_cells, cells in zip(geometry.value_cells, geometry.cells)
+            ]
+        )
     elif coloring.on is FieldLocation.CORNERS:
         values = np.concatenate(
             [np.zeros(0)]
             + [
-                positions[_part_corners(geometry, mesh, cells, place)]
-                for cells, place in zip(geometry.cells, geometry.places)
+                _part_corner_values(geometry, mesh, positions, part)
+                for part in range(len(geometry.places))
             ]
         )
     else:
         assert_never(coloring.on)
     body: bytes = values.astype("<f4").tobytes()
     return body
+
+
+def _part_corner_values(
+    geometry: _Geometry, mesh: Mesh, positions: NDArray[Any], part: int
+) -> NDArray[Any]:
+    """Get the positions at each corner of a part's triangles, then of its segments."""
+    cells, value_cells = geometry.cells[part], geometry.value_cells[part]
+    place = geometry.places[part]
+    corners = _part_corners(geometry, mesh, cells, place)
+    if value_cells is cells:
+        return first_values(positions, corners, corners)
+    return first_values(positions, _part_corners(geometry, mesh, value_cells, place), corners)
 
 
 def _part_corners(
