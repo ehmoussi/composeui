@@ -654,7 +654,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         #: the rows that a check or a choice edited, to draw again by themselves
         self._edited_rows: set[int] = set()
         #: the file path cell the list of the server's files picks for
-        self._files_cell: tuple[int, int] | None = None
+        #: With its row's cells as it opened (`_row_digest`): another row may take its index
+        self._files_cell: tuple[int, int, str] | None = None
         #: whether the page has the list of the server's files, drawn with the whole table
         self._has_files = False
         self._refresh_dispatcher.update(
@@ -752,8 +753,9 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             super().restore_state(bar)
         if version == self._version:  # else the rows of these cells may have moved, or be gone
             self._editing = editing
-            if files is not None:
-                self._files_cell, self._server_files = files
+        if files is not None:
+            self._files_cell, self._server_files = files
+            self._forget_files_row_gone()
 
     def _mark_head(self, _view: TableViewLike, _rendered_object: str, _value: Any) -> None:
         self._mark_parts("head")
@@ -770,6 +772,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
 
     def _refresh_shown_rows(self, _view: TableViewLike, _rendered_object: str, _value: Any) -> None:
         self._render_details()  # with the rows, the details expanded or collapsed
+        self._forget_files_row_gone()
         self._mark_parts("body", "count")
 
     @override
@@ -875,7 +878,9 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         One of the kind of path the list was opened for: the row's kind may have changed.
         """
         cell = self._files_cell
-        widget = None if cell is None else self._view.cell_widget(*cell)
+        if cell is None or self._row_digest(cell[0]) != cell[2]:
+            return None
+        widget = self._view.cell_widget(*cell[:2])
         if (
             widget is None
             or widget.kind is not _PATH_KINDS[self._files.kind]
@@ -883,6 +888,15 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         ):
             return None
         return widget
+
+    def _forget_files_row_gone(self) -> None:
+        """Close the list of the server's files if its cell's row moved, changed or is gone.
+
+        The path picked would go to the row that has its index now. The change of `rows` draws the
+        whole table again, with the list hidden. A pick on its way then finds no cell.
+        """
+        if self._files_cell is not None and self._files_widget() is None:
+            self._files_cell = None
 
     def _files_texts(self, widget: CellWidget | None) -> _FilesTexts:
         texts = self._view.file_texts
@@ -1754,7 +1768,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
             opened = None if cell is None else self._view.cell_widget(*cell)
             if cell is None or opened is None or not opened.server_roots:
                 return  # a cell a stale page still shows: the table comes back as it is
-            self._files_cell = cell
+            self._files_cell = (*cell, self._row_digest(cell[0]))
             files.kind = next(kind for kind, path in _PATH_KINDS.items() if path is opened.kind)
             files.confirms_overwrite = opened.confirms_overwrite
             cells = self._view.rows[cell[0]]
@@ -1777,7 +1791,8 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         # opened or closed: the dialog; else only its list, the dialog left open
         self._mark_files("files-list" if was_open == files.is_open else "files")
         if picked is not None:
-            self._set_widget_cell(self._files_cell, widget.path_text(picked))
+            assert self._files_cell is not None  # the widget's
+            self._set_widget_cell(self._files_cell[:2], widget.path_text(picked))
             # unlike a check box's, the cell doesn't show it yet
             self._mark_parts("body")
 

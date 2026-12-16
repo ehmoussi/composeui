@@ -861,6 +861,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, the list of the server's files of a table's path cell closes when the app moves,
+  changes or removes its row. Before, the path picked went to the row that had taken its place.
+
 - On the web, leaving a page that shows a `TextEditorView` no longer raises an error in the
   browser's console.
 
