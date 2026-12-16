@@ -66,6 +66,7 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
                 "camera": self._refresh_camera,
                 "height": self._refresh_height,
                 "save_image_text": self._refresh_save_image_text,
+                "value_format": self._refresh_value_format,
                 **{
                     name: functools.partial(self._refresh_shown, name)
                     for name in (
@@ -124,9 +125,13 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
             self._displacements.displacement(shown.mesh, deformation),
             deformation_scale,
         )
-        show_field_legend(widget.legend, shown)
+        show_field_legend(widget.legend, shown, view.value_format)
         if name in _FITTED_FIELDS and not isinstance(view.camera, MeshCamera):
             widget.set_fit(mesh_fit(shown.mesh, groups, other_cells, view.camera))
+
+    def _refresh_value_format(self, view: MeshViewLike, widget: QMesh, value: str) -> None:
+        shown = self._colorings.coloring(view, "value_format", value)
+        show_field_legend(widget.legend, shown, value)
 
     @staticmethod
     def _refresh_description(_view: MeshViewLike, widget: QMesh, value: str) -> None:

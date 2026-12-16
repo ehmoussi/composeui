@@ -22,6 +22,7 @@ from composeui.core.view import (
     ColorLegendView,
     Column,
     ListSource,
+    MeshView,
     NodeMark,
     SourceTableView,
 )
@@ -175,6 +176,14 @@ def test_a_legend_s_ticks_have_the_digits_that_tell_them_apart(
 ) -> None:
     marks = ColorLegendView.marks(ColorScale.sequential(), low, high)
     assert [text for _, text in marks] == texts
+
+
+@pytest.mark.parametrize("view_class", [ColorLegendView, MeshView])
+def test_a_legend_refuses_a_format_that_writes_no_number(
+    view_class: type[ColorLegendView | MeshView],
+) -> None:
+    with pytest.raises(ValueError, match="a format of one number"):
+        view_class(value_format="{:d}")
 
 
 _JUST_ABOVE_HALF = 0.5 + 1e-15

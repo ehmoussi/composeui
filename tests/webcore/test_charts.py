@@ -1020,6 +1020,12 @@ def test_a_color_legend_is_a_gradient_of_its_scale_with_round_ticks_under_it() -
         fragment = client.get(f"/_composeui/widget/{stress_id}").text
         assert _element(fragment, stress_id).text.startswith("<Stress>")  # escaped, as text
         assert [text for _, text in _ticks(fragment)] == ["-2", "-1", "0", "1", "2"]
+        view.legends.stress.value_format = "{:.1f} <MPa>"
+        fragment = client.get(f"/_composeui/widget/{stress_id}").text
+        legend = _element(fragment, stress_id)
+        assert "-2.0 <MPa>" in legend.text  # escaped, as text
+        (bar,) = [attrs for _, attrs in legend.descendants if "data-color-bar" in attrs]
+        assert bar.get("aria-label") == "<Stress>, -2.0 <MPa> to 2.0 <MPa>"
 
 
 def _ticks(markup: str) -> list[tuple[str, str]]:

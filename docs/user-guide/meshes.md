@@ -345,6 +345,8 @@ view = MeshView(
 - **The legend.** The legend names the field, and its component for a field of several
   components, for example "Displacement (DZ)" or "Displacement (Magnitude)". `magnitude_text`
   holds the text of the magnitude, "Magnitude" in English, as ComposeUI's other texts.
+  `value_format` sets how the legend writes its values, such as `"{:.3g}"` for 3 significant
+  digits (see [A color legend](tables.md#a-color-legend)).
 
 ### Values at the corners of each cell
 

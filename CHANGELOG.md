@@ -11,6 +11,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `ColorLegendView.value_format` and `MeshView.value_format` set how a legend writes its values,
+  such as `"{:.3g}"` for 3 significant digits. The image that a `MeshView` saves follows it.
+
 - `@service`, in `composeui.core.services`, runs work of the whole app on a thread of its own, from
   the app's start to its stop, once for every session: one connection, one poller, or computations
   that go on after their browser is closed. Pass it to `run(..., services=[...])`. A session's job

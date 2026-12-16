@@ -31,6 +31,7 @@ from composeui.core._views.base import (
     ItemList,
     View,
     _check_height,
+    _check_value_format,
     define_view,
     notify_renderer,
 )
@@ -1316,8 +1317,8 @@ class ColorLegendView(View):
     The bar goes from `low`'s color to `high`'s, as the scale's own `low` and `high` say,
     or these fields for a scale without them. Without a range, it shows no values. A
     table colored by a scale fills them with the range it uses (`RecordTableView.fill_legend`,
-    `SourceTableView.fill_legend`). The scale and its range are the app's: a study doesn't
-    save them.
+    `SourceTableView.fill_legend`). The scale, its range and `value_format` are the app's: a
+    study doesn't save them.
     """
 
     _renderer_key = "color_legend"
@@ -1330,12 +1331,19 @@ class ColorLegendView(View):
     low: Optional[float] = attrs.field(default=None, metadata={OMIT: True})
     #: the value of the last color, for a scale without its own `high`
     high: Optional[float] = attrs.field(default=None, metadata={OMIT: True})
+    #: how the values under the bar are written, e.g. "{:.3g}"; "": the digits that tell them
+    #: apart
+    value_format: str = attrs.field(
+        default="", validator=[_check_value_format], metadata={OMIT: True}
+    )
 
     @staticmethod
     def marks(
-        scale: ColorScale, low: Optional[float], high: Optional[float]
+        scale: ColorScale, low: Optional[float], high: Optional[float], value_format: str = ""
     ) -> list[tuple[float, str]]:
         """Get the ticks under the bar: where each falls, from 0 to 1, and its text.
+
+        The text is the value in `value_format`, or with the digits that tell it from the others.
 
         Take the values separately, as a renderer refreshes one before the view holds it.
         """
@@ -1346,7 +1354,11 @@ class ColorLegendView(View):
         ticks = ColorScale.ticks(low, high)
         step = ticks[1] - ticks[0] if len(ticks) > 1 else 0.0
         return [
-            (scale.position(tick, low=low, high=high), _tick_text(tick, step)) for tick in ticks
+            (
+                scale.position(tick, low=low, high=high),
+                value_format.format(tick) if value_format != "" else _tick_text(tick, step),
+            )
+            for tick in ticks
         ]
 
 
@@ -1520,20 +1532,6 @@ def _check_grid_axis(view: View, attribute: attrs.Attribute[Any], axis: Axis) ->
     if axis.has_bounds:
         msg = f"Cannot bound {name}: it shows the grid's cells."
         raise ValueError(msg)
-
-
-def _check_value_format(view: View, _attribute: attrs.Attribute[Any], value_format: str) -> None:
-    if value_format == "":
-        return
-    try:
-        value_format.format(1.5)
-    # e.g. "{:d}", "{0} {1}", "{x}", "{0[0]}", "{0.foo}"
-    except (ValueError, IndexError, KeyError, TypeError, AttributeError) as error:
-        msg = (
-            f"Cannot write the values of {type(view).__name__} with {value_format!r}: give a"
-            " format of one number, such as '{:.2f}'."
-        )
-        raise ValueError(msg) from error
 
 
 def _check_value_color(view: View, _attribute: attrs.Attribute[Any], color: Optional[str]) -> None:

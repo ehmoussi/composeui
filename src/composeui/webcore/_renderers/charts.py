@@ -1079,6 +1079,7 @@ class ColorLegendViewLike(ViewLike, Protocol):
     title: str
     low: float | None
     high: float | None
+    value_format: str
 
 
 class WebColorLegendRenderer(WebRenderer[ColorLegendViewLike]):
@@ -1094,7 +1095,7 @@ class WebColorLegendRenderer(WebRenderer[ColorLegendViewLike]):
     def __init__(self, view: ColorLegendViewLike) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
-            dict.fromkeys(("scale", "title", "low", "high"), self._mark_dirty)
+            dict.fromkeys(("scale", "title", "low", "high", "value_format"), self._mark_dirty)
         )
 
     @override
@@ -1102,18 +1103,26 @@ class WebColorLegendRenderer(WebRenderer[ColorLegendViewLike]):
         view = self._view
         return Html('<div {root_attributes} class="flex flex-col gap-1">{legend}</div>').format(
             root_attributes=self._root_attributes(oob=oob),
-            legend=color_legend_html(view.scale, view.title, view.low, view.high),
+            legend=color_legend_html(
+                view.scale, view.title, view.low, view.high, view.value_format
+            ),
         )
 
 
 def color_legend_html(
-    scale: ColorScale, title: str, low: float | None, high: float | None
+    scale: ColorScale,
+    title: str,
+    low: float | None,
+    high: float | None,
+    value_format: str = "",
 ) -> Markup:
     """Get a scale's legend: its title, a bar of its colors, its ticks from `low` to `high`.
 
+    The ticks are written in `value_format`, or with the digits that tell them apart.
+
     The caller puts them in an element of class ``flex flex-col gap-1``.
     """
-    marks = ColorLegendView.marks(scale, low, high)
+    marks = ColorLegendView.marks(scale, low, high, value_format)
     title_html = (
         Html('<div class="text-sm font-semibold">{}</div>').format(title)
         if title != ""

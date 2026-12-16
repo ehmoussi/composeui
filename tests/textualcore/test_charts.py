@@ -933,6 +933,12 @@ async def test_a_color_legend_colors_a_row_of_cells_with_round_ticks_under_it() 
         await _wait_until(pilot, lambda: stress.bar.size.height == 2)  # the ticks' line
         assert stress.title.display
         assert stress.bar.render().split()[1].plain.split() == ["-2", "-1", "0", "1", "2"]
+        view.legends.stress.value_format = "{:.1f}"
+        assert stress.bar.render().split()[1].plain.split() == ["-2.0", "-1.0", "0.0", "1.0", "2.0"]
+        view.legends.stress.high = 0  # a new range keeps the format
+        assert stress.bar.render().split()[1].plain.split()[-1] == "0.0"
+        view.legends.stress.high = 2
+        view.legends.stress.value_format = ""
 
         await pilot.resize_terminal(12, 30)
         await _wait_until(pilot, lambda: stress.bar.size.width == 12)

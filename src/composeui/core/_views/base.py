@@ -1059,3 +1059,17 @@ class EditRefusedError(Exception):
 
 #: whether a `cell_edited` callback is running, for `View.refusing` to refuse its edit
 _editing_cell: contextvars.ContextVar[bool] = contextvars.ContextVar("_editing_cell", default=False)
+
+
+def _check_value_format(view: View, _attribute: attrs.Attribute[Any], value_format: str) -> None:
+    if value_format == "":
+        return
+    try:
+        value_format.format(1.5)
+    # e.g. "{:d}", "{0} {1}", "{x}", "{0[0]}", "{0.foo}"
+    except (ValueError, IndexError, KeyError, TypeError, AttributeError) as error:
+        msg = (
+            f"Cannot write the values of {type(view).__name__} with {value_format!r}: give a"
+            " format of one number, such as '{:.2f}'."
+        )
+        raise ValueError(msg) from error

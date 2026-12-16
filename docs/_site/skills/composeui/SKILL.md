@@ -434,7 +434,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `shown_groups`. `Mesh(..., fields={name: MeshField(values, on=FieldLocation.POINTS)})` holds
   fields, on `POINTS`, `CELLS` or `CORNERS` (a row per corner of each cell, in the cells'
   order); `shown_field`, `shown_component` (`None`: the magnitude), `field_range` and
-  `color_scale` color the mesh by one, with a legend. `deformation` names a field on the
+  `color_scale` color the mesh by one, with a legend, whose values `value_format` writes.
+  `deformation` names a field on the
   points, of 2 or 3 components, that moves the points, times `deformation_scale`. The study
   saves the camera, `shown_groups`, `other_cells`, `shown_field`, `shown_component`,
   `deformation` and `deformation_scale`, not the mesh: build it

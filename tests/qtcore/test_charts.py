@@ -1425,6 +1425,10 @@ def test_a_color_legend_paints_its_scale_under_its_title_with_round_ticks(qtbot:
     assert stress.bar.marks[2][0] == 0.5  # the middle's gray, in the middle
     assert stress.title.isVisibleTo(window)
     qtbot.waitUntil(lambda: stress.bar.height() > no_ticks)  # room for the ticks' texts
+    view.legends.stress.value_format = "{:.1f}"
+    assert [text for _, text in stress.bar.marks] == ["-2.0", "-1.0", "0.0", "1.0", "2.0"]
+    view.legends.stress.high = 0  # a new range keeps the format
+    assert [text for _, text in stress.bar.marks][-1] == "0.0"
 
 
 def _near(color: QColor, expected: str) -> bool:
