@@ -18,6 +18,7 @@ from composeui.core.view import (
     ActionView,
     AnySeries,
     ChartView,
+    ConsoleView,
     HeatmapView,
     HorizontalView,
     ImageView,
@@ -173,3 +174,4 @@ class EveryViewMainView(MainView):
     map: MapView = child(MapView, can_enlarge=True, height=VIEW_HEIGHT, tiles=False)
     table: TableView = child(TableView, can_enlarge=True, headers=["Run"], rows=[["Run 1"]])
     source_table: SourceTableView = child(SourceTableView, can_enlarge=True)
+    console: ConsoleView = child(ConsoleView, can_enlarge=True, height=VIEW_HEIGHT)

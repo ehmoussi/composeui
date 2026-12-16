@@ -101,6 +101,7 @@ from tests.console import (
     MAX_LINES,
     ColoredRunMainView,
     DialogRunMainView,
+    EnlargeRunMainView,
     FilteredRunMainView,
     RunMainView,
 )
@@ -451,6 +452,14 @@ class _FilledRunMainView(RunMainView):
 def filled_run_base_url() -> Iterator[str]:
     """Serve an app writing a run's output to a console as tall as the window lets it."""
     app = WebApplication(build_main_view=_FilledRunMainView).create_starlette_app()
+    with _serve(app) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def enlarge_run_base_url() -> Iterator[str]:
+    """Serve an app writing a run's output to a console that the user can enlarge."""
+    app = WebApplication(build_main_view=EnlargeRunMainView).create_starlette_app()
     with _serve(app) as url:
         yield url
 
@@ -5079,6 +5088,61 @@ def test_a_console_resized_follows_its_end_only_if_it_did_before(
         run.click()
     expect(console).to_contain_text("Step 150")
     _eventually(at_end)
+    context.close()
+
+
+def test_an_enlarged_console_keeps_its_search_and_whether_it_follows_its_end(
+    browser: Browser, enlarge_run_base_url: str
+) -> None:
+    context = browser.new_context(base_url=enlarge_run_base_url)
+    page = context.new_page()
+    page.set_viewport_size({"width": 900, "height": 700})
+    page.goto("/")
+    console = page.locator("pre")
+    run = page.get_by_role("button", name="Run")
+    search = page.get_by_role("searchbox", name="Search")
+    top = "box => box.scrollTop"
+
+    def at_end() -> None:
+        assert console.evaluate("box => box.scrollHeight - box.clientHeight - box.scrollTop") < 1
+
+    def is_tall(tall: bool) -> None:
+        assert (console.evaluate("box => box.clientHeight") > 500) == tall
+
+    def add_lines() -> None:
+        # by the keyboard: the enlarged console covers the button
+        with _posted(page):
+            run.press("Enter")
+
+    for step in (30, 60, 90):
+        add_lines()
+        expect(console).to_contain_text(f"Step {step}")
+    page.get_by_role("button", name="Enlarge").click()
+    _eventually(lambda: is_tall(tall=True))
+    _eventually(at_end)
+    add_lines()
+    expect(console).to_contain_text("Step 120")
+    _eventually(at_end)
+    page.get_by_role("button", name="Restore").click()
+    _eventually(lambda: is_tall(tall=False))
+    add_lines()
+    expect(console).to_contain_text("Step 150")
+    _eventually(at_end)
+
+    # scrolled up to a match: the console stays there, enlarged then back
+    search.fill("step 12")
+    expect(page.locator("[data-console-matches]")).to_have_text("1 of 11")
+    expect(console).to_have_attribute("data-scrolled-up", "true")
+    scroll = console.evaluate(top)
+    page.get_by_role("button", name="Enlarge").click()
+    _eventually(lambda: is_tall(tall=True))
+    add_lines()
+    expect(console).to_contain_text("Step 180")
+    assert console.evaluate(top) == scroll
+    expect(search).to_have_value("step 12")
+    page.get_by_role("button", name="Restore").press("Escape")
+    _eventually(lambda: is_tall(tall=False))
+    assert console.evaluate(top) == scroll
     context.close()
 
 

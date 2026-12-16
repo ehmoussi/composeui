@@ -55,6 +55,7 @@ from tests.console import (
     FIVES,
     MAX_LINES,
     ColoredRunMainView,
+    EnlargeRunMainView,
     FilteredRunMainView,
     RunMainView,
     is_step_of_five,
@@ -345,6 +346,70 @@ async def test_a_console_resized_follows_its_end_only_if_it_did_before() -> None
         view.run.clicked.emit()
         await pilot.pause()
         assert not console.is_vertical_scroll_end
+
+
+@pytest.mark.asyncio
+async def test_an_enlarged_console_follows_its_end_until_back_at_the_height_set_meanwhile() -> None:
+    view = EnlargeRunMainView()
+    app = _app_of(view)
+    box = _widget(view.output)
+    assert isinstance(box, ComposeConsoleBox)
+    console = box.log_view
+
+    async with app.run_test(size=(100, 40)) as pilot:
+        for _ in range(3):
+            view.run.clicked.emit()
+        await _wait_until(pilot, lambda: console.size.height == 10)
+        console.focus()
+        await pilot.press("f")
+        await _wait_until(pilot, lambda: console.size.height > 30)
+        view.output.height = 320
+        view.run.clicked.emit()
+        await pilot.pause()
+        assert console.size.height > 30
+        assert "\n".join(console.lines) == view.output.text
+        assert console.is_vertical_scroll_end
+
+        await pilot.press("f")
+        await _wait_until(pilot, lambda: console.size.height == 20)
+        assert console.is_vertical_scroll_end
+        view.run.clicked.emit()
+        await pilot.pause()
+        assert console.is_vertical_scroll_end
+
+
+@pytest.mark.asyncio
+async def test_an_enlarged_console_keeps_its_search_which_takes_escape_first() -> None:
+    view = EnlargeRunMainView()
+    app = _app_of(view)
+    box = _widget(view.output)
+    assert isinstance(box, ComposeConsoleBox)
+    console = box.log_view
+
+    async with app.run_test(size=(100, 40)) as pilot:
+        for _ in range(3):
+            view.run.clicked.emit()
+        await _wait_until(pilot, lambda: console.size.height == 10)
+        console.focus()
+        await pilot.press("slash", *"tep", "space", "1", "2")
+        # shown, far above the end
+        await _wait_until(pilot, lambda: console.scroll_y == console.scroll_target_y < 20)
+        scroll = console.scroll_y
+        console.focus()
+        await pilot.press("f")
+        await _wait_until(pilot, lambda: console.size.height > 30)
+        view.run.clicked.emit()
+        await pilot.pause()
+        assert (box.search.value, console.scroll_y) == ("tep 12", scroll)
+        assert str(box.matches.content) == "1 of 2"
+
+        await pilot.press("escape")
+        assert box.search.value == ""
+        assert app.screen.maximized is box
+        await pilot.press("escape")
+        assert app.screen.maximized is None
+        await _wait_until(pilot, lambda: console.size.height == 10)
+        assert console.scroll_y == scroll
 
 
 @pytest.mark.asyncio

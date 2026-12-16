@@ -1818,6 +1818,9 @@ assert main_view.output.text == "Step 1\nDone\n"
   web shows about 22 lines. A study never saves the height. To give the console the window's
   height on every backend, see
   [Fill the window's height](building-views.md#fill-the-windows-height).
+- **Enlarge.** With `can_enlarge=True`, the user enlarges the console to the whole window to read
+  a long text, then puts it back. The console goes on adding text meanwhile, and keeps its search.
+  See [Enlarge a view](building-views.md#enlarge-a-view).
 - **Show a line.** `show_line(number, level)` scrolls to a line and marks it across the
   console, in the theme's color of `level`: a `LogType`, `INFO` by default. Use it for a button
   such as "Go to the error":

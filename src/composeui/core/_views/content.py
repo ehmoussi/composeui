@@ -595,7 +595,7 @@ class _ConsoleContent:
 
 
 @define_view
-class ConsoleView(View):
+class ConsoleView(EnlargeMixin, View):
     r"""Plain text that the app adds to as it comes, for example the output of a process.
 
     `append` adds text: "\n" ends a line, and "\r" starts the line again, as a terminal
@@ -604,6 +604,7 @@ class ConsoleView(View):
     never as markup, and scrolls to its end as text comes, unless the user scrolled up.
     `show_line` scrolls to a line and marks it, e.g. the error found in a solver's output.
     `line_filter` shows only some of the lines, e.g. the errors, and keeps the others.
+    With `can_enlarge`, the user enlarges the view to the whole window, to read a long text.
 
     Its text is the app's output, not study data: never saved, loaded or reset. A session
     keeps it, with its colors, as it keeps the tab shown. For a

@@ -310,7 +310,8 @@ class ResultsView(MainView):
 ```
 
 - **Which views.** A `ChartView`, a `PieChartView`, a `HeatmapView`, a `TableView`, a
-  `SourceTableView`, an `ImageView`, a `MapView`, and a `MeshView` (`EnlargeMixin`).
+  `SourceTableView`, an `ImageView`, a `MapView`, a `MeshView`, and a `ConsoleView`
+  (`EnlargeMixin`).
 - **The same view.** The enlarged view is the view itself, not a copy: its signals and its
   changes go on as before, for example a table's search or a chart's new points.
 - **Back in its place.** Escape, or the same button (the same key on Textual), puts the view
@@ -323,11 +324,11 @@ class ResultsView(MainView):
   default, which are translated like the other texts of ComposeUI. A study does not save
   `can_enlarge`, nor whether a view is enlarged.
 
-Qt shows an icon button at the view's top right corner, or in the header of a mesh view. It
-hides the other views of the window while the view is enlarged. Textual has no button: when the
-view, or a widget in it, has the focus, the `f` key enlarges it, and the footer shows the key.
-Textual shows no map or mesh view. The web shows an "Enlarge" button in the view's header, and
-draws the view over the whole window.
+Qt shows an icon button at the view's top right corner, or beside the other buttons of a mesh view
+or a console. It hides the other views of the window while the view is enlarged. Textual has no
+button: when the view, or a widget in it, has the focus, the `f` key enlarges it, and the footer
+shows the key. Textual shows no map or mesh view. The web shows an "Enlarge" button in the view's
+header, and draws the view over the whole window.
 
 ## Tooltips
 

@@ -201,10 +201,19 @@ class TextualConsoleRenderer(TextualWidgetRenderer[ConsoleViewLike, ComposeConso
     def _refresh_height(
         self, _view: ConsoleViewLike, rendered_object: ComposeConsoleBox, value: int | None
     ) -> None:
-        if self.fills:
-            return
+        if self.fills or rendered_object.is_maximized:
+            return  # enlarged, it takes its height once back (`_grow`)
         rows = None if value is None else max(1, round(value / PIXELS_PER_ROW))
         rendered_object.set_text_height(rows)
+
+    @override
+    def _grow(self, *, grows: bool) -> None:
+        box = self._rendered_object
+        assert box is not None
+        if grows:
+            box.set_text_height(None)
+        else:
+            self._refresh_height(self._view, box, self._view.height)
 
     @staticmethod
     def _refresh_max_lines(

@@ -203,7 +203,8 @@ backends' modules included, can change in any release without an entry here.
   shown, and Save output the whole text.
 
 - `can_enlarge=True` lets the user enlarge a chart, a pie chart, a heatmap, a table, an image,
-  a map, or a mesh view to the whole window, then put it back with Escape or the same button.
+  a map, a mesh view, or a console to the whole window, then put it back with Escape or the same
+  button.
   The other views keep their places. Textual enlarges the view with the `f` key. `enlarge_text`
   and `restore_text` name the button.
 
