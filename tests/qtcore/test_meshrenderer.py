@@ -43,6 +43,7 @@ from composeui.core.view import (
 from composeui.qtcore._renderers.graphics import _VTK_PLATFORMS, QMeshDescription
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from tests.meshlight import iso_shares
+from tests.skinnedmesh import skinned_cubes
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -835,6 +836,52 @@ def test_a_mesh_view_colors_its_groups_by_a_field_through_the_scale_s_table(qtbo
     view.mesh.shown_field = None
     assert _field_scalars(widget.actors[0]) is None
     assert widget.legend.isHidden()
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_the_skin_of_3d_cells_is_drawn_in_their_place_and_takes_their_values(qtbot: QtBot) -> None:
+    view, widget = _shown_mesh(qtbot)
+    view.mesh.mesh = skinned_cubes()
+    # a quad at each of the 10 places, and the line
+    assert [faces for faces, _color in _actor_faces_and_colors(widget)] == [11]
+    view.mesh.shown_field = "Cell"
+    # the left cube's value wins over its skin's; the right cube has none: its skin's
+    scalars = _field_scalars(widget.actors[0])
+    assert scalars is not None
+    assert (scalars[0], sorted(scalars[1:])) == (0.5, [0.0] * 5 + [1.0] * 5)
+    view.mesh.shown_field = "Corner"
+    scalars = _field_scalars(widget.actors[0])
+    assert scalars is not None
+    assert (scalars[:2], sorted(scalars[2:])) == ([0.5] * 2, [0.0] * 20 + [1.0] * 20)
+    # the skin's group draws the places of the block's, in its own color
+    view.mesh.shown_field = None
+    view.mesh.shown_groups = ["skin", "block"]
+    assert [faces for faces, _color in _actor_faces_and_colors(widget)] == [10, 0, 1]
+    # the block not shown: its values color no cell, and the other cells keep their faces
+    view.mesh.shown_groups = ["skin"]
+    view.mesh.field_range = (1, 3)
+    view.mesh.shown_field = "Cell"
+    assert [faces for faces, _color in _actor_faces_and_colors(widget)] == [10, 11]
+    assert _field_scalars(widget.actors[0]) == [1.0] * 10
+    # the skin among the other cells: a face at each place there too, the left cube's face
+    # against the right one, and the line
+    view.mesh.shown_groups = ["right"]
+    assert [faces for faces, _color in _actor_faces_and_colors(widget)] == [6, 12]
+
+
+@pytest.mark.usefixtures("vtk_shown")
+@pytest.mark.parametrize("field", [None, "Cell", "Corner"])
+def test_a_group_without_cells_draws_nothing_beside_the_others(
+    qtbot: QtBot, field: str | None
+) -> None:
+    view, widget = _shown_mesh(qtbot)
+    view.mesh.mesh = skinned_cubes()
+    view.mesh.other_cells = OtherCells.HIDDEN
+    view.mesh.shown_field = field
+    view.mesh.shown_groups = ["missing", "skin"]
+    assert [faces for faces, _color in _actor_faces_and_colors(widget)] == [0, 10]
+    view.mesh.shown_groups = ["missing"]
+    assert [faces for faces, _color in _actor_faces_and_colors(widget)] == [0]
 
 
 def _corner_values(actor: Any) -> list[tuple[int, int, int]]:

@@ -869,6 +869,10 @@ backends' modules included, can change in any release without an entry here.
   field of a `MeshView` showed bands of every color, and values of 16 digits under them. A
   colored column and a `HeatmapView` did too.
 
+- A `MeshView` draws one face where a 2D cell lies on the face of a 3D cell, such as the skin of a
+  MED mesh, on Qt and the web. Before, it drew both at the same place, and they flickered as the
+  camera moved: a field on the 3D cells showed in patches of its colors and of grey.
+
 - On the web, the list of the server's files of a table's path cell closes when the app moves,
   changes or removes its row. Before, the path picked went to the row that had taken its place.
 

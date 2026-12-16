@@ -43,7 +43,6 @@ from vtkmodules.vtkCommonDataModel import (
     vtkPolyData,
     vtkUnstructuredGrid,
 )
-from vtkmodules.vtkCommonExecutionModel import vtkTrivialProducer
 from vtkmodules.vtkFiltersCore import vtkExtractCells
 from vtkmodules.vtkFiltersGeneral import vtkWarpVector
 from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter
@@ -71,7 +70,11 @@ from composeui.core._views.meshes import (
     MESH_OTHER_GREY,
     MESH_OTHER_OPACITY,
     MESH_TABLE_COLORS,
+    MeshFaces,
+    cell_dimension,
     corner_numbers,
+    first_values,
+    own_places,
 )
 from composeui.core.chartcolors import series_color
 from composeui.core.view import CellType, FieldLocation, Mesh, MeshCamera, OtherCells
@@ -83,7 +86,6 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
     from qtpy.QtGui import QOffscreenSurface, QSurface
     from vtkmodules.vtkCommonDataModel import vtkDataSet, vtkDataSetAttributes
-    from vtkmodules.vtkCommonExecutionModel import vtkAlgorithm
 
     from composeui.core._views.meshes import FieldColoring, MeshFit
     from composeui.core.colorscale import ColorScale
@@ -113,6 +115,9 @@ _DEFORMATION_ARRAY = "composeui deformation"
 #: its surfaces keep: a field on the cells' corners finds each face's corners by them
 _POINT_ARRAY = "composeui point"
 _CELL_ARRAY = "composeui cell"
+#: the name of the array of the mesh's number of the cell whose value colors each of a surface's
+#: cells first, where 2D cells can lie on 3D ones (`_draw_own_places`)
+_VALUE_CELL_ARRAY = "composeui value cell"
 
 # VTK's mappers resolve faces at the same depth only in this mode, which is process-wide
 vtkMapper.SetResolveCoincidentTopologyToPolygonOffset()
@@ -146,11 +151,14 @@ def _grid(mesh: Mesh) -> vtkUnstructuredGrid:
     return grid
 
 
-def _set_field(grid: vtkUnstructuredGrid, coloring: FieldColoring | None) -> None:
+def _set_field(
+    grid: vtkUnstructuredGrid, coloring: FieldColoring | None, *, numbered: bool
+) -> None:
     """Put a field's positions on the scale on the grid's points or cells, or take them off.
 
     A field on the cells' corners puts the numbers of the points and cells instead: each
-    surface takes the corners' positions after it is made (`_own_corners`).
+    surface takes the corners' positions after it is made (`_own_corners`). `numbered` puts
+    the numbers too, which `_draw_own_places` finds the faces' points and cells by.
     """
     for name in (_FIELD_ARRAY, _POINT_ARRAY, _CELL_ARRAY):
         grid.GetPointData().RemoveArray(name)
@@ -161,11 +169,94 @@ def _set_field(grid: vtkUnstructuredGrid, coloring: FieldColoring | None) -> Non
         elif coloring.on is FieldLocation.CELLS:
             _add_array(grid.GetCellData(), _FIELD_ARRAY, coloring.positions)
         elif coloring.on is FieldLocation.CORNERS:
-            _add_array(grid.GetPointData(), _POINT_ARRAY, np.arange(grid.GetNumberOfPoints()))
-            _add_array(grid.GetCellData(), _CELL_ARRAY, np.arange(grid.GetNumberOfCells()))
+            numbered = True
         else:
             assert_never(coloring.on)
+    if numbered:
+        _add_array(grid.GetPointData(), _POINT_ARRAY, np.arange(grid.GetNumberOfPoints()))
+        _add_array(grid.GetCellData(), _CELL_ARRAY, np.arange(grid.GetNumberOfCells()))
     grid.Modified()
+
+
+def _surface(data: vtkDataSet) -> vtkPolyData:
+    """Get the outer faces of the 3D cells of `data`, its 2D cells and its lines."""
+    surface = vtkDataSetSurfaceFilter()
+    surface.SetInputData(data)
+    surface.Update()
+    output: vtkPolyData = surface.GetOutput()
+    return output
+
+
+def _is_solid(mesh: Mesh) -> NDArray[Any]:
+    """Tell whether each cell of `mesh` is a 3D one."""
+    return np.concatenate(
+        [np.zeros(0, dtype=bool)]
+        + [np.full(len(cells), cell_dimension(kind) == 3) for kind, cells in mesh.cells.items()]  # noqa: PLR2004 (a solid's)
+    )
+
+
+def _has_flat_cells(mesh: Mesh) -> bool:
+    """Tell whether `mesh` has 2D cells, which can lie on a 3D cell's face or on each other."""
+    return any(len(cells) > 0 and cell_dimension(kind) == 2 for kind, cells in mesh.cells.items())  # noqa: PLR2004 (a flat cell's)
+
+
+def _draw_own_places(
+    surfaces: list[vtkPolyData], is_solid: NDArray[Any], coloring: FieldColoring | None
+) -> None:
+    """Leave one face of `surfaces` at each place of a 2D cell (`own_places`).
+
+    The faces left out leave the surfaces, and the others take the value of the cell that
+    colors them: the positions of a field on the cells, or the numbers of these cells, which
+    `_own_corners` finds the corners of.
+    """
+    # VTK gives the surface of no cell no array of their numbers
+    surfaces = [surface for surface in surfaces if surface.GetNumberOfCells() > 0]
+    polygons = []
+    for surface in surfaces:
+        cells = surface.GetPolys()
+        offsets = vtk_to_numpy(cells.GetOffsetsArray()).astype(np.int64)
+        connectivity = vtk_to_numpy(cells.GetConnectivityArray()).astype(np.int64)
+        numbers = vtk_to_numpy(surface.GetCellData().GetArray(_CELL_ARRAY)).copy()
+        # a surface of a mesh's cells has lines and polygons, its cells in that order
+        first = surface.GetNumberOfLines()
+        polygons.append((offsets[:-1], np.diff(offsets), connectivity, numbers, first))
+    drawn = [np.zeros(len(starts), dtype=bool) for starts, *_rest in polygons]
+    value_cells = [numbers.copy() for *_rest, numbers, _first in polygons]
+    for size in (3, 4):
+        places = [np.flatnonzero(sizes == size) for _starts, sizes, *_rest in polygons]
+        faces = []
+        for surface, (starts, _sizes, connectivity, numbers, first), place in zip(
+            surfaces, polygons, places
+        ):
+            point_numbers = vtk_to_numpy(surface.GetPointData().GetArray(_POINT_ARRAY))
+            corners = connectivity[starts[place, None] + np.arange(size)]
+            cells = numbers[first + place]
+            faces.append(
+                MeshFaces(point_numbers[corners].astype(np.uint32), cells, is_solid[cells])
+            )
+        own_faces = own_places(faces) if len(faces) > 0 else []
+        for index, (place, own) in enumerate(zip(places, own_faces)):
+            drawn[index][place] = own.is_drawn
+            value_cells[index][polygons[index][-1] + place] = own.value_cells
+    for surface, (_starts, sizes, connectivity, numbers, first), is_drawn, first_cells in zip(
+        surfaces, polygons, drawn, value_cells
+    ):
+        kept = vtkCellArray()
+        kept.SetData(
+            numpy_to_vtkIdTypeArray(
+                np.concatenate([[0], np.cumsum(sizes[is_drawn])]).astype(np.int64), deep=True
+            ),
+            numpy_to_vtkIdTypeArray(connectivity[np.repeat(is_drawn, sizes)], deep=True),
+        )
+        surface.SetPolys(kept)
+        data = surface.GetCellData()
+        data.Initialize()
+        is_kept = np.append(np.ones(first, dtype=bool), is_drawn)
+        _add_array(data, _CELL_ARRAY, numbers[is_kept])
+        _add_array(data, _VALUE_CELL_ARRAY, first_cells[is_kept])
+        if coloring is not None and coloring.on is FieldLocation.CELLS:
+            values = first_values(coloring.positions, first_cells[is_kept], numbers[is_kept])
+            _add_array(data, _FIELD_ARRAY, values)
 
 
 def _add_array(data: vtkDataSetAttributes, name: str, values: NDArray[Any]) -> None:
@@ -203,11 +294,13 @@ def _own_corners(surface: vtkPolyData, mesh: Mesh, positions: NDArray[Any]) -> v
     """
     point_numbers = vtk_to_numpy(surface.GetPointData().GetArray(_POINT_ARRAY))
     cell_numbers = vtk_to_numpy(surface.GetCellData().GetArray(_CELL_ARRAY))
+    value_array = surface.GetCellData().GetArray(_VALUE_CELL_ARRAY)
+    value_numbers = cell_numbers if value_array is None else vtk_to_numpy(value_array)
     coordinates = vtk_to_numpy(surface.GetPoints().GetData())
     displacement = surface.GetPointData().GetArray(_DEFORMATION_ARRAY)
     output = vtkPolyData()
     taken: list[NDArray[Any]] = [np.zeros(0, dtype=np.int64)]
-    corner_cells: list[NDArray[Any]] = [np.zeros(0, dtype=np.int64)]
+    corner_places: list[NDArray[Any]] = [np.zeros(0, dtype=np.int64)]
     # a surface of a mesh's cells has lines and polygons, its cells in that order
     first_cell = surface.GetNumberOfVerts()
     first_point = 0
@@ -219,7 +312,7 @@ def _own_corners(surface: vtkPolyData, mesh: Mesh, positions: NDArray[Any]) -> v
         connectivity = vtk_to_numpy(cells.GetConnectivityArray()).astype(np.int64)
         count = len(offsets) - 1
         sizes = np.diff(offsets)
-        corner_cells.append(np.repeat(cell_numbers[first_cell : first_cell + count], sizes))
+        corner_places.append(np.repeat(np.arange(first_cell, first_cell + count), sizes))
         taken.append(connectivity)
         own = vtkCellArray()
         own.SetData(
@@ -235,8 +328,15 @@ def _own_corners(surface: vtkPolyData, mesh: Mesh, positions: NDArray[Any]) -> v
     points = vtkPoints()
     points.SetData(numpy_to_vtk(coordinates[corners], deep=True))
     output.SetPoints(points)
-    numbers = corner_numbers(mesh, np.concatenate(corner_cells), point_numbers[corners])
-    _add_array(output.GetPointData(), _FIELD_ARRAY, positions[numbers])
+    places = np.concatenate(corner_places)
+    numbers = corner_numbers(mesh, cell_numbers[places], point_numbers[corners])
+    value_corners = (
+        numbers
+        if value_array is None
+        else corner_numbers(mesh, value_numbers[places], point_numbers[corners])
+    )
+    values = first_values(positions, value_corners, numbers)
+    _add_array(output.GetPointData(), _FIELD_ARRAY, values)
     if displacement is not None:
         _add_array(output.GetPointData(), _DEFORMATION_ARRAY, vtk_to_numpy(displacement)[corners])
     return output
@@ -603,16 +703,26 @@ class QMesh(QWidget):
         if self._grid is None or self._grid[0] is not mesh:
             self._grid = (mesh, _grid(mesh))
         grid = self._grid[1]
-        _set_field(grid, coloring if self.lookup_table is not None else None)
+        field = coloring if self.lookup_table is not None else None
+        has_flat_cells = _has_flat_cells(mesh)
+        _set_field(grid, field, numbered=has_flat_cells)
         _set_displacement(grid, self._deformation[0])
+        is_solid = _is_solid(mesh) if has_flat_cells else None
+        surfaces = [_surface(_extract(grid, mesh.group_cells([name]))) for name in groups]
         if len(groups) == 0:
-            self._add_actor(grid, 0)
-        for index, name in enumerate(groups):
-            self._add_actor(_extract(grid, mesh.group_cells([name])), index)
+            surfaces = [_surface(grid)]
+        if is_solid is not None:
+            _draw_own_places(surfaces, is_solid, field)
+        for index, surface in enumerate(surfaces):
+            self._add_actor(surface, index)
         if len(groups) > 0 and other_cells is not OtherCells.HIDDEN:
             numbers = np.setdiff1d(np.arange(mesh.cell_count), mesh.group_cells(groups))
             if len(numbers) > 0:
-                self._add_actor(_extract(grid, numbers), None, other_cells)
+                # apart from the groups' surfaces, which come forward of it (`_GROUP_OFFSET`)
+                surface = _surface(_extract(grid, numbers))
+                if is_solid is not None:
+                    _draw_own_places([surface], is_solid, None)
+                self._add_actor(surface, None, other_cells)
 
     def set_canvas_height(self, height: int) -> None:
         """Give the canvas this height, the stretch under it the rest: undo `fill`."""
@@ -665,28 +775,28 @@ class QMesh(QWidget):
 
     def _add_actor(
         self,
-        data: vtkDataSet,
+        surface: vtkPolyData,
         color: int | None,
         other_cells: OtherCells = OtherCells.SHOWN,
     ) -> None:
-        surface = vtkDataSetSurfaceFilter()
-        surface.SetInputData(data)
         mesh, coloring = self._shown[0], self._shown[3]
         table = self.lookup_table if color is not None else None
-        drawn: vtkAlgorithm = surface
-        if table is not None and coloring is not None and coloring.on is FieldLocation.CORNERS:
+        if (
+            table is not None
+            and coloring is not None
+            and coloring.on is FieldLocation.CORNERS
+            and surface.GetNumberOfCells() > 0  # else VTK gives it no array
+        ):
             assert mesh is not None  # a coloring has a mesh
-            surface.Update()
-            drawn = vtkTrivialProducer()
-            drawn.SetOutput(_own_corners(surface.GetOutput(), mesh, coloring.positions))
+            surface = _own_corners(surface, mesh, coloring.positions)
         mapper = vtkPolyDataMapper()
         displacement, deformation_scale = self._deformation
         if displacement is None:
-            mapper.SetInputConnection(drawn.GetOutputPort())
+            mapper.SetInputData(surface)
         else:
             # after the surface: a change of the scale moves its points only, not the cells'
             warp = vtkWarpVector()
-            warp.SetInputConnection(drawn.GetOutputPort())
+            warp.SetInputData(surface)
             warp.SetInputArrayToProcess(
                 0, 0, 0, vtkDataObject.FIELD_ASSOCIATION_POINTS, _DEFORMATION_ARRAY
             )

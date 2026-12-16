@@ -446,11 +446,21 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
 A `MeshView` is the largest thing that the page draws: its surface can be megabytes. The
 renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments.
 
-- **The core makes the surface.** `mesh_surface` in `core/_views/meshes.py` turns a set of
+- **The core makes the surface.** `mesh_surfaces` in `core/_views/meshes.py` turns sets of
   cells into triangles, the faces' edges without the diagonals of split quads, and the line
   cells. It keeps the faces that one cell of the set has, as VTK's `vtkDataSetSurfaceFilter`
   does on Qt, and sorts two keys per face to find the shared ones (`np.unique` on rows took
   three times as long). The renderer makes a part per shown group, then one for the other cells.
+- **One face at each place of a 2D cell.** A MED mesh holds its 3D cells and the 2D cells of their
+  skin. Two faces of the same points flicker: the graphics card draws one or the other at each
+  pixel. `own_places` keeps the 2D cell, so that a group of faces keeps its color, and Qt calls it
+  on the surfaces that VTK finds (`_draw_own_places` in `qmesh.py`), which are faster to make.
+  The surface keeps two cells per face, the 2D cell and the 3D cell under it. A field's value is
+  the 3D cell's, or the 2D cell's where it is NaN (`first_values`). So the geometry doesn't
+  depend on the field, and a change of field sends no surface. The other cells' part is apart:
+  the groups' faces come forward of it (see "Depth offsets"). `_GEOMETRY_FORMAT` is in the
+  geometry's version: raise it when the same mesh gives other surfaces, as a browser keeps the
+  old ones.
 - **The fragment holds the look, the route the geometry.** The element's `data-mesh` JSON holds
   the parts' colors in both themes, their opacity and edges, the view's own camera or the fit,
   and the geometry's version: a hash of the mesh's `digest`, `shown_groups` and

@@ -17,7 +17,7 @@ pytest.importorskip("starlette")
 pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 from composeui.core._views import meshes
-from composeui.core._views.meshes import mesh_surface
+from composeui.core._views.meshes import mesh_surfaces
 from composeui.core.chartcolors import SERIES_COLORS
 from composeui.core.colorscale import ColorScale
 from composeui.core.view import (
@@ -36,6 +36,7 @@ from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebApplication
 from tests.leftpages import LeftPagesMainView
 from tests.maps import MapMainView
+from tests.skinnedmesh import skinned_cubes
 from tests.webcore.support import _Browser, _element, _find, _show_pages, _widget_id
 
 if TYPE_CHECKING:
@@ -339,13 +340,13 @@ def test_the_geometry_is_made_once_for_its_version(
 ) -> None:
     """A page load, or another tab, asks again: a large mesh's surfaces take a while."""
     made: list[object] = []
-    make = mesh_surface
+    make = mesh_surfaces
 
-    def counted(mesh: Mesh, numbers: Any) -> Any:
-        made.append(numbers)
-        return make(mesh, numbers)
+    def counted(mesh: Mesh, parts: Any) -> Any:
+        made.extend(parts)
+        return make(mesh, parts)
 
-    monkeypatch.setattr(graphics, "mesh_surface", counted)
+    monkeypatch.setattr(graphics, "mesh_surfaces", counted)
     widget = _widget_id(beam.beam.renderer)
     version = _mesh_spec(beam_client, beam.beam)["version"]
     address = f"/_composeui/widget/{widget}/mesh"
@@ -615,6 +616,41 @@ def test_the_field_route_gives_each_triangle_and_segment_its_cell_s_values_at_it
     # the points between the cubes, 4 to 7, on faces of both: each face with its own cube's values
     shared = {value for value in expected if value % 100 in range(4, 8)}
     assert shared == {4, 5, 6, 7, 104, 105, 106, 107, 204}
+
+
+def test_the_skin_of_3d_cells_is_drawn_in_their_place_and_takes_their_values(
+    beam: BeamMainView, beam_client: TestClient
+) -> None:
+    view = beam.beam
+    view.mesh = skinned_cubes()
+    view.shown_groups = []
+    version = _mesh_spec(beam_client, view)["version"]
+    view.shown_field = "Cell"
+    (_points, ((_triangles, cells, _edges, _segments),)), positions = _field_body(beam_client, view)
+    # a quad in two triangles at each of the 10 places
+    assert sorted(cells.tolist()) == [cell for cell in range(2, 12) for _ in range(2)]
+    # the left cube's value wins over its skin's; the right cube has none: its skin's
+    shown = dict(zip(cells.tolist(), positions.tolist()))
+    assert shown == {cell: 0.0 if cell < 7 else 1.0 for cell in range(2, 12)}
+    assert positions[-1] == 0.5  # the line's
+    view.shown_field = "Corner"
+    (_points, _parts), positions = _field_body(beam_client, view)
+    assert positions.reshape(-1)[:60].reshape(20, 3).tolist() == [
+        [0.0 if cell < 7 else 1.0] * 3 for cell in cells.tolist()
+    ]
+    # a field sends no surface again
+    assert _mesh_spec(beam_client, view)["version"] == version
+    # the skin's group draws the places of the block's, in its own color
+    view.shown_groups = ["skin", "block"]
+    (_points, parts), _positions = _field_body(beam_client, view)
+    assert [len(triangles) for triangles, *_rest in parts] == [20, 0, 0]
+    # the block not shown: its values color no cell, and the other cells keep their faces
+    view.shown_groups = ["skin"]
+    view.shown_field = "Cell"
+    view.field_range = (1, 3)
+    (_points, parts), positions = _field_body(beam_client, view)
+    assert [len(triangles) for triangles, *_rest in parts] == [20, 20]
+    assert positions[:20].tolist() == [1.0] * 20
 
 
 def test_a_change_of_field_changes_the_field_s_version_but_not_the_geometry_s(

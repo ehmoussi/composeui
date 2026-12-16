@@ -18,7 +18,7 @@ from composeui.core._views.meshes import (
     field_coloring,
     mesh_displacement,
     mesh_fit,
-    mesh_surface,
+    mesh_surfaces,
 )
 from composeui.core.colorscale import ColorScale
 from composeui.core.view import (
@@ -39,6 +39,10 @@ from composeui.core.view import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
+
+    from numpy.typing import ArrayLike
+
+    from composeui.core._views.meshes import MeshSurface
 
 np = pytest.importorskip("numpy")
 
@@ -471,6 +475,12 @@ _PYRAMID_BASES = [
 ]
 
 
+def _surface(mesh: Mesh, numbers: ArrayLike) -> MeshSurface:
+    """Get the surface of the cells `numbers` of `mesh`, drawn alone."""
+    (surface,) = mesh_surfaces(mesh, [numbers])
+    return surface
+
+
 _SOLIDS = (CellType.TETRA, CellType.PYRAMID, CellType.WEDGE, CellType.HEXAHEDRON)
 
 
@@ -489,7 +499,7 @@ def _pyramids(points: Any, hexahedra: Any) -> tuple[Any, Any]:
 
 def _normals_point_out(mesh: Mesh) -> bool:
     """Tell whether each triangle of the whole mesh's surface faces away from its cell's center."""
-    surface = mesh_surface(mesh, np.arange(mesh.cell_count))
+    surface = _surface(mesh, np.arange(mesh.cell_count))
     corners = mesh.points[surface.triangles]
     normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
     cells = [cell for indices in mesh.cells.values() for cell in indices.tolist()]
@@ -515,7 +525,7 @@ def test_a_cell_s_surface_is_its_faces_as_triangles_and_their_edges_without_diag
     kind: CellType, cells: list[tuple[int, ...]], triangles: int, edges: int, segments: int
 ) -> None:
     mesh = Mesh(_CUBE, {kind: cells})
-    surface = mesh_surface(mesh, [0])
+    surface = _surface(mesh, [0])
     assert len(surface.triangles) == triangles
     assert surface.triangle_cells.tolist() == [0] * triangles
     assert len(surface.edges) == edges
@@ -527,19 +537,19 @@ def test_a_cell_s_surface_is_its_faces_as_triangles_and_their_edges_without_diag
 def test_two_cells_hide_the_face_they_share_unless_one_is_alone() -> None:
     points, hexahedra = _grid((2, 1, 1))
     mesh = Mesh(points, {CellType.HEXAHEDRON: hexahedra})
-    both = mesh_surface(mesh, [0, 1])
+    both = _surface(mesh, [0, 1])
     assert len(both.triangles) == 2 * 10
     assert sorted(both.triangle_cells.tolist()) == [0] * 10 + [1] * 10
     assert len(both.edges) == 20  # 12 points and 10 faces, a closed surface: 12 + 10 - 2
     # a group of one: its face against the other cell shows
-    first = mesh_surface(mesh, [0])
+    first = _surface(mesh, [0])
     assert len(first.triangles) == 2 * 6
     assert mesh.points[first.triangles].max() == 1
     # faces that share 3 of their 4 points are two faces: a cube on another, its corner moved
     above = [(0, 0, 2), (1, 0, 2), (1, 1, 2), (0, 1.2, 2), (0, 1.2, 1)]
     hexahedra = [range(8), [4, 5, 6, 12, 8, 9, 10, 11]]
     twisted = Mesh([*_CUBE, *above], {CellType.HEXAHEDRON: hexahedra})
-    assert len(mesh_surface(twisted, [0, 1]).triangles) == 2 * 12
+    assert len(_surface(twisted, [0, 1]).triangles) == 2 * 12
 
 
 def test_flat_cells_and_lines_pass_through_and_cells_are_numbered_across_kinds() -> None:
@@ -552,12 +562,70 @@ def test_flat_cells_and_lines_pass_through_and_cells_are_numbered_across_kinds()
             CellType.HEXAHEDRON: hexahedra,
         },
     )
-    surface = mesh_surface(mesh, [2, 1, 0])
+    surface = _surface(mesh, [2, 1, 0])
     assert surface.segments.tolist() == [[0, 7]]
     assert surface.segment_cells.tolist() == [0]
-    # the quad lies on the cube's face, and is drawn as well
-    assert sorted(surface.triangle_cells.tolist()) == [1] * 2 + [2] * 12
-    assert mesh_surface(mesh, [2]).segments.tolist() == []
+    # the quad takes the place of the cube's face that it lies on, whose value colors it first
+    assert sorted(surface.triangle_cells.tolist()) == [1] * 2 + [2] * 10
+    assert surface.triangle_value_cells.tolist() == [2] * 12
+    assert _surface(mesh, [2]).segments.tolist() == []
+
+
+def _skinned_block(first_point: int = 0) -> tuple[Mesh, int]:
+    """Get a block of 2 x 2 x 2 cubes, then the quads of its skin, and the count of cubes.
+
+    Each quad's points start at its point `first_point`, the other way around than its cube's.
+    """
+    points, hexahedra = _grid((2, 2, 2))
+    outer = _surface(Mesh(points, {CellType.HEXAHEDRON: hexahedra}), range(8)).triangles
+    half = len(outer) // 2
+    # a quad's two triangles: its corners 0, 1, 2, then 0, 2, 3
+    quads = np.column_stack([outer[:half], outer[half:, 2]])[:, ::-1]
+    quads = np.roll(quads, first_point, axis=1)
+    return Mesh(points, {CellType.HEXAHEDRON: hexahedra, CellType.QUAD: quads}), len(hexahedra)
+
+
+@pytest.mark.parametrize("first_point", [0, 1])
+def test_a_block_and_its_skin_have_one_face_at_each_place(first_point: int) -> None:
+    mesh, cubes = _skinned_block(first_point)
+    surface = _surface(mesh, range(mesh.cell_count))
+    assert len(surface.triangles) == 2 * 24
+    centers = {tuple(mesh.points[[a, c]].mean(axis=0)) for a, _b, c in surface.triangles[:24]}
+    assert len(centers) == 24
+    # the skin's quads, each colored first by the cube that it lies on
+    assert (surface.triangle_cells >= cubes).all()
+    assert sorted(set(surface.triangle_value_cells.tolist())) == list(range(cubes))
+    for triangle, cube in zip(surface.triangles, surface.triangle_value_cells):
+        assert set(triangle.tolist()) <= set(mesh.cells[CellType.HEXAHEDRON][cube].tolist())
+
+
+def test_of_two_2d_cells_at_a_place_the_last_one_is_drawn_with_its_own_value() -> None:
+    surface = _surface(Mesh(_CUBE, {CellType.QUAD: [[0, 1, 2, 3], [3, 2, 1, 0]]}), [0, 1])
+    assert surface.triangle_cells.tolist() == [1, 1]
+    assert surface.triangle_value_cells.tolist() == [1, 1]
+
+
+def test_a_triangle_takes_the_place_of_a_tetrahedron_s_face() -> None:
+    cells = {CellType.TETRA: [[0, 1, 2, 3]], CellType.TRIANGLE: [[2, 0, 1]]}
+    surface = _surface(Mesh(_POINTS, cells), [0, 1])
+    assert sorted(surface.triangle_cells.tolist()) == [0, 0, 0, 1]
+    assert surface.triangle_value_cells.tolist() == [0] * 4
+
+
+def test_a_2d_cell_takes_the_place_of_the_faces_of_the_other_parts_and_the_last_one_wins() -> None:
+    mesh, cubes = _skinned_block()
+    skin = np.arange(cubes, mesh.cell_count)
+    # the skin before the block or after it: the same faces
+    for parts in ([skin, range(cubes)], [range(cubes), skin]):
+        surfaces = mesh_surfaces(mesh, parts)
+        assert sorted(len(surface.triangles) for surface in surfaces) == [0, 48]
+    # a half of the skin in two groups: the last one draws it
+    first, second = mesh_surfaces(mesh, [skin, skin[:12]])
+    assert sorted(set(first.triangle_cells.tolist())) == skin[12:].tolist()
+    assert sorted(set(second.triangle_cells.tolist())) == skin[:12].tolist()
+    # two solids that touch keep the face of each: inside the part, they face away
+    left, right = mesh_surfaces(mesh, [range(4), range(4, 8)])
+    assert (len(left.triangles), len(right.triangles)) == (2 * 16, 2 * 16)
 
 
 def _vtk_grid(mesh: Mesh) -> Any:
@@ -654,7 +722,7 @@ def test_the_surface_draws_what_vtk_s_surface_filter_draws() -> None:
         np.concatenate(all_points),
         {kind: np.concatenate(parts) for kind, parts in all_cells.items()},
     )
-    surface = mesh_surface(mesh, np.arange(mesh.cell_count))
+    surface = _surface(mesh, np.arange(mesh.cell_count))
     counts = (len(surface.triangles), len(surface.edges), len(surface.segments))
     grid = _vtk_grid(mesh)
     assert counts == _vtk_counts(grid)
@@ -687,7 +755,7 @@ def test_a_block_s_surface_is_closed_and_has_the_block_s_faces(
     mesh = Mesh(points, {CellType.LINE: [[0, 1]], kind: cells})
     shuffled = numbers.tolist()
     order.shuffle(shuffled)
-    surface = mesh_surface(mesh, np.array(shuffled) + 1)
+    surface = _surface(mesh, np.array(shuffled) + 1)
 
     a, b, c = size
     squares = 2 * (a * b + b * c + c * a)
