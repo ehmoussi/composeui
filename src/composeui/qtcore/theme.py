@@ -234,7 +234,7 @@ def _danger_style() -> str:
     return (
         f"QPushButton:enabled {{ {declarations} }}"
         if declarations
-        else "QPushButton { color: red; }"
+        else "QPushButton:enabled { color: red; }"
     )
 
 

@@ -424,6 +424,25 @@ def _shown_button(qtbot: QtBot, view: PagesMainView) -> QPushButton:
     return button
 
 
+def test_a_danger_button_without_a_theme_is_red_only_while_enabled(qtbot: QtBot) -> None:
+    view = PagesMainView()
+    button = _shown_button(qtbot, view)
+    submit = view.router.inputs.submit
+
+    def text_color() -> str:
+        return button.palette().color(QPalette.ColorRole.ButtonText).name()
+
+    submit.is_enabled = False
+    grayed = text_color()
+    submit.variant = ButtonVariant.DANGER
+
+    assert text_color() == grayed
+    submit.is_enabled = True
+    assert text_color() == "#ff0000"
+    submit.is_enabled = False  # e.g. Remove, once no row is selected
+    assert text_color() == grayed
+
+
 def test_a_button_draws_an_svg_icon_in_its_text_s_color_and_another_image_as_it_is(
     qtbot: QtBot, themed: Callable[..., AppTheme], tmp_path: Path
 ) -> None:
