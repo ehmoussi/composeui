@@ -574,6 +574,12 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- The result of a job started with the study, such as a task that repeats, makes the app read the
+  whole study only when a callback sets a field that the study saves. Before, the app read it at
+  each result, also when a callback only set the text of a `LabelView`. An object that a callback
+  changes in place, such as a record, can now leave the study with unsaved changes: set the field
+  to a new value.
+
 - On the web, a session keeps the widgets of the last three pages shown, and makes those of the
   others again as they show, from their views: an app with many pages takes less memory per user.
   The page comes back as the user left it. `WebSettings(kept_pages=...)` changes the number, and

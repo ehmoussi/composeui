@@ -1059,6 +1059,8 @@ What the app does on its own as the study starts is not a change: its setup, the
 download of the data a chart shows. The next start gives the same again. A session restored
 with changes not saved still has them. A job's result is the user's change when the user started
 the job, such as with a button, or when the user changed the study before the result arrived.
+A callback of such a job must set the fields of the views, on the main thread. ComposeUI doesn't
+see an object changed in place, such as a record: the study can then have unsaved changes.
 
 - **`has_unsaved_changes()`** tells whether the study has changes.
 - **`ask_discard_changes(proceed)`** calls `proceed()` at once when the study has no changes,

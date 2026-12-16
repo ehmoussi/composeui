@@ -154,27 +154,27 @@ def test_another_session_s_write_that_no_callback_hears_doesn_t_read_the_study()
     class OwnBook(Book):
         pass
 
-    class CountingModel(_BookModel):
-        book = shared(OwnBook)
+    class CountingMainView(MainView):
         reads = 0
 
-        @property
         @override
-        def data_version(self) -> int:
-            self.reads += 1
-            return super().data_version
+        def state_data(self) -> Any:
+            type(self).reads += 1
+            return super().state_data()
 
-    app = ModelApplication(build_main_view=MainView, build_model=CountingModel)
-    with closing(CountingModel()) as alice, closing(app.model) as bob:
+    class OwnModel(_BookModel):
+        book = shared(OwnBook)
+
+    app = ModelApplication(build_main_view=CountingMainView, build_model=OwnModel)
+    with closing(OwnModel()) as alice, closing(app.model):
         app.main_view._mark_saved()  # noqa: SLF001 (as the app's start does)
-        bob.reads = 0
+        CountingMainView.reads = 0
         alice.book.names.add("Ada")
 
         app.main_view.jobs.wait()  # takes the other sessions' writes, as a request does
 
-        assert bob.reads == 0
+        assert CountingMainView.reads == 0
         assert not app.main_view.has_unsaved_changes()
-        assert bob.reads == 1  # what asks for the study's state does read it
 
 
 def test_a_callback_connected_by_one_database_s_callback_hears_the_next_one_s_change() -> None:
@@ -207,10 +207,18 @@ def test_a_callback_connected_by_one_database_s_callback_hears_the_next_one_s_ch
 
 @define_view
 class _NamesMainView(MainView):
+    reads = 0
+
     names: SourceTableView = child(SourceTableView)
 
+    @override
+    def state_data(self) -> Any:
+        type(self).reads += 1
+        return super().state_data()
 
-def test_a_table_view_shows_another_session_s_write_without_a_callback_of_the_app() -> None:
+
+def test_a_table_view_shows_another_session_s_write_without_a_read_of_the_study() -> None:
+    """And without a callback of the app's."""
     model_type = _book_model()
 
     def show_names(main_view: _NamesMainView, model: _BookModel) -> None:
@@ -225,11 +233,15 @@ def test_a_table_view_shows_another_session_s_write_without_a_callback_of_the_ap
         build_main_view=_NamesMainView, build_model=model_type, setup_model=show_names
     )
     with closing(model_type()) as alice, closing(app.model):
+        app.main_view._mark_saved()  # noqa: SLF001 (as the app's start does)
+        _NamesMainView.reads = 0
         alice.book.names.add("Ada")
 
         app.main_view.jobs.wait()
 
         assert app.main_view.names.rows(0, 10) == [(1, ["Ada"])]
+        assert _NamesMainView.reads == 0
+        assert not app.main_view.has_unsaved_changes()
 
 
 def test_a_write_starts_no_thread_and_runs_no_code_of_the_other_sessions(

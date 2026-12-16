@@ -87,6 +87,7 @@ from composeui.core.jobs import Jobs, _check_main_thread
 from composeui.core.model import InvalidStateError, Model
 from composeui.core.reactivity import (
     batch,
+    watch_writes,
 )
 from composeui.core.renderer import MainRenderer
 from composeui.core.signal import SignalNoArgs
@@ -98,7 +99,7 @@ from composeui.core.translation import (
 
 if TYPE_CHECKING:
     import argparse
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Generator, Iterable, Iterator
 
     from attrs import AttrsInstance
 
@@ -142,6 +143,26 @@ def _is_omitted_field(f: attrs.Attribute[Any]) -> bool:
 def _is_state_field(f: attrs.Attribute[Any]) -> bool:
     """Check whether `f` is study data, which state files save and load."""
     return not _is_omitted_field(f) and not f.metadata.get(UI_TEXT, False)
+
+
+#: the names of each view class's study fields (`_state_names`)
+_STATE_NAMES: dict[type, frozenset[str]] = {}
+
+
+def _state_names(cls: type) -> frozenset[str]:
+    """Get the names of the fields of the view class `cls` that are study data.
+
+    A field whose type can't be read is one of them: the view is in no study, which couldn't
+    be saved, so the app's own code may set it all the same.
+    """
+    names = _STATE_NAMES.get(cls)
+    if names is None:
+        view_cls = cast("type[AttrsInstance]", cls)
+        with contextlib.suppress(Exception):
+            attrs.resolve_types(view_cls)
+        names = frozenset(f.name for f in attrs.fields(view_cls) if _is_state_field(f))
+        _STATE_NAMES[cls] = names
+    return names
 
 
 #: the hooks made during one generation of a view's hook, by class (`_unstructure_hook_of`)
@@ -830,10 +851,6 @@ class MainView(View):
         except FileNotFoundError:
             return False
 
-    def _is_saved(self) -> bool:
-        """Tell whether the study is as last saved, opened or started: once one was."""
-        return self._saved_study is not None and self._saved_study == self._study_mark()
-
     def _mark_saved(self) -> None:
         """Take the study as it is now as saved: `has_unsaved_changes` is False until a change.
 
@@ -844,18 +861,64 @@ class MainView(View):
         if self._autosave is not None:
             self._autosave.forget()  # older than the study saved, opened or started
 
+    @contextlib.contextmanager
+    def _keeping_saved(self) -> Generator[None]:
+        """Keep a study without unsaved changes so: what the block changes isn't the user's.
+
+        To read the study takes as long as it is large. It is read only once one of its fields
+        is about to change, while it still holds what the user left, and again after the block
+        if it was saved. A block that changes none of them, e.g. one that shows other rows of
+        a `SourceTableView`, reads nothing.
+
+        What changes without a write of a field, e.g. an object changed in place, isn't seen:
+        the study then counts as changed. So does a study that can't be read.
+        """
+        saved, data_version = self._saved_study, self._data_version()
+        if saved is None or saved[1] != data_version:
+            yield  # nothing to keep
+            return
+        was_saved: Optional[bool] = None  # not read yet
+
+        def read_study() -> None:
+            nonlocal was_saved
+            was_saved = False  # first: a read that fails, or that sets a field, isn't done again
+            try:
+                was_saved = self._views_digest() == saved[0]
+            except Exception:  # noqa: BLE001 (not the failure of the app that sets the field)
+                base.LOGGER.exception(
+                    "Reading the study before a change failed: it counts as changed"
+                )
+
+        def watch(view: object, name: str) -> None:
+            if was_saved is None and name in _state_names(type(view)):
+                read_study()
+
+        with watch_writes(watch):
+            yield
+        if was_saved is None and self._data_version() != data_version:
+            read_study()  # the model's data alone changed
+        if was_saved:
+            self._mark_saved()
+
     def _mark_unsaved(self) -> None:
         """Take the study as changed, whatever it holds: e.g. a reload restoring it unsaved."""
         self._saved_study = _UNSAVED_STUDY
 
     def _study_mark(self, state: Any = None) -> tuple[str, int]:
         """Get the study's mark, of the views' `state` (`state_data`) if given, else now's."""
+        return self._views_digest(state), self._data_version()
+
+    def _views_digest(self, state: Any = None) -> str:
+        """Get the digest of the views' `state` (`state_data`) if given, else now's."""
         views = dict(self.state_data() if state is None else state)
         # the name of the user's file, which the web's Save keeps apart from what it writes
         views.pop("state_filepath", None)
-        digest = hashlib.blake2b(json.dumps(views).encode(), digest_size=16).hexdigest()
+        return hashlib.blake2b(json.dumps(views).encode(), digest_size=16).hexdigest()
+
+    def _data_version(self) -> int:
+        """Get the `Model.data_version` of the app's model, 0 without one."""
         model = None if self._model_reference is None else self._model_reference()
-        return digest, 0 if model is None else model.data_version
+        return 0 if model is None else model.data_version
 
     def notify(self, message: str, kind: LogType = LogType.INFO) -> None:
         """Show `message` above the page, as `kind`, instead of the message shown.
