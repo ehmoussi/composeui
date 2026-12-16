@@ -1594,12 +1594,13 @@ class Jobs:
             callback = None  # not kept while nothing comes: it holds a job and its result
 
     def _catch_up(self) -> None:
-        """Emit, here, the changes other sessions made since the last call (`Model._catch_up`).
+        """Emit, here, the changes other sessions made since the last call.
 
-        E.g. a shared database's writes: each session takes them on its own thread, at its
-        own requests, and a write calls no other session's code. They aren't the user's
-        changes: a study without unsaved changes stays so. Call it outside a `batch`: the
-        reactive methods that it runs are over as the study is taken as saved.
+        `Model._take_others_changes` gives them, e.g. a shared database's writes: each session
+        takes them on its own thread, at its own requests, and a write calls no other session's
+        code. They aren't the user's changes: a study without unsaved changes stays so. Call it
+        outside a `batch`: the reactive methods that it runs are over as the study is taken as
+        saved.
         """
         model = None if self._model is None else self._model()
         changes = [] if model is None else model._take_others_changes()  # noqa: SLF001 (its session's model)

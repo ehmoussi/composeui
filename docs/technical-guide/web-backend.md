@@ -184,7 +184,9 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   counts with those it saw, under its own lock, at each event (`_respond`), poll and full page
   (`_catch_up`), and emits the `changed` of each table that moved, once. It does so in a batch
   of its own, before the event's, so that a study without unsaved changes stays so
-  (`Jobs._keep_saved`). Qt and Textual do the same on a timer of `FOLLOW_SECONDS`. While
+  (`Jobs._keep_saved`). This reads the whole study, so when none of these `changed` has a
+  callback, the session emits nothing and doesn't read it. A `SourceTableView` that shows a table
+  connects one. Qt and Textual do the same on a timer of `FOLLOW_SECONDS`. While
   no job runs and no task repeats, its poller fetches `/_composeui/jobs?follow` every
   `FOLLOW_POLL_MS` (`follows_only`). This fetch isn't the user's. It takes the session with
   `SessionStore.peek`, which neither wakes a session on disk nor counts as a use, and counts a

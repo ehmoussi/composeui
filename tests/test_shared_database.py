@@ -28,12 +28,20 @@ from composeui.core.sqlitemodel import (
     DatabaseModel,
     ReadOnlyDatabaseError,
     SqliteDatabase,
+    SqliteSource,
     SqliteTable,
     per_session,
     shared,
     table,
 )
-from composeui.core.view import LabelView, MainView, define_view
+from composeui.core.view import (
+    LabelView,
+    MainView,
+    SourceColumn,
+    SourceTableView,
+    child,
+    define_view,
+)
 
 #: seconds a test waits at most for a thread or a process
 _TIMEOUT = 30.0
@@ -138,6 +146,90 @@ def test_a_write_in_one_session_is_read_at_once_and_told_in_the_other_at_its_req
 
         assert bob.take() == "Ada"
         assert bob.threads == [threading.main_thread()]  # on its own thread
+
+
+def test_another_session_s_write_that_no_callback_hears_doesn_t_read_the_study() -> None:
+    """The study, read whole, can be large, and the others can write between any two requests."""
+
+    class OwnBook(Book):
+        pass
+
+    class CountingModel(_BookModel):
+        book = shared(OwnBook)
+        reads = 0
+
+        @property
+        @override
+        def data_version(self) -> int:
+            self.reads += 1
+            return super().data_version
+
+    app = ModelApplication(build_main_view=MainView, build_model=CountingModel)
+    with closing(CountingModel()) as alice, closing(app.model) as bob:
+        app.main_view._mark_saved()  # noqa: SLF001 (as the app's start does)
+        bob.reads = 0
+        alice.book.names.add("Ada")
+
+        app.main_view.jobs.wait()  # takes the other sessions' writes, as a request does
+
+        assert bob.reads == 0
+        assert not app.main_view.has_unsaved_changes()
+        assert bob.reads == 1  # what asks for the study's state does read it
+
+
+def test_a_callback_connected_by_one_database_s_callback_hears_the_next_one_s_change() -> None:
+    class First(Book):
+        pass
+
+    class Second(Book):
+        pass
+
+    class PairModel(DatabaseModel):
+        first = shared(First)
+        second = shared(Second)
+
+    app = ModelApplication(build_main_view=MainView, build_model=PairModel)
+    told: list[str] = []
+    with closing(PairModel()) as alice, closing(app.model) as bob:
+
+        def hear_first() -> None:
+            told.append("first")
+            bob.second.names.changed.connect(lambda: told.append("second"))
+
+        bob.first.names.changed.connect(hear_first)
+        alice.first.names.add("Ada")
+        alice.second.names.add("Bob")
+
+        app.main_view.jobs.wait()
+
+    assert told == ["first", "second"]
+
+
+@define_view
+class _NamesMainView(MainView):
+    names: SourceTableView = child(SourceTableView)
+
+
+def test_a_table_view_shows_another_session_s_write_without_a_callback_of_the_app() -> None:
+    model_type = _book_model()
+
+    def show_names(main_view: _NamesMainView, model: _BookModel) -> None:
+        main_view.names.source = SqliteSource(
+            model.book.names,
+            "SELECT rowid, text FROM name",
+            id_column="rowid",
+            columns=[SourceColumn("text", "Name", str)],
+        )
+
+    app = ModelApplication(
+        build_main_view=_NamesMainView, build_model=model_type, setup_model=show_names
+    )
+    with closing(model_type()) as alice, closing(app.model):
+        alice.book.names.add("Ada")
+
+        app.main_view.jobs.wait()
+
+        assert app.main_view.names.rows(0, 10) == [(1, ["Ada"])]
 
 
 def test_a_write_starts_no_thread_and_runs_no_code_of_the_other_sessions(
