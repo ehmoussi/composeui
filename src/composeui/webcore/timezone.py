@@ -3,7 +3,7 @@
 No header of a request gives it, and a session builds its main view at the page's first
 load, before any script runs. So each page's script keeps the browser's time zone in a
 cookie (`page.js`), and a browser that comes without it gets a page that only does that, then
-loads the address again.
+loads the address again (`_before_session` in `routes.py`).
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 #: a wrong one only shows its own browser other hours
 TIME_ZONE_COOKIE: Final = "cui-time-zone"
 #: the query of a page's address that goes on without the browser's time zone: a browser
-#: without scripts or cookies would get the page that asks for it at each load
+#: whose scripts don't run or keep no cookie would get the page that asks for it at each load
 WITHOUT_TIME_ZONE_QUERY: Final = "cui-without-time-zone"
 #: an IANA name: no ``.``, so no other file or module than a time zone's
 _NAME = re.compile(r"[A-Za-z0-9_+/-]{1,64}")
@@ -46,18 +46,8 @@ def browser_time_zone(request: Request) -> ZoneInfo | None:
         return None
 
 
-def ask_time_zone(request: Request) -> Response | None:
-    """Answer a page's load with the page that asks for the time zone; None if it isn't needed.
-
-    Only to a client that asks for HTML, as each browser does for a page: a script's check of
-    the server gets the app.
-    """
-    if (
-        TIME_ZONE_COOKIE in request.cookies
-        or WITHOUT_TIME_ZONE_QUERY in request.query_params
-        or "text/html" not in request.headers.get("accept", "")
-    ):
-        return None
+def ask_time_zone(request: Request) -> Response:
+    """Get the page that asks the browser for its time zone, then loads the address again."""
     look: NoticeLook = request.app.state.notice_look
     query = urlencode([*request.query_params.multi_items(), (WITHOUT_TIME_ZONE_QUERY, "")])
     html = get_time_zone_page(

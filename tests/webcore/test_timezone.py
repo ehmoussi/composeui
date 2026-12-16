@@ -49,6 +49,7 @@ def test_a_session_takes_the_time_zone_of_its_browser_if_the_server_knows_it(
 ) -> None:
     app = _HelloApp()
     with _Browser(app.create_starlette_app(), _PAGE) as browser:
+        browser.get("/")  # the page that asks for it, with the app's own cookie
         browser.cookies.set(TIME_ZONE_COOKIE, name)
         page = browser.get("/")
 
@@ -107,6 +108,59 @@ def test_a_browser_that_gives_no_time_zone_reaches_the_page_of_its_address(
     assert (TAB_QUERY in page.url.params) is per_tab
     assert main_view.time_zone is None
     assert main_view.router.current_query == {"run": "42", "note": "a&b"}  # nothing of ComposeUI's
+
+
+@pytest.mark.parametrize("per_tab", [False, True], ids=["per-browser", "per-tab"])
+def test_a_browser_whose_cookies_never_come_back_is_told_so_and_gets_no_session(
+    *, per_tab: bool
+) -> None:
+    built: list[LinksMainView] = []
+
+    def build_main_view() -> LinksMainView:
+        built.append(LinksMainView())
+        return built[-1]
+
+    app = WebApplication(
+        build_main_view=build_main_view, settings=WebSettings(session_per_tab=per_tab)
+    )
+    web = app.create_starlette_app()
+    built.clear()  # what the app builds for itself as it starts
+    with _Browser(web, _PAGE) as browser:
+        asked = browser.get("/run?run=42&note=a%26b")
+        browser.cookies.clear()
+        browser.cookies.set(TIME_ZONE_COOKIE, "Asia/Tokyo")  # the script's cookie alone
+        again = browser.get("/run?run=42&note=a%26b")
+        browser.cookies.clear()
+        told = browser.get(_address_without(again.text))
+        built_before = len(built)
+        # its link opens the app, once the browser keeps the cookies
+        _, _, start = told.text.partition('<a class="btn btn-primary" href="')
+        link = unescape(start.partition('"')[0])
+        browser.get(link)
+        browser.cookies.set(TIME_ZONE_COOKIE, "Asia/Tokyo")
+        opened = browser.get(link)
+
+    assert again.text == asked.text
+    assert "This app needs cookies" in told.text
+    assert told.headers["cache-control"] == "no-store"
+    assert built_before == 0
+    assert link == "/run?run=42&note=a%26b"
+    assert 'id="app"' in opened.text
+
+
+def test_a_browser_that_gives_its_time_zone_after_all_leaves_the_address_without() -> None:
+    """E.g. its page reloaded after the server restarted, or it opened a link copied there."""
+    app = _HelloApp()
+    with _Browser(app.create_starlette_app(), _PAGE) as browser:
+        address = _address_without(browser.get("/").text)
+        browser.cookies.set(TIME_ZONE_COOKIE, "Asia/Tokyo")
+        page = browser.get(address)
+
+    (main_view,) = app.session_views
+    assert page.url.path == "/"
+    assert page.url.query == b""
+    assert 'id="app"' in page.text
+    assert main_view.time_zone == ZoneInfo("Asia/Tokyo")
 
 
 def _address_without(page: str) -> str:

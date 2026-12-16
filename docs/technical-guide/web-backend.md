@@ -791,29 +791,41 @@ list took the id of a record deleted.
   template main view (`NoticeLook`), and the app's stylesheets.
 - **The browser's id** (`MainView.browser_id`). The session cookie holds it beside the session
   id, under `BROWSER_KEY`. It lasts `browser_ttl`, or `session_ttl` if longer: a session ends
-  with its cookie. It lasts at most `MAX_COOKIE_AGE` (400 days), the most that a browser keeps
-  a cookie, which also takes an endless `session_ttl`. One cookie rather than two: two cookies
-  could part, one cleared or expired while the other stays. The id is a random value of its
-  own, made as a session is built, so that showing it gives no session. `routes.py` gives it to
-  the main views that a request builds or wakes (`building_for_browser`). It makes the id only
-  when one is built, so a request that builds none, such as a poll, sets no cookie. New and the
-  check of a study build their initial view for the same id (`MainView._initial_view`): an app
-  that reads it as its view is built would read the server's account instead.
+  with its cookie. It lasts at most `MAX_COOKIE_AGE` (400 days), the most that a browser keeps a
+  cookie, which also takes an endless `session_ttl`. One cookie rather than two: two cookies
+  could part, one cleared or expired while the other stays. The id is a random value of its own,
+  so that showing it gives no session. `routes.py` gives it to the main views that a request
+  builds or wakes (`building_for_browser`). It makes the id as it builds one, or just before,
+  with the page that asks for the time zone (`_before_session`). A request that does neither,
+  such as a poll, sets no cookie. New and the check of a study build their initial view for the
+  same id (`MainView._initial_view`): an app that reads it as its view is built would read the
+  server's account instead.
 - **The browser's time zone** (`MainView.time_zone`, `webcore/timezone.py`). No header of a
   request gives it, and the page's first load builds the session's main view, before any script
-  runs. So `page.js` keeps it in a cookie (`TIME_ZONE_COOKIE`) at each load. A browser that comes
-  without the cookie gets a page that only runs `page.js` (`ask_time_zone`), before any session
-  is built, then loads the address again. A request whose `Accept` has no `text/html`, such as a
-  script's check of the server, gets the app at once. The time zone is fixed as the session is
-  built, like the user: a post after the first page would show the server's hours first, and
-  each app would need to write its texts again. Without scripts, the page goes to the same
-  address with `WITHOUT_TIME_ZONE_QUERY`, which gives the app without a time zone. So it does
-  when it comes again after its own reload, as the cookie then never reaches the server: it
-  would reload without end. The cookie is the browser's word, so `browser_time_zone` takes only
-  the characters of an IANA name, and any name that `zoneinfo` refuses gives None. The `web`
-  extra installs `tzdata`: Windows has no time zones of its own, nor have some container images,
-  and each browser would get the server's hours without a word. `building_for_browser` gives the
-  time zone to the main views with the browser's id, for a woken session and New too.
+  runs. So `page.js` keeps it in a cookie (`TIME_ZONE_COOKIE`) at each load. A browser that
+  comes without the cookie gets a page that only runs `page.js` (`ask_time_zone`), before any
+  session is built, then loads the address again. A request whose `Accept` has no `text/html`,
+  such as a script's check of the server, gets the app at once. The time zone is fixed as the
+  session is built, like the user: a post after the first page would show the server's hours
+  first, and each app would need to write its texts again. Without scripts, the page goes to the
+  same address with `WITHOUT_TIME_ZONE_QUERY`, which gives the app without a time zone. So it
+  does when it comes again after its own reload, as a cookie then never reaches the server: it
+  would reload without end. When both cookies came after all, that address goes to the one
+  without the query, such as for a page reloaded after the server restarted. The cookie is the
+  browser's word, so `browser_time_zone` takes only the characters of an IANA name, and any name
+  that `zoneinfo` refuses gives None. The `web` extra installs `tzdata`: Windows has no time
+  zones of its own, nor have some container images, and each browser would get the server's
+  hours without a word. `building_for_browser` gives the time zone to the main views with the
+  browser's id, for a woken session and New too.
+- **A cookie that comes back** (`_before_session` in `routes.py`, `webcore/cookies.py`). A browser
+  can refuse the cookies, and a proxy can take them out of the requests or of the answers. The
+  page's first post then finds no session, and its answer reloads the page (`HX-Refresh`), which
+  gets another session, without end. One such tab filled `max_sessions` in 25 seconds, and other
+  users got an error (503). So the page that asks for the time zone also sets the signed cookie,
+  with a browser's id, and a browser gets a session only once that cookie came back. At
+  `WITHOUT_TIME_ZONE_QUERY` without it, the server answers with a page that says that the app
+  needs cookies, and builds no session. A browser whose cookie no longer counts, such as after
+  the server signs with a new key, goes through the page that asks once more.
 - **A session per tab** (`WebSettings.session_per_tab`, `SessionStore.per_tab`). The cookie
   keeps only the browser's id, and the tab's address names its session (`TAB_QUERY`, `?tab=`).
   The address goes with each request that a reload, Back or Forward makes, which the page's
@@ -825,12 +837,12 @@ list took the id of a record deleted.
   in a form that gets its fields (a pie's image). `charts.js` keeps the field as it writes a
   chart's image address. A page's load without the id, or with an id that names no session of
   this browser, gets a new session and a 303 to its address. A load at that address without
-  the cookie comes from a client that keeps none: a new session would get another 303, without
-  end. `_without_cookies` answers it that the app needs cookies, and drops the session that the
-  303 named (`SessionStore.drop_unclaimed`), which no request with its browser's cookie reached
-  yet (`_Entry.claimed`). A copy of a used tab's address in a new browser still gets its own
-  session. An address that no route can be (`_ROUTE_PATTERN`), such as `/favicon.ico`, gets a
-  404 before any session is built: the
+  the cookie, by a client that asks for no HTML, comes from one that keeps no cookie: a new
+  session would get another 303, without end. `_without_cookies` answers it that the app needs
+  cookies, and drops the session that the 303 named (`SessionStore.drop_unclaimed`), which no
+  request with its browser's cookie reached yet (`_Entry.claimed`). A copy of a used tab's
+  address in a new browser still gets its own session. An address that no route can be
+  (`_ROUTE_PATTERN`), such as `/favicon.ico`, gets a 404 before any session is built: the
   browser asks for its icon at each page's load. Another address of no page drops the session
   that it made, which no tab holds. The id alone opens nothing: each store entry keeps its
   browser (`_Entry.browser`, saved beside the session as `BROWSER_NAME`), and `_entry` compares
