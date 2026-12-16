@@ -885,6 +885,10 @@ backends' modules included, can change in any release without an entry here.
   end. Each load kept a session until `session_ttl`, and one such tab could fill `max_sessions`: the
   next users got an error (503).
 
+- On Textual, Escape in the search of an enlarged table empties the search first, then puts the
+  table back when the user presses it again. Before, it put the table back at once and kept the
+  search.
+
 - A `ConsoleView` goes on following its end after its size changes, such as when the user makes the
   window smaller. Before, on Qt and Textual, a smaller console no longer showed its end, and new
   lines did not scroll to it. On the web, the end showed again only with the next line. A console
