@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import datetime
 import functools
 import hashlib
 import json
@@ -78,6 +79,7 @@ from composeui.core.client import (
     check_url,
     current_browser_id,
     current_client,
+    current_time_zone,
     current_user,
     launch,
 )
@@ -572,6 +574,10 @@ class MainView(View):
     _user: Optional[User] = attrs.field(
         factory=current_user, init=False, repr=False, eq=False, metadata={OMIT: True}
     )
+    #: the time zone of the user's browser (`time_zone`), fixed as the view is built
+    _time_zone: Optional[datetime.tzinfo] = attrs.field(
+        factory=current_time_zone, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
 
     @override
     def __attrs_post_init__(self) -> None:
@@ -743,7 +749,7 @@ class MainView(View):
         Outside the session's build, e.g. for New: a view that reads its id as it is built
         would read the server's account instead.
         """
-        with building_for_browser(lambda: self._browser_id, self._user):
+        with building_for_browser(lambda: self._browser_id, self._user, self._time_zone):
             return self.build_initial_view()
 
     def check_state_data(self, data: Any) -> None:
@@ -935,6 +941,22 @@ class MainView(View):
         None. It never changes for a main view, and is known once the main view is made.
         """
         return self._user
+
+    @property
+    def time_zone(self) -> datetime.tzinfo | None:
+        """Get the time zone to show the user times in; None for that of the app's computer.
+
+        Give it to ``astimezone``, which takes None as the computer's own time zone:
+        ``when.astimezone(self.time_zone)`` shows ``when`` on the user's clock on every
+        backend. On the web, it is the browser's, or None when the browser gives none that
+        the server knows. On Qt and Textual, it is None. It never changes for a main view,
+        and is known once the main view is made: a browser whose time zone changes gets the
+        new one with its next session.
+
+        For the time now, write ``datetime.now(timezone.utc).astimezone(self.time_zone)``:
+        ``datetime.now(None)`` gives a time without a time zone.
+        """
+        return self._time_zone
 
     def open_folder(self, path: Path) -> None:
         """Open the folder `path` in the user's file manager: Windows' Explorer in WSL.

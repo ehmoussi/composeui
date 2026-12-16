@@ -9716,3 +9716,80 @@ def test_a_number_field_s_unit_shows_at_its_right_the_text_stopping_before_it(
         error = page.evaluate(_ERROR_COLOR)
         expect(frame).to_have_css("border-color", error)
         assert error not in (valid_border, focused_border)
+
+
+@define_view
+class _HoursMainView(MainView):
+    """An app that shows two times on the user's clock, in winter and in summer."""
+
+    hours: LabelView = child(LabelView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        times = [
+            datetime.datetime(2026, month, 1, 12, tzinfo=datetime.timezone.utc) for month in (1, 7)
+        ]
+        self.hours.text = " and ".join(
+            time.astimezone(self.time_zone).strftime("%H:%M") for time in times
+        )
+
+
+@pytest.fixture(scope="module")
+def hours_base_url() -> Iterator[str]:
+    """Serve the app of `_HoursMainView`, for the whole module."""
+    with _serve(WebApplication(build_main_view=_HoursMainView).create_starlette_app()) as url:
+        yield url
+
+
+@pytest.mark.parametrize(
+    ("time_zone", "hours"),
+    [("America/New_York", "07:00 and 08:00"), ("Asia/Tokyo", "21:00 and 21:00")],
+)
+def test_the_first_page_shows_times_on_the_browser_s_clock(
+    browser: Browser, hours_base_url: str, time_zone: str, hours: str
+) -> None:
+    with browser.new_context(base_url=hours_base_url, timezone_id=time_zone) as context:
+        page = context.new_page()
+        page.goto("/")
+
+        expect(page.get_by_text(hours)).to_be_visible()
+        assert page.url == f"{hours_base_url}/"
+
+
+def _without_scripts(browser: Browser, base_url: str) -> BrowserContext:
+    return browser.new_context(base_url=base_url, java_script_enabled=False)
+
+
+def _refusing_cookies(browser: Browser, base_url: str) -> BrowserContext:
+    """Get a browser whose pages' scripts can't keep a cookie, as a privacy setting does."""
+    context = browser.new_context(base_url=base_url)
+    context.add_init_script(
+        "Object.defineProperty(document, 'cookie', {get: () => '', set: () => {}})"
+    )
+    return context
+
+
+def _losing_cookies(browser: Browser, base_url: str) -> BrowserContext:
+    """Get a browser whose server never gets the cookies, as behind a proxy that drops them."""
+    context = browser.new_context(base_url=base_url)
+
+    def drop(route: Route) -> None:
+        # Chromium adds its cookies to the request itself: only one fetched apart has none
+        headers = {**route.request.headers, "cookie": "none=1"}
+        route.fulfill(response=route.fetch(headers=headers, max_redirects=0))
+
+    context.route("**/*", drop)
+    return context
+
+
+@pytest.mark.parametrize("open_context", [_without_scripts, _refusing_cookies, _losing_cookies])
+def test_a_browser_that_can_t_give_its_time_zone_opens_the_app_still(
+    browser: Browser, hours_base_url: str, open_context: Callable[[Browser, str], BrowserContext]
+) -> None:
+    """On the server's clock, rather than a page that loads without end."""
+    with open_context(browser, hours_base_url) as context:
+        page = context.new_page()
+        page.goto("/")
+
+        expect(page.get_by_text(re.compile(r"^\d\d:\d\d and \d\d:\d\d$"))).to_be_visible()

@@ -179,6 +179,40 @@ $content
 """
 )
 
+#: the page that a browser gets before its first session: `page.js` keeps the browser's time
+#: zone in a cookie, then loads the address again (`timezone.py`). Without scripts, or
+#: cookies, it goes on without the time zone, at an address that says so
+_TIME_ZONE_PAGE = Template(
+    _PAGE_START
+    + """<!-- nothing to see, but not a white page before a dark one -->
+<meta name="color-scheme" content="light dark" />
+<script src="$page_url" data-without-time-zone="$without_url"></script>
+<noscript><meta http-equiv="refresh" content="0;url=$without_url" /></noscript>
+</head>
+
+<body></body>
+
+</html>
+"""
+)
+
+
+def get_time_zone_page(title: str, language: str, *, icon: str | None, without_url: str) -> str:
+    """Get the page that asks the browser for its time zone, then loads the app.
+
+    `without_url` is the address of the app for a browser that can't give it.
+    """
+    return _TIME_ZONE_PAGE.substitute(
+        {
+            "title": escape(title),
+            "icon_link": Html('<link rel="icon" href="{}" />').format(icon) if icon else "",
+            "language": escape(language),
+            "page_url": _STATIC_URLS["page_url"],
+            "without_url": escape(without_url),
+        }
+    )
+
+
 # a circle with "!" in it (Lucide's "circle-alert")
 _NOTICE_ICON = Markup(
     '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"'

@@ -798,6 +798,21 @@ list took the id of a record deleted.
   when one is built, so a request that builds none, such as a poll, sets no cookie. New and the
   check of a study build their initial view for the same id (`MainView._initial_view`): an app
   that reads it as its view is built would read the server's account instead.
+- **The browser's time zone** (`MainView.time_zone`, `webcore/timezone.py`). No header of a
+  request gives it, and the page's first load builds the session's main view, before any script
+  runs. So `page.js` keeps it in a cookie (`TIME_ZONE_COOKIE`) at each load. A browser that comes
+  without the cookie gets a page that only runs `page.js` (`ask_time_zone`), before any session
+  is built, then loads the address again. A request whose `Accept` has no `text/html`, such as a
+  script's check of the server, gets the app at once. The time zone is fixed as the session is
+  built, like the user: a post after the first page would show the server's hours first, and
+  each app would need to write its texts again. Without scripts, the page goes to the same
+  address with `WITHOUT_TIME_ZONE_QUERY`, which gives the app without a time zone. So it does
+  when it comes again after its own reload, as the cookie then never reaches the server: it
+  would reload without end. The cookie is the browser's word, so `browser_time_zone` takes only
+  the characters of an IANA name, and any name that `zoneinfo` refuses gives None. The `web`
+  extra installs `tzdata`: Windows has no time zones of its own, nor have some container images,
+  and each browser would get the server's hours without a word. `building_for_browser` gives the
+  time zone to the main views with the browser's id, for a woken session and New too.
 - **A session per tab** (`WebSettings.session_per_tab`, `SessionStore.per_tab`). The cookie
   keeps only the browser's id, and the tab's address names its session (`TAB_QUERY`, `?tab=`).
   The address goes with each request that a reload, Back or Forward makes, which the page's

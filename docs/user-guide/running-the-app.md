@@ -417,6 +417,48 @@ browser then gets their own id. It is not secret
 either, and an app can show it: it doesn't open the session. ComposeUI never removes what the
 app labels with it. The app decides when to remove the work of a browser that no longer comes.
 
+### Show times in the user's time zone
+
+`MainView.time_zone` is the time zone to show the user times in. Keep each time with its time
+zone, and give `time_zone` to `astimezone` as you show it:
+
+```python
+from datetime import datetime, timezone
+
+from composeui.core.view import LabelView, MainView, child, define_view
+
+#: when the last run started: a time of a database in a real app
+STARTED = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)
+
+
+@define_view
+class RunView(MainView):
+    started: LabelView = child(LabelView)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.started.text = f"Started at {STARTED.astimezone(self.time_zone):%H:%M}"
+```
+
+For this run, a user in Paris reads 10:00, and a user in New York reads 04:00, from the same
+web server.
+
+- **On the web, it is the browser's time zone**, such as `ZoneInfo("Europe/Paris")`. The first
+  page that a browser opens loads twice: the first load only asks the browser for its time zone.
+  The browser keeps it in a cookie that the user can change: never grant access by it.
+- **On Qt and Textual, it is `None`**, which `astimezone` takes as the time zone of the computer
+  that runs the app. Over SSH or with `textual-serve`, that is the server's: a terminal doesn't
+  tell its user's time zone.
+- **It is `None` on the web too when the browser gives no time zone that the server knows**, for
+  example when it refuses cookies. The times are then the server's.
+- **It stays the same for a session.** A user who travels gets the new time zone with their next
+  session, or when their session [comes back from the disk](#serve-the-app-to-other-users).
+- **Don't give it to `datetime.now`.** `datetime.now(None)` has no time zone. For the time now,
+  write `datetime.now(timezone.utc).astimezone(self.time_zone)`.
+
+ComposeUI's own views don't convert times. A [chart](charts.md) shows them in UTC, and a table
+shows them as the app gives them.
+
 ## Reloading the app on a change
 
 Use `--reload` for development, on every backend: the app runs the changed code when a
