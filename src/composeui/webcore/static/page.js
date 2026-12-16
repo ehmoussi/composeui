@@ -1557,7 +1557,27 @@
   }
   /* a console (see `WebConsoleRenderer`) keeps the last lines that the line being written
      says (`data-kept`), that line not counted, and stays at its end as lines come, unless the user
-     scrolled up to read (a scroll doesn't bubble) */
+     scrolled up to read (a scroll doesn't bubble). Resized, it stays at its end too, or goes on
+     leaving it alone: a taller box can come to show its end without the user's scroll. */
+  /* each box's size as last seen, and where a resize left a box that the user scrolled up */
+  /** @type {WeakMap<Element, {width: number, height: number, top: number | null}>} */
+  var consoleSizes = new WeakMap();
+  /* tell whether the box's size has changed since it was last seen */
+  /** @param {HTMLElement} box */
+  function keepResizedConsole(box) {
+    var size = consoleSizes.get(box);
+    var width = box.clientWidth, height = box.clientHeight;
+    if (size !== undefined && size.width === width && size.height === height) return false;
+    var isUp = box.dataset.scrolledUp === "true";
+    if (!isUp) box.scrollTop = box.scrollHeight;
+    consoleSizes.set(box, {width: width, height: height, top: isUp ? box.scrollTop : null});
+    return true;
+  }
+  var consoleResizes = new ResizeObserver(function (entries) {
+    entries.forEach(function (entry) {
+      keepResizedConsole(/** @type {HTMLElement} */ (entry.target));
+    });
+  });
   document.addEventListener("scroll", function (event) {
     var box = event.target;
     if (!(box instanceof HTMLElement) || !("console" in box.dataset)) return;
@@ -1566,6 +1586,12 @@
       delete box.dataset.scrollingToMark;
       return;
     }
+    /* the resize's scroll, not the user's: its event can come before the observer's call, or
+       after it */
+    if (keepResizedConsole(box)) return;
+    var size = /** @type {{top: number | null}} */ (consoleSizes.get(box));
+    if (size.top === box.scrollTop) return;
+    size.top = null;
     box.dataset.scrolledUp = String(box.scrollTop + box.clientHeight < box.scrollHeight - 4);
   }, true);
   /* a console's Copy all writes its whole text to the clipboard: the page holds the lines
@@ -1847,6 +1873,7 @@
   function keepConsoles() {
     document.querySelectorAll("[data-console]").forEach(function (element) {
       var box = /** @type {HTMLElement} */ (element);
+      consoleResizes.observe(box);  /* once for a box: observing it again changes nothing */
       var last = /** @type {HTMLElement} */ (box.lastElementChild);
       var excess = box.children.length - 1 - Number(last.dataset.kept);
       for (var dropped = 0; dropped < excess; dropped++) {

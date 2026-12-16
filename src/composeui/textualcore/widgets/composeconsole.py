@@ -100,8 +100,9 @@ class ComposeConsole(Log):
         self._dropped = 0
         #: the line marked, from the text's first line ever, and its theme's color variable
         self._mark: tuple[int, str] | None = None
-        #: a line was shown: new lines don't scroll to the end, even when it shows, until
-        #: the end no longer shows and the user scrolls back to it
+        #: a line was shown, or the console resized while the user read above the end: new
+        #: lines don't scroll to the end, even when it shows, until the end no longer shows
+        #: and the user scrolls back to it
         self._is_held = False
         self.matches_changed: Signal[int, int] = Signal()
         self.save_path_chosen: Signal[Path] = Signal()
@@ -175,7 +176,7 @@ class ComposeConsole(Log):
         `styles`, if given, style these lines, `last_line` last. It keeps `kept` lines at
         most, as `keep` does.
         """
-        is_at_end = self.is_vertical_scroll_end and not self._is_held
+        follows = self.is_vertical_scroll_end and not self._is_held
         new = [*lines, last_line]
         replaced = max(len(self._lines) - 1, 0)
         self._lines[replaced:] = new
@@ -189,7 +190,7 @@ class ComposeConsole(Log):
         self.virtual_size = Size(self._width, len(self._lines))
         changed = min(len(new), len(self._lines))
         self.refresh_lines(len(self._lines) - changed, changed)
-        if is_at_end:
+        if follows:
             self.scroll_end(animate=False, immediate=True, x_axis=False)
         else:
             self.refresh()  # the oldest lines dropped move the others up
@@ -223,6 +224,23 @@ class ComposeConsole(Log):
         """Follow the end again from the next time it shows, once it no longer shows."""
         if not self.is_vertical_scroll_end:
             self._is_held = False
+
+    @override
+    def _size_updated(
+        self, size: Size, virtual_size: Size, container_size: Size, layout: bool = True
+    ) -> bool:
+        # A smaller console no longer shows its end, a taller one can show it: neither is the
+        # user's scroll, which alone says whether to follow it. Textual's `Resize` event comes
+        # later, once it is too late to know whether the end showed.
+        follows = self.is_vertical_scroll_end and not self._is_held
+        before = self.outer_size
+        is_updated = super()._size_updated(size, virtual_size, container_size, layout)
+        if follows:
+            self.scroll_end(animate=False, immediate=True, x_axis=False)
+        elif size != before:
+            # past the end until Textual moves it back
+            self._is_held = self.scroll_y >= self.max_scroll_y
+        return is_updated
 
     def _mark_style(self, y: int) -> Style | None:
         """Get the background of the line `y` if it's marked."""

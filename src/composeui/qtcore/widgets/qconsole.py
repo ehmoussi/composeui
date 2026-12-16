@@ -25,7 +25,7 @@ from composeui.qtcore.widgets.qplaintext import plain_label
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-    from qtpy.QtGui import QKeyEvent
+    from qtpy.QtGui import QKeyEvent, QResizeEvent
 
     from composeui.core.view import TextStyle
 
@@ -133,8 +133,9 @@ class QConsole(QSearchText):
         self.setReadOnly(True)
         #: the line marked, from the text's first line ever, and its background's color
         self._mark: tuple[int, Callable[[], QColor]] | None = None
-        #: a line was shown: new lines don't scroll to the end, even when it shows, until
-        #: the end no longer shows and the user scrolls back to it
+        #: a line was shown, or the console resized while the user read above the end: new
+        #: lines don't scroll to the end, even when it shows, until the end no longer shows
+        #: and the user scrolls back to it
         self._is_held = False
         self.verticalScrollBar().valueChanged.connect(self._release)
 
@@ -159,9 +160,27 @@ class QConsole(QSearchText):
 
     def _release(self) -> None:
         """Follow the end again from the next time it shows, once it no longer shows."""
-        bar = self.verticalScrollBar()
-        if bar.value() < bar.maximum():
+        if not self._shows_end():
             self._is_held = False
+
+    def _shows_end(self) -> bool:
+        bar = self.verticalScrollBar()
+        return bar.value() == bar.maximum()
+
+    def _follows_end(self) -> bool:
+        """Tell whether new lines scroll to the end."""
+        return self._shows_end() and not self._is_held
+
+    @override
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        # a smaller console no longer shows its end, a taller one can show it: neither is the
+        # user's scroll, which alone says whether to follow it
+        follows = self._follows_end()
+        super().resizeEvent(event)
+        if follows:
+            self._scroll_to_end()
+        else:
+            self._is_held = self._shows_end()
 
     @override
     def _marks(self) -> list[QTextEdit.ExtraSelection]:
@@ -229,8 +248,7 @@ class QConsole(QSearchText):
         on the screen unless the end was shown. It keeps `kept` lines at most, as `keep`
         does.
         """
-        bar = self.verticalScrollBar()
-        is_at_end = bar.value() == bar.maximum() and not self._is_held
+        follows = self._follows_end()
         cursor = QTextCursor(self.document())
         cursor.movePosition(QTextCursor.MoveOperation.End)
         cursor.movePosition(QTextCursor.MoveOperation.StartOfBlock, QTextCursor.MoveMode.KeepAnchor)
@@ -241,7 +259,7 @@ class QConsole(QSearchText):
         styled = min(len(styles), self.blockCount())  # the oldest new lines may have gone too
         self._style_lines(self.blockCount() - styled, styles[len(styles) - styled :])
         self._drop_oldest(kept)
-        if is_at_end:
+        if follows:
             self._scroll_to_end()
         self._release()  # the new lines moved the end away
         self._show_matches(is_moved=False)

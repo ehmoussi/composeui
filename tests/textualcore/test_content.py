@@ -313,6 +313,41 @@ async def test_a_console_adds_its_lines_scrolled_to_its_end_unless_the_user_scro
 
 
 @pytest.mark.asyncio
+async def test_a_console_resized_follows_its_end_only_if_it_did_before() -> None:
+    view = RunMainView()
+    view.output.max_lines = 1000  # no line dropped: new lines move the end
+    app = _app_of(view)
+    box = _widget(view.output)
+    assert isinstance(box, ComposeConsoleBox)
+    console = box.log_view
+
+    async with app.run_test(size=(100, 40)) as pilot:
+
+        async def resize(height: int) -> None:
+            before = console.size.height
+            await pilot.resize_terminal(100, height)
+            await _wait_until(pilot, lambda: console.size.height != before)
+
+        for _ in range(3):
+            view.run.clicked.emit()
+        await pilot.pause()
+        assert console.is_vertical_scroll_end
+        await resize(20)
+        assert console.is_vertical_scroll_end
+        view.run.clicked.emit()
+        await pilot.pause()
+        assert console.is_vertical_scroll_end
+
+        # the user reads a little above the end, which a taller console shows
+        console.scroll_to(y=console.max_scroll_y - 3, animate=False, immediate=True)
+        await resize(40)
+        assert console.is_vertical_scroll_end
+        view.run.clicked.emit()
+        await pilot.pause()
+        assert not console.is_vertical_scroll_end
+
+
+@pytest.mark.asyncio
 async def test_a_console_is_as_tall_as_its_height_or_else_takes_the_spare_height() -> None:
     view = RunMainView()
     view.output.height = 160  # 10 rows of 16 pixels

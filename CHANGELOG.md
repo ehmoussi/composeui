@@ -885,6 +885,11 @@ backends' modules included, can change in any release without an entry here.
   end. Each load kept a session until `session_ttl`, and one such tab could fill `max_sessions`: the
   next users got an error (503).
 
+- A `ConsoleView` goes on following its end after its size changes, such as when the user makes the
+  window smaller. Before, on Qt and Textual, a smaller console no longer showed its end, and new
+  lines did not scroll to it. On the web, the end showed again only with the next line. A console
+  made taller no longer starts to follow its end when the user had scrolled up to read.
+
 - A form dialog or a content dialog that opens again runs again its checks that show an error.
   Before, an error of the last opening stayed on a value that the app had replaced, and the user
   could not press OK.

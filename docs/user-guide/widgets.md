@@ -1810,7 +1810,8 @@ assert main_view.output.text == "Step 1\nDone\n"
   replace them, or call `clear`.
 - **The text as it is.** The view never reads the text as markup: a tag shows as text.
 - **Scrolling.** The view scrolls to its end as text comes. When the user scrolls up to read,
-  it stays there, until the user scrolls back to the end.
+  it stays there, until the user scrolls back to the end. A change of the console's size, such as
+  with the window's, does not change whether it follows its end.
 - **Height.** `height` sets the height of the text in pixels, such as
   `child(ConsoleView, height=480)`. Textual makes it a number of rows, of about 16 pixels each.
   Without a height, Qt and Textual give the text the height that the other views leave, and the

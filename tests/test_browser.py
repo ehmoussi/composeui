@@ -53,6 +53,7 @@ from composeui.core.view import (
     CellType,
     ChartRegion,
     ChartView,
+    ConsoleView,
     DateInputView,
     FieldLocation,
     FloatInputView,
@@ -434,6 +435,23 @@ def long_cells_base_url() -> Iterator[str]:
 def run_base_url() -> Iterator[str]:
     """Serve an app writing a run's output to a console, for the whole module."""
     with _serve(WebApplication(build_main_view=RunMainView).create_starlette_app()) as url:
+        yield url
+
+
+@define_view
+class _FilledRunMainView(RunMainView):
+    """A run's output that keeps all its lines, as tall as the window's other views leave."""
+
+    output: ConsoleView = attrs.field(
+        factory=lambda: ConsoleView(max_lines=1000), metadata={FILL: True}
+    )
+
+
+@pytest.fixture(scope="module")
+def filled_run_base_url() -> Iterator[str]:
+    """Serve an app writing a run's output to a console as tall as the window lets it."""
+    app = WebApplication(build_main_view=_FilledRunMainView).create_starlette_app()
+    with _serve(app) as url:
         yield url
 
 
@@ -5006,6 +5024,61 @@ def test_a_console_keeps_its_last_lines_at_its_end_unless_the_user_scrolled_up(
         run.click()
     expect(console).to_contain_text("Step 90")
     assert is_at_end()
+    context.close()
+
+
+def test_a_console_resized_follows_its_end_only_if_it_did_before(
+    browser: Browser, filled_run_base_url: str
+) -> None:
+    context = browser.new_context(base_url=filled_run_base_url)
+    page = context.new_page()
+    page.set_viewport_size({"width": 900, "height": 700})
+    page.goto("/")
+    console = page.locator("pre")
+    run = page.get_by_role("button", name="Run")
+
+    def above_end() -> float:
+        """Get how many pixels the box is scrolled above its end."""
+        return float(console.evaluate("box => box.scrollHeight - box.clientHeight - box.scrollTop"))
+
+    def at_end() -> None:
+        assert above_end() < 1
+
+    def resize(height: int) -> None:
+        before = console.evaluate("box => box.clientHeight")
+        page.set_viewport_size({"width": 900, "height": height})
+        # the frame of the resize over, then the one of the scroll it made
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => setTimeout(r)))")
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => setTimeout(r)))")
+        assert console.evaluate("box => box.clientHeight") != before
+
+    for step in (30, 60, 90):
+        with _posted(page):
+            run.click()
+        expect(console).to_contain_text(f"Step {step}")
+    _eventually(at_end)
+    resize(400)
+    _eventually(at_end)
+
+    # the user reads a little above the end, which a taller console shows
+    console.hover()
+    page.mouse.wheel(0, -40)
+    expect(console).to_have_attribute("data-scrolled-up", "true")
+    resize(700)
+    _eventually(at_end)
+    with _posted(page):
+        run.click()
+    expect(console).to_contain_text("Step 120")
+    assert above_end() > 100
+
+    # back at the end by the user's own scroll: it follows it again
+    console.hover()
+    page.mouse.wheel(0, 10_000)
+    expect(console).to_have_attribute("data-scrolled-up", "false")
+    with _posted(page):
+        run.click()
+    expect(console).to_contain_text("Step 150")
+    _eventually(at_end)
     context.close()
 
 
