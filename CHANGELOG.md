@@ -864,6 +864,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On Qt, a `TableView`'s or a `RecordTableView`'s column whose widget is `CellWidget.check_box()`
+  is as wide as its box or its header, and the other columns share the rest. Before, it took as
+  much width as each of them.
+
 - A `ColorScale` gives one color to values that are equal but for the rounding of their
   computation, and their legend shows one value, with 6 significant digits. Before, a constant
   field of a `MeshView` showed bands of every color, and values of 16 digits under them. A

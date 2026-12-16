@@ -768,6 +768,9 @@ class QTextTableView(QTableView):
     `header_clicked` emits the column whose header the user clicked; the header shows the
     order `set_sort_indicator` gives, the table never sorting its rows itself.
 
+    The columns share the width, except the check box columns of `set_cell_widgets`, each as
+    wide as its box or its header.
+
     The columns of `set_cell_widgets` show widgets (see `QCellDelegate`): a click or
     Space toggles an editable check box at once, `cell_edited` emitting it. A click on a
     button or a link, or Space on its cell, emits `cell_clicked`. A click on an editable
@@ -827,8 +830,11 @@ class QTextTableView(QTableView):
         # as tall as its rows, not Qt's default height, which leaves an empty block
         self.setSizeAdjustPolicy(QAbstractScrollArea.SizeAdjustPolicy.AdjustToContents)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        # the columns share the width; light rows instead of a box around each cell
+        # the columns share the width, but the check box ones (see `_fit_check_boxes`); light
+        # rows instead of a box around each cell
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        # a column of boxes is measured on the rows in sight, not on Qt's 1,000 rows
+        self.horizontalHeader().setResizeContentsPrecision(0)
         self.horizontalHeader().setDefaultAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         )
@@ -1035,7 +1041,32 @@ class QTextTableView(QTableView):
             for column, widget in widgets.items()
             if widget.kind is CellKind.CHECK_BOX and widget.check_all
         ]
+        self._fit_check_boxes()
         self.viewport().update()
+
+    def _fit_check_boxes(self) -> None:
+        """Make each check box column as wide as its box or its header, the others sharing the rest.
+
+        Columns that are all check boxes share the width. Qt forgets a column's mode when the
+        column goes, so new columns are set again.
+        """
+        header = self.horizontalHeader()
+        count = header.count()
+        fitted = {
+            column
+            for column, widget in self._model.cell_widgets.items()
+            if widget.kind is CellKind.CHECK_BOX and column < count
+        }
+        if len(fitted) == count:
+            fitted = set()
+        for column in range(count):
+            mode = (
+                QHeaderView.ResizeMode.ResizeToContents
+                if column in fitted
+                else QHeaderView.ResizeMode.Stretch
+            )
+            if header.sectionResizeMode(column) != mode:
+                header.setSectionResizeMode(column, mode)
 
     def set_checked_columns(self, states: dict[int, tuple[Optional[bool], bool]]) -> None:
         """Show each check-all column's box: checked, unchecked or partly (None), enabled."""
@@ -1117,6 +1148,7 @@ class QTextTableView(QTableView):
             for (row, column), style in styles.items():
                 if style.row_span > 1:
                     self.setSpan(row, column, style.row_span, 1)
+            self._fit_check_boxes()
         finally:
             self._is_setting = False
         self._has_row_headers = len(row_headers) > 0

@@ -754,7 +754,9 @@ What each backend shows:
 - **Qt** colors the cell, grays a disabled cell, draws the mark as an icon and the badge as a
   rounded pill after it. A cell spans its rows (`QTableView.setSpan`). The header is twice as
   tall with groups. A click on a group sorts nothing. The rows' headers show in the vertical
-  header. The columns share the table's width.
+  header. The columns share the table's width, except a column whose widget is
+  `CellWidget.check_box()`, which is as wide as its box or its header. A column whose check boxes
+  come from `cell_widget` shares the width too.
 - **Textual** colors the cell's text, dims a disabled cell, and shows the mark as a glyph
   (✓, !, ✗, ◌, ◷). It shows a badge as black text on the tone's color, the same in every
   terminal theme. A terminal has no cell across rows: the covered cells are empty. With groups,

@@ -2011,6 +2011,67 @@ def test_a_disabled_cell_is_drawn_disabled(qtbot: QtBot) -> None:
     assert drawn() != enabled
 
 
+def test_a_check_box_column_is_as_wide_as_its_header_the_others_sharing_the_rest(
+    qtbot: QtBot,
+) -> None:
+    rows = [["False", "2026-11-20 10:00", "Done"]] * 3
+    view = TableView(
+        headers=["Compare", "Start", "Status"],
+        rows=rows,
+        cell_widgets={0: CellWidget.check_box()},
+    )
+    view.render(RendererType.QT)
+    box = _widget(view)
+    qtbot.addWidget(box)
+    box.resize(600, 300)
+    box.show()
+    qtbot.waitExposed(box)
+    table = _table(view)
+    header = table.horizontalHeader()
+
+    def widths() -> list[int]:
+        QApplication.processEvents()
+        sizes = [header.sectionSize(column) for column in range(header.count())]
+        assert sum(sizes) == table.viewport().width()  # no blank beside the columns
+        return sizes
+
+    check, start, status = widths()
+    assert check == header.sectionSizeHint(0)  # its text whole
+    assert check < start
+    assert abs(start - status) <= 1
+
+    # the header's own box needs its place
+    view.cell_widgets = {0: CellWidget.check_box(check_all=True)}
+    assert widths()[0] == header.sectionSizeHint(0) > check
+
+    # Qt forgets how a column was sized once it goes
+    view.headers, view.rows = [], []
+    view.headers, view.rows = ["", "Start", "Status"], rows
+    assert widths()[0] < check
+
+    view.cell_widgets = {}
+    assert max(widths()) - min(widths()) <= 1  # a column of text again
+
+
+def test_columns_that_are_all_check_boxes_share_the_table_s_width(qtbot: QtBot) -> None:
+    view = TableView(
+        headers=["Read", "Write"],
+        rows=[["True", "False"]],
+        cell_widgets={0: CellWidget.check_box(), 1: CellWidget.check_box()},
+    )
+    view.render(RendererType.QT)
+    box = _widget(view)
+    qtbot.addWidget(box)
+    box.resize(600, 300)
+    box.show()
+    qtbot.waitExposed(box)
+    table = _table(view)
+    header = table.horizontalHeader()
+
+    assert header.sectionSize(0) + header.sectionSize(1) == table.viewport().width()
+    assert abs(header.sectionSize(0) - header.sectionSize(1)) <= 1
+
+
 def test_a_header_group_s_name_is_drawn_over_its_columns(qtbot: QtBot) -> None:
     view = StyledTablesMainView()
     view.render(RendererType.QT)
