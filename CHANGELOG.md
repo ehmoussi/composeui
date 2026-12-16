@@ -889,6 +889,9 @@ backends' modules included, can change in any release without an entry here.
   Before, an error of the last opening stayed on a value that the app had replaced, and the user
   could not press OK.
 
+- On Qt without a `Theme`, a disabled `ButtonVariant.DANGER` button is gray, as any other disabled
+  button. Before, its text stayed red, as if the user could click it.
+
 - On Qt, a `TableView`'s or a `RecordTableView`'s column whose widget is `CellWidget.check_box()`
   is as wide as its box or its header, and the other columns share the rest. Before, it took as
   much width as each of them.
