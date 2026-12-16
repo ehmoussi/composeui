@@ -4,7 +4,8 @@ The same app may run on the user's own computer (Qt, Textual, a local web server
 another one that the user reaches through a browser or a terminal. `MainView.open_folder`,
 `open_file`, `open_url` and `display_path` adapt to it. An app reads `MainView.client` only
 to hide or change a control, such as an "Open folder" button that can't work. Behind a
-login proxy, on the web, `MainView.user` says who the user is.
+login proxy, on the web, `MainView.user` says who the user is. `MainView.time_zone` is the
+time zone to show them times in.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from urllib.parse import urlsplit
 import attrs
 
 if TYPE_CHECKING:
+    import datetime
     from collections.abc import Callable, Iterator
 
 __all__ = ["ClientCapabilities", "User"]
@@ -114,15 +116,27 @@ _USER: contextvars.ContextVar[Optional[User]] = contextvars.ContextVar(
     "composeui_user", default=None
 )
 
+#: the time zone of the browser that a web session's main views are built for
+#: (`MainView.time_zone`)
+_TIME_ZONE: contextvars.ContextVar[Optional[datetime.tzinfo]] = contextvars.ContextVar(
+    "composeui_time_zone", default=None
+)
+
 
 @contextlib.contextmanager
-def building_for_browser(browser_id: Callable[[], str], user: User | None = None) -> Iterator[None]:
-    """Give the main views built inside the id that `browser_id` returns, and `user`."""
+def building_for_browser(
+    browser_id: Callable[[], str],
+    user: User | None = None,
+    time_zone: datetime.tzinfo | None = None,
+) -> Iterator[None]:
+    """Give the main views built inside the id that `browser_id` returns, `user` and `time_zone`."""
     token = _BROWSER_ID.set(browser_id)
     user_token = _USER.set(user)
+    time_zone_token = _TIME_ZONE.set(time_zone)
     try:
         yield
     finally:
+        _TIME_ZONE.reset(time_zone_token)
         _USER.reset(user_token)
         _BROWSER_ID.reset(token)
 
@@ -130,6 +144,11 @@ def building_for_browser(browser_id: Callable[[], str], user: User | None = None
 def current_user() -> User | None:
     """Get the user whom a main view is built for; None without a login (`MainView.user`)."""
     return _USER.get()
+
+
+def current_time_zone() -> datetime.tzinfo | None:
+    """Get the time zone of the browser a main view is built for (`MainView.time_zone`)."""
+    return _TIME_ZONE.get()
 
 
 def current_browser_id() -> str:

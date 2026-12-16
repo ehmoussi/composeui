@@ -187,7 +187,8 @@ def test_every_response_carries_the_security_headers(app: _HelloApp, tmp_path: P
     icon_address = icon_url(str(icon))
     assert icon_address is not None
     with _Browser(app.create_starlette_app()) as browser:
-        responses = [browser.get("/")]
+        # before its session: the page that asks the browser for its time zone
+        responses = [browser.get("/", headers={"Accept": "text/html"}), browser.get("/")]
         (main_view,) = app.session_views
         responses += [
             browser.get(f"/_composeui/widget/{_field_id(main_view.form.name)}"),

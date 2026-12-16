@@ -11,6 +11,12 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `MainView.time_zone` is the time zone to show the user times in, on every backend:
+  `when.astimezone(main_view.time_zone)`. On the web, it is the browser's, so that each user reads
+  their own hours, not the server's. The first page that a browser opens loads twice, to ask for
+  it. On Qt and Textual, it is None, the computer's own time zone. The `web` extra now installs
+  `tzdata`.
+
 - `ColorLegendView.value_format` and `MeshView.value_format` set how a legend writes its values,
   such as `"{:.3g}"` for 3 significant digits. The image that a `MeshView` saves follows it.
 

@@ -324,3 +324,8 @@ def test_a_main_view_off_the_web_takes_its_user_s_account_as_its_browser_id(
 
     assert named.browser_id == "ann"
     assert MainView().browser_id == "local"
+
+
+def test_a_main_view_off_the_web_shows_times_in_its_computer_s_time_zone() -> None:
+    """None for `astimezone`: not the offset of now, wrong on the other side of a clock change."""
+    assert MainView().time_zone is None

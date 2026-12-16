@@ -44,11 +44,17 @@ from composeui.webcore.stale import (
     reload_response,
 )
 from composeui.webcore.streaming import StreamPlaces, StreamResponse
+from composeui.webcore.timezone import (
+    WITHOUT_TIME_ZONE_QUERY,
+    ask_time_zone,
+    browser_time_zone,
+)
 from composeui.webcore.uploads import UploadRefusal, receive_upload
 from composeui.webcore.webrenderer import UnsupportedEventError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from contextlib import AbstractContextManager
 
     from markupsafe import Markup
     from starlette.requests import Request
@@ -135,6 +141,12 @@ def _browser_id(request: Request, user: str | None) -> str:
     return browser_id
 
 
+def _building(request: Request, user: User | None) -> AbstractContextManager[None]:
+    """Give the main views built inside the request's browser, its time zone and `user`."""
+    browser_id = functools.partial(_browser_id, request, _user_id(user))
+    return building_for_browser(browser_id, user, browser_time_zone(request))
+
+
 def _store(request: Request) -> SessionStore:
     store: SessionStore = request.app.state.sessions
     return store
@@ -191,7 +203,7 @@ def _session(request: Request, tag: object = None, tab: object = None) -> WebSes
     """
     user, user_id, browser = _owner(request)
     # a session on disk is built again, for the browser its cookie names, and its user
-    with building_for_browser(functools.partial(_browser_id, request, user_id), user):
+    with _building(request, user):
         session = _store(request).get(_session_id(request, tab), user_id, browser)
     if tag is None:
         tag = request.headers.get(SESSION_TAG_HEADER)
@@ -250,7 +262,7 @@ def _session_or_new(request: Request) -> tuple[str, WebSession, bool] | None:
     """
     user, user_id, browser = _owner(request, may_make=True)
     asked = _session_id(request)
-    with building_for_browser(functools.partial(_browser_id, request, user_id), user):
+    with _building(request, user):
         found = _store(request).get_or_create(asked, user_id, browser)
     if found is None:
         return None
@@ -273,8 +285,12 @@ def _tab_path(request: Request, session_id: str, path: str) -> str | None:
 
 
 def _page_query(request: Request) -> dict[str, str]:
-    """Get the query of the page's address, which says what the page shows, without its tab's."""
-    return {key: value for key, value in request.query_params.items() if key != TAB_QUERY}
+    """Get the query of the page's address, which says what the page shows.
+
+    Without ComposeUI's own: its tab's, and that of a browser without a time zone.
+    """
+    own = (TAB_QUERY, WITHOUT_TIME_ZONE_QUERY)
+    return {key: value for key, value in request.query_params.items() if key not in own}
 
 
 def _reload_instance(request: Request) -> str | None:
@@ -317,9 +333,10 @@ def _without_cookies(request: Request) -> Response | None:
 
 def homepage(request: Request) -> Response:
     """Show the app; one with pages is sent to its first page's address."""
-    refused = _without_cookies(request)
-    if refused is not None:
-        return refused
+    # before a session is built, which needs the time zone
+    instead = _without_cookies(request) or ask_time_zone(request)
+    if instead is not None:
+        return instead
     found = _session_or_new(request)
     if found is None:
         return _too_many_sessions()
@@ -345,9 +362,10 @@ def page(request: Request) -> Response:
     route = request.path_params["route"]
     if _ROUTE_PATTERN.fullmatch(route) is None:
         return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
-    refused = _without_cookies(request)
-    if refused is not None:
-        return refused
+    # before a session is built, which needs the time zone
+    instead = _without_cookies(request) or ask_time_zone(request)
+    if instead is not None:
+        return instead
     found = _session_or_new(request)
     if found is None:
         return _too_many_sessions()

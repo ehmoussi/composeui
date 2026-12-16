@@ -218,6 +218,7 @@ not in the package: run them from a clone of the repository (see
     - [Change the look of the Qt app](user-guide/running-the-app.md#change-the-look-of-the-qt-app)
     - [Open folders, files and pages for the user](user-guide/running-the-app.md#open-folders-files-and-pages-for-the-user)
     - [Show a browser its own work](user-guide/running-the-app.md#show-a-browser-its-own-work)
+    - [Show times in the user's time zone](user-guide/running-the-app.md#show-times-in-the-users-time-zone)
   - [Reloading the app on a change](user-guide/running-the-app.md#reloading-the-app-on-a-change)
   - [Logging](user-guide/running-the-app.md#logging)
   - [Web backend](user-guide/running-the-app.md#web-backend)

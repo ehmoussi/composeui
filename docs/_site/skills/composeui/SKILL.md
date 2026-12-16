@@ -211,6 +211,11 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   never grant access by it.
   See
   https://ehmoussi.github.io/composeui/user-guide/running-the-app.html#show-a-browser-its-own-work
+- **Show a time with `when.astimezone(main_view.time_zone)`,** where `when` has a time zone, not
+  with `astimezone()` alone: on the web, that gives the server's hours. `time_zone` is the
+  browser's on the web, and None, the computer's own, on Qt and Textual.
+  See
+  https://ehmoussi.github.io/composeui/user-guide/running-the-app.html#show-times-in-the-user-s-time-zone
 - **Read the logged-in user with `main_view.user`,** a `User` that a login proxy names in the
   header of `WebSettings(user_header=...)`: its `id`, and its `name` and `email` from
   `user_name_header` and `user_email_header`, each None when the proxy gives none. It is None

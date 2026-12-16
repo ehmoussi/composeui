@@ -4,6 +4,22 @@
    after it. */
 (function () {
   var PAGE_SCRIPT = /** @type {HTMLScriptElement} */ (document.currentScript);
+  /* the browser's time zone, kept in a cookie that the server builds a session with
+     (`webcore/timezone.py`), empty when the browser knows none. At each load: the user can
+     travel. `SameSite=Lax`, so that a link from another site finds it. */
+  document.cookie = "cui-time-zone=" + (Intl.DateTimeFormat().resolvedOptions().timeZone || "") +
+    "; Max-Age=34560000; Path=/; SameSite=Lax";
+  /* the page that only asks for it loads the app, and runs nothing else of this script. That
+     page again after a reload: the browser refuses the cookie, or the server doesn't get it. It
+     then goes on without, rather than reload without end. */
+  var withoutTimeZone = PAGE_SCRIPT.dataset.withoutTimeZone;
+  if (withoutTimeZone !== undefined) {
+    var load = /** @type {PerformanceNavigationTiming | undefined} */ (
+      performance.getEntriesByType("navigation")[0]);
+    if (load !== undefined && load.type !== "reload") location.reload();
+    else location.replace(withoutTimeZone);
+    return;
+  }
   /* what the page's other scripts share: `dispatch`, `fetch` and `saveFile` from here, then
      `charts`, `maps` and `meshes`, which their scripts add once loaded */
   window.ComposeUI = {dispatch: dispatch, fetch: fetchOwn, saveFile: saveFile};
