@@ -160,6 +160,14 @@ def test_a_range_wider_than_a_float_has_ticks_and_colors() -> None:
         (2.5, 2.6, ["2.5", "2.52", "2.54", "2.56", "2.58", "2.6"]),
         (0, 1e20, ["0", "2e+19", "4e+19", "6e+19", "8e+19", "1e+20"]),
         (1_000_005, 1_000_005, ["1000005"]),
+        # equal but for the rounding of their computation
+        (-0.4989785016466694, -0.498978501646669, ["-0.498979"]),
+        (1_000_004.9999999999, 1_000_005.0000000001, ["1000005"]),
+        (0.1 + 0.2, 0.1 + 0.2, ["0.3"]),
+        # from a million, whole: 6 digits would round more than the unit
+        (999_999.5, 999_999.5, ["1000000"]),
+        (1_234_567.8, 1_234_567.8, ["1234568"]),
+        (1e20, 1e20 + 1e5, ["1e+20"]),
     ],
 )
 def test_a_legend_s_ticks_have_the_digits_that_tell_them_apart(
@@ -167,6 +175,60 @@ def test_a_legend_s_ticks_have_the_digits_that_tell_them_apart(
 ) -> None:
     marks = ColorLegendView.marks(ColorScale.sequential(), low, high)
     assert [text for _, text in marks] == texts
+
+
+_JUST_ABOVE_HALF = 0.5 + 1e-15
+
+
+@pytest.mark.parametrize(
+    ("middle", "low", "high", "position"),
+    [
+        (None, 0.5, _JUST_ABOVE_HALF, 0.5),
+        (0.5, 0.5 - 1e-15, _JUST_ABOVE_HALF, 0.5),  # on the middle, but for rounding
+        (0.5, _JUST_ABOVE_HALF, 0.5 + 3e-15, 0.5),
+        (0.0, 0.5, _JUST_ABOVE_HALF, 1.0),  # above the middle: the high color
+        (1.0, 0.5, _JUST_ABOVE_HALF, 0.0),
+    ],
+)
+def test_values_equal_but_for_rounding_take_one_color(
+    middle: float | None, low: float, high: float, position: float
+) -> None:
+    scale = ColorScale.diverging(middle=middle)
+    values = [low, (low + high) / 2, high]
+    assert [scale.position(value, low=low, high=high) for value in values] == [position] * 3
+    assert scale.positions_of(np.array(values), low=low, high=high).tolist() == [position] * 3
+    assert len(set(scale.colors_of(values, low=low, high=high))) == 1
+
+
+def test_a_range_taken_twice_is_the_same() -> None:
+    # a mesh and a heatmap take the range, then color by it; a table colors by the first one
+    low, high = 1.0, 1 + 8e-13
+    for middle in (1 - 4e-13, 1 + 1.2e-12, 1 - 2e-12):
+        scale = ColorScale.diverging(middle=middle)
+        ends = scale.range(low, high)
+        assert scale.range(*ends) == ends
+        assert scale.position(low, low=low, high=high) == scale.position(
+            low, low=ends[0], high=ends[1]
+        )
+
+
+def test_whole_numbers_are_exact_and_keep_their_colors() -> None:
+    low, high = 10**13, 10**13 + 10
+    scale = ColorScale.sequential()
+    ends = (scale.colors[0], scale.colors[-1])
+    assert (scale.color(low, low=low, high=high), scale.color(high, low=low, high=high)) == ends
+    assert tuple(scale.colors_of(np.array([low, high]), low=low, high=high)) == ends
+
+
+def test_a_narrow_range_wider_than_rounding_keeps_its_colors() -> None:
+    low, high = 1e6, 1e6 + 1e-5
+    scale = ColorScale.sequential()
+    assert scale.range(low, high) == (low, high)
+    assert (scale.color(low, low=low, high=high), scale.color(high, low=low, high=high)) == (
+        scale.colors[0],
+        scale.colors[-1],
+    )
+    assert scale.range(-1e-17, 1e-17) == (-1e-17, 1e-17)  # around 0, any width is the values' own
 
 
 def test_ticks_refuse_a_range_upside_down_or_infinite() -> None:
