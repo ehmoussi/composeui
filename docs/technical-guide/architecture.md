@@ -288,6 +288,13 @@ be excluded:
   those show what it would lose.
 - Text that the app's code sets, not the user, takes the `UI_TEXT` metadata key. See
   [Saving and loading state](../user-guide/building-views.md#saving-and-loading-state).
+- **A study read only before it changes.** A callback that isn't the user's, such as that of a job
+  started with the study, leaves a study without unsaved changes so (`Jobs._keep_saved`). To know
+  that the study had none, `MainView._keeping_saved` reads it whole, which takes as long as the
+  study is large. `watch_writes` tells it of each write of a field, before the field changes. So
+  it reads the study at the first write of a field that the study holds, and again after the
+  callback. Without such a write, it reads nothing. A write that `watch_writes` doesn't hear, such
+  as an object changed in place, leaves the study with unsaved changes, never the reverse.
 
 ## Temporary files and the exit
 

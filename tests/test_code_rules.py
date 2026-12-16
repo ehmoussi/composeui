@@ -254,6 +254,42 @@ def test_a_request_finds_its_widget_only_through_the_lookups_that_check_it() -> 
     assert wrong == []
 
 
+def _unseen_writes(tree: ast.Module) -> Iterator[ast.AST]:
+    """Give the writes of a public field that no hook sees.
+
+    ``object.__setattr__(view, "name", ...)``, or an item of a ``__dict__`` set. Not the item of
+    a ``__dict__`` held in a variable: `set_value` writes so.
+    """
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "object.__setattr__":
+            name = node.args[1]
+            if not (
+                isinstance(name, ast.Constant)
+                and isinstance(name.value, str)
+                and (name.value.startswith("_") or name.value == "renderer")
+            ):
+                yield node
+        elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store):
+            if isinstance(node.value, ast.Attribute) and node.value.attr == "__dict__":
+                yield node
+
+
+def test_a_view_s_field_is_set_where_watch_writes_hears_it() -> None:
+    # a write that skips it leaves a saved study with unsaved changes after a callback that
+    # isn't the user's: `set_value` sets a field without its hooks
+    allowed = {
+        "composeui/core/reactivity.py": 1,  # the reader of a field that a method reads
+        "composeui/core/_views/base.py": 1,  # `View.__attrs_post_init__`, as the view is made
+        "composeui/webcore/rendertarget.py": 1,  # the widget's number, no field
+    }
+    found = {
+        path.relative_to(SOURCE).as_posix(): count
+        for path in _python_files(SOURCE / "composeui")
+        if (count := len(list(_unseen_writes(ast.parse(path.read_text(encoding="utf-8"))))))
+    }
+    assert found == allowed
+
+
 def _makefile_targets() -> set[str]:
     text = (ROOT / "Makefile").read_text(encoding="utf-8")
     return {

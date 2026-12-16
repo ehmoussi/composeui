@@ -532,11 +532,54 @@ def _set_watched(
                 _PENDING.reset(batching)
 
 
+#: what to call before a view field changes, by thread, the innermost last (`watch_writes`).
+#: Empty nearly always: a field's write reads it before it calls `tell_change`
+WATCHES: dict[int, list[Callable[[object, str], None]]] = {}
+
+
+@contextmanager
+def watch_writes(watch: Callable[[object, str], None]) -> Generator[None]:
+    """Call `watch(view, name)` before each change that this thread makes to a view field.
+
+    The field still has its old value then. `watch` must not raise: the write would not end.
+    By thread, not in a context variable: a task or a thread started in the block would keep
+    the variable after it.
+    """
+    thread = threading.get_ident()
+    watches = WATCHES.setdefault(thread, [])
+    watches.append(watch)
+    try:
+        yield
+    finally:
+        watches.pop()
+        if len(watches) == 0:
+            del WATCHES[thread]
+
+
+def tell_change(view: object, name: str, value: Any) -> None:
+    """Tell this thread's `watch_writes` that the field `name` of `view` is to get `value`.
+
+    Not when it keeps its value. More strictly than `_differs`: values of other types can be
+    equal and still be saved as other texts, e.g. ``0.0`` and ``-0.0``, or a time in two zones.
+    """
+    watches = WATCHES.get(threading.get_ident())
+    if watches is None:  # another thread's
+        return
+    old = view.__dict__.get(name)
+    if old is value or (type(old) is type(value) and type(old) in (str, int) and old == value):
+        return
+    with untracked():  # what a watch reads isn't an input of the method that sets the field
+        for watch in watches:
+            watch(view, name)
+
+
 def set_value(view: object, name: str, value: Any) -> None:
     """Set the field `name` of `view` without its hooks, e.g. from another field's hook.
 
     The reactive methods that read it run again, as after a write of the field.
     """
+    if WATCHES:
+        tell_change(view, name, value)
     values = view.__dict__
     old = values.get(name)
     values[name] = value

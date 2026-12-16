@@ -34,9 +34,11 @@ from typing_extensions import ParamSpec, dataclass_transform, override
 from composeui.core.jobs import Jobs, Task, _check_main_thread
 from composeui.core.model import Model, RefusedError
 from composeui.core.reactivity import (
+    WATCHES,
     register_types,
     register_view_class,
     set_value,
+    tell_change,
 )
 from composeui.core.registry import RendererType, create_renderer
 from composeui.core.renderer import Renderer, RendererContainer
@@ -467,8 +469,11 @@ def _fixed(value: Any, field: str) -> Any:
 def _fix_collections(instance: View, attribute: Any, value: Any) -> Any:
     """Set a list or a dict as a `FixedList` or `FixedDict` (a hook of every view field).
 
-    Not in a private field: the view's own code may change it in place.
+    Not in a private field: the view's own code may change it in place. It's the first hook
+    of each field, so it also tells `watch_writes` of the change.
     """
+    if WATCHES:
+        tell_change(instance, attribute.name, value)
     if attribute.name.startswith("_"):
         return value
     return _fixed(value, f"{type(instance).__name__}.{attribute.name}")

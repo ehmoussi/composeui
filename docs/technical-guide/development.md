@@ -325,6 +325,9 @@ files, and delete `js/vendor/`.
   without the widget reporting it. Qt blocks the widget's signals in `refresh_attribute`, but
   not the signals of a child widget, such as the line edit of a date field. Textual sets the
   value under `prevent(...)` through a method of the widget, such as `ComposeInput.set_value`.
+- Set a view's field without its hooks with `set_value` (`core/reactivity.py`) only, never with
+  `object.__setattr__` or the view's `__dict__`: a write that `watch_writes` doesn't hear leaves
+  a saved study with unsaved changes after a callback that isn't the user's.
 - In `webcore`, build HTML with `Html(template).format(...)` from `webcore/markup.py`, which
   escapes every value that is not `Markup` itself, never with an f-string. `Html` is a
   `Markup` that reads each template once: `Markup(template).format` reads it again at each

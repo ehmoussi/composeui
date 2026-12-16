@@ -224,6 +224,9 @@ docs/            # user guide, examples guide, technical guide; Sphinx site (con
   without the widget reporting it. Qt blocks the widget's signals in `refresh_attribute`, but
   not a child widget's, such as a date field's line edit. Textual sets the value under
   `prevent(...)` through a widget method, such as `ComposeInput.set_value`.
+- Set a view's field without its hooks with `set_value` (`core/reactivity.py`) only, never with
+  `object.__setattr__` or the view's `__dict__`: a write that `watch_writes` doesn't hear leaves
+  a saved study with unsaved changes after a callback that isn't the user's.
 - In `webcore`, build HTML with `Html(template).format(...)` (`webcore/markup.py`), which
   escapes every value, never an f-string (see the `web-security` skill). `Html` is a `Markup`
   that reads each template once: `Markup(template).format` reads it again at each call.

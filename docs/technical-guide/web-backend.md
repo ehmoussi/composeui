@@ -184,19 +184,20 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   counts with those it saw, under its own lock, at each event (`_respond`), poll and full page
   (`_catch_up`), and emits the `changed` of each table that moved, once. It does so in a batch
   of its own, before the event's, so that a study without unsaved changes stays so
-  (`Jobs._keep_saved`). This reads the whole study, so when none of these `changed` has a
-  callback, the session emits nothing and doesn't read it. A `SourceTableView` that shows a table
-  connects one. Qt and Textual do the same on a timer of `FOLLOW_SECONDS`. While
-  no job runs and no task repeats, its poller fetches `/_composeui/jobs?follow` every
-  `FOLLOW_POLL_MS` (`follows_only`). This fetch isn't the user's. It takes the session with
-  `SessionStore.peek`, which neither wakes a session on disk nor counts as a use, and counts a
-  use (`visit`) only if `MainView.keeps_live` says so. Without its session in memory, or for a
-  page of an older session, the answer replaces the poller with a notice that asks nothing
-  (`follow_stopped_response`): the session went to disk or ended without the user, who would
-  otherwise trust a page that no longer changes. Its link reloads the page, and the next click
-  opens the session as any other request does. The notice is in the server's language, not
-  the session's: no session answers it. These fetches stay out of uvicorn's access log
-  (`_is_logged`), as a `--reload` server's pages' asks do.
+  (`Jobs._keep_saved`). This reads the whole study twice, but only when a callback changes a field
+  of the study (see ["View state"](architecture.md#view-state)). A `SourceTableView` that shows
+  the other session's rows changes none, nor does a `LabelView`'s text. New `rows` of a
+  `TableView`, or new `series` of a chart, do. Qt and Textual do the same on a timer of
+  `FOLLOW_SECONDS`. While no job runs and no task repeats, its poller fetches
+  `/_composeui/jobs?follow` every `FOLLOW_POLL_MS` (`follows_only`). This fetch isn't
+  the user's. It takes the session with `SessionStore.peek`, which neither wakes a session on disk
+  nor counts as a use, and counts a use (`visit`) only if `MainView.keeps_live` says so. Without
+  its session in memory, or for a page of an older session, the answer replaces the poller with a
+  notice that asks nothing (`follow_stopped_response`): the session went to disk or ended without
+  the user, who would otherwise trust a page that no longer changes. Its link reloads the page,
+  and the next click opens the session as any other request does. The notice is in the server's
+  language, not the session's: no session answers it. These fetches stay out of uvicorn's access
+  log (`_is_logged`), as a `--reload` server's pages' asks do.
 - **A poll, not a push.** Server-Sent Events or a websocket would keep a connection open in
   every tab. Over HTTP/1.1, which uvicorn serves, a browser opens at most 6 connections to a
   server, for all its tabs together. An open connection would also keep its session from going

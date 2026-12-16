@@ -1791,12 +1791,11 @@ class Jobs:
         callbacks start are the study's too.
         """
         main_view = self._main_view()
-        is_saved = main_view is not None and main_view._is_saved()  # noqa: SLF001 (the main view's study, which only the core and backends keep)
-        with starting_study(self):
+        keeping_saved = (
+            contextlib.nullcontext() if main_view is None else main_view._keeping_saved()  # noqa: SLF001 (the main view's study, which only the core and backends keep)
+        )
+        with keeping_saved, starting_study(self):
             deliver()
-        if is_saved:
-            assert main_view is not None  # saved
-            main_view._mark_saved()  # noqa: SLF001 (the main view's study, which only the core and backends keep)
 
     def _abort(self, job: Job[Any, Any]) -> None:
         """Clear a programming error's runtime state without emitting a business failure."""
