@@ -851,6 +851,10 @@ dialog.form.name.text = "Main pipe"
   another folder in the table.
 - **The form keeps its values.** The app reads them once the user accepts, or fills them
   before `open()`.
+- **Opening checks the errors again.** A value set by code runs no check. So `open()` runs
+  again each check that shows an error, and the error goes if the new value is good. The
+  other checks do not run: an empty form opens without errors. To check every value at the
+  opening, call `form.check()` before `open()`.
 
 In [`src/examples/pipecatalogue.py`](../../src/examples/pipecatalogue.py), the Edit button of
 each pipe changes the pipe in a form dialog.
@@ -974,7 +978,7 @@ dialog.accepted.connect(lambda: print("Saved"))
 - **The checks.** A check returns the message to show, or `None` when it passes. It runs
   again whenever one of the signals given to `add_check` emits, and `validate` runs the
   checks now. A value set by code emits no signal, but OK and the checking buttons run the
-  checks anyway.
+  checks anyway. If a check failed, the next `open()` runs the checks again too.
 - **The message stays in the dialog.** While a check fails, its message shows above the
   buttons (`log_view`), and the user cannot press OK. The message goes once the value is
   fixed: the dialog does not close and open again.

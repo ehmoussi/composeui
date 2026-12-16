@@ -325,7 +325,7 @@ class OkCancelDialogView(DialogView):
         (`FormView.add_validator`), but about any view the dialog shows. It doesn't run
         now: call `validate` for a first check. OK runs every check. Give the signals of
         what the user changes to fix the value: a failing check disables OK until it runs
-        again, and without a signal, only a call to `validate` runs it.
+        again, and without a signal, only a call to `validate` or the next opening runs it.
         """
         self._checks.append(validator)
         for signal in signals:
@@ -411,12 +411,17 @@ class OkCancelDialogView(DialogView):
 
     @override
     def open(self) -> None:
-        """Show the dialog, without the message of an earlier answer."""
-        self._forget_answer()
+        """Show the dialog, without the message of an earlier answer.
+
+        Its own checks run again if one failed: the app can have set new values since.
+        """
+        self._is_refused = False
+        if self._shows_answer or self.has_failing_check:
+            self.validate()
         super().open()
 
     def _forget_answer(self) -> None:
-        # a new answer, or a new opening: the message of the checks, as they last ran
+        # a new answer: the message of the checks, as they last ran
         self._is_refused = False
         if self._shows_answer:
             self.validate()
@@ -447,7 +452,8 @@ class TypedFormDialogView(OkCancelDialogView, Generic[FormT]):
     be pressed while a check of the form fails (`is_accept_enabled`). Accepting runs every
     check first, even one the user hasn't triggered yet, and the dialog stays open while
     one fails. The answer comes through `accepted` or `rejected`. The form keeps its
-    values, for the app to read, or to fill before opening the dialog again.
+    values, for the app to read, or to fill before opening the dialog again. `open` runs
+    again the checks that show an error, since the new values can pass them.
     """
 
     _renderer_key = "form_dialog"
@@ -484,7 +490,13 @@ class TypedFormDialogView(OkCancelDialogView, Generic[FormT]):
 
     @override
     def open(self) -> None:
-        """Show the dialog, OK as the form's checks last left it."""
+        """Show the dialog, once the checks that show an error ran again.
+
+        A value set by code runs no check: an error left from the last opening can be about
+        a value replaced since. The other checks don't run, so an empty form opens without
+        errors.
+        """
+        self.form._check_errors_again()  # noqa: SLF001 (the dialog's form)
         self._follow_form()
         super().open()
 

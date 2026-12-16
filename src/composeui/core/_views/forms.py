@@ -569,13 +569,23 @@ class FormView(View):
                 row.run_validator()
         self.validate()
 
+    def _check_errors_again(self) -> None:
+        """Run again each check that shows an error, in the order of `check`, and no other."""
+        for row in self.field_rows:
+            if isinstance(row, FormView):
+                row._check_errors_again()  # noqa: SLF001 (a nested form)
+            elif _shows_error(row):
+                row.run_validator()
+        if _shows_error(self.log_view):
+            self.validate()
+
     @property
     def is_valid(self) -> bool:
         """Whether no check shown fails: a row's own, the form's, or a nested form's.
 
         As last checked: a check that hasn't run yet passes (see `check`).
         """
-        if self.log_view.log_type is LogType.ERROR and self.log_view.log_message != "":
+        if _shows_error(self.log_view):
             return False
         return all(
             row.is_valid if isinstance(row, FormView) else not row.is_invalid
@@ -594,6 +604,11 @@ class FormView(View):
         path = paths[0]
         for parent, child in zip(path, path[1:]):
             parent._show_view(child)  # noqa: SLF001 (View's hook for this)
+
+
+def _shows_error(log: LogMixin) -> bool:
+    """Tell whether the message of `log` is an error, such as a failing check's."""
+    return log.log_type is LogType.ERROR and log.log_message != ""
 
 
 def _rows_in(view: View, *, hidden: bool) -> list[tuple[list[View], Union[FormRowView, FormView]]]:
@@ -619,7 +634,7 @@ def _failing_paths(form: FormView) -> list[list[View]]:
     A form fails with its message shown. A row in a hidden view counts for none.
     """
     paths: list[list[View]] = []
-    if form.log_view.log_type is LogType.ERROR and form.log_view.log_message != "":
+    if _shows_error(form.log_view):
         paths.append([form])
     for parents, row in _rows_in(form, hidden=False):
         if isinstance(row, FormView):
