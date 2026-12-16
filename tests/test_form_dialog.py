@@ -19,6 +19,7 @@ from composeui.core.view import (
     GridView,
     HorizontalView,
     LabelRowInputView,
+    LogType,
     SplitterView,
     TabPage,
     TabView,
@@ -391,3 +392,51 @@ def test_cancel_leaves_the_record_alone_and_the_dialog_is_not_study_data(
     path = tmp_path / "study.pipe"
     view.save_state(path)
     assert "edit_dialog" not in json.loads(path.read_text())
+
+
+@define_view
+class NestedNameForm(FormView):
+    pipe: NameForm = attrs.Factory(NameForm)
+
+
+def test_opening_again_drops_the_errors_of_values_the_app_replaced() -> None:
+    dialog = FormDialogView(form=NestedNameForm())
+    assert isinstance(dialog.form, NestedNameForm)
+    name = dialog.form.pipe.name
+    dialog.form.add_validator(lambda: "Taken" if name.text == "" else None, rows=(name,))
+    dialog.open()
+    dialog.accept()  # refused: the row's own check fails, and the outer form's
+    dialog.reject()
+    assert not dialog.form.is_valid
+
+    name.text = "Main pipe"  # set by code: no signal runs the checks
+    dialog.open()
+
+    assert name.log_message == ""
+    assert not dialog.form.log_view.is_visible
+    assert not name.is_invalid
+    assert dialog.can_accept
+
+
+def test_opening_again_keeps_the_error_of_a_value_still_wrong_and_runs_no_other_check() -> None:
+    dialog = EditPipeDialog()
+    dialog.open()
+    dialog.form.name.text_edited.emit("")  # the name's check alone runs, and fails
+    dialog.reject()
+
+    dialog.open()
+
+    assert dialog.form.name.log_message == "A name is mandatory"
+    assert dialog.form.length.log_message == ""  # wrong too, but never checked
+    assert not dialog.can_accept
+
+
+def test_opening_keeps_what_the_app_tells_in_a_row_that_shows_no_error() -> None:
+    dialog = EditPipeDialog()
+    dialog.form.name.log_type = LogType.INFO
+    dialog.form.name.log_message = "Shown in the catalogue"
+
+    dialog.open()
+
+    assert dialog.form.name.log_message == "Shown in the catalogue"
+    assert dialog.can_accept

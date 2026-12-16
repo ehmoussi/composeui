@@ -365,6 +365,34 @@ def test_a_dialog_s_failing_check_shows_and_blocks_ok_and_its_checking_buttons()
     assert view.answers == ["apply", "accepted"]
 
 
+def test_opening_again_runs_the_dialog_s_failing_checks_on_the_values_set_since() -> None:
+    dialog = SettingsMainView().settings
+    dialog.open()
+    _clear_folder(dialog)
+    dialog.reject()
+
+    dialog.open()  # the folder still empty
+    assert dialog.log_view.log_message == f"- {NO_FOLDER}"
+    assert not dialog.can_accept
+    dialog.reject()
+
+    dialog.content.folder.text = "out"  # set by code: no signal runs the check
+    dialog.open()
+    assert not dialog.log_view.is_visible
+    assert dialog.can_accept
+    assert not dialog.apply.is_blocked
+
+
+def test_a_dialog_opens_without_running_the_checks_that_haven_t_failed() -> None:
+    dialog = SettingsMainView().settings
+    dialog.content.folder.text = ""
+
+    dialog.open()
+
+    assert not dialog.log_view.is_visible
+    assert dialog.can_accept
+
+
 def test_ok_and_a_checking_button_run_the_checks_a_change_hasn_t_run() -> None:
     """A value set by code emits nothing: clicking checks it anyway."""
     view = SettingsMainView()
