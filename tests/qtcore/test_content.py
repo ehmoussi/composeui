@@ -191,6 +191,40 @@ def test_a_console_adds_its_lines_scrolled_to_its_end_unless_the_user_scrolled_u
     assert console.toPlainText() == "New run"
 
 
+def test_a_console_resized_follows_its_end_only_if_it_did_before(qtbot: QtBot) -> None:
+    view = RunMainView()
+    view.output.max_lines = 1000  # no line dropped: new lines move the end
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 600)
+    window.show()
+    qtbot.waitExposed(window)
+    box = _widget(view.output)
+    assert isinstance(box, QConsoleBox)
+    bar = box.text.verticalScrollBar()
+
+    def resize(height: int) -> None:
+        before = box.text.height()
+        window.resize(800, height)
+        qtbot.waitUntil(lambda: box.text.height() != before)
+
+    for _ in range(3):
+        view.run.clicked.emit()
+    assert bar.value() == bar.maximum()
+    resize(300)
+    assert bar.value() == bar.maximum()
+    view.run.clicked.emit()
+    assert bar.value() == bar.maximum()
+
+    # the user reads a little above the end, which a taller console shows
+    bar.setValue(bar.maximum() - 3)
+    resize(600)
+    assert bar.value() == bar.maximum()
+    view.run.clicked.emit()
+    assert bar.value() < bar.maximum()
+
+
 def test_a_console_is_as_tall_as_its_height_or_else_takes_the_spare_height(
     qtbot: QtBot,
 ) -> None:
