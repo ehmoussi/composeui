@@ -2443,10 +2443,12 @@ def test_a_cell_being_edited_stays_open_once_its_table_is_built_again_on_the_sam
     assert [name for name in values if name in {"Kitchen", "Hall"}] == ([] if changed else ["Hall"])
 
 
-@pytest.mark.parametrize("changed", [False, True])
-def test_a_cell_s_list_of_the_server_s_files_stays_open_once_built_again_on_the_same_rows(
-    left_pages: tuple[WebSession, PipePage], tmp_path: Path, *, changed: bool
+@pytest.mark.parametrize("is_left", [False, True])
+@pytest.mark.parametrize("changed", ["nothing", "another row", "its row", "the order"])
+def test_a_cell_s_list_of_the_server_s_files_closes_once_its_row_moves_or_changes(
+    left_pages: tuple[WebSession, PipePage], tmp_path: Path, changed: str, *, is_left: bool
 ) -> None:
+    """The path picked would go to another row. A job that changes other rows leaves it open."""
     session, page = left_pages
     table = page.rooms
     (tmp_path / "plans").mkdir()
@@ -2459,14 +2461,24 @@ def test_a_cell_s_list_of_the_server_s_files_stays_open_once_built_again_on_the_
     )
     session.handle_event(table_id, "browse-folder", {"name": "plans"})
 
-    _leave_for_long(session)
-    if changed:
-        table.rows = [["Attic", ""], *table.rows]
+    if is_left:
+        _leave_for_long(session)
+    rows = {
+        "nothing": [["Kitchen", ""], ["Hall", ""]],
+        "another row": [["Attic", ""], ["Hall", ""]],
+        "its row": [["Kitchen", ""], ["Attic", ""]],
+        "the order": [["Attic", ""], ["Kitchen", ""], ["Hall", ""]],
+    }[changed]
+    table.rows = rows
     _show_pages(session, "pipe")
 
     renderer = table.renderer
     assert isinstance(renderer, WebTableRenderer)
-    assert _shows_files(renderer) != changed
-    if not changed:
-        session.handle_event(table_id, "browse-file", {"name": "hall.pdf"})
-        assert table.rows[1] == ["Hall", str(tmp_path.resolve() / "plans" / "hall.pdf")]
+    stays = changed in {"nothing", "another row"}
+    assert _shows_files(renderer) == stays
+    if not stays:
+        table.rows = [["Kitchen", ""], ["Hall", ""]]
+        assert not _shows_files(renderer)  # the row back in its place doesn't open it again
+    session.handle_event(table_id, "browse-file", {"name": "hall.pdf"})  # on its way already
+    plan = str(tmp_path.resolve() / "plans" / "hall.pdf")
+    assert [row[1] for row in table.rows if row[1] != ""] == ([plan] if stays else [])
