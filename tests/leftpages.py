@@ -26,6 +26,7 @@ from composeui.core.view import (
     TableView,
     TabPage,
     TabView,
+    TextEditorView,
     VerticalView,
     View,
     child,
@@ -154,6 +155,7 @@ class PipePage(PageView):
     readings: SourceTableView = Factory(SourceTableView)
     flow: ChartView = Factory(ChartView)
     log: ConsoleView = Factory(ConsoleView)
+    script: TextEditorView = Factory(TextEditorView)
     plan: FilePathInputView = Factory(FilePathInputView)
     photo: FileUploadView = Factory(FileUploadView)
 

@@ -1666,6 +1666,8 @@
   /* a phone turned, a pane resized: the lines wrap anew */
   var editorSizes = new ResizeObserver(function (entries) {
     entries.forEach(function (entry) {
+      /* one that left the page, with its size: its text's element is gone */
+      if (!entry.target.isConnected) return;
       syncEditor(/** @type {HTMLTextAreaElement} */ (entry.target));
     });
   });

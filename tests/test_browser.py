@@ -8636,6 +8636,23 @@ def test_a_large_table_whose_widgets_were_freed_comes_back_where_it_was_scrolled
         _wait_for_rows(page, 400_000)
 
 
+def test_a_text_editor_left_with_its_page_and_back_still_numbers_its_lines(
+    browser: Browser,
+) -> None:
+    """The editor that left the page has no size any more, which the page's script observes."""
+    app = _LeftPagesApp()
+    with (
+        _serve(app.create_starlette_app()) as base_url,
+        browser.new_context(base_url=base_url) as context,
+    ):
+        page = context.new_page()
+        page.goto("/pipe")
+        _show_by_links(page, "Pump", "Pipe")  # `_no_browser_error` fails on a script's error
+        editor = page.locator("[data-text-editor]")
+        editor.press_sequentially("a\nb")
+        expect(page.locator("[data-editor-lines] > span")).to_have_count(2)
+
+
 def test_a_tab_on_a_page_whose_widgets_another_tab_freed_reloads_and_acts_again(
     browser: Browser,
 ) -> None:
