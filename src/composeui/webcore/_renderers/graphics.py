@@ -421,12 +421,7 @@ class _MeshResults:
         self.displacements = MeshDisplacements()
         #: the last fit, and what it fits: the box of a large mesh's cells takes a while to find
         #: again, and each change of the view draws the fragment again. Under the session's lock
-        self._fit: (
-            tuple[
-                Mesh | None, tuple[str, ...], OtherCells, CameraPreset | CameraSide | None, MeshFit
-            ]
-            | None
-        ) = None
+        self._fit: tuple[Mesh | None, NDArray[Any] | None, tuple[Any, ...], MeshFit] | None = None
 
     def fit(
         self,
@@ -434,14 +429,22 @@ class _MeshResults:
         groups: tuple[str, ...],
         other_cells: OtherCells,
         camera: CameraPreset | CameraSide | None,
+        deformation: tuple[NDArray[Any], float] | None,
     ) -> MeshFit:
         """Get `mesh_fit` of these values, the one kept if they didn't change."""
-        key = (mesh, groups, other_cells, camera)
+        displacement, scale = (None, None) if deformation is None else deformation
+        inputs = (groups, other_cells, camera, scale)
         kept = self._fit
-        # the mesh by identity: a mesh has no equality
-        if kept is None or kept[0] is not mesh or kept[1:4] != key[1:]:
-            kept = self._fit = (*key, mesh_fit(*key))
-        return kept[4]
+        # the mesh and the displacement by identity: a mesh has no equality, and an array
+        # compares its values
+        if kept is None or kept[0] is not mesh or kept[1] is not displacement or kept[2] != inputs:
+            fit = mesh_fit(mesh, groups, other_cells, camera, deformation)
+            kept = self._fit = (mesh, displacement, inputs, fit)
+        return kept[3]
+
+    def drop_fit(self) -> None:
+        """Let go of the last fit, with its mesh and displacement, while no fit shows."""
+        self._fit = None
 
     def geometry(
         self, version: str, mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells
@@ -642,6 +645,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         view = self._view
         camera = view.camera
         if isinstance(camera, MeshCamera):
+            self._results.drop_fit()
             return {
                 "camera": {
                     "position": camera.position,
@@ -650,7 +654,14 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
                 },
                 "fit": None,
             }
-        fit = self._results.fit(view.mesh, tuple(view.shown_groups), view.other_cells, camera)
+        displacement = self._results.displacements.displacement(view.mesh, view.deformation)
+        fit = self._results.fit(
+            view.mesh,
+            tuple(view.shown_groups),
+            view.other_cells,
+            camera,
+            None if displacement is None else (displacement, view.deformation_scale),
+        )
         return {
             "camera": None,
             "fit": {

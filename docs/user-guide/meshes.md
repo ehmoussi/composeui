@@ -214,7 +214,7 @@ def show_result(view: MeshView, path: str) -> None:
   seen from the side of +x, -y and +z, or from +z for a flat mesh. They take 90% of the view's
   width or height, whichever they reach first. With `OtherCells.HIDDEN`, the view fits the shown
   groups alone; otherwise, the whole mesh. It fits again when the mesh, the shown groups,
-  `other_cells` or the view's size changes.
+  `other_cells`, the [deformation](#deformation), its scale or the view's size changes.
 - **Preset views.** Set `camera` to a `CameraPreset` to fit the cells from one side, for buttons
   such as Front, Top and Iso. `CameraPreset.FRONT` looks from -y, `BACK` from +y, `LEFT` from
   -x and `RIGHT` from +x, with +z up. `TOP` looks from +z and `BOTTOM` from -z, with +y up.
@@ -223,25 +223,26 @@ def show_result(view: MeshView, path: str) -> None:
 - **Your own camera.** Set `camera` to a `MeshCamera(position=..., focal_point=...,
   view_up=...)`: where the camera stands, the point it looks at, and the direction that is
   up on screen, (0, 0, 1) by default. `view_up` must point across the line from `position` to
-  `focal_point`: for a camera above the mesh, give (0, 1, 0). A new mesh, other groups or
-  another size then keep the camera. To fit the mesh again, set `camera` to `None`, or call
-  `fit_camera()`.
+  `focal_point`: for a camera above the mesh, give (0, 1, 0). A new mesh, other groups, a
+  deformation or another size then keep the camera. To fit the mesh again, set `camera` to
+  `None`, or call `fit_camera()`.
 - **Fit again from the user's side.** `view.fit_camera()` fits the cells drawn again, from the
-  side that the camera looks from. Call it when the shown groups or `other_cells` change after
-  the user turned the mesh: only the camera's distance and the point it looks at change. It sets
-  `camera` to the camera's `CameraSide`, which `MeshCamera.side()` gives, and the view then fits
-  again as it does for a preset. The fit is on the shown groups with `OtherCells.HIDDEN` only,
-  as the automatic fit is. With `None`, a preset or a side, the view fits already: the call
-  changes nothing. `camera_changed` doesn't emit. As for any fit, a move of the user's that
-  hasn't ended yet wins over it, on each backend: see "The user's camera" below.
+  side that the camera looks from. Call it when the shown groups, `other_cells` or the deformation
+  change after the user turned the mesh: only the camera's distance and the point it looks at
+  change. It sets `camera` to the camera's `CameraSide`, which `MeshCamera.side()` gives, and the
+  view then fits again as it does for a preset. The fit is on the shown groups with
+  `OtherCells.HIDDEN` only, as the automatic fit is. With `None`, a preset or a side, the view
+  fits already: the call changes nothing. `camera_changed` doesn't emit. As for any fit, a move of
+  the user's that hasn't ended yet wins over it, on each backend: see "The user's camera" below.
 - **Your own side.** Set `camera` to a `CameraSide(direction=..., view_up=...)` to fit the
   cells from any side: the direction from the cells' center to the camera, of any length, and
   the direction that is up on screen, (0, 0, 1) by default. `view_up` must point across
   `direction`. For example, `view.camera = CameraSide(direction=(1, -2, 1))`.
 - **Cameras for a square view.** `MeshView.fitted_camera(mesh)` and
   `MeshView.preset_camera(mesh, preset)` give a `MeshCamera` that shows the whole mesh in a
-  view as wide as high: from the side of the automatic fit, or from the side of `preset`. Use
-  them to compute a camera, such as one that the app moves from.
+  view as wide as high: from the side of the automatic fit, or from the side of `preset`. They
+  show the mesh as it is, without the view's deformation. Use them to compute a
+  camera, such as one that the app moves from.
 - **The user's camera.** The user rotates the mesh with the left button, pans with the
   middle button, and zooms with the wheel. On the web, the user can also rotate the mesh with
   the arrow keys and zoom with + and -, once the view has the focus. When the move ends,
@@ -457,9 +458,12 @@ view = MeshView(
 - **With a field and groups.** The deformation moves the cells of the shown groups and the other
   cells. A field colors the deformed mesh as it colors the mesh. The deformation and the field
   shown can be the same field or two others.
-- **The fit.** The automatic fit and the preset views fit the mesh as it is, not deformed: the
-  view doesn't move when the scale changes. A large scale can move the mesh past the edges of the
-  view. The user then zooms out, or the app sets `camera` again.
+- **The fit.** The automatic fit, the preset views and a `CameraSide` fit the deformed mesh, again
+  at each change of the deformation or of its scale: the deformed shape stays whole and centered,
+  and the camera moves away as it grows. The side of the automatic fit is the one of the mesh as
+  it is: a flat mesh that bends out of its plane stays seen from +z. A `MeshCamera`, such as the
+  user's after a move, stays: call `fit_camera()` to fit the deformed mesh from its side. To keep
+  the view still while the scale changes, set `camera` to a `MeshCamera`.
 
 ## The image of the view
 
@@ -497,7 +501,7 @@ the other built-in text. A disabled view disables its button too.
   sends the field again, not the surface. A field on the cells' corners sends a number per
   corner of each face: a surface of 2,000,000 triangles sends 24 MB, which the server makes in
   about 0.3 s. A deformation sends 12 bytes per point of the surface, apart from the surface
-  too, and a change of its scale sends nothing: the browser moves the points. Without a GPU, as
+  too, and a change of its scale sends no points: the browser moves them. Without a GPU, as
   in a virtual machine, the browser turns such a mesh slowly.
 - **Textual** doesn't show a `MeshView`. The other views of the app still show.
 

@@ -775,6 +775,42 @@ def test_a_change_of_deformation_scale_keeps_the_versions_and_another_field_chan
         assert beam_client.get(address, params=params).status_code == 404
 
 
+def test_a_mesh_view_gives_its_page_the_fit_of_the_deformed_mesh(
+    beam: BeamMainView, beam_client: TestClient
+) -> None:
+    view = beam.beam
+    mesh = _fielded_pair()
+    back = MeshField(-mesh.fields["Displacement"].values, on=FieldLocation.POINTS)
+    view.mesh = Mesh(mesh.points, mesh.cells, fields={**mesh.fields, "Back": back})
+    undeformed = _mesh_spec(beam_client, view)["fit"]
+    assert undeformed["focal_point"] == [1, 0.5, 0.5]
+    # the displacement is x along x: the two cubes go from 0 to 2 + scale * 2
+    view.deformation_scale = 1
+    view.deformation = "Displacement"
+    assert _mesh_spec(beam_client, view)["fit"]["focal_point"] == [2, 0.5, 0.5]
+    view.deformation_scale = 4
+    assert _mesh_spec(beam_client, view)["fit"]["focal_point"] == [5, 0.5, 0.5]
+    # another field, at the same scale
+    view.deformation = "Back"
+    assert _mesh_spec(beam_client, view)["fit"]["focal_point"] == [-3, 0.5, 0.5]
+    view.deformation = None
+    assert _mesh_spec(beam_client, view)["fit"] == undeformed
+
+
+def test_a_mesh_view_at_the_user_s_camera_lets_go_of_the_mesh_that_it_fitted_before(
+    beam: BeamMainView, beam_client: TestClient
+) -> None:
+    """A session of a large mesh would keep the old one in memory, as no fit replaces it."""
+    view = beam.beam
+    view.mesh = _fielded_pair()
+    assert _mesh_spec(beam_client, view)["fit"] is not None
+    old = weakref.ref(view.mesh.points)
+    view.camera = MeshCamera(position=(30, -20, 25), focal_point=(10, 2, 2))
+    view.mesh = _pair()
+    assert _mesh_spec(beam_client, view)["fit"] is None
+    assert old() is None
+
+
 def test_a_field_asked_while_its_surfaces_are_made_waits_for_them_rather_than_make_them_again(
     beam: BeamMainView, beam_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

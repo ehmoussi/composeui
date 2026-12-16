@@ -823,6 +823,7 @@ It shows:
   stress takes a diverging scale: blue in compression, red in tension.
 - [deformation](user-guide/meshes.md#deformation): "Deformed" bends the beam by its
   displacement, and "Deformation scale" magnifies it, 20 times by default.
+  The view fits the bent beam unless the user moved the camera.
 - [the user's camera](user-guide/meshes.md#camera-groups-and-edges): when the user stops
   rotating the beam, the sidebar shows where the camera is. "Fit the beam" sets `camera` to
   `None`.
