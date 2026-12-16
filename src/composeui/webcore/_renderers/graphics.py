@@ -340,6 +340,16 @@ def _part_corners(
     return corner_numbers(mesh, corner_cells, points)
 
 
+def _make_geometry(
+    results: _MeshResults,
+    version: str,
+    mesh: Mesh,
+    groups: tuple[str, ...],
+    other_cells: OtherCells,
+) -> bytes:
+    return results.geometry(version, mesh, groups, other_cells).body
+
+
 def _make_field(geometry: Callable[[], _Geometry], mesh: Mesh, coloring: FieldColoring) -> bytes:
     """Get a field's positions in the order of `geometry`, made first if not kept."""
     return _field(geometry(), mesh, coloring)
@@ -357,6 +367,65 @@ def _make_deformation(geometry: Callable[[], _Geometry], displacement: NDArray[A
 
 def _vector_field(form: Mapping[str, str], name: str) -> list[float]:
     return [float(component) for component in form.get(name, "").split(",")]
+
+
+class _MeshResults:
+    """What a mesh view's renderer made, long to make again: the last of each kind.
+
+    Apart from the renderer, which goes with its page (`WebRenderer.kept_state`): a request
+    that makes a geometry meanwhile, outside the session's lock, still leaves it to the next one.
+    """
+
+    def __init__(self) -> None:
+        #: the last geometry made, at its version. Set under `_making`, whole. A field's
+        #: positions are only picked from the coloring kept below: they are made again at each
+        #: request
+        self._geometry: tuple[str, _Geometry] | None = None
+        #: held while a geometry is made, outside the session's lock
+        self._making = threading.Lock()
+        #: read under the session's lock only, with the view
+        self.colorings = FieldColorings()
+        self.displacements = MeshDisplacements()
+        #: the last fit, and what it fits: the box of a large mesh's cells takes a while to find
+        #: again, and each change of the view draws the fragment again. Under the session's lock
+        self._fit: (
+            tuple[
+                Mesh | None, tuple[str, ...], OtherCells, CameraPreset | CameraSide | None, MeshFit
+            ]
+            | None
+        ) = None
+
+    def fit(
+        self,
+        mesh: Mesh | None,
+        groups: tuple[str, ...],
+        other_cells: OtherCells,
+        camera: CameraPreset | CameraSide | None,
+    ) -> MeshFit:
+        """Get `mesh_fit` of these values, the one kept if they didn't change."""
+        key = (mesh, groups, other_cells, camera)
+        kept = self._fit
+        # the mesh by identity: a mesh has no equality
+        if kept is None or kept[0] is not mesh or kept[1:4] != key[1:]:
+            kept = self._fit = (*key, mesh_fit(*key))
+        return kept[4]
+
+    def geometry(
+        self, version: str, mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells
+    ) -> _Geometry:
+        """Get the geometry of these values, whose version it is, the one kept at it if any."""
+        kept = self._geometry
+        if kept is not None and kept[0] == version:
+            return kept[1]
+        # one at a time: the page asks for the geometry and the field at once, and the field's
+        # request waits for the surfaces that the other makes rather than make them again
+        with self._making:
+            kept = self._geometry
+            if kept is not None and kept[0] == version:
+                return kept[1]
+            geometry = _geometry(mesh, groups, other_cells)
+            self._geometry = (version, geometry)
+            return geometry
 
 
 class WebMeshRenderer(WebRenderer[MeshViewLike]):
@@ -402,30 +471,22 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
                 self._mark_dirty,
             )
         )
-        #: the last geometry made, at its version: a large mesh takes a while to make again.
-        #: Set under `_making`, whole. A field's positions are only picked from the coloring
-        #: kept below: they are made again at each request
-        self._geometry: tuple[str, _Geometry] | None = None
-        #: held while a geometry is made, outside the session's lock
-        self._making = threading.Lock()
-        #: read under the session's lock only, with the view
-        self._colorings = FieldColorings()
-        self._displacements = MeshDisplacements()
-        #: the last fit, and what it fits: the box of a large mesh's cells takes a while to find
-        #: again, and each change of the view draws the fragment again. Under the session's lock
-        self._fit: tuple[
-            Mesh | None, tuple[str, ...], OtherCells, CameraPreset | CameraSide | None, MeshFit
-        ] = (
-            None,
-            (),
-            OtherCells.HIDDEN,
-            None,
-            mesh_fit(None, (), OtherCells.HIDDEN, None),
-        )
+        self._results = _MeshResults()
+
+    @override
+    def kept_state(self) -> object | None:
+        mesh = self._view.mesh
+        return None if mesh is None else (mesh, self._results)
+
+    @override
+    def restore_state(self, state: Any) -> None:
+        mesh, results = state
+        if mesh is self._view.mesh:  # else another one's, which would stay in memory with them
+            self._results = results
 
     def _coloring(self) -> FieldColoring | None:
         view = self._view
-        return self._colorings.coloring(
+        return self._results.colorings.coloring(
             view.mesh,
             view.shown_field,
             view.shown_component,
@@ -464,7 +525,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         """
         view = self._view
         mesh = view.mesh
-        displacement = self._displacements.displacement(mesh, view.deformation)
+        displacement = self._results.displacements.displacement(mesh, view.deformation)
         if mesh is None or displacement is None:
             return None
         assert view.deformation is not None  # a displacement comes of a field
@@ -547,12 +608,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
                 },
                 "fit": None,
             }
-        key = (view.mesh, tuple(view.shown_groups), view.other_cells, camera)
-        kept = self._fit
-        # the mesh by identity: a mesh has no equality
-        if not (key[0] is kept[0] and key[1:] == kept[1:4]):
-            kept = self._fit = (*key, mesh_fit(*key))
-        fit = kept[4]
+        fit = self._results.fit(view.mesh, tuple(view.shown_groups), view.other_cells, camera)
         return {
             "camera": None,
             "fit": {
@@ -626,29 +682,8 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         if mesh is None or _geometry_version(mesh, view.shown_groups, view.other_cells) != version:
             return None
         return functools.partial(
-            self._make_geometry, version, mesh, tuple(view.shown_groups), view.other_cells
+            _make_geometry, self._results, version, mesh, tuple(view.shown_groups), view.other_cells
         )
-
-    def _make_geometry(
-        self, version: str, mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells
-    ) -> bytes:
-        return self._geometry_at(version, mesh, groups, other_cells).body
-
-    def _geometry_at(
-        self, version: str, mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells
-    ) -> _Geometry:
-        kept = self._geometry
-        if kept is not None and kept[0] == version:
-            return kept[1]
-        # one at a time: the page asks for the geometry and the field at once, and the field's
-        # request waits for the surfaces that the other makes rather than make them again
-        with self._making:
-            kept = self._geometry
-            if kept is not None and kept[0] == version:
-                return kept[1]
-            geometry = _geometry(mesh, groups, other_cells)
-            self._geometry = (version, geometry)
-            return geometry
 
     def field(self, version: str) -> Callable[[], bytes] | None:
         """Get what makes the field's positions at `version`; None if the view shows another.
@@ -665,7 +700,9 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         geometry_version = _geometry_version(mesh, view.shown_groups, view.other_cells)
         return functools.partial(
             _make_field,
-            functools.partial(self._geometry_at, geometry_version, mesh, groups, view.other_cells),
+            functools.partial(
+                self._results.geometry, geometry_version, mesh, groups, view.other_cells
+            ),
             mesh,
             coloring,
         )
@@ -684,7 +721,9 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
         groups = tuple(view.shown_groups)
         return functools.partial(
             _make_deformation,
-            functools.partial(self._geometry_at, geometry_version, mesh, groups, view.other_cells),
+            functools.partial(
+                self._results.geometry, geometry_version, mesh, groups, view.other_cells
+            ),
             displacement,
         )
 

@@ -7,6 +7,7 @@ import math
 import struct
 import sys
 import threading
+import weakref
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -15,6 +16,7 @@ pytest.importorskip("starlette")
 # Starlette's test client: httpx2, which needs Python 3.11, or httpx before it
 pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
+from composeui.core._views import meshes
 from composeui.core._views.meshes import mesh_surface
 from composeui.core.chartcolors import SERIES_COLORS
 from composeui.core.colorscale import ColorScale
@@ -30,9 +32,11 @@ from composeui.core.view import (
     OtherCells,
 )
 from composeui.webcore._renderers import graphics
+from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebApplication
+from tests.leftpages import LeftPagesMainView
 from tests.maps import MapMainView
-from tests.webcore.support import _Browser, _element, _find, _widget_id
+from tests.webcore.support import _Browser, _element, _find, _show_pages, _widget_id
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -168,7 +172,12 @@ def _fielded_pair() -> Mesh:
 
 
 def _mesh_spec(client: TestClient, view: MeshView) -> dict[str, Any]:
-    figure = _element(client.get("/").text, _widget_id(view.renderer))
+    return _spec_in(client.get("/").text, view)
+
+
+def _spec_in(page: str, view: MeshView) -> dict[str, Any]:
+    """Get what `page` gives its script of the mesh of `view`."""
+    figure = _element(page, _widget_id(view.renderer))
     attributes = next(attrs for _tag, attrs in figure.descendants if "data-mesh" in attrs)
     spec = attributes["data-mesh"]
     assert spec is not None
@@ -773,3 +782,99 @@ def test_a_field_asked_while_its_surfaces_are_made_waits_for_them_rather_than_ma
     assert made == ["geometry"]
     _decoded, positions = _field_body(beam_client, view)
     assert np.frombuffer(bodies["field"], dtype="<f4").tolist() == positions.tolist()
+
+
+@pytest.fixture
+def left_mesh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[tuple[WebSession, MeshView, list[str]]]:
+    """Get a mesh on a page that its session frees, and what the server makes of it, in order."""
+    pytest.importorskip("numpy")
+    made: list[str] = []
+
+    def count(module: Any, name: str) -> None:
+        make = getattr(module, name)
+
+        def counted(*arguments: Any) -> Any:
+            made.append(name.lstrip("_"))
+            return make(*arguments)
+
+        monkeypatch.setattr(module, name, counted)
+
+    count(graphics, "_geometry")
+    count(meshes, "field_coloring")
+    count(meshes, "mesh_displacement")
+    count(graphics, "mesh_fit")
+    main_view = LeftPagesMainView()
+    view = main_view.router.pipe.part
+    view.mesh = _fielded_pair()
+    view.shown_field, view.deformation = "Displacement", "Displacement"
+    session = WebSession(main_view, kept_pages=2)
+    yield session, view, made
+    session.close()
+
+
+def _fetch_mesh(session: WebSession, view: MeshView) -> list[bytes | None]:
+    """Show the page of the mesh, and ask for its geometry, field and deformation, as it does."""
+    spec = _spec_in(_show_pages(session, "pipe"), view)
+    widget_id = _widget_id(view.renderer)
+    return [
+        session.mesh_geometry(widget_id, spec["version"]),
+        session.mesh_field(widget_id, spec["field"]["version"]),
+        session.mesh_deformation(widget_id, spec["deformation"]["version"]),
+    ]
+
+
+def test_what_the_server_made_of_a_mesh_outlives_its_widget_for_the_same_mesh_alone(
+    left_mesh: tuple[WebSession, MeshView, list[str]],
+) -> None:
+    """A large mesh's surfaces, fit, colors and displacements take seconds to make again."""
+    session, view, made = left_mesh
+    before = _fetch_mesh(session, view)
+    each = ["field_coloring", "geometry", "mesh_displacement", "mesh_fit"]
+    assert sorted(made) == each
+
+    _show_pages(session, "pump", "help")
+    assert view.renderer is None
+    assert _fetch_mesh(session, view) == before
+    assert sorted(made) == each
+
+    session.handle_event(_widget_id(view.renderer), "camera", _MOVED)  # no fit to make since
+    _show_pages(session, "pump", "help")
+    assert view.mesh is not None
+    old = weakref.ref(view.mesh.points)
+    view.mesh = _pair()
+    _show_pages(session, "pipe")
+    assert old() is None  # what was made of it goes, the mesh with it
+
+
+def test_a_geometry_made_while_its_page_is_freed_serves_the_page_shown_again(
+    left_mesh: tuple[WebSession, MeshView, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The user leaves a large mesh's page before its surfaces arrived, and comes back."""
+    session, view, made = left_mesh
+    version = _spec_in(_show_pages(session, "pipe"), view)["version"]
+    widget_id = _widget_id(view.renderer)
+    entered, release = threading.Event(), threading.Event()
+    make = graphics._geometry  # noqa: SLF001 (what the route makes, held below)
+
+    def held(*arguments: Any) -> Any:
+        entered.set()
+        assert release.wait(30)
+        return make(*arguments)
+
+    monkeypatch.setattr(graphics, "_geometry", held)
+    bodies: list[bytes | None] = []
+    asking = threading.Thread(
+        target=lambda: bodies.append(session.mesh_geometry(widget_id, version))
+    )
+    asking.start()
+    try:
+        assert entered.wait(30)
+        _show_pages(session, "pump", "help", "pipe")
+    finally:
+        release.set()
+        asking.join(30)
+
+    assert bodies == [session.mesh_geometry(widget_id, version)]
+    assert made.count("geometry") == 1

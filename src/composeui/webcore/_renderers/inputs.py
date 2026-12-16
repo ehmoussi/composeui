@@ -221,6 +221,14 @@ class WebTextEditorRenderer(WebTextAreaRenderer):
         )
 
     @override
+    def kept_state(self) -> object | None:
+        return self._colored
+
+    @override
+    def restore_state(self, state: Any) -> None:
+        self._colored = state  # drawn, or replaced, by the text that the view has now
+
+    @override
     def to_html(self, *, oob: bool = False) -> Markup:
         is_whole, self._is_whole = self._is_whole, False
         if oob and not is_whole:
