@@ -42,6 +42,7 @@ from composeui.textualcore.widgets.composefiltertable import (
     ComposeFilterChip,
     ComposeFilterTable,
 )
+from composeui.textualcore.widgets.composesearchinput import ComposeSearchInput
 from composeui.textualcore.widgets.composestatusbar import ComposeStatusBar
 from examples.pipecatalogue import PipeCatalogueMainView
 from examples.pipeform import PipeMainView
@@ -455,6 +456,29 @@ async def test_a_view_enlarged_by_its_key_takes_the_screen_then_its_place_again(
         await pilot.pause()
         assert app.screen.maximized is None
         assert widget.region == own
+
+
+@pytest.mark.asyncio
+async def test_escape_in_an_enlarged_table_s_search_empties_it_first() -> None:
+    view = EnlargeMainView()
+    app = _app_of(view)
+    table = _widget(view.router.results.table)
+
+    async with app.run_test(size=(80, 40)) as pilot:
+        await pilot.pause()
+        _focus_in(table)
+        await pilot.press("f")
+        search = table.query(ComposeSearchInput).first()
+        search.focus()
+        await pilot.press("R", "u", "n")
+        assert search.value == "Run"
+
+        await pilot.press("escape")
+        assert search.value == ""
+        assert app.screen.maximized is table
+
+        await pilot.press("escape")
+        assert app.screen.maximized is None
 
 
 @pytest.mark.asyncio

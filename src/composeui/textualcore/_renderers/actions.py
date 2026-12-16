@@ -41,6 +41,7 @@ from composeui.textualcore.textualrenderer import (
 )
 from composeui.textualcore.theme import DARK_THEME, LIGHT_THEME
 from composeui.textualcore.widgets.composebutton import ComposeButton
+from composeui.textualcore.widgets.composeenlarge import takes_escape
 from composeui.textualcore.widgets.composemenubutton import (
     ComposeMenuPopup,
     ComposeRibbonPopup,
@@ -456,6 +457,12 @@ class _ComposeUIApp(SharedKeysApp):
         self._bindings.key_to_bindings = {
             key: list(bindings) for key, bindings in self._bindings.key_to_bindings.items()
         }
+
+    @property
+    @override
+    def escape_to_minimize(self) -> bool:
+        # else Textual puts the enlarged widget back before any binding, e.g. its search's
+        return super().escape_to_minimize and not takes_escape(self.screen)
 
     def tick_autosave(self) -> None:
         """Tick the main view's autosave, unless a file action's worker runs.

@@ -189,6 +189,12 @@ async def test_a_content_dialog_shows_its_view_whose_buttons_leave_it_open() -> 
         assert app.screen is screen
         assert str(box.table.get_cell_at(Coordinate(0, 0))) == "beam"
 
+        # a table that could enlarge, in its place: its Escape goes on to the dialog
+        box.table.focus()
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.screen is not screen
+
 
 @pytest.mark.asyncio
 async def test_a_dialog_s_own_buttons_and_check_show_in_textual_and_act_on_their_clicks() -> None:

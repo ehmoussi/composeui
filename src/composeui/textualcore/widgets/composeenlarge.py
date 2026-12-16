@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
+from textual.actions import SkipAction
+from textual.binding import Binding
 from textual.widget import Widget
 from typing_extensions import override
 
 if TYPE_CHECKING:
-    from textual.binding import BindingsMap
+    from textual.binding import BindingsMap, BindingType
     from textual.screen import Screen
 
 #: the key enlarging the widget that has the focus, or one around it, and putting it back
@@ -25,10 +27,11 @@ class Enlargeable(Widget):
     """A widget that Textual can maximize: its key `f` enlarges it over the whole screen.
 
     The same key, or Escape, puts it back: Textual hides the other widgets meanwhile, without
-    moving them. The key shows in the footer, by what it does now, once `set_can_enlarge`
-    allows it. Taken away while enlarged, the widget puts itself back: Textual would keep
-    drawing it. `grow` gives a widget with a height of its own all the rows it gets
-    while enlarged, then its own height again.
+    moving them. Escape goes first to what the widget holds, e.g. a search with text
+    (`takes_escape`). The key shows in the footer, by what it does now, once
+    `set_can_enlarge` allows it. Taken away while enlarged, the widget puts itself back:
+    Textual would keep drawing it. `grow` gives a widget with a height of its own all the
+    rows it gets while enlarged, then its own height again.
     """
 
     DEFAULT_CSS = """
@@ -38,6 +41,7 @@ class Enlargeable(Widget):
         max-height: 100%;
     }
     """
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "restore", show=False)]
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -77,6 +81,12 @@ class Enlargeable(Widget):
         else:
             self.screen.maximize(self, container=False)
 
+    def action_restore(self) -> None:
+        """Put the widget back: Escape, once nothing in it took the key."""
+        if not self.is_maximized:
+            raise SkipAction
+        self.screen.minimize()
+
     def on_mount(self) -> None:
         self._mounted_screen = self.screen
         self.watch(self.screen, "maximized", self._on_maximized, init=False)
@@ -101,6 +111,15 @@ class Enlargeable(Widget):
             text = restore if self.is_maximized else enlarge
             bindings.bind(ENLARGE_KEY, "toggle_enlarge", text)
         self.refresh_bindings()
+
+
+def takes_escape(screen: Screen[object]) -> bool:
+    """Tell whether Escape has a use in the widget that `screen` enlarges, before it goes back."""
+    escape = screen.active_bindings.get("escape")
+    enlarged = screen.maximized
+    return (
+        escape is not None and enlarged is not None and enlarged in escape.node.ancestors_with_self
+    )
 
 
 def put_back_inside(widget: Widget) -> None:
