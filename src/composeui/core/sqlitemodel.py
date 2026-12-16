@@ -1939,11 +1939,13 @@ class DatabaseModel(Model):
     def _take_others_changes(self) -> list[Callable[[], None]]:
         # the other sessions' writes since the last call: one `changed` per table, however
         # many writes
-        return [
-            functools.partial(_emit_logged, table)
-            for handle in self._handles
-            for table in handle.catch_up()
-        ]
+        tables = [table for handle in self._handles for table in handle.catch_up()]
+        # none when nobody hears them: `Jobs._catch_up` reads the whole study around the calls,
+        # at nearly each request while many sessions write. If one is heard, all: its callback
+        # can connect one to a table told after it
+        if not any(table.changed._callbacks for table in tables):  # noqa: SLF001 (whether it has any)
+            return []
+        return [functools.partial(_emit_logged, table) for table in tables]
 
     @override
     def _follows_others(self) -> bool:

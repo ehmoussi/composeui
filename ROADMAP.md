@@ -367,6 +367,12 @@ reproducible.
   web, a move takes 0.40 s with one session and 0.53 s with 4 at once, at the median. Loads no
   longer slow down: the sessions share one database, and 4 load in 9.6 s, as one does
   ([a shared database](benchmarks/README.md#a-shared-database)).
+- **Another session's write to a `shared` database makes each session that listens read its whole
+  study, twice.** A session listens when its app connects a callback to a table's `changed`, or
+  shows the table in a `SourceTableView`. The two reads, around the callbacks, keep the study
+  without unsaved changes. They take about 2 ms in all for 20 pages and 600 fields. The first
+  must stay: without it, a change of the user's could be taken as saved. Done when a table view
+  that only shows the new rows adds no second read, and a removed source no read at all.
 
 ## Stable release (Later)
 

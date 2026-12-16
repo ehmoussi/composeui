@@ -102,8 +102,9 @@ class Model:
     def _take_others_changes(self) -> list[Callable[[], None]]:
         """Take the changes other sessions made since the last call, e.g. to a shared database.
 
-        Each is a call that emits it. On the session's own thread, at its requests or its
-        toolkit's timer (`Jobs._catch_up`): no other session's write calls it.
+        Each is a call that emits it: none when no callback would hear them. On the session's
+        own thread, at its requests or its toolkit's timer (`Jobs._catch_up`): no other
+        session's write calls it.
         """
         return []
 
