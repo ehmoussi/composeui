@@ -20,6 +20,7 @@ from composeui.core._views.base import (
     UI_TEXT,
     EnlargeMixin,
     View,
+    _check_value_format,
     define_view,
 )
 from composeui.core.colorscale import ColorScale
@@ -2088,6 +2089,11 @@ class MeshView(EnlargeMixin, View):
     )
     #: the colors of the field's values
     color_scale: ColorScale = attrs.field(factory=ColorScale.sequential, metadata={OMIT: True})
+    #: how the legend writes the field's values, e.g. "{:.3g}"; "": the digits that tell them
+    #: apart
+    value_format: str = attrs.field(
+        default="", validator=[_check_value_format], metadata={OMIT: True}
+    )
     #: the name of the field on the points, of 2 or 3 components, that moves each point by its
     #: value times `deformation_scale`; None: the points where the mesh has them. A name that
     #: the mesh doesn't have, a field on the cells or their corners, or of another count of

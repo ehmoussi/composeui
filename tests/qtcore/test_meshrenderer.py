@@ -173,6 +173,11 @@ def test_a_mesh_view_names_its_field_and_its_range_in_a_legend_where_vtk_cannot_
     assert widget.legend.title.text() == "Displacement (X)"
     marks = widget.legend.bar.marks
     assert (marks[0][1], marks[-1][1]) == ("-10", "10")
+    view.mesh.value_format = "{:.1f}"
+    marks = widget.legend.bar.marks
+    assert (marks[0][1], marks[-1][1]) == ("-10.0", "10.0")
+    view.mesh.field_range = (-20, 20)  # a new range keeps the format
+    assert widget.legend.bar.marks[-1][1] == "20.0"
     assert widget.legend.bar.colors == list(ColorScale.diverging().colors)
     view.mesh.shown_component = 2  # past the last: the cells in grey, no legend
     assert widget.legend.isHidden()
@@ -823,6 +828,10 @@ def test_a_mesh_view_colors_its_groups_by_a_field_through_the_scale_s_table(qtbo
     scalars = _field_scalars(widget.actors[0])
     assert scalars is not None
     assert sorted(set(scalars)) == [0.0, 0.5, 1.0]
+    view.mesh.value_format = "{:.1e}"
+    assert widget.legend.bar.marks[-1][1] == "2.0e+00"
+    view.mesh.field_range = (0, 4)  # a new range keeps the format
+    assert widget.legend.bar.marks[-1][1] == "4.0e+00"
     view.mesh.shown_field = None
     assert _field_scalars(widget.actors[0]) is None
     assert widget.legend.isHidden()

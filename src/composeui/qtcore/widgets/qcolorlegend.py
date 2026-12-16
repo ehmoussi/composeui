@@ -100,6 +100,12 @@ class QColorLegend(QWidget):
         self.title.setText(title)
         self.title.setVisible(title != "")
 
-    def show_scale(self, scale: ColorScale, low: float | None, high: float | None) -> None:
-        """Show the colors of `scale`, and its ticks from `low` to `high` (see `range`)."""
-        self.bar.set_scale(list(scale.colors), ColorLegendView.marks(scale, low, high))
+    def show_scale(
+        self, scale: ColorScale, low: float | None, high: float | None, value_format: str = ""
+    ) -> None:
+        """Show the colors of `scale`, and its ticks from `low` to `high` (see `range`).
+
+        The ticks are written in `value_format`, or with the digits that tell them apart.
+        """
+        marks = ColorLegendView.marks(scale, low, high, value_format)
+        self.bar.set_scale(list(scale.colors), marks)

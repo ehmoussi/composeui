@@ -529,6 +529,11 @@ def test_a_mesh_view_s_field_gives_its_page_its_colors_and_a_legend_named_by_its
     assert _legend_label(beam_client, view) == "Displacement (Y), 0 to 0"
     view.field_range = (-1, 4)
     assert _legend_label(beam_client, view) == "Displacement (Y), -1 to 4"
+    view.value_format = "{:.1f}"
+    assert _legend_label(beam_client, view) == "Displacement (Y), -1.0 to 4.0"
+    # the image that the page saves too
+    marks = _mesh_spec(beam_client, view)["image"]["legend"]["marks"]
+    assert marks[-1] == [1.0, "4.0"]
     # a component the field lacks: the cells in grey, without a legend
     view.shown_component = 2
     assert _mesh_spec(beam_client, view)["field"]["on"] == "cells"

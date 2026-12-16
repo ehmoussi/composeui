@@ -539,6 +539,7 @@ class ColorLegendViewLike(ViewLike, Protocol):
     title: str
     low: float | None
     high: float | None
+    value_format: str
 
 
 class QtColorLegendRenderer(QtWidgetRenderer[ColorLegendViewLike, QColorLegend]):
@@ -550,6 +551,7 @@ class QtColorLegendRenderer(QtWidgetRenderer[ColorLegendViewLike, QColorLegend])
                 "title": self._refresh_title,
                 "low": self._refresh_low,
                 "high": self._refresh_high,
+                "value_format": self._refresh_value_format,
             }
         )
 
@@ -563,7 +565,7 @@ class QtColorLegendRenderer(QtWidgetRenderer[ColorLegendViewLike, QColorLegend])
     def _refresh_scale(
         view: ColorLegendViewLike, rendered_object: QColorLegend, value: ColorScale
     ) -> None:
-        QtColorLegendRenderer._show(rendered_object, value, view.low, view.high)
+        QtColorLegendRenderer._show(rendered_object, value, view.low, view.high, view.value_format)
 
     @staticmethod
     def _refresh_title(
@@ -575,16 +577,28 @@ class QtColorLegendRenderer(QtWidgetRenderer[ColorLegendViewLike, QColorLegend])
     def _refresh_low(
         view: ColorLegendViewLike, rendered_object: QColorLegend, value: float | None
     ) -> None:
-        QtColorLegendRenderer._show(rendered_object, view.scale, value, view.high)
+        QtColorLegendRenderer._show(
+            rendered_object, view.scale, value, view.high, view.value_format
+        )
 
     @staticmethod
     def _refresh_high(
         view: ColorLegendViewLike, rendered_object: QColorLegend, value: float | None
     ) -> None:
-        QtColorLegendRenderer._show(rendered_object, view.scale, view.low, value)
+        QtColorLegendRenderer._show(rendered_object, view.scale, view.low, value, view.value_format)
+
+    @staticmethod
+    def _refresh_value_format(
+        view: ColorLegendViewLike, rendered_object: QColorLegend, value: str
+    ) -> None:
+        QtColorLegendRenderer._show(rendered_object, view.scale, view.low, view.high, value)
 
     @staticmethod
     def _show(
-        rendered_object: QColorLegend, scale: ColorScale, low: float | None, high: float | None
+        rendered_object: QColorLegend,
+        scale: ColorScale,
+        low: float | None,
+        high: float | None,
+        value_format: str,
     ) -> None:
-        rendered_object.show_scale(scale, low, high)
+        rendered_object.show_scale(scale, low, high, value_format)

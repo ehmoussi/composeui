@@ -183,6 +183,7 @@ class MeshViewLike(ViewLike, Protocol):
     field_range: tuple[float, float] | None
     color_scale: ColorScale
     magnitude_text: str
+    value_format: str
     deformation: str | None
     deformation_scale: float
     save_image_text: str
@@ -464,6 +465,7 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
                     "field_range",
                     "color_scale",
                     "magnitude_text",
+                    "value_format",
                     "deformation",
                     "deformation_scale",
                     "save_image_text",
@@ -551,7 +553,13 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
             '<div class="flex w-full flex-col gap-1" style="max-width:32rem" data-mesh-legend>'
             "{}</div>"
         ).format(
-            color_legend_html(self._view.color_scale, coloring.title, coloring.low, coloring.high)
+            color_legend_html(
+                self._view.color_scale,
+                coloring.title,
+                coloring.low,
+                coloring.high,
+                self._view.value_format,
+            )
         )
 
     def _image_spec(self) -> dict[str, Any]:
@@ -564,7 +572,9 @@ class WebMeshRenderer(WebRenderer[MeshViewLike]):
             else {
                 "title": coloring.title,
                 "colors": list(view.color_scale.colors),
-                "marks": ColorLegendView.marks(view.color_scale, coloring.low, coloring.high),
+                "marks": ColorLegendView.marks(
+                    view.color_scale, coloring.low, coloring.high, view.value_format
+                ),
             }
         )
         return {"title": view.title, "legend": legend}

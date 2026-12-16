@@ -1344,6 +1344,10 @@ and `high` when the values are known, for example `legend.low, legend.high = -2.
 all the values are equal, the legend shows one value, with 6 significant digits, or rounded to a
 whole number from a million.
 
+`value_format` sets how the legend writes its values, such as `"{:.3g}"` for 3 significant digits
+or `"{:.1f} MPa"` for one decimal and a unit. By default, the legend writes the digits that tell
+the values apart. A format with too few digits can write the same text under two ticks.
+
 A colored table fills the legend of a column with its scale and the range it uses, and
 fills it again when the range changes:
 
@@ -1351,7 +1355,7 @@ fills it again when the range changes:
 results.table.fill_legend("temperature", results.legend)  # a column's field, or its name
 ```
 
-The study does not save `scale`, `low`, or `high`: the app sets them.
+The study does not save `scale`, `low`, `high`, or `value_format`: the app sets them.
 
 What each backend shows:
 

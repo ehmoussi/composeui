@@ -97,6 +97,7 @@ class MeshColoringLike(ViewLike, Protocol):
     field_range: tuple[float, float] | None
     color_scale: ColorScale
     magnitude_text: str
+    value_format: str
 
 
 class ShownColoring(NamedTuple):
@@ -124,13 +125,13 @@ class MeshColorings:
         return ShownColoring(inputs[0], self._colorings.coloring(*inputs), inputs[4])
 
 
-def show_field_legend(legend: QColorLegend, shown: ShownColoring) -> None:
-    """Show the legend of a mesh view's field, or hide it without one."""
+def show_field_legend(legend: QColorLegend, shown: ShownColoring, value_format: str) -> None:
+    """Show the legend of a mesh view's field, its values in `value_format`, or hide it."""
     coloring = shown.coloring
     legend.setVisible(coloring is not None and coloring.title != "")
     if coloring is not None:
         legend.set_title(coloring.title)
-        legend.show_scale(shown.scale, coloring.low, coloring.high)
+        legend.show_scale(shown.scale, coloring.low, coloring.high, value_format)
 
 
 class MeshDescriptionLike(MeshColoringLike, Protocol):
@@ -166,6 +167,7 @@ class QtMeshDescriptionRenderer(QtWidgetRenderer[MeshDescriptionLike, QMeshDescr
             {
                 "title": self._refresh_title,
                 "description": self._refresh_description,
+                "value_format": self._refresh_value_format,
                 **dict.fromkeys(
                     (
                         "shown_groups",
@@ -192,7 +194,14 @@ class QtMeshDescriptionRenderer(QtWidgetRenderer[MeshDescriptionLike, QMeshDescr
     def _refresh_legend(
         self, name: str, view: MeshDescriptionLike, widget: QMeshDescription, value: object
     ) -> None:
-        show_field_legend(widget.legend, self._colorings.coloring(view, name, value))
+        shown = self._colorings.coloring(view, name, value)
+        show_field_legend(widget.legend, shown, view.value_format)
+
+    def _refresh_value_format(
+        self, view: MeshDescriptionLike, widget: QMeshDescription, value: str
+    ) -> None:
+        shown = self._colorings.coloring(view, "value_format", value)
+        show_field_legend(widget.legend, shown, value)
 
     @override
     def render(self) -> None:
