@@ -861,6 +861,9 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, leaving a page that shows a `TextEditorView` no longer raises an error in the
+  browser's console.
+
 - A change of language no longer breaks a `SourceTableView` that showed text translated with `tr`.
   Before, its next read raised an `AttributeError`, and Qt could crash. The table now asks its
   source for the rows again. Its cells show the text that the source gives: to translate the text
