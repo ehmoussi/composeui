@@ -155,9 +155,10 @@ backends' modules included, can change in any release without an entry here.
   Its `range_selected` signal emits the lower and upper values.
 
 - A `MeshView` draws its mesh deformed by a field on its points, such as a displacement:
-  `deformation` names the field, and `deformation_scale` magnifies it, on Qt and the web. A
-  change of the scale alone draws again without making the surfaces again, and the web sends
-  nothing for it. The study saves both.
+  `deformation` names the field, and `deformation_scale` magnifies it, on Qt and the web. The
+  automatic fit and the preset views fit the deformed mesh. A change of the scale alone draws
+  again without making the surfaces again, and the web sends no points for it. The study saves
+  both.
 
 - `ColorScale.rainbow()` builds Turbo, a rainbow from dark blue through green and yellow to
   dark red, as simulation tools show a field, beside `sequential()` and `diverging()`.

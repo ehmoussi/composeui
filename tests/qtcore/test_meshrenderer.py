@@ -1026,7 +1026,6 @@ def test_a_mesh_view_colors_each_face_by_its_own_cell_s_values_at_its_corners(qt
 @pytest.mark.usefixtures("vtk_shown")
 def test_a_mesh_view_moves_its_points_by_a_deformation_times_its_scale(qtbot: QtBot) -> None:
     view, widget = _shown_mesh(qtbot)
-    fit = widget._fit  # noqa: SLF001 (what the camera fits at the canvas's width)
     view.mesh.mesh = _fielded_cubes()
     # the displacement is x along x: a point at x moves to x + scale * x
     view.mesh.deformation = "Displacement"
@@ -1037,8 +1036,6 @@ def test_a_mesh_view_moves_its_points_by_a_deformation_times_its_scale(qtbot: Qt
     view.mesh.deformation_scale = 1
     assert widget.actors == actors
     assert _x_spans(widget) == [(0, 4)]
-    # the fit stays the mesh's as it is
-    assert widget._fit == fit  # noqa: SLF001
     # the groups drawn again, the field shown on them: both deformed
     view.mesh.shown_groups = ["right"]
     view.mesh.shown_field = "Cell"
@@ -1055,6 +1052,33 @@ def test_a_mesh_view_moves_its_points_by_a_deformation_times_its_scale(qtbot: Qt
     assert _x_spans(widget) == [(0, 4)]
     view.mesh.deformation = None
     assert _x_spans(widget) == [(0, 2)]
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_a_mesh_view_fits_the_deformed_mesh_until_the_user_moves_it(qtbot: QtBot) -> None:
+    view, widget = _shown_mesh(qtbot)
+    view.mesh.mesh = _fielded_cubes()
+    undeformed = widget.camera()
+    # the displacement is x along x: the two cubes go from 0 to 2 + scale * 2
+    view.mesh.deformation = "Displacement"
+    assert widget.camera().focal_point == pytest.approx((2, 0.5, 0.5))
+    assert _distance(widget.camera()) > _distance(undeformed)
+    view.mesh.deformation_scale = 4
+    assert widget.camera().focal_point == pytest.approx((5, 0.5, 0.5))
+    view.mesh.camera = CameraPreset.TOP
+    assert widget.camera().focal_point == pytest.approx((5, 0.5, 0.5))
+    view.mesh.camera = None
+    view.mesh.deformation = None
+    assert _same_camera(widget.camera(), undeformed)
+
+    _wheel(widget.canvas, widget.canvas.rect().center(), QPoint(0, 120))
+    user = widget.camera()
+    view.mesh.deformation = "Displacement"
+    view.mesh.deformation_scale = 2
+    assert _same_camera(widget.camera(), user)
+    # fitted again from the user's side: the deformed mesh
+    view.mesh.fit_camera()
+    assert widget.camera().focal_point == pytest.approx((3, 0.5, 0.5))
 
 
 def _colors_in(image: QImage, top: int, bottom: int) -> list[QColor]:

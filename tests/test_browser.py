@@ -1920,7 +1920,8 @@ class _CornerMeshMainView(MainView):
         MeshView,
         title="Two blocks",
         description="Two blocks side by side",
-        camera=CameraPreset.FRONT,
+        # from the front, still while the blocks stretch: a fit would move away
+        camera=MeshCamera(position=(1.5, -8, 0.5), focal_point=(1.5, 0.5, 0.5)),
         edges=False,
         shown_field="Stress",
         color_scale=ColorScale(["#ff0000", "#00ff00"]),
@@ -2074,13 +2075,16 @@ class _BentMeshMainView(MainView):
         self.mesh.deformation = None
 
 
-def _bent_mesh_app() -> Starlette:
+def _bent_mesh_app(camera: CameraPreset | None = None) -> Starlette:
+    """Get an app of a beam that bends, at a camera that stays, or fitted from a preset's side."""
     pytest.importorskip("numpy")  # the mesh extra's
     from examples.beam import beam  # noqa: PLC0415 (NumPy's)
 
     def build() -> _BentMeshMainView:
         main_view = _BentMeshMainView()
         main_view.mesh.mesh = beam(8)  # its tip goes 0.08 down
+        if camera is not None:
+            main_view.mesh.camera = camera
         return main_view
 
     return WebApplication(build_main_view=build).create_starlette_app()
@@ -2150,6 +2154,31 @@ def test_a_deformation_moves_the_drawn_points_and_its_scale_moves_them_without_a
             page.get_by_role("button", name="Straighten").click()
         _eventually(straight_again)
         assert fetched == ["mesh", "mesh-deformation"]
+
+
+def test_a_fitted_mesh_stays_whole_and_centered_as_its_deformation_grows(
+    browser: Browser,
+) -> None:
+    app = _bent_mesh_app(CameraPreset.FRONT)
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Bent beam")
+        expect(region).to_have_attribute("aria-busy", "false")
+        canvas = region.locator("canvas")
+
+        def fills_the_height() -> None:
+            # the bent beam is higher than wide for the canvas: 90% of the height, in its middle
+            size = canvas.bounding_box()
+            assert size is not None
+            _left, top, _right, bottom = _drawn_box(canvas)
+            expected = (0.05 * size["height"], 0.95 * size["height"])
+            assert (top, bottom) == pytest.approx(expected, abs=3)
+
+        for button in ("Deform", "Magnify"):
+            with _posted(page):
+                page.get_by_role("button", name=button).click()
+            _eventually(fills_the_height)
 
 
 def test_a_swap_during_the_user_s_move_keeps_the_move_that_the_page_then_posts(

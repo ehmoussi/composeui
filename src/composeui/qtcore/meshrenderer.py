@@ -29,8 +29,8 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger("COMPOSEUI")
 #: the least height of a mesh that fills its column, in pixels: the web's 16rem
 _FILLED_MIN_HEIGHT = 256
-#: the view's fields that change which cells show, which a fitted camera fits
-_FITTED_FIELDS = ("mesh", "shown_groups", "other_cells")
+#: the view's fields that change which cells show, or where, which a fitted camera fits
+_FITTED_FIELDS = ("mesh", "shown_groups", "other_cells", "deformation", "deformation_scale")
 
 
 class MeshViewLike(MeshColoringLike, Protocol):
@@ -98,7 +98,7 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
         """Show the mesh, its field and its deformation, with `value` for the view's field `name`.
 
         The view holds the value only once its renderer refreshed it. A fitted camera fits the
-        cells shown: of the mesh as it is, so that a change of the deformation's scale keeps it.
+        cells shown, as the deformation moves them.
         """
         shown = self._colorings.coloring(view, name, value)
         groups, other_cells = view.shown_groups, view.other_cells
@@ -116,18 +116,20 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
             # before the view's converter: a number of any kind
             assert isinstance(value, (int, float))
             deformation_scale = float(value)
+        displacement = self._displacements.displacement(shown.mesh, deformation)
         widget.show_mesh(
             shown.mesh,
             groups,
             other_cells,
             shown.coloring,
             shown.scale,
-            self._displacements.displacement(shown.mesh, deformation),
+            displacement,
             deformation_scale,
         )
         show_field_legend(widget.legend, shown, view.value_format)
         if name in _FITTED_FIELDS and not isinstance(view.camera, MeshCamera):
-            widget.set_fit(mesh_fit(shown.mesh, groups, other_cells, view.camera))
+            moved = None if displacement is None else (displacement, deformation_scale)
+            widget.set_fit(mesh_fit(shown.mesh, groups, other_cells, view.camera, moved))
 
     def _refresh_value_format(self, view: MeshViewLike, widget: QMesh, value: str) -> None:
         shown = self._colorings.coloring(view, "value_format", value)
@@ -153,14 +155,18 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
     def _refresh_orientation_axes(_view: MeshViewLike, widget: QMesh, value: bool) -> None:
         widget.set_orientation_axes(shown=value)
 
-    @staticmethod
     def _refresh_camera(
-        view: MeshViewLike, widget: QMesh, value: MeshCamera | CameraPreset | CameraSide | None
+        self,
+        view: MeshViewLike,
+        widget: QMesh,
+        value: MeshCamera | CameraPreset | CameraSide | None,
     ) -> None:
         if isinstance(value, MeshCamera):
             widget.set_camera(value)
         else:
-            widget.set_fit(mesh_fit(view.mesh, view.shown_groups, view.other_cells, value))
+            displacement = self._displacements.displacement(view.mesh, view.deformation)
+            moved = None if displacement is None else (displacement, view.deformation_scale)
+            widget.set_fit(mesh_fit(view.mesh, view.shown_groups, view.other_cells, value, moved))
 
     @override
     def fill(self, minimum_height: int | None = None) -> None:

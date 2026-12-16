@@ -361,6 +361,50 @@ def test_a_fit_fills_the_view_with_the_groups_shown_alone_and_else_with_the_mesh
         assert mesh_fit(mesh, groups, other_cells, None).focal_point == (1.5, 0.5, 0.5)
 
 
+def test_a_fit_fills_the_view_with_the_cells_where_a_deformation_moves_them() -> None:
+    hexahedra = [[4 * i + corner for corner in (0, 4, 6, 2, 1, 5, 7, 3)] for i in range(3)]
+    points = np.array([[x, y, z] for x in range(4) for y in (0, 1) for z in (0, 1)], dtype=float)
+    mesh = Mesh(points, {CellType.HEXAHEDRON: hexahedra}, {"end": [2]})
+    # down by x: at a scale of 5, the free end goes from 0 to -15
+    displacement = np.column_stack([np.zeros((len(points), 2)), -points[:, 0]])
+    moved = points + 5 * displacement
+    whole = mesh_fit(mesh, [], OtherCells.HIDDEN, CameraPreset.FRONT, (displacement, 5))
+    assert whole.focal_point == (1.5, 0.5, -7)
+    assert _share(whole.camera(1.0), moved) == pytest.approx(0.9)
+    # the last cube alone, its points from x = 2 to 3
+    end = mesh_fit(mesh, ["end"], OtherCells.HIDDEN, CameraPreset.FRONT, (displacement, 5))
+    assert end.focal_point == (2.5, 0.5, -12)
+    assert _share(end.camera(1.0), moved[points[:, 0] >= 2]) == pytest.approx(0.9)
+
+
+def test_a_deformation_out_of_a_flat_mesh_s_plane_keeps_its_side() -> None:
+    plate = Mesh([[0, 0, 0], [2, 0, 0], [2, 2, 0]], {CellType.TRIANGLE: [[0, 1, 2]]})
+    displacement = np.array([[0, 0, 0], [0, 0, 0], [0, 0, 1.0]])
+    fit = mesh_fit(plate, [], OtherCells.TRANSPARENT, None, (displacement, 4))
+    assert fit.direction == (0, 0, 1)
+    assert fit.focal_point == (1, 1, 2)
+
+
+@pytest.mark.parametrize(
+    ("value", "scale"),
+    [(1e300, 1e300), (1e300, 1.0)],
+    ids=["infinite", "past the 32-bit numbers drawn"],
+)
+def test_a_deformation_too_large_to_draw_keeps_the_fit_of_the_mesh(
+    value: float, scale: float
+) -> None:
+    mesh = Mesh([[0, 0, 0], [2, 2, 2]], {CellType.LINE: [[0, 1]]})
+    displacement = np.array([[-value, 0, 0], [value, 0, 0]])
+    fit = mesh_fit(mesh, [], OtherCells.TRANSPARENT, None, (displacement, scale))
+    assert fit == mesh_fit(mesh, [], OtherCells.TRANSPARENT, None)
+
+
+def test_a_mesh_without_points_has_the_same_fit_with_a_deformation() -> None:
+    mesh = Mesh(np.zeros((0, 3)), {})
+    fit = mesh_fit(mesh, [], OtherCells.TRANSPARENT, None, (np.zeros((0, 3)), 2))
+    assert fit == mesh_fit(mesh, [], OtherCells.TRANSPARENT, None)
+
+
 def test_a_fit_from_the_side_of_the_user_s_camera_keeps_its_direction_and_way_up() -> None:
     hexahedra = [[4 * i + corner for corner in (0, 4, 6, 2, 1, 5, 7, 3)] for i in range(3)]
     points = [[x, y, z] for x in range(4) for y in (0, 1) for z in (0, 1)]

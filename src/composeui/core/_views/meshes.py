@@ -2213,21 +2213,20 @@ def _check_edge_color(_instance: Any, _attribute: attrs.Attribute[Any], value: s
 class MeshView(EnlargeMixin, View):
     """An interactive 3D view of a mesh, its groups shown in their own colors, or a field.
 
-    Qt draws it with VTK, which the `vtk` extra installs, and the web with vtk.js: the user
-    rotates the mesh with the left button, pans with the middle one, and zooms with the wheel.
-    Textual doesn't render this view. Qt shows the `description` instead, without VTK or on a
-    platform without OpenGL windows, such as Qt's ``offscreen`` one for tests, and the web in a
-    browser without WebGL. With ``camera=None``, a `CameraPreset` or a `CameraSide`, the view
-    fits the cells that it draws at its size. A user's move sets `camera`, and `fit_camera`
-    fits the cells again from its side. With `orientation_axes`, axes in a
-    corner turn the camera too: a click on the end of an axis looks from it, and a drag turns
-    it. With `shown_field`, the view colors the cells, of the shown groups only if any, by one of
-    the mesh's fields, through `color_scale`, and shows the scale's legend. With `deformation`,
-    the view moves each point by a field on the points, such as a displacement, times
-    `deformation_scale`: the deformed shape shows, magnified, and the fit stays the one of the
-    mesh as it is. A button saves the view's image as a PNG file: the title, the mesh as shown,
-    twice its size on the screen, and the legend, on a light background whatever the theme. A
-    study saves `camera`, `shown_groups`, `other_cells`, `shown_field`, `shown_component`,
+    Qt draws it with VTK, which the `vtk` extra installs, and the web with vtk.js: the user rotates
+    the mesh with the left button, pans with the middle one, and zooms with the wheel. Textual
+    doesn't render this view. Qt shows the `description` instead, without VTK or on a platform
+    without OpenGL windows, such as Qt's ``offscreen`` one for tests, and the web in a browser
+    without WebGL. With ``camera=None``, a `CameraPreset` or a `CameraSide`, the view fits the
+    cells that it draws at its size. A user's move sets `camera`, and `fit_camera` fits the cells
+    again from its side. With `orientation_axes`, axes in a corner turn the camera too: a click on
+    the end of an axis looks from it, and a drag turns it. With `shown_field`, the view colors the
+    cells, of the shown groups only if any, by one of the mesh's fields, through `color_scale`, and
+    shows the scale's legend. With `deformation`, the view moves each point by a field on the
+    points, such as a displacement, times `deformation_scale`: the deformed shape shows, magnified,
+    and the view fits it. A button saves the view's image as a PNG file: the title, the mesh as
+    shown, twice its size on the screen, and the legend, on a light background whatever the theme.
+    A study saves `camera`, `shown_groups`, `other_cells`, `shown_field`, `shown_component`,
     `deformation` and `deformation_scale`, but not the mesh, nor the scale and its range.
     """
 
@@ -2301,13 +2300,17 @@ class MeshView(EnlargeMixin, View):
         """Get a camera that shows the whole mesh in a square view.
 
         From `CameraPreset.ISO`, or `TOP` for a flat mesh: the side that ``camera=None`` shows.
+        Of the mesh as it is: a view's deformation doesn't change it.
         """
         bounds = _bounds(mesh)
         return _fit(bounds, _preset_side(_default_preset(bounds))).camera(1.0)
 
     @staticmethod
     def preset_camera(mesh: Optional[Mesh], preset: CameraPreset) -> MeshCamera:
-        """Get a camera that shows the whole mesh in a square view, from the side `preset` names."""
+        """Get a camera that shows the whole mesh in a square view, from the side `preset` names.
+
+        Of the mesh as it is: a view's deformation doesn't change it.
+        """
         return _fit(_bounds(mesh), _preset_side(preset)).camera(1.0)
 
     def fit_camera(self) -> None:
@@ -2400,17 +2403,21 @@ def mesh_fit(
     groups: Sequence[str],
     other_cells: OtherCells,
     side: Union[CameraPreset, CameraSide, None],
+    deformation: Optional[tuple[NDArray[Any], float]] = None,
 ) -> MeshFit:
     """Get the fit of the cells that a view draws from `side`, or from its default side.
 
-    With `OtherCells.HIDDEN`, the box of the shown groups' cells; otherwise, of the mesh.
+    With `OtherCells.HIDDEN`, the box of the shown groups' cells; otherwise, of the mesh. With
+    `deformation`, the displacement that `mesh_displacement` gives and its scale, the box of the
+    points moved. The default side is the one of the mesh as it is: a deformation that moves a
+    flat mesh out of its plane doesn't turn the view.
     """
     bounds = _bounds(mesh)
     if side is None:
         side = _default_preset(bounds)
     if isinstance(side, CameraPreset):
         side = _preset_side(side)
-    return _fit(_drawn_bounds(mesh, groups, other_cells, bounds), side)
+    return _fit(_drawn_bounds(mesh, groups, other_cells, bounds, deformation), side)
 
 
 def _drawn_bounds(
@@ -2418,19 +2425,46 @@ def _drawn_bounds(
     groups: Sequence[str],
     other_cells: OtherCells,
     bounds: tuple[float, float, float, float, float, float],
+    deformation: Optional[tuple[NDArray[Any], float]],
 ) -> tuple[float, float, float, float, float, float]:
     """Get the box of the cells that a view draws, as `Mesh.bounds` gives it.
 
-    The shown groups' cells with `OtherCells.HIDDEN`, or the mesh's `bounds`, also when the
-    groups have no cell: a view then draws nothing.
+    The shown groups' cells with `OtherCells.HIDDEN`, or the whole mesh, whose box is `bounds`
+    without a deformation, also when the groups have no cell: a view then draws nothing.
     """
-    if mesh is None or len(groups) == 0 or other_cells is not OtherCells.HIDDEN:
+    if mesh is None or len(mesh.points) == 0:
         return bounds
+    drawn = _drawn_points(mesh, groups, other_cells)
+    points = mesh.points if drawn is None else mesh.points[drawn]
+    box = bounds if drawn is None else _points_box(points)
+    if deformation is None:
+        return box
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    displacement, scale = deformation
+    with np.errstate(over="ignore", invalid="ignore"):  # the check below
+        moved = _points_box(
+            points + scale * (displacement if drawn is None else displacement[drawn])
+        )
+    # past the 32-bit numbers that the backends draw, no camera can show the points moved
+    largest = float(np.finfo(np.float32).max)
+    return moved if all(abs(end) <= largest for end in moved) else box
+
+
+def _drawn_points(
+    mesh: Mesh, groups: Sequence[str], other_cells: OtherCells
+) -> Optional[NDArray[Any]]:
+    """Get whether the shown groups' cells have each point of `mesh`, while they show alone.
+
+    None when the box is the whole mesh's: the other cells are drawn, or the groups have no cell.
+    """
+    if len(groups) == 0 or other_cells is not OtherCells.HIDDEN:
+        return None
     import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 
     numbers = mesh.group_cells(groups)
     if len(numbers) == 0:
-        return bounds
+        return None
     # the points of the cells, each once: cells share most of their corners
     drawn = np.zeros(len(mesh.points), dtype=bool)
     # the cells are numbered kind after kind, in the order of `cells`; the numbers are sorted
@@ -2440,7 +2474,7 @@ def _drawn_bounds(
         low, high = np.searchsorted(numbers, [start, end])
         drawn[indices[numbers[low:high] - start]] = True
         start = end
-    return _points_box(mesh.points[drawn])
+    return drawn
 
 
 def _fit(bounds: tuple[float, float, float, float, float, float], side: CameraSide) -> MeshFit:
