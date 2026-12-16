@@ -30,6 +30,7 @@ from composeui.webcore.webrenderer import (
 from tests.bookings import BookingMainView
 from tests.deck import EXPORT, DeckMainView
 from tests.hours import HoursMainView
+from tests.leftpages import LeftPagesMainView
 from tests.memory import MemoryMainView
 from tests.ranges import FIRST_DAY, LAST_DAY, RangesMainView
 from tests.webcore.support import (
@@ -40,6 +41,7 @@ from tests.webcore.support import (
     _find,
     _part,
     _RowsMainView,
+    _show_pages,
     _swapped,
     _widget_id,
 )
@@ -533,6 +535,30 @@ def test_a_text_editor_colors_its_text_once_whatever_the_pages_that_show_it() ->
         view.deck.text = "P ncpus 4"
         client.get("/")
     assert lexer.texts == [EXPORT, "P ncpus 4"]
+
+
+@pytest.mark.parametrize("is_read_only", [True, False])
+def test_a_text_editor_s_colors_outlive_its_widget_for_the_same_text_alone(
+    *, is_read_only: bool
+) -> None:
+    lexer = _RecordingLexer()
+    main_view = LeftPagesMainView()
+    script = main_view.router.pipe.script
+    script.text, script.language, script.is_read_only = EXPORT, lexer, is_read_only
+    session = WebSession(main_view, kept_pages=2)
+    before = _element(_show_pages(session, "pipe"), f"{_widget_id(script.renderer)}-colors").text
+
+    _show_pages(session, "pump", "help")
+    assert script.renderer is None
+    html = _show_pages(session, "pipe")
+
+    assert lexer.texts == [EXPORT]
+    assert _element(html, f"{_widget_id(script.renderer)}-colors").text == before
+    _show_pages(session, "pump", "help")
+    script.text = "P ncpus 4"
+    html = _show_pages(session, "pipe")
+    assert _element(html, f"{_widget_id(script.renderer)}-colors").text.strip() == "P ncpus 4"
+    session.close()
 
 
 def test_number_and_date_fields_take_a_cleared_value_and_report_a_date_once() -> None:

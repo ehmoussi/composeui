@@ -1068,7 +1068,12 @@ in the state of a page not built yet, with three things more: its ids are taken
   when to write the two. They hold what the user would lose: the filter being written in a table's
   bar with its error, the cell being edited, the server's files being browsed, the window of a
   large table. They also hold the numbers that the browser compares with those it kept: a chart's
-  region and the opening of a row's menu. The text last posted from a field isn't kept: a text that
+  region and the opening of a row's menu. Two results long to make again stay too: the colored
+  text of a `TextEditorView`, and what the server made of a mesh (`_MeshResults`), if the view
+  still shows the same mesh. A page with a read-only text of 216 KiB then shows again in about 25 ms
+  rather than 460, for 0.7 MiB kept, and one with a mesh of 216,000 cells and a field in 5 ms rather
+  than 110, for 3.5 MiB. They stay in their session: results shared between the sessions would
+  outlive the one whose data they show. The text last posted from a field isn't kept: a text that
   the field can't read, typed again after the page came back, emits `text_changed` again.
 - **A `kept_state` that raises doesn't stop the free,** which would fail the answer and leave half
   of the page's widgets. The error of one, such as another package's, is logged, and its state is

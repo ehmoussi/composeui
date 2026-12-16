@@ -20,6 +20,7 @@ from composeui.core.view import (
     ListView,
     MainView,
     Menu,
+    MeshView,
     PageView,
     Router,
     SourceTableView,
@@ -154,6 +155,7 @@ class PipePage(PageView):
     )
     readings: SourceTableView = Factory(SourceTableView)
     flow: ChartView = Factory(ChartView)
+    part: MeshView = Factory(MeshView)
     log: ConsoleView = Factory(ConsoleView)
     script: TextEditorView = Factory(TextEditorView)
     plan: FilePathInputView = Factory(FilePathInputView)
