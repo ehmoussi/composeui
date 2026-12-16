@@ -365,8 +365,8 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
             "<span>{copy}</span><span>{copied}</span></span></button>"
             '<span class="sr-only" role="status" data-console-copy-status></span>'
             # a plain link: htmx can't start a download
-            '<a class="btn btn-ghost btn-xs" href="{text_url}" download>{save}</a></div>'
-            '<pre id="{widget_id}-text" class="cui-console" data-console'
+            '<a class="btn btn-ghost btn-xs" href="{text_url}" download>{save}</a>{enlarge}</div>'
+            '<pre id="{widget_id}-text" class="cui-console" data-console data-enlarge-body'
             ' data-first-line="{first_line}" tabindex="0"{height}>'
             "{lines}{last}</pre>{mark}</div>"
         ).format(
@@ -378,6 +378,7 @@ class WebConsoleRenderer(WebRenderer[ConsoleViewLike]):
             widget_id=self.widget_id,
             text_url=self._resource_url(f"/_composeui/widget/{self.widget_id}/text"),
             save=self._view.texts.get("save", ""),
+            enlarge=self._enlarge_html(),
             copy=self._view.texts.get("copy", ""),
             copied=self._view.texts.get("copied") or self._view.tr("Copied"),
             search=self._view.texts.get("search", ""),

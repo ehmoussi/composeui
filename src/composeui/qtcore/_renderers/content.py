@@ -54,6 +54,8 @@ from composeui.qtcore.widgets.qtextrole import role_color, role_font, role_palet
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from composeui.qtcore.widgets.qenlarger import QEnlarger
+
 
 class LabelViewLike(ViewLike, Protocol):
     text: str
@@ -244,7 +246,20 @@ class QtConsoleRenderer(QtWidgetRenderer[ConsoleViewLike, QConsoleBox]):
     def _refresh_height(
         self, _view: ConsoleViewLike, rendered_object: QConsoleBox, value: int | None
     ) -> None:
-        rendered_object.set_text_height(None if self.fills else value)
+        is_enlarged = self._enlarger is not None and self._enlarger.is_enlarged
+        rendered_object.set_text_height(None if self.fills or is_enlarged else value)
+
+    @override
+    def _place_enlarge_button(self, enlarger: QEnlarger) -> None:
+        # beside Copy and Save, which it would cover over the corner
+        assert self._rendered_object is not None
+        enlarger.place_button(self._rendered_object.controls.addWidget)
+
+    @override
+    def _grow(self, *, grows: bool) -> None:
+        box = self._rendered_object
+        assert box is not None
+        box.set_text_height(None if grows or self.fills else self._view.height)
 
     @staticmethod
     def _refresh_max_lines(view: ConsoleViewLike, rendered_object: QConsoleBox, value: int) -> None:

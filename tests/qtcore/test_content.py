@@ -50,6 +50,7 @@ from tests.console import (
     FIVES,
     MAX_LINES,
     ColoredRunMainView,
+    EnlargeRunMainView,
     FilteredRunMainView,
     RunMainView,
     is_step_of_five,
@@ -223,6 +224,82 @@ def test_a_console_resized_follows_its_end_only_if_it_did_before(qtbot: QtBot) -
     assert bar.value() == bar.maximum()
     view.run.clicked.emit()
     assert bar.value() < bar.maximum()
+
+
+def _enlarged_run(qtbot: QtBot) -> tuple[EnlargeRunMainView, QConsoleBox, QToolButton]:
+    """Show a run of 3 times its lines, and get its console and the button enlarging it."""
+    view = EnlargeRunMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 600)
+    window.show()
+    qtbot.waitExposed(window)
+    window.activateWindow()
+    qtbot.waitUntil(lambda: QApplication.activeWindow() is window)
+    box = _widget(view.output)
+    assert isinstance(box, QConsoleBox)
+    for _ in range(3):
+        view.run.clicked.emit()
+    (button,) = [b for b in box.findChildren(QToolButton) if b.accessibleName() == "Enlarge"]
+    return view, box, button
+
+
+def test_an_enlarged_console_follows_its_end_until_back_and_after(qtbot: QtBot) -> None:
+    view, box, button = _enlarged_run(qtbot)
+    # asked again each time: PySide can drop its Python object
+    bar = box.text.verticalScrollBar
+    # after the other buttons, above the text: it covers neither
+    assert button.geometry().left() > box.save.geometry().right()
+    assert not button.geometry().intersects(box.text.geometry())
+
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: box.text.height() > 400)
+    view.run.clicked.emit()
+    assert box.text.toPlainText() == view.output.text
+    assert bar().value() == bar().maximum()
+
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: box.text.height() == 160)
+    assert bar().value() == bar().maximum()
+    view.run.clicked.emit()
+    assert bar().value() == bar().maximum()
+
+
+def test_an_enlarged_console_keeps_its_search_which_takes_escape_first(qtbot: QtBot) -> None:
+    view, box, button = _enlarged_run(qtbot)
+    # asked again each time: PySide can drop its Python object
+    bar = box.text.verticalScrollBar
+    box.search.setFocus()
+    qtbot.keyClicks(box.search, "step 12")  # shown, far above the end
+    scroll = bar().value()
+    assert box.matches.text() == "1 of 1"
+
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: box.text.height() > 400)
+    view.run.clicked.emit()
+    assert (box.search.text(), box.matches.text(), bar().value()) == ("step 12", "1 of 2", scroll)
+
+    qtbot.keyClick(box.search, Qt.Key.Key_Escape)
+    assert box.search.text() == ""
+    assert button.accessibleName() == "Restore"
+    qtbot.keyClick(box.search, Qt.Key.Key_Escape)
+    assert button.accessibleName() == "Enlarge"
+    assert bar().value() == scroll
+
+
+def test_a_console_s_height_set_while_enlarged_is_its_own_once_back(qtbot: QtBot) -> None:
+    view, box, button = _enlarged_run(qtbot)
+    view.output.height = None
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+
+    view.output.height = 200
+    qtbot.waitUntil(lambda: box.text.height() > 400)
+
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: box.text.height() == 200)
+    # no taller than its text and controls: it takes none of the spare height
+    assert box.height() < 250
 
 
 def test_a_console_is_as_tall_as_its_height_or_else_takes_the_spare_height(

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from qtpy.QtCore import QEvent, Qt, Signal
 from qtpy.QtGui import QColor, QFont, QFontDatabase, QTextCharFormat, QTextCursor, QTextFormat
@@ -298,6 +298,18 @@ class QSearchField(QLineEdit):
     """A search's field: Enter emits `stepped`, with Shift for backwards; Escape clears it."""
 
     stepped = Signal(bool)
+
+    @override
+    def event(self, event: QEvent) -> bool:
+        # before the window's shortcuts, which would take Escape first
+        if (
+            event.type() == QEvent.Type.ShortcutOverride
+            and cast("QKeyEvent", event).key() == Qt.Key.Key_Escape
+            and self.text() != ""
+        ):
+            event.accept()
+            return True
+        return super().event(event)
 
     @override
     def keyPressEvent(self, event: QKeyEvent) -> None:

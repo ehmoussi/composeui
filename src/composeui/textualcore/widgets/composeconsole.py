@@ -15,6 +15,7 @@ from typing_extensions import override
 from composeui.core._views.content import follow_match
 from composeui.core.signal import Signal
 from composeui.core.view import find_in_lines
+from composeui.textualcore.widgets.composeenlarge import Enlargeable
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -304,11 +305,12 @@ class ComposeConsole(Log):
         return super()._render_line_strip(y, rich_style)
 
 
-class ComposeConsoleBox(Vertical):
+class ComposeConsoleBox(Enlargeable, Vertical):
     """A `ComposeConsole` under its search bar, which `/` shows and Escape hides.
 
     In the bar, typing searches and Enter shows the next match; `n` and `N` show the next
-    and the previous one in the console too. `matches` shows their count.
+    and the previous one in the console too. `matches` shows their count. Escape hides the
+    bar of an enlarged console before it puts the console back.
     """
 
     DEFAULT_CSS = """

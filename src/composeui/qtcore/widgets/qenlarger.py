@@ -84,8 +84,7 @@ class QEnlarger(QObject):
     def is_enlarged(self) -> bool:
         return self._policy is not None
 
-    # the mesh view's alone, measured on a display by `make mesh-test`
-    def place_button(self, place: Callable[[QToolButton], None]) -> None:  # pragma: no cover
+    def place_button(self, place: Callable[[QToolButton], None]) -> None:
         """Put the button with `place`, e.g. in the widget's header, rather than over it."""
         self._is_over = False
         place(self.button)
@@ -146,9 +145,9 @@ class QEnlarger(QObject):
         widget = self._widget
         widget.destroyed.disconnect(self._on_destroyed)
         self._on_destroyed = None
-        self._grow(grows=False)
         widget.setSizePolicy(self._policy)
         self._policy = None
+        self._grow(grows=False)  # after the policy: the view's height can have changed it
         _put_back(self._hidden, self._least_heights)
         self._hidden = []
         self._least_heights = []
@@ -209,7 +208,7 @@ class QEnlarger(QObject):
 
     def _place_over(self) -> None:
         if not self._is_over:
-            return  # pragma: no cover (the mesh view's header: `make mesh-test`)
+            return
         button = self.button
         button.adjustSize()
         button.move(self._widget.width() - button.width() - _MARGIN, _MARGIN)

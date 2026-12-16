@@ -433,7 +433,9 @@ def _focus_in(widget: Widget) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name", ["chart", "pie", "heatmap", "image", "table", "source_table"])
+@pytest.mark.parametrize(
+    "name", ["chart", "pie", "heatmap", "image", "table", "source_table", "console"]
+)
 async def test_a_view_enlarged_by_its_key_takes_the_screen_then_its_place_again(
     name: str,
 ) -> None:

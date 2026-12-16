@@ -3,7 +3,8 @@
 Each click on Run writes `STEP_LINES` lines, then a progress line that the next run's
 first line replaces: Step N is the line N. The console keeps `MAX_LINES` lines. Show
 step 25 marks that line as an error. `FilteredRunMainView`'s console shows the steps of
-five only. `ColoredRunMainView`'s output has ANSI colors, which its console shows.
+five only. `EnlargeRunMainView`'s console enlarges. `ColoredRunMainView`'s output has ANSI
+colors, which its console shows.
 `DialogRunMainView`'s console is in a dialog, closed at first.
 """
 
@@ -73,6 +74,16 @@ class FilteredRunMainView(RunMainView):
         super().__attrs_post_init__()
         self.all_lines.clicked.connect(lambda: setattr(self.output, "line_filter", None))
         self.show_hidden.clicked.connect(lambda: self.output.show_line(24, LogType.ERROR))
+
+
+@define_view
+class EnlargeRunMainView(RunMainView):
+    """A run's output that the user can enlarge, at a height of its own, all its lines kept."""
+
+    app_title = "Enlarged run"
+    extension = ".enlargedrun"
+
+    output: ConsoleView = child(ConsoleView, max_lines=1000, can_enlarge=True, height=160)
 
 
 #: the lines of the first run that `is_step_of_five` shows
