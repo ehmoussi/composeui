@@ -40,6 +40,7 @@ from composeui.webcore._renderers.charts import (
     WebPieChartRenderer,
 )
 from composeui.webcore.changes import collect_dirty
+from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import (
     UnsupportedEventError,
@@ -50,6 +51,7 @@ from examples.pipechart import MEASUREMENTS, PipeChartMainView
 from tests.charts import ChartPagesMainView
 from tests.colorscales import ColorsMainView
 from tests.heatmaps import PICKUPS, HeatmapsMainView
+from tests.leftpages import LeftPagesMainView
 from tests.piecharts import PiesMainView
 
 if TYPE_CHECKING:
@@ -60,7 +62,14 @@ if TYPE_CHECKING:
     from composeui.core.view import AnySeries
 
 
-from tests.webcore.support import _Browser, _element, _page_tag, _swapped, _widget_id
+from tests.webcore.support import (
+    _Browser,
+    _element,
+    _page_tag,
+    _show_pages,
+    _swapped,
+    _widget_id,
+)
 
 
 @pytest.fixture
@@ -1309,3 +1318,28 @@ def test_without_matplotlib_a_heatmap_has_no_image_to_download(
     assert "a" not in [tag for tag, _ in figure.descendants]
     buttons = [attributes for tag, attributes in figure.descendants if tag == "button"]
     assert [button["aria-label"] for button in buttons] == ["Zoom", "Pan", "Reset View"]
+
+
+def test_the_place_zoomed_into_stays_once_its_page_is_built_again_but_for_the_app_s() -> None:
+    """The browser keeps it under the chart's id and the number of the region it was given."""
+    main_view = LeftPagesMainView()
+    chart = main_view.router.pipe.flow
+    chart.series = [Series.line("Flow", [1, 10], [1, 2])]
+    session = WebSession(main_view, kept_pages=2)
+    chart.region = ChartRegion(x=(2, 4))
+    given = _given_region(chart)
+    chart_id = _widget_id(chart.renderer)
+    zoom = {"number": str(given["number"]), "x_min": "5", "x_max": "6"}
+    session.handle_event(chart_id, "region", zoom)
+
+    _show_pages(session, "pump", "help", "pipe")
+    again = _given_region(chart)
+    assert (again["number"], again["x"]) == (given["number"], [5, 6])
+
+    _show_pages(session, "pump", "help")
+    chart.region = ChartRegion(x=(1, 3))  # the app's, while the page is freed
+    _show_pages(session, "pipe")
+    assert _given_region(chart)["number"] != given["number"]
+    session.handle_event(chart_id, "region", zoom)  # late: zoomed on the page before
+    assert chart.region == ChartRegion(x=(1, 3))
+    session.close()

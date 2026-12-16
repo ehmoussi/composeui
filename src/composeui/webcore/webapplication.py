@@ -68,6 +68,7 @@ from composeui.webcore.routes import (
     console_text,
     download,
     duplicate_post,
+    freed_widget,
     homepage,
     icon,
     jobs_poll,
@@ -87,7 +88,12 @@ from composeui.webcore.routes import (
     widget_file,
     widget_fragment,
 )
-from composeui.webcore.session import Hibernation, SessionFolder, SessionStore
+from composeui.webcore.session import (
+    FreedWidgetError,
+    Hibernation,
+    SessionFolder,
+    SessionStore,
+)
 from composeui.webcore.stale import NoticeLook, StalePageMiddleware
 from composeui.webcore.staticfiles import CompressedStaticFiles
 from composeui.webcore.streaming import StreamPlaces
@@ -265,7 +271,7 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
             # (20% at 1,000 points). The extra bytes cost only their own session
             Middleware(_GZipMiddleware, minimum_size=1024, compresslevel=1),
         ],
-        exception_handlers={DuplicatePostError: duplicate_post},
+        exception_handlers={DuplicatePostError: duplicate_post, FreedWidgetError: freed_widget},
         lifespan=_lifespan(sessions, RunningServices(services), reloading=reloading),
     )
     app.state.sessions = sessions
@@ -666,6 +672,7 @@ class WebApplication(Application[MainViewT]):
             per_tab=settings.session_per_tab,
             # the template's: the same numbers for each session, whatever opens first
             field_ids=FieldIds(self.main_view),
+            kept_pages=settings.kept_pages,
         )
         try:
             return create_starlette_app(

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import contextlib
 import itertools
+import re
 import secrets
 import threading
+import weakref
 from collections import deque
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple
@@ -15,8 +17,10 @@ from composeui.core._views.navigation import TAB_QUERY as _TAB_QUERY
 from composeui.webcore.changes import collect_dirty
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Sequence
 
+    from composeui.webcore._renderers.containers import WebPageRenderer
+    from composeui.webcore._renderers.navigation import WebRouterRenderer
     from composeui.webcore.webrenderer import WebRenderer
 
 #: The query parameter of an address that names the tab's session (`RenderTarget.tab`).
@@ -24,12 +28,21 @@ TAB_QUERY = _TAB_QUERY
 #: The query parameter of an address that names the session that served its page
 #: (`RenderTarget.page_tag`), for a request that the page can't give a header, such as a link's.
 SESSION_QUERY = "session"
-#: The numbers of the views that no session renders, such as a test's (see `widget_key`).
+#: The numbers of the views that no session renders, such as a test's (see `process_number`).
 _PROCESS_COUNT = itertools.count(1)
 #: The session whose view tree is being rendered (see `rendering_into`).
 _RENDER_TARGET: ContextVar[RenderTarget | None] = ContextVar(
     "composeui_web_render_target", default=None
 )
+
+
+#: The attribute of a view that keeps the number of its widget ids (`RenderTarget.widget_id`).
+#: Set past attrs, which would tell the view's renderer, and never through the view's
+#: ``__dict__``, which Python 3.12 would then make an object of its own for each view.
+WEB_KEY = "_composeui_web_key"
+#: The start of a widget's id, with its number: a field's, or the counter's, which starts with
+#: 0. Not its role, which a renderer of another package chooses.
+_NUMBERED_ID = re.compile(r"cui-([1-9][0-9]{0,17}|0[0-9]{1,18})-")
 
 
 #: The path of a view from the main view: the names of the fields that lead to it.
@@ -50,7 +63,8 @@ class FieldIds:
     Numbered in the order of a breadth-first walk of the app's main view, from 1: a view in
     a field takes the same number in each session of the app, and after a wake. A path
     that no session had yet, such as a field that a session's own code filled, takes the
-    next number. The numbers never start with 0: the counter's do (see `widget_key`).
+    next number. The numbers never start with 0: the counter's do (see
+    `RenderTarget.widget_id`).
     """
 
     def __init__(self, main_view: View) -> None:
@@ -90,7 +104,7 @@ class RenderTarget:
     resolves within the session that rendered it: the ids are guessable, and equal in
     each session of an app, and must not reach another session's views.
 
-    A view's id is never another view's in the session (see `widget_key`): a page left
+    A view's id is never another view's in the session (see `RenderTarget.widget_id`): a page left
     open, or a post that arrives late, names a view that is gone, and is refused, never
     taken by the view that came after it.
     """
@@ -123,6 +137,18 @@ class RenderTarget:
         #: the ids of views in fields that a list or a table dropped (`drop`), which no other
         #: view takes, even once back: at most one per widget of a field
         self._dropped_fields: set[str] = set()
+        #: the routers rendered, whose pages left the session frees (`WebSettings.kept_pages`)
+        self.routers: weakref.WeakSet[WebRouterRenderer] = weakref.WeakSet()
+        #: the renderers that a second renderer adopted, such as of a view on two pages: a
+        #: page freed leaves them to the other. Few: the search for it is for them alone
+        self.shared: weakref.WeakSet[WebRenderer[Any]] = weakref.WeakSet()
+        #: a bit per number whose view's renderer was freed (`free`), until the view's next one
+        #: takes it back (`claiming`): no other view ever does
+        self._freed_numbers = bytearray()
+        #: while a page freed is built again, the views freed with it, by `id()`, each with
+        #: the page that keeps them, and those whose number was taken back; None outside one
+        self._claims: dict[int, WebPageRenderer] | None = None
+        self._claimed: list[str] = []
 
     @property
     def root_view(self) -> View:
@@ -159,23 +185,87 @@ class RenderTarget:
         found = None if self._numbering is None else self._numbering.get(id(view))
         return None if found is None else found.path
 
-    def widget_key(self, view: object) -> str:
-        """Get the number of `view`'s widget ids: its field's, else the next of the counter.
+    def widget_id(self, view: object, role: str, *, is_row_number: Callable[[str], bool]) -> str:
+        """Get the id of `view`'s widget of `role`, whose number the view keeps (`WEB_KEY`).
 
-        A field's number starts with a digit from 1 to 9, the counter's with 0: the two
-        never meet, even where a letter's case doesn't count, such as an upload's folder on
-        Windows. The counter never gives a number twice.
+        Its field's number, else the next of the counter. A field's number starts with a digit
+        from 1 to 9, the counter's with 0: the two never meet, even where a letter's case
+        doesn't count, such as an upload's folder on Windows. The counter never gives a number
+        twice.
+
+        A view freed with its page (`free`) takes back the number that it keeps, as its page is
+        built again (`claiming`), and no other view does: a copy of the view keeps the number
+        too. `is_row_number` tells whether another widget of the view, a form row's, has a
+        number already, which its other widgets then take.
         """
-        numbering = self._numbering
-        if numbering is not None:
-            # the map holds its views: an `id()` in it is its view's
-            found = numbering.get(id(view))
-            if found is not None:
+        number: str | None = getattr(view, WEB_KEY, None)
+        if number is not None and f"cui-{number}-{role}" not in self.renderers:
+            if self._claims is not None and id(view) in self._claims:
+                self._claimed.append(number)
+                return f"cui-{number}-{role}"
+            if is_row_number(number):
+                return f"cui-{number}-{role}"
+        number = self.new_number(view, role)
+        object.__setattr__(view, WEB_KEY, number)
+        return f"cui-{number}-{role}"
+
+    def new_number(self, view: object, role: str) -> str:
+        """Get a number for `view`'s widgets: its field's, if it's free, else the counter's."""
+        # the map holds its views: an `id()` in it is its view's
+        found = None if self._numbering is None else self._numbering.get(id(view))
+        if found is not None:
+            widget_id = f"cui-{found.number}-{role}"
+            # else another view took the field's number: a dialog that an app replaced in a page
+            # not built yet, which its session rendered at start, a view that a list dropped,
+            # which may come back, or a view replaced while its page was freed
+            if not self.is_taken(widget_id) and not self._is_number_freed(found.number):
                 return found.number
         return self.next_number()
 
+    @contextlib.contextmanager
+    def claiming(self, pages: Sequence[WebPageRenderer]) -> Generator[None]:
+        """Give their numbers back to the views that `pages` keep, freed, as the block renders them.
+
+        Once it ends: a build that raises leaves them freed. A build within another, such as a
+        tab's in its page's, keeps the outer one's.
+        """
+        if self._claims is not None or len(pages) == 0:
+            yield
+            return
+        self._claims = {id(view): page for page in pages for view in page.freed_views}
+        try:
+            yield
+            for number in self._claimed:
+                index, bit = _freed_place(number)
+                self._freed_numbers[index] &= ~bit
+        finally:
+            self._claims = None
+            self._claimed = []
+
+    def kept_state(self, renderer: WebRenderer[Any], view: object) -> object | None:
+        """Get what the freed renderer of `view` before `renderer` kept for it, if anything."""
+        page = None if self._claims is None else self._claims.get(id(view))
+        return None if page is None else page.kept_states.get((id(view), renderer.role))
+
+    def free(self, renderer: WebRenderer[Any]) -> None:
+        """Take `renderer`, of a page freed, out of the session: a post to its id reloads."""
+        widget_id = renderer.widget_id
+        self.renderers.pop(widget_id, None)  # gone already when a copy of its view holds it too
+        index, bit = _freed_place(widget_id.split("-", 2)[1])  # as `widget_id` made it
+        self._freed_numbers.extend(bytes(max(index + 1 - len(self._freed_numbers), 0)))
+        self._freed_numbers[index] |= bit
+
+    def is_freed(self, widget_id: str) -> bool:
+        """Tell whether `widget_id`, which a post may name, is of a view freed with its page."""
+        match = _NUMBERED_ID.match(widget_id)
+        return match is not None and self._is_number_freed(match[1])
+
+    def _is_number_freed(self, number: str) -> bool:
+        index, bit = _freed_place(number)
+        return index < len(self._freed_numbers) and self._freed_numbers[index] & bit != 0
+
     def next_number(self) -> str:
-        """Get the next number of the counter (`widget_key`)."""
+        """Get the next number of the counter (`widget_id`)."""
         return f"0{next(self._count)}"
 
     def resource_url(self, path: str) -> str:
@@ -200,6 +290,10 @@ class RenderTarget:
         """Tell whether a renderer holds `widget_id`, dropped since or not (`drop`)."""
         return widget_id in self.renderers or widget_id in self._dropped_fields
 
+    def is_taken_from(self, renderer: WebRenderer[Any]) -> bool:
+        """Tell whether another renderer holds the id of `renderer`."""
+        return self.renderers.get(renderer.widget_id, renderer) is not renderer
+
     def drop(self, renderer: WebRenderer[Any]) -> None:
         """Take `renderer` out of the session: a list or a table dropped its view.
 
@@ -214,15 +308,21 @@ class RenderTarget:
 
     def take_back(self, renderer: WebRenderer[Any]) -> None:
         """Put `renderer`, dropped (`drop`) or made inside a view dropped, back with its id."""
-        widget_id = renderer.widget_id
         # no other view took it: a field's is held, a counter's never given twice
-        assert self.renderers.get(widget_id, renderer) is renderer
-        self.renderers[widget_id] = renderer
+        assert not self.is_taken_from(renderer)
+        self.renderers[renderer.widget_id] = renderer
 
     def take_pending(self) -> dict[str, WebRenderer[Any]]:
         """Get the renderers changed outside any request, sending them is then the caller's."""
         pending, self.pending = self.pending, {}
         return pending
+
+
+def _freed_place(number: str) -> tuple[int, int]:
+    """Get the byte and the bit of `number` in `RenderTarget`'s map of the freed ones."""
+    # a field's number is even there, and the counter's odd
+    place = 2 * int(number) + number.startswith("0")
+    return place // 8, 1 << place % 8
 
 
 def call_in_session(target: RenderTarget | None, callback: Callable[[], None]) -> None:
@@ -241,11 +341,9 @@ def call_in_session(target: RenderTarget | None, callback: Callable[[], None]) -
         target.pending.update(dirty)
 
 
-def widget_key(view: object, target: RenderTarget | None) -> str:
-    """Get the number of `view`'s widget ids in `target`, or outside any session's."""
-    if target is None:
-        return f"0{next(_PROCESS_COUNT)}"
-    return target.widget_key(view)
+def process_number() -> str:
+    """Get a number for the widget ids of a view outside any session, such as a test's."""
+    return f"0{next(_PROCESS_COUNT)}"
 
 
 @contextlib.contextmanager

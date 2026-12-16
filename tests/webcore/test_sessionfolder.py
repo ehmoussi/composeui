@@ -44,6 +44,8 @@ from composeui.core.view import (
     MainView,
     PageView,
     Router,
+    TabPage,
+    TabView,
     UploadedFile,
     View,
     define_view,
@@ -62,11 +64,13 @@ from tests.tables import DataFilesTableMainView
 from tests.webcore.support import (
     _Browser,
     _Clock,
+    _field_id,
     _HelloApp,
     _open_tab,
     _part,
     _pick_cell_file,
     _pick_file,
+    _show_pages,
     _type_name,
     _widget_id,
 )
@@ -975,6 +979,68 @@ def test_a_woken_field_on_a_page_not_built_yet_holds_its_upload_until_its_next_o
 
     assert kept == first_upload
     assert not first_upload.exists()
+
+
+@define_view
+class _FilesTab(TabPage):
+    measurements: LabelRowFilePathInputView = Factory(
+        lambda: LabelRowFilePathInputView(label="Measurements")
+    )
+
+
+@define_view
+class _FilesTabs(TabView):
+    notes: TabPage = Factory(lambda: TabPage(title="Notes"))
+    files: _FilesTab = Factory(lambda: _FilesTab(title="Files"))
+
+
+@define_view
+class _TabbedPage(PageView):
+    route = "tabbed"
+
+    tabs: _FilesTabs = Factory(_FilesTabs)
+
+
+@define_view
+class _TabbedPages(Router):
+    tabbed: _TabbedPage = Factory(_TabbedPage)
+    first: _FirstPage = Factory(_FirstPage)
+    files: _FilesPage = Factory(_FilesPage)
+
+
+@define_view
+class _TabbedFilesMainView(MainView):
+    """An upload field in a tab, not shown first, of the page that the session starts on."""
+
+    pages: _TabbedPages = Factory(_TabbedPages)
+
+
+def test_a_woken_field_in_a_tab_of_a_page_freed_holds_its_upload_until_its_next_one(
+    tmp_path: Path,
+) -> None:
+    """The tab, built for the first time after its page came back, has the field's id."""
+    saved = tmp_path / "saved"
+    saved.mkdir()
+    first_view, view = _TabbedFilesMainView(), _TabbedFilesMainView()
+    first = WebSession(first_view, uploads_folder=tmp_path)
+    first_view.pages.tabbed.tabs.current_index = 1
+    _pick_file(first, _field_id(first_view.pages.tabbed.tabs.files.measurements), "a.csv", b"1,2")
+    first_upload = first_view.pages.tabbed.tabs.files.measurements.path
+    assert first_upload is not None
+    first_view.pages.tabbed.tabs.current_index = 0  # so the woken session doesn't build it
+    first.save_to(saved)
+    first.suspend()
+
+    session = WebSession(view, uploads_folder=tmp_path, kept_pages=2)
+    session.open_saved(saved)
+    _show_pages(session, "first", "files", "tabbed")
+    view.pages.tabbed.tabs.current_index = 1
+    _pick_file(session, _field_id(view.pages.tabbed.tabs.files.measurements), "b.csv", b"1,2")
+    session.poll_jobs()
+    is_left = first_upload.exists()
+    session.close()
+
+    assert not is_left
 
 
 def test_a_woken_upload_view_on_a_page_not_built_yet_holds_only_its_session_s_files(

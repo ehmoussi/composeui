@@ -1173,6 +1173,7 @@ class TableMixin:
         menu_cells = [] if menu is None else [(edited[menu], self.rows[menu])]
         # unshown until the rows are: the renderer shows the selection with them
         set_value(self, "selected_rows", [])
+        self._rows_version += 1
         rows = notify_renderer(cast("View", self), attribute, rows)
         set_value(self, "rows", rows)
         # where each selected row's cells are in `rows`, -1 when there are several: one pass
@@ -1353,6 +1354,11 @@ class TableMixin:
     #: their files
     _keeps_to_roots: bool = attrs.field(
         default=False, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+    #: counts the changes of `rows`, but the user's own edits: the web refuses an index posted
+    #: from a page that shows older ones
+    _rows_version: int = attrs.field(
+        default=0, init=False, repr=False, eq=False, metadata={OMIT: True}
     )
 
     def open_row_menu(self, row: int) -> bool:
@@ -3015,6 +3021,11 @@ class SourceTableView(EnlargeMixin, View):
     _selection_cleared: bool = attrs.field(
         default=False, init=False, repr=False, metadata={OMIT: True}
     )
+    #: counts the new orders of the rows: the web refuses a position posted from a page that
+    #: shows an older one
+    _rows_version: int = attrs.field(
+        default=0, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
     #: whether the source of `_row_ids_scope` had no rows, so that its ids named none
     _scope_had_no_rows: bool = attrs.field(
         default=False, init=False, repr=False, metadata={OMIT: True}
@@ -3467,6 +3478,7 @@ class SourceTableView(EnlargeMixin, View):
     def _refresh_order(self) -> None:
         """Give the renderer the new `row_count`: it shows the rows from their new order."""
         self._anchor = None  # a position of the old order
+        self._rows_version += 1
         renderer = self.renderer
         if isinstance(renderer, (Renderer, RendererContainer)):
             renderer.refresh_attribute("row_count", self.row_count)

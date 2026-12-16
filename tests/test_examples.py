@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import re
+import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from composeui.webcore.session import WebSession
+    from composeui.webcore.webrenderer import WebRenderer
 
 _GUIDE = Path(__file__).parent.parent / "docs" / "examples-guide.md"
 
@@ -58,8 +60,13 @@ def test_each_example_starts_on_the_backend_the_examples_guide_lists(
     assert name == backend
 
 
-def _web_sessions(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[WebSession, Router]]:
-    """Get a web session of each example whose main view has pages, as the guide starts it."""
+def _web_sessions(
+    monkeypatch: pytest.MonkeyPatch, *kept_pages: Optional[int]
+) -> Iterator[tuple[tuple[WebSession, Router], ...]]:
+    """Get web sessions of each example whose main view has pages, as the guide starts it.
+
+    One for each of `kept_pages` (`WebSettings.kept_pages`), each with its router.
+    """
     applications = pytest.importorskip("composeui.webcore.webapplication")
     session_module = pytest.importorskip("composeui.webcore.session")
     started: list[Any] = []
@@ -74,12 +81,16 @@ def _web_sessions(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[WebSession,
         started.clear()
         importlib.import_module(f"examples.{module}").main()
         for app in started:
-            main_view, model = app._new_session()  # noqa: SLF001 (what each browser gets)
-            session = session_module.WebSession(main_view, model)
-            router = next((v for v in main_view.children_views if hasattr(v, "pages")), None)
-            if router is not None:
-                yield session, router
-            session.close()
+            sessions: list[tuple[WebSession, Any]] = []  # None for an app without pages
+            for kept in kept_pages:
+                main_view, model = app._new_session()  # noqa: SLF001 (what each browser gets)
+                session = session_module.WebSession(main_view, model, kept_pages=kept)
+                router = next((v for v in main_view.children_views if hasattr(v, "pages")), None)
+                sessions.append((session, router))
+            if all(router is not None for _session, router in sessions):
+                yield tuple(sessions)
+            for session, _router in sessions:
+                session.close()
 
 
 def _views_in(page: PageView) -> list[View]:
@@ -114,7 +125,7 @@ def test_the_web_renderers_of_an_example_s_page_lead_to_the_page(
     # what isn't in the page's renderers takes events, and sends its changes, whatever page shows
     renderers = pytest.importorskip("composeui.webcore.webrenderer")
     checked = 0
-    for _session, router in _web_sessions(monkeypatch):
+    for ((_session, router),) in _web_sessions(monkeypatch, None):
         for page in router.pages:
             router.navigate(page.route)
             checked += len(_views_in(page))
@@ -161,6 +172,48 @@ def test_the_web_renderers_of_each_view_of_the_widget_catalog_lead_to_its_page(
 
     assert len(apart) > 0
     assert {name: views for name, views in apart.items() if len(views) > 0} == {}
+
+
+def _comparable(session: WebSession, page: str) -> str:
+    """Get `page` without what differs between two sessions: its tag and its counter's numbers."""
+    numbers: dict[str, str] = {}
+    return re.sub(
+        r"\b(cui|item)-0\d+",
+        lambda found: numbers.setdefault(found[0], f"{found[1]}-{len(numbers)}"),
+        page.replace(session.page_tag, ""),
+    )
+
+
+def _gone_and_held(
+    session: WebSession, renderers: list[weakref.ref[WebRenderer[Any]]]
+) -> tuple[int, int]:
+    """Count those of `renderers` that are gone, and those out of `session` that aren't."""
+    left = [renderer() for renderer in renderers]
+    kept = {id(renderer) for renderer in session.renderers.values()}
+    return left.count(None), sum(r is not None and id(r) not in kept for r in left)
+
+
+def test_an_example_s_pages_show_the_same_once_freed_and_built_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What a renderer keeps and its view doesn't is lost with it: each page is compared."""
+    freed = 0
+    for (kept, kept_router), (freeing, router) in _web_sessions(monkeypatch, None, 2):
+        for _round in range(2):
+            for page in router.pages:
+                before = [weakref.ref(renderer) for renderer in freeing.renderers.values()]
+                assert kept.open_route(page.route)
+                assert freeing.open_route(page.route)
+
+                shown = _comparable(freeing, freeing.page_html())
+
+                assert shown == _comparable(kept, kept.page_html())
+                # a widget freed goes at once, without the garbage collector
+                gone, held = _gone_and_held(freeing, before)
+                assert held == 0
+                freed += gone
+        assert kept_router.current_route == router.current_route
+    assert freed > 0
 
 
 def test_the_hello_app_s_age_may_be_left_empty() -> None:

@@ -124,6 +124,7 @@ from tests.horizontal import (
     ImportMainView,
     ManyButtonsMainView,
 )
+from tests.leftpages import LeftPagesMainView
 from tests.links import LinksMainView
 from tests.listview import PIPES, PipesMainView
 from tests.maps import AutoMapMainView, MapMainView
@@ -149,6 +150,7 @@ from tests.tables import (
     LongCellsMainView,
     MillionRowsMainView,
     MillionRowsPageMainView,
+    MillionSource,
     OrderMenusMainView,
     OrdersMainView,
     SortedRoomsMainView,
@@ -8588,6 +8590,77 @@ def test_a_large_table_comes_back_where_the_user_scrolled_it(
         page.reload()
 
     _wait_for_rows(page, 400_000)
+
+
+class _LeftPagesApp(WebApplication[LeftPagesMainView]):
+    """Pages whose widgets go once the user left them for two others, one with a large table."""
+
+    def __init__(self) -> None:
+        super().__init__(build_main_view=LeftPagesMainView, settings=WebSettings(kept_pages=2))
+        self.views: list[LeftPagesMainView] = []
+
+    @override
+    def setup_session(self, main_view: LeftPagesMainView) -> None:
+        main_view.router.pipe.readings.source = MillionSource()
+        self.views.append(main_view)
+
+
+def _show_by_links(page: Page, *names: str) -> None:
+    """Show the pages of `names` by their links, each shown before the next one."""
+    for name in names:
+        page.get_by_role("link", name=name).click()
+        expect(page.get_by_role("link", name=name)).to_have_attribute("aria-current", "page")
+
+
+def test_a_large_table_whose_widgets_were_freed_comes_back_where_it_was_scrolled(
+    browser: Browser,
+) -> None:
+    """The page's script keeps the place by the widget's id and the version of its rows."""
+    app = _LeftPagesApp()
+    with (
+        _serve(app.create_starlette_app()) as base_url,
+        browser.new_context(base_url=base_url) as context,
+    ):
+        page = context.new_page()
+        page.goto("/pipe")
+        page.locator("[data-virtual-scroll]").hover()
+        with _posted(page):
+            page.mouse.wheel(0, 400_000)
+        _wait_for_rows(page, 400_000)
+
+        _show_by_links(page, "Pump", "Help")
+        (main_view,) = app.views
+        assert main_view.router.pipe.readings.renderer is None
+        _show_by_links(page, "Pipe")
+
+        _wait_for_rows(page, 400_000)
+
+
+def test_a_tab_on_a_page_whose_widgets_another_tab_freed_reloads_and_acts_again(
+    browser: Browser,
+) -> None:
+    app = _LeftPagesApp()
+    with (
+        _serve(app.create_starlette_app()) as base_url,
+        browser.new_context(base_url=base_url) as context,
+    ):
+        left = context.new_page()
+        left.goto("/pipe")
+        other = context.new_page()
+        for route in ("pipe", "pump", "help"):
+            other.goto(f"/{route}")
+        (main_view,) = app.views
+        length = main_view.router.pipe.length
+        assert length.renderer is None
+
+        with left.expect_event("load"):
+            left.get_by_label("Length").press_sequentially("1")
+        notice = left.get_by_role("alertdialog", name="This page is out of date")
+        expect(notice).to_have_accessible_description("Your last action wasn't done: do it again.")
+        notice.get_by_role("button", name="Close").click()
+        with _posted(left):
+            left.get_by_label("Length").press_sequentially("2")
+        assert length.text == "2"
 
 
 def test_a_large_table_starts_from_its_first_row_in_a_new_order(scrolled_page: Page) -> None:

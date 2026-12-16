@@ -495,6 +495,14 @@ class _WebPathInputRenderer(_WebTextFieldRenderer[TPathView]):
         #: the server, not the browser, which would have given it back
         self._focuses_browse = False
 
+    @override
+    def kept_state(self) -> object | None:
+        return self._server_files
+
+    @override
+    def restore_state(self, state: Any) -> None:
+        self._server_files = state
+
     @property
     def _files(self) -> _ServerFiles:
         # once rendered, with its id

@@ -121,6 +121,7 @@ class TableViewLike(ViewLike, Protocol):
     menu_row: int | None
     menu_text: str
     _keeps_to_roots: bool
+    _rows_version: int
 
     @property
     def children_views(self) -> list[View]: ...
@@ -272,13 +273,18 @@ class WebFilterBarRenderer(WebRenderer[TView]):
         self._is_whole_dirty = True
         super()._mark_dirty(view, rendered_object, value)
 
-    def _part_marker(self, *parts: str) -> Callable[[TView, str, Any], None]:
-        """Get a refresh handler swapping these parts of the table."""
+    # refresh handlers, a method for each part: a closure, which the handlers of the renderer
+    # would hold, would keep a renderer freed alive until the garbage collector runs
+    def _mark_bar(self, _view: TView, _rendered_object: str, _value: Any) -> None:
+        self._mark_parts("bar")
 
-        def mark(_view: TView, _rendered_object: str, _value: Any) -> None:
-            self._mark_parts(*parts)
+    @override
+    def kept_state(self) -> object | None:
+        return None if self._editor is None else (self._editor, self._editor_error)
 
-        return mark
+    @override
+    def restore_state(self, state: Any) -> None:
+        self._editor, self._editor_error = state
 
     def _mark_parts(self, *parts: str) -> None:
         """Swap these parts of the table: "bar", "count" or "error", or its own."""
@@ -644,9 +650,6 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         view._keeps_to_roots = True  # noqa: SLF001
         #: the cell the user is editing, by row and column
         self._editing: tuple[int, int] | None = None
-        #: counts the changes of `rows`: a row's index posted from an older page names
-        #: another row
-        self._version = 0
         self._server_files: _ServerFiles | None = None
         #: the rows that a check or a choice edited, to draw again by themselves
         self._edited_rows: set[int] = set()
@@ -660,33 +663,33 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
                 "filter_texts": self._mark_dirty,
                 "file_texts": self._mark_dirty,
                 "selection_mode": self._mark_dirty,
-                "activates_on_click": self._part_marker("body"),
-                "expands_on_click": self._part_marker("body"),
+                "activates_on_click": self._mark_body,
+                "expands_on_click": self._mark_body,
                 "rows": self._refresh_rows,
                 "sortable_columns": self._mark_dirty,
                 "filterable_columns": self._mark_dirty,
-                "sort_column": self._part_marker("head"),
-                "sort_descending": self._part_marker("head"),
-                "search": self._part_marker("bar"),
-                "filters": self._part_marker("bar"),
+                "sort_column": self._mark_head,
+                "sort_descending": self._mark_head,
+                "search": self._mark_bar,
+                "filters": self._mark_bar,
                 "selected_rows": self._mark_dirty,
                 "shown_rows": self._refresh_shown_rows,
                 "editable_columns": self._mark_dirty,
                 "cell_widgets": self._mark_dirty,
-                "cell_styles": self._part_marker("body"),
+                "cell_styles": self._mark_body,
                 "header_groups": self._mark_dirty,
                 "row_headers": self._mark_dirty,
-                "done_text": self._part_marker("body"),
-                "warning_text": self._part_marker("body"),
-                "error_text": self._part_marker("body"),
-                "running_text": self._part_marker("body"),
-                "queued_text": self._part_marker("body"),
-                "expand_text": self._part_marker("body"),
-                "collapse_text": self._part_marker("body"),
+                "done_text": self._mark_body,
+                "warning_text": self._mark_body,
+                "error_text": self._mark_body,
+                "running_text": self._mark_body,
+                "queued_text": self._mark_body,
+                "expand_text": self._mark_body,
+                "collapse_text": self._mark_body,
                 # set once
                 "row_menu": lambda _view, _rendered_object, _value: None,
-                "menu_text": self._part_marker("body"),
-                "menu_row": self._part_marker("menu"),
+                "menu_text": self._mark_body,
+                "menu_row": self._mark_menu,
             }
         )
         #: counts the menu's openings: an entry posted from an older one is refused
@@ -728,9 +731,41 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         self._forget([view for view in self._details if id(view) not in kept])
         self._details = built
 
+    @property
+    def _version(self) -> int:
+        """Count the changes of `rows`: a row's index posted from an older page is another's.
+
+        The view's count, which goes on while its page is freed, without a renderer.
+        """
+        return self._view._rows_version  # noqa: SLF001 (the view's count, for its renderers)
+
+    @override
+    def kept_state(self) -> object | None:
+        files = None if self._server_files is None else (self._files_cell, self._server_files)
+        state = (super().kept_state(), self._menu_opening, self._editing, files)
+        return None if state == (None, 0, None, None) else (*state, self._version)
+
+    @override
+    def restore_state(self, state: Any) -> None:
+        bar, self._menu_opening, editing, files, version = state
+        if bar is not None:
+            super().restore_state(bar)
+        if version == self._version:  # else the rows of these cells may have moved, or be gone
+            self._editing = editing
+            if files is not None:
+                self._files_cell, self._server_files = files
+
+    def _mark_head(self, _view: TableViewLike, _rendered_object: str, _value: Any) -> None:
+        self._mark_parts("head")
+
+    def _mark_body(self, _view: TableViewLike, _rendered_object: str, _value: Any) -> None:
+        self._mark_parts("body")
+
+    def _mark_menu(self, _view: TableViewLike, _rendered_object: str, _value: Any) -> None:
+        self._mark_parts("menu")
+
     def _refresh_rows(self, view: TableViewLike, rendered_object: str, value: Any) -> None:
         self._editing = None  # its row may have moved, or be gone
-        self._version += 1
         self._mark_dirty(view, rendered_object, value)
 
     def _refresh_shown_rows(self, _view: TableViewLike, _rendered_object: str, _value: Any) -> None:
@@ -1888,6 +1923,7 @@ class SourceTableViewLike(ViewLike, Protocol):
     filters: dict[str, str]
     filterable_columns: list[str]
     filter_texts: dict[str, str]
+    _rows_version: int
 
     @property
     def headers(self) -> list[str]: ...
@@ -1965,8 +2001,6 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         self._focused_row: int | None = None
         #: the text the user copied, sent once in the "copied" part; None: nothing to send
         self._copied: str | None = None
-        #: counts the rows' new orders: a position posted from an older page names another row
-        self._version = 0
         self._refresh_dispatcher.update(
             {
                 **dict.fromkeys(
@@ -1989,10 +2023,10 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
                         "selection_mode",
                         "activates_on_click",
                     ),
-                    self._part_marker("rows"),
+                    self._mark_rows,
                 ),
-                "search": self._part_marker("bar"),
-                "filters": self._part_marker("bar"),
+                "search": self._mark_bar,
+                "filters": self._mark_bar,
                 # shown with the order they give, which the view sends as `row_count`
                 "sort_column": lambda _view, _table, _value: None,
                 "sort_descending": lambda _view, _table, _value: None,
@@ -2012,10 +2046,36 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
     def _count_text(self) -> str:
         return self._view.count_text
 
+    @property
+    def _version(self) -> int:
+        """Count the rows' new orders: a position posted from an older page is another row's.
+
+        The view's count, which goes on while its page is freed, without a renderer.
+        """
+        return self._view._rows_version  # noqa: SLF001 (the view's count, for its renderers)
+
+    @override
+    def kept_state(self) -> object | None:
+        bar = super().kept_state()
+        if bar is None and (self._start, self._before) == (0, None):
+            return None
+        return bar, self._start, self._before, self._version
+
+    @override
+    def restore_state(self, state: Any) -> None:
+        bar, start, before, version = state
+        if bar is not None:
+            super().restore_state(bar)
+        # the page keeps where the user scrolled for the same order alone
+        if version == self._version:
+            self._start, self._before = start, before
+
+    def _mark_rows(self, _view: SourceTableViewLike, _rendered_object: str, _value: Any) -> None:
+        self._mark_parts("rows")
+
     def _reorder(self, _view: SourceTableViewLike, _rendered_object: str, _value: Any) -> None:
         """Show a new order of the rows from its first: the frame comes back to the top."""
         self._start, self._before = 0, None
-        self._version += 1
         self._mark_parts("frame", "count")
 
     _parts_inside = MappingProxyType({**_BAR_PARTS_INSIDE, "frame": ("rows",)})

@@ -48,8 +48,8 @@ from composeui.webcore.rendertarget import (
     _RENDER_TARGET,
     RenderTarget,
     call_in_session,
+    process_number,
     rendering_into,
-    widget_key,
 )
 
 if TYPE_CHECKING:
@@ -160,21 +160,62 @@ class WebRenderer(Renderer[TView, str]):
     def render(self) -> None:
         if self._rendered_object is None:
             target = _RENDER_TARGET.get()
-            widget_id = f"cui-{widget_key(self._view, target)}-{self._role}"
-            if target is not None:
-                if target.is_taken(widget_id):
-                    # a field's number that another view took: a dialog that an app replaced
-                    # in a page not built yet, which its session rendered at start, or a view
-                    # that a list dropped, which may come back
-                    widget_id = f"cui-{target.next_number()}-{self._role}"
-                target.renderers[widget_id] = self
-                self._target = target
+            if target is None:
+                self._rendered_object = f"cui-{process_number()}-{self._role}"
+                return
+            widget_id = target.widget_id(
+                self._view, self._role, is_row_number=self._is_number_of_row
+            )
+            target.renderers[widget_id] = self
+            self._target = target
             self._rendered_object = widget_id
+            state = target.kept_state(self, self._view)
+            if state is not None:
+                self.restore_state(state)
         elif self._target is not None and self._is_dropped:
             # a record's view, new, that holds a view of one gone, or a dialog that its page
             # dropped as it was built: the view is back
-            self._target.take_back(self)
-            self.came_back()
+            self._come_back()
+
+    def _is_number_of_row(self, number: str) -> bool:
+        """Tell whether another renderer of its view, a form row's part, has `number`."""
+        return any(
+            part.widget_id == f"cui-{number}-{part._role}" and not part._is_dropped  # noqa: SLF001 (a renderer of the same class)
+            for part in _own_renderers(cast("View", self._view))
+        )
+
+    def _come_back(self) -> None:
+        """Take its place in its session again: its view, dropped, is back."""
+        target = self._target
+        assert target is not None  # dropped from a session only (`_is_dropped`)
+        if target.is_freed(self.widget_id) or target.is_taken_from(self):
+            # freed with its page, and a copy of its view still holds it: the view itself gets
+            # another renderer, with this id, or got it already
+            self._rendered_object = f"cui-{target.next_number()}-{self._role}"
+            self._swap_root = None
+        target.take_back(self)
+        self.came_back()
+
+    @property
+    def role(self) -> str:
+        """What tells its widget from the others of its view, at the end of its id."""
+        return self._role
+
+    def kept_state(self) -> object | None:
+        """Get what its view's next renderer needs of it, as its page is freed; None for nothing.
+
+        What the view doesn't hold: what the user would lose, what the browser keeps for the
+        widget's id, and a result long to make again. It stays in the session's memory until the
+        page shows again. Nothing by default: the next renderer draws the view as it is then.
+        """
+        return None
+
+    def restore_state(self, state: Any) -> None:
+        """Take the `kept_state` of its view's renderer before, as it renders.
+
+        The view may have changed since: it drops what no longer fits it, and ends as the
+        renderer before would have with the same changes. Nothing by default.
+        """
 
     @property
     def takes_events(self) -> bool:
@@ -302,6 +343,8 @@ class WebRenderer(Renderer[TView, str]):
             for child in children:
                 if isinstance(child, WebRenderer) and child not in self.children:
                     child.check_session(self._target)
+                    if child.parent is not None and self._target is not None:
+                        self._target.shared.add(child)
                     child.parent = self
                     self.children.append(child)
 
@@ -320,7 +363,8 @@ class WebRenderer(Renderer[TView, str]):
     def leave_children(self) -> None:
         """Stop being the parent of its children, which another renderer may adopt."""
         for child in self.children:
-            child.parent = None
+            if child.parent is self:  # else adopted since by another
+                child.parent = None
         self.children.clear()
 
     def _forget(self, views: Iterable[View]) -> None:
@@ -333,6 +377,8 @@ class WebRenderer(Renderer[TView, str]):
             child.left_page()
             if child in self.children:
                 self.children.remove(child)
+                # a view that the app keeps would else keep this renderer, freed with its page
+                child.parent = None
             if self._target is not None:
                 self._target.drop(child)
 
@@ -349,10 +395,7 @@ class WebRenderer(Renderer[TView, str]):
             if any(renderer._is_dropped for renderer in _own_renderers(view))  # noqa: SLF001 (a renderer of this backend)
         ]
         for child in _shown_renderers(back):
-            target = child._target  # noqa: SLF001 (a renderer of this backend)
-            assert target is not None  # dropped from a session only (`_is_dropped`)
-            target.take_back(child)
-            child.came_back()
+            child._come_back()  # noqa: SLF001 (a renderer of this backend)
 
     def left_page(self) -> None:
         """Leave the page with the next response: its view's record is gone (`_forget`).

@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+import copy
 import gc
 import itertools
+import logging
 import re
 import sys
+import weakref
 from html.parser import HTMLParser
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 import attrs
 import pytest
+from attrs import Factory
+from hypothesis import settings
+from hypothesis import strategies as st
+from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 from typing_extensions import override
 
 pytest.importorskip("starlette")
@@ -44,16 +51,20 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.webcore import order
+from composeui.webcore._renderers.containers import _BuiltWhenShown
 from composeui.webcore._renderers.navigation import WebMainRenderer
 from composeui.webcore.changes import collect_dirty
+from composeui.webcore.markup import Html
 from composeui.webcore.order import PAGE_HEADER, POST_HEADER
 from composeui.webcore.page import SESSION_TAG_HEADER
+from composeui.webcore.renderers import RENDERERS
 from composeui.webcore.rendertarget import FieldIds, call_in_session
-from composeui.webcore.session import WebSession
+from composeui.webcore.session import FreedWidgetError, WebSession
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import (
     UnsupportedEventError,
     WebRenderer,
+    _own_renderers,
     handle_event,
     render_dirty,
 )
@@ -62,6 +73,7 @@ from tests.expander import RecordMainView
 from tests.filling import LogMainView, PanesMainView
 from tests.frames import FramedMainView, ToneColumn, TonedFramesMainView
 from tests.latepages import DialogTabs, LatePagesMainView, StartPage, SummaryTab
+from tests.leftpages import FirstInnerPage, LeftPagesMainView, SecondInnerPage
 from tests.listview import (
     PIPES,
     RUN_PIPES,
@@ -80,8 +92,9 @@ from tests.tabs import TabsMainView
 from tests.vertical import VerticalMainView
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
+    from markupsafe import Markup
     from starlette.testclient import TestClient
 
     from tests.pages import PagesMainView
@@ -95,6 +108,7 @@ from tests.webcore.support import (
     _find,
     _page_tag,
     _part,
+    _show_pages,
     _swapped,
     _widget_id,
 )
@@ -1237,3 +1251,655 @@ def test_a_field_s_view_that_a_list_gives_back_keeps_its_id_from_the_view_in_its
     old.text = "Older"
     assert _element(session.page_html(), old_id).text.strip() == "Older"
     session.close()
+
+
+def _page_views(page: PageView) -> list[View]:
+    """Get the views of `page`, but those of a tab or a page not built, and its dialogs.
+
+    Nor the entry that shows a page, which no page holds.
+    """
+    views: list[View] = []
+    left = list(page.content_views)
+    while len(left) > 0:
+        view = left.pop()
+        if isinstance(view, DialogView):
+            continue
+        views.append(view)
+        renderer = view.renderer
+        if not isinstance(renderer, _BuiltWhenShown) or renderer.is_built:
+            left.extend(view.content_views if isinstance(view, PageView) else view.children_views)
+    return views
+
+
+def _page_ids(page: PageView) -> list[str]:
+    return [widget_id for view in _page_views(page) for widget_id in _widget_ids(view)]
+
+
+def test_a_page_shown_again_has_the_ids_and_the_values_that_its_views_have_since() -> None:
+    main_view = LeftPagesMainView()
+    page = main_view.router.pipe
+    session = WebSession(main_view, kept_pages=2)
+    page.look.current_index = 1  # a tab built on its own, after its page
+    first_ids = _page_ids(page)
+    _show_pages(session, "pump", "help")
+    assert page.name.renderer is None
+
+    def change() -> None:
+        page.name.text = "Feed"
+        page.notes.items[0].text = "Checked"
+        page.length.text = "12"
+
+    call_in_session(session, change)  # as a job's callback does
+    _show_pages(session, "pipe")
+    assert len(_page_ids(page)) < len(first_ids)  # without the tab not shown
+    page.look.current_index = 0
+    html = session.page_html()
+
+    assert _page_ids(page) == first_ids
+    for widget_id, value in (
+        (_widget_id(page.name.renderer), "Feed"),
+        (_widget_id(page.notes.items[0].renderer), "Checked"),
+        (_field_id(page.length), "12"),
+    ):
+        assert _element(html, widget_id).attributes["value"] == value
+    session.close()
+
+
+def test_the_widgets_of_a_page_freed_go_at_once() -> None:
+    """Without the garbage collector, which the tests turn off: a server's runs late."""
+    main_view = LeftPagesMainView()
+    page = main_view.router.pipe
+    kept_note = page.notes.items[0]
+    session = WebSession(main_view, kept_pages=2)
+    _show_pages(session, "pipe")
+    list_renderer = weakref.ref(page.notes.renderer)
+    page.notes.items = page.notes.items[1:]  # the app keeps the note dropped
+    widgets = {
+        renderer.widget_id: weakref.ref(renderer)
+        for view in _page_views(page)
+        for renderer in _own_renderers(view)
+    }
+
+    _show_pages(session, "pump", "help")
+
+    assert len(widgets) > 10
+    assert [widget_id for widget_id, widget in widgets.items() if widget() is not None] == []
+    assert kept_note.renderer is not None
+    assert list_renderer() is None
+    session.close()
+
+
+def test_a_view_freed_takes_its_id_back_from_a_copy_before_it_in_its_page() -> None:
+    main_view = LeftPagesMainView()
+    notes = main_view.router.pipe.notes
+    note = notes.items[0]
+    session = WebSession(main_view, kept_pages=2)
+    note_id = _widget_id(note.renderer)
+    copy_of_note = copy.copy(note)  # with its renderer
+    notes.items = [copy_of_note, note]
+
+    _show_pages(session, "help", "about", "pipe")
+
+    assert _widget_id(note.renderer) == note_id
+    assert _widget_id(copy_of_note.renderer) != note_id
+    session.close()
+
+
+@pytest.mark.parametrize("copied", ["built", "freed"])
+def test_a_copy_of_a_view_freed_never_takes_its_id(copied: str) -> None:
+    """Another tab's post to the id would reach the copy, which the user never saw there."""
+    main_view = LeftPagesMainView()
+    router = main_view.router
+    note = router.pipe.notes.items[0]
+    session = WebSession(main_view, kept_pages=2)
+    note_id = _widget_id(note.renderer)
+    if copied == "built":
+        copy_of_note = copy.copy(note)  # with its renderer
+        _show_pages(session, "help", "about")
+    else:
+        _show_pages(session, "help", "about")
+        copy_of_note = copy.copy(note)  # with its number
+    router.pump.notes.items = [copy_of_note]
+
+    _show_pages(session, "pump")
+    assert _widget_id(copy_of_note.renderer) != note_id
+    with pytest.raises(FreedWidgetError):
+        session.handle_event(note_id, "change", {"value": "A"})
+    _show_pages(session, "pipe")
+
+    assert _widget_id(note.renderer) == note_id
+    session.handle_event(note_id, "change", {"value": "A"})
+    assert (note.text, copy_of_note.text) == ("A", "First note")
+    session.close()
+
+
+def test_a_copy_shown_after_the_view_freed_came_back_takes_an_id_of_its_own() -> None:
+    main_view = LeftPagesMainView()
+    router = main_view.router
+    note = router.pipe.notes.items[0]
+    session = WebSession(main_view, kept_pages=2)
+    note_id = _widget_id(note.renderer)
+    copy_of_note = copy.copy(note)  # with its renderer
+    router.pump.notes.items = [copy_of_note]
+    _show_pages(session, "help", "about", "pipe", "pump")
+
+    assert _widget_id(note.renderer) == note_id
+    assert _widget_id(copy_of_note.renderer) != note_id
+    session.close()
+
+
+def test_a_record_dropped_and_given_back_while_its_page_is_freed_keeps_its_id() -> None:
+    main_view = LeftPagesMainView()
+    notes = main_view.router.pipe.notes
+    first, second = notes.items
+    session = WebSession(main_view, kept_pages=2)
+    ids = [_widget_id(note.renderer) for note in (first, second)]
+    notes.items = [second]
+    _show_pages(session, "pump", "help")
+
+    notes.items = [first, second]
+    _show_pages(session, "pipe")
+
+    assert [_widget_id(note.renderer) for note in (first, second)] == ids
+    session.handle_event(ids[0], "change", {"value": "A"})
+    assert first.text == "A"
+    session.close()
+
+
+def test_a_record_deleted_once_its_page_is_built_again_is_gone_until_given_back() -> None:
+    main_view = LeftPagesMainView()
+    notes = main_view.router.pipe.notes
+    first, second = notes.items
+    session = WebSession(main_view, kept_pages=2)
+    first_id = _widget_id(first.renderer)
+    _show_pages(session, "pump", "help", "pipe")
+
+    notes.items = [second]
+    # no longer a widget freed, whose post reloads the page
+    assert session.handle_event(first_id, "change", {"value": "late"}) is None
+    notes.items = [first, second]
+
+    assert _widget_id(first.renderer) == first_id
+    session.handle_event(first_id, "change", {"value": "A"})
+    assert first.text == "A"
+    session.close()
+
+
+def test_a_router_in_a_page_frees_its_own_pages_left() -> None:
+    main_view = LeftPagesMainView()
+    inner = main_view.router.inner.router
+    session = WebSession(main_view, kept_pages=2)
+    names = [inner.first.name, inner.second.name, inner.third.name]
+    _show_pages(session, "inner")
+    first_id, table_id = _widget_id(names[0].renderer), _widget_id(inner.first.pumps.renderer)
+    session.handle_event(table_id, "open_editor", {"column": "0"})
+    for page in (inner.second, inner.third):
+        inner.navigate(page.route)
+        session.page_html()
+    assert [name.renderer is None for name in names] == [True, False, False]
+
+    _show_pages(session, "help", "about")  # the page around them goes too
+    assert [name.renderer is None for name in names] == [True, True, True]
+    _show_pages(session, "inner")
+    inner.navigate(inner.first.route)
+    html = session.page_html()
+    assert _element(html, first_id).tag == "input"
+    assert _widget_id(names[0].renderer) == first_id
+    assert _find(html, f"{table_id}-value") is not None  # the filter being written
+    session.close()
+
+
+@pytest.mark.parametrize("left", ["pipe", "pump"])
+def test_a_view_on_two_pages_stays_while_one_of_them_does(left: str) -> None:
+    """The page that adopted it last is the one left, or the other one."""
+    main_view = LeftPagesMainView()
+    router = main_view.router
+    shared = router.pipe.slots
+    note = shared.first
+    assert note is not None
+    router.pump.notes.items = [note]
+    session = WebSession(main_view, kept_pages=2)
+    _show_pages(session, "pipe", "pump")  # the pump's page adopts it last
+    freed: PageView = router.pipe
+    kept: PageView = router.pump
+    if left == "pump":
+        freed, kept = kept, freed
+        _show_pages(session, "pipe")
+    _show_pages(session, "help")
+    assert freed.content_views[0].renderer is None
+
+    note_id = _widget_id(note.renderer)
+    answer = session.handle_event(note_id, "change", {"value": "A"})
+    assert answer is not None
+    assert note.text == "A"
+    html = _show_pages(session, kept.route)
+    assert _element(html, note_id).attributes["value"] == "A"
+    kept.is_enabled = False  # the page that it is still on holds it
+    with pytest.raises(UnsupportedEventError):
+        session.handle_event(note_id, "change", {"value": "B"})
+
+    _show_pages(session, "help", "about")  # the last of the two goes: so does the widget
+    assert note.renderer is None
+    session.close()
+
+
+def test_the_dialogs_of_a_page_freed_still_open_and_follow_it() -> None:
+    main_view = LeftPagesMainView()
+    page = main_view.router.pipe
+    confirm = page.slots.confirm
+    accepted: list[None] = []
+    confirm.accepted.connect(lambda: accepted.append(None))
+    session = WebSession(main_view, kept_pages=2)
+    column = weakref.ref(page.slots.renderer)
+    _show_pages(session, "pump", "help")
+    assert column() is None
+
+    confirm.open()
+    confirm_id = _widget_id(confirm.renderer)
+    assert "Sure?" in _element(_show_pages(session, "help"), confirm_id).text
+    page.slots.is_enabled = False  # its container, which has no widget
+    session.handle_event(confirm_id, "accept", {})
+    assert accepted == []  # ignored, as a disabled dialog's own
+    page.slots.is_enabled = True
+    session.handle_event(confirm_id, "accept", {})
+    assert accepted == [None]
+
+    _show_pages(session, "pipe")
+    confirm.open()
+    page.slots.is_enabled = False  # its container is its parent again
+    assert "disabled" in _find_tag(session.page_html(), confirm_id, "button")
+    session.close()
+
+
+def test_a_dialog_on_two_pages_follows_the_one_whose_widgets_stay() -> None:
+    main_view = LeftPagesMainView()
+    router = main_view.router
+    confirm = router.pump.slots.confirm = router.pipe.slots.confirm
+    accepted: list[None] = []
+    confirm.accepted.connect(lambda: accepted.append(None))
+    session = WebSession(main_view, kept_pages=2)
+    _show_pages(session, "pump", "help")
+    assert router.pipe.slots.renderer is None
+
+    confirm.open()
+    router.pump.slots.is_enabled = False
+    session.handle_event(_widget_id(confirm.renderer), "accept", {})
+    assert accepted == []  # disabled with the page that still has its widgets
+    session.close()
+
+
+def test_a_dialog_replaced_while_its_page_is_freed_goes_for_the_new_one() -> None:
+    main_view = LeftPagesMainView()
+    slots = main_view.router.pipe.slots
+    session = WebSession(main_view, kept_pages=2)
+    old_id = _widget_id(slots.confirm.renderer)
+    _show_pages(session, "pump", "help")
+    slots.confirm = DialogView(title="Delete", text="Delete all?")
+
+    html = _show_pages(session, "pipe")
+    assert _find(html, old_id) is None
+    assert session.handle_event(old_id, "accept", {}) is None
+    slots.confirm.open()
+    dialog = _element(session.page_html(), _widget_id(slots.confirm.renderer))
+    assert "Delete all?" in dialog.text
+    session.close()
+
+
+def _find_tag(markup: str, element_id: str, tag: str) -> dict[str, str | None]:
+    """Get the attributes of the first `tag` in an element."""
+    return next(a for name, a in _element(markup, element_id).descendants if name == tag)
+
+
+def test_a_page_freed_that_fails_to_build_again_keeps_its_ids_for_the_next_time() -> None:
+    other_view = LeftPagesMainView()
+    other_session = WebSession(other_view)
+    main_view = LeftPagesMainView()
+    page = main_view.router.pipe
+    session = WebSession(main_view, kept_pages=2)
+    first_ids = _page_ids(page)
+    _show_pages(session, "pump", "help")
+
+    own, page.slots.first = page.slots.first, other_view.router.pipe.name
+    with pytest.raises(ValueError, match="another web session"):
+        session.open_route("pipe")
+    assert page.length.renderer is None
+    assert all(session.is_freed(widget_id) for widget_id in first_ids)
+
+    page.slots.first = own
+    _show_pages(session, "help", "pipe")
+    assert _page_ids(page) == first_ids
+    session.close()
+    other_session.close()
+
+
+@define_view
+class _CounterView(View):
+    """A made-up view, whose renderer counts what the user did since it was built."""
+
+    _renderer_key = "tests_counter"
+
+
+class _CounterRenderer(WebRenderer[_CounterView]):
+    _role = "counter"
+
+    def __init__(self, view: _CounterView) -> None:
+        super().__init__(view)
+        self.clicks: list[str] = []
+
+    @override
+    def dispatch(self, event: str, form: Mapping[str, str]) -> None:
+        self.clicks.append(event)
+
+    @override
+    def kept_state(self) -> object | None:
+        return self.clicks if len(self.clicks) > 0 else None
+
+    @override
+    def restore_state(self, state: Any) -> None:
+        self.clicks = state
+
+    @override
+    def to_html(self, *, oob: bool = False) -> Markup:
+        return Html("<p {}>{}</p>").format(self._root_attributes(oob=oob), len(self.clicks))
+
+
+@define_view
+class _CountedTab(TabPage):
+    counter: Optional[_CounterView] = Factory(_CounterView)
+
+
+@define_view
+class _PlainTab(TabPage):
+    name: InputView = Factory(InputView)
+
+
+@define_view
+class _CountedTabs(TabView):
+    plain: _PlainTab = child(_PlainTab, title="Plain")
+    counted: _CountedTab = child(_CountedTab, title="Counted")
+
+
+@define_view
+class _CountedPage(PageView):
+    route = "counted"
+    page_title = "Counted"
+
+    counter: _CounterView = Factory(_CounterView)
+    tabs: _CountedTabs = Factory(_CountedTabs)
+
+
+@define_view
+class _CountedRouter(Router):
+    counted: _CountedPage = Factory(_CountedPage)
+    first: FirstInnerPage = Factory(FirstInnerPage)
+    second: SecondInnerPage = Factory(SecondInnerPage)
+
+
+@define_view
+class _CountedMainView(MainView):
+    app_title = "Counted"
+    extension = ".counted"
+
+    router: _CountedRouter = Factory(_CountedRouter)
+
+
+def _counted_id(page: _CountedPage) -> str:
+    """Get the id of the counter in the tab of `page`."""
+    counter = page.tabs.counted.counter
+    assert counter is not None
+    return _widget_id(counter.renderer)
+
+
+@pytest.fixture
+def counted(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[tuple[WebSession, _CountedPage]]:
+    """Get a page of two counters, one in a tab not shown first, each clicked twice.
+
+    Its parameter is the `_role` of their renderers, if a test gives one.
+    """
+    monkeypatch.setattr(_CounterRenderer, "_role", getattr(request, "param", "counter"))
+    monkeypatch.setitem(RENDERERS, "tests_counter", _CounterRenderer)
+    main_view = _CountedMainView()
+    page = main_view.router.counted
+    session = WebSession(main_view, kept_pages=2)
+    page.tabs.current_index = 1
+    for _ in range(2):
+        session.handle_event(_widget_id(page.counter.renderer), "click", {})
+        session.handle_event(_counted_id(page), "click", {})
+    page.tabs.current_index = 0
+    yield session, page
+    session.close()
+
+
+def _shown_count(session: WebSession, counter: _CounterView | None) -> str:
+    assert counter is not None
+    return _element(session.page_html(), _widget_id(counter.renderer)).text
+
+
+def test_a_renderer_gives_what_it_keeps_to_the_next_one_of_its_view(
+    counted: tuple[WebSession, _CountedPage],
+) -> None:
+    session, page = counted
+
+    for _ in range(2):  # the tab not shown keeps its state through a second free
+        _show_pages(session, "first-inner", "second-inner")
+        assert page.counter.renderer is None
+        _show_pages(session, "counted")
+        assert _shown_count(session, page.counter) == "2"
+
+    page.tabs.current_index = 1
+    assert _shown_count(session, page.tabs.counted.counter) == "2"
+
+
+@pytest.mark.parametrize("counted", ["Gauge-2d"], indirect=True)
+def test_a_page_is_freed_whatever_the_role_of_another_package_s_widget(
+    counted: tuple[WebSession, _CountedPage],
+) -> None:
+    session, page = counted
+    gauge_id = _widget_id(page.counter.renderer)
+    assert gauge_id.endswith("-Gauge-2d")
+
+    _show_pages(session, "first-inner", "second-inner")
+    assert [view for view in _page_views(page) if view.renderer is not None] == []
+    with pytest.raises(FreedWidgetError):
+        session.handle_event(gauge_id, "click", {})
+    _show_pages(session, "counted")
+
+    assert _widget_id(page.counter.renderer) == gauge_id
+    assert _shown_count(session, page.counter) == "2"
+
+
+def test_a_page_is_freed_though_a_widget_fails_to_give_what_it_keeps(
+    counted: tuple[WebSession, _CountedPage],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    session, page = counted
+
+    def fail(_renderer: object) -> None:
+        msg = "nothing to give"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(_CounterRenderer, "kept_state", fail)
+    with caplog.at_level(logging.ERROR, logger="COMPOSEUI"):
+        _show_pages(session, "first-inner", "second-inner")
+
+    assert [view for view in _page_views(page) if view.renderer is not None] == []
+    assert "nothing to give" in caplog.text
+    _show_pages(session, "counted")
+    assert _shown_count(session, page.counter) == "0"
+
+
+def test_a_session_keeps_nothing_of_a_view_replaced_while_its_page_was_freed(
+    counted: tuple[WebSession, _CountedPage],
+) -> None:
+    session, page = counted
+    _show_pages(session, "first-inner", "second-inner")
+    old = page.tabs.counted.counter
+    assert old is not None
+    left = weakref.ref(old)
+    new = copy.copy(old)  # with the number of the old one's id
+    page.tabs.counted.counter = new
+    del old
+
+    _show_pages(session, "counted")
+    assert left() is None  # nothing of it stays: neither the view nor what it kept
+    page.tabs.current_index = 1
+    assert _shown_count(session, new) == "0"
+
+
+def test_a_view_that_replaces_one_freed_with_its_page_never_takes_its_id() -> None:
+    """A tab still open on the page posts the id: the new field would take the old one's text."""
+    main_view = LeftPagesMainView()
+    slots = main_view.router.pipe.slots
+    session = WebSession(main_view, kept_pages=2)
+    assert slots.first is not None
+    old_id = _widget_id(slots.first.renderer)
+    _show_pages(session, "pump", "help")
+    slots.first = InputView()
+
+    _show_pages(session, "pipe")
+    with pytest.raises(FreedWidgetError):
+        session.handle_event(old_id, "input", {"value": "typed"})
+    assert slots.first.text == ""
+    session.close()
+
+
+class _LeftPagesMachine(RuleBasedStateMachine):
+    """A session that frees pages, whose app replaces, copies, moves and drops their views."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        main_view = LeftPagesMainView()
+        self.router = main_view.router
+        self.session = WebSession(main_view, kept_pages=2)
+        #: the view of each id that the session ever had: kept, so that none takes its address
+        self.named: dict[str, object] = {}
+        pages = (self.router.pipe, self.router.pump)
+        fields = [view for page in pages for view in (page.slots.first, page.slots.second)]
+        #: the fields that the app has ever put somewhere
+        self.fields = [view for view in (*fields, *self.router.pipe.notes.items) if view]
+        pipe, inner = self.router.pipe, self.router.inner.router
+        #: the views that stay in their field: their ids never change
+        self.steady: dict[str, View] = {
+            "name": pipe.name,
+            "length": pipe.length,
+            "size": pipe.look.size.size,
+            "color": pipe.look.color.color,
+            "first": inner.first.name,
+            "second": inner.second.name,
+            "third": inner.third.name,
+        }
+        self.first_ids: dict[str, list[str]] = {}
+
+    @rule(route=st.sampled_from(["pipe", "pump", "inner", "help", "about"]))
+    def show(self, route: str) -> None:
+        _show_pages(self.session, route)
+
+    @rule(route=st.sampled_from(["first-inner", "second-inner", "third-inner"]))
+    def show_inner(self, route: str) -> None:
+        self.router.inner.router.navigate(route)
+        self.session.page_html()
+
+    @rule(index=st.integers(0, 1))
+    def show_tab(self, index: int) -> None:
+        self.router.pipe.look.current_index = index
+        self.session.page_html()
+
+    def _field(self, kind: str, index: int) -> InputView:
+        """Get a field new, put somewhere before, or a copy of one."""
+        known = self.fields[index % len(self.fields)]
+        if kind == "new":
+            field = InputView()
+        elif kind == "copy":
+            field = copy.copy(known)  # with its renderer, if it has one
+        else:
+            field = known
+        if all(field is not seen for seen in self.fields):
+            self.fields.append(field)
+        return field
+
+    @rule(
+        on_pipe=st.booleans(),
+        is_first=st.booleans(),
+        kind=st.sampled_from(["new", "copy", "known", "none"]),
+        index=st.integers(0, 9),
+    )
+    def fill_slot(self, on_pipe: bool, is_first: bool, kind: str, index: int) -> None:
+        slots = (self.router.pipe if on_pipe else self.router.pump).slots
+        if slots.renderer is not None:
+            return  # a container that is rendered refuses another view
+        setattr(
+            slots,
+            "first" if is_first else "second",
+            None if kind == "none" else self._field(kind, index),
+        )
+
+    @rule(
+        on_pipe=st.booleans(),
+        kind=st.sampled_from(["new", "copy", "known"]),
+        index=st.integers(0, 9),
+    )
+    def add_note(self, on_pipe: bool, kind: str, index: int) -> None:
+        notes = (self.router.pipe if on_pipe else self.router.pump).notes
+        field = self._field(kind, index)
+        if all(field is not note for note in notes.items):
+            notes.items = [*notes.items, field]
+        self.session.page_html()
+
+    @rule(on_pipe=st.booleans())
+    def drop_note(self, on_pipe: bool) -> None:
+        notes = (self.router.pipe if on_pipe else self.router.pump).notes
+        pages = (self.router.pipe, self.router.pump)
+        shown = [
+            view
+            for page in pages
+            for view in (page.slots.first, page.slots.second, *page.notes.items)
+            if view is not None
+        ]
+        dropped = notes.items[:1]
+        # a list drops the renderer of its view, which must then be nowhere else
+        if any(
+            sum(view is note or note.renderer is view.renderer is not None for view in shown) > 1
+            for note in dropped
+        ):
+            return
+        notes.items = notes.items[1:]
+        self.session.page_html()
+
+    @invariant()
+    def an_id_names_one_view_for_ever(self) -> None:
+        for widget_id, renderer in self.session.renderers.items():
+            view = renderer._view  # noqa: SLF001 (what the id names)
+            assert self.named.setdefault(widget_id, view) is view
+
+    @invariant()
+    def a_view_that_stays_in_its_field_keeps_its_ids(self) -> None:
+        for name, view in self.steady.items():
+            ids = _widget_ids(view)
+            if len(ids) > 0:
+                assert self.first_ids.setdefault(name, ids) == ids
+
+    @invariant()
+    def the_page_shown_acts_on_each_of_its_views(self) -> None:
+        page = self.router.page(self.router.current_route)
+        assert page is not None
+        for view in _page_views(page):
+            renderers = _own_renderers(view)
+            assert len(renderers) > 0
+            for renderer in renderers:
+                assert self.session.renderers.get(renderer.widget_id) is renderer
+                holder = renderer
+                while holder.parent is not None:  # what disables it: none is freed
+                    holder = holder.parent
+                    assert self.session.renderers.get(holder.widget_id) is holder
+                assert holder is self.router.renderer
+
+    @override
+    def teardown(self) -> None:
+        self.session.close()
+
+
+_LeftPagesMachine.TestCase.settings = settings(max_examples=60, stateful_step_count=25)
+TestPagesFreedInAnyOrder = _LeftPagesMachine.TestCase

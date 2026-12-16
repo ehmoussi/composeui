@@ -61,10 +61,13 @@ from composeui.core.view import (
 from composeui.webcore import session as session_module
 from composeui.webcore.page import (
     FOLLOW_POLL_MS,
+    RELOADED_HEADER,
     SESSION_TAG_FIELD,
     SESSION_TAG_HEADER,
     TAB_HEADER,
+    ReloadReason,
 )
+from composeui.webcore.rendertarget import call_in_session
 from composeui.webcore.session import Hibernation, SessionStore, WebSession
 from composeui.webcore.webapplication import (
     MAX_COOKIE_AGE,
@@ -75,6 +78,7 @@ from composeui.webcore.webrenderer import UnsupportedEventError
 from examples.webhello import HelloMainView, NameRowView
 from tests.console import RunMainView
 from tests.datafiles import DataFileMainView
+from tests.leftpages import LeftPagesMainView
 from tests.pages import PagesMainView
 
 if TYPE_CHECKING:
@@ -247,6 +251,228 @@ def test_a_page_with_a_view_of_another_session_stays_not_built() -> None:
     router.navigate("banner")
     assert "Maintenance over" in session.page_html()
     other.close()
+    session.close()
+
+
+def _left_pages_app(kept_pages: int | None = 2) -> tuple[Starlette, list[LeftPagesMainView]]:
+    """Get a server that frees the widgets of the pages left, and each session's main view."""
+    views: list[LeftPagesMainView] = []
+
+    class LeftPagesApp(WebApplication[LeftPagesMainView]):
+        @override
+        def setup_session(self, main_view: LeftPagesMainView) -> None:
+            views.append(main_view)
+
+    settings = WebSettings(kept_pages=kept_pages)
+    app = LeftPagesApp(build_main_view=LeftPagesMainView, settings=settings)
+    return app.create_starlette_app(), views
+
+
+def _built(router: Router) -> list[str]:
+    """Get the routes of the pages whose widgets the session holds."""
+    return [page.route for page in router.pages if page.content_views[0].renderer is not None]
+
+
+def test_a_session_keeps_the_widgets_of_the_last_pages_shown() -> None:
+    main_view = LeftPagesMainView()
+    router = main_view.router
+    session = WebSession(main_view, kept_pages=3)
+    main_view.router.pipe.name.text = "Feed"
+    built = []
+
+    for route in ("pump", "inner", "help", "pump", "about"):
+        assert session.open_route(route)
+        session.page_html()
+        built.append(_built(router))
+
+    assert built == [
+        ["pipe", "pump"],
+        ["pipe", "pump", "inner"],
+        ["pump", "inner", "help"],
+        ["pump", "inner", "help"],  # shown again: the last of the three
+        ["pump", "help", "about"],
+    ]
+    # no widget of the pages freed stays in the session
+    freed = [view for page in (router.pipe, router.inner) for view in page.content_views]
+    held = {id(renderer._view) for renderer in session.renderers.values()}  # noqa: SLF001 (what each shows)
+    assert not any(id(view) in held for view in freed)
+    assert session.open_route("pipe")
+    assert 'value="Feed"' in session.page_html()  # the views are as they were
+    session.close()
+
+
+def test_a_session_keeps_every_page_without_a_limit() -> None:
+    main_view = LeftPagesMainView()
+    session = WebSession(main_view, kept_pages=None)
+
+    for route in ("pump", "inner", "help", "about"):
+        assert session.open_route(route)
+        session.page_html()
+
+    assert _built(main_view.router) == ["pipe", "pump", "inner", "help", "about"]
+    session.close()
+
+
+def test_a_server_frees_the_pages_past_its_settings() -> None:
+    web, views = _left_pages_app(kept_pages=2)
+    with _Browser(web) as client:
+        for route in ("pipe", "pump", "help"):
+            client.get(f"/{route}")
+
+        assert _built(views[0].router) == ["pump", "help"]
+
+
+@pytest.mark.parametrize("kept_pages", [1, 0, -1])
+def test_a_server_keeps_the_page_shown_and_the_one_left_at_least(kept_pages: int) -> None:
+    with pytest.raises(ValueError, match=f"kept_pages={kept_pages} is below 2"):
+        WebSettings(kept_pages=kept_pages)
+
+
+def test_the_page_that_the_browser_shows_acts_until_it_gets_another() -> None:
+    """A click whose callback goes through pages: posts of the page clicked are on their way."""
+    main_view = LeftPagesMainView()
+    router = main_view.router
+    session = WebSession(main_view, kept_pages=2)
+    session.page_html()
+
+    def go_on(_text: str) -> None:
+        router.navigate("pump")
+        router.navigate("help")
+
+    router.pipe.name.text_changed.connect(go_on)
+    name_id = _widget_id(router.pipe.name.renderer)
+    session.handle_event(name_id, "change", {"value": "Feed"})
+    assert _built(router) == ["pipe", "pump", "help"]
+
+    length_id = _field_id(router.pipe.length)
+    answer = session.handle_event(length_id, "change", {"value": "12"})
+
+    assert answer is not None
+    assert router.pipe.length.text == "12"
+    assert _built(router) == ["pump", "help"]  # the browser now shows the help
+    session.close()
+
+
+@pytest.mark.parametrize("asked", ["poll", "fragment"])
+def test_the_page_that_a_job_brought_acts_until_the_browser_gets_another(asked: str) -> None:
+    """A job's callback navigates: its page comes with the next answer, whatever asked for it."""
+    main_view = LeftPagesMainView()
+    router = main_view.router
+    session = WebSession(main_view, kept_pages=2)
+    session.page_html()
+    call_in_session(session, lambda: router.navigate("pump"))
+    if asked == "poll":
+        session.poll_jobs()
+    else:  # a status bar whose message timed out
+        session.fragment(_widget_id(main_view.status_bar.renderer))
+
+    def go_on(_text: str) -> None:
+        router.navigate("help")
+        router.navigate("about")
+
+    first, second = router.pump.slots.first, router.pump.slots.second
+    assert first is not None
+    assert second is not None
+    second_id = _widget_id(second.renderer)
+    first.text_changed.connect(go_on)
+    session.handle_event(_widget_id(first.renderer), "change", {"value": "Feed"})
+
+    session.handle_event(second_id, "change", {"value": "12"})  # on its way as the answer left
+
+    assert second.text == "12"
+    session.close()
+
+
+def test_the_pages_left_stay_while_an_upload_to_one_arrives() -> None:
+    main_view = LeftPagesMainView()
+    router, photo = main_view.router, main_view.router.pipe.photo
+    session = WebSession(main_view, kept_pages=2)
+    photo_id = _widget_id(photo.renderer)
+    arriving, release = threading.Event(), threading.Event()
+
+    def upload() -> None:
+        with session.held():  # as its route does, until its body arrived
+            arriving.set()
+            assert release.wait(30)
+            _pick_file(session, photo_id, "photo.txt", b"photo")
+
+    uploading = threading.Thread(target=upload)
+    uploading.start()
+    try:
+        assert arriving.wait(30)
+        for route in ("pump", "help", "about"):
+            with session.held():  # a request of its own, which frees them alone
+                assert session.open_route(route)
+                session.page_html()
+        assert _built(router) == ["pipe", "pump", "help", "about"]
+    finally:
+        release.set()
+        uploading.join(30)
+
+    assert photo.file is not None
+    assert photo.file.name == "photo.txt"
+    assert _built(router) == ["help", "about"]  # freed as the upload's own answer went out
+    session.close()
+
+
+def test_a_post_to_a_page_freed_reloads_its_tab() -> None:
+    """A second tab of the session shows a page that the first one left."""
+    web, views = _left_pages_app()
+    with _Browser(web) as client:
+        client.get("/pipe")
+        router = views[0].router
+        name_id, photo_id, readings_id, unbuilt = (
+            _widget_id(router.pipe.name.renderer),
+            _widget_id(router.pipe.photo.renderer),
+            _widget_id(router.pipe.readings.renderer),
+            "cui-100000-input",
+        )
+        for route in ("pump", "help"):
+            client.get(f"/{route}")
+        assert _built(router) == ["pump", "help"]
+
+        event = client.post(f"/_composeui/widget/{name_id}", data={"event": "change", "value": "A"})
+        fragment = client.get(f"/_composeui/widget/{name_id}")
+        upload = client.post(f"/_composeui/widget/{photo_id}/file", files={"file": ("a.txt", b"a")})
+        several = client.post(
+            f"/_composeui/widget/{photo_id}/file",
+            files=[("file", ("a.txt", b"a")), ("file", ("b.txt", b"b"))],
+        )
+        refused = client.post(
+            f"/_composeui/widget/{photo_id}/file", files={"too_large": (None, "a.txt")}
+        )
+        for answer in (event, fragment, upload, several, refused):
+            assert answer.headers["hx-refresh"] == "true"
+            assert answer.headers[RELOADED_HEADER] == ReloadReason.OUTDATED.value
+        assert router.pipe.name.text == ""
+        # a link, which htmx doesn't follow, and an id that the session never gave
+        assert client.get(f"/_composeui/widget/{readings_id}/csv").status_code == 404
+        assert client.post(f"/_composeui/widget/{unbuilt}", data={"event": "x"}).status_code == 404
+
+
+@pytest.mark.parametrize("number", ["abc", "", "-1", "1_0", "\u0661\u0660", "0", "9" * 5000])
+def test_a_widget_id_that_no_session_gives_names_none(number: str) -> None:
+    main_view = LeftPagesMainView()
+    session = WebSession(main_view, kept_pages=2)
+    for route in ("pump", "help"):
+        session.open_route(route)
+        session.page_html()
+
+    assert session.handle_event(f"cui-{number}-input", "change", {"value": "A"}) is None
+    session.close()
+
+
+def test_a_save_action_of_a_page_freed_says_that_nothing_was_saved() -> None:
+    main_view = LeftPagesMainView()
+    session = WebSession(main_view, kept_pages=2)
+    name_id = _widget_id(main_view.router.pipe.name.renderer)
+    for route in ("pump", "help"):
+        session.open_route(route)
+        session.page_html()
+
+    assert not session.trigger_save(name_id)
+
+    assert "wasn't saved" in main_view.notification.message
     session.close()
 
 

@@ -23,8 +23,9 @@ import threading
 import time
 import unicodedata
 import weakref
+from contextvars import ContextVar
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, Callable, NamedTuple, Protocol
+from typing import TYPE_CHECKING, Any, Callable, Final, NamedTuple, Protocol
 
 from markupsafe import Markup
 
@@ -32,6 +33,7 @@ from composeui.core._files import partial_path, scratch_directory
 from composeui.core._views.dialogs import dialogs_in
 from composeui.core._views.files import MAX_DROP_ENTRIES, PathInputMixin, _publish
 from composeui.core._views.main import session_views
+from composeui.core.application import WebSettings
 from composeui.core.model import InvalidStateError
 from composeui.core.reactivity import batch, stop_reactions
 from composeui.core.registry import RendererType
@@ -393,26 +395,43 @@ class Moved(NamedTuple):
     replaces: bool
 
 
+class FreedWidgetError(Exception):
+    """A request names a widget of a page that the session freed (`WebSettings.kept_pages`).
+
+    The page that sent it shows what the session no longer does: it reloads.
+    """
+
+
+#: How many pages each router keeps built by default (`WebSettings.kept_pages`).
+_KEPT_PAGES: Final = WebSettings().kept_pages
+#: The session that the request running holds (`WebSession.held`), in its threads too.
+_HOLDING: ContextVar[WebSession | None] = ContextVar("composeui_web_holding", default=None)
+
+
 class WebSession(RenderTarget):
     """A session's view tree, rendered once and then driven by its browser's requests.
 
     Its page logs the user out at `logout_url` (`MainView.log_out`), if any.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 (each sets how the session lives, by its name)
         self,
         main_view: MainView,
         model: Model | None = None,
         uploads_folder: Path | None = None,
         logout_url: str | None = None,
         field_ids: FieldIds | None = None,
+        *,
+        kept_pages: int | None = _KEPT_PAGES,
     ) -> None:
         """Render `main_view`, its views in fields numbered by `field_ids`, the app's.
 
-        Without `field_ids`, by its own (`FieldIds`).
+        Without `field_ids`, by its own (`FieldIds`). Each router keeps the widgets of the
+        last `kept_pages` pages shown, all of them with None (`WebSettings.kept_pages`).
         """
         super().__init__(FieldIds(main_view) if field_ids is None else field_ids, main_view)
         self.main_view = main_view
+        self._kept_pages = kept_pages
         #: where `_uploads` is made: a session folder's, so that uploads outlive the server,
         #: else (None) the system's temporary folder
         self._uploads_folder = uploads_folder
@@ -486,7 +505,21 @@ class WebSession(RenderTarget):
 
     @contextlib.contextmanager
     def held(self) -> Iterator[None]:
-        """Keep the session in memory while the block runs, e.g. while an upload arrives."""
+        """Keep the session in memory while a request runs the block, e.g. an upload's.
+
+        And the widgets of the pages left, until the request ends: it may name one
+        (`_settle_pages`).
+        """
+        before = _HOLDING.get()
+        _HOLDING.set(self)
+        try:
+            with self._counted():
+                yield
+        finally:
+            _HOLDING.set(before)
+
+    @contextlib.contextmanager
+    def _counted(self) -> Iterator[None]:
         # not the session's lock: an async route takes it, and a callback may hold that one
         with self._held_lock:
             self._held += 1
@@ -502,6 +535,13 @@ class WebSession(RenderTarget):
         """Whether a request holds the session (`held`): it isn't idle, however long it takes."""
         with self._held_lock:
             return self._held > 0
+
+    @property
+    def _is_held_by_another(self) -> bool:
+        """Whether a request other than the one running holds the session (`held`)."""
+        own = 1 if _HOLDING.get() is self else 0
+        with self._held_lock:
+            return self._held > own
 
     @contextlib.contextmanager
     def streaming(self, stream: Stream) -> Iterator[None]:
@@ -635,13 +675,21 @@ class WebSession(RenderTarget):
         """
         return self.renderers.get(widget_id)
 
+    def _known(self, widget_id: str) -> WebRenderer[Any] | None:
+        """Get one of this session's widgets, as `_widget`; raise `FreedWidgetError` if freed."""
+        renderer = self._widget(widget_id)
+        if renderer is None and self.is_freed(widget_id):
+            raise FreedWidgetError
+        return renderer
+
     def _acting(self, widget_id: str | None, event: str) -> WebRenderer[Any] | None:
         """Get the widget that a browser's `event` acts on; None if it isn't one of the session's.
 
         Raises `UnsupportedEventError` if the page doesn't let it act (`takes_events`), such
-        as a widget disabled or hidden: a stale or crafted post can't reach it.
+        as a widget disabled or hidden: a stale or crafted post can't reach it. Raises
+        `FreedWidgetError` for one whose page was freed since the page showed it.
         """
-        renderer = None if widget_id is None else self.renderers.get(widget_id)
+        renderer = None if widget_id is None else self._known(widget_id)
         if renderer is not None:
             renderer.follow_view()
             if not renderer.takes_events:
@@ -678,7 +726,7 @@ class WebSession(RenderTarget):
             with collect_dirty() as dirty:
                 try:
                     action = self._study_action(widget_id, saves=True)
-                except UnsupportedEventError:
+                except (UnsupportedEventError, FreedWidgetError):
                     shown = None if widget_id is None else self._widget(widget_id)
                     if shown is not None:
                         dirty[shown.widget_id] = shown  # as it now is
@@ -760,6 +808,7 @@ class WebSession(RenderTarget):
                 renderer.page_sent()  # the whole page shows them
             self._page_parts = self._parts()
             self._address = self._shown()  # the page's own: it loads at its address
+            self._settle_pages()
             self._take_adds_entry()
             return self.main_view.renderer.page_html(
                 reload_instance, session_tag=self.page_tag, style_links=style_links
@@ -862,7 +911,7 @@ class WebSession(RenderTarget):
         """
         with self.lock:
             # read only: `pick_file` checks that the page lets one file's widget act
-            renderer = None if self.has_ended else self._widget(widget_id)
+            renderer = None if self.has_ended else self._known(widget_id)
             takes_several = isinstance(renderer, WebFileUploadRenderer) and renderer.takes_several
             if not takes_several:
                 if len(files) == 1:
@@ -1286,8 +1335,21 @@ class WebSession(RenderTarget):
             self._apply(apply)
             return self._answer(dirty)
 
+    def _settle_pages(self) -> None:
+        """Free the pages that the user left for enough others, as an answer goes out.
+
+        Not while another request waits outside the lock, such as an upload arriving: it may
+        name a widget of one. A later answer frees them then.
+        """
+        kept_pages = None if self._is_held_by_another else self._kept_pages
+        for router in list(self.routers):
+            if kept_pages is not None:
+                router.free_left_pages(kept_pages)
+            router.note_answered()
+
     def _answer(self, dirty: dict[str, WebRenderer[Any]]) -> tuple[str, Moved | None]:
         """Render what changed since the page showed it, as `handle_event` returns it."""
+        self._settle_pages()
         # after: the event may hand changes over with `call_on_main_thread` too
         body = render_dirty({**self.take_pending(), **dirty})
         body += self._changed_parts()
@@ -1412,12 +1474,13 @@ class WebSession(RenderTarget):
         address of the page that it navigated to.
         """
         with self.lock:
-            renderer = self._widget(widget_id)
+            renderer = self._known(widget_id)
             if renderer is None:
                 return None
             pending = self.take_pending()
             pending.pop(widget_id, None)  # swapped in already
             body = renderer.to_html() + render_dirty(pending) + self._changed_parts()
+            self._settle_pages()  # only now: the widget's page may be one to free
             return body + self._downloads_marker(), self._moved_to()
 
     def chart_image(
@@ -1500,8 +1563,9 @@ class WebSession(RenderTarget):
             filename, chunks = csv_file
 
         def locked() -> Iterator[str]:
-            # the source must stay open until the last row
-            with self.held():
+            # the source must stay open until the last row. Not `held`: each piece runs apart
+            # from the request's context
+            with self._counted():
                 while True:
                     with self.lock:
                         chunk = next(chunks, None)
@@ -1521,6 +1585,7 @@ class WebSession(RenderTarget):
         with self.lock:
             with collect_dirty() as dirty:
                 self._catch_up()
+            self._settle_pages()
             pending = render_dirty({**self.take_pending(), **dirty})
             self._remove_replaced_uploads()
             # e.g. the language that a job's callback or Save's action changed: the page asks
@@ -1736,6 +1801,7 @@ class SessionStore:
         logout_url: str | None = None,
         per_tab: bool = False,
         field_ids: FieldIds | None = None,
+        kept_pages: int | None = _KEPT_PAGES,
     ) -> None:
         self._build_session = build_session
         #: numbers the views in the sessions' fields (`FieldIds`), the same in each: the
@@ -1745,6 +1811,8 @@ class SessionStore:
         self.per_tab = per_tab
         #: where each session's page logs the user out (`WebSettings.logout_url`)
         self._logout_url = logout_url
+        #: how many pages each router keeps built (`WebSettings.kept_pages`)
+        self._kept_pages = kept_pages
         self._ttl = ttl
         #: when the next request checks every session's expiry (`time.monotonic`). The
         #: requests before it check only their own: a check of all holds the lock, which
@@ -2078,7 +2146,14 @@ class SessionStore:
                 if self._field_ids is None:
                     self._field_ids = FieldIds(main_view)
                 field_ids = self._field_ids
-            return WebSession(main_view, model, self._uploads_folder, self._logout_url, field_ids)
+            return WebSession(
+                main_view,
+                model,
+                self._uploads_folder,
+                self._logout_url,
+                field_ids,
+                kept_pages=self._kept_pages,
+            )
         except BaseException:
             if model is not None:
                 model.close()

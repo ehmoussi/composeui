@@ -44,8 +44,9 @@ This is the click of [A button click](architecture.md#a-button-click) on the web
    session's own `renderers`, with `_acting`. An id of another session is not found. `_acting`
    refuses a widget that the page doesn't let act: disabled or hidden, such as by a job since
    the page showed it (`takes_events`). Every post that acts finds its widget with `_acting`:
-   an event, a file, Open and Save. A request that only reads, such as a fragment or a
-   table's CSV, uses `_widget`. `_respond` takes the
+   an event, a file, Open and Save. A request that only reads, such as a table's CSV, uses
+   `_widget`. A widget of a page freed since raises `FreedWidgetError`: the tab reloads (see
+   [Pages freed and built again](#pages-freed-and-built-again)). `_respond` takes the
    session's lock and opens `collect_dirty()`, a set of dirty renderers for this request. Then
    it calls `WebButtonRenderer.dispatch`, which refuses the click when the button is disabled.
 5. **The signal runs the callback.** `dispatch` emits `clicked`. The callback sets
@@ -651,7 +652,7 @@ list took the id of a record deleted.
   `0`, so the two never meet, even where the case of a letter doesn't count, such as an
   upload's folder on Windows. A view outside any session, such as a test's, takes a number of
   the process's counter. The parts of a form row in a list, such as its label and its field,
-  each take a number of their own; in a field, they share the field's number, apart by role.
+  share their number, apart by role, as in a field.
 - **When the walk runs.** `RenderTarget.numbering_fields` walks the views in fields at each render
   pass: the whole main view at the session's first render (about 2.5 ms for 1,275 views), and a
   page's or a tab's own view at its first build (`_BuiltWhenShown.build`). It holds a map of
@@ -667,6 +668,14 @@ list took the id of a record deleted.
 - **A field's number held already.** A dialog inside a page not built yet renders with the
   session. An app that replaces such a dialog before its page is built: the new dialog finds
   its number held by the old one, and takes a counter number instead.
+- **The number stays on the view.** The view keeps the number of its ids in an attribute of its own
+  (`WEB_KEY`), set past attrs, so a view's class needs a `__dict__`, as `define_view` makes it.
+  The renderers that a [page freed](#pages-freed-and-built-again) makes again then take back the
+  same ids. The parts of a form row in a list share one number from then on. Only the views that
+  the page freed take back their number (`RenderTarget.claiming`): a copy of a view has its number
+  too, and gets another one. The session keeps a bit per number freed, so that no view that the
+  app makes meanwhile takes it, and so that a post that names it is told from one that names
+  nothing.
 - **A list's items.** A list's item wrapper, `<list id>-item-<number>`, takes a counter number as
   it is first sent. The list keeps each view it sent with its number until the next send, so a
   `delete` fragment names the wrapper of a view gone.
@@ -1027,6 +1036,60 @@ list took the id of a record deleted.
   view back when it is gone, in a hidden view, or no longer `data-enlargeable`. Escape puts the view
   back, unless the event comes from a text field, a list, a dialog, or another popover, such as a
   table's search that empties its text.
+
+### Pages freed and built again
+
+A session keeps the widgets of the last pages that each router showed, three by default
+(`WebSettings.kept_pages`). It frees the renderers of the others, and builds them again from their
+views as the page shows. The views stay, with their values, signals and connections. A freed page is
+in the state of a page not built yet, with three things more: its ids are taken
+([Widget ids](#widget-ids)), a post to one of them reloads the tab, and some renderers left a state.
+
+- **When.** As an answer goes out: `WebSession._settle_pages`, before the fragments are rendered.
+  The page that the browser shows until then stays, though a click's callback went through other
+  pages (`WebRouterRenderer.note_answered`): its posts may be on their way. Nothing is freed while
+  another request holds the session outside its lock (`WebSession.held`), such as an upload that
+  arrives: it may name one of the widgets. A later answer frees them.
+- **What stays.** The dialogs of the page, which the app opens whatever is shown, the views that
+  another page or the window shows too, and the toolbar entries of a router inside the page. Two
+  renderers then adopted the view (`RenderTarget.shared`), and the one left keeps it.
+- **The renderers go at once,** not when the garbage collector of the server runs, which may be
+  much later. Nothing holds a renderer but its view, its parent, its children and the session, and
+  the free breaks each of these links (`leave_children`, `_drop_renderer`, `RenderTarget.free`). So
+  a renderer must not be in a reference cycle of its own: it keeps no closure over itself, such as
+  a nested function in its `_refresh_dispatcher`.
+- **A post to a widget freed.** Another tab of the session may still show the page. Its event, its
+  upload or its fragment's refresh gets a reload (`FreedWidgetError`, `ReloadReason.OUTDATED`), and
+  the page that comes back says that the action was lost. A Save action says that nothing was
+  saved. A link, such as a table's CSV, gets 404, as htmx doesn't read its answer.
+- **What a renderer keeps.** A renderer's state that its view doesn't hold goes with it, but for
+  what `WebRenderer.kept_state` returns: the next renderer of the view takes it in
+  `restore_state`, if the page still holds the view. [Add a widget](extending.md#add-a-widget) says
+  when to write the two. They hold what the user would lose: the filter being written in a table's
+  bar with its error, the cell being edited, the server's files being browsed, the window of a
+  large table. They also hold the numbers that the browser compares with those it kept: a chart's
+  region and the opening of a row's menu. The text last posted from a field isn't kept: a text that
+  the field can't read, typed again after the page came back, emits `text_changed` again.
+- **A `kept_state` that raises doesn't stop the free,** which would fail the answer and leave half
+  of the page's widgets. The error of one, such as another package's, is logged, and its state is
+  lost.
+- **A cell being edited, after New or Open.** On a page freed, it closes. On a page kept, it stays
+  open if the new rows equal the old ones.
+- **An upload whose field is gone.** The app can replace a file field while its page is freed. The
+  session keeps the field's upload until the page shows again, or until the session ends, as for
+  a record that a list removed.
+- **The counts of rows are the view's.** A post names a row by its place in the rows of a version,
+  and `tables.js` keeps where the user scrolled for a version (see
+  [Tables on the web](#tables-on-the-web)). The rows can change while the page is freed, with no
+  renderer to count it. So the view counts the changes (`_rows_version`), as a console counts the
+  lines it showed (`_mark_shows`). The same rows have the same version after a build, and the table
+  goes back where the user scrolled it. Other rows never have an older version, whose posts are
+  refused.
+- **A build that raises** leaves the page freed: its ids and the states kept wait for the next one.
+
+`test_an_example_s_pages_show_the_same_once_freed_and_built_again` compares each page of the
+examples, built again, with the same page of a session that frees nothing. It finds a renderer whose
+state is lost, or that stays in memory.
 
 ## The header, icons, and images
 
