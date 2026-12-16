@@ -21,6 +21,7 @@ from composeui.core import chartimage
 from composeui.core._views.containers import _ROUTE_PATTERN
 from composeui.core.client import building_for_browser
 from composeui.core.view import StreamContent
+from composeui.webcore.cookies import cookies_needed_page, cookies_needed_text
 from composeui.webcore.icons import icon_path
 from composeui.webcore.order import form_order, post_of
 from composeui.webcore.page import (
@@ -45,6 +46,7 @@ from composeui.webcore.stale import (
 )
 from composeui.webcore.streaming import StreamPlaces, StreamResponse
 from composeui.webcore.timezone import (
+    TIME_ZONE_COOKIE,
     WITHOUT_TIME_ZONE_QUERY,
     ask_time_zone,
     browser_time_zone,
@@ -325,16 +327,43 @@ def _without_cookies(request: Request) -> Response | None:
     user_id = _user_id(_user(request))
     if _cookie_browser_id(request, user_id) is not None or not store.drop_unclaimed(tab, user_id):
         return None
-    return PlainTextResponse(
-        "This app needs cookies: allow them for this site, then reload the page.",
-        headers=_NO_STORE,
-    )
+    return cookies_needed_text(request)
+
+
+def _before_session(request: Request) -> Response | None:
+    """Answer a page's load that can't build its session yet; None to show the app.
+
+    A session needs a cookie to come back, and the browser's time zone (`timezone.py`): a
+    browser without both gets a page that asks for them, then loads the address again. If it
+    can't, it comes back at an address that says so (`WITHOUT_TIME_ZONE_QUERY`), which gives
+    the app if the cookie alone came back, else says that the app needs cookies: no answer
+    sends it to load again without end. Only to a client that asks for HTML, as each browser
+    does for a page: a script's check of the server gets the app at once (`_without_cookies`).
+    """
+    if "text/html" not in request.headers.get("accept", ""):
+        return _without_cookies(request)
+    user_id = _user_id(_user(request))
+    has_cookie = _cookie_browser_id(request, user_id) is not None
+    has_time_zone = TIME_ZONE_COOKIE in request.cookies
+    if WITHOUT_TIME_ZONE_QUERY not in request.query_params:
+        if has_cookie and has_time_zone:
+            return None
+        _browser_id(request, user_id)  # the cookie that must come back
+        return ask_time_zone(request)
+    if has_cookie and not has_time_zone:
+        return None
+    # the page's own address, with its tab's: it asks again for what is missing
+    items = request.query_params.multi_items()
+    query = urlencode([(key, value) for key, value in items if key != WITHOUT_TIME_ZONE_QUERY])
+    address = f"{request.url.path}?{query}" if query else request.url.path
+    if has_cookie:  # both came back, e.g. after a reload, or at an address copied elsewhere
+        return RedirectResponse(address, status_code=303, headers=_NO_STORE)
+    return cookies_needed_page(request, address)
 
 
 def homepage(request: Request) -> Response:
     """Show the app; one with pages is sent to its first page's address."""
-    # before a session is built, which needs the time zone
-    instead = _without_cookies(request) or ask_time_zone(request)
+    instead = _before_session(request)
     if instead is not None:
         return instead
     found = _session_or_new(request)
@@ -362,8 +391,7 @@ def page(request: Request) -> Response:
     route = request.path_params["route"]
     if _ROUTE_PATTERN.fullmatch(route) is None:
         return PlainTextResponse("Not Found", status_code=404, headers=_NO_STORE)
-    # before a session is built, which needs the time zone
-    instead = _without_cookies(request) or ask_time_zone(request)
+    instead = _before_session(request)
     if instead is not None:
         return instead
     found = _session_or_new(request)

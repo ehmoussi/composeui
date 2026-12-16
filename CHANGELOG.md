@@ -880,6 +880,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On the web, a browser whose cookies never come back to the server, as it refuses them or a proxy
+  removes them, gets a page that says that the app needs cookies. Before, its page reloaded without
+  end. Each load kept a session until `session_ttl`, and one such tab could fill `max_sessions`: the
+  next users got an error (503).
+
 - A form dialog or a content dialog that opens again runs again its checks that show an error.
   Before, an error of the last opening stayed on a value that the app had replaced, and the user
   could not press OK.

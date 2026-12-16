@@ -450,7 +450,7 @@ web server.
   that runs the app. Over SSH or with `textual-serve`, that is the server's: a terminal doesn't
   tell its user's time zone.
 - **It is `None` on the web too when the browser gives no time zone that the server knows**, for
-  example when it refuses cookies. The times are then the server's.
+  example when it runs no script. The times are then the server's.
 - **It stays the same for a session.** A user who travels gets the new time zone with their next
   session, or when their session [comes back from the disk](#serve-the-app-to-other-users).
 - **Don't give it to `datetime.now`.** `datetime.now(None)` has no time zone. For the time now,
@@ -657,6 +657,9 @@ Read this section before other people use the app, on a network or behind a reve
   when it starts. So after a restart, each browser gets a new, empty session, and the work that
   its user did not save is lost. To keep the sessions, set `session_folder` (see
   "Sessions can outlive a restart" below).
+- **The browser must keep cookies.** A cookie ties a browser to its session. A browser that
+  refuses cookies, or whose cookies a proxy removes, gets a page that says that the app needs
+  them, and no session. Let the proxy pass the `Cookie` and `Set-Cookie` headers on.
 - **A browser keeps its id longer than its sessions.** `MainView.browser_id` stays the same
   for `browser_ttl` after the browser's last visit (see
   [Show a browser its own work](#show-a-browser-its-own-work)).

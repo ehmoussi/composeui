@@ -146,6 +146,8 @@
   "Your study wasn't saved: Save isn't available now.": "Votre étude n'a pas été enregistrée : Enregistrer n'est pas disponible pour le moment.",
   "Back to the app": "Revenir à l'application",
   "This page no longer shows the other users' changes.": "Cette page n'affiche plus les changements des autres utilisateurs.",
+  "This app needs cookies": "Cette application a besoin des cookies",
+  "Allow cookies for this site, then reload the page. If they are already allowed, a proxy between your browser and the app may remove them.": "Autorisez les cookies pour ce site, puis rechargez la page. S'ils sont déjà autorisés, un proxy entre votre navigateur et l'application les supprime peut-être.",
   "This page is out of date": "Cette page n'est plus à jour",
   "Your last action wasn't done: do it again.": "Votre dernière action n'a pas été faite : refaites-la.",
   "Breadcrumb": "Fil d'Ariane",

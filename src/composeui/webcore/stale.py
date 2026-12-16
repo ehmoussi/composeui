@@ -162,24 +162,28 @@ def follow_stopped_response(request: Request) -> Response:
     return HTMLResponse(notice, headers=_NO_STORE)
 
 
+def notice_html(request: Request, heading: str, message: str, *, link: str, link_text: str) -> str:
+    """Get a page of the app's look that tells the user what happened, each text translated."""
+    look: NoticeLook = request.app.state.notice_look
+    style_files: StyleFiles = request.app.state.style_files
+    return get_notice_page(
+        look.title,
+        look.language,
+        heading=look.translate(heading),
+        message=look.translate(message),
+        link=link,
+        link_text=look.translate(link_text),
+        icon=look.icon,
+        style_links=style_files.links,
+    )
+
+
 def notice_response(request: Request, heading: str, message: str) -> Response:
     """Get the page telling that a form's post did nothing, with a link back to the app.
 
     409: the request conflicts with the server's state, an ended session or a new version.
     """
-    look: NoticeLook = request.app.state.notice_look
-    style_files: StyleFiles = request.app.state.style_files
-    translate = look.translate
-    html = get_notice_page(
-        look.title,
-        look.language,
-        heading=translate(heading),
-        message=translate(message),
-        link=back_link(request),
-        link_text=translate(BACK_TEXT),
-        icon=look.icon,
-        style_links=style_files.links,
-    )
+    html = notice_html(request, heading, message, link=back_link(request), link_text=BACK_TEXT)
     return HTMLResponse(html, status_code=409, headers=_NO_STORE)
 
 

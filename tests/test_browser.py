@@ -167,7 +167,7 @@ from tests.vertical import VerticalMainView
 from tests.workers import OpacityMainView, WorkersMainView
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterator
+    from collections.abc import Callable, Generator, Iterable, Iterator
     from typing import BinaryIO
 
     from playwright.sync_api import (
@@ -183,7 +183,7 @@ if TYPE_CHECKING:
     )
     from playwright.sync_api import Request as PageRequest
     from starlette.requests import Request
-    from starlette.types import Receive, Scope, Send
+    from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 pytestmark = pytest.mark.browser
 
@@ -9813,26 +9813,90 @@ def _refusing_cookies(browser: Browser, base_url: str) -> BrowserContext:
     return context
 
 
-def _losing_cookies(browser: Browser, base_url: str) -> BrowserContext:
-    """Get a browser whose server never gets the cookies, as behind a proxy that drops them."""
-    context = browser.new_context(base_url=base_url)
+@contextlib.contextmanager
+def _loaded_documents(page: Page) -> Generator[list[str], None, None]:
+    """List the addresses of the documents that `page` loads, until it asks for nothing more."""
+    documents: list[str] = []
+    page.on(
+        "request",
+        lambda request: (
+            documents.append(request.url) if request.resource_type == "document" else None
+        ),
+    )
+    yield documents
+    page.wait_for_load_state("networkidle")  # never, for a page that loads without end
 
-    def drop(route: Route) -> None:
-        # Chromium adds its cookies to the request itself: only one fetched apart has none
-        headers = {**route.request.headers, "cookie": "none=1"}
-        route.fulfill(response=route.fetch(headers=headers, max_redirects=0))
 
-    context.route("**/*", drop)
-    return context
-
-
-@pytest.mark.parametrize("open_context", [_without_scripts, _refusing_cookies, _losing_cookies])
+@pytest.mark.parametrize(
+    ("open_context", "reloads"), [(_without_scripts, 0), (_refusing_cookies, 1)]
+)
 def test_a_browser_that_can_t_give_its_time_zone_opens_the_app_still(
-    browser: Browser, hours_base_url: str, open_context: Callable[[Browser, str], BrowserContext]
+    browser: Browser,
+    hours_base_url: str,
+    open_context: Callable[[Browser, str], BrowserContext],
+    reloads: int,
 ) -> None:
     """On the server's clock, rather than a page that loads without end."""
     with open_context(browser, hours_base_url) as context:
         page = context.new_page()
-        page.goto("/")
+        with _loaded_documents(page) as documents:
+            page.goto("/")
+            expect(page.get_by_text(re.compile(r"^\d\d:\d\d and \d\d:\d\d$"))).to_be_visible()
 
-        expect(page.get_by_text(re.compile(r"^\d\d:\d\d and \d\d:\d\d$"))).to_be_visible()
+    assert documents == [
+        *[f"{hours_base_url}/"] * (1 + reloads),
+        f"{hours_base_url}/?cui-without-time-zone=",
+    ]
+
+
+class _CookieDroppingProxy:
+    """A proxy before the app that takes the cookies out of the requests, or of the answers.
+
+    A real one, not a route of Playwright's: that one's fetch keeps the answer's cookies in
+    the browser, and Chromium adds its own to a request that a route lets through.
+    """
+
+    def __init__(self, app: ASGIApp, dropped: bytes) -> None:
+        self._app = app
+        self._dropped = dropped
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+
+        async def send_without(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                message["headers"] = self._without(message["headers"])
+            await send(message)
+
+        await self._app(
+            {**scope, "headers": self._without(scope["headers"])}, receive, send_without
+        )
+
+    def _without(self, headers: Iterable[tuple[bytes, bytes]]) -> list[tuple[bytes, bytes]]:
+        return [(name, value) for name, value in headers if name.lower() != self._dropped]
+
+
+@pytest.mark.parametrize(
+    ("dropped", "open_context"),
+    [
+        (b"cookie", Browser.new_context),
+        (b"set-cookie", Browser.new_context),
+        (b"set-cookie", _refusing_cookies),  # as a browser that keeps no cookie at all
+    ],
+    ids=["no-cookie-sent", "no-cookie-received", "no-cookie-kept"],
+)
+def test_a_browser_whose_cookies_never_come_back_is_told_so_and_loads_nothing_more(
+    browser: Browser, dropped: bytes, open_context: Callable[..., BrowserContext]
+) -> None:
+    """Rather than a page whose first post finds no session, and reloads it without end."""
+    app = WebApplication(build_main_view=_HoursMainView).create_starlette_app()
+    app.add_middleware(_CookieDroppingProxy, dropped=dropped)
+    with _serve(app) as url, open_context(browser, base_url=url) as context:
+        page = context.new_page()
+        with _loaded_documents(page) as documents:
+            page.goto("/")
+            expect(page.get_by_role("heading", name="This app needs cookies")).to_be_visible()
+
+    assert documents == [f"{url}/", f"{url}/", f"{url}/?cui-without-time-zone="]
