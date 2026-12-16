@@ -1,4 +1,4 @@
-r"""Compare ComposeUI's web backend with Streamlit, Panel and Dash, on one app of 20 pages.
+r"""Compare ComposeUI's web backend with Streamlit, Panel, Dash and NiceGUI, on an app of 20 pages.
 
 Each framework serves its twin of the app (`twins/`) from a real server, in a virtual
 environment of its own on one Python, built with `uv` at pinned versions. Headless Chromium
@@ -15,7 +15,18 @@ For each framework and repeat, on a new server:
 - **bytes per interaction:** what the page sends and receives for a click, a page switch, and
   a text typed into a row's input, HTTP and WebSocket bodies;
 - **per session:** the memory and CPU time of 50 sessions kept open, per session;
-- **explored:** the memory of 10 sessions that opened every page, per session.
+- **explored:** the memory of 10 sessions that opened every page, per session. The server reuses
+  for them the memory of the 50 sessions closed before: compare two commits with it, not two
+  frameworks, and use the next measure for these.
+
+`--measures` adds two others, each on a new server:
+
+- **visited** (`memory`): the memory of 20 sessions, all kept open, once each has opened 1, 3, 5,
+  10 and 20 pages, per session. No session closes meanwhile.
+- **return** (`return`): a session fills a row of 6 pages, then shows them in turn, so that 5 others
+  were shown since a page was left. The time until the page shows, taken in the page, the server's
+  CPU time, and what the page still holds: the share of the pages whose text, check box and
+  applied label are as the user left them.
 
     uv run --group browser python benchmarks/frameworks.py \\
         --output benchmarks/results/frameworks-<commit>.json
@@ -34,6 +45,7 @@ import sys
 import tarfile
 import time
 import urllib.request
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
@@ -41,16 +53,19 @@ from typing import TYPE_CHECKING, Any, Callable
 from playwright.sync_api import sync_playwright
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, BrowserContext, Page, Request, WebSocket
+    from collections.abc import Iterator
+
+    from playwright.sync_api import Browser, BrowserContext, Locator, Page, Request, WebSocket
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 TWINS = Path(__file__).resolve().parent / "twins"
 CACHE = Path.home() / ".cache" / "composeui-bench" / "frameworks"
 #: the versions measured: change them to measure others
 PINS = {
-    "Streamlit": ["streamlit==1.67.0"],
-    "Panel": ["panel==1.10.0"],
-    "Dash": ["dash==4.5.0", "gunicorn==27.0.0"],
+    "Streamlit": ["streamlit==1.68.0"],
+    "Panel": ["panel==1.11.2"],
+    "Dash": ["dash==4.5.2", "gunicorn==27.0.1"],
+    "NiceGUI": ["nicegui==4.2.0"],
 }
 PAGES = 20
 ROWS = 10
@@ -58,6 +73,38 @@ ROWS = 10
 SWITCHES = (5, 0, 7, 0, 12, 0, 3, 0, 19, 0)
 #: interactions of each kind weighed, the median taken
 INTERACTIONS = 6
+#: the pages that a session has opened when its memory is measured, and the sessions
+VISITED = (1, 3, 5, 10, 20)
+VISITORS = 20
+#: the pages shown in turn to time the return to one of them, and how many times each
+TURNING = (1, 2, 3, 4, 5, 6)
+TURNS = 20
+#: in the page, for what Playwright's own waits would hide: click an element, then give the
+#: milliseconds until the page `number` shows, with its rows. Panel's elements are in shadow roots.
+TIMED_SWITCH = """(element, [number, rows]) => new Promise((resolve) => {
+    const isShown = () => {
+        let hasContent = false, buttons = 0;
+        const roots = [document];
+        while (roots.length) {
+            const root = roots.pop();
+            for (const child of root.querySelectorAll('*')) {
+                if (child.shadowRoot) roots.push(child.shadowRoot);
+                if (child.childElementCount) continue;
+                const text = child.textContent.trim();
+                if (text === `Content ${number}`) hasContent ||= child.getClientRects().length > 0;
+                else if (text === 'Apply') buttons += child.getClientRects().length > 0;
+            }
+        }
+        return hasContent && buttons >= rows;
+    };
+    const start = performance.now();
+    const check = () => {
+        if (isShown()) resolve(performance.now() - start);
+        else setTimeout(check, 1);
+    };
+    element.click();
+    check();
+})"""
 #: milliseconds for the page to be quiet, before and after an interaction weighed
 SETTLE = 1000
 PAGE_SIZE = os.sysconf("SC_PAGE_SIZE")
@@ -83,12 +130,16 @@ def _run(command: list[str]) -> None:
 
 
 def _environment_python(name: str, python: str, packages: list[str]) -> Path:
-    """Get the Python of a virtual environment with `packages`, made once into the cache."""
+    """Get the Python of a virtual environment with `packages`, kept in the cache.
+
+    The environment is made once. Its packages are installed at each run: `uv` changes only
+    those whose pinned version changed.
+    """
     directory = CACHE / f"{name}-py{python}"
     interpreter = directory / "bin" / "python"
     if not interpreter.exists():
         _run(["uv", "venv", "--quiet", "--python", python, str(directory)])
-        _run(["uv", "pip", "install", "--quiet", "--python", str(interpreter), *packages])
+    _run(["uv", "pip", "install", "--quiet", "--python", str(interpreter), *packages])
     return interpreter
 
 
@@ -184,6 +235,10 @@ def _servers(python: str, commits: list[str], names: list[str]) -> list[Server]:
                 ],
             )
         )
+    if "NiceGUI" in names:
+        nicegui = _environment_python("nicegui", python, PINS["NiceGUI"])
+        twin = str(TWINS / "nicegui_app.py")
+        servers.append(Server("NiceGUI", lambda port: [str(nicegui), twin, str(port)]))
     for server in servers:
         server.versions = {
             pin.split("==")[0]: pin.split("==")[1] for pin in PINS.get(server.name, [])
@@ -269,12 +324,15 @@ def _open(browser: Browser, url: str) -> tuple[BrowserContext, Page, float]:
     return context, page, time.perf_counter() - start
 
 
-def _switch(page: Page, server: Server, number: int) -> None:
+def _navigation(page: Page, server: Server, number: int) -> Locator:
     name = f"Page {number}"
     if server.navigation == "link":
-        page.get_by_role("link", name=name, exact=True).first.click()
-    else:
-        page.get_by_text(name, exact=True).first.click()
+        return page.get_by_role("link", name=name, exact=True).first
+    return page.get_by_text(name, exact=True).first
+
+
+def _switch(page: Page, server: Server, number: int) -> None:
+    _navigation(page, server, number).click()
     _wait_for_page(page, number)
 
 
@@ -414,20 +472,13 @@ def _sessions(
     }
 
 
-def _measure(browser: Browser, server: Server, counts: tuple[int, int]) -> dict[str, float]:
-    """Measure `server` once, on a new server."""
+@contextmanager
+def _running(server: Server) -> Iterator[tuple[str, int, float]]:
+    """Run `server` for the block: its URL, its process and the seconds that it took to start."""
     port = _free_port()
     process, started = _start(server, port)
-    url = f"http://127.0.0.1:{port}{server.path}"
     try:
-        for _ in range(3):  # warm up: imports, caches
-            _open(browser, url)[0].close()
-        time.sleep(2)
-        idle = _rss_mib(process.pid)
-        timings = _timings(browser, server, url)
-        sessions = _sessions(browser, server, url, process.pid, counts)
-        # after the memory: Panel frees a closed session later, during the next measure
-        traffic = _traffic(browser, server, url)
+        yield f"http://127.0.0.1:{port}{server.path}", process.pid, started
     finally:
         process.terminate()
         try:
@@ -435,7 +486,122 @@ def _measure(browser: Browser, server: Server, counts: tuple[int, int]) -> dict[
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
+
+
+def _measure_app(browser: Browser, server: Server, counts: tuple[int, int]) -> dict[str, float]:
+    with _running(server) as (url, pid, started):
+        for _ in range(3):  # warm up: imports, caches
+            _open(browser, url)[0].close()
+        time.sleep(2)
+        idle = _rss_mib(pid)
+        timings = _timings(browser, server, url)
+        sessions = _sessions(browser, server, url, pid, counts)
+        # after the memory: Panel frees a closed session later, during the next measure
+        traffic = _traffic(browser, server, url)
     return {"start_s": started, "idle_mib": idle, **timings, **traffic, **sessions}
+
+
+def _explore(browser: Browser, server: Server, url: str) -> BrowserContext:
+    """Open every page in a new session, to warm the server up, and keep the session open."""
+    context, page, _seconds = _open(browser, url)
+    for number in range(1, PAGES):
+        _switch(page, server, number)
+    return context
+
+
+def _measure_visited(browser: Browser, server: Server) -> dict[str, float]:
+    """Measure the memory of a session by the number of pages that it has opened."""
+    measured = {}
+    with _running(server) as (url, pid, _started):
+        # kept open: the sessions measured would reuse the memory of a session closed
+        contexts = [_explore(browser, server, url)]
+        time.sleep(3)
+        before = _rss_mib(pid)
+        pages = []
+        for _ in range(VISITORS):
+            context, page, _seconds = _open(browser, url)
+            contexts.append(context)
+            pages.append(page)
+        opened = 1
+        for count in VISITED:
+            for page in pages:
+                for number in range(opened, count):
+                    _switch(page, server, number)
+            opened = count
+            time.sleep(3)
+            measured[f"visited_{count}_kib"] = (_rss_mib(pid) - before) / VISITORS * 1024
+        for context in contexts:
+            context.close()
+    return measured
+
+
+def _held(page: Page) -> dict[str, bool]:
+    """Tell which of the values that the user gave to the first row the page holds."""
+    return {
+        "text": page.get_by_role("textbox").first.input_value() == "Some text",
+        "check": page.get_by_role("checkbox").first.is_checked(),
+        "label": page.get_by_text("Applied 0", exact=True).count() == 1,
+    }
+
+
+def _measure_return(browser: Browser, server: Server) -> dict[str, float]:
+    """Time the return to a page left, 5 others shown since, and tell what it still holds."""
+
+    def show(number: int) -> float:
+        link = _navigation(page, server, number)
+        return float(link.evaluate(TIMED_SWITCH, [number, ROWS]))
+
+    with _running(server) as (url, pid, _started):
+        warm = _explore(browser, server, url)
+        context, page, _seconds = _open(browser, url)
+        visits = []
+        for number in TURNING:
+            visits.append(show(number))
+            page.wait_for_timeout(SETTLE)
+            page.get_by_role("textbox").first.fill("Some text")
+            page.get_by_role("textbox").first.press("Tab")
+            page.wait_for_timeout(SETTLE)
+            # some frameworks draw their own box over the browser's
+            page.get_by_role("checkbox").first.click(force=True)
+            page.wait_for_timeout(SETTLE)
+            page.get_by_role("button", name="Apply", exact=True).first.click()
+            page.wait_for_timeout(SETTLE)
+            if not all(_held(page).values()):
+                msg = f"{server.name} did not take what the user gave: {_held(page)}"
+                raise RuntimeError(msg)
+        held = []
+        for number in TURNING:
+            show(number)
+            page.wait_for_timeout(SETTLE)
+            held.append(_held(page))
+        cpu = _cpu_seconds(pid)
+        returns = [show(number) for _ in range(TURNS) for number in TURNING]
+        cpu = _cpu_seconds(pid) - cpu
+        context.close()
+        warm.close()
+    return {
+        "visit_ms": statistics.median(visits),
+        "return_ms": statistics.median(returns),
+        "return_cpu_ms": cpu / len(returns) * 1000,
+        **{
+            f"return_holds_{name}": sum(values[name] for values in held) / len(held)
+            for name in held[0]
+        },
+    }
+
+
+def _measure(
+    browser: Browser, server: Server, measures: list[str], counts: tuple[int, int]
+) -> dict[str, float]:
+    """Take `measures` of `server` once, each on a new server."""
+    measured: dict[str, float] = {}
+    if "app" in measures:
+        measured.update(_measure_app(browser, server, counts))
+    if "memory" in measures:
+        measured.update(_measure_visited(browser, server))
+    if "return" in measures:
+        measured.update(_measure_return(browser, server))
+    return measured
 
 
 def _environment(browser: Browser, python: str) -> dict[str, Any]:
@@ -458,8 +624,10 @@ def _environment(browser: Browser, python: str) -> dict[str, Any]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    others = ["Streamlit", "Panel", "Dash"]
+    others = ["Streamlit", "Panel", "Dash", "NiceGUI"]
     parser.add_argument("--frameworks", nargs="*", choices=others, default=others)
+    measures = ["app", "memory", "return"]
+    parser.add_argument("--measures", nargs="+", choices=measures, default=["app"])
     parser.add_argument("--commits", nargs="*", default=[], help="Older ComposeUI commits too.")
     parser.add_argument("--python", default="3.12", help="The servers' Python, for them all.")
     parser.add_argument("--repeat", type=int, default=3, help="Runs of each, on a new server.")
@@ -476,7 +644,7 @@ def main() -> None:
             for server in servers:
                 print(f"Run {repeat + 1}: {server.name}", file=sys.stderr)  # noqa: T201
                 counts = (arguments.sessions, arguments.explorers)
-                runs[server.name].append(_measure(browser, server, counts))
+                runs[server.name].append(_measure(browser, server, arguments.measures, counts))
         browser.close()
     summary = {
         name: {key: statistics.median(run[key] for run in measured) for key in measured[0]}

@@ -646,9 +646,9 @@ The two versions ran in turn, twice. The second runs gave the same savings withi
 
 ## The frameworks benchmark
 
-[`frameworks.py`](frameworks.py) compares the web backend with Streamlit, Panel and Dash on one
-app of 20 pages of 10 rows. Each row has a label, a text input, an int input, a checkbox and an
-Apply button, which writes "Applied" and the row's number in the label. Each framework has its
+[`frameworks.py`](frameworks.py) compares the web backend with Streamlit, Panel, Dash and NiceGUI
+on one app of 20 pages of 10 rows. Each row has a label, a text input, an int input, a checkbox and
+an Apply button, which writes "Applied" and the row's number in the label. Each framework has its
 twin of the app in [`twins/`](twins), written as that framework's users write apps:
 
 - **ComposeUI:** a `Router` of `PageView`s.
@@ -656,6 +656,7 @@ twin of the app in [`twins/`](twins), written as that framework's users write ap
 - **Panel:** `pn.Tabs` with `dynamic=True`, which draws only the shown tab.
 - **Dash:** links, and a callback that builds the page. Gunicorn serves it, with one worker and
   8 threads.
+- **NiceGUI:** links, and `ui.sub_pages`, which builds the page shown.
 
 Each framework runs its own server, in a virtual environment of its own, on the same Python. The
 benchmark makes the environments with `uv`, at the versions that `PINS` names, and keeps them
@@ -674,7 +675,19 @@ Playwright, as a user does. The benchmark reads the server's memory and CPU time
   the wire, and the WebSocket frames, without headers. The median of 6, each measured from 1 s
   of quiet before it to 1 s after.
 - **Per session:** the memory and the CPU time of 50 sessions kept open, per session.
-- **Explored:** the memory of 10 sessions that opened each page, per session.
+- **Explored:** the memory of 10 sessions that opened each page, per session. They open after the
+  50 sessions closed, and the server reuses the memory of these. Compare two commits of ComposeUI
+  with it, not two frameworks.
+
+Two other measures show what the pages that a session left cost, each on a new server:
+
+- **Visited:** the memory of 20 sessions once each has opened 1, 3, 5, 10, then 20 pages, per
+  session. The sessions all stay open, so no memory is reused.
+- **Return:** a session fills the first row of 6 pages, then shows the 6 pages in turn, 20 times.
+  Each page shows again after the 5 others. The benchmark takes the time in the page, from the click
+  until the page's buttons show, without Playwright's own waits. It also takes the server's CPU
+  time, and checks whether the text, the check box and the applied label are as the user left
+  them.
 
 ### Run the frameworks benchmark
 
@@ -686,72 +699,95 @@ uv run --group browser python benchmarks/frameworks.py \
     --output benchmarks/results/frameworks-<commit>.json
 ```
 
-The defaults run each framework 3 times, on Python 3.12, in about 40 minutes. `--frameworks`
-chooses the other frameworks, `--python` the servers' Python, and `--commits` adds older
-commits of ComposeUI, which `git archive` extracts. Their dependencies are the checkout's.
+The defaults run each framework 3 times, on Python 3.12, in about half an hour. They leave out the
+two measures of the pages left: `--measures memory return` takes these instead, in about the same
+time. `--repeat` changes the number of runs. `--frameworks` chooses the other frameworks,
+`--python` the servers' Python, and `--commits` adds older commits of ComposeUI, which
+`git archive` extracts. Their dependencies are the checkout's.
 
 ### Frameworks results
 
-The results come from `4bbf7d7`, with each server on Python 3.12, Chromium 148, on the same
-machine as above, in [`results/frameworks-4bbf7d7.json`](results/frameworks-4bbf7d7.json). The
-times are medians of 3 runs, whose memory per session differs by 1% at most for ComposeUI and
-Panel. The bytes are the same in the 3 runs, except for a page switch: what ComposeUI receives
-differs by 2% at most, and what Panel sends by 16%. The `399c2d5` column comes from an earlier run,
-on `b5a68c9`.
+The results come from `6df8983b`, with each server on Python 3.12, Chromium 148, on the same
+machine as above, in [`results/frameworks-6df8983b.json`](results/frameworks-6df8983b.json). They
+are medians of 5 runs. The runs came before the merge: the files call this code `a0a152d4`, its
+commit on the pull request's branch, whose `src` is the same. In the files, `ComposeUI` alone is
+the benchmark's checkout, `a4a67835`, an older commit.
 
-| Measure | ComposeUI `4bbf7d7` | ComposeUI `399c2d5` | Streamlit 1.67.0 | Panel 1.10.0 | Dash 4.5.0 |
+| Measure | ComposeUI | Streamlit 1.68.0 | Panel 1.11.2 | Dash 4.5.2 | NiceGUI 4.2.0 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Start | 0.4 s | 0.5 s | 0.5 s | 1.6 s | 0.4 s |
-| Idle server | 50 MiB | 58 MiB | 63 MiB | 166 MiB | 83 MiB |
-| First page | 139 ms | 144 ms | 984 ms | 1,023 ms | 186 ms |
-| Bytes, first page | 64 KiB | 63 KiB | 2,682 KiB | 3,375 KiB | 1,119 KiB |
-| Click | 67 ms | 67 ms | 128 ms | 66 ms | 66 ms |
-| Page switch | 67 ms | 67 ms | 153 ms | 310 ms | 66 ms |
-| Memory per session | 401 KiB | 1,818 KiB | 110 KiB | 14,938 KiB | 14 KiB |
-| CPU time per session | 63 ms | 79 ms | 228 ms | 868 ms | 23 ms |
-| Memory per session, every page opened | 652 KiB | 1,739 KiB | 419 KiB | 8,172 KiB | 4 KiB |
+| Start | 0.6 s | 0.9 s | 1.7 s | 0.5 s | 1.2 s |
+| Idle server | 60 MiB | 65 MiB | 162 MiB | 86 MiB | 91 MiB |
+| First page | 137 ms | 1,084 ms | 960 ms | 186 ms | 274 ms |
+| Bytes, first page | 125 KiB | 2,783 KiB | 916 KiB | 1,121 KiB | 436 KiB |
+| Click | 68 ms | 146 ms | 68 ms | 68 ms | 67 ms |
+| Page switch | 67 ms | 175 ms | 215 ms | 67 ms | 74 ms |
+| Memory per session | 453 KiB | 115 KiB | 14,113 KiB | 14 KiB | 453 KiB |
+| CPU time per session | 47 ms | 283 ms | 592 ms | 23 ms | 145 ms |
 
 The bytes of each interaction, sent and received:
 
-| Interaction | ComposeUI | Streamlit 1.67.0 | Panel 1.10.0 | Dash 4.5.0 |
-| --- | ---: | ---: | ---: | ---: |
-| Click, sent | 11 B | 1,794 B | 240 B | 332 B |
-| Click, received | 81 B | 15,816 B | 261 B | 88 B |
-| Page switch, sent | 15 B | 107 B | 1,521 B | 213 B |
-| Page switch, received | 1,271 B | 15,812 B | 34,074 B | 6,024 B |
-| Text typed, sent | 45 B | 1,741 B | 254 B | 0 B |
-| Text typed, received | 172 B | 15,812 B | 128 B | 0 B |
+| Interaction | ComposeUI | Streamlit | Panel | Dash | NiceGUI |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Click, sent | 11 B | 1,794 B | 240 B | 332 B | 199 B |
+| Click, received | 120 B | 15,863 B | 261 B | 88 B | 61 B |
+| Page switch, sent | 15 B | 107 B | 1,521 B | 213 B | 107 B |
+| Page switch, received | 1,430 B | 15,859 B | 17,458 B | 6,024 B | 9,810 B |
+| Text typed, sent | 45 B | 1,741 B | 254 B | 0 B | 123 B |
+| Text typed, received | 176 B | 15,859 B | 128 B | 0 B | 0 B |
 
-The earlier runs are in [`results/frameworks-b5a68c9.json`](results/frameworks-b5a68c9.json),
-which names the commit of the benchmark's branch, `d93c2c3`, and in
-[`results/frameworks-c29c765.json`](results/frameworks-c29c765.json). On `b5a68c9`, ComposeUI
-measured as on `4bbf7d7`: 401 KiB per session, 647 KiB once every page was opened. On
-`c29c765`, before the signals made on their first read (#239), a session took 491 KiB, 743 KiB
-once every page was opened, and 69 ms of CPU time, and its first page 143 ms.
+The pages left, in
+[`results/frameworks-pages-6df8983b.json`](results/frameworks-pages-6df8983b.json). `734ae838` is
+the commit before `WebSettings.kept_pages`, which keeps the widgets of every page shown:
 
-The earlier runs counted fewer bytes for a first page. Their counter waited with `time.sleep`,
-during which Playwright doesn't give the page's events, and missed the requests that ended then.
-For Dash, they measured 310 to 520 KiB.
+| Measure | ComposeUI | ComposeUI `734ae838` | Streamlit | Panel | Dash | NiceGUI |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Memory per session, 1 page opened | 474 KiB | 469 KiB | 170 KiB | 19,223 KiB | 116 KiB | 468 KiB |
+| 3 pages | 496 KiB | 484 KiB | 189 KiB | 20,494 KiB | 117 KiB | 491 KiB |
+| 5 pages | 502 KiB | 525 KiB | 244 KiB | 21,710 KiB | 117 KiB | 498 KiB |
+| 10 pages | 503 KiB | 614 KiB | 380 KiB | 24,907 KiB | 117 KiB | 550 KiB |
+| 20 pages | 509 KiB | 805 KiB | 653 KiB | 31,187 KiB | 117 KiB | 571 KiB |
+| Return to a page, in the browser | 17 ms | 14 ms | 101 ms | 85 ms | 13 ms | 19 ms |
+| Return to a page, server's CPU time | 4.4 ms | 2.8 ms | 38 ms | 34 ms | 2.2 ms | 4.8 ms |
+| The page holds what the user gave | yes | yes | no | yes | no | no |
+
+The memory per session differs by 4% at most between the runs for ComposeUI and Panel, and by up to
+16% for the others.
+
+The earlier runs are in [`results/frameworks-4bbf7d7.json`](results/frameworks-4bbf7d7.json),
+[`results/frameworks-b5a68c9.json`](results/frameworks-b5a68c9.json), which names the commit of
+the benchmark's branch, `d93c2c3`, and
+[`results/frameworks-c29c765.json`](results/frameworks-c29c765.json). They used older versions of
+the frameworks, without NiceGUI. On `4bbf7d7`, a session of ComposeUI took 401 KiB and 63 ms of CPU
+time, and its first page 64 KiB and 139 ms.
+
+The runs on `b5a68c9` and `c29c765` counted fewer bytes for a first page. Their counter waited with
+`time.sleep`, during which Playwright doesn't give the page's events, and missed the requests that
+ended then. For Dash, they measured 310 to 520 KiB.
 
 ### Frameworks findings
 
-- **ComposeUI's first page is the fastest and the lightest.** It sends 64 KiB, against 1.1 MiB
-  for Dash and 2.6 to 3.3 MiB for Streamlit and Panel.
-- **A click takes the floor's time,** on ComposeUI, Panel and Dash, and a page switch on
-  ComposeUI and Dash. Streamlit takes about twice as long, as it runs its script again. A page
-  switch on Panel takes 5 times as long.
-- **ComposeUI's interactions are the lightest.** A click sends 11 B and receives 81 B, against
-  332 B and 88 B for Dash, and 1.8 KiB and 15.4 KiB for Streamlit. A page switch receives
-  1.2 KiB, against 5.9 KiB for Dash, 15.4 KiB for Streamlit and 33 KiB for Panel.
+- **ComposeUI's first page is the fastest and the lightest.** It sends 125 KiB, of which 38 KiB are
+  its font, against 436 KiB for NiceGUI, and 0.9 to 2.7 MiB for Panel, Dash and Streamlit.
+- **A click takes the floor's time,** on every framework but Streamlit, which takes about twice as
+  long, as it runs its script again. A page switch takes the floor's time on ComposeUI and Dash, a
+  little more on NiceGUI, and about 3 times as long on Streamlit and Panel.
+- **ComposeUI's page switches are the lightest.** One receives 1.4 KiB, against 5.9 KiB for Dash,
+  9.6 KiB for NiceGUI, and 15 to 17 KiB for Streamlit and Panel. A click sends 11 B and receives
+  120 B. NiceGUI and Dash receive less, 61 B and 88 B, and send more, 199 B and 332 B.
 - **ComposeUI sends each change of an input,** 45 B, because its server keeps the field's value.
   Dash sends a value only to a callback that reads it, and this app has none for the input.
-  Streamlit runs its script again, and receives 15.4 KiB.
-- **A session of ComposeUI takes 3.6 times Streamlit's memory,** and 1.6 times once every page
-  was opened. It takes a little more than a quarter of Streamlit's CPU time, and 37 times less
-  memory than Panel's.
-- **With `session_idle`, an idle session of ComposeUI leaves the memory.** It takes about 83 KiB
-  on disk instead (see [the long-running benchmark](#the-long-running-benchmark)). The gap with
-  Streamlit stays for the active sessions.
+  Streamlit runs its script again, and receives 15.5 KiB.
+- **The pages that a user explores add almost nothing to a session of ComposeUI.** It keeps the
+  widgets of the last 3 pages shown. From 3 to 20 pages, its memory grows by 13 KiB, against
+  321 KiB before. The return to a page takes 2.5 ms more, of which 1.7 ms of the server's CPU time.
+- **A session of ComposeUI starts larger than Streamlit's, and ends smaller.** It takes 2.8 times
+  Streamlit's memory on the first page, and 22% less once the 20 pages were opened. It takes as
+  much as NiceGUI's on the first page, and about 60 times less than Panel's at 20 pages.
+- **Only ComposeUI and Panel hold what the user gave to a page left.** The twins of Streamlit, Dash
+  and NiceGUI build the page anew, with empty fields. An app can keep the values itself there, with
+  more code, and their memory where it keeps them.
+- **With `session_idle`, an idle session of ComposeUI leaves the memory.** It took about 83 KiB
+  on disk instead, when measured (see [the long-running benchmark](#the-long-running-benchmark)).
 - **Dash keeps almost nothing per session.** Its server holds no state for a session, so it
   cannot keep a session's jobs or data either.
 
@@ -762,15 +798,18 @@ For Dash, they measured 310 to 520 KiB.
   frameworks in general.
 - **The frameworks as written, not tuned.** No caching, and each framework's default server.
 - **Different models.** Dash keeps no state on the server: a browser sends what each callback
-  needs. Streamlit keeps the values of the widgets that a session showed, and runs the script
-  again on each event. ComposeUI and Panel keep each session's views.
+  needs. Streamlit runs the script again on each event, and drops the values of the widgets of a
+  page left. NiceGUI keeps the widgets of the page shown. ComposeUI and Panel keep each session's
+  views.
+- **Streamlit's return can take longer than the time measured.** Its page can still show buttons of
+  the page left when the new content appears, and the time stops then.
 - **An empty cache.** Each first page comes to a new browser context, which loads the
   framework's scripts. A returning user's browser has them.
 - **A floor.** A click and a page switch take at least about 66 ms in this setup, whatever the
   framework: Playwright and the browser take most of it.
 - **Bytes without headers.** An interaction of ComposeUI or Dash is an HTTP request, whose
   headers the table leaves out: about 1.5 KiB for a ComposeUI click, with the session cookie.
-  Streamlit and Panel send theirs over a WebSocket, whose frames have almost no headers.
+  Streamlit, Panel and NiceGUI send theirs over a WebSocket, whose frames have almost no headers.
 - **One machine.** The results come from one machine, in WSL2.
 
 ## The idle sessions benchmark
