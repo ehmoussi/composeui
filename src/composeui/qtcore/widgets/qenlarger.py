@@ -69,6 +69,10 @@ class QEnlarger(QObject):
         #: the widget's own size policy while it is enlarged; None in its place
         self._policy: QSizePolicy | None = None
         self._hidden: list[QWidget] = []
+        #: the widgets up to the window: PySide drops the Python object of one that Qt made,
+        #: such as a scroll area's viewport, with those of the hidden widgets that Qt made in
+        #: it, such as tab bars, which could then not be shown again
+        self._ancestors: list[QWidget] = []
         #: the least heights of the widget and of those around it: the window can be shorter
         self._least_heights: list[QLeastHeight] = []
         #: the scroll areas and their positions: PySide can drop a scroll bar's Python object
@@ -118,6 +122,7 @@ class QEnlarger(QObject):
         # up to the window's central widget; a view in a sidebar, outside it, up to the window
         child, parent = widget, widget.parentWidget()
         while child is not top and parent is not None:
+            self._ancestors.append(parent)
             self._free_height(child, parent)
             self._hide_beside(child, parent)
             self._least_heights += child.findChildren(
@@ -133,7 +138,7 @@ class QEnlarger(QObject):
         self._grow(grows=True)
         # deleted with the widget, this object can't show them: a function holding them can
         self._on_destroyed = functools.partial(
-            _put_back, list(self._hidden), list(self._least_heights)
+            _put_back, list(self._hidden), list(self._least_heights), list(self._ancestors)
         )
         widget.destroyed.connect(self._on_destroyed)
         self._shortcut.setEnabled(True)
@@ -148,8 +153,9 @@ class QEnlarger(QObject):
         widget.setSizePolicy(self._policy)
         self._policy = None
         self._grow(grows=False)  # after the policy: the view's height can have changed it
-        _put_back(self._hidden, self._least_heights)
+        _put_back(self._hidden, self._least_heights, self._ancestors)
         self._hidden = []
+        self._ancestors = []
         self._least_heights = []
         # the scroll areas' contents laid out at their sizes first, else Qt clips the positions
         QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
@@ -224,10 +230,13 @@ class QEnlarger(QObject):
         return super().eventFilter(watched, event)
 
 
-def _put_back(widgets: list[QWidget], least_heights: list[QLeastHeight]) -> None:
+def _put_back(
+    widgets: list[QWidget], least_heights: list[QLeastHeight], _ancestors: list[QWidget]
+) -> None:
     """Show `widgets` again, except one deleted or whose view was hidden meanwhile.
 
-    Keep `least_heights` again too, except that of a widget deleted.
+    Keep `least_heights` again too, except that of a widget deleted. `_ancestors` is only held
+    until then, for the Python objects of `widgets` (`QEnlarger._ancestors`).
     """
     for widget in widgets:
         _show(widget)

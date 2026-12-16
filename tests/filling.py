@@ -14,7 +14,8 @@ that fills, on the Row page, and above a button, on the Alone page.
 The log of `LeastLogMainView`, and the log or the splitter of each page of `LeastMainView`, fill
 with a least height of their own, `LEAST_HEIGHT`. On the Nested page, the row and the column
 around the log have a smaller one. An image enlarges: `LeastImageMainView`'s fills with
-`LEAST_HEIGHT`, and `LeastColumnMainView`'s is in a column that does.
+`LEAST_HEIGHT`, and `LeastColumnMainView`'s is in a column that does. The log of
+`LeastNestedTabsMainView` is in tabs in a tab.
 """
 
 from __future__ import annotations
@@ -255,6 +256,23 @@ class LeastTabs(TabView):
 @define_view
 class LeastTabsMainView(MainView):
     tabs: LeastTabs = attrs.field(factory=LeastTabs, metadata={FILL: True})
+
+
+@define_view
+class LeastRunTab(TabPage):
+    title: str = "Run"
+    tabs: LeastTabs = attrs.field(factory=LeastTabs, metadata={FILL: True})
+
+
+@define_view
+class LeastRunTabs(TabView):
+    run: LeastRunTab = attrs.field(factory=LeastRunTab)
+
+
+@define_view
+class LeastNestedTabsMainView(MainView):
+    note: LabelView = child(LabelView, text="Study")
+    tabs: LeastRunTabs = attrs.field(factory=LeastRunTabs, metadata={FILL: True})
 
 
 @define_view

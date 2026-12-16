@@ -21,6 +21,7 @@ from qtpy.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QScrollArea,
+    QTabBar,
     QTextBrowser,
     QToolButton,
     QWidget,
@@ -56,6 +57,7 @@ from tests.filling import (
     LEAST_HEIGHT,
     LeastColumnMainView,
     LeastImageMainView,
+    LeastNestedTabsMainView,
     PanesMainView,
 )
 from tests.formdialog import PipeMainView as EditedPipeMainView
@@ -609,6 +611,27 @@ def test_an_image_enlarged_in_a_window_under_its_least_height_fits_the_window(
     qtbot.mouseClick(_enlarge_button(label), Qt.MouseButton.LeftButton)
 
     qtbot.waitUntil(lambda: label.height() == LEAST_HEIGHT)
+
+
+def test_a_console_enlarged_in_nested_tabs_that_scroll_gives_back_their_tab_bars(
+    qtbot: QtBot,
+) -> None:
+    view = LeastNestedTabsMainView()
+    window = _shown_window(qtbot, view)
+    window.resize(800, 500)  # shorter than the console: the content scrolls
+    console = view.tabs.run.tabs.log.log
+    console.can_enlarge = True
+    box = _widget(console)
+    qtbot.waitUntil(lambda: box.height() >= LEAST_HEIGHT)
+    own = box.height()
+
+    qtbot.mouseClick(_enlarge_button(box), Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: box.height() < LEAST_HEIGHT)
+    assert [bar.isVisible() for bar in window.findChildren(QTabBar)] == [False, False]
+    qtbot.mouseClick(_enlarge_button(box), Qt.MouseButton.LeftButton)
+
+    qtbot.waitUntil(lambda: box.height() == own)
+    assert [bar.isVisible() for bar in window.findChildren(QTabBar)] == [True, True]
 
 
 def test_a_view_enlarged_in_a_column_of_a_least_height_fits_a_shorter_window(
