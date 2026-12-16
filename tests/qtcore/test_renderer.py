@@ -51,7 +51,13 @@ from tests.deck import DeckMainView
 from tests.dialogs import DialogsMainView
 from tests.enlarging import PIXEL, EnlargeMainView, EveryViewMainView
 from tests.expander import RecordMainView
-from tests.filling import IMAGE_HEIGHT, PanesMainView
+from tests.filling import (
+    IMAGE_HEIGHT,
+    LEAST_HEIGHT,
+    LeastColumnMainView,
+    LeastImageMainView,
+    PanesMainView,
+)
 from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.grid import GridMainView
 from tests.heatmaps import HeatmapsMainView
@@ -587,3 +593,35 @@ def test_an_enlarged_image_that_fills_its_pane_fills_it_again_once_back(qtbot: Q
     drawn = label.grab().toImage()
     side = min(label.width(), filled)
     assert drawn.pixelColor(side // 2, side // 2).name() == "#ff0000"
+
+
+def test_an_image_enlarged_in_a_window_under_its_least_height_fits_the_window(
+    qtbot: QtBot,
+) -> None:
+    view = LeastImageMainView()
+    window = _shown_window(qtbot, view)
+    window.resize(800, 500)
+    label = _widget(view.picture)
+    qtbot.waitUntil(lambda: label.height() == LEAST_HEIGHT)
+
+    qtbot.mouseClick(_enlarge_button(label), Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: label.height() < 500)
+    qtbot.mouseClick(_enlarge_button(label), Qt.MouseButton.LeftButton)
+
+    qtbot.waitUntil(lambda: label.height() == LEAST_HEIGHT)
+
+
+def test_a_view_enlarged_in_a_column_of_a_least_height_fits_a_shorter_window(
+    qtbot: QtBot,
+) -> None:
+    view = LeastColumnMainView()
+    window = _shown_window(qtbot, view)
+    window.resize(800, 500)
+    column, label = _widget(view.column), _widget(view.column.picture)
+    qtbot.waitUntil(lambda: column.height() == LEAST_HEIGHT)
+
+    qtbot.mouseClick(_enlarge_button(label), Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: 400 < label.height() < 500)
+    qtbot.mouseClick(_enlarge_button(label), Qt.MouseButton.LeftButton)
+
+    qtbot.waitUntil(lambda: (column.height(), label.height()) == (LEAST_HEIGHT, IMAGE_HEIGHT))

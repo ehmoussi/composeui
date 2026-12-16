@@ -9,7 +9,7 @@ from typing_extensions import Protocol, override
 from composeui.core import chartimage
 from composeui.core.renderer import ViewLike
 from composeui.core.view import ChartView, ColorLegendView, HeatmapView, PieChartView
-from composeui.textualcore.textualrenderer import TextualWidgetRenderer
+from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
 from composeui.textualcore.widgets.composechart import ComposeChart
 from composeui.textualcore.widgets.composecolorlegend import ComposeColorLegend
 from composeui.textualcore.widgets.composeheatmap import ComposeHeatmap
@@ -49,10 +49,6 @@ class ChartViewLike(ViewLike, Protocol):
     region: ChartRegion | None
     save_image_text: str
     height: int | None
-
-
-#: the pixels of a terminal's row, about: a chart's height is in pixels
-PIXELS_PER_ROW = 16
 
 
 #: the rows a chart takes at least, to show its axes and a curve between them

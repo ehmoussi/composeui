@@ -11,7 +11,7 @@ from textual.widget import Widget
 from textual.widgets import TabPane
 from typing_extensions import override
 
-from composeui.core._views.base import filled_view, filled_views
+from composeui.core._views.base import FilledView, filled_view, filled_views
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     Align,
@@ -43,6 +43,8 @@ from composeui.textualcore.widgets.composesplitter import ComposeSplitter
 from composeui.textualcore.widgets.composetabbedcontent import ComposeTabbedContent
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from textual.css.types import AlignHorizontal
 
     from composeui.core.view import Frame
@@ -60,8 +62,18 @@ TWidget = TypeVar("TWidget", bound=Widget)
 def _fill(column: View) -> None:
     """Give the view of `column` that takes its spare height (`FILL`) all of it, if any."""
     filled = filled_view(column)
-    if filled is not None and isinstance(filled.renderer, TextualWidgetRenderer):
-        filled.renderer.fill()
+    if filled is not None and isinstance(filled.view.renderer, TextualWidgetRenderer):
+        filled.view.renderer.fill(filled.minimum_height)
+
+
+def _scroll_to_least_heights(container: Widget | None, filled: Sequence[FilledView]) -> None:
+    """Make a row, a column or tabs scroll when a `filled` view has a least height (`Fill`).
+
+    They are as tall as their own column's spare height: they would cut a taller view.
+    """
+    assert container is not None  # it fills once rendered
+    if any(minimum_height is not None for _, minimum_height in filled):
+        container.styles.overflow_y = "auto"
 
 
 class TextualPageRenderer(TextualWidgetRenderer[PageView, Vertical]):
@@ -105,7 +117,7 @@ class TextualHorizontalRenderer(_TextualLayoutRenderer[HorizontalView, Widget]):
     """
 
     #: its views that take its height when it fills (`FILL`)
-    _filled: list[View]
+    _filled: list[FilledView]
 
     @override
     def render(self) -> None:
@@ -131,11 +143,12 @@ class TextualHorizontalRenderer(_TextualLayoutRenderer[HorizontalView, Widget]):
             self._filled = filled_views(self._view)
 
     @override
-    def fill(self) -> None:
-        super().fill()
-        for view in self._filled:
+    def fill(self, minimum_height: int | None = None) -> None:
+        super().fill(minimum_height)
+        for view, least_height in self._filled:
             assert isinstance(view.renderer, TextualWidgetRenderer)  # it rendered the widget
-            view.renderer.fill()
+            view.renderer.fill(least_height)
+        _scroll_to_least_heights(self._rendered_object, self._filled)
 
 
 class TextualVerticalRenderer(_TextualLayoutRenderer[VerticalView, Vertical]):
@@ -156,9 +169,11 @@ class TextualVerticalRenderer(_TextualLayoutRenderer[VerticalView, Vertical]):
             filled_view(self._view)
 
     @override
-    def fill(self) -> None:
-        super().fill()
+    def fill(self, minimum_height: int | None = None) -> None:
+        super().fill(minimum_height)
         _fill(self._view)
+        filled = filled_view(self._view)
+        _scroll_to_least_heights(self._rendered_object, [] if filled is None else [filled])
 
 
 class TextualSplitterRenderer(TextualWidgetRenderer[SplitterView, ComposeSplitter]):
@@ -402,6 +417,13 @@ class TextualTabsRenderer(TextualWidgetRenderer[TabView, ComposeTabbedContent]):
             initial = self._pane_id(tabs[self._view.current_index]) if len(tabs) > 0 else ""
             self._rendered_object = ComposeTabbedContent(*panes, initial=initial)
             self._rendered_object.picked.connect(self._update_current_index)
+
+    @override
+    def fill(self, minimum_height: int | None = None) -> None:
+        super().fill(minimum_height)
+        tabs = [filled for tab in self._view.tabs if (filled := filled_view(tab)) is not None]
+        # under the tab bar, docked at the top
+        _scroll_to_least_heights(self._rendered_object, tabs)
 
     @override
     def _is_waiting_to_mount(self) -> bool:

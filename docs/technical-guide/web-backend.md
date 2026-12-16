@@ -1052,6 +1052,10 @@ list took the id of a record deleted.
   boxes are as tall as their content too: a row's views that don't fill, or its cells stacked
   on a narrow screen, make the page scroll rather than overflow the card. The view at the end
   of the boxes scrolls on its own (`min-height: 0`), so a long log never grows the page.
+  A `Fill` writes its least height in the style of the view's box or cell, marked
+  `data-fill-minimum`. That replaces the 16rem, and also the `min-height: auto` of a box as tall
+  as its content: such a box starts from its content's height and doesn't shrink
+  (`flex: 1 0 auto`), so it is at least as tall as both.
 - **An enlarged view** (`can_enlarge`) is enlarged by the browser alone: the server never knows it,
   and sends the view as it does in its place. `page.js` makes the view's element a manual popover
   (`showPopover`), in the top layer, over the whole window (`[data-enlarged]` in the stylesheet). A

@@ -23,7 +23,7 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import assert_never, override
 
-from composeui.core._views.base import filled_view, filled_views, may_fill
+from composeui.core._views.base import FilledView, filled_view, filled_views, may_fill
 from composeui.core._views.dialogs import dialogs_in
 from composeui.core.registry import RendererType
 from composeui.core.view import (
@@ -104,7 +104,9 @@ def _set_dialog_parent(dialog: View, widget: QWidget, parent: QWidget | None) ->
     widget.setVisible(dialog.is_visible)
 
 
-def _add_content_widget(layout: QColumnLayout, view: View, filled: View | None = None) -> None:
+def _add_content_widget(
+    layout: QColumnLayout, view: View, filled: FilledView | None = None
+) -> None:
     """Add `view`'s widget to a column of content: a window's, a page's, a tab's or a sidebar's.
 
     A view that grows taller, such as one scrolling within itself or a row or a column
@@ -115,8 +117,8 @@ def _add_content_widget(layout: QColumnLayout, view: View, filled: View | None =
     if widget is None:
         return
     stretch = 0
-    if view is filled and isinstance(view.renderer, QtWidgetRenderer):
-        view.renderer.fill()
+    if filled is not None and view is filled.view and isinstance(view.renderer, QtWidgetRenderer):
+        view.renderer.fill(filled.minimum_height)
         stretch = 1  # the other views keep their own heights
     if isinstance(view, DialogView):
         # a window of its own, over the column's window; a page's built late already has
@@ -243,7 +245,7 @@ class QtHorizontalRenderer(_QtLayoutRenderer[HorizontalView]):
     """
 
     #: its views that take its height when it fills (`FILL`)
-    _filled: list[View]
+    _filled: list[FilledView]
 
     @override
     def render(self) -> None:
@@ -286,16 +288,16 @@ class QtHorizontalRenderer(_QtLayoutRenderer[HorizontalView]):
             self.refresh()
 
     @override
-    def fill(self) -> None:
-        super().fill()
+    def fill(self, minimum_height: int | None = None) -> None:
+        super().fill(minimum_height)
         assert self._rendered_object is not None  # a row fills once rendered
         layout = self._rendered_object.layout()
         assert layout is not None
-        for view in self._filled:
+        for view, least_height in self._filled:
             widget = _widget_of(view)
             assert widget is not None  # a view that can fill has a widget
             assert isinstance(view.renderer, QtWidgetRenderer)
-            view.renderer.fill()
+            view.renderer.fill(least_height)
             # as tall as the row, rather than at its top
             layout.setAlignment(widget, Qt.AlignmentFlag(0))
 
@@ -304,7 +306,7 @@ class QtVerticalRenderer(_QtLayoutRenderer[VerticalView]):
     """Views one above the other, at the top of the column."""
 
     #: its view that takes its spare height when it fills (`FILL`), if any
-    _filled: list[View]
+    _filled: list[FilledView]
 
     @override
     def render(self) -> None:
@@ -326,16 +328,16 @@ class QtVerticalRenderer(_QtLayoutRenderer[VerticalView]):
             self.refresh()
 
     @override
-    def fill(self) -> None:
-        super().fill()
+    def fill(self, minimum_height: int | None = None) -> None:
+        super().fill(minimum_height)
         assert self._rendered_object is not None  # a column fills once rendered
         layout = self._rendered_object.layout()
         assert isinstance(layout, QColumnLayout)
-        for view in self._filled:
+        for view, least_height in self._filled:
             widget = _widget_of(view)
             assert widget is not None  # a view that can fill has a widget
             assert isinstance(view.renderer, QtWidgetRenderer)
-            view.renderer.fill()
+            view.renderer.fill(least_height)
             # the other views keep their own heights
             layout.setStretchFactor(widget, 1)
 
@@ -367,8 +369,8 @@ class QtSplitterRenderer(QtWidgetRenderer[SplitterView, QComposeSplitter]):
             self.refresh()
 
     @override
-    def fill(self) -> None:
-        super().fill()
+    def fill(self, minimum_height: int | None = None) -> None:
+        super().fill(minimum_height)
         # a view that can fill takes its pane's height, past a height of its own
         for view in self._view.panes:
             if may_fill(view) and isinstance(view.renderer, QtWidgetRenderer):

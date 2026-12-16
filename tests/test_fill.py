@@ -9,6 +9,7 @@ from composeui.core._views.base import filled_view, filled_views
 from composeui.core.view import (
     FILL,
     ConsoleView,
+    Fill,
     HorizontalView,
     LabelView,
     MainView,
@@ -42,6 +43,11 @@ class TableFillsRow(HorizontalView):
     rows: TableView = attrs.field(factory=TableView, metadata={FILL: True})
 
 
+@define_view
+class NumberFillsView(MainView):
+    log: ConsoleView = attrs.field(factory=ConsoleView, metadata={FILL: 600})
+
+
 @pytest.mark.parametrize(
     ("view_class", "error"),
     [
@@ -49,8 +55,15 @@ class TableFillsRow(HorizontalView):
         (TwoFillsView, r"TwoFillsView\.second .* another field of the column does"),
         # its buttons keep their own widths, in lines at its top
         (ButtonsFillView, r"ButtonsFillView\.buttons .* its view can't fill"),
+        # its height would be lost without a word
+        (NumberFillsView, r"NumberFillsView\.log can't fill with 600 .* give True or a Fill"),
     ],
-    ids=["a view that can't fill", "a second fill", "a row whose views take no share"],
+    ids=[
+        "a view that can't fill",
+        "a second fill",
+        "a row whose views take no share",
+        "a height that is no Fill",
+    ],
 )
 def test_a_column_refuses_a_fill_it_cannot_give(view_class: type[MainView], error: str) -> None:
     with pytest.raises(TypeError, match=error):
@@ -61,6 +74,12 @@ def test_a_row_takes_several_views_that_fill_but_refuses_one_that_cannot() -> No
     row = RunsRow()
 
     filled: list[View] = [row.history, row.run]
-    assert filled_views(row) == filled
+    assert [view for view, _ in filled_views(row)] == filled
     with pytest.raises(TypeError, match=r"TableFillsRow\.rows .* its view can't fill"):
         filled_views(TableFillsRow())
+
+
+@pytest.mark.parametrize("height", [0, -1])
+def test_a_fill_refuses_a_minimum_height_that_is_not_positive(height: int) -> None:
+    with pytest.raises(ValueError, match="must be positive"):
+        Fill(minimum_height=height)

@@ -163,10 +163,11 @@ class QtMeshRenderer(QtWidgetRenderer[MeshViewLike, QMesh]):
             widget.set_fit(mesh_fit(view.mesh, view.shown_groups, view.other_cells, value))
 
     @override
-    def fill(self) -> None:
-        super().fill()
+    def fill(self, minimum_height: int | None = None) -> None:
+        super().fill(minimum_height)
         assert self._rendered_object is not None
-        self._rendered_object.fill(_FILLED_MIN_HEIGHT)
+        # with a least height, the whole widget keeps it, not the canvas
+        self._rendered_object.fill(_FILLED_MIN_HEIGHT if minimum_height is None else 0)
 
     def _refresh_height(self, _view: MeshViewLike, widget: QMesh, value: int) -> None:
         if not self.fills:

@@ -26,13 +26,25 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import override
 
-from composeui.core._views.base import filled_view
+from composeui.core._views.base import filled_view, filled_views
 from composeui.core._views.files import save_download
 from composeui.core._views.navigation import NavigationHistory
 from composeui.core.jobs import FOLLOW_SECONDS
 from composeui.core.registry import RendererType
 from composeui.core.renderer import MainRenderer
-from composeui.core.view import BreadcrumbView, LinkView, MainView, Router, SidebarView, View
+from composeui.core.view import (
+    BreadcrumbView,
+    HorizontalView,
+    LinkView,
+    MainView,
+    Router,
+    SidebarView,
+    SplitterView,
+    TabPage,
+    TabView,
+    VerticalView,
+    View,
+)
 from composeui.qtcore._renderers.actions import (
     QtActionRenderer,
     QtMenuRenderer,
@@ -49,6 +61,7 @@ from composeui.qtcore._renderers.files import _file_filters
 from composeui.qtcore._renderers.graphics import give_mesh_surface
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qcolumnlayout import QColumnLayout
+from composeui.qtcore.widgets.qpagearea import QPageArea
 from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 from composeui.qtcore.widgets.qsidebar import QSidebar
 
@@ -59,6 +72,21 @@ if TYPE_CHECKING:
 
     from composeui.core.jobs import Jobs
     from composeui.core.view import Crumb, DownloadedFile
+
+
+def _has_least_height(view: View) -> bool:
+    """Tell whether a view in the column `view` fills with a least height (`Fill`), at any depth.
+
+    Only through the views that pass a column's height on: the router's pages scroll on their
+    own.
+    """
+    is_column = not isinstance(view, (SplitterView, TabView))  # their fields aren't a column's
+    if is_column and any(filled.minimum_height is not None for filled in filled_views(view)):
+        return True
+    passing = (HorizontalView, VerticalView, SplitterView, TabView, TabPage)
+    return any(
+        _has_least_height(child) for child in view.children_views if isinstance(child, passing)
+    )
 
 
 class QtSidebarRenderer(QtWidgetRenderer[SidebarView, QSidebar]):
@@ -474,7 +502,10 @@ class QtMainRenderer(
                 _add_content_widget(central_layout, child_view, filled)
         central_layout.add_spare_space()
         central_layout.update()
-        rendered_object.setCentralWidget(central_widget)
+        rendered_object.setCentralWidget(
+            # the window is shorter than such a view's least height: it scrolls, as a page does
+            QPageArea(central_widget) if _has_least_height(view) else central_widget
+        )
 
     @staticmethod
     def _add_window_part(child_view: View, rendered_object: QMainWindow) -> bool:

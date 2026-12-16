@@ -16,6 +16,7 @@ from composeui.core.view import EnlargeMixin, FormRowView
 from composeui.qtcore.qtslot import connect_slot
 from composeui.qtcore.theme import set_theme_style, theme_color, theme_text_color
 from composeui.qtcore.widgets.qenlarger import VIEW_HIDDEN, QEnlarger
+from composeui.qtcore.widgets.qleastheight import QLeastHeight
 from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 
 if TYPE_CHECKING:
@@ -105,9 +106,10 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
                 }
             )
 
-    def fill(self) -> None:
+    def fill(self, minimum_height: int | None = None) -> None:
         """Take the spare height of the column holding the view (`FILL`), whatever its height.
 
+        The widget keeps at least `minimum_height` pixels, None for its own least height.
         A renderer whose view has a height of its own overrides it to give that up too.
         """
         self.fills = True
@@ -116,6 +118,8 @@ class QtWidgetRenderer(Renderer[TView, TWidget]):
         policy = widget.sizePolicy()
         policy.setVerticalPolicy(QSizePolicy.Policy.Expanding)
         widget.setSizePolicy(policy)
+        if minimum_height is not None:
+            QLeastHeight(widget, minimum_height)  # the widget holds it
 
     @override
     def call_on_main_thread(self, callback: Callable[[], None]) -> None:

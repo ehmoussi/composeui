@@ -11,6 +11,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
+- `Fill(minimum_height=600)`, as a field's `FILL` metadata, sets the least height of a view that
+  fills its column, such as a log that needs more lines than the 16rem of the web. In a shorter
+  window, the view keeps it and the page scrolls.
+
 - `MainView.time_zone` is the time zone to show the user times in, on every backend:
   `when.astimezone(main_view.time_zone)`. On the web, it is the browser's, so that each user reads
   their own hours, not the server's. The first page that a browser opens loads twice, to ask for

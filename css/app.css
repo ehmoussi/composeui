@@ -692,7 +692,8 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
 /* a view that takes its column's spare height (`FILL`): its renderer puts it in a box of its
    own (`.cui-fill`), only on a page that shows it. From the window down to the box, each
    element that holds it is a column that grows, so only the view scrolls, not the page. With
-   less than 16rem left, the box keeps 16rem and the page scrolls. */
+   less than 16rem left, the box keeps 16rem and the page scrolls. A `Fill` gives the box its
+   own least height, in its style (`data-fill-minimum`). */
 #app:has(.cui-fill > :not([hidden])) {
   display: flex;
   flex-direction: column;
@@ -820,6 +821,23 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
 }
 [data-fill] > [data-cui="splitter"] > div {
   min-height: 16rem;
+}
+/* a box with a least height of the app's holds views as tall as their content: it starts from
+   their height, which its least height would replace, and is at least as tall as both */
+.cui-fill[data-fill-minimum]:has(
+    > :is([data-cui="horizontal"], [data-cui="vertical"], [data-cui="splitter"])
+  ),
+.cui-fill[data-fill-minimum]:has(
+    > [data-cui="tabs"]
+      > [role="tabpanel"]:not([hidden])
+      > [data-cui="tab_page"]
+      > .cui-fill
+      > :not([hidden])
+  ) {
+  flex: 1 0 auto;
+}
+[data-fill-minimum] > [data-cui="splitter"] > div {
+  min-height: 0;
 }
 @container (width < 42rem) {
   [data-fill] > [data-cui="splitter"] > div {

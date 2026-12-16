@@ -55,6 +55,7 @@ from composeui.webcore.rendertarget import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
+    from composeui.core._views.base import FilledView
     from composeui.webcore._renderers.forms import WebFormLabelRenderer
 
 
@@ -634,7 +635,7 @@ def _view_html(view: View) -> Markup:
     return _fragment(renderer)
 
 
-def _column_html(views: Iterable[View], filled: View | None) -> Markup:
+def _column_html(views: Iterable[View], filled: FilledView | None) -> Markup:
     """Get the HTML of a column's shown `views`, `filled` taking its spare height (`FILL`).
 
     The filled view is in a box of its own (`cui-fill`), which stays when the view is swapped:
@@ -645,11 +646,16 @@ def _column_html(views: Iterable[View], filled: View | None) -> Markup:
         if not _is_shown(view):
             continue
         renderer = view.renderer
-        if view is filled and isinstance(renderer, WebRenderer):
+        if filled is not None and view is filled.view and isinstance(renderer, WebRenderer):
             renderer.fills = True
             parts.append(
-                Html('<div class="cui-fill has-[>[hidden]]:hidden" data-fill>{}</div>').format(
-                    _view_html(view)
+                Html('<div class="cui-fill has-[>[hidden]]:hidden" data-fill{}>{}</div>').format(
+                    Markup()
+                    if filled.minimum_height is None
+                    else Html(' data-fill-minimum style="min-height: {}px"').format(
+                        filled.minimum_height
+                    ),
+                    _view_html(view),
                 )
             )
         else:

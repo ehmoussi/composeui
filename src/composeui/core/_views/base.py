@@ -19,6 +19,7 @@ from typing import (
     TYPE_CHECKING,
     Any,
     ClassVar,
+    NamedTuple,
     NoReturn,
     Optional,
     TypeVar,
@@ -82,9 +83,10 @@ OMIT = "omit"
 STRETCH = "stretch"
 #: Field metadata key for a view field of a column (the main view's, a page's, a tab's, a
 #: `VerticalView`): the view takes the column's height that the other views leave, and
-#: scrolls within it; only a view whose class allows it (`View.can_fill`), at most one per
-#: column. In a `HorizontalView`, each pane marked takes the row's height. A row or a
-#: column passes its height on only when its own field is marked too
+#: scrolls within it: True, or a `Fill` that gives its least height. Only a view whose class
+#: allows it (`View.can_fill`) takes it, at most one per column. In a `HorizontalView`, each
+#: pane marked takes the row's height. A row or a column passes its height on only when its
+#: own field is marked too
 FILL = "fill"
 #: Field metadata key for a view field of a `GridView`: its cell, a `GridPosition` (or a
 #: tuple of its values)
@@ -989,38 +991,71 @@ def _check_height(view: View, _attribute: attrs.Attribute[Any], height: Optional
         raise ValueError(msg)
 
 
+def _check_minimum_height(_fill: Fill, _attribute: attrs.Attribute[int], value: int) -> None:
+    if value <= 0:
+        msg = f"Cannot fill with a minimum height of {value}: it must be positive."
+        raise ValueError(msg)
+
+
+@attrs.frozen(kw_only=True)
+class Fill:
+    """How a view takes the spare height of its column: at least `minimum_height` pixels.
+
+    It is the value of a field's `FILL` metadata: ``metadata={FILL: Fill(minimum_height=600)}``.
+    In a shorter window, the view keeps this height and what holds it scrolls. With
+    ``metadata={FILL: True}``, the view keeps the backend's own least height.
+    """
+
+    #: the least height of the whole view, e.g. a console with its search bar, in pixels: a
+    #: terminal shows a row for 16 of them
+    minimum_height: int = attrs.field(validator=_check_minimum_height)
+
+
+class FilledView(NamedTuple):
+    """A view that takes the spare height of its column or row (`FILL`)."""
+
+    view: View
+    #: its least height in pixels (`Fill`), None for the backend's own
+    minimum_height: Optional[int]
+
+
 def may_fill(view: View) -> bool:
     """Tell whether `view` may take a column's spare height (`FILL`)."""
     return view._may_fill()  # noqa: SLF001 (View's hook for this)
 
 
-def _filled_fields(view: View) -> list[tuple[str, View]]:
+def _filled_fields(view: View) -> list[tuple[str, FilledView]]:
     """Get the fields of `view` that take its spare height (`FILL`), named, with their views.
 
-    Raise a TypeError for a view that can't fill.
+    Raise a TypeError for a view that can't fill, or for a metadata that is no `Fill`.
     """
-    filled: list[tuple[str, View]] = []
+    filled: list[tuple[str, FilledView]] = []
     for f in view_fields(type(view)):
-        if not f.metadata.get(FILL, False):
+        fill = f.metadata.get(FILL, False)
+        if fill is False:
             continue
         name = f"{type(view).__name__}.{f.name}"
+        if fill is not True and not isinstance(fill, Fill):
+            msg = f"{name} can't fill with {fill!r} (FILL): give True or a Fill"
+            raise TypeError(msg)
         child_view = getattr(view, f.name)
         if not isinstance(child_view, View) or not may_fill(child_view):
             msg = f"{name} can't take the spare height (FILL): its view can't fill"
             raise TypeError(msg)
-        filled.append((name, child_view))
+        minimum_height = fill.minimum_height if isinstance(fill, Fill) else None
+        filled.append((name, FilledView(child_view, minimum_height)))
     return filled
 
 
-def filled_views(row: View) -> list[View]:
+def filled_views(row: View) -> list[FilledView]:
     """Get the views of `row`'s fields that take the row's height (`FILL`), in order.
 
     Raise a TypeError for a view that can't fill.
     """
-    return [child_view for _, child_view in _filled_fields(row)]
+    return [filled for _, filled in _filled_fields(row)]
 
 
-def filled_view(column: View) -> Optional[View]:
+def filled_view(column: View) -> Optional[FilledView]:
     """Get the view of `column`'s fields that takes the column's spare height (`FILL`).
 
     None when no field asks for it. Raise a TypeError for a view that can't fill, or for a
