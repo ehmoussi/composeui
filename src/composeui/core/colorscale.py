@@ -44,6 +44,9 @@ _TURBO = (
 _LIGHT_BACKGROUND = 0.5
 #: the steps of the ticks, times a power of ten: each tick's text then has few digits
 _TICK_STEPS = (1, 2, 5, 10)
+#: the width of a range, over its largest end, up to which its values are equal but for the
+#: rounding of the computation that gave them
+_ROUNDING = 1e-12
 
 
 def _to_colors(colors: Iterable[str]) -> tuple[str, ...]:
@@ -139,7 +142,10 @@ class ColorScale:
     ) -> tuple[float, float]:
         """Get the scale's `low` and `high`, each taken from the arguments when it has none.
 
-        Raise `ValueError` when neither gives it, or for a low above the high.
+        Values that differ by rounding only, a range of at most 1e-12 times its largest end,
+        are equal: both ends are then one value, `middle` if it is as close. Integers are
+        exact, and keep their range. Raise
+        `ValueError` when neither gives an end, or for a low above the high.
         """
         low = low if self.low is None else self.low
         high = high if self.high is None else self.high
@@ -149,7 +155,7 @@ class ColorScale:
         if low > high:
             msg = f"Cannot color a value from {low} to {high}: low <= high."
             raise ValueError(msg)
-        return low, high
+        return _distinct_ends(low, high, self.middle)
 
     def position(
         self, value: float, *, low: Optional[float] = None, high: Optional[float] = None
@@ -240,6 +246,23 @@ def text_color(background: str) -> str:
     red, green, blue = (int(background[i : i + 2], 16) / 255 for i in (1, 3, 5))
     brightness = 0.299 * red + 0.587 * green + 0.114 * blue
     return "#000000" if brightness > _LIGHT_BACKGROUND else "#ffffff"
+
+
+def _distinct_ends(low: float, high: float, middle: Optional[float]) -> tuple[float, float]:
+    """Get the ends of a range, or one value twice for ends that differ by rounding only."""
+    if not _is_rounding(low, high):
+        return low, high
+    if isinstance(low, int) and isinstance(high, int):
+        return low, high  # exact, e.g. identifiers or times in nanoseconds
+    value = low / 2 + high / 2 if low != high else low
+    # of the value, not of the ends: the range of this range is then the same
+    if middle is not None and _is_rounding(min(value, middle), max(value, middle)):
+        return middle, middle
+    return value, value
+
+
+def _is_rounding(low: float, high: float) -> bool:
+    return high - low <= _ROUNDING * max(abs(low), abs(high))
 
 
 def _position(value: float, low: float, high: float, middle: Optional[float]) -> float:

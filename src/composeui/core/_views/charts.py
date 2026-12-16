@@ -1350,13 +1350,23 @@ class ColorLegendView(View):
         ]
 
 
+#: the sizes between which a legend's only value is written as a whole number: under them,
+#: 6 digits hold it; over them, a float doesn't hold each unit
+_WHOLE_FROM, _WHOLE_UNDER = 10**6, 10**15
+
+
 def _tick_text(tick: float, step: float) -> str:
     """Get a tick's text: as many digits as tell it from the next one, `step` away.
 
-    A whole number of up to 6 digits shows whole, as ``.6g`` shows it.
+    A whole number of up to 6 digits shows whole, as ``.6g`` shows it. A tick alone, `step` 0,
+    has 6 digits, or is whole from a million: the digits past them can be the rounding of its
+    computation.
     """
-    if tick == 0 or step == 0:
-        return f"{tick:.15g}"
+    if tick == 0:
+        return f"{tick:g}"
+    if step == 0:
+        is_large = _WHOLE_FROM <= abs(round(tick)) < _WHOLE_UNDER
+        return f"{tick:.0f}" if is_large else f"{tick:.6g}"
     exponent = math.floor(math.log10(abs(tick)))
     digits = exponent - math.floor(math.log10(step)) + 1
     return f"{tick:.{max(digits, min(exponent + 1, 6), 1)}g}"

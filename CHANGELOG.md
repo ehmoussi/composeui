@@ -861,6 +861,11 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- A `ColorScale` gives one color to values that are equal but for the rounding of their
+  computation, and their legend shows one value, with 6 significant digits. Before, a constant
+  field of a `MeshView` showed bands of every color, and values of 16 digits under them. A
+  colored column and a `HeatmapView` did too.
+
 - On the web, the list of the server's files of a table's path cell closes when the app moves,
   changes or removes its row. Before, the path picked went to the row that had taken its place.
 

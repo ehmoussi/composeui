@@ -1221,6 +1221,14 @@ to the last, for example for a lookup table. `positions_of(values, low=..., high
 where each number of a NumPy array falls on the scale, from 0 to 1, NaN for no value: the place of
 its color in such a table. A [mesh's field](meshes.md#fields) uses them.
 
+Values that are equal but for the rounding of their computation take one color. A range is that
+narrow when its width is at most 1e-12 times its largest end, in absolute value. The values then
+take the color of the middle of the scale, as equal values do. With `middle`, they take the gray
+on it, or the last color on their side of it. A column, a heatmap and a mesh's field follow this
+rule too, also in a range that the app gives. Integers are exact, and keep their colors. The rule
+doesn't apply to rounding around 0, such as from -1e-17 to 1e-17: only the app can
+tell that these values are 0. Give the scale its own `low` and `high` there.
+
 A `TableView` colors its cells through `cell_styles` (see
 [How cells and headers look](#how-cells-and-headers-look)). The text on each cell is black or
 white, whichever reads better:
@@ -1332,7 +1340,9 @@ class ResultsView(VerticalView):
 
 The bar runs from the color of `low` to the color of `high`: the scale's own, else the
 legend's `low` and `high` fields. Without a range, the legend shows no values. Set `low`
-and `high` when the values are known, for example `legend.low, legend.high = -2.0, 5.0`.
+and `high` when the values are known, for example `legend.low, legend.high = -2.0, 5.0`. When
+all the values are equal, the legend shows one value, with 6 significant digits, or rounded to a
+whole number from a million.
 
 A colored table fills the legend of a column with its scale and the range it uses, and
 fills it again when the range changes:
