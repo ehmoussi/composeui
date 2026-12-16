@@ -11,6 +11,10 @@ leaves, the run's tabs what its outcome and its steps leave. On the Rows page, t
 doesn't fill: none of its views does either.
 In `HiddenFillMainView`, a view that would fill is hidden: beside the view shown in a row
 that fills, on the Row page, and above a button, on the Alone page.
+The log of `LeastLogMainView`, and the log or the splitter of each page of `LeastMainView`, fill
+with a least height of their own, `LEAST_HEIGHT`. On the Nested page, the row and the column
+around the log have a smaller one. An image enlarges: `LeastImageMainView`'s fills with
+`LEAST_HEIGHT`, and `LeastColumnMainView`'s is in a column that does.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ from composeui.core.view import (
     FILL,
     ButtonView,
     ConsoleView,
+    Fill,
     HorizontalView,
     ImageView,
     LabelView,
@@ -41,6 +46,8 @@ from composeui.core.view import (
 CONSOLE_HEIGHT = 96
 #: the height that a filled image gives up, in pixels
 IMAGE_HEIGHT = 48
+#: the least height of a view that fills, taller than a short window, in pixels
+LEAST_HEIGHT = 600
 
 
 @define_view
@@ -198,3 +205,146 @@ class HiddenFillRouter(Router):
 @define_view
 class HiddenFillMainView(MainView):
     router: HiddenFillRouter = attrs.field(factory=HiddenFillRouter)
+
+
+@define_view
+class LeastLogMainView(MainView):
+    run: ButtonView = child(ButtonView, text="Run")
+    log: ConsoleView = attrs.field(
+        factory=lambda: ConsoleView(height=CONSOLE_HEIGHT),
+        metadata={FILL: Fill(minimum_height=LEAST_HEIGHT)},
+    )
+
+
+@define_view
+class LeastImageMainView(MainView):
+    picture: ImageView = attrs.field(
+        factory=lambda: ImageView(description="A plot", can_enlarge=True),
+        metadata={FILL: Fill(minimum_height=LEAST_HEIGHT)},
+    )
+
+
+@define_view
+class LeastPictureColumn(VerticalView):
+    picture: ImageView = child(
+        ImageView, description="A plot", can_enlarge=True, height=IMAGE_HEIGHT
+    )
+    log: ConsoleView = attrs.field(factory=ConsoleView, metadata={FILL: True})
+
+
+@define_view
+class LeastColumnMainView(MainView):
+    column: LeastPictureColumn = attrs.field(
+        factory=LeastPictureColumn, metadata={FILL: Fill(minimum_height=LEAST_HEIGHT)}
+    )
+
+
+@define_view
+class LeastLogTab(TabPage):
+    title: str = "Log"
+    log: ConsoleView = attrs.field(
+        factory=ConsoleView, metadata={FILL: Fill(minimum_height=LEAST_HEIGHT)}
+    )
+
+
+@define_view
+class LeastTabs(TabView):
+    log: LeastLogTab = attrs.field(factory=LeastLogTab)
+
+
+@define_view
+class LeastTabsMainView(MainView):
+    tabs: LeastTabs = attrs.field(factory=LeastTabs, metadata={FILL: True})
+
+
+@define_view
+class LeastTabsPage(PageView):
+    route = "tabs"
+    page_title = "Tabs"
+
+    tabs: LeastTabs = attrs.field(factory=LeastTabs, metadata={FILL: True})
+
+
+@define_view
+class LeastColumn(VerticalView):
+    # not a label, which wraps: Qt asks such a column for its height another way
+    stop: ButtonView = child(ButtonView, text="Stop")
+    log: ConsoleView = attrs.field(
+        factory=ConsoleView, metadata={FILL: Fill(minimum_height=LEAST_HEIGHT)}
+    )
+
+
+@define_view
+class LeastRow(HorizontalView):
+    run: LeastColumn = attrs.field(
+        factory=LeastColumn, metadata={FILL: Fill(minimum_height=LEAST_HEIGHT // 6)}
+    )
+
+
+@define_view
+class LeastNestedPage(PageView):
+    route = "nested"
+    page_title = "Nested"
+
+    row: LeastRow = attrs.field(
+        factory=LeastRow, metadata={FILL: Fill(minimum_height=LEAST_HEIGHT // 6)}
+    )
+
+
+@define_view
+class LeastCellsRow(HorizontalView):
+    first: ConsoleView = attrs.field(
+        factory=ConsoleView, metadata={FILL: Fill(minimum_height=LEAST_HEIGHT)}
+    )
+    second: ConsoleView = attrs.field(factory=ConsoleView, metadata={FILL: True})
+
+
+@define_view
+class LeastRowPage(PageView):
+    route = "row"
+    page_title = "Row"
+
+    row: LeastCellsRow = attrs.field(factory=LeastCellsRow, metadata={FILL: True})
+
+
+@define_view
+class LogAndNote(SplitterView):
+    log: ConsoleView = attrs.field(factory=ConsoleView)
+    note: LabelView = child(LabelView, text="No notes")
+
+
+@define_view
+class LeastSplitterPage(PageView):
+    route = "splitter"
+    page_title = "Splitter"
+
+    panes: LogAndNote = attrs.field(
+        factory=LogAndNote, metadata={FILL: Fill(minimum_height=LEAST_HEIGHT)}
+    )
+
+
+@define_view
+class LeastRouter(Router):
+    tabs: LeastTabsPage = attrs.field(factory=LeastTabsPage)
+    nested: LeastNestedPage = attrs.field(factory=LeastNestedPage)
+    row: LeastRowPage = attrs.field(factory=LeastRowPage)
+    splitter: LeastSplitterPage = attrs.field(factory=LeastSplitterPage)
+
+
+@define_view
+class LeastMainView(MainView):
+    router: LeastRouter = attrs.field(factory=LeastRouter)
+
+    def open_log(self, route: str) -> ConsoleView:
+        """Open the page of `route`, and get its log of `LEAST_HEIGHT`."""
+        self.router.navigate(route)
+        return {
+            "tabs": self.router.tabs.tabs.log.log,
+            "nested": self.router.nested.row.run.log,
+            "row": self.router.row.row.first,
+            "splitter": self.router.splitter.panes.log,
+        }[route]
+
+
+#: the routes of `LeastMainView`
+LEAST_ROUTES = ("tabs", "nested", "row", "splitter")

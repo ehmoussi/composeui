@@ -29,9 +29,9 @@ from composeui.core.view import (
     Scale,
     Series,
 )
-from composeui.textualcore._renderers.charts import MIN_HEATMAP_ROWS, PIXELS_PER_ROW
+from composeui.textualcore._renderers.charts import MIN_HEATMAP_ROWS
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
-from composeui.textualcore.textualrenderer import TextualWidgetRenderer
+from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
 from composeui.textualcore.widgets.composechart import ComposeChart
 from composeui.textualcore.widgets.composecolorlegend import ComposeColorLegend
 from composeui.textualcore.widgets.composeheatmap import ComposeHeatmap

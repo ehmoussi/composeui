@@ -37,10 +37,21 @@ from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.style import AppStylesheet
 from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qexpander import QExpander
+from composeui.qtcore.widgets.qpagearea import QPageArea
 from examples.pipecatalogue import PipeCatalogueMainView
 from examples.pipeform import PipeMainView
 from tests.expander import RecordMainView
-from tests.filling import CONSOLE_HEIGHT, IMAGE_HEIGHT, LogMainView, PanesMainView
+from tests.filling import (
+    CONSOLE_HEIGHT,
+    IMAGE_HEIGHT,
+    LEAST_HEIGHT,
+    LEAST_ROUTES,
+    LeastLogMainView,
+    LeastMainView,
+    LeastTabsMainView,
+    LogMainView,
+    PanesMainView,
+)
 from tests.frames import FramedMainView, ToneColumn, TonedFramesMainView
 from tests.grid import GridMainView
 from tests.horizontal import (
@@ -947,6 +958,55 @@ def test_a_console_that_fills_takes_the_window_s_spare_height_past_its_own(
 
     view.log.height = CONSOLE_HEIGHT // 2
     assert box.text.height() > 3 * CONSOLE_HEIGHT
+
+
+def _bottom(widget: QWidget, window: QWidget) -> int:
+    return widget.mapTo(window, QPoint(0, widget.height())).y()
+
+
+def _check_least_height(qtbot: QtBot, window: QWidget, box: QWidget) -> None:
+    """Check that `box` keeps `LEAST_HEIGHT` in a short window, which scrolls, and grows past it."""
+    window.resize(800, 500)
+    qtbot.waitUntil(lambda: window.height() == 500 and LEAST_HEIGHT <= box.height() < 610)
+    # its bottom is under the window's: scrolling shows it
+    assert _bottom(box, window) > window.height()
+
+    def shows_the_bottom() -> bool:
+        for area in window.findChildren(QPageArea):
+            area.verticalScrollBar().setValue(area.verticalScrollBar().maximum())
+        return _bottom(box, window) <= window.height()
+
+    # once Qt has laid out each level around it: the area's range follows
+    qtbot.waitUntil(shows_the_bottom)
+
+    window.resize(800, 1500)
+    qtbot.waitUntil(lambda: box.height() > 2 * LEAST_HEIGHT)
+    assert _bottom(box, window) <= window.height()
+
+
+def test_a_window_without_pages_scrolls_to_the_least_height_of_its_console(qtbot: QtBot) -> None:
+    view = LeastLogMainView()
+    window = _shown_window(qtbot, view)
+
+    _check_least_height(qtbot, window, _widget(view.log))
+
+
+def test_a_window_without_pages_scrolls_to_the_least_height_of_a_tab_s_console(
+    qtbot: QtBot,
+) -> None:
+    view = LeastTabsMainView()
+    window = _shown_window(qtbot, view)
+
+    _check_least_height(qtbot, window, _widget(view.tabs.log.log))
+
+
+@pytest.mark.parametrize("route", LEAST_ROUTES)
+def test_a_page_scrolls_to_the_least_height_of_a_view_that_fills(qtbot: QtBot, route: str) -> None:
+    view = LeastMainView()
+    log = view.open_log(route)
+    window = _shown_window(qtbot, view)
+
+    _check_least_height(qtbot, window, _widget(log))
 
 
 def test_a_splitter_that_fills_gives_the_page_s_height_to_the_views_of_its_panes(

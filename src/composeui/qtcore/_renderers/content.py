@@ -130,13 +130,13 @@ class QtImageRenderer(QtWidgetRenderer[ImageViewLike, QImageLabel]):
         rendered_object.setAccessibleName(value)
 
     @override
-    def fill(self) -> None:
-        super().fill()
+    def fill(self, minimum_height: int | None = None) -> None:
         label = self._rendered_object
         assert label is not None
         label.fill()
         label.setMinimumHeight(0)
         label.setMaximumHeight(_QWIDGETSIZE_MAX)
+        super().fill(minimum_height)
 
     @override
     def _grow(self, *, grows: bool) -> None:
@@ -236,8 +236,8 @@ class QtConsoleRenderer(QtWidgetRenderer[ConsoleViewLike, QConsoleBox]):
             self.refresh()
 
     @override
-    def fill(self) -> None:
-        super().fill()
+    def fill(self, minimum_height: int | None = None) -> None:
+        super().fill(minimum_height)
         assert self._rendered_object is not None
         self._rendered_object.set_text_height(None)
 

@@ -25,9 +25,8 @@ from composeui.core.view import (
     StatusZones,
     TextRole,
 )
-from composeui.textualcore._renderers.charts import PIXELS_PER_ROW
 from composeui.textualcore._renderers.forms import _widget_of
-from composeui.textualcore.textualrenderer import TextualWidgetRenderer
+from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
 from composeui.textualcore.widgets.composebutton import ComposeButton
 from composeui.textualcore.widgets.composeconsole import ComposeConsoleBox
 from composeui.textualcore.widgets.composeimage import ComposeImage
@@ -93,8 +92,8 @@ class TextualImageRenderer(TextualWidgetRenderer[ImageViewLike, ComposeImage]):
             self._rendered_object = ComposeImage()
 
     @override
-    def fill(self) -> None:
-        super().fill()
+    def fill(self, minimum_height: int | None = None) -> None:
+        super().fill(minimum_height)
         assert self._rendered_object is not None
         self._rendered_object.fill()
 
@@ -194,10 +193,10 @@ class TextualConsoleRenderer(TextualWidgetRenderer[ConsoleViewLike, ComposeConso
             console.matches_changed.connect(self._show_matches)
 
     @override
-    def fill(self) -> None:
+    def fill(self, minimum_height: int | None = None) -> None:
         assert self._rendered_object is not None
         self._rendered_object.set_text_height(None)
-        super().fill()
+        super().fill(minimum_height)
 
     def _refresh_height(
         self, _view: ConsoleViewLike, rendered_object: ComposeConsoleBox, value: int | None

@@ -478,6 +478,11 @@ _FILLED_CELL: Final = Html(
     '<div data-fill class="min-h-64 self-stretch {}has-[>[hidden]]:hidden @2xl:flex-(--share)"'
     ' style="--share: {}">{}</div>'
 )
+#: the same, at least as tall as its `Fill` asks
+_LEAST_FILLED_CELL: Final = Html(
+    '<div data-fill data-fill-minimum class="self-stretch {}has-[>[hidden]]:hidden'
+    ' @2xl:flex-(--share)" style="min-height: {}px; --share: {}">{}</div>'
+)
 
 
 class WebHorizontalRenderer(_WebLayoutRenderer[HorizontalView]):
@@ -497,7 +502,7 @@ class WebHorizontalRenderer(_WebLayoutRenderer[HorizontalView]):
     def to_html(self, *, oob: bool = False) -> Markup:
         stretched_views = self._view.stretched_views
         # a view that can't fill raises here, even in a row that doesn't fill
-        filled = {id(view) for view in filled_views(self._view)}
+        filled = {id(view): least_height for view, least_height in filled_views(self._view)}
         if not any(stretch > 0 for _, stretch in stretched_views):
             # as wide as their content, up to the row's width, where a label wraps: a
             # container query would measure them as 0 wide
@@ -520,18 +525,18 @@ class WebHorizontalRenderer(_WebLayoutRenderer[HorizontalView]):
             if fills:
                 assert isinstance(view.renderer, WebRenderer)  # a view that can fill
                 view.renderer.fills = True
+            width, share = (
+                ("min-w-0 ", f"{stretch} 1 0%")
+                if stretch > 0
+                # no share: as wide as its content, narrower only down to its content's own
+                # minimum: a row of buttons within wraps rather than overflows
+                else ("", "0 1 auto")
+            )
+            least_height = filled[id(view)] if fills else None
             shared_cells.append(
-                (_FILLED_CELL if fills else _CELL).format(
-                    *(
-                        ("min-w-0 ", f"{stretch} 1 0%")
-                        if stretch > 0
-                        # no share: as wide as its content, narrower only down to its
-                        # content's own minimum: a row of buttons within wraps rather than
-                        # overflows
-                        else ("", "0 1 auto")
-                    ),
-                    _view_html(view),
-                )
+                (_FILLED_CELL if fills else _CELL).format(width, share, _view_html(view))
+                if least_height is None
+                else _LEAST_FILLED_CELL.format(width, least_height, share, _view_html(view))
             )
         # stacked on a narrow screen, at the column's left as a page's views
         align = _WIDE_JUSTIFY[self._view.align] + _WIDE_ITEMS[self._view.vertical_align]

@@ -111,7 +111,13 @@ from tests.downloading import ReportMainView
 from tests.drawings import GROUND, DrawingMainView
 from tests.enlarging import CHART_HEIGHT, EnlargeMainView
 from tests.expander import RecordMainView
-from tests.filling import HiddenFillMainView, PanesMainView
+from tests.filling import (
+    LEAST_HEIGHT,
+    LEAST_ROUTES,
+    HiddenFillMainView,
+    LeastMainView,
+    PanesMainView,
+)
 from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.frames import FramedMainView
 from tests.grid import GridMainView
@@ -4135,6 +4141,43 @@ def test_a_row_and_a_column_that_fill_take_the_window_s_height_and_stack_in_a_na
     log_box, card_box = _box(log), _box(page.locator('[data-cui="card"]'))
     assert log_box["y"] + log_box["height"] <= card_box["y"] + card_box["height"]
     assert page.evaluate("document.documentElement.scrollHeight") > 700
+
+
+@pytest.fixture(scope="module")
+def least_base_url() -> Iterator[str]:
+    """Serve an app whose views fill with a least height of its own, for the whole module."""
+    with _serve(WebApplication(build_main_view=LeastMainView).create_starlette_app()) as url:
+        yield url
+
+
+@pytest.mark.parametrize("route", LEAST_ROUTES)
+def test_a_view_that_fills_keeps_its_least_height_and_the_page_scrolls(
+    browser: Browser, least_base_url: str, route: str
+) -> None:
+    with browser.new_context(base_url=least_base_url) as context:
+        page = context.new_page()
+        page.set_viewport_size({"width": 1366, "height": 768})
+        page.goto(f"/{route}")
+        log = page.locator('[data-cui="console"]:visible').first
+        card = page.locator('[data-cui="card"]')
+
+        # a short window: the log is as tall as asked, in the card, and the page scrolls
+        assert _box(log)["height"] == pytest.approx(LEAST_HEIGHT, abs=1)
+        assert page.evaluate("document.documentElement.scrollHeight") > 768
+        log_box, card_box = _box(log), _box(card)
+        assert log_box["y"] + log_box["height"] <= card_box["y"] + card_box["height"]
+
+        # a narrow one, where a row and a splitter stack: the same
+        page.set_viewport_size({"width": 500, "height": 768})
+        assert _box(log)["height"] > LEAST_HEIGHT / 3
+        last_box = _box(page.locator('[data-cui="console"]:visible').last)
+        card_box = _box(card)
+        assert last_box["y"] + last_box["height"] <= card_box["y"] + card_box["height"]
+
+        # a tall one: the log grows past it, and the page is the window's height
+        page.set_viewport_size({"width": 1366, "height": 1500})
+        assert _box(log)["height"] > 2 * LEAST_HEIGHT
+        assert page.evaluate("document.documentElement.scrollHeight") == 1500
 
 
 @pytest.fixture

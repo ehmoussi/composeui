@@ -247,6 +247,11 @@ class RunView(MainView):
   views.
 - **A short window.** Under a least height (16rem on the web, 8 rows on Textual), the view keeps
   it, and the page scrolls.
+- **A least height of the app's.** Give a `Fill` in place of `True`, for example for a log that
+  needs more lines: `metadata={FILL: Fill(minimum_height=600)}`. The view is then never shorter
+  than 600 pixels. This height is the whole view's, with a console's search bar. Textual shows a
+  row for 16 pixels. In a shorter window, the page scrolls. On Textual, when the view is in tabs,
+  a row, or a column, these scroll.
 
 Qt gives the view the column's spare height, and Textual the rows that are left. The web makes
 each element from the window down to the view a column that grows. On the web, a row that fills

@@ -91,6 +91,8 @@ def _ensure_event_loop() -> None:
 ROW_INVALID_CLASS = "-row-invalid"
 #: the least rows of a view that fills its column (`FILL`): a terminal has few rows to spare
 FILLED_MIN_ROWS = 8
+#: a terminal's row is about this tall: how many rows a height in pixels takes
+PIXELS_PER_ROW = 16
 
 
 class SharedKeysApp(App[None]):
@@ -139,16 +141,21 @@ class TextualWidgetRenderer(Renderer[TView, TWidget]):
                 }
             )
 
-    def fill(self) -> None:
+    def fill(self, minimum_height: int | None = None) -> None:
         """Take the spare height of the column holding the view (`FILL`), whatever its height.
 
+        The view keeps at least `minimum_height` pixels, None for a few rows.
         A renderer whose view has a height of its own overrides it to give that up too.
         """
         self.fills = True
         widget = self._rendered_object
         assert widget is not None  # a column fills a view it added
         widget.styles.height = "1fr"
-        widget.styles.min_height = FILLED_MIN_ROWS
+        widget.styles.min_height = (
+            FILLED_MIN_ROWS
+            if minimum_height is None
+            else max(1, round(minimum_height / PIXELS_PER_ROW))
+        )
 
     @property
     def widget(self) -> TWidget | None:

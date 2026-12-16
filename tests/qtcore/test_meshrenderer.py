@@ -28,6 +28,7 @@ from composeui.core.view import (
     CameraSide,
     CellType,
     FieldLocation,
+    Fill,
     LabelView,
     MainView,
     Mesh,
@@ -280,6 +281,60 @@ def test_a_mesh_view_that_fills_takes_the_window_s_spare_height_past_its_own(
 
     view.mesh.height = 300
     assert widget.canvas.height() > 400
+
+
+@define_view
+class _LeastMeshMainView(MainView):
+    minimum_height: int = 100
+    mesh: MeshView = attrs.field(
+        factory=lambda: MeshView(title="Beam", can_enlarge=True),
+        metadata={FILL: Fill(minimum_height=600)},
+    )
+
+
+@define_view
+class _SmallMeshMainView(MainView):
+    minimum_height: int = 100
+    mesh: MeshView = attrs.field(
+        factory=lambda: MeshView(title="Beam"), metadata={FILL: Fill(minimum_height=150)}
+    )
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_a_mesh_view_fills_with_the_app_s_least_height_not_its_canvas_s(qtbot: QtBot) -> None:
+    tall, small = _LeastMeshMainView(), _SmallMeshMainView()
+    widgets: list[QWidget] = []
+    for view in (tall, small):
+        view.mesh.mesh = _two_cubes()
+        view.render(RendererType.QT)
+        assert isinstance(view.renderer, QtWidgetRenderer)
+        window = view.renderer.qt_object
+        assert isinstance(window, QWidget)
+        qtbot.addWidget(window)
+        window.resize(800, 300)
+        window.show()
+        qtbot.waitExposed(window)
+        assert isinstance(view.mesh.renderer, QtWidgetRenderer)
+        widget = view.mesh.renderer.qt_object
+        assert isinstance(widget, QWidget)
+        widgets.append(widget)
+
+    qtbot.waitUntil(lambda: widgets[0].height() == 600)
+    # under the 256 pixels that its canvas alone has at least without a `Fill`
+    small_window = widgets[1].window()
+    small_window.resize(800, 220)
+    qtbot.waitUntil(lambda: widgets[1].height() < 220)
+
+    # enlarged, it fits the window, then takes its least height again
+    (button,) = [
+        button
+        for button in widgets[0].findChildren(QToolButton)
+        if button.accessibleName() == "Enlarge"
+    ]
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: widgets[0].height() <= 300)
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: widgets[0].height() == 600)
 
 
 #: a note of 12 lines under the mesh: the room that an enlarged mesh that fills takes

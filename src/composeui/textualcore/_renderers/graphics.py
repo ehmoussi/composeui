@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 from typing_extensions import Protocol, override
 
 from composeui.core.renderer import ViewLike
-from composeui.textualcore._renderers.charts import MIN_CHART_ROWS, PIXELS_PER_ROW
-from composeui.textualcore.textualrenderer import TextualWidgetRenderer
+from composeui.textualcore._renderers.charts import MIN_CHART_ROWS
+from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
 from composeui.textualcore.widgets.composedrawing import ComposeDrawing
 
 if TYPE_CHECKING:

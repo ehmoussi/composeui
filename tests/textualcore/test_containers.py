@@ -39,7 +39,7 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
-from composeui.textualcore.textualrenderer import TextualWidgetRenderer
+from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
 from composeui.textualcore.widgets.composecollapsible import ComposeCollapsible
 from composeui.textualcore.widgets.composeconsole import ComposeConsoleBox
 from composeui.textualcore.widgets.composefiltertable import ComposeFilterBar
@@ -49,7 +49,15 @@ from composeui.textualcore.widgets.composetabbedcontent import ComposeTabbedCont
 from composeui.textualcore.widgets.composetoolbar import ComposeToolbarButton
 from examples.pipeform import PipeMainView
 from tests.expander import RecordMainView
-from tests.filling import CONSOLE_HEIGHT, LogMainView, PanesMainView
+from tests.filling import (
+    CONSOLE_HEIGHT,
+    LEAST_HEIGHT,
+    LEAST_ROUTES,
+    LeastLogMainView,
+    LeastMainView,
+    LogMainView,
+    PanesMainView,
+)
 from tests.frames import FramedMainView, ToneColumn, TonedFramesMainView
 from tests.grid import GridMainView
 from tests.horizontal import (
@@ -66,7 +74,7 @@ from tests.tabs import TabsDialogMainView, TabsMainView
 from tests.vertical import VerticalMainView
 
 if TYPE_CHECKING:
-    from composeui.core.view import View
+    from composeui.core.view import ConsoleView, View
 
 from tests.textualcore.support import (
     _app_of,
@@ -969,6 +977,38 @@ async def test_a_console_that_fills_takes_the_screen_s_spare_rows_past_its_own()
         view.log.height = CONSOLE_HEIGHT
         await pilot.pause()
         assert box.log_view.size.height > 30
+
+
+async def _check_least_height(view: MainView, log: ConsoleView) -> None:
+    """Check that `log` keeps `LEAST_HEIGHT` on a short screen, which scrolls, and grows past it."""
+    rows = round(LEAST_HEIGHT / PIXELS_PER_ROW)
+    app = _app_of(view)
+    box = _widget(log)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await _wait_until(pilot, lambda: box.size.height == rows)
+        # what holds it scrolls down to its bottom
+        for holder in box.ancestors:
+            if isinstance(holder, Widget):
+                holder.scroll_end(animate=False)
+        await _wait_until(pilot, lambda: box.region.bottom <= 24)
+
+        await pilot.resize_terminal(80, 100)
+        await _wait_until(pilot, lambda: box.size.height > 2 * rows)
+
+
+@pytest.mark.asyncio
+async def test_a_screen_without_pages_scrolls_to_the_least_height_of_its_console() -> None:
+    view = LeastLogMainView()
+
+    await _check_least_height(view, view.log)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route", LEAST_ROUTES)
+async def test_a_view_that_fills_keeps_its_least_height_and_its_holder_scrolls(route: str) -> None:
+    view = LeastMainView()
+
+    await _check_least_height(view, view.open_log(route))
 
 
 @pytest.mark.asyncio
