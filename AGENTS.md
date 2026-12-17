@@ -271,6 +271,9 @@ docs/            # user guide, examples guide, technical guide; Sphinx site (con
   the change needs and the behavior each one protects, and which documentation pages and
   `CHANGELOG.md` line it changes. For a bug fix, the plan is the cause that you found, the fix,
   and its test.
+- Write the plan so that the user can judge it: start in plain words with what changes for them,
+  what can go wrong, and what can't be checked before the merge. Compare it with the simplest
+  option, which can be to change nothing.
 - Once the user approves the plan, do all of it, tests and documentation included, without
   asking again. Ask again only when the work must leave the plan: another design, or a test or
   a page to delete.
