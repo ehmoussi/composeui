@@ -129,6 +129,8 @@ JobsCancel ==
 
 \* Jobs.drop (New, Open, closing), Jobs._release, Jobs._abort: `_reset`; the
 \* run's outcome won't be emitted
+\* `Jobs._close`, as a Qt or Textual app ends, is a Drop, after which the posts do
+\* nothing, as after SessionEnd
 Drop ==
     /\ ~ended
     /\ repeating' = FALSE

@@ -929,9 +929,14 @@ These rules hold for every job, and for the jobs of a task.
   - Without a toolkit, `jobs.wait()` runs this clean-up. It does not raise the error again.
   - A dropped job reports its programming errors too.
 - **New, Open, and closing the app** cancel the running jobs and drop their results,
-  because the results belong to the study replaced. Closing does not wait for the jobs either.
-  Open drops the jobs once the views' state in the file is checked, before the model's
-  data changes. So an Open that fails still stops the jobs.
+  because the results belong to the study replaced. Open drops the jobs once the views' state
+  in the file is checked, before the model's data changes. So an Open that fails still stops
+  the jobs.
+- **As the app ends,** Qt and Textual wait for the functions of the canceled jobs, 5 seconds
+  at most, before the model closes: a function can still read it. Check `job.is_canceled` in a
+  long function, or it delays the end of the process. After 5 seconds, the app logs a warning and
+  ends without it. When the user closes the window on Qt, the tasks emit no `changed`: the app
+  has ended. `MainView.close`, as the Exit action, emits it.
 - **On the web,** while any job runs, the page asks the server every 300 ms for the changes
   of the jobs. It stops once they are over.
 - **Tests.** When no toolkit shows a main view, its jobs emit their results when the test

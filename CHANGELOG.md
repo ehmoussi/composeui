@@ -882,6 +882,12 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- On Qt, closing the window while a job runs no longer aborts the process now and then, with
+  `Fatal Python error: _enter_buffered_busy` and code 134. The window's close now cancels the
+  jobs, as the Exit action does. On Qt and Textual, an app that ends waits for its canceled jobs
+  before its model closes, 5 seconds at most. Before, a job still reading the model could fail with
+  `Cannot operate on a closed database`.
+
 - On the web, a browser whose cookies never come back to the server, as it refuses them or a proxy
   removes them, gets a page that says that the app needs cookies. Before, its page reloaded without
   end. Each load kept a session until `session_ttl`, and one such tab could fill `max_sessions`: the

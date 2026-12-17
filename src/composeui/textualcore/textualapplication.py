@@ -114,8 +114,10 @@ def _exec(run: _Run) -> None:
     finally:
         services.cancel()  # they end while the app's own data is closed
         try:
+            # first: a job still running may read the model's data
+            main_view.jobs._close()  # noqa: SLF001 (the app's own end)
             if autosave is not None:
-                # first: a snapshot being written reads the model's data
+                # before the model: a snapshot being written reads its data
                 autosave.close(clean=is_clean)
             if model is not None:
                 model.close()

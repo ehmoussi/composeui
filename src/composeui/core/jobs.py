@@ -70,6 +70,9 @@ FOLLOW_SECONDS = 2.0
 #: seconds between two looks of `Jobs.wait` at its `until()` while no result comes
 _UNTIL_POLL = 0.05
 
+#: seconds that the jobs' threads have, together, to end as a Qt or Textual app ends
+_CLOSE_SECONDS = 5.0
+
 
 class CalledInJobError(RuntimeError):
     """A job's function tried to start or change jobs instead of using a main-thread callback."""
@@ -833,7 +836,10 @@ class JobSlots:
 
 
 class _HandOver(enum.Enum):
-    """Where the jobs' results go: queued until the main view is rendered, then to it."""
+    """Where the jobs' results go: queued until the main view is rendered, then to it.
+
+    Nowhere once the app has ended.
+    """
 
     #: queued, for `Jobs.wait`, or for the renderer once the main view has one
     QUEUED = enum.auto()
@@ -842,6 +848,8 @@ class _HandOver(enum.Enum):
     AWAITING_SESSION = enum.auto()
     #: to the main view's renderer (`Jobs.hand_over_to`)
     HANDED_OVER = enum.auto()
+    #: ignored: the app has ended, and its toolkit deletes what took them (`Jobs._close`)
+    CLOSED = enum.auto()
 
 
 class _Waiter:
@@ -1242,7 +1250,8 @@ class Jobs:
     setting a task's `error`. The affected task returns to its idle state.
 
     New, Open and closing the app cancel the jobs running, and drop their results: the
-    results belong to the study replaced.
+    results belong to the study replaced. As a Qt or Textual app ends, it waits a few seconds
+    for the functions canceled, before its model closes.
     """
 
     def __init__(self, main_view: MainView) -> None:
@@ -1405,7 +1414,7 @@ class Jobs:
             self.running_changed.emit(True)  # noqa: FBT003 (the signal's argument)
         with self._workers_lock:
             self._workers += 1
-        # a daemon: closing the app doesn't wait for it
+        # a daemon: an app that ends waits for it a few seconds only (`_close`)
         thread = threading.Thread(target=self._work, args=(job, work, args, kwargs), daemon=True)
         try:
             thread.start()
@@ -1501,10 +1510,20 @@ class Jobs:
         Raises `CalledInJobError` in a job's thread.
         """
         _check_main_thread("Jobs.drop")
+        was_running = self.is_running
+        tasks = self._drop_runs()
+        if was_running:
+            self.running_changed.emit(False)  # noqa: FBT003 (the signal's argument)
+        for task in tasks:
+            # unless a callback before removed its list's row: its widgets may be deleted
+            if task._jobs is self:  # noqa: SLF001 (shared task lifecycle)
+                task.changed.emit()
+
+    def _drop_runs(self) -> list[Task[Any, Any, Any]]:
+        """Drop the jobs and reset the tasks, without a signal; return the tasks."""
         for job in self._running:
             job._dropped = True  # noqa: SLF001 (the jobs' own bookkeeping)
         self._cancel_runs()  # the tasks' reset below stops their repeats
-        was_running = self.is_running
         dropped = list(self._running)
         self._running.clear()
         for job in dropped:
@@ -1512,12 +1531,24 @@ class Jobs:
         tasks = self._live_tasks()
         for task in tasks:
             task._reset()  # noqa: SLF001 (reset all tasks before notifying their callbacks)
-        if was_running:
-            self.running_changed.emit(False)  # noqa: FBT003 (the signal's argument)
-        for task in tasks:
-            # unless a callback before removed its list's row: its widgets may be deleted
-            if task._jobs is self:  # noqa: SLF001 (shared task lifecycle)
-                task.changed.emit()
+        return tasks
+
+    def _close(self) -> None:
+        """Drop the jobs for good as a Qt or Textual app ends, and wait for their threads.
+
+        Call it on the main thread once the event loop has ended, before the model closes: a
+        job may still read it. What the threads hand over from now on is ignored, as the
+        toolkit deletes what took it. An error that a thread writes as Python exits can abort
+        the process, so it waits for them, `_CLOSE_SECONDS` at most. No signal emits: the
+        app's code would change views no longer shown.
+        """
+        with self._results_lock:
+            self._delivery = _HandOver.CLOSED
+        self._drop_runs()
+        are_over = threading.Event()
+        self.after_workers(are_over.set)
+        if not are_over.wait(_CLOSE_SECONDS):
+            LOGGER.warning("Jobs still run after they were canceled: the app ends without them")
 
     @batch()
     def _set_enabled(self) -> None:
@@ -1649,7 +1680,7 @@ class Jobs:
         with self._results_lock:
             renderer = main_view.renderer if self._is_handed_over() else None
             if renderer is None:
-                self._results.put(callback)
+                self._queue_result(callback)
                 return
             # the web calls each one at once, in the job's thread: drained, a job's callback
             # could run in another's, inside its transaction. Textual, drained, calls them at
@@ -1674,10 +1705,15 @@ class Jobs:
             rendered = main_view is not None and self._is_handed_over()
             renderer = None if main_view is None or not rendered else main_view.renderer
             if renderer is None:
-                self._results.put(callback)
+                self._queue_result(callback)
                 return
         # outside the lock: a web session's renderer takes the session's lock
         renderer.post_on_main_thread(functools.partial(_as_main_thread, callback))
+
+    def _queue_result(self, callback: Callable[[], None]) -> None:
+        """Queue `callback` until the main view is rendered; ignore it once the app has ended."""
+        if self._delivery is not _HandOver.CLOSED:
+            self._results.put(callback)
 
     def _drain(self) -> None:
         """Call, in order, all that the jobs handed over and the main thread hasn't called yet.
@@ -1717,8 +1753,12 @@ class Jobs:
         """Take the main view as a web session's, built and not rendered yet."""
         self._delivery = _HandOver.AWAITING_SESSION
 
-    def _is_awaiting_session(self) -> bool:
-        """Tell whether the main view is a web session's, built and not rendered yet."""
+    def _takes_message_clears(self) -> bool:
+        """Tell whether a message's timer gives its clear to `_post`, not to the renderer.
+
+        For a web session's main view, built and not rendered yet, and once the app has ended:
+        its toolkit deletes what its renderer calls.
+        """
         hand_over = self._delivery
         if hand_over is _HandOver.QUEUED:
             return False
@@ -1726,6 +1766,8 @@ class Jobs:
             return True
         if hand_over is _HandOver.HANDED_OVER:
             return False
+        if hand_over is _HandOver.CLOSED:
+            return True
         assert_never(hand_over)
 
     def _is_handed_over(self) -> bool:
@@ -1737,6 +1779,8 @@ class Jobs:
             return False
         if hand_over is _HandOver.HANDED_OVER:
             return True
+        if hand_over is _HandOver.CLOSED:
+            return False
         assert_never(hand_over)
 
     def hand_over_to(self, renderer: Renderer[Any, Any] | RendererContainer[Any]) -> None:

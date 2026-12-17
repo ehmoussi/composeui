@@ -87,6 +87,7 @@ def _exec(run: _Run) -> int:
     """Show the main view until its window is closed, or run it again on every change."""
     if run.args.reload and not is_reloaded():
         # never shown here: closed first, as the child processes build and open their own
+        run.main_view.jobs._close()  # noqa: SLF001 (the app's own end)
         if run.model is not None:
             run.model.close()
         # the app runs in a child process, which a new one replaces when it can't run the
@@ -111,10 +112,12 @@ def _exec(run: _Run) -> int:
         finally:
             run.services.cancel()  # they end while the app's own data is closed
             try:
+                # first: a job still running may read the model's data
+                run.main_view.jobs._close()  # noqa: SLF001 (the app's own end)
                 if timer is not None:
                     timer.stop()
                 if autosave is not None:
-                    # first: a snapshot being written reads the model's data
+                    # before the model: a snapshot being written reads its data
                     autosave.close(clean=is_clean)
                 if run.model is not None:
                     run.model.close()
@@ -158,7 +161,8 @@ class _Reloads:
         self._timer.start(_CHANGES_CHECK_INTERVAL)
 
     def close(self) -> None:
-        """Close the model of the app shown last."""
+        """End the jobs of the app shown last, then close its model."""
+        self._run.main_view.jobs._close()  # noqa: SLF001 (the app's own end)
         if self._run.model is not None:
             self._run.model.close()
 
