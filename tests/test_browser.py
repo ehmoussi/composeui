@@ -6897,6 +6897,7 @@ def test_a_zoom_out_while_the_zoom_s_answer_is_on_its_way_is_the_last_word(
         page.route("**/_composeui/widget/*", hold)
         page.goto("/")
         load = _figure(page, "Load")
+        expect(load.locator(".uplot")).to_have_count(1)  # drawn after the page loads
         whole = _ranges(load)["x"]
         _drag(load, (2, 10), (6, 10))
         load.locator(".u-over").dblclick()
