@@ -9,6 +9,7 @@ pytest.importorskip("textual_fspicker")
 
 from typing import TYPE_CHECKING, Any, Optional, Union
 
+from textual import events
 from textual.widget import Widget
 
 from composeui.core.registry import RendererType
@@ -85,6 +86,12 @@ async def _wait_until(pilot: Pilot[Any], condition: Callable[[], bool]) -> None:
             return
         await pilot.pause(0.05)
     assert condition()
+
+
+def _type_at_once(app: App[Any], *keys: str) -> None:
+    """Type `keys` as a paste or a slow link gives them: the app runs none before the last."""
+    for key in keys:
+        app.post_message(events.Key(key, "/" if key == "slash" else key if len(key) == 1 else None))
 
 
 def _set_search_delay(monkeypatch: pytest.MonkeyPatch, delay_ms: int) -> None:

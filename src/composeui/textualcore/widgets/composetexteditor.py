@@ -164,7 +164,10 @@ class ComposeTextEditorBox(Vertical):
         }
     }
     """
-    BINDINGS: ClassVar[list[BindingType]] = [Binding("ctrl+f", "search", "Search")]
+    BINDINGS: ClassVar[list[BindingType]] = [
+        # priority: the app runs it before it sends the next key, which would go to the text
+        Binding("ctrl+f", "search", "Search", priority=True)
+    ]
 
     def __init__(self) -> None:
         super().__init__()
@@ -208,11 +211,12 @@ class ComposeTextEditorBox(Vertical):
         """Name the search, in its field and in the app's footer."""
         self.search.placeholder = text
         self._bindings.key_to_bindings.pop("ctrl+f", None)
-        self._bindings.bind("ctrl+f", "search", text)
+        self._bindings.bind("ctrl+f", "search", text, priority=True)
         self.refresh_bindings()
 
     def action_search(self) -> None:
-        self.search.focus()
+        # at once, not with `focus`, which queues it behind the keys already typed
+        self.screen.set_focus(self.search)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         event.stop()
