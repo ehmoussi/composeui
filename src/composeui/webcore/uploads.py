@@ -3,7 +3,7 @@
 Starlette's `Request.form` spools a file to a temporary file that a route can only copy. Here,
 the body goes to files of a scratch folder as it arrives, and stops going there once it passes
 the limit, or the disk runs short. The session then moves those files where it keeps them
-(see `WebSession.pick_file` and `pick_files`).
+(see `WebSession.pick_file` and `pick_files`). Open reads its study's file at once.
 """
 
 from __future__ import annotations

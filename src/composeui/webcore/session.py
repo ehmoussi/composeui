@@ -1412,10 +1412,11 @@ class WebSession(RenderTarget):
             return safe_filename(name), path.read_bytes(), media_type
 
     def load_state(
-        self, trigger: str | None, filename: str, content: bytes
+        self, trigger: str | None, filename: str, content: bytes | UploadRefusal
     ) -> tuple[str, Moved | None]:
         """Fire Open's own `triggered`, then load an uploaded state file.
 
+        `content` is the file's bytes, or why they weren't kept: too large, or a full disk.
         Returns what `handle_event` does: the views that the study and the action changed,
         without a reload of the page. On failure, a notification says why. A study with
         unsaved changes is loaded once the user agrees to discard them
@@ -1435,13 +1436,15 @@ class WebSession(RenderTarget):
                 self._apply(apply)
                 return self._answer(dirty)
 
-    def _load_upload(self, filename: str, content: bytes) -> None:
+    def _load_upload(self, filename: str, content: bytes | UploadRefusal) -> None:
         """Open an uploaded study, ask first, or refuse it, as `load_state` says."""
         main_view = self.main_view
         extension = main_view.extension
         if Path(filename).suffix != extension:
             self._refuse_upload(filename, self._expected([extension]))
-        elif len(content) > MAX_STATE_SIZE:
+        elif content is UploadRefusal.NO_ROOM:
+            self._refuse_upload(filename, self._no_room(1))
+        elif isinstance(content, UploadRefusal):
             self._refuse_upload(filename, main_view.tr("the file is too large"))
         elif main_view.has_file_menu and main_view.has_unsaved_changes():
             # kept until the answer, at most `MAX_STATE_SIZE` bytes; a session asking
