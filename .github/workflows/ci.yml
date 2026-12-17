@@ -369,6 +369,8 @@ jobs:
 
   docs:
     runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.site.outputs.artifact_id }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -459,7 +461,8 @@ jobs:
         env:
           COMPOSEUI_DOCS_SITE: docs/_build/html
       # A pull request builds both versions but does not publish them.
-      - if: github.event_name == 'push'
+      - id: site
+        if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@v5
         with:
           path: docs/_build/html
@@ -522,5 +525,36 @@ jobs:
       group: pages
       cancel-in-progress: false
     steps:
+      # actions/deploy-pages names a deployment after its commit, and Pages keeps the site of a
+      # name that it has already deployed: a release's tag is on a commit of main, so its site
+      # was never shown. Each run has its own name here
       - id: deployment
-        uses: actions/deploy-pages@v5
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ needs.docs.outputs.artifact }}
+          VERSION: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          deployments="repos/$GITHUB_REPOSITORY/pages/deployments"
+          token=$(curl -fsS --retry 3 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er .value)
+          echo "::add-mask::$token"
+          deployment=$(gh api --method POST "$deployments" -F artifact_id="$ARTIFACT" \
+            -f pages_build_version="$VERSION" -f oidc_token="$token")
+          id=$(jq -er .id <<< "$deployment")
+          echo "page_url=$(jq -er .page_url <<< "$deployment")" >> "$GITHUB_OUTPUT"
+          for _ in {1..60}; do
+            sleep 10
+            # a request that fails is tried again, as a status that isn't final
+            status=$(gh api "$deployments/$id" --jq .status) || status=unknown
+            echo "Deployment $id: $status"
+            case "$status" in
+              succeed) exit 0 ;;
+              deployment_failed | deployment_content_failed | deployment_cancelled | deployment_lost)
+                echo "::error::GitHub Pages didn't deploy the site: $status"
+                exit 1 ;;
+            esac
+          done
+          echo "::error::GitHub Pages didn't deploy the site in 10 minutes"
+          gh api --method POST "$deployments/$id/cancel"
+          exit 1
