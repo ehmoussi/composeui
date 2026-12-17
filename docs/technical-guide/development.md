@@ -451,11 +451,6 @@ Current `main` is at https://ehmoussi.github.io/composeui/. The latest release i
 https://ehmoussi.github.io/composeui/stable/. The sidebar dropdown selects either version.
 A pull request builds both versions without publishing them.
 
-The job calls the API of GitHub Pages, not `actions/deploy-pages`. That action names a deployment
-after its commit, and Pages does not replace the site of a commit that it has already deployed.
-A release's tag is on a commit of `main`, so its documentation would wait for the next push. The
-job names each deployment after its run.
-
 The docs job selects the highest version tag that matches `v[0-9]*`. It builds that tag's
 guides, widget catalog, and API reference in a separate environment. Only `docs/conf.py`,
 the sidebar templates, and the version selector's CSS and JavaScript come from the current site.
