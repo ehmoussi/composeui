@@ -137,8 +137,8 @@ jobs:
           wheel=$(basename dist/*.whl)
           version=$(echo "$wheel" | cut -d- -f2)
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          # TestPyPI's index can take a few minutes to list a new upload
-          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+          # TestPyPI's index can take more than 5 minutes to list a new upload: wait up to 20
+          for _ in {1..40}; do
             if uvx pip download --no-deps --only-binary :all: --dest testpypi \
                 --index-url https://test.pypi.org/simple/ "composeui==$version"; then
               exit 0
