@@ -326,7 +326,8 @@ class ComposeConsoleBox(Enlargeable, Vertical):
     }
     """
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("slash", "search", "Search"),
+        # priority: the app runs it before it sends the next key, which would go to the console
+        Binding("slash", "search", "Search", priority=True),
         Binding("escape", "close_search", show=False),
         Binding("n", "step", show=False),
         Binding("N", "step(True)", show=False),
@@ -354,18 +355,21 @@ class ComposeConsoleBox(Enlargeable, Vertical):
         """Name the search, in its field and in the app's footer."""
         self.search.placeholder = text
         self._bindings.key_to_bindings.pop("slash", None)
-        self._bindings.bind("slash", "search", text)
+        self._bindings.bind("slash", "search", text, priority=True)
         self.refresh_bindings()
 
     @override
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action in ("close_search", "step"):
             return self.has_class("-searching")
+        if action == "search":  # in the search, `/` is text
+            return self.screen.focused is not self.search
         return super().check_action(action, parameters)
 
     def action_search(self) -> None:
         self.add_class("-searching")
-        self.search.focus()
+        # at once, not with `focus`, which queues it behind the keys already typed
+        self.screen.set_focus(self.search)
 
     def action_close_search(self) -> None:
         self.remove_class("-searching")

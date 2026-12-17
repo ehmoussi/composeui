@@ -62,6 +62,7 @@ from tests.textualcore.support import (
     _click_laid_out,
     _field_widget,
     _names,
+    _type_at_once,
     _wait_for_screen,
     _wait_until,
     _widget,
@@ -195,6 +196,21 @@ async def test_a_text_editor_colors_its_syntax_and_again_as_the_user_types() -> 
 
 
 @pytest.mark.asyncio
+async def test_a_text_editor_s_search_gets_the_keys_typed_at_once_after_its_shortcut() -> None:
+    view = DeckMainView()
+    app = _app_of(view)
+    box = _editor_box(view)
+    text = view.deck.text
+
+    async with app.run_test() as pilot:
+        app.screen.set_focus(box.editor)
+        await pilot.pause()
+        _type_at_once(app, "ctrl+f", "a", "b")
+        await _wait_until(pilot, lambda: box.search.value == "ab")
+        assert view.deck.text == text
+
+
+@pytest.mark.asyncio
 async def test_a_text_editor_s_search_follows_the_user_s_edits_and_the_app_s_text() -> None:
     view = DeckMainView()
     app = _app_of(view)
@@ -218,9 +234,7 @@ async def test_a_text_editor_s_search_follows_the_user_s_edits_and_the_app_s_tex
     async with app.run_test(size=(80, 24)) as pilot:
         app.screen.set_focus(editor)
         await pilot.pause()
-        await pilot.press("ctrl+f")
-        await _wait_until(pilot, lambda: box.search.has_focus)
-        await pilot.press(*"comm")
+        await pilot.press("ctrl+f", *"comm")
         await pilot.pause()
         # the current match, F comm, then the other one, study.comm
         assert (matches(), background(1, 2), background(1, 13)) == ("1 of 2", "#f59e0b", "#fde68a")

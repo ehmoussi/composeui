@@ -888,6 +888,11 @@ backends' modules included, can change in any release without an entry here.
   before its model closes, 5 seconds at most. Before, a job still reading the model could fail with
   `Cannot operate on a closed database`.
 
+- On Textual, the search of a `ConsoleView` or a `TextEditorView` gets the keys that arrive at once
+  with its shortcut, `/` or Ctrl+F, such as over a slow link. Before, the console lost them, and the
+  editor typed them in its text. The footer no longer offers a console's search while the user is
+  in it.
+
 - On the web, a browser whose cookies never come back to the server, as it refuses them or a proxy
   removes them, gets a page that says that the app needs cookies. Before, its page reloaded without
   end. Each load kept a session until `session_ttl`, and one such tab could fill `max_sessions`: the

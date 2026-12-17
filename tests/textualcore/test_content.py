@@ -76,6 +76,7 @@ from tests.textualcore.support import (
     _click_laid_out,
     _field_widget,
     _names,
+    _type_at_once,
     _wait_until,
     _widget,
 )
@@ -429,6 +430,20 @@ async def test_a_console_is_as_tall_as_its_height_or_else_takes_the_spare_height
 
 
 @pytest.mark.asyncio
+async def test_a_console_s_search_gets_the_keys_typed_at_once_after_its_shortcut() -> None:
+    view = RunMainView()
+    app = _app_of(view)
+    box = _widget(view.output)
+    assert isinstance(box, ComposeConsoleBox)
+
+    async with app.run_test() as pilot:
+        app.screen.set_focus(box.log_view)
+        await pilot.pause()
+        _type_at_once(app, "slash", "a", "slash", "b")
+        await _wait_until(pilot, lambda: box.search.value == "a/b")
+
+
+@pytest.mark.asyncio
 async def test_a_console_s_search_highlights_its_matches_and_keeps_the_current_one() -> None:
     view = RunMainView()
     app = _app_of(view)
@@ -455,14 +470,7 @@ async def test_a_console_s_search_highlights_its_matches_and_keeps_the_current_o
         footer = [binding.description for (_, binding, *_rest) in app.active_bindings.values()]
         assert "Search" in footer
 
-        await pilot.press("slash")
-        # the search takes focus once the app has run `/`: typed sooner, the keys go to the
-        # console, whose `s` saves
-        for _ in range(100):
-            if app.focused is box.search:
-                break
-            await pilot.pause(0.05)
-        await pilot.press(*"step 1")  # Step 1, then Step 10 to Step 19
+        await pilot.press("slash", *"step 1")  # Step 1, then Step 10 to Step 19
         await pilot.pause()
         assert app.focused is box.search
         assert matches() == "1 of 11"
