@@ -57,8 +57,12 @@ web = [
     "markdown-it-py>=3.0.0",
     "markupsafe>=3.0.2",
     "pygments>=2.17",
-    "python-multipart>=0.0.20",
-    "starlette>=0.49.3",
+    # no version that refuses a form made to keep the server busy runs on Python 3.9:
+    # `webcore/limits.py` and `webcore/uploads.py` refuse it
+    "python-multipart>=0.0.20; python_version < '3.10'",
+    "python-multipart>=0.0.31; python_version >= '3.10'",
+    "starlette>=0.49.3; python_version < '3.10'",
+    "starlette>=1.3.1; python_version >= '3.10'",
     # the browsers' time zones: Windows has none, nor have some container images
     "tzdata>=2025.2",
     "uvicorn>=0.39.0",

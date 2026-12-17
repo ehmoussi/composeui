@@ -36,7 +36,7 @@ from composeui.core.view import (
     child,
     define_view,
 )
-from composeui.webcore.limits import MAX_BODY_SIZE, max_upload_body_size
+from composeui.webcore.limits import MAX_BODY_SIZE, MAX_FORM_FIELDS, max_upload_body_size
 from composeui.webcore.session import SessionStore, WebSession
 from composeui.webcore.uploads import (
     MAX_FIELD_SIZE,
@@ -51,6 +51,11 @@ from examples.webhello import HelloMainView
 from tests.datafiles import DataFileMainView
 
 if TYPE_CHECKING:
+    if sys.version_info >= (3, 11):
+        import httpx2 as httpx
+    else:
+        import httpx
+
     from collections.abc import Callable, Iterable, Iterator
     from typing import BinaryIO
 
@@ -59,7 +64,16 @@ if TYPE_CHECKING:
     from composeui.core.jobs import Job
     from tests.markdown import HelpMainView
 
-from tests.webcore.support import _Browser, _part, _pick_file, _swapped, _widget_id
+from tests.webcore.support import (
+    _action_id,
+    _Browser,
+    _field_id,
+    _part,
+    _pick_file,
+    _swapped,
+    _type_name,
+    _widget_id,
+)
 
 
 @define_view
@@ -174,14 +188,18 @@ def _disk_with(*free: int) -> mock.Mock:
 
 @pytest.mark.parametrize(
     "disk",
-    [_disk_with(10**9, 10**9, 10), mock.Mock(side_effect=OSError("No space left on device"))],
+    [
+        # made by each run of the test: it gives each number once
+        lambda: _disk_with(10**9, 10**9, 10),
+        lambda: mock.Mock(side_effect=OSError("No space left on device")),
+    ],
     ids=["below the floor partway", "full"],
 )
 def test_an_upload_stops_going_to_the_disk_once_it_runs_short(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, disk: mock.Mock
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, disk: Callable[[], mock.Mock]
 ) -> None:
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
-    monkeypatch.setattr(shutil, "disk_usage", disk)
+    monkeypatch.setattr(shutil, "disk_usage", disk())
     sizes: list[int] = []
 
     def body() -> Iterator[bytes]:
@@ -767,6 +785,43 @@ def test_a_body_larger_than_any_upload_is_refused_before_it_is_read(
 
     assert response.status_code == 413
     assert main_view.notification.message == ""  # the route never ran
+
+
+@pytest.mark.parametrize("separator", ["&", ";"])
+@pytest.mark.parametrize("is_save", [False, True], ids=["event", "save"])
+def test_a_form_of_too_many_fields_is_refused_before_it_is_parsed(
+    main_view: HelloMainView, client: TestClient, separator: str, is_save: bool
+) -> None:
+    """Millions of them fit in the body's limit, and kept the event loop busy for seconds."""
+    save = main_view.file_menu.save
+    acted: list[str] = []
+    save.triggered.connect(lambda: acted.append("saved"))
+    main_view.form.name.text_edited.connect(lambda: acted.append("typed"))
+    field_path = f"/_composeui/widget/{_field_id(main_view.form.name)}"
+    path = "/_composeui/state/download" if is_save else field_path
+    fields = f"event=input&value=Ada&trigger={_action_id(save)}"
+
+    def post(nb_fields: int) -> int:
+        # joined with "&": ";" ends a field for an older python-multipart only
+        body = separator.join(["a=1"] * (nb_fields - 3)) + f"&{fields}"
+        headers = {"Content-Type": "application/x-www-form-urlencoded"}
+        response: httpx.Response = client.post(path, content=body, headers=headers)
+        return response.status_code
+
+    assert post(MAX_FORM_FIELDS + 1) == 400
+    assert acted == []
+    assert post(MAX_FORM_FIELDS) == 200
+    assert acted == ["saved" if is_save else "typed"]
+
+
+def test_a_text_may_hold_more_separators_than_a_form_has_fields(
+    main_view: HelloMainView, client: TestClient
+) -> None:
+    text = "a;b&" * MAX_FORM_FIELDS
+
+    _type_name(client, main_view, text)
+
+    assert main_view.form.name.text == text
 
 
 @pytest.mark.parametrize(

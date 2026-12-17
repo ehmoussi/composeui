@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 from urllib.parse import quote, urlencode
 
 from starlette.concurrency import run_in_threadpool
-from starlette.datastructures import UploadFile
 from starlette.responses import (
     FileResponse,
     HTMLResponse,
@@ -23,6 +22,7 @@ from composeui.core.client import building_for_browser
 from composeui.core.view import StreamContent
 from composeui.webcore.cookies import cookies_needed_page, cookies_needed_text
 from composeui.webcore.icons import icon_path
+from composeui.webcore.limits import read_fields
 from composeui.webcore.order import form_order, post_of
 from composeui.webcore.page import (
     FOLLOW_QUERY,
@@ -439,8 +439,7 @@ async def widget_event(request: Request) -> Response:
     if session is None:
         return _gone_reload(request)
     with session.held():
-        form = await request.form()
-        fields = {name: value for name, value in form.items() if isinstance(value, str)}
+        fields = await read_fields(request)
         event = fields.pop("event", "")
         widget_id = request.path_params["widget_id"]
         try:
@@ -867,21 +866,18 @@ async def state_save(request: Request) -> Response:
     A post that names no Save action that the page lets act, such as one disabled since,
     saves nothing (`WebSession.trigger_save`).
     """
-    form = await request.form()
+    form = await read_fields(request)
     tab = form.get(TAB_QUERY)
     session = await _session_off_loop(request, form.get(SESSION_TAG_FIELD), tab)
     if session is None:
         if await _session_off_loop(request, tab=tab) is None:
             return notice_response(request, ENDED_HEADING, ENDED_MESSAGE)
         return notice_response(request, OUTDATED_HEADING, NOT_SAVED_MESSAGE)
-    trigger = form.get("trigger")
     order = form_order(form)
     # after the page's posts sent before it, e.g. a field's value as Save took the focus
     with session.held():
         async with session.post_order.turn(order):
-            saves = await run_in_threadpool(
-                session.trigger_save, trigger if isinstance(trigger, str) else None
-            )
+            saves = await run_in_threadpool(session.trigger_save, form.get("trigger"))
             # refused, e.g. Save disabled since the page showed it: no file, and the page
             # stays (a form's post answered with no content); a notification says why
             response = (
@@ -918,20 +914,21 @@ async def state_upload(request: Request) -> Response:
     if session is None:
         return _gone_reload(request)
     with session.held():
-        form = await request.form(max_files=1)
-        upload = form.get("file")
-        if not isinstance(upload, UploadFile):
-            return PlainTextResponse("No file uploaded", status_code=400)
-        trigger = form.get("trigger")
-        # one byte over the limit is enough to know the file is too large
-        content = await upload.read(MAX_STATE_SIZE + 1)
+        async with receive_upload(request, MAX_STATE_SIZE) as (upload, fields):
+            if upload is None:
+                return PlainTextResponse("No file uploaded", status_code=400)
+            if len(upload.files) > 1:
+                return PlainTextResponse("Open takes one file", status_code=400)
+            file = upload.files[0]
+            content: bytes | UploadRefusal
+            if upload.refusal is None:
+                content = await run_in_threadpool(file.path.read_bytes)
+            else:
+                content = upload.refusal  # the file is cut
         try:
             async with session.post_order.turn(request.headers):
                 answer = await run_in_threadpool(
-                    session.load_state,
-                    trigger if isinstance(trigger, str) else None,
-                    upload.filename or "",
-                    content,
+                    session.load_state, fields.get("trigger"), file.filename, content
                 )
         except UnsupportedEventError as e:  # e.g. Open disabled since the page showed it
             return PlainTextResponse(str(e), status_code=400)

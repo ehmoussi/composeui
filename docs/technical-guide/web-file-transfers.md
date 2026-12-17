@@ -6,26 +6,27 @@ the Open and Save actions transfer a study file. For request order and session l
 
 ## Uploads and Open
 
-- **Uploads.** `widget_file` reads the multipart body itself (`uploads.py`), not through
-  Starlette's form parser, whose spooled file a route can only copy. The body goes to a scratch
-  file with no lock held, and `WebSession.pick_file` moves that file. A file over the limit
-  keeps being read, to answer in a notification, but stops going to the disk. Open still reads
-  through Starlette: a study is small. A replaced upload stays until `jobs.is_running` is false:
-  nothing says which file a job reads, and a job may not have opened it yet. Holding a file
-  through the app's code would bring the same failure back each time an app forgets. Before it
-  removes one, the session reads the paths that its views show (`_shown_folders`): an upload
-  view's files, a path field's path and a table's path cells. An upload that one of them shows,
-  such as a path that the app copied, stays until the session ends. A table cell's upload goes
-  through the same check at the table's next upload. A path field counts with the path typed,
-  outside `server_roots` too, and the paths compare once resolved. The walk runs only when an
-  upload is to be removed. A cell of any column can be a path cell, as `cell_widget` decides,
-  so the walk tests the text of each cell for the names of the folders to remove, which
-  `mkdtemp` makes unique, with one pattern in one pass without a Python loop: about 100 ms for a
-  million rows of two columns, for any number of folders, such as those that a long job holds.
-  Only a table whose text has a name is read again, for the widget and the path of each such
-  cell. A path that names the folder through a link, or a relative path without the folder's
-  name, is not seen. Nor is a text that names no file, such as one with a null byte, or a loop of
-  links. A source's table has no path cells, so a large source is never read.
+- **Uploads.** `widget_file` reads the multipart body itself (`uploads.py`), not through Starlette's
+  form parser, whose spooled file a route can only copy. The body goes to a scratch file with no
+  lock held, and `WebSession.pick_file` moves that file. A file over the limit keeps being read, to
+  answer in a notification, but stops going to the disk. Open reads its study in the same way, for
+  the limits on a part's headers: Starlette's parser has none on Python 3.9, where 6 MiB of headers
+  kept the event loop busy for 8 seconds. A replaced upload stays until `jobs.is_running` is false:
+  nothing says which file a job reads, and a job may not have opened it yet. Holding a file through
+  the app's code would bring the same failure back each time an app forgets. Before it removes one,
+  the session reads the paths that its views show (`_shown_folders`): an upload view's files, a path
+  field's path and a table's path cells. An upload that one of them shows, such as a path that the
+  app copied, stays until the session ends. A table cell's upload goes through the same check at the
+  table's next upload. A path field counts with the path typed, outside `server_roots` too, and the
+  paths compare once resolved. The walk runs only when an upload is to be removed. A cell of any
+  column can be a path cell, as `cell_widget` decides, so the walk tests the text of each cell for
+  the names of the folders to remove, which `mkdtemp` makes unique, with one pattern in one pass
+  without a Python loop: about 100 ms for a million rows of two columns, for any number of folders,
+  such as those that a long job holds. Only a table whose text has a name is read again, for the
+  widget and the path of each such cell. A path that names the folder through a link, or a relative
+  path without the folder's name, is not seen. Nor is a text that names no file, such as one with a
+  null byte, or a loop of links. A source's table has no path cells, so a large source is never
+  read.
   The session keeps a weak reference to the upload view of each upload (`_HeldUpload`), not its
   renderer: a view on a page not built yet has none, and its `clear()` lets the upload go too, as
   does the end of a field's view that the app replaced on such a page (the garbage collector's,

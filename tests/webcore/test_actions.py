@@ -33,6 +33,7 @@ from composeui.core.view import (
     child,
     define_view,
 )
+from composeui.webcore import uploads
 from composeui.webcore._renderers.navigation import WebMainRenderer
 from composeui.webcore.changes import collect_dirty
 from composeui.webcore.session import WebSession
@@ -782,6 +783,44 @@ def test_an_open_post_without_a_file_is_refused(client: TestClient) -> None:
     response = client.post("/_composeui/state", data={"trigger": "none"})
 
     assert (response.status_code, response.text) == (400, "No file uploaded")
+
+
+@pytest.mark.parametrize("extra", ["large headers", "second file"])
+def test_an_open_post_made_by_hand_opens_nothing(
+    main_view: HelloMainView, client: TestClient, extra: str
+) -> None:
+    study = (
+        b'--b\r\nContent-Disposition: form-data; name="file"; filename="s.hello"\r\n%b\r\n'
+        b'{"form": {"name": {"text": "Zoe"}}}\r\n'
+    )
+    # a few of 4 KB: a newer python-multipart itself refuses one large header
+    large = b"".join(b"X%d: %b\r\n" % (index, b"y" * 4000) for index in range(5))
+    trigger = _action_id(main_view.file_menu.open_file).encode()
+    body = (
+        b'--b\r\nContent-Disposition: form-data; name="trigger"\r\n\r\n%b\r\n' % trigger
+        + (study % large if extra == "large headers" else study % b"" + study % b"")
+        + b"--b--\r\n"
+    )
+
+    response = client.post(
+        "/_composeui/state",
+        content=body,
+        headers={"Content-Type": "multipart/form-data; boundary=b"},
+    )
+
+    assert response.status_code == 400
+    assert main_view.form.name.text != "Zoe"
+
+
+def test_open_says_when_the_disk_has_no_room_for_the_study(
+    main_view: HelloMainView, client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(uploads, "scratch_directory", lambda: tmp_path / "missing")
+
+    response = _open_study(client, main_view, "study.hello", b"{}")
+
+    assert "the server has no room for it right now" in response.text
+    assert main_view.state_filepath is None
 
 
 def test_a_state_link_downloads_without_firing_save(

@@ -850,6 +850,14 @@ backends' modules included, can change in any release without an entry here.
 
 ### Fixed
 
+- The web server refuses a form of more than 1,000 fields, or with more than 16 KiB of headers in a
+  part, before it reads them. Before, on Python 3.9, a request of a few MiB made for it kept the
+  server busy for 7 to 13 seconds, while every session waited. No release of Starlette for Python
+  3.9 refuses such a form.
+
+- On Python 3.10 and later, the `web` extra needs Starlette 1.3.1 and python-multipart 0.0.31 or
+  later, which fix known vulnerabilities. Before, an upgrade of ComposeUI kept older versions.
+
 - On Qt, closing the window while a job runs no longer aborts the process now and then, with
   `Fatal Python error: _enter_buffered_busy` and code 134. The window's close now cancels the
   jobs, as the Exit action does. On Qt and Textual, an app that ends waits for its canceled jobs
