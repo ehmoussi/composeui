@@ -217,6 +217,28 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
 - **Full resolution on zoom** (Next). The web fetches the points of the range shown (`region`), for
   long series.
 
+## Maps
+
+Not on Textual. On the web, the deck.gl file that the page already loads has the layers that
+these items need.
+
+- **Points that carry data** (Now). A color taken from a value, with a `ColorScale` and its
+  legend, a size, and a text shown on hover. For example, wind turbines colored by availability.
+- **Picking points** (Now). A click on a point emits that point, not only its coordinates. The
+  points selected show on the map, so that a map and a table can share one selection.
+- **A map updated in place** (Now). On the web, new points replace the old ones in the map shown,
+  which keeps its tiles. Today, each change builds the map again.
+- **Areas colored by value** (Next). Regions read from GeoJSON, such as towns or plots of land,
+  with a color scale, a text on hover and a click.
+- **Points grouped in cells** (Next). Hexagons or a density map, for more points than a map can
+  show one by one. The core computes the cells. The Uber example then shows all its pickups, not
+  a sample of 10,000.
+- **Lines** (Next). Paths such as GPS tracks, networks or delivery rounds, colored by value.
+- **Other tile servers** (Next). The app gives the address of its tiles and their attribution,
+  for a company's own server or a network without internet access.
+- **Very large sets of points** (When needed). The web sends the coordinates as binary data, not
+  JSON. First measure from how many points it helps, and what Qt can draw.
+
 ## Meshes
 
 Not on Textual.
