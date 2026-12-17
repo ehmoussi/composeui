@@ -9,6 +9,8 @@ backends' modules included, can change in any release without an entry here.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
 ### Added
 
 - `Fill(minimum_height=600)`, as a field's `FILL` metadata, sets the least height of a view that
@@ -83,9 +85,9 @@ backends' modules included, can change in any release without an entry here.
   `selected`: emptied, it shows the tree as the user left it. Before, an app needed a field of
   its own and new `nodes`, which lost the nodes that the user had expanded and selected.
 
-- `TableMixin.link_query(row, column)` gives the query of a link cell's page. A table overrides
-  it to link to values that no column shows, such as a record's field or the id of the study that
-  the table shows. Before, the query took only the row's cells (`CellWidget.query_columns`).
+- `TableMixin.link_query(row, column)` gives the query of a link cell's page. A table overrides it
+  to link to values that no column shows, such as a record's field or the id of the study that the
+  table shows.
 
 - On the web, a page reloaded because its session ended, was replaced, or was served by an older
   version says so: in a dialog when the user's last action wasn't done, else in a corner.
@@ -95,11 +97,10 @@ backends' modules included, can change in any release without an entry here.
   adding one, on Qt, Textual and the web (`HX-Replace-Url`): a choice that only refines what the
   page shows, such as a run chosen in a list, is no longer one more step for Back.
 
-- `MeshView.fit_camera()` fits the cells drawn again from the side that the user turned the mesh
-  to: after a change of `shown_groups` or `other_cells`, the groups are centered without losing
-  the user's angle. `camera` also takes a `CameraSide(direction=..., view_up=...)`, which fits
-  the cells from any side, and `MeshCamera.side()` gives a camera's side. The type of
-  `MeshView.camera` adds `CameraSide`. A study that saves one doesn't open in an older version.
+- `MeshView.fit_camera()` fits the cells drawn again from the side that the user turned the mesh to:
+  after a change of `shown_groups` or `other_cells`, the groups are centered without losing the
+  user's angle. `camera` also takes a `CameraSide(direction=..., view_up=...)`, which fits the cells
+  from any side, and `MeshCamera.side()` gives a camera's side.
 
 - `CellWidget.file_path`, `folder_path`, `save_path` and `path_by` take `restrict_to_roots` and
   `normalize_text`, as the path inputs do. With `restrict_to_roots=True`, Qt and Textual refuse a
@@ -107,10 +108,10 @@ backends' modules included, can change in any release without an entry here.
   `normalize_text` rewrites the text that the user types or picks, once: the cell, `rows` and
   `cell_edited` hold the text it returns, and a `ValueError` it raises refuses the edit.
 
-- A `HorizontalView` and a `VerticalView` take `FILL`, on Qt, Textual and the web: a row or a
-  column whose field has `FILL` takes its column's spare height, and gives it to its views with
-  `FILL`, such as a log beside a list of runs. A row fills only when one of its views takes a
-  share of its width. Before, `FILL` on them raised a `TypeError`.
+- A `HorizontalView` and a `VerticalView` take `FILL`, on Qt, Textual and the web: a row or a column
+  whose field has `FILL` takes its column's spare height, and gives it to its views with `FILL`,
+  such as a log beside a list of runs. A row fills only when one of its views takes a share of its
+  width.
 
 - `RecordTableView.expands_on_click`: a click anywhere on a row expands or collapses its detail,
   as its arrow does, and selects the row, on Qt, Textual and the web. A click on a cell that
@@ -149,7 +150,7 @@ backends' modules included, can change in any release without an entry here.
 
 - `Mesh.from_medcoupling` reads a field on a part of a level's cells, which a MED file's profile
   lists, such as a strain on one group: on the cells or on each cell's nodes. The level's other
-  cells have NaN and draw in grey. Before, such a field raised a `ValueError`.
+  cells have NaN and draw in grey.
 
 - On Qt and the web, hold Shift and drag across a `ChartView` to select an x range.
   Its `range_selected` signal emits the lower and upper values.
@@ -213,10 +214,10 @@ backends' modules included, can change in any release without an entry here.
   shown before, with their queries, as the browser's buttons do on the web. On macOS, Qt takes
   Cmd+[ and Cmd+] instead.
 
-- The `FILL` metadata makes a view field of a main view, a page, or a tab take the height
-  that the other views leave in the window: only the view scrolls, not the page. It applies to
-  a `ConsoleView`, a `TextEditorView`, a `MeshView`, an `ImageView`, a `SplitterView`, and a
-  `TabView`, whose panes and tabs then fill too.
+- The `FILL` metadata makes a view field of a main view, a page, or a tab take the height that the
+  other views leave in the window: only the view scrolls, not the page. It applies to a
+  `ConsoleView`, a `TextEditorView`, a `MeshView`, an `ImageView`, a row, a column, a
+  `SplitterView`, and a `TabView`, whose panes and tabs then fill too.
 
 - `ConsoleView.height` sets the height of the console's text in pixels, as `ImageView.height`
   does for an image. Without it, the web still shows about 22 lines.
@@ -263,22 +264,21 @@ backends' modules included, can change in any release without an entry here.
   rows expanded, and new records keep their details by `detail_key`. The search finds a row by
   its detail's text (`detail_text`). On Textual, the details show under the table.
 
-- `run(..., theme=Theme(...))` shows the app in its own colors on every backend, not on the web
-  only. Qt takes the colors and the font, draws the widgets in its Fusion style, and follows the
-  system's light or dark color scheme. Qt uses readable text colors for severity labels and
-  danger buttons, and starts a fresh process if the app's theme changes under `--reload`.
-  Textual takes the colors as two themes, `app-dark` and
-  `app-light`. `Palette` and `Theme` move to `composeui.core.theme`;
-  `composeui.core.webstyle` still gives them. On Textual, a log's and a notification's error and
-  warning now take the colors of the theme in use, not a fixed red and orange.
+- `run(..., theme=Theme(...))` shows the app in its own colors on every backend, with the `Theme`
+  and `Palette` of `composeui.core.theme`. Qt takes the colors and the font, draws the widgets in
+  its Fusion style, and follows the system's light or dark color scheme. Qt uses readable text
+  colors for severity labels and danger buttons, and starts a fresh process if the app's theme
+  changes under `--reload`. Textual takes the colors as two themes, `app-dark` and `app-light`. On
+  Textual, a log's error and warning now take the colors of the theme in use, not a fixed red and
+  orange.
 
 - `Jobs.wait(until=...)` returns once a condition is true, such as a task being over, while
   other jobs go on. A test of a main view that no toolkit shows can then check the app during a
   long job. The job's thread can also make the condition true, such as with an event that it
   sets.
 
-- `MeshView.edge_width` and `MeshView.edge_color` set the width in pixels and the color of the
-  cells' edges, on Qt and the web. Line cells keep their own width.
+- `MeshView.edge_width` and `MeshView.edge_color` set the width in pixels, 1 by default, and the
+  color of the cells' edges, on Qt and the web. Line cells keep their own width.
 
 - `activates_on_click` on a table (`TableView`, `RecordTableView`, `SourceTableView`) opens a
   row with one click, on Qt, Textual and the web: the click selects the row, then
@@ -315,10 +315,10 @@ backends' modules included, can change in any release without an entry here.
   (`save_image_text`). The image holds the title, the mesh as shown and the field's legend, at
   twice the size of the view, on a light background whatever the theme.
 
-- On the web, a page shows the other sessions' writes to a `shared` database within 2 seconds,
-  not only at the user's next request. The page asks for them every 2 seconds. These asks don't
-  keep the session from going to disk or ending: `MainView.keeps_live` keeps it while its page
-  is open. When the page stops asking, it says so, with a link that reloads it.
+- On the web, a page shows the other sessions' writes to a `shared` database without waiting for the
+  user's next request. The page asks for them every 2 seconds. These asks don't keep the session
+  from going to disk or ending: `MainView.keeps_live` keeps it while its page is open. When the page
+  stops asking, it says so, with a link that reloads it.
 
 - `ComboBoxView.has_search` opens the list with a search field, on Qt, Textual and the web: the
   list shows the first `max_shown` (100) choices whose label holds the `search`, and a line that
@@ -378,13 +378,14 @@ backends' modules included, can change in any release without an entry here.
   `shown_field` and `shown_component`. `ColorScale.positions_of` gives where the numbers of an
   array fall on a scale.
 
-- `Mesh.from_meshlane`, `from_medcoupling`, `from_mefikit` and `from_pyvista` make the fields of
-  the other library's mesh, such as a MED file's displacement or temperature, the fields of the
-  `Mesh`: the point data and the cell data of meshlane and PyVista, the cell fields of mefikit,
-  and the `MEDCouplingFieldDouble` given to `from_medcoupling(mesh, fields=...)`. `fields=`
-  names the fields to keep. A cell's value goes to its cell, and a cell without one has NaN.
-  A field with several values per cell, such as a MED file's ELNO field, is left out, or
-  raises a `ValueError` when the app names it or gives it to `from_medcoupling`.
+- `Mesh.from_meshlane`, `from_medcoupling`, `from_mefikit` and `from_pyvista` make the fields of the
+  other library's mesh, such as a MED file's displacement or temperature, the fields of the `Mesh`:
+  the point data and the cell data of meshlane and PyVista, the cell fields of mefikit, and the
+  `MEDCouplingFieldDouble` given to `from_medcoupling(mesh, fields=...)`. `fields=` names the fields
+  to keep. A cell's value goes to its cell, and a cell without one has NaN. Of the fields with
+  several values per cell, only `from_medcoupling` takes one, on each cell's nodes (a MED file's
+  ELNO field). `from_meshlane` leaves them out, or raises a `ValueError` when the app names one, and
+  `from_medcoupling` raises one for values at Gauss points.
 
 - `histogram` in `composeui.core.histogram` computes count, percent, or density for bins
   with the edges the app supplies.
@@ -435,14 +436,14 @@ backends' modules included, can change in any release without an entry here.
   it, and a `loaded` callback starts it again. On the web, the page polls once each `every`
   while the task waits.
 
-- `TextEditorView` is a box where the user edits the text of a file, such as a solver's input
-  file: a fixed-width font, numbered lines, and Tab that indents. A long line scrolls sideways,
-  except on the web in a narrow frame, where it wraps beside its number. A bar shows the file's
-  name and the caret's line and column. The user saves the text to a file or copies it, and
-  searches it. With a `language`, such as `"python"` or an app's own Pygments lexer, it
-  colors the syntax of a text up to 50 000 characters, or 1 000 000 with `is_read_only`, which
-  lets the user read, select, copy and search the text but not change it. Its `text` is study
-  data, as a text area's. The `pyside6`, `tui` and `web` extras now install Pygments.
+- `TextEditorView` is a box where the user edits the text of a file, such as a solver's input file:
+  a fixed-width font, numbered lines, and Tab that indents. A long line scrolls sideways, except on
+  the web on a phone, where it wraps beside its number. A bar shows the file's name and the caret's
+  line and column. The user saves the text to a file or copies it, and searches it. With a
+  `language`, such as `"python"` or an app's own Pygments lexer, it colors the syntax of a text up
+  to 50 000 characters, or 1 000 000 with `is_read_only`, which lets the user read, select, copy and
+  search the text but not change it. Its `text` is study data, as a text area's. The `pyside6`,
+  `tui` and `web` extras now install Pygments.
 
 - A package outside ComposeUI can add a view and its renderers. It defines the view with
   `define_view(renderer_key=...)`, a key that starts with its own name, and declares the
@@ -478,17 +479,18 @@ backends' modules included, can change in any release without an entry here.
   over SSH or `textual-serve` doesn't reach the desktop. A web server on the user's computer
   sets `WebSettings(client=ClientCapabilities.local())`.
 
-- `shared(Database)` declares a database of a `DatabaseModel` that every session of the
-  process reads and writes, outside the study. A commit in one session emits the tables'
-  `changed` in the others, each on its own main thread. With `location`, the database is kept
-  in a file across the runs, and its migrations run once as the first model is built. The
-  process closes the file once no session holds it, and the next model opens it again. A
-  callable `location` gives the file as each model is built, such as one in a state folder
-  that each test sets. A database's `fill` fills it once, and `ready(job)` waits for it in each
-  session's job. `forget()` gives the next sessions a new one. With `read_only=True`, the
-  sessions only read it, and a write raises `ReadOnlyDatabaseError`. The Uber pickups example
-  reads its CSV file once this way, for every session: its studies keep only the hour, and
-  those saved before don't open.
+- `shared(Database)` declares a database of a `DatabaseModel` that every session of the process
+  reads and writes, outside the study. A commit in one session emits the tables' `changed` there at
+  once, and in each other session within 2 seconds, on that session's own main thread: once per
+  table, however many writes were made. `Jobs.wait` emits them too, so a test can check that a page
+  shows another session's write. They don't count as unsaved changes of the study. With `location`,
+  the database is kept in a file across the runs, and its migrations run once as the first model is
+  built. The process closes the file once no session holds it, and the next model opens it again. A
+  callable `location` gives the file as each model is built, such as one in a state folder that each
+  test sets. A database's `fill` fills it once, and `ready(job)` waits for it in each session's job.
+  `forget()` gives the next sessions a new one. With `read_only=True`, the sessions only read it,
+  and a write raises `ReadOnlyDatabaseError`. The Uber pickups example reads its CSV file once this
+  way, for every session: its studies keep only the hour, and those saved before don't open.
 
 - `WebSettings(session_folder=...)` keeps the web sessions across a restart of the server. The
   server saves every session there as it stops, and keeps there the key that signs the cookies,
@@ -580,6 +582,13 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- **Breaking:** the new names of the views can't name an app's own fields. A `MainView` that has a
+  field `user`, `client`, `time_zone`, `browser_id` or `system_notifications` raises an
+  `AttributeError` as it is built, and one that has a field `session_restored` raises a `TypeError`.
+  A field `notification` takes the place of the one in which ComposeUI shows its failures. In a
+  `VerticalView`, a `HorizontalView` or a `GridView`, `frame` is the border around the content.
+  Rename such a field.
+
 - The result of a job started with the study, such as a task that repeats, makes the app read the
   whole study only when a callback sets a field that the study saves. Before, the app read it at
   each result, also when a callback only set the text of a `LabelView`. An object that a callback
@@ -593,22 +602,21 @@ backends' modules included, can change in any release without an entry here.
   session showed other pages, reloads at its next action and says that the action was lost.
 
 - On the web, a drag on a chart zooms into a rectangle when it is diagonal, and along one axis when
-  it is flat. A chart of categories zooms too. Before, a drag zoomed the x axis of numbers only.
-  A flat drag on a heatmap zooms along one axis too. New bounds, or another scale, of an axis show
-  over the user's zoom, as on Qt.
+  it is flat. A chart of categories zooms too. Before, a drag zoomed the x axis of numbers only. New
+  bounds, or another scale, of an axis show over the user's zoom, as on Qt.
 
-- On the web, Save Image over a chart, a heatmap or a pie chart is an icon, named by its tooltip. A
-  disabled chart or heatmap takes no zoom, as on Qt.
+- On the web, Save Image over a chart is an icon, named by its tooltip. A disabled chart takes no
+  zoom, as on Qt.
 
-- Each kind of chart series has its own class, with the options of that kind only:
+- **Breaking:** each kind of chart series has its own class, with the options of that kind only:
   `LineSeries` (with `fill`, `fill_color` and `step`), `ScatterSeries`, `BarSeries` and
-  `HistogramSeries` (with `ends`). `Series.line`, `scatter`, `bars` and `histogram` make them,
-  as before, and `Series` is their base class. `ChartView.series` is a `list[AnySeries]`. mypy
-  now refuses an option of another kind, such as `step` on dots. This breaks code that makes a
-  `Series(..., kind=...)`, or changes a series' kind with `attrs.evolve(series, kind=...)`:
-  make a new series with the function of its kind instead. A list of a chart's series typed
-  `list[Series]` becomes `list[AnySeries]`. A series' `kind` still names its kind. A study saved
-  before opens as it did.
+  `HistogramSeries` (with `ends`). `Series.line`, `scatter`, `bars` and `histogram` make them, as
+  before, and `Series` is their base class. `ChartView.series` is a `list[AnySeries]`. mypy now
+  refuses an option of another kind, such as `step` on dots. This breaks code that makes a
+  `Series(..., kind=...)`, or changes a series' kind with `attrs.evolve(series, kind=...)`: make a
+  new series with the function of its kind instead. A list of a chart's series typed `list[Series]`
+  becomes `list[AnySeries]`. A series' `kind` still names its kind. A study saved before opens as it
+  did.
 
 - A study no longer saves the status bar's message, as it saves no notification. Before, an
   Open, an autosave restored, a web session woken from disk or a `--reload` showed the message
@@ -641,17 +649,9 @@ backends' modules included, can change in any release without an entry here.
   about 4.5 KiB when posts go missing or the session learns of the page after its first posts. A
   post sent twice is refused however many posts came between.
 
-- On the web, a table writes its rows of plain text faster: the cells without a style, an editor
-  or a widget. A table of 25 rows and 6 columns renders in 0.63 ms rather than 0.94 ms. With the
-  faster escape below, a server that shows such a table at each click spends 16% less CPU time
-  per request, and answers 20% more requests a second.
-
-- The web backend escapes the values of its HTML faster. A table of 25 rows and 6 columns takes
-  0.94 ms to render rather than 1.06 ms.
-
-- The web backend writes its HTML faster. A window of 200 rows of a large table takes 5.7 ms
-  to render rather than 10.3 ms, and a server that shows a table of 25 rows at each click
-  spends 12% less CPU time per request.
+- On the web, a table writes its rows of plain text faster: the cells without a style, an editor or
+  a widget. A table of 25 rows and 6 columns renders in 0.5 ms rather than 2.1 ms. The other views
+  gain too, as the backend fills its HTML templates and escapes their values faster.
 
 - On the web, an event no longer searches all the children of the main view for its router:
   its cost no longer grows with them. A click on a main view of 10,000 labels takes 48 µs on
@@ -660,17 +660,6 @@ backends' modules included, can change in any release without an entry here.
 - On the web, a click that changes many widgets takes less time on the server: about 15% less
   for 100 or 400 labels, and 8–11% less for a form of mixed fields. The root tag of a widget
   shown without a tooltip or an Enlarge button is written in one step.
-
-- On the web, a `TableView` writes its rows in less than half the time: 1.2 ms rather than
-  2.9 ms for 25 rows of 6 columns. A cell of text alone, without a style, a widget or an edit,
-  is written in one step.
-
-- A write to a `shared` database no longer runs code of the other sessions, nor starts a
-  thread for each of them: its cost no longer grows with the open sessions. Each other session
-  emits the tables' `changed` at its next request, on the web also at its page's poll, once
-  per table, however many writes were made since. A model that no app shows, such as in a
-  test, emits them at `Jobs.wait`, no longer on a thread of its own; Qt and Textual, which
-  show one session per process, no longer follow another app's session in the same process.
 
 - ComposeUI's colors and shapes: ink on a cool gray paper, without a color of its own, in
   place of the indigo palette, so that the app's data and states carry the colors. The status
@@ -684,9 +673,7 @@ backends' modules included, can change in any release without an entry here.
   keyboard's focus and a field being typed in have an ink outline of 2px at their edge, in the
   error color for an invalid field. Numbers take figures of one width.
 
-- On the web, a slider has a thin track and a round handle, its fill as thin as its track. A
-  `FileUploadView` with `drop_area` is a row: an icon, its texts, and the button at its end, in
-  a dashed hairline. It shows its files' names once it holds some, and no `empty_text` before.
+- On the web, a slider has a thin track and a round handle, its fill as thin as its track.
 
 - The charts' series and a pie's slices take eight muted colors, the same on every backend,
   each stepped for the light or the dark theme and told apart with color blindness too. On
@@ -705,15 +692,6 @@ backends' modules included, can change in any release without an entry here.
   Qt does past its column's width. A long path no longer widens its column, and a long text no
   longer makes its row tall. On hover, a tooltip shows a text that was cut.
 
-- A `MeshView` fits its mesh to 90% of its width or its height, at its size, and again when
-  its size changes, rather than in a sphere around the mesh. With `OtherCells.HIDDEN`, it fits
-  the shown groups alone. `MeshView.fitted_camera` and `preset_camera` fit a view as wide as
-  high, as closely.
-
-- A `MeshView` lights the mesh from a lamp up and to the left of the camera, with an ambient
-  share. Each side of a box seen from the iso side shows in its own shade, rather than all three
-  in one shade, 58% of their color.
-
 - On the web, a chart whose points change takes the new points without being drawn again. It
   keeps the user's zoom and the series that the user hid in its legend, and a live dashboard
   updates faster. A change of its series, axes or theme still draws it again, at the user's
@@ -724,9 +702,6 @@ backends' modules included, can change in any release without an entry here.
   before the one that sets its input showed a stale value, then ran twice. At start-up,
   ComposeUI still runs such a method twice, and emits a `ReactiveOrderWarning` that names the
   method to define it after.
-
-- A `MeshView` draws the cells' edges 1 pixel wide, not 2: on a refined mesh, the wide edges
-  hid the colors of a field. Set `edge_width=2` for the edges of before.
 
 - On Textual, a table cell's mark keeps its color on the cell's `background`, as it does on Qt
   and the web.
@@ -753,8 +728,8 @@ backends' modules included, can change in any release without an entry here.
   the exact values.
 
 - The web server compresses each of the page's scripts and its stylesheet once, not at each
-  download, and the browser keeps them without asking again until their content changes. A
-  download of vtk.js took 150 ms of the server's event loop, during which every session waited.
+  download, and the browser keeps them without asking again until their content changes. Before,
+  each download compressed its file on the server's event loop, while every session waited.
 
 - The web compresses its pages and their updates at gzip level 1, not 9. A page of 8 charts of
   4,000 points (860 KiB) now takes 22 ms to compress instead of 139 ms, for 4% more bytes, and
@@ -788,29 +763,24 @@ backends' modules included, can change in any release without an entry here.
 - A type check refuses `signal.connect(callback, now=True)` with a callback that needs the
   signal's arguments: `now` calls it without them. A callback with defaults for them passes.
 
-- A dict that a view holds, such as a table's `filters` or a choice's `values`, can't change
-  in place: `x[k] = ...`, `update`, `pop` and the like raise a `TypeError` that names the
-  attribute. Such a change reached no renderer and skipped the attribute's checks, so a table
-  kept its rows after a filter changed in place. Set a new dict instead:
-  `view.filters = {**view.filters, 0: "Ada"}`, or `view.filters |= {0: "Ada"}`. This applies
-  to every field, also one that no renderer shows, such as `ActionView.data`, and to the lists
-  and dicts inside a view's list or dict. A subclass of `dict`, such as a `defaultdict`, stays
-  as it is.
+- **Breaking:** a dict that a view holds, such as a table's `filters` or a choice's `values`, can't
+  change in place: `x[k] = ...`, `update`, `pop` and the like raise a `TypeError` that names the
+  attribute. Such a change reached no renderer and skipped the attribute's checks, so a table kept
+  its rows after a filter changed in place. Set a new dict instead: `view.filters |= {0: "Ada"}`, or
+  `view.filters = {**view.filters, 0: "Ada"}`. This applies to every field, also one that no
+  renderer shows, such as `ActionView.data`, and to the lists and dicts inside a view's list or
+  dict. A subclass of `dict`, such as a `defaultdict`, stays as it is.
 
-- The lists and dicts of the items that don't change can't change in place either: the `x`
-  and `y` of a `Series`, the `points` of a `PolylineShape` or a `PolygonShape`, and the
-  `extensions` and `editors` of a `CellWidget`. Such a change reached no renderer, and a
-  series' `x` could outgrow its `y`. Make a new item instead, with `attrs.evolve`.
-
-- `Jobs.wait` also emits the tables' `changed` after another session writes to a `shared`
-  database, with or without a job running. It waits for each write committed before the call.
-  So a test can check that a page shows another session's write.
+- **Breaking:** the lists and dicts of the items that don't change can't change in place either: the
+  `x` and `y` of a `Series`, the `points` of a `PolylineShape` or a `PolygonShape`, and the
+  `extensions` and `editors` of a `CellWidget`. Such a change reached no renderer, and a series' `x`
+  could outgrow its `y`. Make a new item instead, with `attrs.evolve`.
 
 - **Breaking:** the web backend serves its own addresses under `/_composeui/`, such as
-  `/_composeui/static/` and `/_composeui/jobs`, and the pages keep `/<route>`. So a page's
-  route can be `icon`, `jobs`, `reload`, `state`, `static`, `style` or `widget`, and only
-  `_composeui` is refused. Change a proxy rule or a link that names one of the old addresses.
-  A page that the previous version served must be loaded again.
+  `/_composeui/static/` and `/_composeui/jobs`, and the pages keep `/<route>`. So a page's route can
+  be `icon`, `jobs`, `reload`, `state`, `static` or `widget`, and only `_composeui` is refused.
+  Change a proxy rule or a link that names one of the old addresses. A tab left open on a page of
+  the previous version reloads at its next request.
 
 - **Breaking:** `DatabaseModel` replaces `SqliteModel`. A `SqliteDatabase` declares the tables,
   `schema_version`, `migrations`, `open_time_limit` and `pragmas`. The model declares the
@@ -842,8 +812,6 @@ backends' modules included, can change in any release without an entry here.
   stays in the center on touch screens and when the divider has keyboard focus.
 - On the web, the underline slides to the tab you click without delaying selection. It moves
   without animation when you use the keyboard or your browser requests reduced motion.
-- The web backend uses the address `/style/`: a page of a router can no longer have the route
-  `style`. The app stops before it serves, as for the backend's other addresses.
 - A `DownloadView` whose file can't be made says "Can't make the file", without the name of a
   file that was never made. Without `in_job`, an exception of `content` now shows an error
   notification too, as in a job, where it went up through the click. A programming error, such
@@ -854,8 +822,8 @@ backends' modules included, can change in any release without an entry here.
   autosave, a refused upload, a table's cell that doesn't parse, and a model's refusal
   (`refusing`). The status bar keeps the successes, such as "Saved". A test that reads such a
   failure reads `main_view.notification.message`.
-- `FileUploadView.file` is now a read-only property: the first of `files`. Set the files with
-  `take_file`, `take_files`, or `clear`.
+- **Breaking:** `FileUploadView.file` is now a read-only property: the first of `files`. Set the
+  files with `take_file`, `take_files`, or `clear`.
 - On the web, a `LabelView` keeps the line breaks of its text, as Qt and Textual do.
   Before, the browser showed each line break as a space.
 - The main view's questions before it replaces a file or discards unsaved changes are
@@ -868,13 +836,13 @@ backends' modules included, can change in any release without an entry here.
 - On Qt and Textual, what jobs hand to the main thread while it is busy comes to it
   together: each progress value is still emitted, and the reactive methods run once after
   them, not once per value.
-- The web server's limits move from class variables of `WebApplication` to `WebSettings`.
-  `run(..., web_settings=WebSettings(session_ttl=..., session_idle=...))` sets them, so an
-  app that uses `run` no longer keeps the defaults. A `WebApplication` or a
-  `WebModelApplication` takes them as `settings=`. An app that set `session_ttl`,
-  `max_sessions`, `session_idle`, `max_saved_sessions`, `max_download_streams`,
-  `max_session_download_streams`, `shutdown_timeout` or `filter_patterns` in a subclass now
-  passes them in a `WebSettings`: a subclass that still sets one fails with a `TypeError`.
+- **Breaking:** the web server's limits move from class variables of `WebApplication` to
+  `WebSettings`. `run(..., web_settings=WebSettings(session_ttl=..., session_idle=...))` sets them,
+  so an app that uses `run` no longer keeps the defaults. A `WebApplication` or a
+  `WebModelApplication` takes them as `settings=`. An app that set `session_ttl`, `max_sessions`,
+  `session_idle`, `max_saved_sessions`, `max_download_streams`, `max_session_download_streams`,
+  `shutdown_timeout` or `filter_patterns` in a subclass now passes them in a `WebSettings`: a
+  subclass that still sets one fails with a `TypeError`.
 
 - With `--reload` on Qt and Textual, a change while the app still starts runs a new process with
   the changed code at once. Before, the supervisor waited 5 seconds for an answer that the app
@@ -888,19 +856,15 @@ backends' modules included, can change in any release without an entry here.
   before its model closes, 5 seconds at most. Before, a job still reading the model could fail with
   `Cannot operate on a closed database`.
 
-- On Textual, the search of a `ConsoleView` or a `TextEditorView` gets the keys that arrive at once
-  with its shortcut, `/` or Ctrl+F, such as over a slow link. Before, the console lost them, and the
-  editor typed them in its text. The footer no longer offers a console's search while the user is
-  in it.
+- On Textual, the search of a `ConsoleView` gets the keys that arrive at once with its shortcut,
+  `/`, such as over a slow link. Before, the console lost them. The footer no longer offers a
+  console's search while the user is in it.
 
 - On the web, a browser whose cookies never come back to the server, as it refuses them or a proxy
-  removes them, gets a page that says that the app needs cookies. Before, its page reloaded without
-  end. Each load kept a session until `session_ttl`, and one such tab could fill `max_sessions`: the
-  next users got an error (503).
-
-- On Textual, Escape in the search of an enlarged table empties the search first, then puts the
-  table back when the user presses it again. Before, it put the table back at once and kept the
-  search.
+  removes them, gets a page that says that the app needs cookies. Before, each click reloaded the
+  page and did nothing, and an app that runs a job as it opens reloaded without end. Each load kept
+  a session until `session_ttl`, and such a tab could fill `max_sessions`: the next users got an
+  error (503).
 
 - A `ConsoleView` goes on following its end after its size changes, such as when the user makes the
   window smaller. Before, on Qt and Textual, a smaller console no longer showed its end, and new
@@ -918,20 +882,8 @@ backends' modules included, can change in any release without an entry here.
   is as wide as its box or its header, and the other columns share the rest. Before, it took as
   much width as each of them.
 
-- A `ColorScale` gives one color to values that are equal but for the rounding of their
-  computation, and their legend shows one value, with 6 significant digits. Before, a constant
-  field of a `MeshView` showed bands of every color, and values of 16 digits under them. A
-  colored column and a `HeatmapView` did too.
-
-- A `MeshView` draws one face where a 2D cell lies on the face of a 3D cell, such as the skin of a
-  MED mesh, on Qt and the web. Before, it drew both at the same place, and they flickered as the
-  camera moved: a field on the 3D cells showed in patches of its colors and of grey.
-
 - On the web, the list of the server's files of a table's path cell closes when the app moves,
   changes or removes its row. Before, the path picked went to the row that had taken its place.
-
-- On the web, leaving a page that shows a `TextEditorView` no longer raises an error in the
-  browser's console.
 
 - A change of language no longer breaks a `SourceTableView` that showed text translated with `tr`.
   Before, its next read raised an `AttributeError`, and Qt could crash. The table now asks its
@@ -942,9 +894,9 @@ backends' modules included, can change in any release without an entry here.
   new language after a change of language, and Qt draws the headers and the rows again at once.
 
 - On Qt and Textual, a `TableView` and a `RecordTableView` show new `headers` at once, in the table
-  and in the filter bar, for example after a change of language. Before, they kept the previous
-  ones until the rows changed. The filter bar of every table also shows new `filter_texts` in its
-  filters and its count, and Qt shows a new `expand_text` or `collapse_text`.
+  and in the filter bar, for example after a change of language. Before, they kept the previous ones
+  until the rows changed. The filter bar of every table also shows new `filter_texts` in its filters
+  and its count.
 
 - On Qt and Textual, a `RecordTableView` no longer raises an `AssertionError` when the app removes
   a column that the user filtered. On every backend, it no longer raises one when the table is
@@ -962,14 +914,9 @@ backends' modules included, can change in any release without an entry here.
   each action on it. When the view is on a page, the page stays not built, and the others work.
   Build one view for each main view.
 
-- On the web, disabling a `Menu`, a table's `row_menu` included, disables its actions, as on Qt.
-  So does disabling or hiding the page that shows the menu. Before, they still acted. A change of
-  a menu's actions on a page or a tab not shown, and a change of a table's `row_menu`, no longer
-  send the browser a fragment that the page has no place for.
-
-- On the web, a `MeshView` shows a new mesh whose cells replace a group of the same name and
-  numbers, such as "tetra". Before, both meshes had the same `Mesh.digest`, so the page kept the
-  old surfaces.
+- On the web, disabling a `Menu` disables its actions, as on Qt. So does disabling or hiding the
+  page that shows the menu. Before, they still acted. A change of a menu's actions on a page or a
+  tab not shown no longer sends the browser a fragment that the page has no place for.
 
 - On the web, the Open action of a `FileMenu` on a page or a tab shown later, or in a list's record
   added later, offers the app's files only. Before, its file picker offered every file.
@@ -985,12 +932,6 @@ backends' modules included, can change in any release without an entry here.
   and Textual. Before, it showed, but the text typed in it was refused, and OK accepted the dialog
   without it.
 
-- On Qt and Textual, the app shows within 2 seconds what another thread writes to a `shared`
-  database through a model of its own. Before, its tables' `changed` was never emitted there.
-
-- The writes of other sessions to a `shared` database no longer make the study one with unsaved
-  changes, when a `changed` callback updates the views. Before, the app asked to save it.
-
 - On the web, a dialog that the app replaced on a page or a tab not shown yet, or whose record it
   deleted there, takes no more input and answers, and leaves the browser once that page or tab
   shows. Before, it took them until the session ended.
@@ -1002,11 +943,6 @@ backends' modules included, can change in any release without an entry here.
 - On the web, the dialog of a record that the app removed, then gave back with the view that it
   kept, opens in the browser also when the page was loaded in between. Before, it stayed closed
   until the page was loaded again.
-
-- On the web, Enter in the search field of a `ComboBoxView` always picks by the text typed. Before,
-  Enter pressed soon after typing picked from the list shown before the search, such as another
-  choice than the one typed. Pressed just as the new list came, it closed the list and picked
-  nothing.
 
 - On the web, a table's row of empty cells is as high as a row with text, as on Qt. Before, it was
   half as high, and hard to double-click in an editable table.
@@ -1034,20 +970,15 @@ backends' modules included, can change in any release without an entry here.
 - On the web, Save Image works on a zoomed chart where every series of a y axis is hidden. Before,
   the download failed.
 
-- On the web, a session removes the copy of an upload view's files once the app clears or replaces
-  the view on a page not shown yet, unless another view shows them. Before, the copy stayed on disk
-  until the page showed, or until the session ended.
-
 - On the web, an upload replaced by its field's next upload, or cleared, stays until the session
   ends while another view shows its path: an upload view that the app gave the files to, a path
   field or a table's path cell where the app copied the path. Before, the session deleted the
   file once the jobs were over. A table cell's upload whose path the app copied to another view
   stays too, until no view shows it: before, the table's second next upload deleted it.
 
-- On the web, a woken session keeps the uploads of file fields on pages not shown yet, and drops
-  files that aren't its own. The page that the user was on is such a page too: the session
-  shows it after it wakes. Before, such a field's next upload left the last one on disk until
-  the session ended, and an upload view kept a file that the session didn't own.
+- On the web, a woken session keeps the uploads of path fields on pages not shown yet. The page that
+  the user was on is such a page too: the session shows it after it wakes. Before, such a field's
+  next upload left the last one on disk until the session ended.
 
 - On the web, a log axis has its ticks at round values from any bound. Before, a bound just under
   a power of 10 drew them at 11, 22 and 55, or stopped the page's script from under 0.1, such as
@@ -1059,35 +990,16 @@ backends' modules included, can change in any release without an entry here.
 - On the web, a zoom on a chart's log x axis shows the part that the user dragged across. Before,
   the axis went on to the powers of 10 around it: a drag from 4 to 16 showed 3 to 100.
 
-- On Qt, a double click on a chart or a heatmap shows all its data again after a zoom, as the
-  documentation says. "View All", in the context menu, does too, and the chart then follows its
-  data again. Before, a double click did nothing, and "View All" showed only a part of a chart's
-  data.
+- On Qt, a double click on a chart shows all its data again after a zoom, as the documentation says.
+  "View All", in the context menu, does too, and the chart then follows its data again. Before, a
+  double click did nothing, and "View All" showed only a part of a chart's data.
 
-- A status bar's message on a page not built yet clears on Qt's GUI thread, and on the web
-  under the session's lock, with the session's other changes. Before, its timer cleared it on
-  its own thread. A reactive method that read the message ran there too, and on the web the
-  views that it changed never reached the page. On the web, a message that times out while its
-  session is built, such as one that `setup_session` shows in the main view's status bar, or an
-  information message of its notification, clears too once the session is rendered, under its
-  lock.
-
-- On Qt, the drop-down lists, the checkboxes, the radio buttons, the progress bars, the
-  sliders and the switches stand out from the window in the dark palette. The window takes a
-  gray nearer the text than `base_200` when `base_200` is too dark for Fusion's outlines and
-  too near `base_100`, as long as the texts read on it. The buttons and the borders of a
-  theme that sets a corner or `border` follow it, and so do the switches' tracks and the
-  drop areas' borders where `base_300` would be too near it. The tabs, the tables and the
-  scroll bars stand out too, and a drop-down list's search pop-up has a border. Before, they
-  blended into the window, near black as their fills.
-
-- On Qt, a button under the mouse and a pressed button stand out from the window and from each
-  other in a theme that sets a corner or `border`. Under the mouse, a button takes `base_300`,
-  or, where `base_300` is too near the window, the text's color over the window, as faint as
-  still shows. Pressed, it takes the text's color over the window, from 15% of it, enough to
-  set it apart from both. Before, a button under the mouse took `base_300` in any case, which
-  the dark window comes near and some palettes set near `base_200`. A pressed one took 15% of
-  the text's color, which could be as near the window or as near the color under the mouse.
+- A status bar's message on a page not built yet clears on Qt's GUI thread, and on the web under the
+  session's lock, with the session's other changes. Before, its timer cleared it on its own thread.
+  A reactive method that read the message ran there too, and on the web the views that it changed
+  never reached the page. On the web, a message that times out while its session is built, such as
+  one that `setup_session` shows in the main view's status bar, clears too once the session is
+  rendered, under its lock.
 
 - On the web, a click or a field's change sent from a page left open in another tab, or that
   arrived late, could act on another record of a list: a view built since could take the id of
@@ -1095,15 +1007,10 @@ backends' modules included, can change in any release without an entry here.
   CSV, a console's text and a chart's image are refused to a page that a session before a wake
   or a restart served, rather than sent to it, or sent as the page.
 
-- On the web, a record's view that a list's `build_item` gives back, such as one an app keeps
-  in a cache, takes the user's clicks and changes again once shown. Before, its controls
-  answered 404 until the page reloaded, and a change of it while gone sent a fragment that the
-  page had no place for. The same holds for a table's row details that `build_detail` gives
-  back.
-
-- On the web, a mesh view fits its new width again after code sets a fit equal to the camera
-  shown, such as a preset after a click of the user's that didn't move the mesh. Before, the
-  camera stayed at the previous width.
+- On the web, a record's view that a list's `build_item` gives back, such as one an app keeps in a
+  cache, takes the user's clicks and changes again once shown. Before, its controls answered 404
+  until the page reloaded, and a change of it while gone sent a fragment that the page had no place
+  for.
 
 - On the web, Open and Save refuse a post from an action that code disabled or hid since the
   page showed it, as the other events do. Save then sends no file and shows a notification.
@@ -1121,13 +1028,6 @@ backends' modules included, can change in any release without an entry here.
   unsaved changes, and Save dropped them always. The browser then showed the previous page at
   the new page's address.
 
-- On the web, a hidden view with `FILL` leaves its room to the views shown. Before, it kept its
-  share of a row or a splitter that fills, beside the views shown, and its height in a page.
-
-- On the web, tabs or a splitter with `FILL` that don't fit in the window make the page scroll.
-  Before, a view that fills in the shown tab ended below the page's card on a short window,
-  and the stacked panes of a narrow splitter covered the status bar.
-
 - On Textual, an app starts when a job of `loaded` ends before the app runs and fills a field,
   such as an `InputView`'s text or a table's search. Before, the app stopped at its start with
   a `NoActiveAppError`.
@@ -1139,13 +1039,6 @@ backends' modules included, can change in any release without an entry here.
   `VerticalView`. Before, the table took more lines than the page had, and the views under it
   stayed out of reach. There, a table is now as tall as its rows, but not taller than the
   terminal. A `SourceTableView` there no longer takes all the free lines for a few rows.
-
-- Qt now applies the theme's shapes and the app's stylesheet when the temporary folder's
-  path contains special characters such as `#!`.
-
-- On the web, a `TextEditorView` in a dialog, or in another frame narrower than 32rem, scrolls
-  its long lines sideways, as on Qt and Textual. Before, the lines wrapped, and a line's number
-  showed beside its first row only. The lines still wrap on a phone.
 
 - On the web, the browser's own file input of a `FileUploadView`, a `FilePathInputView`, a table's
   file path cell, an `OpenFileAction` and a `PickFileAction` never shows. It stays hidden when an
@@ -1179,33 +1072,21 @@ backends' modules included, can change in any release without an entry here.
   Textual hid the buttons past its right edge, OK among them. A Textual message dialog first
   widens to show its buttons on one line, up to 80% of the screen.
 
-- With `WebSettings(session_per_tab=True)`, a client that keeps no cookie, such as a script that
-  checks the server with `urllib` or `curl -L`, gets a page that says that the app needs cookies.
-  Before, the server sent it to a new session at each request, until the client stopped after
-  10 redirects. Each of those sessions stayed until `session_ttl` and counted in `max_sessions`.
+- On the web, Escape closes the list of a `MultiComboBoxView` and the header's menus. Before, only a
+  click outside closed them. In a multi-combobox's search field, Escape no longer clears the text.
 
-- On the web, Escape closes the list of a `MultiComboBoxView` or a `MenuButtonView`, and the
-  header's menus, as it closes the list of a `ComboBoxView` with a search. Before, only a click
-  outside closed them. In a multi-combobox's search field, Escape no longer clears the text.
-
-- On the web, the open list of a `MultiComboBoxView`, or of a `ComboBoxView` with a search, is as
-  wide as its choices, up to the window's width. Before, it was as wide as the closed list. In a
-  row without shares, that is the width of the chosen label, such as "None", which cut the
-  search and the labels. A list wider than the room on the right moves left to stay in the
-  window.
+- On the web, the open list of a `MultiComboBoxView` is as wide as its choices, up to the window's
+  width. Before, it was as wide as the closed list. In a row without shares, that is the width of
+  the chosen label, such as "None", which cut the search and the labels. A list wider than the room
+  on the right moves left to stay in the window.
 
 - On the web, a page that code shows outside a request, such as in a job's `finished` callback,
   now changes the page's address too. Before, the update that showed the page left the address
   of the page before it, so a reload or a bookmark went back to that page.
 
-- On Qt, a window no longer disappears and comes back elsewhere the first time it shows a
-  `MeshView`, such as on a page shown for the first time. Before, VTK's OpenGL canvas changed
-  the shown window's surface, and Qt made the window again. Now the window gets an OpenGL
-  surface before it first shows, when its views hold a mesh view.
-
-- A message that clears by itself, from `MainView.notify` or `StatusBar.show_message`, no longer
-  keeps the process alive until it clears. Before, a desktop app closed just after such a
-  message, or a script that showed one, ended only once its timeout passed.
+- A message that clears by itself, from `StatusBar.show_message`, no longer keeps the process alive
+  until it clears. Before, a desktop app closed just after such a message, or a script that showed
+  one, ended only once its timeout passed.
 
 - On the web, the notification that refuses an upload, such as files larger than
   `max_upload_size` together or a file of another type, shows in the app's language. Before, it
@@ -1230,13 +1111,12 @@ backends' modules included, can change in any release without an entry here.
   page whose labels changed several times a second fell behind, to one update every 3 s. htmx
   is patched for it, until htmx 4.
 
-- A table's double click or `activates_on_click` click opens the row that the user pointed at
-  when a `selection_changed` callback gives new rows, or sorts a `SourceTableView`. Before, it
-  opened the row now at that position, or on Qt nothing; on the web, a double click's second
-  click selected the row that had moved under the pointer. Enter does the same on a
-  `TableView`; on Qt, the keys go on from the row selected after new rows, as on Textual. The
-  row selected opens, wherever it moved; in a table that selects several rows, such a gesture
-  opens nothing.
+- A table's double click opens the row that the user pointed at when a `selection_changed` callback
+  gives new rows, or sorts a `SourceTableView`. Before, it opened the row now at that position, or
+  on Qt nothing; on the web, a double click's second click selected the row that had moved under the
+  pointer. Enter does the same on a `TableView`; on Qt, the keys go on from the row selected after
+  new rows, as on Textual. The row selected opens, wherever it moved; in a table that selects
+  several rows, such a gesture opens nothing.
 
 - A `DataFrameSource` finds a text that a search or a text filter copies exactly, such as
   "Straße", or "İstanbul" in a PyArrow table or a pandas column that PyArrow holds. Before, the
@@ -1359,9 +1239,6 @@ backends' modules included, can change in any release without an entry here.
   `ConsoleView`, showed the key.
 - On Qt and Textual, setting `StatusBar.timeout` once the window is shown no longer raises
   `MissingRefreshAttributeFunctionError`. The next message takes the new timeout.
-- On Qt, Textual and the web, setting `FilePathInputView.upload_folder` once shown no longer
-  raises `MissingRefreshAttributeFunctionError`. On the web, the next upload goes to the new
-  folder.
 - On Qt, Textual and the web, calling `LogView.set_validator` once shown no longer raises
   `MissingRefreshAttributeFunctionError`.
 
@@ -1927,7 +1804,8 @@ The first release on PyPI.
 - A skill for coding agents that write a ComposeUI app.
 - `composeui.__version__`, the version of the installed package.
 
-[Unreleased]: https://github.com/ehmoussi/composeui/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/ehmoussi/composeui/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/ehmoussi/composeui/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/ehmoussi/composeui/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ehmoussi/composeui/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ehmoussi/composeui/compare/v0.1.0...v0.2.0
