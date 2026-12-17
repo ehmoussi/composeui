@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "composeui"
-description = "A framework-agnostic MVVM layer for Python UIs: one app for Qt, Textual and the web"
+description = "Build apps around your simulations and data in plain Python, no GUI experience required. One code runs as a desktop, terminal, or web app."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
