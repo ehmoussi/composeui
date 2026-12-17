@@ -509,7 +509,8 @@ it; the tests check the skill's version. Then it publishes to TestPyPI. On Pytho
 PyPI, imports each module of `composeui.core` and runs `composeui --help`. Only then does it
 publish to PyPI, and create the tag's GitHub release, with the changelog entry as its notes
 and the built files. TestPyPI keeps a version that is already there, so a rerun of the tag
-does not fail on it.
+does not fail on it. TestPyPI can list a new version late: the install waits up to 20 minutes
+for it. If it still fails, rerun the failed jobs.
 
 A manual run of the Release workflow, in the repository's Actions, is a dry run: it stops
 after the install from TestPyPI. It publishes a development version of the commit that it
