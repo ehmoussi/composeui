@@ -85,11 +85,12 @@ class _MessageTimer:
         clear_if_current = functools.partial(self._clear_if_current, timer, clear)
         main_view = main_view_of(view)
         jobs = None if main_view is None else main_view.jobs
-        if jobs is not None and jobs._is_awaiting_session():  # noqa: SLF001 (the main view's own queue)
+        if jobs is not None and jobs._takes_message_clears():  # noqa: SLF001 (the main view's own queue)
             # a web session being built, with no lock yet that the clear could wait for:
             # queued as the jobs' results until its render. A message of `build_main_view`
             # whose timer fires before the app holds the main view still clears here: nothing
-            # is connected to it, and no reactive method has started
+            # is connected to it, and no reactive method has started. Once a Qt or Textual
+            # app has ended, the clear is ignored there
             jobs._post(clear_if_current)  # noqa: SLF001 (the main view's own queue)
             return
         renderer = None if main_view is None else main_view.renderer
