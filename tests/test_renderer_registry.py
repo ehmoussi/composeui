@@ -21,7 +21,7 @@ from attrs import Factory
 from composeui.core.application import logs_in_file
 from composeui.core.registry import RendererType, _entry_points, create_renderer
 from composeui.core.reload import rerun_program
-from composeui.core.view import LabelRowInputView, LabelView, MainView, StatusBar, View, define_view
+from composeui.core.view import FormInputView, LabelView, MainView, StatusBar, View, define_view
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -106,7 +106,7 @@ def test_a_labelled_row_isn_t_rendered_by_a_backend_without_its_label(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delitem(WEB_RENDERERS, "form_label")  # e.g. a backend of an app's own
-    row = LabelRowInputView(label="Name")
+    row = FormInputView(label="Name")
 
     row.render(RendererType.WEB)
 

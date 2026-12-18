@@ -9,6 +9,7 @@ from composeui.core.view import (
     GRID_POSITION,
     ActionView,
     ExpanderView,
+    FormInputView,
     FormRowView,
     FormView,
     GridView,
@@ -18,7 +19,6 @@ from composeui.core.view import (
     MainView,
     Menu,
     PageView,
-    RowInputView,
     SplitterView,
     ToolBar,
     VerticalView,
@@ -93,7 +93,7 @@ class UnregisteredRowView(FormRowView):
 
 @define_view
 class PartialForm(FormView):
-    shown: RowInputView = Factory(RowInputView)
+    shown: FormInputView = Factory(FormInputView)
     skipped: UnregisteredRowView = Factory(UnregisteredRowView)
 
 

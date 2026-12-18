@@ -45,10 +45,10 @@ from composeui.core.view import (
     Axis,
     ChartView,
     DownloadView,
+    FormDateRangeInputView,
+    FormFloatRangeSliderView,
+    FormMultiComboBoxView,
     HorizontalView,
-    LabelRowDateRangeInputView,
-    LabelRowFloatRangeSliderView,
-    LabelRowMultiComboBoxView,
     LabelView,
     MapPoint,
     MapView,
@@ -92,14 +92,12 @@ SCATTER_LIMIT = 3000
 
 @define_view
 class Filters(SidebarView):
-    turbines: LabelRowMultiComboBoxView[str] = column_filter(
-        LabelRowMultiComboBoxView[str], TURBINE, label=T("Turbines")
+    turbines: FormMultiComboBoxView[str] = column_filter(
+        FormMultiComboBoxView[str], TURBINE, label=T("Turbines")
     )
-    dates: LabelRowDateRangeInputView = column_filter(
-        LabelRowDateRangeInputView, TIME, label=T("Dates")
-    )
-    wind: LabelRowFloatRangeSliderView = column_filter(
-        LabelRowFloatRangeSliderView, WIND, label=T("Wind speed (m/s)")
+    dates: FormDateRangeInputView = column_filter(FormDateRangeInputView, TIME, label=T("Dates"))
+    wind: FormFloatRangeSliderView = column_filter(
+        FormFloatRangeSliderView, WIND, label=T("Wind speed (m/s)")
     )
 
 

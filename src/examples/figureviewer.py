@@ -18,8 +18,8 @@ from typing_extensions import override
 import composeui
 from composeui.core.application import run
 from composeui.core.view import (
+    FormSliderView,
     ImageView,
-    LabelRowSliderView,
     MainView,
     child,
     define_view,
@@ -57,8 +57,8 @@ class FigureViewerMainView(MainView):
     extension = ".figure"
 
     logo: ImageView = child(ImageView, image=LOGO, description="ComposeUI's logo", height=48)
-    frequency: LabelRowSliderView = child(
-        LabelRowSliderView, label="Frequency (Hz)", value=2, minimum=1, maximum=10
+    frequency: FormSliderView = child(
+        FormSliderView, label="Frequency (Hz)", value=2, minimum=1, maximum=10
     )
     wave: ImageView = child(ImageView, description="A damped wave")
 

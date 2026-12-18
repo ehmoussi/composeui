@@ -6,11 +6,11 @@ from attrs import Factory
 from typing_extensions import override
 
 from composeui.core.view import (
+    FormComboBoxView,
+    FormFloatInputView,
+    FormInputView,
+    FormRadioGroupView,
     FormView,
-    LabelRowComboBoxView,
-    LabelRowFloatInputView,
-    LabelRowInputView,
-    LabelRowRadioGroupView,
     LabelView,
     MainView,
     define_view,
@@ -19,7 +19,7 @@ from composeui.webcore.webapplication import WebApplication
 
 
 @define_view
-class NameRowView(LabelRowInputView):
+class NameRowView(FormInputView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -33,7 +33,7 @@ class NameRowView(LabelRowInputView):
 
 
 @define_view
-class AgeRowView(LabelRowFloatInputView):
+class AgeRowView(FormFloatInputView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -59,7 +59,7 @@ class GreetingStyle(enum.Enum):
 
 
 @define_view
-class GreetingStyleRowView(LabelRowRadioGroupView[GreetingStyle]):
+class GreetingStyleRowView(FormRadioGroupView[GreetingStyle]):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -75,7 +75,7 @@ class Colour(enum.Enum):
 
 
 @define_view
-class ColourRowView(LabelRowComboBoxView[Colour]):
+class ColourRowView(FormComboBoxView[Colour]):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()

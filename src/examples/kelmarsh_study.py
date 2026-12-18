@@ -40,11 +40,11 @@ from composeui.core.view import (
     DialogKind,
     DialogView,
     DownloadView,
+    FormComboBoxView,
+    FormInputView,
+    FormTextAreaView,
     FormView,
     HorizontalView,
-    LabelRowComboBoxView,
-    LabelRowInputView,
-    LabelRowTextAreaView,
     LabelView,
     LanguageMenu,
     MapView,
@@ -405,11 +405,11 @@ class StudyPages(Router):
 
 @define_view
 class AnnotationForm(FormView):
-    cause: LabelRowInputView = child(LabelRowInputView, label=T("Cause"))
-    severity: LabelRowComboBoxView[str] = child(
-        LabelRowComboBoxView[str], label=T("Severity"), values=SEVERITIES
+    cause: FormInputView = child(FormInputView, label=T("Cause"))
+    severity: FormComboBoxView[str] = child(
+        FormComboBoxView[str], label=T("Severity"), values=SEVERITIES
     )
-    comment: LabelRowTextAreaView = child(LabelRowTextAreaView, label=T("Comment"))
+    comment: FormTextAreaView = child(FormTextAreaView, label=T("Comment"))
 
 
 @define_view

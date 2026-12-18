@@ -7,11 +7,10 @@ from typing import TYPE_CHECKING
 from typing_extensions import override
 
 from composeui.core.view import (
-    LabelRowInputView,
-    LabelRowSliderView,
+    FormInputView,
+    FormSliderView,
     ListView,
     MainView,
-    RowInputView,
     SidebarView,
     VerticalView,
     child,
@@ -24,12 +23,12 @@ if TYPE_CHECKING:
 
 @define_view
 class FiltersSidebar(SidebarView):
-    hour: LabelRowSliderView = child(LabelRowSliderView, label="Hour", maximum=23, value=11)
+    hour: FormSliderView = child(FormSliderView, label="Hour", maximum=23, value=11)
 
 
 @define_view
 class NameColumn(VerticalView):
-    name: LabelRowInputView = child(LabelRowInputView, label="Name")
+    name: FormInputView = child(FormInputView, label="Name")
 
 
 @define_view
@@ -38,7 +37,7 @@ class NameRows(ListView[str]):
 
     @override
     def build_item(self, item: str) -> View:
-        return LabelRowInputView(label=item)
+        return FormInputView(label=item)
 
 
 @define_view
@@ -49,5 +48,5 @@ class LoneRowsMainView(MainView):
     sidebar: FiltersSidebar = child(FiltersSidebar, title="Filters")
     column: NameColumn = child(NameColumn)
     #: a row without a label, straight in the main view
-    note: RowInputView = child(RowInputView)
+    note: FormInputView = child(FormInputView)
     names: NameRows = child(NameRows)

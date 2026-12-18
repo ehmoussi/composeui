@@ -291,7 +291,7 @@ class WebComboBoxRenderer(_WebValuesRenderer[TValue]):
         """Name the dropdown by the row's label, which can't name a `<div>` with its `for`."""
         # a row's label is a form label's: a cast, so the base names no renderer at run time
         label = cast("WebFormLabelRenderer | None", self._row_renderer("label"))
-        if label is None:
+        if label is None or not label.has_text():
             return Markup()
         return Html(' aria-labelledby="{}"').format(label.text_id)
 

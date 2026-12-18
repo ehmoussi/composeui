@@ -402,8 +402,8 @@ uv sync --group dev --group docs --all-extras
 
 - **The widget catalog uses the same script.** Run `make widget-screenshots` to generate the
   images in `docs/images/widgets/`. To capture specific views or form rows, pass their class
-  names, for example `make widget-screenshots WIDGETS="ButtonView RowInputView"`. On Windows,
-  use `.\make.ps1 widget-screenshots -Widgets ButtonView, RowInputView`. The Qt `MeshView`
+  names, for example `make widget-screenshots WIDGETS="ButtonView FormInputView"`. On Windows,
+  use `.\make.ps1 widget-screenshots -Widgets ButtonView, FormInputView`. The Qt `MeshView`
   capture needs a display with OpenGL. Add sample data to `docs/widget_previews.py` when a
   new widget needs it. Commit the generated images with the catalog change.
 

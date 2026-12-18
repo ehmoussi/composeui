@@ -34,10 +34,10 @@ from composeui.core.view import (
     ButtonVariant,
     ButtonView,
     ChartView,
+    FormFloatInputView,
+    FormIntInputView,
     GroupFormView,
     HorizontalView,
-    LabelRowFloatInputView,
-    LabelRowIntInputView,
     LanguageMenu,
     MainView,
     ProgressBarView,
@@ -126,7 +126,7 @@ def sweep(
 
 
 @define_view
-class PositiveInputView(LabelRowFloatInputView):
+class PositiveInputView(FormFloatInputView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -143,8 +143,8 @@ class SweepForm(GroupFormView):
     max_radius: PositiveInputView = child(
         PositiveInputView, label=T("Maximum Outer Radius (mm)"), value=100
     )
-    steps: LabelRowIntInputView = child(
-        LabelRowIntInputView, label=T("Radii"), value=17, minimum=2, maximum=100
+    steps: FormIntInputView = child(
+        FormIntInputView, label=T("Radii"), value=17, minimum=2, maximum=100
     )
 
     @override

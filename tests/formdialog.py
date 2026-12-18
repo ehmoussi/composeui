@@ -7,9 +7,9 @@ from typing_extensions import override
 
 from composeui.core.view import (
     ButtonView,
+    FormFloatInputView,
+    FormInputView,
     FormView,
-    LabelRowFloatInputView,
-    LabelRowInputView,
     LabelView,
     MainView,
     TypedFormDialogView,
@@ -20,8 +20,8 @@ from composeui.core.view import (
 
 @define_view
 class PipeForm(FormView):
-    name: LabelRowInputView = child(LabelRowInputView, label="Name")
-    length: LabelRowFloatInputView = child(LabelRowFloatInputView, label="Length (m)")
+    name: FormInputView = child(FormInputView, label="Name")
+    length: FormFloatInputView = child(FormFloatInputView, label="Length (m)")
 
     @override
     def __attrs_post_init__(self) -> None:

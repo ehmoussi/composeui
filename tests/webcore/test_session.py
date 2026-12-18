@@ -43,8 +43,8 @@ from composeui.core.view import (
     ConsoleView,
     DialogView,
     FileUploadView,
+    FormIntInputView,
     InputView,
-    LabelRowIntInputView,
     LabelView,
     ListSource,
     ListView,
@@ -2065,7 +2065,7 @@ _STARTS = itertools.count()
 class _NumberedMainView(MainView):
     """A main view whose field starts with another value at each build, as a date would."""
 
-    number: LabelRowIntInputView = attrs.Factory(lambda: LabelRowIntInputView(value=next(_STARTS)))
+    number: FormIntInputView = attrs.Factory(lambda: FormIntInputView(value=next(_STARTS)))
 
 
 def test_a_session_saved_while_idle_keeps_a_value_that_its_field_starts_with() -> None:

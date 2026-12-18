@@ -13,8 +13,9 @@ from composeui.core.view import (
     CheckBoxView,
     ComboBoxView,
     DialogView,
+    FormInputView,
+    FormLabel,
     FormView,
-    LabelRowInputView,
     LabelView,
     MainView,
     MarkdownView,
@@ -29,7 +30,7 @@ MARKUP = "<b>bold</b> <none> [b]bold[/b] [/] [@click=app.quit]quit[/]"
 
 @define_view
 class NameForm(FormView):
-    name: LabelRowInputView = child(LabelRowInputView, label=MARKUP, help=MARKUP)
+    name: FormInputView = child(FormInputView, label=FormLabel(MARKUP, MARKUP))
 
 
 @define_view

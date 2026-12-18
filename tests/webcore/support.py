@@ -29,11 +29,11 @@ from composeui.core.view import (
     BreadcrumbView,
     Crumb,
     DialogView,
+    FormFloatInputView,
+    FormInputView,
+    FormIntInputView,
+    FormRadioGroupView,
     ImageView,
-    LabelRowFloatInputView,
-    LabelRowInputView,
-    LabelRowIntInputView,
-    LabelRowRadioGroupView,
     LabelView,
     ListSource,
     LogView,
@@ -459,7 +459,7 @@ with contextlib.suppress(ImportError):  # the beam needs NumPy, of the mesh extr
 
 
 @define_view
-class _NameRowView(LabelRowInputView):
+class _NameRowView(FormInputView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -477,7 +477,7 @@ class _Shape(enum.Enum):
 
 
 @define_view
-class _ShapeRowView(LabelRowRadioGroupView[_Shape]):
+class _ShapeRowView(FormRadioGroupView[_Shape]):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -492,8 +492,8 @@ class _RowsMainView(MainView):
     extension = ".rows"
 
     name: _NameRowView = Factory(_NameRowView)
-    length: LabelRowFloatInputView = Factory(LabelRowFloatInputView)
-    hour: LabelRowIntInputView = child(LabelRowIntInputView, label="Hour", value=8)
+    length: FormFloatInputView = Factory(FormFloatInputView)
+    hour: FormIntInputView = child(FormIntInputView, label="Hour", value=8)
     note: LabelView = Factory(LabelView)
     form_log: LogView = Factory(LogView)
     shape: _ShapeRowView = Factory(_ShapeRowView)

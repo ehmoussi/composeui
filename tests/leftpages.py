@@ -14,8 +14,8 @@ from composeui.core.view import (
     DialogView,
     FilePathInputView,
     FileUploadView,
+    FormInputView,
     InputView,
-    LabelRowInputView,
     LabelView,
     ListView,
     MainView,
@@ -56,15 +56,15 @@ class NoteList(ListView[InputView]):
 
 
 @define_view
-class SizeList(ListView[LabelRowInputView]):
+class SizeList(ListView[FormInputView]):
     """Form rows that the app keeps, each its own record."""
 
     @override
-    def build_item(self, item: LabelRowInputView) -> View:
+    def build_item(self, item: FormInputView) -> View:
         return item
 
     @override
-    def item_key(self, item: LabelRowInputView) -> Hashable:
+    def item_key(self, item: FormInputView) -> Hashable:
         return id(item)
 
 
@@ -85,7 +85,7 @@ class SizeTab(TabPage):
 
 @define_view
 class ColorTab(TabPage):
-    color: LabelRowInputView = child(LabelRowInputView, label="Color")
+    color: FormInputView = child(FormInputView, label="Color")
 
 
 @define_view
@@ -139,7 +139,7 @@ class PipePage(PageView):
     page_title = "Pipe"
 
     name: InputView = Factory(InputView)
-    length: LabelRowInputView = child(LabelRowInputView, label="Length")
+    length: FormInputView = child(FormInputView, label="Length")
     slots: SlotsColumn = Factory(SlotsColumn)
     notes: NoteList = Factory(NoteList)
     sizes: SizeList = Factory(SizeList)
@@ -215,5 +215,5 @@ class LeftPagesMainView(MainView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.status_bar.timeout = 0
-        self.router.pipe.sizes.items = [LabelRowInputView(label="Diameter")]
+        self.router.pipe.sizes.items = [FormInputView(label="Diameter")]
         self.router.pipe.notes.items = [InputView(text="First note"), InputView(text="Second")]

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from attrs import Factory
 
-from composeui.core.view import FormView, MainView, RowInputView, child, define_view
+from composeui.core.view import FormInputView, FormView, MainView, child, define_view
 
 
 @define_view
 class NoteForm(FormView):
-    note: RowInputView = child(RowInputView, placeholder="A note")
+    note: FormInputView = child(FormInputView, placeholder="A note")
+    author: FormInputView = child(FormInputView, label="Author")
 
 
 @define_view

@@ -10,9 +10,9 @@ from typing_extensions import override
 
 from composeui.core.view import (
     CellWidget,
-    LabelRowFilePathInputView,
-    LabelRowFolderPathInputView,
-    LabelRowSavePathInputView,
+    FormFilePathInputView,
+    FormFolderPathInputView,
+    FormSavePathInputView,
     MainView,
     TableView,
     child,
@@ -33,18 +33,18 @@ class StudyFileMainView(MainView):
     app_title = "Study file"
     extension = ".studyfile"
 
-    study: LabelRowFilePathInputView = child(
-        LabelRowFilePathInputView,
+    study: FormFilePathInputView = child(
+        FormFilePathInputView,
         label="Study",
         extensions={"Python": (".py",)},
         server_roots=(Path(__file__).parent,),
     )
-    results: LabelRowFolderPathInputView = child(
-        LabelRowFolderPathInputView, label="Results", server_roots=(Path(__file__).parent,)
+    results: FormFolderPathInputView = child(
+        FormFolderPathInputView, label="Results", server_roots=(Path(__file__).parent,)
     )
-    scratch: LabelRowFolderPathInputView = child(LabelRowFolderPathInputView, label="Scratch")
-    report: LabelRowSavePathInputView = child(
-        LabelRowSavePathInputView,
+    scratch: FormFolderPathInputView = child(FormFolderPathInputView, label="Scratch")
+    report: FormSavePathInputView = child(
+        FormSavePathInputView,
         label="Report",
         extensions={"Python": (".py",)},
         server_roots=(Path(__file__).parent,),

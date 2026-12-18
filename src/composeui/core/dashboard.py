@@ -153,7 +153,7 @@ def column_filter(
     values, and `filtered` keeps the rows that it accepts. `cls` is a choice of several
     values (`MultiComboBoxView`, `CheckListView`), a range slider (`RangeSliderView` for
     whole numbers, `FloatRangeSliderView`) or a `DateRangeInputView`, or one of their form
-    rows, such as `LabelRowMultiComboBoxView`.
+    rows, such as `FormMultiComboBoxView`.
     """
 
     def build() -> _FilterT:

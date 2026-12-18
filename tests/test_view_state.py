@@ -47,6 +47,7 @@ from composeui.core.view import (
     FloatInputMixin,
     FloatRangeSliderView,
     FloatSliderView,
+    FormIntInputView,
     Frame,
     HeatmapGrid,
     HeatmapView,
@@ -54,7 +55,6 @@ from composeui.core.view import (
     HorizontalView,
     ImageView,
     InputView,
-    LabelRowIntInputView,
     LabelView,
     LineStyle,
     ListSource,
@@ -113,7 +113,7 @@ if TYPE_CHECKING:
 
 
 # Generic mixins must be bound to a concrete type through a subclass (like
-# `EdgeTypeView(LabelRowRadioGroupView[EdgeType])` in examples/pipeform.py), not by
+# `EdgeTypeView(FormRadioGroupView[EdgeType])` in examples/pipeform.py), not by
 # annotating a field directly as `RadioGroupView[str]`: attrs/cattrs' type resolution
 # machinery can't handle a subscripted generic alias used as a field's own type.
 @define_view
@@ -2205,7 +2205,7 @@ def test_load_state_failing_halfway_leaves_the_view_unchanged(tmp_path: Path) ->
 @define_view
 class _ConfiguredStudyMainView(MainView):
     start: int = attrs.field(metadata={OMIT: True})
-    number: LabelRowIntInputView = Factory(LabelRowIntInputView)
+    number: FormIntInputView = Factory(FormIntInputView)
 
     @override
     def __attrs_post_init__(self) -> None:

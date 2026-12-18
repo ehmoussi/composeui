@@ -10,12 +10,12 @@ from typing_extensions import override
 from composeui.core.view import (
     STRETCH,
     CheckListView,
+    FormComboBoxView,
+    FormInputView,
+    FormMultiComboBoxView,
+    FormRadioGroupView,
     FormView,
     HorizontalView,
-    LabelRowComboBoxView,
-    LabelRowInputView,
-    LabelRowMultiComboBoxView,
-    LabelRowRadioGroupView,
     LabelView,
     MainView,
     Orientation,
@@ -32,7 +32,7 @@ class Base(enum.Enum):
 
 
 @define_view
-class BasesRow(LabelRowMultiComboBoxView[Base]):
+class BasesRow(FormMultiComboBoxView[Base]):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -72,8 +72,8 @@ class OneBaseMainView(ChoicesMainView):
 
 @define_view
 class GroupForm(FormView):
-    group: LabelRowComboBoxView[str] = child(
-        LabelRowComboBoxView,
+    group: FormComboBoxView[str] = child(
+        FormComboBoxView,
         label="Group",
         values={f"Wall {number}": f"wall {number}" for number in range(1, 13)},
         value="wall 5",
@@ -121,14 +121,12 @@ _LONG_GROUPS = {
 class CompactControls(HorizontalView):
     """Two drop-down lists in a row without shares: each as wide as its closed summary."""
 
-    groups: LabelRowMultiComboBoxView[str] = attrs.field(
-        factory=lambda: LabelRowMultiComboBoxView(
-            label="Groups", values=_LONG_GROUPS, has_search=True
-        ),
+    groups: FormMultiComboBoxView[str] = attrs.field(
+        factory=lambda: FormMultiComboBoxView(label="Groups", values=_LONG_GROUPS, has_search=True),
         metadata={STRETCH: 0},
     )
-    group: LabelRowComboBoxView[str] = attrs.field(
-        factory=lambda: LabelRowComboBoxView(
+    group: FormComboBoxView[str] = attrs.field(
+        factory=lambda: FormComboBoxView(
             label="Group",
             values={"Roof": "roof", **_LONG_GROUPS},
             value="roof",
@@ -168,8 +166,8 @@ class OrientedMainView(MainView):
 class ElementForm(FormView):
     """A form with a group of radio buttons that wraps in a narrow window, and a field after it."""
 
-    element: LabelRowRadioGroupView[str] = child(
-        LabelRowRadioGroupView,
+    element: FormRadioGroupView[str] = child(
+        FormRadioGroupView,
         label="Element",
         values={
             f"{order} elements": order.lower()
@@ -177,7 +175,7 @@ class ElementForm(FormView):
         },
         value="linear",
     )
-    name: LabelRowInputView = child(LabelRowInputView, label="Name")
+    name: FormInputView = child(FormInputView, label="Name")
 
 
 @define_view

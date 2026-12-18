@@ -31,8 +31,8 @@ from composeui.core.view import (
     CellWidget,
     FilePathInputView,
     FileUploadView,
-    LabelRowFilePathInputView,
-    LabelRowFileUploadView,
+    FormFilePathInputView,
+    FormFileUploadView,
     ListView,
     MainView,
     TableView,
@@ -171,11 +171,11 @@ class _DrawnPathsTable(TableView):
 class _CopiesMainView(DataFilesTableMainView):
     """Upload fields, and a field and tables' path cells where the app copies a path."""
 
-    measurements: LabelRowFilePathInputView = Factory(
-        lambda: LabelRowFilePathInputView(label="Measurements")
+    measurements: FormFilePathInputView = Factory(
+        lambda: FormFilePathInputView(label="Measurements")
     )
-    dataset: LabelRowFileUploadView = Factory(lambda: LabelRowFileUploadView(label="Dataset"))
-    results: LabelRowFilePathInputView = Factory(lambda: LabelRowFilePathInputView(label="Results"))
+    dataset: FormFileUploadView = Factory(lambda: FormFileUploadView(label="Dataset"))
+    results: FormFilePathInputView = Factory(lambda: FormFilePathInputView(label="Results"))
     drawn: _DrawnPathsTable = Factory(_DrawnPathsTable)
     kinds: TableView = Factory(TableView)
 

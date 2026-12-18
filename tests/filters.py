@@ -7,9 +7,9 @@ from typing import Optional
 from attrs import Factory
 
 from composeui.core.view import (
+    FormComboBoxView,
+    FormRadioGroupView,
     FormView,
-    LabelRowComboBoxView,
-    LabelRowRadioGroupView,
     MainView,
     child,
     define_view,
@@ -21,11 +21,11 @@ REGIONS: dict[str, Optional[str]] = {"All regions": None, "North": "north", "Sou
 
 @define_view
 class FiltersForm(FormView):
-    region: LabelRowComboBoxView[Optional[str]] = child(
-        LabelRowComboBoxView[Optional[str]], label="Region", values=REGIONS
+    region: FormComboBoxView[Optional[str]] = child(
+        FormComboBoxView[Optional[str]], label="Region", values=REGIONS
     )
-    shown: LabelRowRadioGroupView[Optional[str]] = child(
-        LabelRowRadioGroupView[Optional[str]], label="Shown", values=REGIONS
+    shown: FormRadioGroupView[Optional[str]] = child(
+        FormRadioGroupView[Optional[str]], label="Shown", values=REGIONS
     )
 
 

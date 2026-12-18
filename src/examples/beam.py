@@ -29,9 +29,9 @@ from composeui.core.view import (
     CellType,
     CheckBoxView,
     FieldLocation,
-    LabelRowComboBoxView,
-    LabelRowMultiComboBoxView,
-    LabelRowSliderView,
+    FormComboBoxView,
+    FormMultiComboBoxView,
+    FormSliderView,
     LabelView,
     Mesh,
     MeshCamera,
@@ -110,14 +110,14 @@ def _fields(points: Any, hexahedra: Any, length: int) -> dict[str, MeshField]:
 
 @define_view
 class BeamControls(SidebarView):
-    groups: LabelRowMultiComboBoxView[str] = child(
-        LabelRowMultiComboBoxView,
+    groups: FormMultiComboBoxView[str] = child(
+        FormMultiComboBoxView,
         label="Groups",
         values={"Fixed end": "fixed", "Loaded end": "load", "Top layer": "top"},
         selected=["fixed", "load"],
     )
-    other_cells: LabelRowComboBoxView[OtherCells] = child(
-        LabelRowComboBoxView,
+    other_cells: FormComboBoxView[OtherCells] = child(
+        FormComboBoxView,
         label="Other cells",
         values={
             "Transparent": OtherCells.TRANSPARENT,
@@ -127,18 +127,18 @@ class BeamControls(SidebarView):
         value=OtherCells.TRANSPARENT,
     )
     edges: CheckBoxView = child(CheckBoxView, text="Cell edges", is_checked=True)
-    length: LabelRowSliderView = child(
-        LabelRowSliderView, label="Cells along the beam", minimum=4, maximum=60, value=20
+    length: FormSliderView = child(
+        FormSliderView, label="Cells along the beam", minimum=4, maximum=60, value=20
     )
-    field: LabelRowComboBoxView[str] = child(
-        LabelRowComboBoxView,
+    field: FormComboBoxView[str] = child(
+        FormComboBoxView,
         label="Color by",
         values={"Groups": "", "Displacement": "Displacement", "Stress": "Stress"},
         value="",
     )
     #: -1: the magnitude, which a combo box can't give as None beside the components
-    component: LabelRowComboBoxView[int] = child(
-        LabelRowComboBoxView,
+    component: FormComboBoxView[int] = child(
+        FormComboBoxView,
         label="Component",
         values={"Magnitude": -1, "DX": 0, "DY": 1, "DZ": 2},
         value=-1,
@@ -146,8 +146,8 @@ class BeamControls(SidebarView):
     )
     deformed: CheckBoxView = child(CheckBoxView, text="Deformed")
     #: what the displacement is multiplied by: the tip sags by a hundredth of the beam's length
-    scale: LabelRowSliderView = child(
-        LabelRowSliderView,
+    scale: FormSliderView = child(
+        FormSliderView,
         label="Deformation scale",
         minimum=1,
         maximum=100,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import weakref
-from typing import Any
+from typing import Any, cast
 
 from qtpy.QtWidgets import QFormLayout, QGroupBox, QLabel, QVBoxLayout, QWidget
 from typing_extensions import override
@@ -11,7 +11,7 @@ from typing_extensions import override
 from composeui.core.renderer import RendererContainer
 from composeui.core.view import (
     DialogView,
-    FormLabelRowView,
+    FormLabel,
     FormRowView,
     FormView,
     GroupFormView,
@@ -21,17 +21,19 @@ from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qformlabel import QFormLabel
 
 
-class QtFormLabelRenderer(QtWidgetRenderer[FormLabelRowView, QFormLabel]):
+class QtFormLabelRenderer(QtWidgetRenderer[FormRowView, QFormLabel]):
+    """A form row's label beside its field, hidden while the row has none (`label` None).
+
+    In a form's layout, a row without a label lays its field across both columns: the
+    label taking or leaving its place moves the row (see `_place`).
+    """
+
     _is_row_part = True
 
-    def __init__(self, view: FormLabelRowView) -> None:
+    def __init__(self, view: FormRowView) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
-            {
-                "label": self._refresh_text,
-                "help": self._refresh_help,
-                "help_button_text": self._refresh_help_button_text,
-            }
+            {"label": self._refresh_label, "is_visible": self._refresh_label_visible}
         )
 
     @override
@@ -40,19 +42,52 @@ class QtFormLabelRenderer(QtWidgetRenderer[FormLabelRowView, QFormLabel]):
             self._rendered_object = QFormLabel()
             self.refresh()
 
-    @staticmethod
-    def _refresh_text(_view: FormLabelRowView, rendered_object: QFormLabel, value: str) -> None:
-        rendered_object.set_text(value)
-
-    @staticmethod
-    def _refresh_help(_view: FormLabelRowView, rendered_object: QFormLabel, value: str) -> None:
-        rendered_object.set_help(value)
-
-    @staticmethod
-    def _refresh_help_button_text(
-        _view: FormLabelRowView, rendered_object: QFormLabel, value: str
+    def _refresh_label(
+        self, view: FormRowView, rendered_object: QFormLabel, value: str | FormLabel | None
     ) -> None:
-        rendered_object.set_help_button_text(value)
+        label = FormLabel.of(value)
+        rendered_object.set_text("" if label is None else label.text)
+        rendered_object.set_help("" if label is None else label.help)
+        rendered_object.set_help_button_text("" if label is None else label.help_button_text)
+        self._place(rendered_object, shown=label is not None)
+        self._refresh_visible(view, rendered_object, view.is_visible and label is not None)
+
+    def _refresh_label_visible(
+        self, view: FormRowView, rendered_object: QFormLabel, value: bool
+    ) -> None:
+        # shown with the row, while it has a label
+        self._refresh_visible(view, rendered_object, value and view.label is not None)
+
+    def _place(self, rendered_object: QFormLabel, *, shown: bool) -> None:
+        """Put the label in its row's form layout, or take it out, as `shown` says.
+
+        Nothing before the row is in a layout: `QtFormRenderer.add_row` reads the label then.
+        """
+        assert isinstance(self._view.renderer, RendererContainer)  # a row's label's
+        field = self._view.renderer.get_renderer("field")
+        assert isinstance(field, QtWidgetRenderer)  # a row's field, rendered by this backend
+        # none while the field isn't rendered yet, or not in its row's layout yet
+        field_widget = field.qt_object if isinstance(field.qt_object, QWidget) else None
+        field_container = None if field_widget is None else field_widget.parentWidget()
+        holder = None if field_container is None else field_container.parentWidget()
+        layout = None if holder is None else holder.layout()
+        if field_container is None or not isinstance(layout, QFormLayout):
+            return
+        row = _row_of(layout, field_container)
+        if row == -1 or (_row_of(layout, rendered_object) != -1) == shown:
+            return
+        # the row's widgets stay children of the layout's widget, taken out of the layout
+        layout.takeRow(row)
+        if shown:
+            layout.insertRow(row, rendered_object, field_container)
+        else:
+            layout.insertRow(row, field_container)
+
+
+def _row_of(layout: QFormLayout, widget: QWidget) -> int:
+    """Get the row of `layout` holding `widget`, -1 if none."""
+    position = cast("tuple[int, QFormLayout.ItemRole]", layout.getWidgetPosition(widget))
+    return position[0]
 
 
 class QtFormRenderer(QtWidgetRenderer[FormView, QWidget]):
@@ -90,10 +125,13 @@ class QtFormRenderer(QtWidgetRenderer[FormView, QWidget]):
         field_container_layout.setContentsMargins(0, 0, 0, 0)
         field_container_layout.addWidget(cls._get_field_object(row_renderer))
         field_container_layout.addWidget(cls._get_log_object(row_renderer))
-        if isinstance(row, FormLabelRowView):
+        if row.label is not None:
             layout.addRow(cls._get_label_object(row_renderer), field_container)
         else:
-            layout.addRow(field_container)
+            # the label, hidden, a child of the form's widget before its field: Tab goes from
+            # its "?" button, if it gets one, to its field
+            cls._get_label_object(row_renderer).setParent(layout.parentWidget())
+            layout.addRow(field_container)  # across both columns
 
     @staticmethod
     def _get_field_object(field_row_renderer: RendererContainer[View]) -> QWidget:

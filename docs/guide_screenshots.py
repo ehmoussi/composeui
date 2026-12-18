@@ -45,9 +45,8 @@ def _preview(make_view: Callable[[], views.View]) -> views.MainView:
 
 def _room_name() -> SampleForm:
     return SampleForm(
-        field=views.LabelRowInputView(
-            label="Room name",
-            help="Use the name on the room's door.",
+        field=views.FormInputView(
+            label=views.FormLabel("Room name", help="Use the name on the room's door."),
             log_message="Enter a room name.",
         )
     )

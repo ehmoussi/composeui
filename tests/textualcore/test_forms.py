@@ -104,7 +104,7 @@ async def test_a_row_s_help_shows_as_a_hint_under_its_label() -> None:
             "Edge Type\nHow the edge joining the two pipes is finished"
         )
 
-        edge_type.help = ""
+        edge_type.label = "Edge Type"
         await pilot.pause()
         assert str(label.widget.render()) == "Edge Type"
 
@@ -204,6 +204,7 @@ async def test_a_row_without_a_label_shows_its_field_and_its_message() -> None:
         row = field.parent
 
         assert row is not None
-        children = list(row.children)
-        assert children[0] is field  # no label above it
-        assert [type(child) for child in children[1:]] == [ComposeLabel]  # its message
+        label, shown_field, message = row.children
+        assert not label.display  # no label above it: its place, for a label set later
+        assert shown_field is field
+        assert type(message) is ComposeLabel  # its message

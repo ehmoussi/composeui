@@ -436,6 +436,16 @@ class TextualDriver:
         assert widget is not None
         return "" if widget.tooltip is None else str(widget.tooltip)
 
+    def row_label(self, view: View) -> Optional[str]:
+        renderer = view.renderer
+        assert isinstance(renderer, RendererContainer)  # a form row's
+        label = renderer.get_renderer("label")
+        assert isinstance(label, TextualWidgetRenderer)
+        widget = label.widget
+        assert isinstance(widget, Label)
+        # its first line: the help, if any, is a hint under it
+        return str(widget.render()).split("\n")[0] if widget.display else None
+
     async def _to_node(self, view: View, labels: tuple[str, ...]) -> None:
         """Move the tree's cursor onto the node down `labels`, by key."""
         tree = _tree(view)

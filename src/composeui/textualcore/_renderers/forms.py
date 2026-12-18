@@ -12,25 +12,23 @@ from textual.widgets import Label
 from typing_extensions import override
 
 from composeui.core.renderer import RendererContainer
-from composeui.core.view import FormLabelRowView, FormRowView, FormView, GroupFormView, View
+from composeui.core.view import FormLabel, FormRowView, FormView, GroupFormView, View
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 
 
-class TextualFormLabelRenderer(TextualWidgetRenderer[FormLabelRowView, Label]):
+class TextualFormLabelRenderer(TextualWidgetRenderer[FormRowView, Label]):
     """A form row's label, then the row's help as a dimmed hint under it.
 
-    A hint rather than a tooltip, which only the mouse shows.
+    A hint rather than a tooltip, which only the mouse shows. Hidden while the row has no
+    label (`label` None).
     """
 
     _is_row_part = True
 
-    def __init__(self, view: FormLabelRowView) -> None:
+    def __init__(self, view: FormRowView) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
-            {
-                "label": self._refresh_text,
-                "help": self._refresh_help,
-            }
+            {"label": self._refresh_label, "is_visible": self._refresh_label_visible}
         )
 
     @override
@@ -38,19 +36,25 @@ class TextualFormLabelRenderer(TextualWidgetRenderer[FormLabelRowView, Label]):
         if self._rendered_object is None:
             self._rendered_object = Label()
 
-    @staticmethod
-    def _refresh_text(view: FormLabelRowView, rendered_object: Label, value: str) -> None:
-        rendered_object.update(TextualFormLabelRenderer._content(value, view.help))
+    def _refresh_label(
+        self, view: FormRowView, rendered_object: Label, value: str | FormLabel | None
+    ) -> None:
+        label = FormLabel.of(value)
+        if label is not None:
+            rendered_object.update(self._content(label))
+        self._refresh_visible(view, rendered_object, view.is_visible and label is not None)
+
+    def _refresh_label_visible(
+        self, view: FormRowView, rendered_object: Label, value: bool
+    ) -> None:
+        # shown with the row, while it has a label
+        self._refresh_visible(view, rendered_object, value and view.label is not None)
 
     @staticmethod
-    def _refresh_help(view: FormLabelRowView, rendered_object: Label, value: str) -> None:
-        rendered_object.update(TextualFormLabelRenderer._content(view.label, value))
-
-    @staticmethod
-    def _content(label: str, help_text: str) -> Content:
-        if help_text == "":
-            return Content(label)
-        return Content.assemble(label, "\n", (help_text, "dim"))
+    def _content(label: FormLabel) -> Content:
+        if label.help == "":
+            return Content(label.text)
+        return Content.assemble(label.text, "\n", (label.help, "dim"))
 
 
 #: the widgets of the form rows shown outside a form, by their rows' renderers: built once,
@@ -69,7 +73,7 @@ def _widget_of(view: View) -> Widget | None:
     if isinstance(view, FormRowView) and isinstance(renderer, RendererContainer):
         widget = _ROW_WIDGETS.get(renderer)
         if widget is None:
-            widget = TextualFormRenderer.row_widget(view, renderer)
+            widget = TextualFormRenderer.row_widget(renderer)
             _ROW_WIDGETS[renderer] = widget
         return widget
     if isinstance(renderer, TextualWidgetRenderer):
@@ -96,14 +100,13 @@ class TextualFormRenderer(TextualWidgetRenderer[FormView, Vertical]):
             self._rendered_object.styles.height = "auto"
 
     @classmethod
-    def row_widget(cls, row: FormRowView, row_renderer: RendererContainer[View]) -> Widget:
+    def row_widget(cls, row_renderer: RendererContainer[View]) -> Widget:
         """Get a new widget showing `row`: its label, above its field and its message."""
-        row_widgets: list[Widget] = []
-        if isinstance(row, FormLabelRowView):
-            row_widgets.append(cls._get_label_widget(row_renderer))
-        row_widgets.append(cls._get_field_widget(row_renderer))
-        row_widgets.append(cls._get_log_widget(row_renderer))
-        widget = Vertical(*row_widgets)
+        widget = Vertical(
+            cls._get_label_widget(row_renderer),
+            cls._get_field_widget(row_renderer),
+            cls._get_log_widget(row_renderer),
+        )
         # `Vertical`'s default `height: 1fr` stretches to fill its parent
         # instead of sizing to its content, which quietly defeats
         # `VerticalScroll` (nothing ever appears to overflow the viewport).

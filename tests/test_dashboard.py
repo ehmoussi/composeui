@@ -46,7 +46,7 @@ from composeui.core.view import (
     ComboBoxView,
     DateRangeInputView,
     FloatRangeSliderView,
-    LabelRowMultiComboBoxView,
+    FormMultiComboBoxView,
     MainView,
     RangeSliderView,
     SourceTableView,
@@ -106,8 +106,8 @@ class Panel(VerticalView):
 @define_view
 class TripFilters(View):
     # in a form row, and in a child view: the filters are found where they are
-    bases: LabelRowMultiComboBoxView[str] = column_filter(
-        LabelRowMultiComboBoxView[str], "base", label="Bases"
+    bases: FormMultiComboBoxView[str] = column_filter(
+        FormMultiComboBoxView[str], "base", label="Bases"
     )
     riders: RangeSliderView = column_filter(RangeSliderView, "riders")
     panel: Panel = child(Panel)
@@ -124,7 +124,7 @@ _TIMES = st.sampled_from(
 _TRIPS = st.lists(st.builds(Trip, _BASES, _RIDERS, _DISTANCES, _TIMES), min_size=1, max_size=8)
 
 
-def _all(choice: LabelRowMultiComboBoxView[str]) -> list[str]:
+def _all(choice: FormMultiComboBoxView[str]) -> list[str]:
     """Get every value of a choice: their keys, the texts themselves."""
     return [key for key, _label in choice.options]
 
@@ -367,7 +367,7 @@ from composeui.core.view import (
     ComboBoxView,
     DateRangeInputView,
     FloatRangeSliderView,
-    LabelRowRangeSliderView,
+    FormRangeSliderView,
     LabelView,
     MultiComboBoxView,
     View,
@@ -379,12 +379,12 @@ from composeui.core.view import (
 class Filters(View):
     bases: MultiComboBoxView[str] = column_filter(MultiComboBoxView[str], "Base")
     checked: CheckListView[str] = column_filter(CheckListView[str], "Base")
-    hours: LabelRowRangeSliderView = column_filter(LabelRowRangeSliderView, "Hour", label="Hours")
+    hours: FormRangeSliderView = column_filter(FormRangeSliderView, "Hour", label="Hours")
     loads: FloatRangeSliderView = column_filter(FloatRangeSliderView, "Load")
     days: DateRangeInputView = column_filter(DateRangeInputView, "Day")
     base: ComboBoxView[str] = column_filter(ComboBoxView[str], "Base")  {REJECTED}
     title: LabelView = column_filter(LabelView, "Base")  {REJECTED}
-    hour: LabelRowRangeSliderView = column_filter(LabelRowRangeSliderView, "H", label=3)  {REJECTED}
+    hour: FormRangeSliderView = column_filter(FormRangeSliderView, "H", label=3)  {REJECTED}
 
 
 assert_type(column_filter(MultiComboBoxView[str], "Base"), MultiComboBoxView[str])

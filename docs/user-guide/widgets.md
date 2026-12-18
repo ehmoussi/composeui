@@ -133,17 +133,33 @@ out as a switch.
 
 ## Help on a form row
 
-The `help` of a labeled row says what to enter. A "?" button beside the label shows it.
-A click, a tap, or the keyboard opens it. Textual shows the help as a hint under the label.
+The help of a row says what to enter. Give the row a `FormLabel` with its `help` as `label`.
+A "?" button beside the label shows it. A click, a tap, or the keyboard opens it. Textual
+shows the help as a hint under the label.
+
+```python
+from composeui.core.view import FormInputView, FormLabel, FormView, child, define_view
+
+
+@define_view
+class RoomForm(FormView):
+    name: FormInputView = child(
+        FormInputView, label=FormLabel("Room name", help="Use the name on the room's door.")
+    )
+```
+
+The "?" button's name for screen readers is `help_button_text`, "Help" by default. A
+`FormLabel` doesn't change: to change the help, give the row a new one. A row without help
+takes its label as a text, such as `label="Room name"`.
 
 ![The help button reveals a hint beside the room name field](../images/guide/form-help-web.png)
 
 ## Text area
 
 A `TextAreaView` takes several lines of text, for example a comment. Its `text` holds the
-lines, separated by `"\n"`. In a form, use `LabelRowTextAreaView`.
+lines, separated by `"\n"`. In a form, use `FormTextAreaView`.
 
-![A labeled text area holds two lines about a room](../images/widgets/LabelRowTextAreaView-web.png)
+![A labeled text area holds two lines about a room](../images/widgets/FormTextAreaView-web.png)
 
 - **Enter** starts a new line. The field emits `editing_finished` when it loses the focus after
   a change.
@@ -291,7 +307,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from composeui.core.view import FormView, LabelRowParsedInputView, child, define_view
+from composeui.core.view import FormView, FormParsedInputView, child, define_view
 
 
 def memory_mb(text: str) -> int:
@@ -309,8 +325,8 @@ def memory_text(value: int) -> str:
 
 @define_view
 class LimitsForm(FormView):
-    memory: LabelRowParsedInputView[int] = child(
-        LabelRowParsedInputView, label="Memory", parse=memory_mb, format=memory_text, value=4096
+    memory: FormParsedInputView[int] = child(
+        FormParsedInputView, label="Memory", parse=memory_mb, format=memory_text, value=4096
     )
 
     def __attrs_post_init__(self) -> None:
@@ -407,13 +423,13 @@ text of the search, in any case.
 ![The Mesh group search for 0012 shows matching group names](../images/guide/searchable-choice-web.png)
 
 ```python
-from composeui.core.view import FormView, LabelRowComboBoxView, child, define_view
+from composeui.core.view import FormView, FormComboBoxView, child, define_view
 
 
 @define_view
 class GroupForm(FormView):
-    group: LabelRowComboBoxView[str] = child(
-        LabelRowComboBoxView,
+    group: FormComboBoxView[str] = child(
+        FormComboBoxView,
         label="Mesh group",
         values={f"GROUP_{index:05}": f"GROUP_{index:05}" for index in range(5000)},
         has_search=True,
@@ -468,7 +484,7 @@ same list in a drop-down list, for a long list or a narrow sidebar.
 from composeui.core.view import (
     CheckListView,
     FormView,
-    LabelRowMultiComboBoxView,
+    FormMultiComboBoxView,
     child,
     define_view,
 )
@@ -476,8 +492,8 @@ from composeui.core.view import (
 
 @define_view
 class Filters(FormView):
-    bases: LabelRowMultiComboBoxView[str] = child(
-        LabelRowMultiComboBoxView,
+    bases: FormMultiComboBoxView[str] = child(
+        FormMultiComboBoxView,
         label="Bases",
         values={"Unter": "B02512", "Hinter": "B02598", "Weiter": "B02617"},
         selected=["B02512"],
@@ -515,8 +531,7 @@ assert filters.hours.selected == [9, 12, 19]
   `orientation=Orientation.HORIZONTAL`, they are side by side (see
   [Choices in a row or a column](building-views.md#choices-in-a-row-or-a-column)).
 
-Each has its row views: `RowCheckListView`, `LabelRowCheckListView`, `RowMultiComboBoxView`, and
-`LabelRowMultiComboBoxView`.
+Each has its row view: `FormCheckListView` and `FormMultiComboBoxView`.
 
 - **Qt** shows a check list as `QCheckBox`es, under a search field and a check-all box. Past ten
   choices, the list scrolls. A multi-combobox is a button with the list in its menu.
@@ -537,13 +552,13 @@ the field.
 | ![The Measurements field has a browse button and a reload button](../images/guide/file-path-qt.png) | ![The Measurements field offers browsing and reloading](../images/guide/file-path-web.png) |
 
 ```python
-from composeui.core.view import FormView, LabelRowFilePathInputView, child, define_view
+from composeui.core.view import FormView, FormFilePathInputView, child, define_view
 
 
 @define_view
 class DataForm(FormView):
-    measurements: LabelRowFilePathInputView = child(
-        LabelRowFilePathInputView,
+    measurements: FormFilePathInputView = child(
+        FormFilePathInputView,
         label="Measurements",
         extensions={"CSV": (".csv",)},
         has_reload=True,
@@ -596,15 +611,15 @@ already. Give the field `server_roots`, the folders whose files the web lists:
 ```python
 from pathlib import Path
 
-from composeui.core.view import FormView, LabelRowFilePathInputView, child, define_view
+from composeui.core.view import FormView, FormFilePathInputView, child, define_view
 
 STUDIES = Path.home() / "studies"
 
 
 @define_view
 class StudyForm(FormView):
-    study: LabelRowFilePathInputView = child(
-        LabelRowFilePathInputView,
+    study: FormFilePathInputView = child(
+        FormFilePathInputView,
         label="Study",
         extensions={"Code_Aster": (".export",)},
         server_roots=(STUDIES,),
@@ -656,15 +671,15 @@ the field `base_folder`, the folder that a relative path starts from:
 ```python
 from pathlib import Path
 
-from composeui.core.view import FormView, LabelRowFilePathInputView, child, define_view
+from composeui.core.view import FormView, FormFilePathInputView, child, define_view
 
 STUDIES = Path.home() / "studies"
 
 
 @define_view
 class MeshForm(FormView):
-    mesh: LabelRowFilePathInputView = child(
-        LabelRowFilePathInputView,
+    mesh: FormFilePathInputView = child(
+        FormFilePathInputView,
         label="Mesh",
         extensions={"MED": (".med",)},
         server_roots=(STUDIES,),
@@ -697,7 +712,7 @@ it. For example, an app under WSL reads a Windows path as the path of its Linux 
 ```python
 from pathlib import PureWindowsPath
 
-from composeui.core.view import FormView, LabelRowFilePathInputView, child, define_view
+from composeui.core.view import FormView, FormFilePathInputView, child, define_view
 
 
 def linux_mount_text(text: str) -> str:
@@ -710,8 +725,8 @@ def linux_mount_text(text: str) -> str:
 
 @define_view
 class StudyForm(FormView):
-    study: LabelRowFilePathInputView = child(
-        LabelRowFilePathInputView, label="Study", normalize_text=linux_mount_text
+    study: FormFilePathInputView = child(
+        FormFilePathInputView, label="Study", normalize_text=linux_mount_text
     )
 ```
 
@@ -948,13 +963,13 @@ results. The user types the path, or picks the folder with the "…" button besi
 ```python
 from pathlib import Path
 
-from composeui.core.view import FormView, LabelRowFolderPathInputView, child, define_view
+from composeui.core.view import FormView, FormFolderPathInputView, child, define_view
 
 
 @define_view
 class OutputForm(FormView):
-    results: LabelRowFolderPathInputView = child(
-        LabelRowFolderPathInputView,
+    results: FormFolderPathInputView = child(
+        FormFolderPathInputView,
         label="Results folder",
         server_roots=(Path.home() / "studies",),
     )
@@ -993,13 +1008,13 @@ button beside the field.
 ```python
 from pathlib import Path
 
-from composeui.core.view import FormView, LabelRowSavePathInputView, child, define_view
+from composeui.core.view import FormView, FormSavePathInputView, child, define_view
 
 
 @define_view
 class ReportForm(FormView):
-    report: LabelRowSavePathInputView = child(
-        LabelRowSavePathInputView,
+    report: FormSavePathInputView = child(
+        FormSavePathInputView,
         label="Report",
         extensions={"PDF": (".pdf",)},
         server_roots=(Path.home() / "studies",),

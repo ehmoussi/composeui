@@ -37,6 +37,7 @@ from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
 from composeui.qtcore.widgets.qconsole import QSearchField
 from composeui.qtcore.widgets.qfiltertable import QFilterTable
 from composeui.qtcore.widgets.qformdialog import QFormDialog
+from composeui.qtcore.widgets.qformlabel import QFormLabel
 from composeui.qtcore.widgets.qpageentry import QPageEntry, QPageToolBar
 from composeui.qtcore.widgets.qrangeslider import QRangeSlider
 from composeui.qtcore.widgets.qsearchtree import QSearchTree
@@ -397,6 +398,15 @@ class QtDriver:
         widget = renderer.qt_object  # an action's `QAction`, which its toolbar button shows
         assert widget is not None
         return str(widget.toolTip())
+
+    def row_label(self, view: View) -> Optional[str]:
+        renderer = view.renderer
+        assert isinstance(renderer, RendererContainer)  # a form row's
+        label = renderer.get_renderer("label")
+        assert isinstance(label, QtWidgetRenderer)
+        widget = label.qt_object
+        assert isinstance(widget, QFormLabel)
+        return None if widget.isHidden() else str(widget.text_label.text())
 
     def dialog_buttons(self, view: View) -> list[str]:
         dialog = _widget(view)

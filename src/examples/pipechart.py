@@ -33,10 +33,10 @@ from composeui.core.view import (
     CellWidget,
     ChartView,
     Column,
+    FormFloatInputView,
     GroupFormView,
     HeaderGroup,
     HorizontalView,
-    LabelRowFloatInputView,
     LineSeries,
     MainView,
     NodeMark,
@@ -178,7 +178,7 @@ def measured_drops(diameter_mm: float, length: float, max_flow: float) -> Scatte
 
 
 @define_view
-class PositiveInputView(LabelRowFloatInputView):
+class PositiveInputView(FormFloatInputView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()

@@ -19,7 +19,7 @@ from composeui.core.view import GroupFormView, MainView, T, child, define_view
 
 @define_view
 class PipeDimensionView(GroupFormView):
-    radius: DimensionInputView = child(  # a LabelRowFloatInputView
+    radius: DimensionInputView = child(  # a FormFloatInputView
         DimensionInputView, label=T("Radius")
     )
 

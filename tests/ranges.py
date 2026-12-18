@@ -5,9 +5,9 @@ from __future__ import annotations
 import datetime
 
 from composeui.core.view import (
-    LabelRowDateRangeInputView,
-    LabelRowFloatRangeSliderView,
-    LabelRowRangeSliderView,
+    FormDateRangeInputView,
+    FormFloatRangeSliderView,
+    FormRangeSliderView,
     MainView,
     child,
     define_view,
@@ -21,19 +21,19 @@ class RangesMainView(MainView):
     app_title = "Ranges"
     extension = ".ranges"
 
-    hours: LabelRowRangeSliderView = child(
-        LabelRowRangeSliderView, label="Hours", minimum=0, maximum=23, value=(8, 18)
+    hours: FormRangeSliderView = child(
+        FormRangeSliderView, label="Hours", minimum=0, maximum=23, value=(8, 18)
     )
-    distance: LabelRowFloatRangeSliderView = child(
-        LabelRowFloatRangeSliderView,
+    distance: FormFloatRangeSliderView = child(
+        FormFloatRangeSliderView,
         label="Distance",
         minimum=0.0,
         maximum=3.0,
         step=0.5,
         value=(0.5, 2.0),
     )
-    days: LabelRowDateRangeInputView = child(
-        LabelRowDateRangeInputView,
+    days: FormDateRangeInputView = child(
+        FormDateRangeInputView,
         label="Days",
         minimum=FIRST_DAY,
         maximum=LAST_DAY,

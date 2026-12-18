@@ -369,6 +369,14 @@ class WebDriver:
             renderer = renderer.get_renderer(part)
         return _element(self._page(), _widget_id(renderer)).attributes.get("title") or ""
 
+    def row_label(self, view: View) -> Optional[str]:
+        renderer = view.renderer
+        assert isinstance(renderer, RendererContainer)  # a form row's
+        label_id = _widget_id(renderer.get_renderer("label"))
+        if "hidden" in _element(self._page(), label_id).attributes:
+            return None
+        return _element(self._page(), f"{label_id}-text").text
+
     def dialog_buttons(self, view: View) -> list[str]:
         finder = _AnswerFinder(_widget_id(view.renderer))
         finder.feed(self._page())

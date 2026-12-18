@@ -8,7 +8,7 @@ from composeui.core.view import (
     ArrowShape,
     DrawingView,
     FillPattern,
-    LabelRowFloatSliderView,
+    FormFloatSliderView,
     MainView,
     PolygonShape,
     TextAnchor,
@@ -26,8 +26,8 @@ class DrawingMainView(MainView):
     app_title = "Drawing"
     extension = ".drawing"
 
-    position: LabelRowFloatSliderView = child(
-        LabelRowFloatSliderView, label="Position", value=1.0, minimum=0.0, maximum=4.0, step=0.5
+    position: FormFloatSliderView = child(
+        FormFloatSliderView, label="Position", value=1.0, minimum=0.0, maximum=4.0, step=0.5
     )
     drawing: DrawingView = child(
         DrawingView, bounds=(0.0, 0.0, 4.0, 2.0), description="A moving load", height=300

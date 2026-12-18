@@ -35,10 +35,10 @@ from composeui.core.view import (
     ChartView,
     DialogView,
     ExpanderView,
+    FormIntInputView,
+    FormSliderView,
     GroupFormView,
     HorizontalView,
-    LabelRowIntInputView,
-    LabelRowSliderView,
     LanguageMenu,
     MainView,
     MetricView,
@@ -82,7 +82,7 @@ def run_task(job: Job[TaskStatus], duration: float, failure_rate: float) -> Task
 
 
 @define_view
-class ConfigInputView(LabelRowIntInputView):
+class ConfigInputView(FormIntInputView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -96,8 +96,8 @@ class TaskConfigForm(GroupFormView):
         ConfigInputView, label=T("Maximum Duration (s)"), value=10
     )
     #: a slider: always a percentage, never empty
-    failure_percentage: LabelRowSliderView = child(
-        LabelRowSliderView, label=T("Percentage of Failure (%)"), value=20, maximum=100
+    failure_percentage: FormSliderView = child(
+        FormSliderView, label=T("Percentage of Failure (%)"), value=20, maximum=100
     )
 
     @override

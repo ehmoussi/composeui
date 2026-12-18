@@ -71,9 +71,9 @@ sidebar holds three filters:
 ```python
 from composeui.core.dashboard import column_filter
 from composeui.core.view import (
-    LabelRowDateRangeInputView,
-    LabelRowMultiComboBoxView,
-    LabelRowRangeSliderView,
+    FormDateRangeInputView,
+    FormMultiComboBoxView,
+    FormRangeSliderView,
     SidebarView,
     define_view,
 )
@@ -81,13 +81,13 @@ from composeui.core.view import (
 
 @define_view
 class Filters(SidebarView):
-    bases: LabelRowMultiComboBoxView[str] = column_filter(
-        LabelRowMultiComboBoxView[str], "Base", label="Bases"
+    bases: FormMultiComboBoxView[str] = column_filter(
+        FormMultiComboBoxView[str], "Base", label="Bases"
     )
-    days: LabelRowDateRangeInputView = column_filter(
-        LabelRowDateRangeInputView, "Date/Time", label="Days"
+    days: FormDateRangeInputView = column_filter(
+        FormDateRangeInputView, "Date/Time", label="Days"
     )
-    hours: LabelRowRangeSliderView = column_filter(LabelRowRangeSliderView, "Hour", label="Hours")
+    hours: FormRangeSliderView = column_filter(FormRangeSliderView, "Hour", label="Hours")
 ```
 
 [Filters of a frame's columns](#filters-of-a-frames-columns) lists the views that a filter can
@@ -200,7 +200,7 @@ changes a filter, and not when another view changes.
 
 `column_filter(cls, column, ...)` gives a view field a `cls` view that filters the rows by the
 frame's `column`. `cls` is one of these views, or one of its form rows, such as
-`LabelRowMultiComboBoxView`:
+`FormMultiComboBoxView`:
 
 | View | Column | What `fill_filters` sets |
 | --- | --- | --- |

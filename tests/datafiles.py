@@ -5,9 +5,9 @@ from __future__ import annotations
 from attrs import Factory
 
 from composeui.core.view import (
+    FormFilePathInputView,
+    FormFileUploadView,
     FormView,
-    LabelRowFilePathInputView,
-    LabelRowFileUploadView,
     MainView,
     child,
     define_view,
@@ -16,18 +16,18 @@ from composeui.core.view import (
 
 @define_view
 class DataFileForm(FormView):
-    measurements: LabelRowFilePathInputView = child(
-        LabelRowFilePathInputView,
+    measurements: FormFilePathInputView = child(
+        FormFilePathInputView,
         label="Measurements",
         extensions={"CSV": (".csv",), "Text": (".txt", ".text")},
         has_reload=True,
     )
-    dataset: LabelRowFileUploadView = child(
-        LabelRowFileUploadView, label="Dataset", extensions={"CSV": (".csv",)}
+    dataset: FormFileUploadView = child(
+        FormFileUploadView, label="Dataset", extensions={"CSV": (".csv",)}
     )
     #: a shapefile's files, which name each other: given together, or dropped with their folder
-    shapes: LabelRowFileUploadView = child(
-        LabelRowFileUploadView,
+    shapes: FormFileUploadView = child(
+        FormFileUploadView,
         label="Shapes",
         extensions={"Shapefile": (".shp", ".shx", ".dbf")},
         multiple=True,

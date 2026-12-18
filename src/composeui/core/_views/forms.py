@@ -21,6 +21,7 @@ from composeui.core._views.base import (
     View,
     define_view,
     emit_if_made,
+    notify_renderer,
 )
 from composeui.core._views.choices import (
     CheckListMixin,
@@ -57,23 +58,69 @@ from composeui.core._views.inputs import (
 from composeui.core.registry import RendererType, create_renderer
 from composeui.core.renderer import Renderer, RendererContainer
 from composeui.core.signal import Signal, SignalNoArgs
-from composeui.core.translation import (
-    T,
-)
+from composeui.core.translation import T, translate_again
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from typing_extensions import Unpack
 
+    from composeui.core.translation import Translate
+
+
+@attrs.frozen
+class FormLabel:
+    """A form row's label with its help, which a "?" button beside the label shows.
+
+    On Textual, the help shows as a hint under the label. A label without help is a `str`:
+    help needs a label to show beside.
+    """
+
+    text: str
+    #: what to enter in the field
+    help: str
+    #: the "?" button's name for screen readers
+    help_button_text: str = T("Help")
+
+    @classmethod
+    def of(cls, label: Union[str, FormLabel, None]) -> Optional[FormLabel]:
+        """Get a row's `label` as a `FormLabel`, with no help for a `str`; None for none."""
+        if label is None or isinstance(label, FormLabel):
+            return label
+        return cls(label, "")
+
+    def translated(self, translate: Translate) -> FormLabel:
+        """Get it with its text translated again, where it's `TranslatedText`."""
+        text = translate_again(self.text, translate)
+        help_text = translate_again(self.help, translate)
+        button_text = translate_again(self.help_button_text, translate)
+        if text is self.text and help_text is self.help and button_text is self.help_button_text:
+            return self
+        return attrs.evolve(self, text=text, help=help_text, help_button_text=button_text)
+
+
+def _translate_label(
+    row: FormRowView, _attribute: attrs.Attribute[Any], label: Union[str, FormLabel, None]
+) -> Union[str, FormLabel, None]:
+    """Translate a label that code gives the row into its language, e.g. the "?" button's name.
+
+    `_retranslate` translates only the labels there are as the language changes.
+    """
+    return translate_again(label, row._tr)  # type: ignore[no-any-return]  # noqa: SLF001 (the row's own language)
+
 
 @define_view
 class FormRowView(LogMixin, View):
-    """A row of a form: a field, and the message of its check under it."""
+    """A row of a form: its label, if any, then its field and the message of its check."""
 
     #: registry key of the row's field renderer; concrete rows set it
     _field_renderer_key: ClassVar[Optional[str]] = None
 
+    #: the label before the field, a `FormLabel` for a label with help; None for no label,
+    #: while "" keeps the label's place, e.g. to line up with the labels of a form on Qt
+    label: Union[str, FormLabel, None] = attrs.field(
+        default=None, on_setattr=[_translate_label, notify_renderer], metadata={UI_TEXT: True}
+    )
     #: set by `FormView.validate` while a cross-field check naming this row fails
     has_form_error: bool = attrs.field(default=False)
 
@@ -106,7 +153,8 @@ class FormRowView(LogMixin, View):
     @override
     @classmethod
     def _renderer_keys(cls) -> tuple[str, ...]:
-        return () if cls._field_renderer_key is None else (cls._field_renderer_key, "log")
+        key = cls._field_renderer_key
+        return () if key is None else (key, "log", "form_label")
 
     def _create_row_renderers(
         self, renderer_type: RendererType
@@ -114,99 +162,46 @@ class FormRowView(LogMixin, View):
         """Create the row's renderers, or None if the backend doesn't support the field."""
         if self._field_renderer_key is None:
             raise NotImplementedError(self._create_renderer)
+        # the label's renderer even without a label, which hides it: a label set later shows
+        label_renderer = create_renderer(renderer_type, "form_label", self)
         field_renderer = create_renderer(renderer_type, self._field_renderer_key, self)
         log_renderer = create_renderer(renderer_type, "log", self)
-        if field_renderer is None or log_renderer is None:
+        if label_renderer is None or field_renderer is None or log_renderer is None:
             return None
-        return {"field": field_renderer, "log": log_renderer}
+        return {"label": label_renderer, "field": field_renderer, "log": log_renderer}
 
 
 @define_view
-class FormLabelRowView(FormRowView):
-    """A row of a form with a label before its field, and a help button if it has `help`."""
-
-    label: str = attrs.field(default="", metadata={UI_TEXT: True})
-    #: what to enter in the field, shown by a "?" button beside the label (a hint on Textual)
-    help: str = attrs.field(default="", metadata={UI_TEXT: True})
-    #: the "?" button's name for screen readers
-    help_button_text: str = attrs.field(default=T("Help"), metadata={UI_TEXT: True})
-
-    @override
-    @classmethod
-    def _renderer_keys(cls) -> tuple[str, ...]:
-        keys = super()._renderer_keys()
-        return (*keys, "form_label") if len(keys) > 0 else ()
-
-    @override
-    def _create_row_renderers(
-        self, renderer_type: RendererType
-    ) -> Optional[dict[str, Renderer[Any, Any]]]:
-        renderers = super()._create_row_renderers(renderer_type)
-        label_renderer = create_renderer(renderer_type, "form_label", self)
-        if renderers is None or label_renderer is None:
-            return None
-        return {"label": label_renderer, **renderers}
-
-
-@define_view
-class RowInputView(FormRowView, InputMixin):
-    """A row of a form with a field for one line of text, without a label."""
+class FormInputView(FormRowView, InputMixin):
+    """A form row with a field for one line of text."""
 
     _field_renderer_key = "input"
 
 
 @define_view
-class LabelRowInputView(FormLabelRowView, InputMixin):
-    """A row of a form with a label and a field for one line of text."""
-
-    _field_renderer_key = "input"
-
-
-@define_view
-class RowTextAreaView(FormRowView, TextAreaMixin):
-    """A row of a form with a field for several lines of text, without a label."""
+class FormTextAreaView(FormRowView, TextAreaMixin):
+    """A form row with a field for several lines of text."""
 
     _field_renderer_key = "text_area"
 
 
 @define_view
-class LabelRowTextAreaView(FormLabelRowView, TextAreaMixin):
-    """A row of a form with a label and a field for several lines of text."""
-
-    _field_renderer_key = "text_area"
-
-
-@define_view
-class RowFloatInputView(FormRowView, FloatInputMixin):
-    """A row of a form with a field for a decimal number, without a label."""
+class FormFloatInputView(FormRowView, FloatInputMixin):
+    """A form row with a field for a decimal number."""
 
     _field_renderer_key = "float_input"
 
 
 @define_view
-class LabelRowFloatInputView(FormLabelRowView, FloatInputMixin):
-    """A row of a form with a label and a field for a decimal number."""
-
-    _field_renderer_key = "float_input"
-
-
-@define_view
-class RowIntInputView(FormRowView, IntInputMixin):
-    """A row of a form with a field for a whole number, without a label."""
+class FormIntInputView(FormRowView, IntInputMixin):
+    """A form row with a field for a whole number."""
 
     _field_renderer_key = "int_input"
 
 
 @define_view
-class LabelRowIntInputView(FormLabelRowView, IntInputMixin):
-    """A row of a form with a label and a field for a whole number."""
-
-    _field_renderer_key = "int_input"
-
-
-@define_view
-class RowParsedInputView(FormRowView, ParsedInputMixin[TParsed]):
-    """A row of a form with a field whose text the app reads, without a label."""
+class FormParsedInputView(FormRowView, ParsedInputMixin[TParsed]):
+    """A form row with a field whose text the app reads, e.g. "4 GB"."""
 
     _field_renderer_key = "input"
 
@@ -217,41 +212,15 @@ class RowParsedInputView(FormRowView, ParsedInputMixin[TParsed]):
 
 
 @define_view
-class LabelRowParsedInputView(FormLabelRowView, ParsedInputMixin[TParsed]):
-    """A row of a form with a label and a field whose text the app reads, e.g. "4 GB"."""
-
-    _field_renderer_key = "input"
-
-    @override
-    def __attrs_post_init__(self) -> None:
-        super().__attrs_post_init__()
-        self._set_up_parsed_input()
-
-
-@define_view
-class RowDateInputView(FormRowView, DateInputMixin):
-    """A row of a form with a date field, without a label."""
+class FormDateInputView(FormRowView, DateInputMixin):
+    """A form row with a date field."""
 
     _field_renderer_key = "date_input"
 
 
 @define_view
-class LabelRowDateInputView(FormLabelRowView, DateInputMixin):
-    """A row of a form with a label and a date field."""
-
-    _field_renderer_key = "date_input"
-
-
-@define_view
-class RowFileUploadView(FormRowView, FileUploadMixin):
-    """A row of a form with a file upload, without a label."""
-
-    _field_renderer_key = "file_upload"
-
-
-@define_view
-class LabelRowFileUploadView(FormLabelRowView, FileUploadMixin):
-    """A row of a form with a label and a file upload."""
+class FormFileUploadView(FormRowView, FileUploadMixin):
+    """A form row with a file upload."""
 
     _field_renderer_key = "file_upload"
 
@@ -285,183 +254,92 @@ class _PathRowView(FormRowView, PathInputMixin):
 
 
 @define_view
-class RowFilePathInputView(_PathRowView, FilePathInputMixin):
-    """A row of a form with a file path field, without a label."""
+class FormFilePathInputView(_PathRowView, FilePathInputMixin):
+    """A form row with a file path field."""
 
     _field_renderer_key = "file_path_input"
 
 
 @define_view
-class LabelRowFilePathInputView(FormLabelRowView, _PathRowView, FilePathInputMixin):
-    """A row of a form with a label and a file path field."""
-
-    _field_renderer_key = "file_path_input"
-
-
-@define_view
-class RowSavePathInputView(_PathRowView, SavePathInputMixin):
-    """A row of a form with a field of a path to save a file to, without a label."""
+class FormSavePathInputView(_PathRowView, SavePathInputMixin):
+    """A form row with a field of a path to save a file to."""
 
     _field_renderer_key = "save_path_input"
 
 
 @define_view
-class LabelRowSavePathInputView(FormLabelRowView, _PathRowView, SavePathInputMixin):
-    """A row of a form with a label and a field of a path to save a file to."""
-
-    _field_renderer_key = "save_path_input"
-
-
-@define_view
-class RowFolderPathInputView(_PathRowView, FolderPathInputMixin):
-    """A row of a form with a folder path field, without a label."""
+class FormFolderPathInputView(_PathRowView, FolderPathInputMixin):
+    """A form row with a folder path field."""
 
     _field_renderer_key = "folder_path_input"
 
 
 @define_view
-class LabelRowFolderPathInputView(FormLabelRowView, _PathRowView, FolderPathInputMixin):
-    """A row of a form with a label and a folder path field."""
-
-    _field_renderer_key = "folder_path_input"
-
-
-@define_view
-class RowSliderView(FormRowView, SliderMixin):
-    """A row of a form with a slider, without a label."""
+class FormSliderView(FormRowView, SliderMixin):
+    """A form row with a slider."""
 
     _field_renderer_key = "slider"
 
 
 @define_view
-class LabelRowSliderView(FormLabelRowView, SliderMixin):
-    """A row of a form with a label and a slider."""
-
-    _field_renderer_key = "slider"
-
-
-@define_view
-class RowFloatSliderView(FormRowView, FloatSliderMixin):
-    """A row of a form with a decimal slider, without a label."""
+class FormFloatSliderView(FormRowView, FloatSliderMixin):
+    """A form row with a decimal slider."""
 
     _field_renderer_key = "float_slider"
 
 
 @define_view
-class LabelRowFloatSliderView(FormLabelRowView, FloatSliderMixin):
-    """A row of a form with a label and a decimal slider."""
-
-    _field_renderer_key = "float_slider"
-
-
-@define_view
-class RowRangeSliderView(FormRowView, RangeSliderMixin):
-    """A row of a form with a range slider, without a label."""
+class FormRangeSliderView(FormRowView, RangeSliderMixin):
+    """A form row with a range slider."""
 
     _field_renderer_key = "range_slider"
 
 
 @define_view
-class LabelRowRangeSliderView(FormLabelRowView, RangeSliderMixin):
-    """A row of a form with a label and a range slider."""
-
-    _field_renderer_key = "range_slider"
-
-
-@define_view
-class RowFloatRangeSliderView(FormRowView, FloatRangeSliderMixin):
-    """A row of a form with a decimal range slider, without a label."""
+class FormFloatRangeSliderView(FormRowView, FloatRangeSliderMixin):
+    """A form row with a decimal range slider."""
 
     _field_renderer_key = "float_range_slider"
 
 
 @define_view
-class LabelRowFloatRangeSliderView(FormLabelRowView, FloatRangeSliderMixin):
-    """A row of a form with a label and a decimal range slider."""
-
-    _field_renderer_key = "float_range_slider"
-
-
-@define_view
-class RowDateRangeInputView(FormRowView, DateRangeInputMixin):
-    """A row of a form with a date range, without a label."""
+class FormDateRangeInputView(FormRowView, DateRangeInputMixin):
+    """A form row with a date range."""
 
     _field_renderer_key = "date_range_input"
 
 
 @define_view
-class LabelRowDateRangeInputView(FormLabelRowView, DateRangeInputMixin):
-    """A row of a form with a label and a date range."""
-
-    _field_renderer_key = "date_range_input"
-
-
-@define_view
-class RowCheckBoxView(FormRowView, CheckBoxMixin):
-    """A row of a form with a check box, without a label."""
+class FormCheckBoxView(FormRowView, CheckBoxMixin):
+    """A form row with a check box."""
 
     _field_renderer_key = "checkbox"
 
 
 @define_view
-class LabelRowCheckBoxView(FormLabelRowView, CheckBoxMixin):
-    """A row of a form with a label and a check box."""
-
-    _field_renderer_key = "checkbox"
-
-
-@define_view
-class RowRadioGroupView(FormRowView, RadioGroupMixin[TValue]):
-    """A row of a form with a group of radio buttons, without a label."""
+class FormRadioGroupView(FormRowView, RadioGroupMixin[TValue]):
+    """A form row with a group of radio buttons."""
 
     _field_renderer_key = "radio_group"
 
 
 @define_view
-class LabelRowRadioGroupView(FormLabelRowView, RadioGroupMixin[TValue]):
-    """A row of a form with a label and a group of radio buttons."""
-
-    _field_renderer_key = "radio_group"
-
-
-@define_view
-class RowComboBoxView(FormRowView, ComboBoxMixin[TValue]):
-    """A row of a form with a drop-down list, without a label."""
+class FormComboBoxView(FormRowView, ComboBoxMixin[TValue]):
+    """A form row with a drop-down list."""
 
     _field_renderer_key = "combobox"
 
 
 @define_view
-class LabelRowComboBoxView(FormLabelRowView, ComboBoxMixin[TValue]):
-    """A row of a form with a label and a drop-down list."""
-
-    _field_renderer_key = "combobox"
-
-
-@define_view
-class RowCheckListView(FormRowView, CheckListMixin[TValue]):
-    """A row of a form with a list of check boxes, without a label."""
+class FormCheckListView(FormRowView, CheckListMixin[TValue]):
+    """A form row with a list of check boxes."""
 
     _field_renderer_key = "check_list"
 
 
 @define_view
-class LabelRowCheckListView(FormLabelRowView, CheckListMixin[TValue]):
-    """A row of a form with a label and a list of check boxes."""
-
-    _field_renderer_key = "check_list"
-
-
-@define_view
-class RowMultiComboBoxView(FormRowView, MultiComboBoxMixin[TValue]):
-    """A row of a form with a drop-down list of check boxes, without a label."""
-
-    _field_renderer_key = "multi_combobox"
-
-
-@define_view
-class LabelRowMultiComboBoxView(FormLabelRowView, MultiComboBoxMixin[TValue]):
-    """A row of a form with a label and a drop-down list of check boxes."""
+class FormMultiComboBoxView(FormRowView, MultiComboBoxMixin[TValue]):
+    """A form row with a drop-down list of check boxes."""
 
     _field_renderer_key = "multi_combobox"
 

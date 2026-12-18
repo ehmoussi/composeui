@@ -34,6 +34,8 @@ from composeui.core.view import (
     FilePathInputMixin,
     FileUploadMixin,
     FolderPathInputMixin,
+    FormLabel,
+    FormRowView,
     InputView,
     MainView,
     MarkdownView,
@@ -206,7 +208,9 @@ def _poison(main_view: MainView) -> None:
             hostile: Any
             if isinstance(view, TableView) and field.name == "search":
                 continue  # it would hide every row: see `_states`
-            if isinstance(value, str):
+            if isinstance(view, FormRowView) and field.name == "label":
+                hostile = FormLabel(_HOSTILE, _HOSTILE, _HOSTILE)  # with its help and "?" button
+            elif isinstance(value, str):
                 hostile = _HOSTILE
             elif not value or not isinstance(value, list):
                 continue

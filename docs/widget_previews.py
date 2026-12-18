@@ -184,7 +184,7 @@ class Room:
 
 
 def _form() -> SampleForm:
-    return SampleForm(field=v.LabelRowInputView(label="Room name", text="Meeting room"))
+    return SampleForm(field=v.FormInputView(label="Room name", text="Meeting room"))
 
 
 def _table(view_type: type[v.View]) -> v.View:
@@ -245,9 +245,9 @@ _FIELD_OPTIONS: dict[str, dict[str, Any]] = {
 
 def _field(view_type: type[v.View], key: str) -> v.View:
     options = dict(_FIELD_OPTIONS[key])
-    if view_type in (v.ParsedInputView, v.RowParsedInputView, v.LabelRowParsedInputView):
+    if view_type in (v.ParsedInputView, v.FormParsedInputView):
         options = {"parse": int, "format": str, "value": 12}
-    if issubclass(view_type, v.FormLabelRowView):
+    if issubclass(view_type, v.FormRowView):
         options["label"] = "Room details"
     return view_type(**options)
 
@@ -333,7 +333,7 @@ def _samples() -> dict[str, Callable[[], v.View]]:
         "TypedFormDialogView": lambda: v.TypedFormDialogView(title="Edit room", form=_form()),
         "FormView": _form,
         "GroupFormView": lambda: SampleGroup(
-            title="Room details", field=v.LabelRowInputView(label="Room name", text="Meeting room")
+            title="Room details", field=v.FormInputView(label="Room name", text="Meeting room")
         ),
         "MapView": lambda: v.MapView(
             title="Sites in Paris",
