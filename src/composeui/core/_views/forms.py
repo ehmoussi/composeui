@@ -23,11 +23,11 @@ from composeui.core._views.base import (
     emit_if_made,
 )
 from composeui.core._views.choices import (
+    CheckListMixin,
     ComboBoxMixin,
     MultiComboBoxMixin,
-    MultiValuesMixin,
+    RadioGroupMixin,
     TValue,
-    ValuesGroupMixin,
 )
 from composeui.core._views.content import LogMixin, LogView, Validator
 from composeui.core._views.controls import (
@@ -411,14 +411,14 @@ class LabelRowCheckBoxView(FormLabelRowView, CheckBoxMixin):
 
 
 @define_view
-class RowRadioGroupView(FormRowView, ValuesGroupMixin[TValue]):
+class RowRadioGroupView(FormRowView, RadioGroupMixin[TValue]):
     """A row of a form with a group of radio buttons, without a label."""
 
     _field_renderer_key = "radio_group"
 
 
 @define_view
-class LabelRowRadioGroupView(FormLabelRowView, ValuesGroupMixin[TValue]):
+class LabelRowRadioGroupView(FormLabelRowView, RadioGroupMixin[TValue]):
     """A row of a form with a label and a group of radio buttons."""
 
     _field_renderer_key = "radio_group"
@@ -439,14 +439,14 @@ class LabelRowComboBoxView(FormLabelRowView, ComboBoxMixin[TValue]):
 
 
 @define_view
-class RowCheckListView(FormRowView, MultiValuesMixin[TValue]):
+class RowCheckListView(FormRowView, CheckListMixin[TValue]):
     """A row of a form with a list of check boxes, without a label."""
 
     _field_renderer_key = "check_list"
 
 
 @define_view
-class LabelRowCheckListView(FormLabelRowView, MultiValuesMixin[TValue]):
+class LabelRowCheckListView(FormLabelRowView, CheckListMixin[TValue]):
     """A row of a form with a label and a list of check boxes."""
 
     _field_renderer_key = "check_list"

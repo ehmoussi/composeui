@@ -32,6 +32,7 @@ not in the package: run them from a clone of the repository (see
   - [Tooltips](user-guide/building-views.md#tooltips)
   - [Forms and their fields](user-guide/building-views.md#forms-and-their-fields)
     - [A number's unit](user-guide/building-views.md#a-numbers-unit)
+    - [Choices in a row or a column](user-guide/building-views.md#choices-in-a-row-or-a-column)
   - [Check a form](user-guide/building-views.md#check-a-form)
   - [Compose views from mixins](user-guide/building-views.md#compose-views-from-mixins)
   - [The main view](user-guide/building-views.md#the-main-view)

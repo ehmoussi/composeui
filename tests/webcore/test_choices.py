@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     CheckListView,
+    Orientation,
     TreeNode,
 )
 from composeui.webcore._renderers.choices import WebRadioGroupRenderer
@@ -30,7 +31,13 @@ from composeui.webcore.webrenderer import (
 )
 from examples.webhello import Colour, GreetingStyle, HelloMainView
 from tests.buildings import SiteMainView, styled_site
-from tests.choices import Base, CheckedGroupMainView, ChoicesMainView, GroupMainView
+from tests.choices import (
+    Base,
+    CheckedGroupMainView,
+    ChoicesMainView,
+    GroupMainView,
+    OrientedMainView,
+)
 from tests.filters import FiltersMainView
 from tests.webcore.support import (
     _HOSTILE,
@@ -449,6 +456,32 @@ def test_replacing_the_values_rerenders_the_options(main_view: HelloMainView) ->
     radios = [attributes for tag, attributes in group.descendants if tag == "input"]
     assert [radio.get("value") for radio in radios] == ["CASUAL"]
     assert _selected(group) == []
+
+
+def _layout(html: str, element_id: str) -> str:
+    """Get how an element lays out its children: in a column, or in lines that wrap."""
+    classes = str(_element(html, element_id).attributes["class"]).split()
+    assert ("flex-col" in classes) != ("flex-wrap" in classes)
+    return "column" if "flex-col" in classes else "wrapped lines"
+
+
+def test_radio_buttons_and_check_boxes_stand_side_by_side_or_one_above_the_other() -> None:
+    view = OrientedMainView()
+    WebSession(view)
+    edge, hours = view.edge.renderer, view.hours.renderer
+    assert isinstance(edge, WebRenderer)
+    assert isinstance(hours, WebRenderer)
+    list_id = f"{hours.widget_id}-list"
+    assert _layout(edge.to_html(), edge.widget_id) == "wrapped lines"
+    assert _layout(hours.to_html(), list_id) == "wrapped lines"
+
+    # a change of the app's swaps each whole, laid out the other way
+    with collect_dirty() as dirty:
+        view.edge.orientation = Orientation.VERTICAL
+        view.hours.orientation = Orientation.VERTICAL
+    assert set(dirty) == {edge.widget_id, hours.widget_id}
+    assert _layout(edge.to_html(oob=True), edge.widget_id) == "column"
+    assert _layout(hours.to_html(oob=True), list_id) == "column"
 
 
 def test_a_disabled_radio_group_disables_every_radio(main_view: HelloMainView) -> None:

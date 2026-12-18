@@ -13,9 +13,13 @@ from composeui.core.view import (
     FormView,
     HorizontalView,
     LabelRowComboBoxView,
+    LabelRowInputView,
     LabelRowMultiComboBoxView,
+    LabelRowRadioGroupView,
     LabelView,
     MainView,
+    Orientation,
+    RadioGroupView,
     child,
     define_view,
 )
@@ -141,3 +145,41 @@ class CompactMainView(MainView):
     app_title = "Compact"
 
     controls: CompactControls = child(CompactControls)
+
+
+@define_view
+class OrientedMainView(MainView):
+    """A radio group and a check list, laid out side by side or one above the other."""
+
+    edge: RadioGroupView[str] = child(
+        RadioGroupView,
+        values={"Normal": "normal", "Chamfer": "chamfer", "Fillet": "fillet"},
+        value="chamfer",
+    )
+    hours: CheckListView[int] = child(
+        CheckListView,
+        values={"Morning": 9, "Noon": 12, "Evening": 19},
+        selected=[12],
+        orientation=Orientation.HORIZONTAL,
+    )
+
+
+@define_view
+class ElementForm(FormView):
+    """A form with a group of radio buttons that wraps in a narrow window, and a field after it."""
+
+    element: LabelRowRadioGroupView[str] = child(
+        LabelRowRadioGroupView,
+        label="Element",
+        values={
+            f"{order} elements": order.lower()
+            for order in ("Linear", "Quadratic", "Cubic", "Quartic", "Quintic")
+        },
+        value="linear",
+    )
+    name: LabelRowInputView = child(LabelRowInputView, label="Name")
+
+
+@define_view
+class ElementFormMainView(MainView):
+    form: ElementForm = child(ElementForm)

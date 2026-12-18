@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, Union
 
 from qtpy.QtCore import Qt, Signal, Slot
 from qtpy.QtWidgets import (
@@ -20,13 +20,15 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import override
 
+from composeui.qtcore.widgets.qflowlayout import QFlowLayout
+
 if TYPE_CHECKING:
     from qtpy.QtCore import QPoint
-    from qtpy.QtGui import QMouseEvent
+    from qtpy.QtGui import QMouseEvent, QResizeEvent
 
     from composeui.core._views.choices import ChoicesShown
 
-#: the rows a check list shows before it scrolls
+#: the rows, or the lines of boxes side by side, that a check list shows before it scrolls
 _MAX_ROWS = 10
 
 
@@ -40,6 +42,9 @@ class _RowCheckBox(QCheckBox):
 
 class QCheckList(QWidget):
     """A list of check boxes, with a search field and a check-all box above it.
+
+    The boxes are one above the other, or side by side (`set_vertical`), wrapping onto
+    the next line when the row is full.
 
     Each choice is a `QCheckBox`, which a click on its text toggles too. One group reports
     the clicks of them all, as a long list would take a connection per box otherwise. Its
@@ -58,8 +63,8 @@ class QCheckList(QWidget):
         self.check_all = QCheckBox()
         self._group = QButtonGroup(self)
         self._group.setExclusive(False)
-        self._rows_layout = QVBoxLayout()
-        self._rows_layout.setContentsMargins(0, 0, 0, 0)
+        self._is_vertical = True
+        self._rows_layout: Union[QVBoxLayout, QFlowLayout] = self._make_rows_layout()
         rows = QWidget()
         rows.setLayout(self._rows_layout)
         self._scroll = QScrollArea()
@@ -86,6 +91,38 @@ class QCheckList(QWidget):
         self.check_all.clicked.connect(self.all_clicked)
         self.search_field.textEdited.connect(self.searched)
 
+    def _make_rows_layout(self) -> Union[QVBoxLayout, QFlowLayout]:
+        if self._is_vertical:
+            layout = QVBoxLayout()
+            layout.setContentsMargins(0, 0, 0, 0)
+            return layout
+        return QFlowLayout()
+
+    def _add_box(self, box: QCheckBox) -> None:
+        if isinstance(self._rows_layout, QFlowLayout):
+            self._rows_layout.insert_widget(self._rows_layout.count(), box)
+        else:
+            self._rows_layout.addWidget(box)
+
+    def set_vertical(self, is_vertical: bool) -> None:
+        """Put the boxes one above the other, or side by side."""
+        if is_vertical == self._is_vertical:
+            return
+        self._is_vertical = is_vertical
+        for box in self.boxes:
+            self._rows_layout.removeWidget(box)  # the old layout places them no more
+        self._rows_layout = self._make_rows_layout()
+        rows = QWidget()
+        rows.setLayout(self._rows_layout)
+        rows.setAutoFillBackground(False)
+        for box in self.boxes:
+            self._add_box(box)  # the same boxes: they keep their state
+        old = self._scroll.takeWidget()
+        assert old is not None  # the list always holds its rows
+        self._scroll.setWidget(rows)
+        old.deleteLater()
+        self._fit_height()
+
     def show_choices(self, shown: ChoicesShown) -> None:
         """Show the choices that the search shows, and which are checked."""
         # the labels too: an int's key is its position, which new values keep
@@ -107,12 +144,26 @@ class QCheckList(QWidget):
         for index, (_key, label) in enumerate(self._rows):
             box = _RowCheckBox(label)
             self._group.addButton(box, index)
-            self._rows_layout.addWidget(box)
+            self._add_box(box)
             self.boxes.append(box)
-        # as high as its rows, up to `_MAX_ROWS` of them, then it scrolls
-        spacing = self._rows_layout.spacing()
+        self._fit_height()
+
+    def _fit_height(self) -> None:
+        """Make the list as high as its rows, up to `_MAX_ROWS` of them, then it scrolls."""
+        spacing = max(self._rows_layout.spacing(), 0)
         heights = [box.sizeHint().height() + spacing for box in self.boxes[:_MAX_ROWS]]
-        self._scroll.setFixedHeight(max(sum(heights) - spacing, 0))
+        height = max(sum(heights) - spacing, 0)
+        if isinstance(self._rows_layout, QFlowLayout):
+            # the lines that the boxes take at the list's width
+            width = self._scroll.viewport().width()
+            height = min(height, self._rows_layout.heightForWidth(width))
+        self._scroll.setFixedHeight(height)
+
+    @override
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if not self._is_vertical:
+            self._fit_height()  # a narrower list wraps its boxes onto more lines
 
     def set_all_checked(self, is_checked: Optional[bool]) -> None:
         """Show the check-all box checked, unchecked, or partly (None)."""

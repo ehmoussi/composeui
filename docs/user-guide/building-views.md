@@ -395,7 +395,7 @@ The fields:
 | `SavePathInputView` | `text`, and `path` (see [Save path input](widgets.md#save-path-input)) | Types or picks a file to save |
 | `CheckBoxView` | `is_checked`, with its `text` beside the box | Checks or unchecks the box (`toggled`) |
 | `SwitchView` | `is_checked`, with its `text` beside the switch (see [Switch](widgets.md#switch)) | Turns the switch on or off (`toggled`) |
-| `RadioGroupView` | `value`, one of `values` | Picks one of a few choices |
+| `RadioGroupView` | `value`, one of `values` (see [Choices in a row or a column](#choices-in-a-row-or-a-column)) | Picks one of a few choices |
 | `ComboBoxView` | `value`, one of `values` (see [Drop-down list with a search](widgets.md#drop-down-list-with-a-search)) | Picks one choice in a drop-down list |
 | `CheckListView` | `selected`, some of `values` (see [Choices of several values](widgets.md#choices-of-several-values)) | Checks several choices in a list |
 | `MultiComboBoxView` | `selected`, some of `values` | Checks several choices in a drop-down list |
@@ -488,6 +488,49 @@ class AntennaForm(FormView):
 To read a value with its unit, such as "4 GB" or "4096 MB", use a
 [`ParsedInputView`](widgets.md#text-read-by-the-app).
 
+### Choices in a row or a column
+
+A `RadioGroupView` and a `CheckListView` lay out their choices as their `orientation` says:
+`Orientation.HORIZONTAL` puts them side by side, and `Orientation.VERTICAL` one above the other.
+Their row views have it too:
+
+```python
+from composeui.core.view import (
+    LabelRowCheckListView,
+    LabelRowRadioGroupView,
+    Orientation,
+    VerticalView,
+    child,
+    define_view,
+)
+
+
+@define_view
+class MeshForm(VerticalView):
+    element: LabelRowRadioGroupView[str] = child(
+        LabelRowRadioGroupView,
+        label="Element",
+        values={"Linear": "linear", "Quadratic": "quadratic"},
+        value="linear",
+        orientation=Orientation.VERTICAL,
+    )
+    groups: LabelRowCheckListView[str] = child(
+        LabelRowCheckListView,
+        label="Groups",
+        values={"Inlet": "inlet", "Outlet": "outlet", "Wall": "wall"},
+        orientation=Orientation.HORIZONTAL,
+    )
+```
+
+- **The defaults.** A radio group is side by side, and a check list one above the other.
+- **Side by side.** The choices wrap onto the next line when the row is full, on every backend.
+  A check list keeps its search field and its check-all box above its choices.
+- **In code.** Code can change `orientation` at any time: the choices move, and the user's choice
+  stays. A study does not save `orientation`.
+- **On each backend.** Qt and the web lay out the same boxes either way. Textual shows a
+  `RadioSet` either way, and a check list side by side as `Checkbox`es instead of its
+  `SelectionList`.
+
 ## Check a form
 
 A check is a function without arguments. It returns an error message, or `None` when the
@@ -525,8 +568,9 @@ You can compose a view by mixing traits. For example, `LabelRowFloatInputView` c
 `FormLabelRowView` and `FloatInputMixin`. The mixins of `composeui.core.view` are the available
 building blocks: `InputMixin`, `FloatInputMixin`, `IntInputMixin`, `ParsedInputMixin`,
 `DateInputMixin`, `DateRangeInputMixin`, `FilePathInputMixin`, `SliderMixin`, `FloatSliderMixin`,
-`RangeSliderMixin`, `FloatRangeSliderMixin`, `CheckBoxMixin`, `ValuesGroupMixin`, `ComboBoxMixin`,
-`MultiValuesMixin`, `TableMixin`, `LogMixin`, `LabelMixin`, and `MarkdownMixin`.
+`RangeSliderMixin`, `FloatRangeSliderMixin`, `CheckBoxMixin`, `RadioGroupMixin`, `ComboBoxMixin`,
+`CheckListMixin`, `MultiComboBoxMixin`, `TableMixin`, `LogMixin`, `LabelMixin`, and
+`MarkdownMixin`.
 
 Larger views have sections of their own:
 

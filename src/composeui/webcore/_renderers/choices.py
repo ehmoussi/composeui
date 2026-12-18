@@ -6,12 +6,12 @@ import json
 from typing import TYPE_CHECKING, Any, Callable, TypeVar, cast
 
 from markupsafe import Markup
-from typing_extensions import override
+from typing_extensions import assert_never, override
 
 from composeui.core._views.base import emit_if_made
 from composeui.core._views.choices import walk_tree
 from composeui.core.renderer import ViewLike
-from composeui.core.view import TreeView
+from composeui.core.view import Orientation, TreeView
 from composeui.webcore.changes import _DIRTY
 from composeui.webcore.markup import Html
 
@@ -91,9 +91,25 @@ class _WebValuesRenderer(WebRenderer[ValuesViewLike[TValue]], Generic[TValue]):
         ).format(self.widget_id, self.widget_id)
 
 
+def _is_vertical(orientation: Orientation) -> bool:
+    if orientation is Orientation.HORIZONTAL:
+        return False
+    if orientation is Orientation.VERTICAL:
+        return True
+    assert_never(orientation)
+
+
+class RadioGroupViewLike(ValuesViewLike[TValue], Protocol):
+    orientation: Orientation
+
+
 class WebRadioGroupRenderer(_WebValuesRenderer[TValue]):
     _role = "radio_group"
     is_labelable = False
+
+    def __init__(self, view: RadioGroupViewLike[TValue]) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher["orientation"] = self._mark_dirty
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
@@ -115,12 +131,15 @@ class WebRadioGroupRenderer(_WebValuesRenderer[TValue]):
             )
             for key, label in self._view.options
         )
+        # a radio group's view: a combo box, the other view of the base, has no orientation
+        orientation = cast("RadioGroupViewLike[TValue]", self._view).orientation
         return Html(
-            '<div {root_attributes}{row_attributes} role="radiogroup" class="flex flex-wrap gap-x-6'
-            ' gap-y-2">{options}</div>'
+            '<div {root_attributes}{row_attributes} role="radiogroup" class="{layout}">'
+            "{options}</div>"
         ).format(
             root_attributes=self._root_attributes(oob=oob),
             row_attributes=self._row_attributes(),
+            layout=_VERTICAL_CLASS if _is_vertical(orientation) else _HORIZONTAL_CLASS,
             options=options,
         )
 
@@ -374,6 +393,10 @@ class MultiValuesViewLike(ViewLike, Protocol):
     def check_all(self, *, is_checked: bool) -> bool: ...
 
 
+#: the layout of the choices of a radio group or a check list, one above the other
+_VERTICAL_CLASS = "flex flex-col gap-1"
+#: the layout of the choices side by side, wrapping onto the next line when the row is full
+_HORIZONTAL_CLASS = "flex flex-wrap gap-x-6 gap-y-2"
 #: the class of a tree's lists of nodes: clipped to a pane too narrow for them, the focus
 #: rings at their edges left whole
 _TREE_CLASS = "flex flex-col gap-0.5 overflow-clip [overflow-clip-margin:4px]"
@@ -389,7 +412,11 @@ _CHOICES_ATTRIBUTES = (
 )
 
 
-class WebCheckListRenderer(WebRenderer[MultiValuesViewLike]):
+class CheckListViewLike(MultiValuesViewLike, Protocol):
+    orientation: Orientation
+
+
+class _WebChoicesRenderer(WebRenderer[MultiValuesViewLike]):
     """A list of check boxes, with a search field and a check-all box, each posting its change.
 
     A box posts its key and its state, not a flip, and so does the check-all box: a post
@@ -399,7 +426,6 @@ class WebCheckListRenderer(WebRenderer[MultiValuesViewLike]):
     A change of the app's swaps the whole.
     """
 
-    _role = "check_list"
     is_labelable = False
 
     def __init__(self, view: MultiValuesViewLike) -> None:
@@ -532,9 +558,18 @@ class WebCheckListRenderer(WebRenderer[MultiValuesViewLike]):
             for key, label, is_checked in shown.options
         )
         return Html(
-            '<div id="{widget_id}-list" class="flex max-h-96 flex-col gap-1 overflow-y-auto"'
-            "{oob}>{boxes}</div>"
-        ).format(widget_id=self.widget_id, oob=self._oob(oob=oob), boxes=boxes)
+            '<div id="{widget_id}-list" class="max-h-96 overflow-y-auto {layout}"{oob}>'
+            "{boxes}</div>"
+        ).format(
+            widget_id=self.widget_id,
+            layout=_VERTICAL_CLASS if self._is_vertical() else _HORIZONTAL_CLASS,
+            oob=self._oob(oob=oob),
+            boxes=boxes,
+        )
+
+    def _is_vertical(self) -> bool:
+        """Get whether the boxes are one above the other: a drop-down list's always are."""
+        return True
 
     def _summary_html(self, _shown: ChoicesShown, *, oob: bool) -> Markup:
         """Render what a closed drop-down list shows: a check list has none."""
@@ -571,7 +606,21 @@ class WebCheckListRenderer(WebRenderer[MultiValuesViewLike]):
             self._view.selected_changed.emit(self._view.selected)
 
 
-class WebMultiComboBoxRenderer(WebCheckListRenderer):
+class WebCheckListRenderer(_WebChoicesRenderer):
+    """A list of check boxes, one above the other or side by side (`orientation`)."""
+
+    _role = "check_list"
+
+    def __init__(self, view: CheckListViewLike) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher["orientation"] = self._mark_dirty
+
+    @override
+    def _is_vertical(self) -> bool:
+        return _is_vertical(cast("CheckListViewLike", self._view).orientation)
+
+
+class WebMultiComboBoxRenderer(_WebChoicesRenderer):
     """A drop-down list of check boxes: daisyUI's dropdown, open while the focus is in it."""
 
     _role = "multi_combobox"

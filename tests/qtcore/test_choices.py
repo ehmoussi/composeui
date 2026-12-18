@@ -15,11 +15,13 @@ from qtpy.QtWidgets import (
     QRadioButton,
     QTreeWidget,
     QTreeWidgetItem,
+    QWidget,
 )
 
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     NodeMark,
+    Orientation,
     TreeNode,
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
@@ -28,7 +30,13 @@ from composeui.qtcore.widgets.qsearchtree import QSearchTree
 from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox
 from examples.pipeform import EdgeType, PipeMainView
 from tests.buildings import SiteMainView, styled_site
-from tests.choices import Base, ChoicesMainView, GroupMainView
+from tests.choices import (
+    Base,
+    ChoicesMainView,
+    ElementFormMainView,
+    GroupMainView,
+    OrientedMainView,
+)
 from tests.filters import FiltersMainView
 
 if TYPE_CHECKING:
@@ -100,7 +108,9 @@ def test_radio_buttons_sit_together_at_the_start_of_their_row(qtbot: QtBot) -> N
     # each next to the one before, at its own width, not spread over the row: the stretch
     # after them takes the rest. Not a share of the row: the text's width differs between
     # systems' fonts.
-    layout = edge_widget.layout()
+    holder = buttons[0].parentWidget()
+    assert holder is not None
+    layout = holder.layout()
     assert layout is not None
     for before, after in zip(buttons, buttons[1:]):
         assert after.x() == before.geometry().right() + 1 + layout.spacing()
@@ -108,6 +118,109 @@ def test_radio_buttons_sit_together_at_the_start_of_their_row(qtbot: QtBot) -> N
         button.sizeHint().width() for button in buttons
     ]
     assert buttons[-1].geometry().right() < edge_widget.width() - 1
+
+
+def _lines(widgets: list[QWidget]) -> list[list[str]]:
+    """Get the texts of `widgets` line by line, as laid out: a line per top."""
+    tops = sorted({widget.y() for widget in widgets})
+    return [
+        [_text(widget) for widget in sorted(widgets, key=QWidget.x) if widget.y() == top]
+        for top in tops
+    ]
+
+
+def _text(widget: QWidget) -> str:
+    assert isinstance(widget, (QRadioButton, QCheckBox))
+    return widget.text()
+
+
+def test_radio_buttons_wrap_onto_the_next_line_or_stand_one_above_the_other(
+    qtbot: QtBot,
+) -> None:
+    view = OrientedMainView()
+    view.render(RendererType.QT)
+    group = _widget(view.edge)
+    qtbot.addWidget(group)
+    group.show()
+    buttons: list[QWidget] = list(group.findChildren(QRadioButton))
+    one_line = sum(button.sizeHint().width() for button in buttons) + 40
+    group.resize(one_line, group.heightForWidth(one_line))
+    qtbot.waitUntil(lambda: _lines(buttons) == [["Normal", "Chamfer", "Fillet"]])
+
+    two_lines = buttons[0].sizeHint().width() + buttons[1].sizeHint().width() + 10
+    group.resize(two_lines, group.heightForWidth(two_lines))
+    qtbot.waitUntil(lambda: _lines(buttons) == [["Normal", "Chamfer"], ["Fillet"]])
+
+    view.edge.orientation = Orientation.VERTICAL
+    group.resize(one_line, group.sizeHint().height())
+    # the same buttons, the user's choice kept
+    qtbot.waitUntil(lambda: _lines(buttons) == [["Normal"], ["Chamfer"], ["Fillet"]])
+    assert [button.isChecked() for button in group.findChildren(QRadioButton)] == [
+        False,
+        True,
+        False,
+    ]
+    view.edge.orientation = Orientation.HORIZONTAL
+    qtbot.waitUntil(lambda: _lines(buttons) == [["Normal", "Chamfer", "Fillet"]])
+
+
+def test_a_radio_group_in_a_form_is_as_high_as_its_lines_or_its_column(qtbot: QtBot) -> None:
+    view = ElementFormMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.setMinimumSize(0, 0)
+    window.resize(720, 480)
+    window.show()
+    qtbot.waitExposed(window)
+    group = _field_widget(view.form.element)
+    name = _field_widget(view.form.name)
+    buttons: list[QWidget] = list(group.findChildren(QRadioButton))
+
+    def in_sight() -> bool:
+        return all(button.visibleRegion().boundingRect() == button.rect() for button in buttons)
+
+    def just_above_name() -> bool:
+        # the next field right below the buttons: no spare height between them
+        bottom = max(button.mapTo(window, button.rect().bottomLeft()).y() for button in buttons)
+        return 0 <= name.mapTo(window, QPoint(0, 0)).y() - bottom < buttons[0].height()
+
+    # each change gives the form's row another height: each time, every button in sight
+    view.form.element.orientation = Orientation.VERTICAL
+    qtbot.waitUntil(lambda: len(_lines(buttons)) == len(buttons) and in_sight())
+    assert just_above_name()
+    view.form.element.orientation = Orientation.HORIZONTAL
+    qtbot.waitUntil(lambda: 1 < len(_lines(buttons)) < len(buttons) and in_sight())
+    assert just_above_name()
+    window.resize(240, 480)  # narrower than two buttons
+    qtbot.waitUntil(lambda: len(_lines(buttons)) == len(buttons) and in_sight())
+    assert just_above_name()
+
+
+def test_a_check_list_side_by_side_wraps_its_boxes_and_grows_to_show_each_line(
+    qtbot: QtBot,
+) -> None:
+    view = OrientedMainView()
+    view.render(RendererType.QT)
+    check_list = _widget(view.hours)
+    assert isinstance(check_list, QCheckList)
+    qtbot.addWidget(check_list)
+    check_list.show()
+    boxes: list[QWidget] = list(check_list.boxes)
+    one_line = sum(box.sizeHint().width() for box in boxes) + 60
+    check_list.resize(one_line, 300)
+    qtbot.waitUntil(lambda: _lines(boxes) == [["Morning", "Noon", "Evening"]])
+    one_line_height = check_list.sizeHint().height()
+
+    check_list.resize(boxes[0].sizeHint().width() + boxes[1].sizeHint().width() + 20, 300)
+    qtbot.waitUntil(lambda: _lines(boxes) == [["Morning", "Noon"], ["Evening"]])
+    # taller by a line, which is in sight, not scrolled out of it
+    qtbot.waitUntil(lambda: check_list.sizeHint().height() > one_line_height)
+    assert boxes[2].visibleRegion().boundingRect() == boxes[2].rect()
+
+    view.hours.orientation = Orientation.VERTICAL
+    qtbot.waitUntil(lambda: _lines(boxes) == [["Morning"], ["Noon"], ["Evening"]])
+    assert [box.isChecked() for box in check_list.boxes] == [False, True, False]
 
 
 def _tree_item(tree: QTreeWidget, *labels: str) -> QTreeWidgetItem:

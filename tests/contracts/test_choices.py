@@ -13,6 +13,7 @@ from composeui.core.view import (
     ComboBoxView,
     MainView,
     MultiComboBoxView,
+    Orientation,
     RadioGroupView,
     TreeNode,
     TreeView,
@@ -81,6 +82,16 @@ class _HoursMainView(MainView):
     hours: CheckListView[int] = Factory(
         lambda: CheckListView[int](
             values={"Early morning": 5, "Morning": 9, "Noon": 12, "Evening": 19}, has_search=True
+        )
+    )
+
+
+@define_view
+class _HoursInRowMainView(MainView):
+    hours: CheckListView[int] = Factory(
+        lambda: CheckListView[int](
+            values={"Early morning": 5, "Morning": 9, "Noon": 12, "Evening": 19},
+            orientation=Orientation.HORIZONTAL,
         )
     )
 
@@ -215,7 +226,7 @@ def _checks(field: Any, chosen: list[object]) -> list[tuple[str, bool]]:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("main_view", [_HoursMainView, _BasesMainView])
+@pytest.mark.parametrize("main_view", [_HoursMainView, _HoursInRowMainView, _BasesMainView])
 async def test_a_choice_of_several_reports_the_user_s_checks_not_the_code_s(
     driver: Driver, main_view: type[MainView]
 ) -> None:

@@ -511,14 +511,17 @@ assert filters.hours.selected == [9, 12, 19]
   and `empty_text` ("None") for none.
 - **In a study.** A study saves `selected` by the keys of the values, as it saves a choice of one.
   A value that is gone when the study opens is left out, with a warning in the log.
+- **In a row.** A check list's choices are one above the other. With
+  `orientation=Orientation.HORIZONTAL`, they are side by side (see
+  [Choices in a row or a column](building-views.md#choices-in-a-row-or-a-column)).
 
 Each has its row views: `RowCheckListView`, `LabelRowCheckListView`, `RowMultiComboBoxView`, and
 `LabelRowMultiComboBoxView`.
 
 - **Qt** shows a check list as `QCheckBox`es, under a search field and a check-all box. Past ten
   choices, the list scrolls. A multi-combobox is a button with the list in its menu.
-- **Textual** shows a `SelectionList`. The check-all box shows a dash while partly checked. A
-  multi-combobox is a collapsible, titled with its summary.
+- **Textual** shows a `SelectionList`, or `Checkbox`es side by side. The check-all box shows a
+  dash while partly checked. A multi-combobox is a collapsible, titled with its summary.
 - **The web** shows daisyUI check boxes. A multi-combobox is a daisyUI dropdown, which stays open
   while the focus is in it, also when the app changes the choice as the user checks a box.
   Escape closes it.

@@ -123,6 +123,15 @@ class LogType(enum.Enum):
     INFO = enum.auto()
 
 
+class Orientation(enum.Enum):
+    """How a view lays out its parts: a splitter its panes, a radio group its choices."""
+
+    #: side by side, in a row
+    HORIZONTAL = enum.auto()
+    #: one above the other, in a column
+    VERTICAL = enum.auto()
+
+
 class Tone(enum.Enum):
     """What a badge or a frame says, which gives its color in the theme, e.g. a run's state."""
 

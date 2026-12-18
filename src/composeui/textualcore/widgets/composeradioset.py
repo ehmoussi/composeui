@@ -1,11 +1,16 @@
 from __future__ import annotations
 
-from typing import Generic, Optional, TypeVar
+from typing import TYPE_CHECKING, Generic, Optional, TypeVar
 
 from textual.content import Content
 from textual.widgets import RadioButton, RadioSet
+from typing_extensions import override
 
 from composeui.core.signal import Signal
+from composeui.textualcore.widgets.composeflow import FlowLayout
+
+if TYPE_CHECKING:
+    from textual.layout import Layout
 
 TValue = TypeVar("TValue")
 
@@ -17,10 +22,18 @@ class ComposeRadioSet(RadioSet, Generic[TValue]):
     widget itself first; a renderer isn't part of the DOM, so it can't bind to that
     directly. Re-emitting it through a plain composeui `Signal` lets
     `TextualRadioGroupRenderer` connect like it would to any other composeui signal.
+
+    Its buttons are side by side, wrapping onto the next line when the row is full, or
+    one above the other (`set_vertical`).
     """
 
-    # a form row's field while the row is invalid (see `ROW_INVALID_CLASS`)
+    # its buttons side by side, each as wide as its label (`set_vertical`), and a form row's
+    # field while the row is invalid (see `ROW_INVALID_CLASS`)
     DEFAULT_CSS = """
+    ComposeRadioSet.-horizontal > RadioButton {
+        width: auto;
+        margin-right: 2;
+    }
     ComposeRadioSet.-row-invalid {
         border: tall $error 60%;
         &:focus {
@@ -33,6 +46,19 @@ class ComposeRadioSet(RadioSet, Generic[TValue]):
         self._values: dict[str, TValue] = dict(values)
         super().__init__(*(RadioButton(Content(label)) for label in self._values))
         self.value_changed: Signal[Optional[TValue]] = Signal()
+        self._flow = FlowLayout()
+        self.add_class("-horizontal")
+
+    @property
+    @override
+    def layout(self) -> Layout:
+        # Textual finds a layout set in the styles by name, among its own
+        return self._flow if self.has_class("-horizontal") else super().layout
+
+    def set_vertical(self, is_vertical: bool) -> None:
+        """Put the buttons one above the other, or side by side."""
+        self.set_class(not is_vertical, "-horizontal")
+        self.refresh(layout=True)
 
     def set_values(self, values: dict[str, TValue]) -> None:
         """Rebuild the radio buttons for a new set of options."""
