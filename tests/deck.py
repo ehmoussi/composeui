@@ -137,6 +137,7 @@ class _DeckDialogContent(VerticalView):
     script: TextEditorView = child(
         TextEditorView, text=SCRIPT, export_filename="run.sh", is_read_only=True
     )
+    redraw: ButtonView = child(ButtonView, text="Redraw the flow")
 
 
 @define_view
@@ -153,8 +154,9 @@ class _DeckMenu(Menu):
 class DialogDeckMainView(MainView):
     """A dialog holding views that enlarge, and a chart that enlarges under it.
 
-    The dialog holds a text editor, a chart and a table of runs, which enlarge, and a script,
-    read only. Edit, or its action of the Run menu, opens it, also over the chart enlarged.
+    The dialog holds a text editor, a chart and a table of runs, which enlarge, a script, read
+    only, and a button that draws the flow chart under it again. Edit, or its action of the Run
+    menu, opens it, also over the chart enlarged.
     """
 
     app_title = "Deck dialog"
@@ -177,3 +179,7 @@ class DialogDeckMainView(MainView):
         super().__attrs_post_init__()
         self.show.clicked.connect(self.dialog.open)
         self.deck_menu.edit.triggered.connect(self.dialog.open)
+        self.dialog.content.redraw.clicked.connect(self._redraw_flow)
+
+    def _redraw_flow(self) -> None:
+        self.chart.series = [Series.line("Flow", [0, 1, 2], [3.0, 4.0, 5.0])]

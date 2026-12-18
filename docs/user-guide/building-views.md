@@ -334,6 +334,7 @@ it, has the focus, the `f` key enlarges it, and the footer shows the key. A fiel
 key, such as a text editor's text, keeps it. Textual shows no map or mesh view. The web shows an
 "Enlarge" button in the view's header, and draws the view over the whole window. The focus stays in
 the enlarged view: Tab past its last control goes to its first, and Shift+Tab back to its last.
+Drawn again while a dialog is open over it, the view goes back to its place, under the dialog.
 
 ## Tooltips
 

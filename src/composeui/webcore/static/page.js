@@ -1276,8 +1276,17 @@
       return;
     }
     putBack();  // the element swapped out, hidden, or no longer in the page
-    // its view drawn again: the new element, where the swap left it, goes over the page
-    if (stays) enlarge(/** @type {HTMLElement} */ (element));
+    // its view drawn again: the new element, where the swap left it, goes over the page. Not
+    // over a dialog opened over the view, which it would hide: the view stays in its place
+    if (stays && !isUnderDialog(/** @type {HTMLElement} */ (element))) {
+      enlarge(/** @type {HTMLElement} */ (element));
+    }
+  }
+  /** @param {HTMLElement} element */
+  function isUnderDialog(element) {
+    return Array.prototype.some.call(document.querySelectorAll("dialog:modal"), function (dialog) {
+      return !/** @type {Element} */ (dialog).contains(element);
+    });
   }
   document.addEventListener("click", function (event) {
     var button = /** @type {Element} */ (event.target).closest("[data-enlarge]");
