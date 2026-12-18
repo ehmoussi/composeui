@@ -55,6 +55,8 @@ backends' modules included, can change in any release without an entry here.
 - On the web, the first Escape in a text editor in a dialog no longer closes the dialog: as
   outside a dialog, it lets Tab move the focus out of the text, and the next Escape closes the
   dialog.
+- On the web, Escape puts a view enlarged in a dialog back in its place, and the dialog stays
+  open, also at an Escape in a field of the view. Before, Escape closed the dialog.
 
 ## [0.5.0] - 2026-12-17
 
