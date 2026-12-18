@@ -5800,6 +5800,29 @@ def test_tab_goes_around_an_enlarged_view_never_to_a_control_under_it(
     context.close()
 
 
+def test_an_enlarged_view_drawn_again_under_a_dialog_goes_back_under_it(
+    browser: Browser, dialog_deck_base_url: str
+) -> None:
+    context = browser.new_context(base_url=dialog_deck_base_url)
+    page = context.new_page()
+    page.goto("/")
+    chart = page.locator("[data-enlargeable]").filter(has_text="Flow")
+    chart.get_by_role("button", name="Enlarge").click()
+    with _posted(page):
+        page.keyboard.press("Alt+Shift+KeyE")  # Edit the run, from the Run menu
+    dialog = page.get_by_role("dialog")
+    redraw = dialog.get_by_role("button", name="Redraw the flow")
+
+    with _posted(page):
+        redraw.click()  # the chart under the dialog, drawn again
+
+    expect(chart.get_by_role("button", name="Enlarge")).to_be_visible()
+    with _posted(page):
+        redraw.click()  # still on top: Playwright clicks only a button that nothing covers
+    expect(dialog).to_be_visible()
+    context.close()
+
+
 def test_a_read_only_text_editor_is_left_with_tab(browser: Browser) -> None:
     with _serve(WebApplication(build_main_view=_read_only_deck).create_starlette_app()) as url:
         context = browser.new_context(base_url=url)
