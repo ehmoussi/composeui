@@ -1325,6 +1325,34 @@
     event.preventDefault();
     putBack();
   });
+  /* the focus stays in the enlarged view: Tab past its last control goes to its first, and
+     Shift+Tab before its first to its last, never to a control hidden under it, which would
+     act on the focus, e.g. a drop-down list that tells the app it opened. A text editor's text
+     takes Tab, to indent, until an Escape lets it leave. A dialog opened over the view keeps
+     the focus: as a modal, it makes the view inert */
+  var TABBABLE = 'a[href], button, input:not([type="hidden"]), select, textarea, [tabindex],'
+    + " [contenteditable]";
+  /** @param {HTMLElement} element @returns {HTMLElement[]} */
+  function tabbables(element) {
+    return Array.prototype.filter.call(element.querySelectorAll(TABBABLE), function (control) {
+      var shown = /** @type {HTMLElement} */ (control);
+      return shown.tabIndex >= 0 && !shown.matches(":disabled")
+        && shown.getClientRects().length > 0;
+    });
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Tab" || enlarged === null || event.defaultPrevented) return;
+    var target = /** @type {Element} */ (event.target);
+    if (target instanceof HTMLTextAreaElement && "textEditor" in target.dataset
+        && !target.readOnly && !("leaving" in target.dataset)) return;
+    // never empty: the view has its button
+    var controls = tabbables(enlarged.element);
+    var first = /** @type {HTMLElement} */ (controls[0]);
+    var last = /** @type {HTMLElement} */ (controls[controls.length - 1]);
+    if (target !== (event.shiftKey ? first : last)) return;
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  });
   /* at the swap, whose `hidden` attribute is final, which htmx doesn't settle. Once settled
      too, as a last check. */
   document.addEventListener("htmx:afterSwap", syncEnlarged);

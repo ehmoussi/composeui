@@ -114,6 +114,7 @@ from tests.deck import (
     DeckMainView,
     DialogDeckMainView,
     EnlargeDeckMainView,
+    ListDeckMainView,
     ReadOnlyEnlargeDeckMainView,
     ScriptMainView,
 )
@@ -494,6 +495,13 @@ def enlarge_deck_base_url() -> Iterator[str]:
     """Serve an app editing a run's `.export` file in an editor that enlarges."""
     app = WebApplication(build_main_view=EnlargeDeckMainView).create_starlette_app()
     with _serve(app) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def list_deck_base_url() -> Iterator[str]:
+    """Serve an app editing a file in an editor that enlarges, over a drop-down list."""
+    with _serve(WebApplication(build_main_view=ListDeckMainView).create_starlette_app()) as url:
         yield url
 
 
@@ -5193,7 +5201,6 @@ def test_an_enlarged_console_keeps_its_search_and_whether_it_follows_its_end(
     page.set_viewport_size({"width": 900, "height": 700})
     page.goto("/")
     console = page.locator("pre")
-    run = page.get_by_role("button", name="Run")
     search = page.get_by_role("searchbox", name="Search")
     top = "box => box.scrollTop"
 
@@ -5204,9 +5211,9 @@ def test_an_enlarged_console_keeps_its_search_and_whether_it_follows_its_end(
         assert (console.evaluate("box => box.clientHeight") > 500) == tall
 
     def add_lines() -> None:
-        # by the keyboard: the enlarged console covers the button
+        # by the Run menu's key: the enlarged console covers the button, and keeps the focus
         with _posted(page):
-            run.press("Enter")
+            page.keyboard.press("Alt+Shift+KeyU")
 
     for step in (30, 60, 90):
         add_lines()
@@ -5759,6 +5766,36 @@ def test_escape_in_a_dialog_over_an_enlarged_view_closes_the_dialog_alone(
 
     expect(dialog).to_be_hidden()
     expect(chart.get_by_role("button", name="Restore")).to_be_visible()
+    context.close()
+
+
+def test_tab_goes_around_an_enlarged_view_never_to_a_control_under_it(
+    browser: Browser, list_deck_base_url: str
+) -> None:
+    context, editor = _enlarged_editor(browser, list_deck_base_url)
+    page = editor.page
+    posts: list[str] = []
+    page.on(
+        "request", lambda request: posts.append(request.url) if request.method == "POST" else None
+    )
+    field = editor.get_by_role("textbox", name="study.export")
+    search = editor.get_by_role("searchbox")
+    field.click()
+
+    with _posted(page):
+        field.press("Tab")  # the text's: it indents
+    expect(field).to_be_focused()
+    field.press("Escape")
+    field.press("Tab")  # past the text, the drop-down list lies under the editor
+    expect(search).to_be_focused()
+    search.press("Shift+Tab")  # before the search, the header's buttons do
+    expect(field).to_be_focused()
+
+    with _posted(page):  # a last post, after any that the list would have sent as it opened
+        field.press("x")
+    editor_url = field.get_attribute("hx-post")
+    assert editor_url is not None
+    assert [url for url in posts if not url.endswith(editor_url)] == []
     context.close()
 
 
