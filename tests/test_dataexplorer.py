@@ -21,7 +21,7 @@ from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import WebRenderer
 from examples import dataexplorer
 from examples.dataexplorer import DataExplorerMainView, size_text
-from tests.webcore.support import _page_tag
+from tests.webcore.support import LOCAL_SERVER, _page_tag
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -124,7 +124,9 @@ def test_a_user_uploads_a_dataset_filters_it_and_exports_the_rows_shown() -> Non
     app = ExplorerApp(build_main_view=DataExplorerMainView)
     dataset = b"base,count\n" + b"B02512,1\nB02764,2\n" * 5000
     with TestClient(
-        app.create_starlette_app(), headers={"Sec-Fetch-Site": "same-origin"}
+        app.create_starlette_app(),
+        base_url=LOCAL_SERVER,
+        headers={"Sec-Fetch-Site": "same-origin"},
     ) as client:
         page = client.get("/").text
         (main_view,) = views

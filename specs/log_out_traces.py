@@ -92,8 +92,11 @@ class _Run:
         self.mode = mode
         self.starlette: Starlette = _LogOutApp(mode).create_starlette_app()
         # what a browser sends from the app's page: a POST from elsewhere is refused
+        # at a local address: the server refuses the client's own name, ``testserver``
         self.client = TestClient(
-            self.starlette, headers={"Remote-User": "ada", "Sec-Fetch-Site": "same-origin"}
+            self.starlette,
+            base_url="http://127.0.0.1",
+            headers={"Remote-User": "ada", "Sec-Fetch-Site": "same-origin"},
         )
         self.browser = "app"
         self.lines: list[dict[str, Any]] = []

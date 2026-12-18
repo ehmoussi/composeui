@@ -777,6 +777,17 @@ Read this section before other people use the app, on a network or behind a reve
   kind is dropped when it loads, and an app's own code that sets one gets a `FilterError`.
   `filter_patterns` applies to the web only, and the variable to every backend. The values
   `false`, `0` and `no` also refuse them. An app does not start with a value that it cannot read.
+- **The server answers only the names that it knows.** It answers 400 to a request whose
+  address names another host than `localhost`, an IP address, or a name that the app allows.
+  Another site could otherwise point its own name at the server's address, and reach the app
+  from the user's browser (DNS rebinding). Before users open the app at a name, such as
+  `app.example.org` behind a reverse proxy or `mypc.local` on a network, allow that name. Set
+  `WebSettings(allowed_hosts=("app.example.org",))`, or set the environment variable
+  `COMPOSEUI_ALLOWED_HOSTS` to the names, separated by commas. The variable adds its names to
+  those of `allowed_hosts`, and a name given to `--host` is allowed too. Give each name without
+  its port. The name `*` allows every name, which lets other sites reach the app again. An app
+  does not start with a name that it cannot read. The server logs a request that it refuses,
+  with the name to allow, at most once every 10 seconds.
 - **Only the app's own pages change a session.** The server refuses a POST from another
   origin (403), as protection against cross-site request forgery. Another origin includes
   another port of the same host. The browser tells the origin in its `Sec-Fetch-Site`,
@@ -951,22 +962,25 @@ A `WebApplication` or a `WebModelApplication` takes the style as `style=`. The A
 
 The app serves plain HTTP. To give other users the app over HTTPS, put it behind a reverse
 proxy such as [nginx](https://nginx.org/), which holds the certificate. Run the app as one
-process, on its default address `127.0.0.1:8000`, so that only the proxy reaches it:
+process, on its default address `127.0.0.1:8000`, so that only the proxy reaches it. Allow the
+name that the users open, as
+[Serve the app to other users](#serve-the-app-to-other-users) explains. Without it, the server
+refuses every request that nginx sends (400):
 
 ```bash
-python app.py --backend web
+COMPOSEUI_ALLOWED_HOSTS=app.example.org python app.py --backend web
 ```
 
-If you do not trust all the users, also refuse the regular expressions of table filters, as
-[Serve the app to other users](#serve-the-app-to-other-users) explains:
+If you do not trust all the users, also refuse the regular expressions of table filters:
 
 ```bash
-COMPOSEUI_FILTER_PATTERNS=off python app.py --backend web
+COMPOSEUI_ALLOWED_HOSTS=app.example.org COMPOSEUI_FILTER_PATTERNS=off python app.py --backend web
 ```
 
 Keep the process running with your service manager, for example a systemd service. In a
-systemd service, set the variable with `Environment=COMPOSEUI_FILTER_PATTERNS=off`. Then
-give nginx a `server` block such as this one:
+systemd service, set each variable with an `Environment=` line, such as
+`Environment=COMPOSEUI_ALLOWED_HOSTS=app.example.org`. Then give nginx a `server` block such
+as this one:
 
 ```nginx
 server {
@@ -990,11 +1004,12 @@ server {
 Each line keeps a part of the app working:
 
 - **`proxy_set_header Host $http_host`** gives the app the address that the browser used,
-  with its port. Without it, nginx sends `127.0.0.1:8000`. With `$host`, the port is lost.
-  In both cases, the server refuses the actions of a browser that sends only an `Origin`
-  header (403), because the origin does not match the address that the app sees. Browsers
-  send `Sec-Fetch-Site` only over HTTPS and to `localhost`, so on plain HTTP this applies
-  to every action.
+  with its port. The app must allow its name, here `app.example.org`. Without this line, nginx
+  sends `127.0.0.1:8000`, an address that the server always answers: it can then no longer
+  refuse another site's name. With `$host`, the port is lost. In both cases, the server refuses
+  the actions of a browser that sends only an `Origin` header (403), because the origin does
+  not match the address that the app sees. Browsers send `Sec-Fetch-Site` only over HTTPS and
+  to `localhost`, so on plain HTTP this applies to every action.
 - **`proxy_set_header X-Forwarded-Proto $scheme`** tells the app that the browser used
   HTTPS. The server reads it only from the addresses in the `FORWARDED_ALLOW_IPS`
   environment variable, `127.0.0.1` by default. If nginx runs on another machine, set this

@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
 
 from tests.webcore.support import (
+    LOCAL_SERVER,
     _action_id,
     _Browser,
     _count,
@@ -103,14 +104,14 @@ def test_a_tab_s_address_opens_its_session_in_its_own_browser_only() -> None:
         {"Sec-Fetch-Site": "same-site"},
         {"Sec-Fetch-Site": "none"},
         {"Origin": "http://evil.example"},
-        {"Origin": "http://testserver:9000"},
+        {"Origin": "http://127.0.0.1:9000"},
         {"Origin": "null"},  # e.g. a sandboxed frame
         {"Referer": "http://evil.example/page"},
         {},  # nothing proves where it comes from
     ],
 )
 def test_a_post_from_another_origin_is_refused(app: _HelloApp, headers: dict[str, str]) -> None:
-    with TestClient(app.create_starlette_app()) as browser:
+    with TestClient(app.create_starlette_app(), base_url=LOCAL_SERVER) as browser:
         browser.get("/")  # the session's cookie, which the browser sends along anyway
         (main_view,) = app.session_views
         save = main_view.file_menu.save
@@ -145,12 +146,12 @@ def test_a_post_from_another_origin_is_refused(app: _HelloApp, headers: dict[str
     [
         {"Sec-Fetch-Site": "same-origin"},
         # older browsers: no Fetch Metadata, but the request's origin
-        {"Origin": "http://testserver"},
-        {"Referer": "http://testserver/"},
+        {"Origin": LOCAL_SERVER},
+        {"Referer": f"{LOCAL_SERVER}/"},
     ],
 )
 def test_a_post_from_the_app_s_own_page_is_served(app: _HelloApp, headers: dict[str, str]) -> None:
-    with TestClient(app.create_starlette_app()) as browser:
+    with TestClient(app.create_starlette_app(), base_url=LOCAL_SERVER) as browser:
         browser.get("/")
         (session_view,) = app.session_views
 
@@ -203,6 +204,7 @@ def test_every_response_carries_the_security_headers(app: _HelloApp, tmp_path: P
             browser.get("/_composeui/style/theme.css"),  # no theme
             browser.get("/_composeui/style/files/studio.css"),  # no style folder
             browser.post("/_composeui/state", headers={"Sec-Fetch-Site": "cross-site"}),  # refused
+            browser.get("/", headers={"Host": "attacker.example"}),  # another site's name: refused
             # a page of an ended session: a page that says its study wasn't saved
             browser.post("/_composeui/state/download", data={SESSION_TAG_FIELD: "ended"}),
             # a page of an older version, at an address gone: it reloads

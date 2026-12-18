@@ -98,9 +98,9 @@ def _answer(app: ASGIApp, headers: list[tuple[bytes, bytes]]) -> tuple[int, set[
         "raw_path": b"/",
         "query_string": b"",
         "root_path": "",
-        "headers": [(b"host", b"testserver"), *headers],
+        "headers": [(b"host", b"127.0.0.1"), *headers],
         "client": ("127.0.0.1", 50000),
-        "server": ("testserver", 80),
+        "server": ("127.0.0.1", 80),
     }
     sent: list[Message] = []
 

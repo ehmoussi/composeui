@@ -118,6 +118,11 @@ if TYPE_CHECKING:
     from composeui.core.application import WebSettings
 
 
+#: the address of the test client's server: the server refuses the client's own name,
+#: ``testserver``, as it refuses any name that it isn't given (`HostCheckMiddleware`)
+LOCAL_SERVER = "http://127.0.0.1"
+
+
 class _Browser(TestClient):
     """A client sending what a browser does from the app's own page: where it comes from.
 
@@ -125,7 +130,11 @@ class _Browser(TestClient):
     """
 
     def __init__(self, app: ASGIApp, headers: dict[str, str] | None = None) -> None:
-        super().__init__(app, headers={"Sec-Fetch-Site": "same-origin", **(headers or {})})
+        super().__init__(
+            app,
+            base_url=LOCAL_SERVER,
+            headers={"Sec-Fetch-Site": "same-origin", **(headers or {})},
+        )
 
 
 class _HelloApp(WebApplication[HelloMainView]):

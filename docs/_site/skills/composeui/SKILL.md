@@ -79,7 +79,10 @@ Run it with `composeui run app.py`, which reloads on a change, or with `python a
 With `composeui run`, a file that defines one `MainView` class needs no `run` call. A file with a
 model calls `run(HelloMainView, build_model=...)`. The web server's limits, such as how long an
 idle session lives, go to `run(..., web_settings=WebSettings(...))`, from
-`composeui.core.application`: not to class variables of a `WebApplication` subclass. The app's
+`composeui.core.application`: not to class variables of a `WebApplication` subclass. A web app
+that users open at a name other than `localhost` or an IP address, such as behind a reverse
+proxy, allows it with `WebSettings(allowed_hosts=("app.example.org",))` or the
+`COMPOSEUI_ALLOWED_HOSTS` environment variable: the server refuses other names (400). The app's
 colors and font, on every backend, go to `run(..., theme=Theme(...))`, from
 `composeui.core.theme`. The web page's stylesheets go to `run(..., web_style=WebStyle(...))`,
 from `composeui.core.webstyle`, and the Qt app's to `run(..., qt_style=QtStyle(...))`, from

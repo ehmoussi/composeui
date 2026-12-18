@@ -245,7 +245,9 @@ def test_a_web_server_s_new_process_runs_the_file_again(
 
     def serve(app: str, **_: object) -> None:
         # what uvicorn's new process does with it, without spawning one
-        with testclient.TestClient(uvicorn_importer.import_from_string(app)()) as client:
+        with testclient.TestClient(
+            uvicorn_importer.import_from_string(app)(), base_url="http://127.0.0.1"
+        ) as client:
             pages.append(client.get("/").text)
 
     monkeypatch.setattr("composeui.webcore.webapplication.uvicorn.run", serve)

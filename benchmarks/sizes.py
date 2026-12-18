@@ -33,6 +33,8 @@ from twins.composeui_app import ROWS, Row
 from composeui.core.view import MainView, PageView, Router, VerticalView, child, define_view
 from composeui.webcore.webapplication import WebApplication
 
+#: the test client's address: the server answers only localhost, IP addresses and its names
+LOCAL_SERVER = "http://127.0.0.1"
 #: sessions measured together, for the memory of one
 SESSIONS = 20
 #: first pages timed, for their median
@@ -90,10 +92,10 @@ def measure(main_view: type[MainView]) -> dict[str, float]:
             built.append(view)
 
     starlette = App(build_main_view=main_view).create_starlette_app()
-    with TestClient(starlette) as warm:
+    with TestClient(starlette, base_url=LOCAL_SERVER) as warm:
         warm.get("/")  # imports, caches
         gc.collect()
-        clients = [TestClient(starlette) for _ in range(SESSIONS)]
+        clients = [TestClient(starlette, base_url=LOCAL_SERVER) for _ in range(SESSIONS)]
         tracemalloc.start()
         gc.collect()
         before = tracemalloc.get_traced_memory()[0]
@@ -104,7 +106,7 @@ def measure(main_view: type[MainView]) -> dict[str, float]:
         tracemalloc.stop()
         firsts = []
         for _ in range(FIRST_PAGES):
-            client = TestClient(starlette)
+            client = TestClient(starlette, base_url=LOCAL_SERVER)
             start = time.perf_counter()
             client.get("/")
             firsts.append(time.perf_counter() - start)

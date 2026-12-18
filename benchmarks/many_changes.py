@@ -38,6 +38,8 @@ from composeui.core.view import (
 )
 from composeui.webcore.webapplication import WebApplication
 
+#: the test client's address: the server answers only localhost, IP addresses and its names
+LOCAL_SERVER = "http://127.0.0.1"
 #: clicks timed together, for the time of one
 CLICKS = 20
 #: rounds of clicks, for their median
@@ -109,7 +111,9 @@ def measure(main_view: type[MainView]) -> dict[str, float]:
             built.append(view)
 
     starlette = App(build_main_view=main_view).create_starlette_app()
-    with TestClient(starlette, headers={"Sec-Fetch-Site": "same-origin"}) as client:
+    with TestClient(
+        starlette, base_url=LOCAL_SERVER, headers={"Sec-Fetch-Site": "same-origin"}
+    ) as client:
         client.get("/")
         address = f"/_composeui/widget/{built[-1].change.renderer.widget_id}"
         for _ in range(CLICKS):  # warm up

@@ -30,7 +30,12 @@ This is the click of [A button click](architecture.md#a-button-click) on the web
    tells htmx not to swap the button with the response.
 2. **The middleware checks the request.** `create_starlette_app` in `webapplication.py` adds
    the middleware. `SecurityHeadersMiddleware` (`headers.py`) adds the security headers to
-   every response. `BodySizeLimitMiddleware` (`limits.py`) refuses a body that is too large.
+   every response. `HostCheckMiddleware` (`hosts.py`) refuses a request whose `Host` names
+   another server than `localhost`, an IP address, or a name of `allowed_hosts` (DNS
+   rebinding). It lets every IP address through: the attack needs a name that the attacker's
+   site owns, and points it at the server once the page is loaded. So a server opened at its
+   address, on its computer or on a network, needs no list.
+   `BodySizeLimitMiddleware` (`limits.py`) refuses a body that is too large.
    `SameOriginMiddleware` (`origin.py`) refuses a request from another origin.
    `StalePageMiddleware` (`stale.py`) reloads a page of an older version whose address is gone
    (see [Order and sessions](#order-and-sessions)). Starlette's `SessionMiddleware` reads the
@@ -1235,6 +1240,9 @@ state is lost, or that stays in memory.
 ## Testing the web backend
 
 Tests drive the examples over HTTP with Starlette's `TestClient`, in `tests/webcore/`: a module
-per family of `_renderers/` or per other module of `webcore`. The behavior that only a browser
+per family of `_renderers/` or per other module of `webcore`. The clients ask for `127.0.0.1`
+(`LOCAL_SERVER` in `tests/webcore/support.py`): the server refuses the client's own name,
+`testserver`. `tests/conftest.py` removes `COMPOSEUI_ALLOWED_HOSTS`, which a shell may set.
+The behavior that only a browser
 shows (the caret, shortcuts, the `aria-invalid` sync, the offline page, history, opening
 dialogs) is in `tests/test_browser.py` (`make browser-test`).

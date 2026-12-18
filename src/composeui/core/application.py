@@ -40,7 +40,7 @@ from composeui.core.study import open_study
 from composeui.core.webstyle import WebStyle
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Sequence
 
     from composeui.core.model import Model
     from composeui.core.qtstyle import QtStyle
@@ -531,11 +531,49 @@ BACKEND_VARIABLE = "COMPOSEUI_BACKEND"
 
 #: the name of an HTTP header: a token (RFC 9110)
 _HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+#: environment variable that gives the web server more host names, separated by commas, to
+#: those of `WebSettings.allowed_hosts`: a deployment's domain, set where the server runs
+ALLOWED_HOSTS_VARIABLE = "COMPOSEUI_ALLOWED_HOSTS"
+#: the host name of an address, as a browser sends it in ``Host`` (an ASCII name, no port);
+#: ``*`` stands for every name
+_HOST_NAME = re.compile(r"\*|[0-9A-Za-z_-]+(?:\.[0-9A-Za-z_-]+)*\.?")
+
+
+def _check_host_names(names: Iterable[object], where: str) -> None:
+    """Raise `ValueError` for a name of `names` that isn't the host name of an address."""
+    for name in names:
+        if not isinstance(name, str):
+            msg = f"{where} has {name!r}, which isn't a host name's text"
+            raise TypeError(msg)
+        if _HOST_NAME.fullmatch(name) is None:
+            msg = (
+                f"{where} has {name!r}, which isn't a host name such as 'app.example.org':"
+                " no scheme, port, path or wildcard, and a name of other letters in its ASCII"
+                " form ('xn--...')"
+            )
+            raise ValueError(msg)
+
+
+def take_allowed_hosts() -> tuple[str, ...]:
+    """Get the host names of ``COMPOSEUI_ALLOWED_HOSTS``; a value nobody can read is an error."""
+    setting = os.environ.get(ALLOWED_HOSTS_VARIABLE, "")
+    names = tuple(name.strip() for name in setting.split(",") if name.strip() != "")
+    # a security setting: a typo mustn't leave a name out, unnoticed until users get refused
+    _check_host_names(names, ALLOWED_HOSTS_VARIABLE)
+    return names
+
+
+def _host_names(value: Iterable[str]) -> tuple[str, ...]:
+    """Convert `WebSettings.allowed_hosts` to a tuple; refuse a lone name, a string of letters."""
+    if isinstance(value, str):
+        msg = f"allowed_hosts={value!r} must be a tuple of names, such as ({value!r},)"
+        raise TypeError(msg)
+    return tuple(value)
 
 
 @attrs.frozen(kw_only=True)
 class WebSettings:
-    """The settings of a web server: its sessions' limits, its client and its login proxy.
+    """The settings of a web server: its sessions' limits, client, host names and login proxy.
 
     Pass them to `run`, which gives them to the web backend only, e.g.
     ``run(build_main_view, web_settings=WebSettings(session_ttl=8 * 3600.0))``. A
@@ -628,6 +666,20 @@ class WebSettings:
     #: then has a Log out entry, which calls `MainView.on_log_out`. None, the default, has no
     #: Log out.
     logout_url: Optional[str] = attrs.field(default=None)
+    #: The host names, besides ``localhost`` and IP addresses, that the server answers to,
+    #: such as ``("app.example.org",)``: the name in the address of the app that the users
+    #: open, without its port. The server answers 400 to a request for another name, so
+    #: that another site can't reach the app by pointing its own name at the server's address
+    #: (DNS rebinding). Add the name that a reverse proxy or a network gives the app. The
+    #: environment variable ``COMPOSEUI_ALLOWED_HOSTS`` adds more, separated by commas.
+    #: ``"*"`` answers every name, which lets other sites reach the app.
+    allowed_hosts: tuple[str, ...] = attrs.field(default=(), converter=_host_names)
+
+    @allowed_hosts.validator
+    def _check_allowed_hosts(
+        self, _attribute: attrs.Attribute[object], value: tuple[str, ...]
+    ) -> None:
+        _check_host_names(value, "allowed_hosts")
 
     @kept_pages.validator
     def _check_kept_pages(self, _attribute: attrs.Attribute[object], value: int | None) -> None:

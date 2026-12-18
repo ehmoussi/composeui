@@ -248,7 +248,7 @@ def test_on_the_web_the_rows_read_after_the_page_shows_the_chart_and_the_map(
         setup_model=uberpickups.UberPickupsMainView.connect_model,
     )
     done = threading.Event()
-    with testclient.TestClient(app.create_starlette_app()) as client:
+    with testclient.TestClient(app.create_starlette_app(), base_url="http://127.0.0.1") as client:
         client.get("/")
         rendered.set()
         view = views[-1]

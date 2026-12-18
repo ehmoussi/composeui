@@ -25,6 +25,7 @@ from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import WebRenderer
 from examples import uberdashboard
 from examples.uberdashboard import UberDashboardMainView
+from tests.webcore.support import LOCAL_SERVER
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -124,7 +125,9 @@ def test_a_user_unchecks_a_base_on_the_web_and_downloads_the_rows_shown() -> Non
 
     app = DashboardApp(build_main_view=UberDashboardMainView)
     with TestClient(
-        app.create_starlette_app(), headers={"Sec-Fetch-Site": "same-origin"}
+        app.create_starlette_app(),
+        base_url=LOCAL_SERVER,
+        headers={"Sec-Fetch-Site": "same-origin"},
     ) as client:
         client.get("/")
         (page,) = views
@@ -180,7 +183,10 @@ def test_four_web_sessions_read_the_csv_once_and_each_filters_its_own_rows(
     headers = {"Sec-Fetch-Site": "same-origin"}
     # a client per browser: each its own cookie, so its own session
     with contextlib.ExitStack() as stack:
-        clients = [stack.enter_context(TestClient(app, headers=headers)) for _ in range(4)]
+        clients = [
+            stack.enter_context(TestClient(app, base_url=LOCAL_SERVER, headers=headers))
+            for _ in range(4)
+        ]
         for client in clients:
             client.get("/")
         for client, page in zip(clients, views):

@@ -41,6 +41,8 @@ HOURS = (17, 2, 11, 8, 23)
 #: a column of each example to sort and filter by, and the filter's text
 TABLE_COLUMN = {"uberpickups": ("lat", ">40.75"), "uberpickupsframe": ("Lat", ">40.75")}
 MIB = 1024 * 1024
+#: the test client's address: the server answers only localhost, IP addresses and its names
+LOCAL_SERVER = "http://127.0.0.1"
 
 
 def fetch_data() -> Path:
@@ -248,7 +250,9 @@ def _web_case(module: Any, clock: Clock) -> dict[str, Any]:
     )
     sizes: dict[str, int] = {}
     with TestClient(
-        app.create_starlette_app(), headers={"Sec-Fetch-Site": "same-origin"}
+        app.create_starlette_app(),
+        base_url=LOCAL_SERVER,
+        headers={"Sec-Fetch-Site": "same-origin"},
     ) as browser:
 
         def first_page() -> None:

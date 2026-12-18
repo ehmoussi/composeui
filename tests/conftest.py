@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, NoReturn
 import pytest
 from hypothesis import settings
 
+from composeui.core.application import ALLOWED_HOSTS_VARIABLE
 from tests.slow_runner import LATENESS, make_late
 
 if TYPE_CHECKING:
@@ -59,6 +60,12 @@ if not HAS_QT:
         # ty misbinds pytest's decorated helpers; the public exception keeps the outcome
         reason = "Qt isn't installed: the pyside6 extra"
         raise pytest.skip.Exception(reason)
+
+
+@pytest.fixture(autouse=True)
+def no_allowed_hosts_of_the_shell(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Serve only the names that a test gives: a developer's shell may allow others."""
+    monkeypatch.delenv(ALLOWED_HOSTS_VARIABLE, raising=False)
 
 
 @pytest.fixture(autouse=True)

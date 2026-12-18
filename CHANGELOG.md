@@ -24,6 +24,16 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- The web server answers 400 to a request whose address names another host than `localhost`, an
+  IP address, or a name of the new `WebSettings.allowed_hosts`. Another site could otherwise point
+  its own name at the server's address, and reach the app from the user's browser (DNS
+  rebinding). An app that users open at a name, such as `http://mypc:8000` on a network or
+  `app.example.org` behind a reverse proxy, now gets 400 until it allows that name:
+  `WebSettings(allowed_hosts=("app.example.org",))`, or the environment variable
+  `COMPOSEUI_ALLOWED_HOSTS=app.example.org`, whose names add to those of the settings. A name
+  given to `--host` is allowed too. A test
+  that drives the app with Starlette's `TestClient` gives it an address of the computer, such as
+  `base_url="http://127.0.0.1"`: the server refuses the client's own name, `testserver`.
 - A view of your own that a radio group's renderer shows (`_renderer_key = "radio_group"`, or
   `_field_renderer_key` for a form row) builds on `RadioGroupMixin` instead of
   `ValuesGroupMixin`, and one that a check list's renderer shows builds on `CheckListMixin`
