@@ -160,8 +160,6 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
   time, beside `DateInputView`, to filter logs or results by instant.
 - **Field widths and a compact density** (Next). Widths that follow a field's kind, and a
   compact look for apps with many fields.
-- **Navigation in a side list** (Next). The router's pages in a side list, grouped in sections,
-  with badges.
 - **Nested routes** (Next). A router inside a page, with addresses such as `/results/42/tables`.
 - **A Python console** (Next). For apps that offer scripting. It runs on Qt and Textual only,
   never on the web.

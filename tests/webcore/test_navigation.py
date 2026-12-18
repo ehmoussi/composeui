@@ -50,7 +50,7 @@ from examples.webhello import HelloMainView
 from tests.growth import growth
 from tests.links import LinksMainView, RunFile
 from tests.pages import InputsPage, PagesMainView
-from tests.sidebar import SidebarMainView
+from tests.sidebar import SidebarMainView, SideListMainView
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -66,6 +66,7 @@ if TYPE_CHECKING:
 from tests.webcore.support import (
     _Browser,
     _cells,
+    _contains,
     _disable_on_submit,
     _element,
     _NoteMainView,
@@ -437,6 +438,38 @@ def test_a_sidebar_is_retracted_by_its_button_never_swapped_back(
     assert _element(page, f"{aside_id}-toggle").attributes["aria-expanded"] == "false"
 
 
+def test_a_badge_swaps_its_page_s_entry_alone_and_a_section_the_whole_sidebar() -> None:
+    views: list[SideListMainView] = []
+
+    class SideListApp(WebApplication[SideListMainView]):
+        @override
+        def setup_session(self, main_view: SideListMainView) -> None:
+            views.append(main_view)
+
+    app = SideListApp(build_main_view=SideListMainView)
+    with _Browser(app.create_starlette_app()) as client:
+        page = client.get("/").text
+        (view,) = views
+        aside_id = _widget_id(view.sidebar.renderer)
+        entry_id = _widget_id(view.router.results.action.renderer)
+        assert _contains(_element(page, aside_id), entry_id)
+        create = view.sidebar.create.renderer
+        assert isinstance(create, WebRenderer)
+
+        view.sidebar.create.clicked.connect(lambda: setattr(view.router.results, "badge", "3"))
+        fragments = handle_event(create, "click", {})
+        # not the sidebar, whose form the user may be typing in
+        assert aside_id not in fragments
+        assert _swapped(fragments, entry_id).text == "Results3"
+
+        view.sidebar.create.clicked.connect(
+            lambda: setattr(view.router.results, "section", "Study")
+        )
+        fragments = handle_event(create, "click", {})
+        # one heading now, over both pages
+        assert "Analysis" not in _swapped(fragments, aside_id).text
+
+
 def test_disabling_a_router_disables_its_pages_but_not_their_links(
     notes: tuple[TestClient, _NoteMainView],
 ) -> None:
@@ -555,6 +588,26 @@ def test_a_header_button_shows_its_own_icon_and_a_disabled_page_tab_no_link(
         "true",
         False,
     )
+
+
+def test_a_disabled_page_s_entry_of_a_side_list_has_no_link() -> None:
+    views: list[SideListMainView] = []
+
+    class SideListApp(WebApplication[SideListMainView]):
+        @override
+        def setup_session(self, main_view: SideListMainView) -> None:
+            main_view.router.results.action.is_enabled = False
+            views.append(main_view)
+
+    app = SideListApp(build_main_view=SideListMainView)
+    with _Browser(app.create_starlette_app()) as client:
+        page = client.get("/").text
+        (view,) = views
+
+        entry = _element(page, _widget_id(view.router.results.action.renderer))
+
+    (link,) = [attributes for tag, attributes in entry.descendants if tag == "a"]
+    assert (link.get("aria-disabled"), "href" in link, "hx-post" in link) == ("true", False, False)
 
 
 @pytest.fixture

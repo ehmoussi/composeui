@@ -27,6 +27,7 @@ from composeui.core.view import (
     ColorScheme,
     Menu,
     MenuButtonView,
+    PageAction,
     PickFileAction,
     Ribbon,
     RibbonGroup,
@@ -42,6 +43,7 @@ from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 
 if TYPE_CHECKING:
     from composeui.core.view import View
+    from composeui.qtcore.widgets.qpageentry import QPageEntry, QPageList, QPageToolBar
 
 
 class QtActionRenderer(QtWidgetRenderer[ActionView, QAction]):
@@ -69,6 +71,30 @@ class QtActionRenderer(QtWidgetRenderer[ActionView, QAction]):
         if isinstance(view, PickFileAction):
             # read by the picker each time it opens
             self._refresh_dispatcher["extensions"] = lambda _view, _action, _value: None
+        #: set by its router, for a page's action: its entry, its button and badge
+        self.entry: QPageEntry | None = None
+        if isinstance(view, PageAction):
+            self._refresh_dispatcher.update(
+                {"badge": self._refresh_badge, "section": self._refresh_section}
+            )
+
+    def show_entry(self, holder: QPageToolBar | QPageList) -> None:
+        """Show the page's entry in `holder`, the router's toolbar or side list."""
+        view = self._view
+        assert isinstance(view, PageAction)  # a page's action
+        assert self._rendered_object is not None
+        self.entry = holder.add_entry(self._rendered_object)
+        holder.set_section(self.entry, view.section)
+        self.entry.set_badge(view.badge)
+        holder.set_entry_visible(self.entry, view.is_visible)
+
+    def _refresh_badge(self, _view: ActionView, _action: QAction, value: str) -> None:
+        if self.entry is not None:
+            self.entry.set_badge(value)
+
+    def _refresh_section(self, _view: ActionView, _action: QAction, value: str) -> None:
+        if self.entry is not None:
+            self.entry.holder.set_section(self.entry, value)
 
     def set_parent_rendered_object(self, parent: QWidget) -> None:
         self._parent_rendered_object = parent
@@ -113,15 +139,18 @@ class QtActionRenderer(QtWidgetRenderer[ActionView, QAction]):
         self._refresh_visible(view, action, value)
         if self.button is not None:
             self.button.setVisible(value)
+        if self.entry is not None:
+            self.entry.holder.set_entry_visible(self.entry, value)
 
     def _refresh_action_enabled(self, view: ActionView, _action: QAction, value: bool) -> None:
         self.show_enabled((view, "is_enabled", value))
 
-    @staticmethod
-    def _refresh_text(view: ActionView, rendered_object: QAction, text: str) -> None:
+    def _refresh_text(self, view: ActionView, rendered_object: QAction, text: str) -> None:
         rendered_object.setText(text)
         if view.tooltip == "":
             QtActionRenderer._refresh_tooltip(view, rendered_object, "")
+        if self.entry is not None:
+            self.entry.set_badge(self.entry.badge)  # its name for screen readers
 
     @override
     @staticmethod

@@ -5,7 +5,8 @@ menu, toolbars, a sidebar, and dialogs.
 
 ## Pages
 
-A `Router` shows one page at a time. It adds a toolbar with an entry per page. Each page is
+A `Router` shows one page at a time. It adds a toolbar with an entry per page, or a side list
+(see [Pages in a side list](#pages-in-a-side-list)). Each page is
 a `PageView` with:
 
 - a `route`: a unique name made of letters, digits, `_`, and `-`;
@@ -232,6 +233,24 @@ The card comes back when the user goes to a page that has one. An app without pa
 `has_card` is.
 
 On Qt and Textual, a page has no card, and `has_card` changes nothing.
+
+### A badge on a page's entry
+
+A page's `badge` shows after its title, in its entry, for example the number of runs left to
+review:
+
+```python
+main_view.pages.anomalies.badge = "3"  # an empty text shows no badge
+```
+
+The page's entry is its `action`, a `PageAction`: the `ActionView` that also holds its
+`badge` and its `section` (see [Pages in a side list](#pages-in-a-side-list)). The badge
+shows on the page's entry also before the page is shown for the first time. It is data, not
+the app's text: it is never translated. Like the page shown, it is navigation, not
+study data: saving, opening, and New leave it alone.
+
+Qt shows it in a gray rounded label after the entry's button, as on a tab. Textual shows it in
+reverse colors, and the web in a small rounded badge.
 
 ## Tabs
 
@@ -732,6 +751,86 @@ opens it. A tap beside it, or Escape, closes it.
 
 In [`src/examples/pipecatalogue.py`](../../src/examples/pipecatalogue.py), the form of the
 sidebar adds pipes to the catalog beside it.
+
+### Pages in a side list
+
+A router with many pages lists them in a column, grouped in sections, rather than in a
+toolbar. Set its `navigation` to `PageNavigation.SIDE_LIST`, and give each page a
+`page_section`. The list goes at the top of the main view's sidebar, above its content:
+
+```python
+from attrs import Factory
+
+from composeui.core.view import (
+    MainView,
+    PageNavigation,
+    PageView,
+    Router,
+    SidebarView,
+    TableView,
+    child,
+    define_view,
+)
+
+
+@define_view
+class InputsPage(PageView):
+    route = "inputs"
+    page_title = "Inputs"
+    page_section = "Study"
+
+
+@define_view
+class ResultsPage(PageView):
+    route = "results"
+    page_title = "Results"
+    page_section = "Analysis"
+
+    summary: TableView = child(TableView, headers=["Pipe", "Radius"])
+
+
+@define_view
+class ChartsPage(PageView):
+    route = "charts"
+    page_title = "Charts"
+    page_section = "Analysis"
+
+
+@define_view
+class Pages(Router):
+    navigation = PageNavigation.SIDE_LIST
+
+    inputs: InputsPage = Factory(InputsPage)
+    results: ResultsPage = Factory(ResultsPage)
+    charts: ChartsPage = Factory(ChartsPage)
+
+
+@define_view
+class AppMainView(MainView):
+    sidebar: SidebarView = Factory(SidebarView)  # the list needs one
+    pages: Pages = Factory(Pages)
+```
+
+| Qt | Textual | Desktop web |
+| --- | --- | --- |
+| ![Inputs under Study, then Results and Charts under Analysis, in the docked sidebar](../images/guide/side-list-qt.png) | ![The same sections and pages in the terminal sidebar](../images/guide/side-list-textual.png) | ![The pages listed under their sections beside the Results page](../images/guide/side-list-web.png) |
+
+- **Sections.** The pages that follow one another with the same section go under one heading.
+  A page without a section has no heading. Code changes a page's section with `section`, and
+  `page_section` translates as `page_title` does.
+- **Hidden entries.** A section whose pages' entries are all hidden (`page.action.is_visible`)
+  hides its heading too.
+- **A sidebar is needed.** A main view whose router has `SIDE_LIST` without a `SidebarView`
+  raises `ValueError`. The list shows and retracts with the sidebar: on a phone, it is in the
+  drawer, which closes once the user picks a page.
+- **The rest is as in a toolbar.** A click on an entry shows its page, the entry of the page
+  shown is marked, and a page's [badge](#a-badge-on-a-pages-entry) shows after its title. On
+  the web, the header has no row of pages, and each page keeps its address.
+
+Qt shows a column of buttons at the top of the docked sidebar. Textual shows a column of
+buttons at the top of its sidebar. The web shows a menu at the top of the sidebar's column.
+In [`src/examples/kelmarsh_study.py`](../../src/examples/kelmarsh_study.py), the pages are
+listed above the filters, and the Anomalies page shows the number of anomalies left to review.
 
 ## Dialogs
 

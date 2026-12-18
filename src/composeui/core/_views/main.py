@@ -71,6 +71,7 @@ from composeui.core._views.files import (
     _publish,
     is_within_roots,
 )
+from composeui.core._views.navigation import PageNavigation, Router, SidebarView
 from composeui.core._views.tables import RecordTableView, SourceTableView, TableMixin
 from composeui.core.autosave import Autosave
 from composeui.core.client import (
@@ -603,6 +604,7 @@ class MainView(View):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
+        self._check_side_list()
         # the tasks that the views built as they were built start from now on
         _attach_jobs(self, self.jobs)
         for menu in self._language_menus():
@@ -610,6 +612,20 @@ class MainView(View):
             for action in menu.actions:
                 action.triggered.connect(functools.partial(self.set_language, action.data))
             menu.check(self.language)
+
+    def _check_side_list(self) -> None:
+        """Raise `ValueError` if a router lists its pages in a sidebar that the view lacks."""
+        children = super().children_views
+        if any(isinstance(view, SidebarView) for view in children):
+            return
+        for view in children:
+            if isinstance(view, Router) and view.navigation is PageNavigation.SIDE_LIST:
+                msg = (
+                    f"{type(view).__name__} lists its pages in the sidebar"
+                    " (PageNavigation.SIDE_LIST), but the main view has no SidebarView: add"
+                    " one, e.g. sidebar: SidebarView = Factory(SidebarView)."
+                )
+                raise ValueError(msg)
 
     @property
     @override

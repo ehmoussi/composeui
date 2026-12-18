@@ -33,6 +33,7 @@ from composeui.core.view import (
 )
 from composeui.qtcore._renderers.actions import QtActionRenderer
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
+from composeui.qtcore.widgets.qpageentry import QPageEntry
 from examples.pipeform import PipeMainView
 from tests.markdown import HelpMainView, HelpViewerMainView
 from tests.menubutton import MenuButtonMainView
@@ -244,7 +245,8 @@ def test_a_toolbar_docks_its_actions_beside_the_pages(qtbot: QtBot) -> None:
         ("Run", False),
         ("Wrap", False),
     ]
-    assert [action.text() for action in pages.actions()] == ["Inputs", "Results"]
+    entries = pages.findChildren(QPageEntry)
+    assert [entry.button.text() for entry in entries] == ["Inputs", "Results"]
     _, _, run, wrap = toolbar.actions()
 
     qtbot.mouseClick(toolbar.widgetForAction(run), Qt.MouseButton.LeftButton)

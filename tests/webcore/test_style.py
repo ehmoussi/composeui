@@ -21,7 +21,7 @@ from composeui.webcore._renderers.navigation import WebMainRenderer
 from composeui.webcore.webapplication import WebApplication
 from examples.webhello import HelloMainView
 from tests.pages import PagesMainView
-from tests.sidebar import SidebarMainView
+from tests.sidebar import SidebarMainView, SideListMainView
 from tests.webcore.support import _Browser
 
 if TYPE_CHECKING:
@@ -192,12 +192,12 @@ def test_the_server_refuses_to_start_without_the_folder(tmp_path: Path) -> None:
 
 
 #: the parts of the page that an app's stylesheet selects, as the user guide lists them
-_SHELL_HOOKS = {"header", "brand", "content", "card", "page_tabs", "sidebar", "row"}
+_SHELL_HOOKS = {"header", "brand", "content", "card", "page_tabs", "page_list", "sidebar", "row"}
 
 
 def test_the_page_s_parts_carry_their_hooks() -> None:
     hooks: set[str] = set()
-    for main_view_type in (PagesMainView, SidebarMainView):
+    for main_view_type in (PagesMainView, SidebarMainView, SideListMainView):
         main_view: MainView = main_view_type()
         main_view.render(RendererType.WEB)
         assert isinstance(main_view.renderer, WebMainRenderer)

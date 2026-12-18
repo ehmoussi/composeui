@@ -24,7 +24,7 @@ from qtpy.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from typing_extensions import override
+from typing_extensions import assert_never, override
 
 from composeui.core._views.base import filled_view, filled_views
 from composeui.core._views.files import save_download
@@ -37,6 +37,7 @@ from composeui.core.view import (
     HorizontalView,
     LinkView,
     MainView,
+    PageNavigation,
     Router,
     SidebarView,
     SplitterView,
@@ -62,6 +63,7 @@ from composeui.qtcore._renderers.graphics import give_mesh_surface
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qcolumnlayout import QColumnLayout
 from composeui.qtcore.widgets.qpagearea import QPageArea
+from composeui.qtcore.widgets.qpageentry import QPageList, QPageToolBar
 from composeui.qtcore.widgets.qplaintext import plain_tool_tip
 from composeui.qtcore.widgets.qsidebar import QSidebar
 
@@ -149,8 +151,10 @@ class QtRouterRenderer(QtWidgetRenderer[Router, QStackedWidget]):
 
     def __init__(self, view: Router) -> None:
         super().__init__(view)
-        #: the toolbar of the pages' actions, docked by the main window
-        self.toolbar: QToolBar | None = None
+        #: the pages' entries: a toolbar that the main window docks
+        #: (`PageNavigation.TOOLBAR`), or a list at the top of the main view's sidebar
+        #: (`PageNavigation.SIDE_LIST`)
+        self.entries: QPageToolBar | QPageList | None = None
         self._slots: dict[str, QWidget] = {}
         self._history = NavigationHistory(view)
         # the query is the pages' to read: the window shows no address
@@ -162,9 +166,15 @@ class QtRouterRenderer(QtWidgetRenderer[Router, QStackedWidget]):
     def render(self) -> None:
         if self._rendered_object is None:
             self._rendered_object = QStackedWidget()
-            self.toolbar = QToolBar()
-            self.toolbar.setMovable(False)
-            self.toolbar.toggleViewAction().setVisible(False)  # no way to close it
+            navigation = self._view.navigation
+            entries: QPageToolBar | QPageList
+            if navigation is PageNavigation.TOOLBAR:
+                entries = QPageToolBar()
+            elif navigation is PageNavigation.SIDE_LIST:
+                entries = QPageList()
+            else:  # pragma: no cover
+                assert_never(navigation)
+            self.entries = entries
             # the window's keys, but not a dialog's: a modal one takes them all. The first key
             # of each alone: Windows' Back has Backspace too, which a field takes
             for key, move in (
@@ -175,11 +185,14 @@ class QtRouterRenderer(QtWidgetRenderer[Router, QStackedWidget]):
                 shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
                 self._connect(shortcut.activated, move)
             for page in self._view.pages:
-                assert isinstance(page.action.renderer, QtActionRenderer)
-                page.action.renderer.set_parent_rendered_object(self.toolbar)
-                page.action.renderer.render()
-                assert page.action.renderer.qt_object is not None
-                self.toolbar.addAction(page.action.renderer.qt_object)
+                renderer = page.action.renderer
+                assert isinstance(renderer, QtActionRenderer)
+                renderer.set_parent_rendered_object(entries)
+                renderer.render()
+                renderer.show_entry(entries)
+                assert renderer.qt_object is not None
+                # its keys work also while the sidebar that lists it is retracted
+                self._rendered_object.addAction(renderer.qt_object)
                 slot = QWidget()
                 QVBoxLayout(slot).setContentsMargins(0, 0, 0, 0)
                 self._slots[page.route] = slot
@@ -484,11 +497,21 @@ class QtMainRenderer(
             if QtMainRenderer._add_window_part(child_view, rendered_object):
                 continue
             if isinstance(child_view.renderer, QtRouterRenderer):
-                toolbar = child_view.renderer.toolbar
+                entries = child_view.renderer.entries
                 stack = child_view.renderer.qt_object
-                assert toolbar is not None
                 assert stack is not None
-                rendered_object.addToolBar(toolbar)
+                if isinstance(entries, QPageToolBar):
+                    rendered_object.addToolBar(entries)
+                else:
+                    assert entries is not None  # rendered
+                    # the main view has a sidebar (`MainView`)
+                    sidebar = next(
+                        view.renderer
+                        for view in view.children_views
+                        if isinstance(view.renderer, QtSidebarRenderer)
+                    )
+                    assert sidebar.qt_object is not None
+                    sidebar.qt_object.set_page_list(entries)
                 # it takes the window's spare height, for its pages: each scrolls once too tall
                 central_layout.addWidget(stack)
             elif isinstance(child_view.renderer, QtStatusZonesRenderer):

@@ -412,6 +412,7 @@ def test_new_keeps_the_language_of_text_set_where_the_view_is_built(tmp_path: Pa
 class GalleryPage(PageView):
     route = "gallery"
     page_title = T("Gallery")
+    page_section = T("Analysis")
 
     shapes: TableView = child(TableView, headers=[T("Shape"), "#"])
     draw: ButtonView = child(ButtonView, text=T("Draw"))
@@ -423,7 +424,13 @@ class GalleryRouter(Router):
 
 
 def test_text_declared_in_the_class_bodies_follows_the_language(tmp_path: Path) -> None:
-    catalog = {"Shapes": "Formes", "Shape": "Forme", "Draw": "Dessiner", "Gallery": "Galerie"}
+    catalog = {
+        "Shapes": "Formes",
+        "Shape": "Forme",
+        "Draw": "Dessiner",
+        "Gallery": "Galerie",
+        "Analysis": "Analyse",
+    }
     (tmp_path / "fr.json").write_text(json.dumps(catalog), encoding="utf-8")
 
     @define_view
@@ -440,13 +447,18 @@ def test_text_declared_in_the_class_bodies_follows_the_language(tmp_path: Path) 
 
     main_view.set_language("fr")
 
-    assert (main_view.title, page.title) == ("Formes", "Galerie")
+    assert (main_view.title, page.title, page.section) == ("Formes", "Galerie", "Analyse")
     assert (page.shapes.headers, page.draw.text) == (["Forme", "#"], "Dessiner")
     # a new study's views start in the language too
     main_view.file_menu.new.triggered.emit()
     assert (page.shapes.headers, page.draw.text) == (["Forme", "#"], "Dessiner")
     main_view.set_language("en")
-    assert (main_view.title, page.title, page.draw.text) == ("Shapes", "Gallery", "Draw")
+    assert (main_view.title, page.title, page.section, page.draw.text) == (
+        "Shapes",
+        "Gallery",
+        "Analysis",
+        "Draw",
+    )
 
 
 @attrs.define

@@ -8,7 +8,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from contextlib import AbstractAsyncContextManager
 
-    from composeui.core.view import MainView, View
+    from composeui.core.view import MainView, Router, View
 
 
 class Driver(Protocol):
@@ -209,6 +209,18 @@ class Driver(Protocol):
 
     async def click_crumb(self, view: View, text: str) -> None:
         """Click the link of the crumb `text` of `view`'s breadcrumb."""
+        ...
+
+    def page_entries(self, router: Router) -> list[str]:
+        """Read the entries of `router`'s pages that show, in order, in its toolbar or side list.
+
+        A section's heading is ``"[Section]"``; a page's entry is its title, then its badge,
+        if any, after ``"> "`` for the page shown, e.g. ``"> Results 3"``.
+        """
+        ...
+
+    async def click_page_entry(self, router: Router, title: str) -> None:
+        """Click the entry of `router`'s page `title`, as a plain click."""
         ...
 
     def tooltip(self, view: View, *, part: Literal["field", "label", "log"] = "field") -> str:

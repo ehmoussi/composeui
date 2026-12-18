@@ -24,6 +24,7 @@ from composeui.core.view import (
     StreamContent,
     define_view,
 )
+from composeui.textualcore._renderers.actions import TextualActionRenderer
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composedialog import ComposeDialog
@@ -33,7 +34,7 @@ from tests.dialogs import ClearDialog
 from tests.downloading import ReportMainView
 from tests.opening import HELP_URL, OpeningMainView
 from tests.pages import PagesMainView
-from tests.sidebar import SidebarMainView
+from tests.sidebar import SidebarMainView, SideListMainView
 from tests.textualcore.support import _click_laid_out, _names, _wait_for_screen, _widget
 
 if TYPE_CHECKING:
@@ -198,6 +199,29 @@ async def test_a_sidebar_retracts_to_a_strip_by_its_arrow_and_back() -> None:
         await pilot.pause()
         assert create.region.area == 0
         assert toggles == [False, True]
+
+
+@pytest.mark.asyncio
+async def test_a_retracted_sidebar_hides_the_pages_it_lists() -> None:
+    view = SideListMainView()
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+    renderer = view.router.results.action.renderer
+    assert isinstance(renderer, TextualActionRenderer)
+    entry = renderer.button
+    assert entry is not None
+
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        assert entry.region.area > 0
+        view.sidebar.is_expanded = False
+        await pilot.pause()
+        assert entry.region.area == 0  # not over the strip's arrow
+        view.sidebar.is_expanded = True
+        await pilot.pause()
+        assert entry.region.area > 0
 
 
 @pytest.mark.asyncio

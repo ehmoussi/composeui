@@ -389,6 +389,19 @@ def _documented_examples(card: str) -> list[Example]:
         ),
         Example("sidebar", sidebar, window=(1060, 270), terminal=(57, 14)),
         Example(
+            "side-list",
+            partial(
+                guide.sample,
+                "organizing-the-window",
+                "Pages in a side list",
+                "AppMainView",
+                setup=guide.badge_results,
+            ),
+            window=(1060, 300),
+            terminal=(70, 14),
+            web_action=_show_results,
+        ),
+        Example(
             "mobile-sidebar",
             sidebar,
             backends=("web",),

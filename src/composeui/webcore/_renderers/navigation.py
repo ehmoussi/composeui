@@ -22,6 +22,7 @@ from composeui.core.view import (
     LinkView,
     MainView,
     Menu,
+    PageNavigation,
     PageWidth,
     Ribbon,
     Router,
@@ -84,6 +85,9 @@ class WebSidebarRenderer(WebRenderer[SidebarView]):
         self._refresh_dispatcher.update(
             dict.fromkeys(("title", "toggle_text", "is_expanded"), self._mark_dirty)
         )
+        #: set by the main renderer: the router whose pages the sidebar lists
+        #: (`PageNavigation.SIDE_LIST`), above its views
+        self.listed_router: Router | None = None
 
     @override
     def render(self) -> None:
@@ -101,7 +105,7 @@ class WebSidebarRenderer(WebRenderer[SidebarView]):
         heading = (
             Html('<h2 class="font-semibold text-primary">{}</h2>').format(title) if title else ""
         )
-        content = Markup("").join(
+        content = self._page_list_html() + Markup("").join(
             _view_html(view) for view in self._view.children_views if _is_shown(view)
         )
         name = title or self._view.toggle_text
@@ -119,6 +123,13 @@ class WebSidebarRenderer(WebRenderer[SidebarView]):
             content=content,
         )
         return aside + self.toggle_html(oob=True) if oob else aside
+
+    def _page_list_html(self) -> Markup:
+        """Get the router's side list of pages (`PageNavigation.SIDE_LIST`), if it has one."""
+        router = self.listed_router
+        if router is None or not isinstance(router.renderer, WebRouterRenderer):
+            return Markup("")
+        return router.renderer.side_list_html(self)
 
     def toggle_html(self, *, oob: bool = False) -> Markup:
         """Get the header's button retracting and expanding the sidebar.
@@ -236,11 +247,18 @@ class WebRouterRenderer(WebRenderer[Router]):
         if self._target is not None:
             self._target.routers.add(self)
         # the children are rendered first: make each page's action a link to it
+        navigation = self._view.navigation
+        if navigation is PageNavigation.TOOLBAR:
+            placement = Placement.PAGE
+        elif navigation is PageNavigation.SIDE_LIST:
+            placement = Placement.SIDE
+        else:  # pragma: no cover
+            assert_never(navigation)
         for page in self._view.pages:
             if page.route == self._view.current_route:
                 self._note_shown(page)
             assert isinstance(page.action.renderer, WebActionRenderer)
-            page.action.renderer.placement = Placement.PAGE
+            page.action.renderer.placement = placement
             page.action.renderer.href = page_path(page.route)
 
     @staticmethod
@@ -300,6 +318,31 @@ class WebRouterRenderer(WebRenderer[Router]):
         return Html("<div {}>{}</div>").format(
             self._root_attributes(oob=oob), Markup("").join(slots)
         )
+
+    def side_list_html(self, holder: WebRenderer[Any]) -> Markup:
+        """Get the side list of the pages' links, in `holder`, the sidebar, which a section swaps.
+
+        The pages that follow one another with the same section are a group under its title;
+        a group whose links are all hidden hides its title too (`app.css`).
+        """
+        groups: list[tuple[str, list[Markup]]] = []
+        for page in self._view.pages:
+            renderer = page.action.renderer
+            assert isinstance(renderer, WebActionRenderer)  # rendered with the router
+            renderer.list_holder = holder
+            if len(groups) == 0 or groups[-1][0] != page.section:
+                groups.append((page.section, []))
+            groups[-1][1].append(renderer.to_html())
+        lists = Markup("").join(
+            Html('<ul class="menu w-full p-0">{}{}</ul>').format(
+                Html('<li class="menu-title">{}</li>').format(section) if section else "",
+                Markup("").join(links),
+            )
+            for section, links in groups
+        )
+        return Html(
+            '<nav aria-label="Pages" data-cui="page_list" class="cui-page-list -mx-2">{}</nav>'
+        ).format(lists)
 
     def toolbar_html(self) -> Markup:
         links = Markup("").join(
@@ -597,6 +640,14 @@ class WebMainRenderer(MainRenderer[MainView, str]):
             self._rendered_object = f"cui-{number}-main"
         check_routes(self._view)
         self._router = _router_of(self._view)
+        if self._router is not None and self._router.navigation is PageNavigation.SIDE_LIST:
+            # the main view has a sidebar (`MainView`)
+            sidebar = next(
+                view.renderer
+                for view in self._view.children_views
+                if isinstance(view.renderer, WebSidebarRenderer)
+            )
+            sidebar.listed_router = self._router
 
     @override
     def call_on_main_thread(self, callback: Callable[[], None]) -> None:
@@ -656,7 +707,12 @@ class WebMainRenderer(MainRenderer[MainView, str]):
             elif isinstance(child_view.renderer, WebSidebarRenderer):
                 sidebar = child_view.renderer
             else:
-                if child_view is self.router and isinstance(child_view.renderer, WebRouterRenderer):
+                if (
+                    child_view is self.router
+                    and isinstance(child_view.renderer, WebRouterRenderer)
+                    and self.router.navigation is PageNavigation.TOOLBAR
+                ):
+                    # else the sidebar lists the pages
                     toolbar = child_view.renderer.toolbar_html()
                 content.append(_column_html([child_view], filled))
         # the pages' toolbar wraps to a row of its own on a narrow screen

@@ -1009,6 +1009,14 @@ list took the id of a record deleted.
   tab shown. A swap of the tabs would send that tab's views again, and an answer that left
   before a pick would show the tab left again. A change of a tab's visibility or enabled
   state still swaps the tabs, with their panels.
+- **A side list of pages** (`PageNavigation.SIDE_LIST`) is in the sidebar's `<aside>`, which
+  the main renderer gives the router to list (`WebSidebarRenderer.listed_router`). A change of a
+  page's badge or title swaps only its entry, an `<li>`: a badge is often a count that a job
+  changes while the user types in the sidebar's form. A change of a section swaps the whole
+  aside, as it moves headings that no entry holds. The browser hides the heading of a section
+  whose entries are all hidden (`.cui-page-list` in the stylesheet), so a change of an entry's
+  visibility swaps only that entry too. On a phone, `page.js` closes the drawer once a link in
+  it is followed, as the page it shows is under the drawer.
 - **Links.** A link to a page (`LinkView`, a crumb, a link cell, a toolbar entry) is an `<a>`
   with its page's address, whose htmx post waits for the custom event `cui-follow`
   (`link_attributes`). htmx calls `preventDefault` on each click of an `<a>` it posts from,

@@ -1150,7 +1150,8 @@
      retracts and expands the column, then posts its state; on a phone, it shows and hides
      the drawer, through the drawer's checkbox, which a click beside the drawer unchecks
      too. The button tells screen readers whether the column, or the drawer, shows; Escape
-     hides the drawer. */
+     hides the drawer, as following a link of the drawer does, e.g. to a page of the side
+     list. */
   var wideScreen = window.matchMedia("(width >= 64rem)");
   /** @param {HTMLElement} toggle */
   function sidebarDrawer(toggle) {
@@ -1174,6 +1175,14 @@
   }
   wideScreen.addEventListener("change", syncSidebarToggles);
   document.addEventListener("click", function (event) {
+    var link = /** @type {Element} */ (event.target).closest(".drawer-side a[data-cui-link]");
+    if (link !== null && !wideScreen.matches) {
+      var drawer = /** @type {Element} */ (link.closest(".cui-drawer")).querySelector(
+        ":scope > .drawer-toggle"
+      );
+      if (drawer instanceof HTMLInputElement && drawer.checked) drawer.click();
+      return;
+    }
     var toggle = /** @type {Element} */ (event.target).closest("[data-sidebar-toggle]");
     if (!(toggle instanceof HTMLElement)) return;
     if (wideScreen.matches) {

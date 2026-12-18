@@ -12,7 +12,7 @@ from textual.content import Content
 from textual.widgets import ContentSwitcher
 from textual_fspicker import FileOpen, FileSave
 from textual_fspicker.path_filters import Filter, Filters
-from typing_extensions import override
+from typing_extensions import assert_never, override
 
 from composeui.core._views.files import save_download
 from composeui.core._views.navigation import NavigationHistory
@@ -22,6 +22,8 @@ from composeui.core.view import (
     LinkView,
     MainView,
     NotificationBar,
+    PageAction,
+    PageNavigation,
     Ribbon,
     Router,
     SidebarView,
@@ -49,6 +51,7 @@ from composeui.textualcore.widgets.composelink import ComposeBreadcrumb, Compose
 from composeui.textualcore.widgets.composesidebar import ComposeSidebar
 from composeui.textualcore.widgets.composestatusbar import ComposeStatusBar
 from composeui.textualcore.widgets.composetoolbar import (
+    ComposePageList,
     ComposeToolbar,
     ComposeToolbarButton,
     ComposeToolbars,
@@ -184,8 +187,10 @@ class TextualRouterRenderer(TextualWidgetRenderer[Router, ContentSwitcher]):
 
     def __init__(self, view: Router) -> None:
         super().__init__(view)
-        #: the toolbar of the pages' actions, docked by the main renderer
-        self.toolbar: ComposeToolbar | None = None
+        #: the pages' actions: a toolbar that the main renderer docks
+        #: (`PageNavigation.TOOLBAR`), or a list at the top of the main view's sidebar
+        #: (`PageNavigation.SIDE_LIST`)
+        self.entries: ComposeToolbar | ComposePageList | None = None
         #: the pages shown, which the app's Back and Forward keys show again
         self.history = NavigationHistory(view)
         # the query is the pages' to read: the window shows no address
@@ -196,7 +201,7 @@ class TextualRouterRenderer(TextualWidgetRenderer[Router, ContentSwitcher]):
     @override
     def render(self) -> None:
         if self._rendered_object is None:
-            buttons: list[Widget] = []
+            buttons: list[ComposeToolbarButton] = []
             slots: list[Widget] = []
             for page in self._view.pages:
                 assert isinstance(page.action.renderer, TextualActionRenderer)
@@ -213,7 +218,20 @@ class TextualRouterRenderer(TextualWidgetRenderer[Router, ContentSwitcher]):
                 slot = Vertical(*page_widgets, id=_slot_id(page.route))
                 slot.styles.height = "auto"
                 slots.append(slot)
-            self.toolbar = ComposeToolbar(*buttons)
+            navigation = self._view.navigation
+            if navigation is PageNavigation.TOOLBAR:
+                self.entries = ComposeToolbar(*buttons)
+            elif navigation is PageNavigation.SIDE_LIST:
+                page_list = ComposePageList(buttons)
+                self.entries = page_list
+                for page in self._view.pages:
+                    assert isinstance(page.action.renderer, TextualActionRenderer)
+                    page.action.renderer.entry_changed = functools.partial(
+                        self._show_sections, page_list, page.action
+                    )
+                self._show_sections(page_list, None, "", None)
+            else:  # pragma: no cover
+                assert_never(navigation)
             self._rendered_object = ContentSwitcher(
                 *slots, initial=_slot_id(self._view.current_route)
             )
@@ -221,6 +239,26 @@ class TextualRouterRenderer(TextualWidgetRenderer[Router, ContentSwitcher]):
     @staticmethod
     def _no_address(_view: Router, _rendered_object: ContentSwitcher, _value: object) -> None:
         pass
+
+    def _show_sections(
+        self, page_list: ComposePageList, changed: PageAction | None, name: str, value: Any
+    ) -> None:
+        """Group the side list's buttons, as `changed`'s field `name` is about to be `value`."""
+        actions = [page.action for page in self._view.pages]
+        sections = [
+            value if action is changed and name == "section" else action.section
+            for action in actions
+        ]
+        shown = [
+            value if action is changed and name == "is_visible" else action.is_visible
+            for action in actions
+        ]
+        if page_list.is_attached:
+            _call_on_app_thread(
+                page_list.app, functools.partial(page_list.show_sections, sections, shown)
+            )
+        else:
+            page_list.show_sections(sections, shown)
 
     @staticmethod
     def _refresh_current_route(_view: Router, rendered_object: ContentSwitcher, value: str) -> None:
@@ -297,6 +335,22 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
             *(widget for view in zones if (widget := _widget_of(view)) is not None)
         )
 
+    def _place_entries(self, router: TextualRouterRenderer) -> list[Widget]:
+        """Get the router's toolbar to dock, or put its side list at the top of the sidebar."""
+        entries = router.entries
+        if isinstance(entries, ComposeToolbar):
+            return [entries]
+        assert entries is not None
+        # the main view has a sidebar (`MainView`)
+        sidebar = next(
+            view.renderer.widget
+            for view in self._view.children_views
+            if isinstance(view.renderer, TextualSidebarRenderer)
+        )
+        assert sidebar is not None
+        sidebar.set_page_list(entries)
+        return []
+
     def _root_widget(self) -> Widget:
         """Lay out the screen: the toolbars, ribbon and status bar docked, the rest scrolling.
 
@@ -324,9 +378,8 @@ class TextualMainRenderer(MainRenderer[MainView, _ComposeUIApp]):
             elif isinstance(child_view, SidebarView):
                 sidebars.append(widget)
             elif isinstance(child_view.renderer, TextualRouterRenderer):
-                assert child_view.renderer.toolbar is not None
                 self.history = child_view.renderer.history
-                toolbars.append(child_view.renderer.toolbar)
+                toolbars.extend(self._place_entries(child_view.renderer))
                 scrollable.append(widget)
             else:
                 scrollable.append(widget)

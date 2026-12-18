@@ -67,12 +67,12 @@ class ComposeSidebar(VerticalScroll):
                 background: $boost;
             }
         }
-        & > .sidebar--content {
+        & > .sidebar--content, & > .sidebar--pages {
             height: auto;
         }
         &.-retracted {
             width: 5;
-            & > .sidebar--content {
+            & > .sidebar--content, & > .sidebar--pages {
                 display: none;
             }
         }
@@ -82,13 +82,20 @@ class ComposeSidebar(VerticalScroll):
     def __init__(self, *children: Widget) -> None:
         self.title = Label(classes="sidebar--title", markup=False)
         self.toggle = ComposeSidebarToggle(self)
+        #: the router's side list of pages, if any (`set_page_list`)
+        self.pages = Vertical(classes="sidebar--pages")
         super().__init__(
             Horizontal(self.title, self.toggle, classes="sidebar--header"),
+            self.pages,
             Vertical(*children, classes="sidebar--content"),
         )
         self.toggled: Signal[bool] = Signal()
         self._title_text = ""
         self.set_expanded(True)
+
+    def set_page_list(self, page_list: Widget) -> None:
+        """Show `page_list`, a router's pages, above the content; before the sidebar mounts."""
+        self.pages.compose_add_child(page_list)
 
     @property
     def is_expanded(self) -> bool:

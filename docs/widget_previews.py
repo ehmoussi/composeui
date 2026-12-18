@@ -111,6 +111,12 @@ class SampleRouter(v.Router):
     results: ResultsPage = attrs.Factory(ResultsPage)
 
 
+def badged_pages() -> SampleRouter:
+    router = SampleRouter()
+    router.results.badge = "2"
+    return router
+
+
 @v.define_view
 class SampleStatusZones(v.StatusZones):
     state: v.LabelView = v.child(v.LabelView, text="● Ready", role=v.TextRole.SUCCESS)
@@ -295,6 +301,7 @@ def _samples() -> dict[str, Callable[[], v.View]]:
         "TabPage": SampleTabs,
         "TabView": SampleTabs,
         "GridView": lambda: SampleGrid(frame=v.Frame(title="Room details")),
+        "PageAction": badged_pages,
         "PageView": SamplePage,
         "ListView": _list,
         "StatusBar": lambda: v.StatusBar(message="Inspection saved", timeout=0),

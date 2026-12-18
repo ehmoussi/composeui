@@ -30,11 +30,14 @@ from qtpy.QtWidgets import (
 from composeui.core.application import _add_reference_to_signals
 from composeui.core.registry import RendererType
 from composeui.core.renderer import RendererContainer
+from composeui.qtcore._renderers.actions import QtActionRenderer
+from composeui.qtcore._renderers.navigation import QtRouterRenderer
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
 from composeui.qtcore.widgets.qconsole import QSearchField
 from composeui.qtcore.widgets.qfiltertable import QFilterTable
 from composeui.qtcore.widgets.qformdialog import QFormDialog
+from composeui.qtcore.widgets.qpageentry import QPageEntry, QPageToolBar
 from composeui.qtcore.widgets.qrangeslider import QRangeSlider
 from composeui.qtcore.widgets.qsearchtree import QSearchTree
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
@@ -48,7 +51,7 @@ if TYPE_CHECKING:
 
     from pytestqt.qtbot import QtBot
 
-    from composeui.core.view import MainView, View
+    from composeui.core.view import MainView, Router, View
 
 TWidget = TypeVar("TWidget", bound=QWidget)
 
@@ -357,6 +360,35 @@ class QtDriver:
             self._qtbot.keyClick(label, Qt.Key.Key_Tab)
         self._qtbot.keyClick(label, Qt.Key.Key_Return)
 
+    def page_entries(self, router: Router) -> list[str]:
+        renderer = router.renderer
+        assert isinstance(renderer, QtRouterRenderer)
+        holder = renderer.entries
+        assert holder is not None
+        widgets: list[Optional[QWidget]]
+        if isinstance(holder, QPageToolBar):
+            widgets = [_page_entry(page.action) for page in router.pages]
+        else:
+            layout = holder.layout()
+            assert layout is not None
+            items = (layout.itemAt(index) for index in range(layout.count()))
+            widgets = [item.widget() for item in items if item is not None]
+        entries: list[str] = []
+        for widget in widgets:
+            if widget is None or not widget.isVisibleTo(holder):
+                continue
+            if isinstance(widget, QPageEntry):
+                current = "> " if widget.button.isChecked() else ""
+                entries.append(f"{current}{widget.button.text()} {widget.badge}".rstrip())
+            else:
+                assert isinstance(widget, QLabel)
+                entries.append(f"[{widget.text()}]")
+        return entries
+
+    async def click_page_entry(self, router: Router, title: str) -> None:
+        (page,) = [page for page in router.pages if page.title == title]
+        self._qtbot.mouseClick(_page_entry(page.action).button, Qt.MouseButton.LeftButton)
+
     def tooltip(self, view: View, *, part: Literal["field", "label", "log"] = "field") -> str:
         renderer = view.renderer
         if isinstance(renderer, RendererContainer):
@@ -393,6 +425,13 @@ class QtDriver:
         widget.setFocus()
         self._qtbot.waitUntil(widget.hasFocus)
         return widget
+
+
+def _page_entry(action: View) -> QPageEntry:
+    renderer = action.renderer
+    assert isinstance(renderer, QtActionRenderer)
+    assert renderer.entry is not None
+    return renderer.entry
 
 
 def _shown_menu(view: View) -> Optional[QMenu]:

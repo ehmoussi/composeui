@@ -244,6 +244,11 @@ html {
 body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   display: none;
 }
+/* the side list of pages (`WebRouterRenderer.side_list_html`): a section whose pages are all
+   hidden takes its title along */
+.cui-page-list > ul:not(:has(> li:not(.menu-title, [hidden]))) {
+  display: none;
+}
 
 /* the header's buttons keep only their icon on a phone, their text in the tooltip */
 @media (width < 40rem) {
