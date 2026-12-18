@@ -5529,7 +5529,8 @@ def test_a_text_editor_numbers_its_lines_indents_with_tab_and_copies_and_saves_i
 def test_a_text_editor_colors_the_text_typed_never_older_text_and_searches_it(
     browser: Browser, comm_base_url: str
 ) -> None:
-    page = browser.new_page(base_url=comm_base_url)
+    context = browser.new_context(base_url=comm_base_url)
+    page = context.new_page()
     held: list[Route] = []
 
     def hold(route: Route) -> None:
@@ -5580,7 +5581,7 @@ def test_a_text_editor_colors_the_text_typed_never_older_text_and_searches_it(
     search = page.get_by_role("searchbox", name="Rechercher")
     expect(search).to_have_value("mesh")
     expect(page.get_by_text("3 sur 3")).to_be_visible()
-    page.close()
+    context.close()
 
 
 def _read_only_deck() -> DeckMainView:
@@ -5801,20 +5802,22 @@ def test_tab_goes_around_an_enlarged_view_never_to_a_control_under_it(
 
 def test_a_read_only_text_editor_is_left_with_tab(browser: Browser) -> None:
     with _serve(WebApplication(build_main_view=_read_only_deck).create_starlette_app()) as url:
-        page = browser.new_page(base_url=url)
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
         page.goto("/")
         field = page.get_by_role("textbox", name="study.export")
         field.click()
         field.press("Tab")  # nothing to indent: the browser moves the focus
         expect(field).not_to_be_focused()
         expect(field).to_have_value(EXPORT)
-        page.close()
+        context.close()
 
 
 def test_a_text_editor_on_a_phone_wraps_its_long_lines_each_beside_its_number(
     browser: Browser, comm_base_url: str
 ) -> None:
-    page = browser.new_page(base_url=comm_base_url, viewport={"width": 1000, "height": 760})
+    context = browser.new_context(base_url=comm_base_url, viewport={"width": 1000, "height": 760})
+    page = context.new_page()
     page.goto("/")
     field = page.get_by_role("textbox", name="study.comm")
     numbers = page.locator(".cui-editor-lines > span")
@@ -5842,13 +5845,14 @@ def test_a_text_editor_on_a_phone_wraps_its_long_lines_each_beside_its_number(
     expect(lines.nth(2).locator(".cui-hl-string")).to_have_count(1)
     beside(3)  # in the server's colors
     assert field.evaluate("field => field.scrollWidth - field.clientWidth") == 0
-    page.close()
+    context.close()
 
 
 def test_a_text_editor_in_a_dialog_scrolls_its_long_lines_sideways_beside_their_numbers(
     browser: Browser, script_base_url: str
 ) -> None:
-    page = browser.new_page(base_url=script_base_url)
+    context = browser.new_context(base_url=script_base_url)
+    page = context.new_page()
     page.goto("/")
     with _posted(page):
         page.get_by_role("button", name="Show script").click()
@@ -5873,13 +5877,14 @@ def test_a_text_editor_in_a_dialog_scrolls_its_long_lines_sideways_beside_their_
         "([field, shown]) => field.scrollLeft > 0 && shown.scrollLeft === field.scrollLeft",
         arg=[field.element_handle(), page.locator(".cui-editor-colors").element_handle()],
     )
-    page.close()
+    context.close()
 
 
 def test_escape_closes_a_content_dialog_of_kind_message_once_accepted(
     browser: Browser, script_base_url: str
 ) -> None:
-    page = browser.new_page(base_url=script_base_url)
+    context = browser.new_context(base_url=script_base_url)
+    page = context.new_page()
     page.goto("/")
     dialog = page.get_by_role("dialog", name="Script")
     with _posted(page):
@@ -5897,7 +5902,7 @@ def test_escape_closes_a_content_dialog_of_kind_message_once_accepted(
     with _posted(page):
         dialog.get_by_role("button", name="Close").click()
     expect(dialog).to_be_hidden()
-    page.close()
+    context.close()
 
 
 class _UnreadScriptApp(WebApplication[ScriptMainView]):
