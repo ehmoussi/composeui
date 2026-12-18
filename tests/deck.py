@@ -9,11 +9,14 @@ from typing_extensions import override
 
 from composeui.core.view import (
     ButtonView,
+    ChartView,
     ContentDialogView,
     DialogKind,
     LanguageMenu,
     MainView,
+    Series,
     TextEditorView,
+    VerticalView,
     child,
     define_view,
 )
@@ -101,3 +104,31 @@ class ScriptMainView(MainView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.show.clicked.connect(self.script.open)
+
+
+@define_view
+class _DeckDialogContent(VerticalView):
+    deck: TextEditorView = child(
+        TextEditorView, text=EXPORT, export_filename="study.export", can_enlarge=True
+    )
+    chart: ChartView = child(
+        ChartView, can_enlarge=True, series=[Series.line("Pressure", [0, 1], [1.0, 2.0])]
+    )
+
+
+@define_view
+class DialogDeckMainView(MainView):
+    """The file in a text editor beside a chart, both of which enlarge, in a dialog."""
+
+    app_title = "Deck dialog"
+    extension = ".deckdialog"
+
+    show: ButtonView = child(ButtonView, text="Edit")
+    dialog: ContentDialogView[_DeckDialogContent] = Factory(
+        lambda: ContentDialogView(content=_DeckDialogContent(), title="Run")
+    )
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.show.clicked.connect(self.dialog.open)

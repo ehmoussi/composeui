@@ -1870,7 +1870,8 @@
     if (count.textContent !== said) count.textContent = said;
   }
   /* in a text editor, Tab indents by four spaces, as an undoable edit that posts as typing
-     does; Escape, then Tab, moves the focus out, so that the keyboard can leave the field */
+     does; Escape, then Tab, moves the focus out, so that the keyboard can leave the field.
+     That Escape is the field's: a dialog holding the editor stays open, until the next one */
   document.addEventListener("keydown", function (event) {
     var field = event.target;
     if (!(field instanceof HTMLTextAreaElement) || !("textEditor" in field.dataset)) return;
@@ -1878,6 +1879,7 @@
     var isLeaving = "leaving" in field.dataset;
     delete field.dataset.leaving;
     if (event.key === "Escape") {
+      if (!isLeaving) event.preventDefault();
       field.dataset.leaving = "";
     } else if (event.key === "Tab" && !isLeaving && !event.shiftKey && !event.ctrlKey &&
         !event.altKey && !event.metaKey) {

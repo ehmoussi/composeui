@@ -200,7 +200,8 @@ class StudyView(MainView):
 - **The bar.** A bar above the text shows `export_filename` and the caret's line and column,
   "Line 4, column 12" (`texts["position"]`), to find the line that a solver's error names.
 - **Indents.** Tab inserts four spaces. On Qt and Textual, Escape moves the focus out of the
-  editor. On the web, Escape, then Tab, moves it out.
+  editor. On the web, Escape, then Tab, moves it out. In a dialog, that Escape keeps the dialog
+  open, and the next one closes it.
 - **Read only.** Set `is_read_only` to show a file that the user reads but doesn't change,
   such as a solver's output. The user still selects, copies, searches and saves the text, and
   Tab moves the focus out. `is_read_only` isn't saved with the study.
