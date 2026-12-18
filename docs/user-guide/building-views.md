@@ -320,6 +320,8 @@ class ResultsView(MainView):
   when `can_enlarge` becomes false.
 - **Escape in a field.** Escape goes first to the field that has the focus, such as a table's
   search, which empties its text. In a text editor, a second Escape puts the view back.
+- **In a dialog.** Escape puts a view enlarged in a dialog back first. The dialog stays open, also
+  at an Escape in a field of the view, and closes at an Escape once the view is in its place.
 - **Texts.** `enlarge_text` and `restore_text` name the button, "Enlarge" and "Restore" by
   default, which are translated like the other texts of ComposeUI. A study does not save
   `can_enlarge`, nor whether a view is enlarged.

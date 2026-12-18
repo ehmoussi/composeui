@@ -1288,7 +1288,9 @@
     if (!isShown) enlarge(element);
   });
   /* not the Escape of a field, a dialog or another popover, e.g. a table's search clearing
-     its text: Escape again, once out of it, puts the view back */
+     its text: Escape again, once out of it, puts the view back. A dialog holding the view
+     never takes it, not even from a field of the view: it stays open as the view goes back,
+     and closes at an Escape once the view is in its place */
   var OWN_ESCAPE = 'input:not([type="checkbox"], [type="radio"]), select, textarea,'
     + " [contenteditable], dialog, [popover]:not([data-enlarged])";
   /* a text editor's text has no more use for Escape once read only, or after the Escape that
@@ -1302,10 +1304,25 @@
     return target instanceof HTMLInputElement && "editorSearch" in target.dataset
       && target.value === "";
   }
+  /* a search holding text, which the browser empties at Escape: it keeps the dialog open */
+  /** @param {Element} target */
+  function emptiesItself(target) {
+    return target instanceof HTMLInputElement && target.type === "search" && target.value !== "";
+  }
   document.addEventListener("keydown", function (event) {
     if (event.key !== "Escape" || enlarged === null || event.defaultPrevented) return;
     var target = /** @type {Element} */ (event.target);
-    if (target.closest(OWN_ESCAPE) !== null && !leavesEscape(target)) return;
+    var isInView = enlarged.element.contains(target);
+    var own = target.closest(OWN_ESCAPE);
+    // a field of the view, or a dialog over it, which is then its own
+    if (own !== null && !own.contains(enlarged.element) && !(isInView && leavesEscape(target))) {
+      // the browser would close a dialog holding the view at a field's Escape too
+      if (isInView && enlarged.element.closest("dialog") !== null && !emptiesItself(target)) {
+        event.preventDefault();
+      }
+      return;
+    }
+    event.preventDefault();
     putBack();
   });
   /* at the swap, whose `hidden` attribute is final, which htmx doesn't settle. Once settled

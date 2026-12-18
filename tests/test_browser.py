@@ -5688,6 +5688,80 @@ def test_a_text_editor_s_first_escape_leaves_its_dialog_open_and_the_next_closes
     context.close()
 
 
+@pytest.mark.parametrize("name", ["chart", "editor"])
+def test_escape_puts_an_enlarged_view_back_in_its_dialog_which_stays_open(
+    browser: Browser, dialog_deck_base_url: str, name: str
+) -> None:
+    context, dialog = _deck_dialog(browser, dialog_deck_base_url)
+    view = dialog.locator("[data-enlargeable]").nth(["editor", "chart"].index(name))
+    view.get_by_role("button", name="Enlarge").click()
+    expect(view.get_by_role("button", name="Restore")).to_be_visible()
+    if name == "editor":
+        field = view.get_by_role("textbox", name="study.export")
+        field.click()
+        field.press("Escape")  # the field's, to leave it with Tab
+        expect(view.get_by_role("button", name="Restore")).to_be_visible()
+        field.press("Escape")
+    else:
+        view.get_by_role("button", name="Restore").press("Escape")
+
+    expect(view.get_by_role("button", name="Enlarge")).to_be_visible()
+    expect(dialog).to_be_visible()
+    context.close()
+
+
+def test_a_dialog_holding_an_enlarged_table_leaves_escape_to_its_fields_and_stays_open(
+    browser: Browser, dialog_deck_base_url: str
+) -> None:
+    context, dialog = _deck_dialog(browser, dialog_deck_base_url)
+    table = dialog.locator("[data-enlargeable]").nth(2)
+    table.get_by_role("button", name="Enlarge").click()
+    restore = table.get_by_role("button", name="Restore")
+    search = table.get_by_role("searchbox")
+    page = search.page
+    with _posted(page):
+        search.press_sequentially("Run 1")
+
+    search.press("Escape")  # the browser empties it
+    expect(search).to_have_value("")
+    search.press("Escape")  # empty: nothing to do, as on the page
+    search.press("Escape")  # twice: the browser lets a dialog refuse it only once
+    with _posted(page):
+        table.get_by_role("button", name="+ Filter").click()
+    value = table.get_by_role("textbox", name="Value")
+    value.press("Escape")  # the filter's editor closes
+    expect(value).to_have_count(0)
+    expect(restore).to_be_visible()
+    expect(dialog).to_be_visible()
+
+    restore.press("Escape")
+    expect(table.get_by_role("button", name="Enlarge")).to_be_visible()
+    expect(dialog).to_be_visible()
+    context.close()
+
+
+def test_escape_in_a_dialog_over_an_enlarged_view_closes_the_dialog_alone(
+    browser: Browser, dialog_deck_base_url: str
+) -> None:
+    context = browser.new_context(base_url=dialog_deck_base_url)
+    page = context.new_page()
+    page.goto("/")
+    chart = page.locator("[data-enlargeable]").filter(has_text="Flow")
+    chart.get_by_role("button", name="Enlarge").click()
+    with _posted(page):
+        page.keyboard.press("Alt+Shift+KeyE")  # Edit the run, from the Run menu
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    script = dialog.get_by_role("textbox", name="run.sh")
+    script.focus()
+
+    script.press("Escape")  # read only, but the dialog's: not the chart's under it
+
+    expect(dialog).to_be_hidden()
+    expect(chart.get_by_role("button", name="Restore")).to_be_visible()
+    context.close()
+
+
 def test_a_read_only_text_editor_is_left_with_tab(browser: Browser) -> None:
     with _serve(WebApplication(build_main_view=_read_only_deck).create_starlette_app()) as url:
         page = browser.new_page(base_url=url)

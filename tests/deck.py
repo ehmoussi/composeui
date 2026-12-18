@@ -8,13 +8,16 @@ from attrs import Factory
 from typing_extensions import override
 
 from composeui.core.view import (
+    ActionView,
     ButtonView,
     ChartView,
     ContentDialogView,
     DialogKind,
     LanguageMenu,
     MainView,
+    Menu,
     Series,
+    TableView,
     TextEditorView,
     VerticalView,
     child,
@@ -114,16 +117,47 @@ class _DeckDialogContent(VerticalView):
     chart: ChartView = child(
         ChartView, can_enlarge=True, series=[Series.line("Pressure", [0, 1], [1.0, 2.0])]
     )
+    runs: TableView = child(
+        TableView,
+        can_enlarge=True,
+        headers=["Run"],
+        rows=[["Run 1"], ["Run 2"]],
+        filterable_columns=[0],
+    )
+    script: TextEditorView = child(
+        TextEditorView, text=SCRIPT, export_filename="run.sh", is_read_only=True
+    )
+
+
+@define_view
+class _DeckMenu(Menu):
+    edit: ActionView = child(ActionView, text="Edit the run", shortcut="Ctrl+e")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.title = "Run"
 
 
 @define_view
 class DialogDeckMainView(MainView):
-    """The file in a text editor beside a chart, both of which enlarge, in a dialog."""
+    """A dialog holding views that enlarge, and a chart that enlarges under it.
+
+    The dialog holds a text editor, a chart and a table of runs, which enlarge, and a script,
+    read only. Edit, or its action of the Run menu, opens it, also over the chart enlarged.
+    """
 
     app_title = "Deck dialog"
     extension = ".deckdialog"
 
+    deck_menu: _DeckMenu = child(_DeckMenu)
     show: ButtonView = child(ButtonView, text="Edit")
+    chart: ChartView = child(
+        ChartView,
+        title="Flow",
+        can_enlarge=True,
+        series=[Series.line("Flow", [0, 1], [3.0, 4.0])],
+    )
     dialog: ContentDialogView[_DeckDialogContent] = Factory(
         lambda: ContentDialogView(content=_DeckDialogContent(), title="Run")
     )
@@ -132,3 +166,4 @@ class DialogDeckMainView(MainView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.show.clicked.connect(self.dialog.open)
+        self.deck_menu.edit.triggered.connect(self.dialog.open)
