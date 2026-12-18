@@ -42,6 +42,9 @@ backends' modules included, can change in any release without an entry here.
 
 - On Qt, the button that retracts a sidebar without a title stays on the right of its header,
   rather than in its middle.
+- On the web, the first Escape in a text editor in a dialog no longer closes the dialog: as
+  outside a dialog, it lets Tab move the focus out of the text, and the next Escape closes the
+  dialog.
 
 ## [0.5.0] - 2026-12-17
 

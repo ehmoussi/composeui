@@ -112,6 +112,7 @@ from tests.deck import (
     EXPORT,
     CommMainView,
     DeckMainView,
+    DialogDeckMainView,
     EnlargeDeckMainView,
     ReadOnlyEnlargeDeckMainView,
     ScriptMainView,
@@ -515,6 +516,13 @@ def deck_base_url() -> Iterator[str]:
 def comm_base_url() -> Iterator[str]:
     """Serve an app editing a command file in Python's colors, for the whole module."""
     with _serve(WebApplication(build_main_view=CommMainView).create_starlette_app()) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def dialog_deck_base_url() -> Iterator[str]:
+    """Serve an app with a text editor and a chart, both of which enlarge, in a dialog."""
+    with _serve(WebApplication(build_main_view=DialogDeckMainView).create_starlette_app()) as url:
         yield url
 
 
@@ -5648,6 +5656,35 @@ def test_an_enlarged_read_only_text_editor_goes_back_at_the_first_escape(
     field.press("Escape")  # nothing in a text read only takes it
 
     expect(editor.get_by_role("button", name="Enlarge")).to_be_visible()
+    context.close()
+
+
+def _deck_dialog(browser: Browser, base_url: str) -> tuple[BrowserContext, Locator]:
+    """Open the app of `base_url` in a window of 1000 by 700, then its dialog."""
+    context = browser.new_context(base_url=base_url)
+    page = context.new_page()
+    page.set_viewport_size({"width": 1000, "height": 700})
+    page.goto("/")
+    with _posted(page):
+        page.get_by_role("button", name="Edit").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    return context, dialog
+
+
+def test_a_text_editor_s_first_escape_leaves_its_dialog_open_and_the_next_closes_it(
+    browser: Browser, dialog_deck_base_url: str
+) -> None:
+    context, dialog = _deck_dialog(browser, dialog_deck_base_url)
+    field = dialog.get_by_role("textbox", name="study.export")
+    field.click()
+
+    field.press("Escape")  # the field's, to leave it with Tab
+    expect(dialog).to_be_visible()
+    expect(field).to_be_focused()
+
+    field.press("Escape")
+    expect(dialog).to_be_hidden()
     context.close()
 
 
