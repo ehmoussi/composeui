@@ -12,6 +12,7 @@ from typing_extensions import override
 
 from composeui.core.signal import Signal
 from composeui.textualcore.widgets.composecollapsible import ComposeCollapsible
+from composeui.textualcore.widgets.composeflow import ComposeFlow
 
 if TYPE_CHECKING:
     from textual.app import ComposeResult
@@ -46,9 +47,19 @@ class ComposeCheckAll(Checkbox):
         self.clicked.emit(event.value)
 
 
+class _ChoiceBox(Checkbox):
+    """A choice's check box in a row of them, which knows its choice's key."""
+
+    def __init__(self, key: str, label: str, *, is_checked: bool) -> None:
+        super().__init__(Content(label), is_checked)
+        self.key = key
+
+
 class ComposeCheckList(Vertical):
     """A list of check boxes, with a search field and a check-all box above it.
 
+    The choices are one above the other in a `SelectionList`, or side by side
+    (`set_vertical`), check boxes wrapping onto the next line when the row is full.
     Its signals report only what the user does: `toggled` a choice's key and its new
     state, `all_clicked` the check-all box's new state, `searched` the search's text.
     """
@@ -62,7 +73,30 @@ class ComposeCheckList(Vertical):
         height: auto;
         max-height: 12;
     }
-    ComposeCheckList.-row-invalid > SelectionList {
+    ComposeCheckList > ComposeFlow {
+        display: none;
+        max-height: 12;
+        overflow-y: auto;
+        /* framed as the list and a radio set: an invalid row only changes its color */
+        border: tall $border-blurred;
+        padding: 0 1;
+    }
+    ComposeCheckList.-horizontal > SelectionList {
+        display: none;
+    }
+    ComposeCheckList.-horizontal > ComposeFlow {
+        display: block;
+    }
+    ComposeCheckList > ComposeFlow > Checkbox {
+        border: none;
+        padding: 0;
+        margin-right: 2;
+        /* one line each, as a radio set's buttons: the focus shows on the label */
+        &:focus {
+            border: none;
+        }
+    }
+    ComposeCheckList.-row-invalid > SelectionList, ComposeCheckList.-row-invalid > ComposeFlow {
         border: tall $error 60%;
         &:focus {
             border: tall $error;
@@ -75,19 +109,62 @@ class ComposeCheckList(Vertical):
         self.search_input = Input()
         self.check_all = ComposeCheckAll()
         self.choices: SelectionList[str] = SelectionList()
+        #: the choices side by side, while the list is horizontal
+        self.row = ComposeFlow()
         self.toggled: Signal[str, bool] = Signal()
         self.searched: Signal[str] = Signal()
         self.all_clicked = self.check_all.clicked
         self._rows: list[tuple[str, str]] = []
+        self._row_keys: list[tuple[str, str]] = []
+        #: the boxes of the row, in order: not a query, which finds those being removed too
+        self.row_boxes: list[_ChoiceBox] = []
+        self._shown: Optional[ChoicesShown] = None
 
     @override
     def compose(self) -> ComposeResult:
         yield self.search_input
         yield self.check_all
         yield self.choices
+        yield self.row
+
+    @property
+    def is_vertical(self) -> bool:
+        return not self.has_class("-horizontal")
+
+    def set_vertical(self, is_vertical: bool) -> None:
+        """Show the choices one above the other, or side by side."""
+        if is_vertical == self.is_vertical:
+            return
+        self.set_class(not is_vertical, "-horizontal")
+        # its renderer shows the choices first: `values` comes before `orientation`
+        assert self._shown is not None
+        self.show(self._shown)  # in the other widget, which still shows older choices
 
     def show(self, shown: ChoicesShown) -> None:
         """Show the choices that the search shows, and which are checked."""
+        self._shown = shown
+        if self.is_vertical:
+            self._show_in_list(shown)
+        else:
+            self._show_in_row(shown)
+        self.check_all.set_checked(shown.all_checked)
+
+    def _show_in_row(self, shown: ChoicesShown) -> None:
+        rows = [(key, label) for key, label, _is_checked in shown.options]
+        with self.prevent(Checkbox.Changed):
+            if rows != self._row_keys:
+                self._row_keys = rows
+                self.row.remove_children()
+                self.row_boxes = [
+                    _ChoiceBox(key, label, is_checked=is_checked)
+                    for key, label, is_checked in shown.options
+                ]
+                self.row.mount_all(self.row_boxes)
+            else:
+                for box, (_key, _label, is_checked) in zip(self.row_boxes, shown.options):
+                    box.value = is_checked
+
+    def _show_in_list(self, shown: ChoicesShown) -> None:
         # the labels too: an int's key is its position, which new values keep
         rows = [(key, label) for key, label, _is_checked in shown.options]
         with self.prevent(SelectionList.SelectedChanged):
@@ -106,7 +183,6 @@ class ComposeCheckList(Vertical):
                         self.choices.select(key)
                     else:
                         self.choices.deselect(key)
-        self.check_all.set_checked(shown.all_checked)
 
     def set_search(self, text: str) -> None:
         if self.search_input.value != text:
@@ -119,6 +195,16 @@ class ComposeCheckList(Vertical):
         event.stop()
         key = event.selection.value
         self.toggled.emit(key, key in self.choices.selected)
+
+    def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
+        # a choice's box in the row: the check-all box stops its own
+        event.stop()
+        box = event.checkbox
+        assert isinstance(box, _ChoiceBox)
+        # a click reported late: the box may be gone with choices that the app changed, or
+        # show what the app set since, as `event.value` doesn't
+        if box in self.row_boxes:
+            self.toggled.emit(box.key, box.value)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         event.stop()

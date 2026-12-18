@@ -1,33 +1,82 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any, Union
 
 from qtpy.QtCore import Signal, Slot
 from qtpy.QtWidgets import (
+    QAbstractButton,
     QButtonGroup,
-    QHBoxLayout,
     QRadioButton,
+    QVBoxLayout,
     QWidget,
 )
+from typing_extensions import override
+
+from composeui.qtcore.widgets.qflowlayout import QFlowLayout
+
+if TYPE_CHECKING:
+    from qtpy.QtGui import QResizeEvent
 
 
 class QRadioGroup(QWidget):
-    """Custom signal for the Radio group."""
+    """Radio buttons side by side, wrapping onto the next line, or one above the other.
+
+    It is as high as its buttons take at its width (`_fit_height`). `value_changed` reports
+    the value of the button the user clicks.
+    """
 
     value_changed = Signal(object)
 
     def __init__(self, values: dict[str, Any], *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self._layout = QHBoxLayout()
-        self._layout.setContentsMargins(0, 0, 0, 0)
-        # the buttons packed at the start, as on the web, not spread over the row
-        self._layout.addStretch()
-        self.setLayout(self._layout)
+        outer = QVBoxLayout()
+        outer.setContentsMargins(0, 0, 0, 0)
+        self.setLayout(outer)
+        self._is_vertical = False
+        self._buttons = QWidget()
+        self._layout: Union[QFlowLayout, QVBoxLayout] = self._make_layout()
+        self._buttons.setLayout(self._layout)
+        outer.addWidget(self._buttons)
         self._button_group = QButtonGroup(self)
         self._button_group.setExclusive(True)
         self._button_group.idClicked.connect(self._emit_value_changed_signal)
         self._values: dict[str, Any] = {}
         self.set_values(values)
+
+    def _make_layout(self) -> Union[QFlowLayout, QVBoxLayout]:
+        if self._is_vertical:
+            layout = QVBoxLayout()
+            layout.setContentsMargins(0, 0, 0, 0)
+            return layout
+        # the buttons packed at the start, as on the web, and as wide as one line asks
+        return QFlowLayout(one_line_hint=True)
+
+    def set_vertical(self, is_vertical: bool) -> None:
+        """Put the buttons one above the other, or side by side."""
+        if is_vertical == self._is_vertical:
+            return
+        self._is_vertical = is_vertical
+        old = self._buttons
+        for button in self._button_group.buttons():
+            self._layout.removeWidget(button)  # the old layout places them no more
+        self._buttons = QWidget()
+        self._layout = self._make_layout()
+        self._buttons.setLayout(self._layout)
+        for button in self._button_group.buttons():
+            self._add(button)  # the same buttons: they keep their state
+        layout = self.layout()
+        assert layout is not None
+        layout.replaceWidget(old, self._buttons)
+        # detached at once, as a button in `set_values`
+        old.setParent(None)
+        old.deleteLater()
+        self._fit_height()
+
+    def _add(self, button: QAbstractButton) -> None:
+        if isinstance(self._layout, QFlowLayout):
+            self._layout.insert_widget(self._layout.count(), button)
+        else:
+            self._layout.addWidget(button)
 
     def set_values(self, values: dict[str, Any]) -> None:
         """Rebuild the radio buttons for a new set of options."""
@@ -41,8 +90,25 @@ class QRadioGroup(QWidget):
         self._values = values
         for i, value_text in enumerate(self._values):
             button = QRadioButton(value_text)
-            self._layout.insertWidget(self._layout.count() - 1, button)  # before the stretch
+            self._add(button)
             self._button_group.addButton(button, i)
+        self._fit_height()
+
+    def _fit_height(self) -> None:
+        """Be as high as the buttons' lines at the group's width, or as their column.
+
+        Not left to the layout that holds it: a form's row gives a group that wraps the
+        height of one line after some changes, and a column gives a group its spare height.
+        """
+        if isinstance(self._layout, QFlowLayout):
+            self.setFixedHeight(self._layout.heightForWidth(self.width()))
+        else:
+            self.setFixedHeight(self._layout.sizeHint().height())
+
+    @override
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._fit_height()  # a narrower group wraps its buttons onto more lines
 
     def set_value(self, value: Any) -> None:
         for button_id, value_raw in enumerate(self._values.values()):

@@ -23,6 +23,7 @@ from composeui.core._views.base import (
     OMIT,
     SESSION,
     UI_TEXT,
+    Orientation,
     View,
     _fixed,
     define_view,
@@ -193,8 +194,23 @@ class ValuesGroupMixin(ChoicesMixin[TValue]):
 
 
 @define_view
-class RadioGroupView(ValuesGroupMixin[TValue], View):
-    """A group of radio buttons, for one choice among a few `values`."""
+class RadioGroupMixin(ValuesGroupMixin[TValue]):
+    """The fields of a group of radio buttons: its choice, and how it lays out its buttons.
+
+    `HORIZONTAL` puts the buttons side by side, and wraps them onto the next line when the
+    row is full. `VERTICAL` puts them one above the other.
+    """
+
+    #: how the buttons are laid out: side by side, or one above the other
+    orientation: Orientation = attrs.field(default=Orientation.HORIZONTAL, metadata={OMIT: True})
+
+
+@define_view
+class RadioGroupView(RadioGroupMixin[TValue], View):
+    """A group of radio buttons, for one choice among a few `values`.
+
+    Its buttons are side by side, or one above the other with `orientation`.
+    """
 
     _renderer_key = "radio_group"
 
@@ -471,8 +487,23 @@ class MultiValuesMixin(ChoicesMixin[TValue]):
 
 
 @define_view
-class CheckListView(MultiValuesMixin[TValue], View):
-    """A list of check boxes, for a choice of several among `values`, e.g. a filter's."""
+class CheckListMixin(MultiValuesMixin[TValue]):
+    """The fields of a list of check boxes: its choice, and how it lays out its boxes.
+
+    `VERTICAL` puts the boxes one above the other. `HORIZONTAL` puts them side by side, and
+    wraps them onto the next line when the row is full. A long list scrolls either way.
+    """
+
+    #: how the boxes are laid out: one above the other, or side by side
+    orientation: Orientation = attrs.field(default=Orientation.VERTICAL, metadata={OMIT: True})
+
+
+@define_view
+class CheckListView(CheckListMixin[TValue], View):
+    """A list of check boxes, for a choice of several among `values`, e.g. a filter's.
+
+    Its boxes are one above the other, or side by side with `orientation`.
+    """
 
     _renderer_key = "check_list"
 

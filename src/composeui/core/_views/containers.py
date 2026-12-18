@@ -28,6 +28,7 @@ from composeui.core._views.base import (
     SESSION,
     STRETCH,
     UI_TEXT,
+    Orientation,
     Tone,
     View,
     _release_tasks,
@@ -176,15 +177,6 @@ class VerticalView(_FramedView):
 
     _renderer_key = "vertical"
     can_fill = True
-
-
-class Orientation(enum.Enum):
-    """How a splitter lays out its panes."""
-
-    #: side by side, sharing its width
-    HORIZONTAL = enum.auto()
-    #: one above the other, sharing its height
-    VERTICAL = enum.auto()
 
 
 @define_view

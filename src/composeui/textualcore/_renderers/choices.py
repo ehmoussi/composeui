@@ -5,11 +5,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeVar, cast
 
 from textual.content import Content
-from typing_extensions import Protocol, override
+from typing_extensions import Protocol, assert_never, override
 
 from composeui.core._views.base import emit_if_made
 from composeui.core.renderer import ViewLike
-from composeui.core.view import TreeView
+from composeui.core.view import Orientation, TreeView
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composechecklist import ComposeCheckList, ComposeMultiComboBox
 from composeui.textualcore.widgets.composecombobox import ComposeComboBox
@@ -35,17 +35,30 @@ class ValuesViewLike(ViewLike, Protocol, Generic[TValue]):
     value_changed: Signal[TValue | None]
 
 
+def _is_vertical(orientation: Orientation) -> bool:
+    if orientation is Orientation.HORIZONTAL:
+        return False
+    if orientation is Orientation.VERTICAL:
+        return True
+    assert_never(orientation)
+
+
+class RadioGroupViewLike(ValuesViewLike[TValue], Protocol):
+    orientation: Orientation
+
+
 class TextualRadioGroupRenderer(
-    TextualWidgetRenderer[ValuesViewLike[TValue], ComposeRadioSet[TValue]], Generic[TValue]
+    TextualWidgetRenderer[RadioGroupViewLike[TValue], ComposeRadioSet[TValue]], Generic[TValue]
 ):
     _marks_invalid = True
 
-    def __init__(self, view: ValuesViewLike[TValue]) -> None:
+    def __init__(self, view: RadioGroupViewLike[TValue]) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
             {
                 "value": self._refresh_value,
                 "values": self._refresh_values,
+                "orientation": self._refresh_orientation,
             }
         )
 
@@ -57,7 +70,7 @@ class TextualRadioGroupRenderer(
 
     @staticmethod
     def _refresh_value(
-        _view: ValuesViewLike[TValue], rendered_object: ComposeRadioSet[TValue], value: Any
+        _view: RadioGroupViewLike[TValue], rendered_object: ComposeRadioSet[TValue], value: Any
     ) -> None:
         # `set_values`'s rebuild (remove_children/mount) is asynchronous; selecting
         # synchronously right after races with it and corrupts RadioSet's own
@@ -66,7 +79,7 @@ class TextualRadioGroupRenderer(
 
     @staticmethod
     def _refresh_values(
-        view: ValuesViewLike[TValue],
+        view: RadioGroupViewLike[TValue],
         rendered_object: ComposeRadioSet[TValue],
         values: dict[str, Any],
     ) -> None:
@@ -74,6 +87,14 @@ class TextualRadioGroupRenderer(
         # (and so wouldn't otherwise trigger its own refresh) - reapply it explicitly
         rendered_object.set_values(values)
         rendered_object.call_after_refresh(rendered_object.set_value, view.value)
+
+    @staticmethod
+    def _refresh_orientation(
+        _view: RadioGroupViewLike[TValue],
+        rendered_object: ComposeRadioSet[TValue],
+        value: Orientation,
+    ) -> None:
+        rendered_object.set_vertical(_is_vertical(value))
 
     def _update_value(self, value: TValue | None) -> None:
         with self.stop_refresh():
@@ -290,6 +311,16 @@ class _TextualChoicesRenderer(
 
 class TextualCheckListRenderer(_TextualChoicesRenderer[ComposeCheckList]):
     """A list of check boxes, with a search field and a check-all box."""
+
+    def __init__(self, view: MultiValuesViewLike) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher["orientation"] = self._refresh_orientation
+
+    @staticmethod
+    def _refresh_orientation(
+        _view: MultiValuesViewLike, widget: ComposeCheckList, value: Orientation
+    ) -> None:
+        widget.set_vertical(_is_vertical(value))
 
 
 class TextualMultiComboBoxRenderer(_TextualChoicesRenderer[ComposeMultiComboBox]):

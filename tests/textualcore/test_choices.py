@@ -13,6 +13,7 @@ from attrs import Factory, field
 from rich.color import Color
 from rich.style import Style
 from textual.widgets import (
+    RadioButton,
     Select,
 )
 from textual.widgets._select import SelectCurrent, SelectOverlay
@@ -25,6 +26,7 @@ from composeui.core.view import (
     LabelView,
     MainView,
     NodeMark,
+    Orientation,
     TreeNode,
     TreeView,
     child,
@@ -38,7 +40,7 @@ from composeui.textualcore.widgets.composeradioset import ComposeRadioSet
 from composeui.textualcore.widgets.composetree import ComposeSearchTree, ComposeTree
 from examples.pipeform import EdgeType, PipeMainView
 from tests.buildings import SITE, SiteMainView, styled_site
-from tests.choices import Base, ChoicesMainView, GroupMainView
+from tests.choices import Base, ChoicesMainView, GroupMainView, OrientedMainView
 from tests.filters import FiltersMainView
 from tests.textualcore.support import (
     _app_of,
@@ -91,6 +93,98 @@ async def test_a_check_list_checks_the_view_s_values_its_check_all_box_those_the
         await pilot.pause()
         prompts = [str(option.prompt) for option in check_list.choices.options]
         assert prompts == ["Dawn", "Day", "Dusk", "Night"]
+
+
+def _lines(widgets: list[RadioButton]) -> list[list[str]]:
+    """Get the labels of `widgets` line by line, as laid out: a line per top."""
+    tops = sorted({widget.region.y for widget in widgets})
+    return [
+        [
+            str(widget.label)
+            for widget in sorted(widgets, key=lambda widget: widget.region.x)
+            if widget.region.y == top
+        ]
+        for top in tops
+    ]
+
+
+@pytest.mark.asyncio
+async def test_radio_buttons_wrap_onto_the_next_line_or_stand_one_above_the_other() -> None:
+    view = OrientedMainView()
+    app = _app_of(view)
+    group = _widget(view.edge)
+    assert isinstance(group, ComposeRadioSet)
+
+    async with app.run_test(size=(80, 30)) as pilot:
+        await pilot.pause()
+        buttons = list(group.query(RadioButton))
+        assert _lines(buttons) == [["Normal", "Chamfer", "Fillet"]]
+        # room for two of them, each with the margin after it
+        two = sum(button.outer_size.width + 2 for button in buttons[:2])
+        group.styles.width = group.styles.gutter.width + two
+        await _wait_until(pilot, lambda: _lines(buttons) == [["Normal", "Chamfer"], ["Fillet"]])
+
+        view.edge.orientation = Orientation.VERTICAL
+        await _wait_until(pilot, lambda: _lines(buttons) == [["Normal"], ["Chamfer"], ["Fillet"]])
+        # the same buttons, the choice kept
+        assert [button.value for button in buttons] == [False, True, False]
+
+
+@pytest.mark.asyncio
+async def test_a_check_list_side_by_side_shows_the_choice_that_code_made_in_either_layout() -> None:
+    view = OrientedMainView()
+    app = _app_of(view)
+    widget = _widget(view.hours)
+    assert isinstance(widget, ComposeCheckList)
+    check_list = widget  # narrowed for the function below too
+
+    def boxes() -> list[tuple[str, bool]]:
+        return [(str(box.label), box.value) for box in check_list.row_boxes]
+
+    async with app.run_test(size=(80, 30)) as pilot:
+        await pilot.pause()
+        assert boxes() == [("Morning", False), ("Noon", True), ("Evening", False)]
+        assert len({box.region.y for box in check_list.row_boxes}) == 1
+        assert not check_list.choices.display
+
+        # changed while the list was hidden: shown as it is now once the list shows
+        view.hours.values = {"Dawn": 5, "Noon": 12}
+        view.hours.selected = [5]
+        await pilot.pause()
+        view.hours.orientation = Orientation.VERTICAL
+        await pilot.pause()
+        listed = [str(option.prompt) for option in check_list.choices.options]
+        assert (listed, check_list.choices.selected) == (["Dawn", "Noon"], ["0"])
+        assert not check_list.row.display
+
+        view.hours.selected = [12]
+        await pilot.pause()
+        view.hours.orientation = Orientation.HORIZONTAL
+        await _wait_until(pilot, lambda: boxes() == [("Dawn", False), ("Noon", True)])
+
+
+@pytest.mark.asyncio
+async def test_a_box_side_by_side_clicked_before_the_app_changes_the_choices_changes_nothing() -> (
+    None
+):
+    view = OrientedMainView()
+    app = _app_of(view)
+    widget = _widget(view.hours)
+    assert isinstance(widget, ComposeCheckList)
+    changes: list[list[int]] = []
+    view.hours.selected_changed.connect(changes.append)
+
+    async with app.run_test(size=(80, 30)) as pilot:
+        await pilot.pause()
+        widget.row_boxes[0].value = True  # the user's click: its message waits in the queue
+        view.hours.selected = [19]  # the app's change, before Textual reads the click
+        await pilot.pause()
+        assert (view.hours.selected, changes) == ([19], [])
+
+        widget.row_boxes[0].value = True
+        view.hours.values = {"Dawn": 5, "Noon": 12}  # the box clicked is gone
+        await pilot.pause()
+        assert (view.hours.selected, changes) == ([], [])
 
 
 @pytest.mark.asyncio

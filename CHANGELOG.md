@@ -9,6 +9,25 @@ backends' modules included, can change in any release without an entry here.
 
 ## [Unreleased]
 
+### Added
+
+- `RadioGroupView` and `CheckListView`, and their row views, lay out their choices side by side
+  or one above the other, as their `orientation` says (`Orientation.HORIZONTAL` or
+  `Orientation.VERTICAL`). Side by side, the choices wrap onto the next line when the row is
+  full. `RadioGroupMixin` and `CheckListMixin` hold the field.
+
+### Changed
+
+- A view of your own that a radio group's renderer shows (`_renderer_key = "radio_group"`, or
+  `_field_renderer_key` for a form row) builds on `RadioGroupMixin` instead of
+  `ValuesGroupMixin`, and one that a check list's renderer shows builds on `CheckListMixin`
+  instead of `MultiValuesMixin`. The renderers read `orientation`, which only the new mixins
+  have: such a view on the old mixins fails when it is rendered.
+- On Qt, radio buttons wrap onto the next line when their row is full, as on the web: they no
+  longer make their row wider than the window.
+- On Textual, a radio group puts its buttons side by side by default, as Qt and the web do. Set
+  `orientation=Orientation.VERTICAL` to keep them one above the other.
+
 ## [0.5.0] - 2026-12-17
 
 ### Added

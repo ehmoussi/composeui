@@ -88,6 +88,7 @@ from examples.pipechart import PipeChartMainView
 from tests.bookings import BookingMainView
 from tests.buildings import SiteMainView, styled_site
 from tests.charts import ChartPagesMainView
+from tests.choices import OrientedMainView
 from tests.colorscales import ColoredTablesMainView, ColorsMainView
 from tests.console import RunMainView
 from tests.datafiles import DataFileMainView
@@ -249,6 +250,12 @@ def test_unstructure_includes_radio_group_values() -> None:
     view = _RadioMainView()
     data = CONVERTER.unstructure(view)
     assert data["radio"]["values"] == {"a": "a", "b": "b"}
+
+
+def test_a_study_saves_no_layout_of_the_choices() -> None:
+    data = CONVERTER.unstructure(OrientedMainView())
+    assert ("orientation" in data["edge"], "orientation" in data["hours"]) == (False, False)
+    assert data["hours"]["selected"] == ["1"]  # the choice is saved
 
 
 @pytest.mark.parametrize("failure", ["serialize", "write"])

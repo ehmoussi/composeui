@@ -8,12 +8,12 @@ from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeVar, cast
 from qtpy.QtCore import QItemSelectionModel, QModelIndex, QSignalBlocker, Qt
 from qtpy.QtGui import QIcon
 from qtpy.QtWidgets import QHeaderView, QTreeWidget, QTreeWidgetItem, QWidget
-from typing_extensions import Protocol, override
+from typing_extensions import Protocol, assert_never, override
 
 from composeui.core._views.base import emit_if_made
 from composeui.core._views.choices import walk_tree
 from composeui.core.renderer import ViewLike
-from composeui.core.view import NodeMark, TreeView
+from composeui.core.view import NodeMark, Orientation, TreeView
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
 from composeui.qtcore.widgets.qmarkicon import QMarkAnimation, mark_icon, running_frame
@@ -39,15 +39,30 @@ class ValuesViewLike(ViewLike, Protocol, Generic[TValue]):
     value_changed: Signal[TValue | None]
 
 
-class QtRadioGroupRenderer(QtWidgetRenderer[ValuesViewLike[TValue], QRadioGroup], Generic[TValue]):
+def _is_vertical(orientation: Orientation) -> bool:
+    if orientation is Orientation.HORIZONTAL:
+        return False
+    if orientation is Orientation.VERTICAL:
+        return True
+    assert_never(orientation)
+
+
+class RadioGroupViewLike(ValuesViewLike[TValue], Protocol):
+    orientation: Orientation
+
+
+class QtRadioGroupRenderer(
+    QtWidgetRenderer[RadioGroupViewLike[TValue], QRadioGroup], Generic[TValue]
+):
     _invalid_style = "QRadioButton {{ color: {text}; }}"
 
-    def __init__(self, view: ValuesViewLike[TValue]) -> None:
+    def __init__(self, view: RadioGroupViewLike[TValue]) -> None:
         super().__init__(view)
         self._refresh_dispatcher.update(
             {
                 "value": self._refresh_value,
                 "values": self._refresh_values,
+                "orientation": self._refresh_orientation,
             }
         )
 
@@ -64,18 +79,24 @@ class QtRadioGroupRenderer(QtWidgetRenderer[ValuesViewLike[TValue], QRadioGroup]
 
     @staticmethod
     def _refresh_value(
-        _view: ValuesViewLike[TValue], rendered_object: QRadioGroup, value: Any
+        _view: RadioGroupViewLike[TValue], rendered_object: QRadioGroup, value: Any
     ) -> None:
         rendered_object.set_value(value)
 
     @staticmethod
     def _refresh_values(
-        view: ValuesViewLike[TValue], rendered_object: QRadioGroup, values: dict[str, Any]
+        view: RadioGroupViewLike[TValue], rendered_object: QRadioGroup, values: dict[str, Any]
     ) -> None:
         # rebuilding leaves nothing checked, even if `view.value` didn't itself change
         # (and so wouldn't otherwise trigger its own refresh) - reapply it explicitly
         rendered_object.set_values(values)
         rendered_object.set_value(view.value)
+
+    @staticmethod
+    def _refresh_orientation(
+        _view: RadioGroupViewLike[TValue], rendered_object: QRadioGroup, value: Orientation
+    ) -> None:
+        rendered_object.set_vertical(_is_vertical(value))
 
     def _update_value(self, value: TValue | None) -> None:
         with self.stop_refresh():
@@ -302,6 +323,16 @@ class QtCheckListRenderer(_QtChoicesRenderer[QCheckList]):
     """A list of check boxes, with a search field and a check-all box."""
 
     _invalid_style = "QListWidget {{ border: 1px solid {error}; }}"
+
+    def __init__(self, view: MultiValuesViewLike) -> None:
+        super().__init__(view)
+        self._refresh_dispatcher["orientation"] = self._refresh_orientation
+
+    @staticmethod
+    def _refresh_orientation(
+        _view: MultiValuesViewLike, widget: QCheckList, value: Orientation
+    ) -> None:
+        widget.set_vertical(_is_vertical(value))
 
 
 class QtMultiComboBoxRenderer(_QtChoicesRenderer[QMultiComboBox]):

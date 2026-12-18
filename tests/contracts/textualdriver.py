@@ -200,13 +200,22 @@ class TextualDriver:
         if isinstance(field, ComposeMultiComboBox) and field.collapsed:
             await self._pilot.click(field.query_one(CollapsibleTitle))  # opens its list
             await self._pilot.pause()
-        choices = _check_list(view).choices
+        check_list = _check_list(view)
+        if not check_list.is_vertical:  # its boxes side by side
+            (box,) = [box for box in check_list.row_boxes if str(box.label) == label]
+            await self._focus(box)
+            await self._press("space")
+            return
+        choices = check_list.choices
         await self._focus(choices)
         labels = [str(option.prompt) for option in choices.options]
         await self._press("home", *["down"] * labels.index(label), "space")
 
     def checks(self, view: View) -> list[tuple[str, bool]]:
-        choices = _check_list(view).choices
+        check_list = _check_list(view)
+        if not check_list.is_vertical:
+            return [(str(box.label), box.value) for box in check_list.row_boxes]
+        choices = check_list.choices
         rows = []
         for option in choices.options:
             assert isinstance(option, Selection)
