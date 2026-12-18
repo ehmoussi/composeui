@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, cast
 
 from qtpy.QtCore import QPoint, Qt
 from qtpy.QtGui import (
@@ -134,31 +134,41 @@ def _text(widget: QWidget) -> str:
     return widget.text()
 
 
+def _oriented_window(qtbot: QtBot) -> tuple[OrientedMainView, QWidget]:
+    """Show a radio group and a check list in a window wide enough for each on one line."""
+    view = OrientedMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.setMinimumSize(0, 0)
+    window.resize(720, 480)
+    window.show()
+    qtbot.waitExposed(window)
+    return view, window
+
+
+def _in_sight(widgets: list[QWidget]) -> bool:
+    return all(widget.visibleRegion().boundingRect() == widget.rect() for widget in widgets)
+
+
 def test_radio_buttons_wrap_onto_the_next_line_or_stand_one_above_the_other(
     qtbot: QtBot,
 ) -> None:
-    view = OrientedMainView()
-    view.render(RendererType.QT)
-    group = _widget(view.edge)
-    qtbot.addWidget(group)
-    group.show()
-    buttons: list[QWidget] = list(group.findChildren(QRadioButton))
-    one_line = sum(button.sizeHint().width() for button in buttons) + 40
-    group.resize(one_line, group.heightForWidth(one_line))
+    view, window = _oriented_window(qtbot)
+    buttons: list[QWidget] = list(_widget(view.edge).findChildren(QRadioButton))
     qtbot.waitUntil(lambda: _lines(buttons) == [["Normal", "Chamfer", "Fillet"]])
 
-    two_lines = buttons[0].sizeHint().width() + buttons[1].sizeHint().width() + 10
-    group.resize(two_lines, group.heightForWidth(two_lines))
-    qtbot.waitUntil(lambda: _lines(buttons) == [["Normal", "Chamfer"], ["Fillet"]])
+    # narrower than the three side by side: not a width in pixels, which each style's
+    # fonts and spacing change
+    window.resize(sum(button.width() for button in buttons), 480)
+    qtbot.waitUntil(lambda: len(_lines(buttons)) > 1 and _in_sight(buttons))
 
     view.edge.orientation = Orientation.VERTICAL
-    group.resize(one_line, group.sizeHint().height())
+    window.resize(720, 480)
     # the same buttons, the user's choice kept
     qtbot.waitUntil(lambda: _lines(buttons) == [["Normal"], ["Chamfer"], ["Fillet"]])
-    assert [button.isChecked() for button in group.findChildren(QRadioButton)] == [
-        False,
-        True,
-        False,
+    assert [_text(button) for button in buttons if cast("QRadioButton", button).isChecked()] == [
+        "Chamfer"
     ]
     view.edge.orientation = Orientation.HORIZONTAL
     qtbot.waitUntil(lambda: _lines(buttons) == [["Normal", "Chamfer", "Fillet"]])
@@ -200,23 +210,20 @@ def test_a_radio_group_in_a_form_is_as_high_as_its_lines_or_its_column(qtbot: Qt
 def test_a_check_list_side_by_side_wraps_its_boxes_and_grows_to_show_each_line(
     qtbot: QtBot,
 ) -> None:
-    view = OrientedMainView()
-    view.render(RendererType.QT)
+    view, window = _oriented_window(qtbot)
     check_list = _widget(view.hours)
     assert isinstance(check_list, QCheckList)
-    qtbot.addWidget(check_list)
-    check_list.show()
     boxes: list[QWidget] = list(check_list.boxes)
-    one_line = sum(box.sizeHint().width() for box in boxes) + 60
-    check_list.resize(one_line, 300)
     qtbot.waitUntil(lambda: _lines(boxes) == [["Morning", "Noon", "Evening"]])
-    one_line_height = check_list.sizeHint().height()
+    one_line_height = check_list.height()
 
-    check_list.resize(boxes[0].sizeHint().width() + boxes[1].sizeHint().width() + 20, 300)
-    qtbot.waitUntil(lambda: _lines(boxes) == [["Morning", "Noon"], ["Evening"]])
-    # taller by a line, which is in sight, not scrolled out of it
-    qtbot.waitUntil(lambda: check_list.sizeHint().height() > one_line_height)
-    assert boxes[2].visibleRegion().boundingRect() == boxes[2].rect()
+    window.resize(sum(box.width() for box in boxes), 480)  # narrower than one line
+    # taller by its new lines, each in sight, not scrolled out of it
+    qtbot.waitUntil(
+        lambda: (
+            len(_lines(boxes)) > 1 and check_list.height() > one_line_height and _in_sight(boxes)
+        )
+    )
 
     view.hours.orientation = Orientation.VERTICAL
     qtbot.waitUntil(lambda: _lines(boxes) == [["Morning"], ["Noon"], ["Evening"]])
