@@ -27,6 +27,7 @@ from typing_extensions import override
 from composeui.core._views.base import (
     OMIT,
     UI_TEXT,
+    EnlargeMixin,
     View,
     define_view,
     notify_renderer,
@@ -203,7 +204,7 @@ def _check_language(
 
 
 @define_view
-class TextEditorView(TextAreaMixin, View):
+class TextEditorView(EnlargeMixin, TextAreaMixin, View):
     """A box where the user edits a file's text, for example a solver's input file.
 
     The text shows in a fixed-width font, its lines numbered down the left, under a bar with
@@ -215,7 +216,8 @@ class TextEditorView(TextAreaMixin, View):
     that the field shows, and the app isn't told. With a `language`, Pygments colors the text's
     syntax, up to 50 000 characters. With `is_read_only`, the user reads, selects, copies and
     searches the text, but can't change it, and Tab moves the focus out; its syntax is colored
-    up to 1 000 000 characters, as no edit colors it again.
+    up to 1 000 000 characters, as no edit colors it again. With `can_enlarge`, the user
+    enlarges the view to the whole window, to read or edit a long file.
 
     Its text is study data, as a `TextAreaView`'s: saved, loaded and reset with the study.
     To edit a file that the user uploads, read it into `text`. To give the file to a

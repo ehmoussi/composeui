@@ -256,8 +256,8 @@ class WebTextEditorRenderer(WebTextAreaRenderer):
             '<button type="button" class="btn btn-ghost btn-xs" aria-label="{save}"'
             ' data-save-text="{widget_id}-text" data-filename="{filename}">'
             '{save_icon}<span class="cui-editor-label" aria-hidden="true">{save}</span>'
-            "</button></div>"
-            '<div class="cui-editor-body">'
+            "</button>{enlarge}</div>"
+            '<div class="cui-editor-body" data-enlarge-body>'
             '<pre class="cui-editor-lines" aria-hidden="true" data-editor-lines>{numbers}</pre>'
             '<div class="cui-editor-code">{colors}'
             '<textarea id="{widget_id}-text" class="cui-editor-text" rows="18"'
@@ -285,6 +285,7 @@ class WebTextEditorRenderer(WebTextAreaRenderer):
             copy_icon=_icon("copy", "size-3.5"),
             save=view.texts.get("save", ""),
             save_icon=_icon("save", "size-3.5"),
+            enlarge=self._enlarge_html(),
             numbers=Markup("").join(
                 Html("<span>{}</span>").format(number) for number in range(1, line_count + 1)
             ),

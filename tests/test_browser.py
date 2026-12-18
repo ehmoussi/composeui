@@ -107,7 +107,15 @@ from tests.console import (
 )
 from tests.containeddialogs import HolderMainView
 from tests.datafiles import DataFileMainView
-from tests.deck import COMM, EXPORT, CommMainView, DeckMainView, ScriptMainView
+from tests.deck import (
+    COMM,
+    EXPORT,
+    CommMainView,
+    DeckMainView,
+    EnlargeDeckMainView,
+    ReadOnlyEnlargeDeckMainView,
+    ScriptMainView,
+)
 from tests.dialogs import DialogsMainView, LongButtonsMainView
 from tests.downloading import ReportMainView
 from tests.drawings import GROUND, DrawingMainView
@@ -476,6 +484,22 @@ def filtered_run_base_url() -> Iterator[str]:
 def dialog_run_base_url() -> Iterator[str]:
     """Serve an app showing a run's output in a console, in a dialog closed at first."""
     app = WebApplication(build_main_view=DialogRunMainView).create_starlette_app()
+    with _serve(app) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def enlarge_deck_base_url() -> Iterator[str]:
+    """Serve an app editing a run's `.export` file in an editor that enlarges."""
+    app = WebApplication(build_main_view=EnlargeDeckMainView).create_starlette_app()
+    with _serve(app) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def read_only_enlarge_deck_base_url() -> Iterator[str]:
+    """Serve an app showing a run's `.export` file, read only, in an editor that enlarges."""
+    app = WebApplication(build_main_view=ReadOnlyEnlargeDeckMainView).create_starlette_app()
     with _serve(app) as url:
         yield url
 
@@ -5548,6 +5572,83 @@ def _read_only_deck() -> DeckMainView:
     view = DeckMainView()
     view.deck.is_read_only = True
     return view
+
+
+def _enlarged_editor(browser: Browser, base_url: str) -> tuple[BrowserContext, Locator]:
+    """Open the app of `base_url` in a window of 1000 by 700, and get its editor, enlarged."""
+    context = browser.new_context(base_url=base_url)
+    page = context.new_page()
+    page.set_viewport_size({"width": 1000, "height": 700})
+    page.goto("/")
+    editor = page.locator("[data-enlargeable]")
+    editor.get_by_role("button", name="Enlarge").click()
+    expect(editor.get_by_role("button", name="Restore")).to_be_visible()
+    return context, editor
+
+
+def test_an_enlarged_text_editor_fills_the_window_and_goes_back_at_a_second_escape(
+    browser: Browser, enlarge_deck_base_url: str
+) -> None:
+    context = browser.new_context(base_url=enlarge_deck_base_url)
+    page = context.new_page()
+    page.set_viewport_size({"width": 1000, "height": 700})
+    page.goto("/")
+    editor = page.locator("[data-enlargeable]")
+    field = editor.get_by_role("textbox")
+    own = field.bounding_box()
+    assert own is not None
+
+    editor.get_by_role("button", name="Enlarge").click()
+
+    expect(editor.get_by_role("button", name="Restore")).to_be_visible()
+    box = editor.bounding_box()
+    assert box is not None
+    assert (box["x"], box["y"], box["width"], box["height"]) == (0, 0, 1000, 700)
+    enlarged = field.bounding_box()
+    assert enlarged is not None
+    assert enlarged["height"] > own["height"] + 200  # its text takes the height left
+    field.click()
+    field.press("Control+End")
+    with _posted(page):
+        field.press_sequentially("\nP ncpus 4")
+    expect(field).to_have_value(f"{EXPORT}\nP ncpus 4")
+    expect(page.locator(".cui-editor-lines > span")).to_have_count(5)
+
+    field.press("Escape")  # the field's, to leave it with Tab: it stays enlarged
+    expect(editor.get_by_role("button", name="Restore")).to_be_visible()
+    field.press("Escape")
+    expect(editor.get_by_role("button", name="Enlarge")).to_be_visible()
+    assert field.bounding_box() == own
+    context.close()
+
+
+def test_an_enlarged_text_editor_s_search_empties_then_puts_it_back_at_escape(
+    browser: Browser, enlarge_deck_base_url: str
+) -> None:
+    context, editor = _enlarged_editor(browser, enlarge_deck_base_url)
+    search = editor.get_by_role("searchbox")
+    search.fill("comm")
+    expect(editor.locator("[data-editor-matches]")).to_have_text("1 of 2")
+
+    search.press("Escape")  # the browser empties the search
+    expect(search).to_have_value("")
+    expect(editor.get_by_role("button", name="Restore")).to_be_visible()
+    search.press("Escape")
+    expect(editor.get_by_role("button", name="Enlarge")).to_be_visible()
+    context.close()
+
+
+def test_an_enlarged_read_only_text_editor_goes_back_at_the_first_escape(
+    browser: Browser, read_only_enlarge_deck_base_url: str
+) -> None:
+    context, editor = _enlarged_editor(browser, read_only_enlarge_deck_base_url)
+    field = editor.get_by_role("textbox")
+    field.click()
+
+    field.press("Escape")  # nothing in a text read only takes it
+
+    expect(editor.get_by_role("button", name="Enlarge")).to_be_visible()
+    context.close()
 
 
 def test_a_read_only_text_editor_is_left_with_tab(browser: Browser) -> None:

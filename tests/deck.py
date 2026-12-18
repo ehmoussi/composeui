@@ -30,6 +30,28 @@ class DeckMainView(MainView):
     deck: TextEditorView = child(TextEditorView, text=EXPORT, export_filename="study.export")
 
 
+@define_view
+class EnlargeDeckMainView(DeckMainView):
+    """The file in a text editor that the user can enlarge."""
+
+    deck: TextEditorView = child(
+        TextEditorView, text=EXPORT, export_filename="study.export", can_enlarge=True
+    )
+
+
+@define_view
+class ReadOnlyEnlargeDeckMainView(DeckMainView):
+    """The file, read only, in a text editor that the user can enlarge."""
+
+    deck: TextEditorView = child(
+        TextEditorView,
+        text=EXPORT,
+        export_filename="study.export",
+        can_enlarge=True,
+        is_read_only=True,
+    )
+
+
 #: a Code_Aster command file: Python, "mesh" twice
 COMM = "mesh = LIRE_MAILLAGE(UNITE=20)\nmodel = AFFE_MODELE(MAILLAGE=mesh)"
 

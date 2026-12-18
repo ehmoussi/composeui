@@ -879,6 +879,15 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
   min-height: 0;
   max-height: none;
 }
+/* an editor keeps its frame, at the window's edges: its bar and its text touch, as in place */
+[data-enlarged].cui-editor {
+  padding: 0;
+  gap: 0;
+  border-radius: 0;
+}
+[data-enlarged] > .cui-editor-body {
+  resize: none;  /* it takes the window's height */
+}
 [data-enlarged] [data-enlarge-body]:is(img) {
   width: 100%;
   object-position: center;

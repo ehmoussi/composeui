@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
     from composeui.core._views.inputs import Lexer
     from composeui.core.signal import Signal, SignalNoArgs
+    from composeui.qtcore.widgets.qenlarger import QEnlarger
 
 
 class _InputViewLike(ViewLike, Protocol):
@@ -201,6 +202,12 @@ class QtTextEditorRenderer(QtWidgetRenderer[TextEditorViewLike, QTextEditorBox])
         _view: TextEditorViewLike, rendered_object: QTextEditorBox, value: bool
     ) -> None:
         rendered_object.text.set_read_only(is_read_only=value)
+
+    @override
+    def _place_enlarge_button(self, enlarger: QEnlarger) -> None:
+        # beside Copy and Save, which it would cover over the corner
+        assert self._rendered_object is not None
+        enlarger.place_button(self._rendered_object.controls.addWidget)
 
     def _update_text(self, text: str) -> None:
         with self.stop_refresh():

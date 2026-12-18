@@ -22,6 +22,10 @@ backends' modules included, can change in any release without an entry here.
   section and its badge. A page can't name a field `title`, `icon`, `section` or `badge`, the
   properties that its entry shows: it raises `TypeError` rather than lose the field's view.
 
+- `TextEditorView.can_enlarge` lets the user enlarge a text editor to the whole window, to read or
+  edit a long file, then put it back. In the text, the first Escape keeps its role, and a second
+  Escape puts the editor back.
+
 ### Changed
 
 - The web server answers 400 to a request whose address names another host than `localhost`, an
