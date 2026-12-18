@@ -46,12 +46,13 @@ from composeui.core.view import (
     DownloadView,
     FilePathInputView,
     FileUploadView,
+    FormFilePathInputView,
+    FormInputView,
+    FormParsedInputView,
     FormView,
     GridPosition,
     GroupFormView,
     InputView,
-    LabelRowFilePathInputView,
-    LabelRowParsedInputView,
     LabelView,
     LanguageMenu,
     ListView,
@@ -64,8 +65,6 @@ from composeui.core.view import (
     ParsedInputView,
     PolygonShape,
     PolylineShape,
-    RowInputView,
-    RowParsedInputView,
     Series,
     StreamContent,
     TableView,
@@ -159,9 +158,7 @@ def test_a_date_in_a_format_that_isn_t_one_is_read_as_iso() -> None:
     assert parse_date("2026-10-18", "not a format") == datetime.date(2026, 10, 18)
 
 
-@pytest.mark.parametrize(
-    "view_type", [ParsedInputView, RowParsedInputView, LabelRowParsedInputView]
-)
+@pytest.mark.parametrize("view_type", [ParsedInputView, FormParsedInputView])
 def test_a_parsed_field_reads_its_text_and_writes_it_again_once_editing_ends(
     view_type: type[ParsedInputMixin[int]],
 ) -> None:
@@ -277,7 +274,7 @@ def test_a_tree_s_search_finds_with_its_field_and_expands_each_node_above_one_fo
 
 @define_view
 class _NameGroup(GroupFormView):
-    name: RowInputView = Factory(RowInputView)
+    name: FormInputView = Factory(FormInputView)
 
     @override
     def __attrs_post_init__(self) -> None:
@@ -716,7 +713,7 @@ def test_a_path_row_with_restrict_to_roots_refuses_a_path_outside_them_with_a_me
 ) -> None:
     root = tmp_path / "studies"
     root.mkdir()
-    row = LabelRowFilePathInputView(server_roots=(root,), text=str(tmp_path / "run.export"))
+    row = FormFilePathInputView(server_roots=(root,), text=str(tmp_path / "run.export"))
     checked: list[str] = []
 
     def check() -> str | None:
@@ -746,9 +743,7 @@ def test_a_path_row_with_restrict_to_roots_refuses_a_path_outside_them_with_a_me
 class _StudyRootsMainView(MainView):
     extension = ".roots"
 
-    study: LabelRowFilePathInputView = Factory(
-        lambda: LabelRowFilePathInputView(restrict_to_roots=True)
-    )
+    study: FormFilePathInputView = Factory(lambda: FormFilePathInputView(restrict_to_roots=True))
 
 
 def test_a_path_row_without_a_check_of_its_own_shows_the_roots_message_alone_once_opened(

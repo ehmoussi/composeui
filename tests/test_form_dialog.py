@@ -15,10 +15,10 @@ from composeui.core.view import (
     DialogKind,
     ExpanderView,
     FormDialogView,
+    FormInputView,
     FormView,
     GridView,
     HorizontalView,
-    LabelRowInputView,
     LogType,
     SplitterView,
     TabPage,
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
 @define_view
 class NameForm(FormView):
-    name: LabelRowInputView = child(LabelRowInputView, label="Name")
+    name: FormInputView = child(FormInputView, label="Name")
 
     @override
     def __attrs_post_init__(self) -> None:
@@ -53,8 +53,8 @@ class NameForm(FormView):
 class RangeForm(FormView):
     """A form whose check spans two rows, only in its message."""
 
-    low: LabelRowInputView = child(LabelRowInputView, label="Lowest node", text="8")
-    high: LabelRowInputView = child(LabelRowInputView, label="Highest node", text="4")
+    low: FormInputView = child(FormInputView, label="Lowest node", text="8")
+    high: FormInputView = child(FormInputView, label="Highest node", text="4")
 
     @override
     def __attrs_post_init__(self) -> None:
@@ -67,7 +67,7 @@ class RangeForm(FormView):
 
 @define_view
 class NameRowTab(TabPage):  # a row right in the tab, without a form
-    name: LabelRowInputView = child(LabelRowInputView, label="Name")
+    name: FormInputView = child(FormInputView, label="Name")
 
     @override
     def __attrs_post_init__(self) -> None:
@@ -202,7 +202,7 @@ def test_a_field_in_a_tab_or_a_layout_of_the_form_is_checked_and_ok_follows_it(
 ) -> None:
     dialog = TypedFormDialogView(form=form_type())
     name = attrgetter(name_path)(dialog.form)
-    assert isinstance(name, LabelRowInputView)
+    assert isinstance(name, FormInputView)
     for other_name in [row for row in _names(dialog.form) if row is not name]:
         other_name.text = "Cluster"  # only the field under test fails
     accepted: list[bool] = []
@@ -223,9 +223,9 @@ def test_a_field_in_a_tab_or_a_layout_of_the_form_is_checked_and_ok_follows_it(
     assert accepted == [True]
 
 
-def _names(view: Any) -> list[LabelRowInputView]:
+def _names(view: Any) -> list[FormInputView]:
     """Get the name rows under `view`, wherever they are."""
-    if isinstance(view, LabelRowInputView):
+    if isinstance(view, FormInputView):
         return [view]
     return [name for child_view in view.children_views for name in _names(child_view)]
 

@@ -26,8 +26,8 @@ from composeui.core.view import (
     OMIT,
     ActionView,
     ButtonView,
+    FormInputView,
     InputView,
-    LabelRowInputView,
     LabelView,
     ListView,
     MainView,
@@ -1025,7 +1025,7 @@ def test_a_task_disables_its_views_while_it_runs_and_enables_its_stop_until_aske
         return "stopped"
 
     task = view.jobs.task(work)
-    source, stop, stop_action = LabelRowInputView(), ButtonView(), ActionView()
+    source, stop, stop_action = FormInputView(), ButtonView(), ActionView()
     task.disables(source)
     task.cancel_with(stop, stop_action)
     states: list[tuple[bool, bool, bool, bool]] = []

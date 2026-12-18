@@ -30,7 +30,7 @@ from composeui.core.signal import SignalNoArgs
 from composeui.core.view import (
     ButtonView,
     CheckBoxView,
-    LabelRowSliderView,
+    FormSliderView,
     LabelView,
     ListView,
     MainView,
@@ -64,7 +64,7 @@ class HourView(MainView):
     """Shows the hour picked, only once the box is checked."""
 
     is_on: CheckBoxView = child(CheckBoxView, text="On")
-    hour: LabelRowSliderView = child(LabelRowSliderView, label="Hour", maximum=23, value=11)
+    hour: FormSliderView = child(FormSliderView, label="Hour", maximum=23, value=11)
     shown: LabelView = child(LabelView)
     other: LabelView = child(LabelView)
 
@@ -554,8 +554,8 @@ def test_a_method_setting_a_field_it_read_is_refused_even_unchanged() -> None:
 @define_view
 class PingPongView(MainView):
     is_on: CheckBoxView = child(CheckBoxView, text="Play")
-    ping: LabelRowSliderView = child(LabelRowSliderView, label="Ping", maximum=1000)
-    pong: LabelRowSliderView = child(LabelRowSliderView, label="Pong", maximum=1000)
+    ping: FormSliderView = child(FormSliderView, label="Ping", maximum=1000)
+    pong: FormSliderView = child(FormSliderView, label="Pong", maximum=1000)
 
     @override
     def __attrs_post_init__(self) -> None:
@@ -713,7 +713,7 @@ def square(_job: Job[int], value: int) -> int:
 
 @define_view
 class SquareView(MainView):
-    number: LabelRowSliderView = child(LabelRowSliderView, label="Number", maximum=100)
+    number: FormSliderView = child(FormSliderView, label="Number", maximum=100)
     shown: LabelView = child(LabelView)
 
     @override
@@ -988,7 +988,7 @@ def test_the_app_starts_the_methods_once_its_model_is_set_up() -> None:
 
 @define_view
 class HourItem(View):
-    hour: LabelRowSliderView = child(LabelRowSliderView, label="Hour", maximum=23)
+    hour: FormSliderView = child(FormSliderView, label="Hour", maximum=23)
 
 
 @define_view
@@ -1038,7 +1038,7 @@ def test_the_inputs_name_a_view_outside_the_tree_by_its_class_and_a_collected_on
     view.panel = HourItem()
     start_reactions(view)
     assert reactive_inputs(view) == {
-        "show_shared": ["LabelRowSliderView.value"],
+        "show_shared": ["FormSliderView.value"],
         "show": ["panel.hour.value"],
     }
 

@@ -13,10 +13,10 @@ from composeui.core.view import (
     Column,
     DialogView,
     ExpanderView,
+    FormInputView,
     FormView,
     GridView,
     HorizontalView,
-    LabelRowInputView,
     LabelView,
     ListView,
     MainView,
@@ -37,7 +37,7 @@ HOLDERS = ("column", "row", "grid", "splitter", "expander", "form")
 
 @define_view
 class NameForm(FormView):
-    name: LabelRowInputView = child(LabelRowInputView, label="Name")
+    name: FormInputView = child(FormInputView, label="Name")
 
 
 @define_view
@@ -83,7 +83,7 @@ class DialogsExpander(ExpanderView):
 
 @define_view
 class DialogsForm(FormView):
-    host: LabelRowInputView = child(LabelRowInputView, label="Host")
+    host: FormInputView = child(FormInputView, label="Host")
     editor: NameDialog = attrs.Factory(NameDialog)
     confirm: DialogView = child(DialogView, text="Delete the machine?")
 

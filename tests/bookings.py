@@ -6,13 +6,13 @@ import datetime
 
 from attrs import Factory
 
-from composeui.core.view import FormView, LabelRowDateInputView, MainView, child, define_view
+from composeui.core.view import FormDateInputView, FormView, MainView, child, define_view
 
 
 @define_view
 class BookingForm(FormView):
-    arrival: LabelRowDateInputView = child(
-        LabelRowDateInputView,
+    arrival: FormDateInputView = child(
+        FormDateInputView,
         label="Arrival",
         value=datetime.date(2026, 10, 18),
         minimum=datetime.date(2026, 10, 1),

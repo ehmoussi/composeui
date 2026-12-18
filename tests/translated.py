@@ -11,9 +11,9 @@ from typing_extensions import override
 
 from composeui.core.view import (
     DialogView,
+    FormComboBoxView,
+    FormInputView,
     GroupFormView,
-    LabelRowComboBoxView,
-    LabelRowInputView,
     MainView,
     define_view,
 )
@@ -25,7 +25,7 @@ class Size(enum.Enum):
 
 
 @define_view
-class SizeRowView(LabelRowComboBoxView[Size]):
+class SizeRowView(FormComboBoxView[Size]):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -39,7 +39,7 @@ class SizeRowView(LabelRowComboBoxView[Size]):
 
 
 @define_view
-class NameRowView(LabelRowInputView):
+class NameRowView(FormInputView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()

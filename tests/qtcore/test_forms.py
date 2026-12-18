@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from qtpy.QtCore import Qt
@@ -19,6 +19,7 @@ from qtpy.QtWidgets import (
 from composeui.core.registry import RendererType
 from composeui.core.renderer import RendererContainer
 from composeui.core.view import (
+    FormLabel,
     LogType,
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
@@ -100,7 +101,7 @@ def test_the_help_button_beside_a_row_label_shows_the_help_when_clicked(qtbot: Q
     qtbot.mouseClick(button, Qt.MouseButton.LeftButton)  # or a tap, or Space
 
     qtbot.waitUntil(lambda: QToolTip.isVisible() and QToolTip.text() == help_text)
-    edge_type.help = ""
+    edge_type.label = "Edge Type"
     assert button.isHidden()
     assert label_widget.toolTip() == ""
 
@@ -184,3 +185,48 @@ def test_a_row_without_a_label_spans_its_form(qtbot: QtBot) -> None:
     row_widget = row.widget()
     assert row_widget is not None
     assert row_widget.isAncestorOf(_field_widget(view.form.note))
+
+
+def test_a_row_given_a_label_moves_its_field_beside_it_and_spans_again_without(
+    qtbot: QtBot,
+) -> None:
+    view = NoteMainView()
+    view.render(RendererType.QT)
+    qtbot.addWidget(_widget(view))
+    layout = _widget(view.form).layout()
+    assert isinstance(layout, QFormLayout)
+    note = view.form.note
+    field_row = _field_widget(note).parentWidget()
+    assert isinstance(note.renderer, RendererContainer)
+    label = note.renderer.get_renderer("label")
+    assert isinstance(label, QtWidgetRenderer)
+
+    def row_of(widget: QWidget | None) -> tuple[int, QFormLayout.ItemRole]:
+        assert widget is not None
+        return cast("tuple[int, QFormLayout.ItemRole]", layout.getWidgetPosition(widget))
+
+    note.label = "Note"
+
+    # in its place, above the author's row
+    assert row_of(label.qt_object) == (0, QFormLayout.ItemRole.LabelRole)
+    assert row_of(field_row) == (0, QFormLayout.ItemRole.FieldRole)
+    assert row_of(_field_widget(view.form.author).parentWidget())[0] == 1
+
+    note.label = FormLabel("Note", help="What the room is for")
+
+    # Tab goes from the "?" button to its field, not past it
+    form_label = label.qt_object
+    assert isinstance(form_label, QFormLabel)
+    after_help = form_label.help_button.nextInFocusChain()
+    note_field, author_field = _field_widget(note), _field_widget(view.form.author)
+    while after_help not in (note_field, author_field):
+        assert after_help is not None
+        after_help = after_help.nextInFocusChain()
+    assert after_help is note_field
+
+    note.label = None
+
+    assert row_of(field_row) == (0, QFormLayout.ItemRole.SpanningRole)
+    assert row_of(label.qt_object)[0] == -1
+    assert label.qt_object is not None
+    assert label.qt_object.isHidden()

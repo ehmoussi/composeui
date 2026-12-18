@@ -14,6 +14,7 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 from typing import TYPE_CHECKING
 
 from composeui.core.registry import RendererType
+from composeui.core.view import FormComboBoxView, FormLabel, FormRadioGroupView, FormRowView
 from composeui.webcore._renderers.navigation import WebMainRenderer
 from composeui.webcore.changes import collect_dirty
 from composeui.webcore.webrenderer import (
@@ -31,6 +32,8 @@ from tests.webcore.support import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from starlette.testclient import TestClient
 
     from examples.pipeform import PipeMainView
@@ -60,6 +63,37 @@ def test_a_form_row_outside_a_form_shows_as_a_form_shows_it() -> None:
     assert "A name is needed." in log.to_html()
 
 
+def _radio_group() -> FormRadioGroupView[str]:
+    return FormRadioGroupView[str](values={"Round": "round", "Square": "square"})
+
+
+def _combobox_with_search() -> FormComboBoxView[str]:
+    return FormComboBoxView[str](values={"Round": "round", "Square": "square"}, has_search=True)
+
+
+# fields that a `<label for>` can't name: each names its label with `aria-labelledby`
+@pytest.mark.parametrize("build", [_radio_group, _combobox_with_search])
+def test_a_row_without_a_label_names_none_and_its_field_gains_the_label_set_later(
+    build: Callable[[], FormRowView],
+) -> None:
+    row = build()
+    row.render(RendererType.WEB)
+    label, field = _part(row, "label"), _part(row, "field")
+
+    assert "hidden" in _element(label.to_html(), label.widget_id).attributes
+    assert "<label" not in label.to_html()
+    # no link to a label that isn't there
+    assert "aria-labelledby" not in field.to_html()
+
+    with collect_dirty() as dirty:
+        row.label = "Shape"
+
+    assert sorted(dirty) == sorted([label.widget_id, field.widget_id])
+    assert "hidden" not in _element(label.to_html(), label.widget_id).attributes
+    # on its root, or on the button that opens a drop-down list
+    assert f'aria-labelledby="{label.widget_id}-text"' in field.to_html()
+
+
 def test_form_label_points_at_its_field_and_escapes_the_text(rows: _RowsMainView) -> None:
     label, field = _part(rows.name, "label"), _part(rows.name, "field")
 
@@ -81,7 +115,7 @@ def test_a_row_s_help_button_opens_the_help_that_describes_its_field(
     help_id, log_id = f"{label.widget_id}-help", _widget_id(_part(rows.length, "log"))
 
     with collect_dirty() as dirty:
-        rows.length.help = "In metres, <= 100"
+        rows.length.label = FormLabel("Length", "In metres, <= 100")
 
     # the field too: its description gains the help
     assert sorted(dirty) == sorted([label.widget_id, field.widget_id])
@@ -103,7 +137,7 @@ def test_a_row_s_help_button_opens_the_help_that_describes_its_field(
     described_by = _element(field.to_html(), field.widget_id).attributes["aria-describedby"]
     assert described_by == f"{help_id} {log_id}"
 
-    rows.length.help = ""
+    rows.length.label = "Length"
 
     assert "<button" not in label.to_html()
     assert _element(field.to_html(), field.widget_id).attributes["aria-describedby"] == log_id

@@ -7,8 +7,8 @@ from typing_extensions import override
 
 from composeui.core.view import (
     ButtonView,
+    FormInputView,
     FormView,
-    LabelRowInputView,
     MainView,
     PageNavigation,
     SidebarView,
@@ -20,7 +20,7 @@ from tests.pages import PagesRouter
 
 @define_view
 class NewRecordForm(FormView):
-    name: LabelRowInputView = child(LabelRowInputView, label="Name")
+    name: FormInputView = child(FormInputView, label="Name")
 
 
 @define_view

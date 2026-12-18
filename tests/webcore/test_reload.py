@@ -23,7 +23,7 @@ from attrs import Factory
 from uvicorn.importer import import_from_string
 
 from composeui.core.view import (
-    LabelRowIntInputView,
+    FormIntInputView,
     MainView,
     define_view,
 )
@@ -57,14 +57,14 @@ def test_a_reload_server_s_next_process_removes_a_session_cut_short_by_a_crash(
 
 @define_view
 class _CountMainView(MainView):
-    count: LabelRowIntInputView = Factory(lambda: LabelRowIntInputView(value=1))
+    count: FormIntInputView = Factory(lambda: FormIntInputView(value=1))
 
 
 @define_view
 class _CountEditedMainView(MainView):
     """`_CountMainView` after an edit of the initial count in its code."""
 
-    count: LabelRowIntInputView = Factory(lambda: LabelRowIntInputView(value=2))
+    count: FormIntInputView = Factory(lambda: FormIntInputView(value=2))
 
 
 def test_a_reload_server_s_idle_session_takes_the_values_edited_in_the_code(

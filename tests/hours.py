@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from attrs import Factory
 
-from composeui.core.view import FormView, LabelRowIntInputView, MainView, child, define_view
+from composeui.core.view import FormIntInputView, FormView, MainView, child, define_view
 
 
 @define_view
 class HoursForm(FormView):
-    opening: LabelRowIntInputView = child(
-        LabelRowIntInputView, label="Opening hour", minimum=0, maximum=23, value=8
+    opening: FormIntInputView = child(
+        FormIntInputView, label="Opening hour", minimum=0, maximum=23, value=8
     )
 
 

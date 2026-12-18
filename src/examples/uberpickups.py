@@ -31,7 +31,7 @@ from composeui.core.view import (
     Axis,
     ChartView,
     CheckBoxView,
-    LabelRowSliderView,
+    FormSliderView,
     LabelView,
     MapPoint,
     MapView,
@@ -153,7 +153,7 @@ HOURS = [f"{hour:02d}:00" for hour in range(24)]
 @define_view
 class PickupFilters(SidebarView):
     show_raw_data: CheckBoxView = child(CheckBoxView, text="Show raw data")
-    hour: LabelRowSliderView = child(LabelRowSliderView, label="Hour", maximum=23, value=11)
+    hour: FormSliderView = child(FormSliderView, label="Hour", maximum=23, value=11)
 
 
 @define_view

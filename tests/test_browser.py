@@ -57,6 +57,7 @@ from composeui.core.view import (
     DateInputView,
     FieldLocation,
     FloatInputView,
+    FormLabel,
     HeatmapGrid,
     HeatmapView,
     LabelView,
@@ -215,7 +216,7 @@ class _BrowserHelloApp(HelloApp):
     def setup_session(self, main_view: HelloMainView) -> None:
         main_view.status_bar.timeout = self.message_timeout
         # the name's field then described by its help and its log, its name still "Name"
-        main_view.form.name.help = _NAME_HELP
+        main_view.form.name.label = FormLabel("Name", _NAME_HELP)
 
 
 @contextlib.contextmanager

@@ -31,6 +31,7 @@ from composeui.core.application import _add_reference_to_signals
 from composeui.core.registry import RendererType, create_renderer
 from composeui.core.renderer import NoRenderedObjectError, RendererContainer
 from composeui.core.view import (
+    FormLabel,
     InputView,
     LabelView,
     Router,
@@ -253,7 +254,7 @@ def test_a_text_like_html_shows_as_it_is(qtbot: QtBot) -> None:
     assert isinstance(label, QFormLabel)
     assert label.text_label.textFormat() == Qt.TextFormat.PlainText
     assert _shown_tool_tip(label.help_button) == MARKUP
-    assert view.form.name.help == MARKUP  # read back as set, not escaped
+    assert view.form.name.label == FormLabel(MARKUP, MARKUP)  # read back as set, not escaped
     help_browser = _qt_widget(view.help)
     assert isinstance(help_browser, QTextBrowser)
     assert help_browser.toPlainText().strip() == MARKUP  # raw HTML is text, as on the web

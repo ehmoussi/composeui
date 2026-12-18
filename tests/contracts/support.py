@@ -230,6 +230,10 @@ class Driver(Protocol):
         """
         ...
 
+    def row_label(self, view: View) -> Optional[str]:
+        """Read the label that `view`, a form row, shows before its field; None for none."""
+        ...
+
     def dialog_buttons(self, view: View) -> list[str]:
         """Read the texts of the answering buttons that `view`'s dialog shows.
 

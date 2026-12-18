@@ -10,11 +10,11 @@ cover a form combining several independent cross-field checks into its shared
 
 from __future__ import annotations
 
-from composeui.core.view import CONVERTER, FormView, LogType, RowInputView
+from composeui.core.view import CONVERTER, FormInputView, FormView, LogType
 
 
 def test_set_validator_pushes_a_failing_message_to_the_rows_own_log() -> None:
-    row = RowInputView()
+    row = FormInputView()
     row.set_validator(lambda: "required" if row.text == "" else None, row.text_edited)
 
     row.text_edited.emit("")
@@ -23,7 +23,7 @@ def test_set_validator_pushes_a_failing_message_to_the_rows_own_log() -> None:
 
 
 def test_set_validator_clears_the_log_once_the_check_passes() -> None:
-    row = RowInputView()
+    row = FormInputView()
     row.set_validator(lambda: "required" if row.text == "" else None, row.text_edited)
     row.text_edited.emit("")
     assert row.log_message == "required"
@@ -35,13 +35,13 @@ def test_set_validator_clears_the_log_once_the_check_passes() -> None:
 
 
 def test_set_validator_does_not_run_immediately() -> None:
-    row = RowInputView()  # text == "" - would fail if run eagerly
+    row = FormInputView()  # text == "" - would fail if run eagerly
     row.set_validator(lambda: "required" if row.text == "" else None, row.text_edited)
     assert row.log_message == ""  # untouched until the signal fires or run_validator() is called
 
 
 def test_run_validator_can_be_connected_directly_to_a_no_argument_signal() -> None:
-    row = RowInputView()
+    row = FormInputView()
     row.set_validator(lambda: "required" if row.text == "" else None, row.editing_finished)
 
     row.editing_finished.emit()
@@ -49,7 +49,7 @@ def test_run_validator_can_be_connected_directly_to_a_no_argument_signal() -> No
 
 
 def test_row_validator_field_is_excluded_from_saved_state() -> None:
-    row = RowInputView()
+    row = FormInputView()
     row.set_validator(lambda: None, row.text_edited)
     data = CONVERTER.unstructure(row)
     assert "validator" not in data
@@ -98,7 +98,7 @@ def test_form_validators_are_excluded_from_saved_state() -> None:
 
 def test_a_failing_check_flags_the_rows_it_names_until_it_passes() -> None:
     form = FormView()
-    radius, width, length = RowInputView(), RowInputView(), RowInputView()
+    radius, width, length = FormInputView(), FormInputView(), FormInputView()
     fits, wide_enough = True, True
     form.add_validator(lambda: None if fits else "too big", rows=(radius, length))
     form.add_validator(lambda: None if wide_enough else "too thin", rows=(radius, width))
@@ -119,7 +119,7 @@ def test_a_failing_check_flags_the_rows_it_names_until_it_passes() -> None:
 
 
 def test_a_row_is_invalid_while_its_own_check_fails_too() -> None:
-    row = RowInputView()
+    row = FormInputView()
     row.set_validator(lambda: "required" if row.text == "" else None, row.text_edited)
 
     row.text_edited.emit("")

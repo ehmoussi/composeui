@@ -8,32 +8,27 @@ from markupsafe import Markup
 from typing_extensions import override
 
 from composeui.core.renderer import RendererContainer
-from composeui.core.view import FormLabelRowView, FormView, GroupFormView
+from composeui.core.view import FormLabel, FormRowView, FormView, GroupFormView
 from composeui.webcore.changes import _DIRTY
 from composeui.webcore.markup import Html
 from composeui.webcore.webrenderer import WebRenderer, _fragment, _icon, _view_html
 
 
-class WebFormLabelRenderer(WebRenderer[FormLabelRowView]):
+class WebFormLabelRenderer(WebRenderer[FormRowView]):
     """The label of a form row, pointing at the row's field for clicks/screen readers.
 
     With help, a "?" button beside the label opens it in a popover: a click, a tap, or
     Enter once Tab reached it, as hovering can't on a phone. The button is outside the
-    `<label>`, so it isn't part of the field's name.
+    `<label>`, so it isn't part of the field's name. Without a label (`label` None), an
+    empty hidden root, which a label set later replaces.
     """
 
     _role = "form_label"
     _is_row_part = True
 
-    def __init__(self, view: FormLabelRowView) -> None:
+    def __init__(self, view: FormRowView) -> None:
         super().__init__(view)
-        self._refresh_dispatcher.update(
-            {
-                "label": self._mark_dirty,
-                "help": self._refresh_help,
-                "help_button_text": self._mark_dirty,
-            }
-        )
+        self._refresh_dispatcher["label"] = self._refresh_label
 
     @property
     def text_id(self) -> str:
@@ -45,11 +40,20 @@ class WebFormLabelRenderer(WebRenderer[FormLabelRowView]):
         """The id of the row's help, which describes the field while there is help."""
         return f"{self.widget_id}-help"
 
+    def has_text(self) -> bool:
+        """Tell whether the row shows a ``<label>``, which can name its field."""
+        return self._view.label is not None
+
     def has_help(self) -> bool:
-        return self._view.help != ""
+        label = self._view.label  # read for each field's attributes: no `FormLabel.of`
+        return isinstance(label, FormLabel) and label.help != ""
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
+        label = FormLabel.of(self._view.label)
+        if label is None:
+            hidden = Markup(" hidden") if self._view.is_visible else Markup()
+            return Html("<div {}{}></div>").format(self._root_attributes(oob=oob), hidden)
         field = self._field_renderer()
         # a radio group or a checkbox is a `<div>`, which isn't labelable: its
         # `aria-labelledby` names it instead
@@ -64,17 +68,17 @@ class WebFormLabelRenderer(WebRenderer[FormLabelRowView]):
             root_attributes=self._root_attributes(oob=oob),
             text_id=self.text_id,
             target=target,
-            label=self._view.label,
-            help_html=self._help_html(),
+            label=label.text,
+            help_html=self._help_html(label),
         )
 
-    def _help_html(self) -> Markup:
+    def _help_html(self, label: FormLabel) -> Markup:
         """Render the "?" button and the help it opens, which also describes the field.
 
         Closed, the popover is hidden, which `aria-describedby` still reads. The page's
         script places it beside the button (see `page.js`).
         """
-        if not self.has_help():
+        if label.help == "":
             return Markup()
         return Html(
             '<button type="button" popovertarget="{help_id}"'
@@ -89,16 +93,22 @@ class WebFormLabelRenderer(WebRenderer[FormLabelRowView]):
             "{help}</div>"
         ).format(
             help_id=self.help_id,
-            help_button_text=self._view.help_button_text,
+            help_button_text=label.help_button_text,
             help_icon=_icon("help"),
-            help=self._view.help,
+            help=label.help,
         )
 
-    def _refresh_help(self, view: FormLabelRowView, rendered_object: str, value: str) -> None:
+    def _refresh_label(
+        self, view: FormRowView, rendered_object: str, value: str | FormLabel | None
+    ) -> None:
         self._mark_dirty(view, rendered_object, value)
         dirty = _DIRTY.get()
-        if dirty is not None and (view.help == "") != (value == ""):
-            # its `aria-describedby` gains or loses the help
+        old, new = FormLabel.of(view.label), FormLabel.of(value)
+        if dirty is not None and (
+            (old is None) != (new is None)
+            or (old is not None and old.help != "") != (new is not None and new.help != "")
+        ):
+            # its `aria-labelledby` or `aria-describedby` gains or loses the label or the help
             field = self._field_renderer()
             dirty[field.widget_id] = field
 

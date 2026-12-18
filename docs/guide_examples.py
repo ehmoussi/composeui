@@ -110,7 +110,7 @@ class FormPage(views.PageView):
 
 @views.define_view
 class NewRecordForm(views.FormView):
-    name: views.LabelRowInputView = views.child(views.LabelRowInputView, label="Name")
+    name: views.FormInputView = views.child(views.FormInputView, label="Name")
 
 
 @views.define_view
@@ -228,7 +228,7 @@ def show_curve(view: views.View) -> None:
 def relative_path(view: views.View) -> None:
     """Show the relative path used in the example's explanation."""
     field = next(
-        child for child in view.children_views if isinstance(child, views.LabelRowFilePathInputView)
+        child for child in view.children_views if isinstance(child, views.FormFilePathInputView)
     )
     field.text = "inputs/model.med"
 

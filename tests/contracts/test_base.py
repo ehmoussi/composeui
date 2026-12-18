@@ -10,7 +10,9 @@ from attrs import Factory
 from composeui.core.view import (
     ActionView,
     ButtonView,
-    LabelRowInputView,
+    FormInputView,
+    FormLabel,
+    FormView,
     MainView,
     ToolBar,
     VerticalView,
@@ -28,8 +30,8 @@ class _SolverToolBar(ToolBar):
 
 @define_view
 class _SolverPanel(VerticalView):
-    mesh_size: LabelRowInputView = Factory(
-        lambda: LabelRowInputView(label="Mesh size", tooltip="The length of an element's edge")
+    mesh_size: FormInputView = Factory(
+        lambda: FormInputView(label="Mesh size", tooltip="The length of an element's edge")
     )
     run: ButtonView = Factory(lambda: ButtonView(text="Run", tooltip="Run the solver"))
 
@@ -38,6 +40,50 @@ class _SolverPanel(VerticalView):
 class _TooltipMainView(MainView):
     toolbar: _SolverToolBar = Factory(_SolverToolBar)
     panel: _SolverPanel = Factory(_SolverPanel)
+
+
+@define_view
+class _MeshForm(FormView):
+    size: FormInputView = Factory(FormInputView)
+
+
+@define_view
+class _LabelMainView(MainView):
+    form: _MeshForm = Factory(_MeshForm)
+
+
+@pytest.mark.asyncio
+async def test_a_form_row_shows_the_label_that_code_gives_it_and_none_once_it_is_taken_away(
+    driver: Driver,
+) -> None:
+    view = _LabelMainView()
+    size = view.form.size
+
+    async with driver.open(view):
+        assert driver.row_label(size) is None
+
+        async with driver.by_code():
+            size.label = "Mesh size"
+        assert driver.row_label(size) == "Mesh size"
+
+        async with driver.by_code():
+            size.label = FormLabel("Element size", help="The length of an element's edge")
+        assert driver.row_label(size) == "Element size"
+
+        async with driver.by_code():
+            size.label = ""  # its place kept, empty
+        assert driver.row_label(size) == ""
+
+        async with driver.by_code():
+            size.label = None
+        assert driver.row_label(size) is None
+
+        # the row hidden then shown again: its label stays away
+        async with driver.by_code():
+            size.is_visible = False
+        async with driver.by_code():
+            size.is_visible = True
+        assert driver.row_label(size) is None
 
 
 @pytest.mark.asyncio

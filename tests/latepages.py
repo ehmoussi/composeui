@@ -8,9 +8,9 @@ from typing_extensions import override
 from composeui.core.view import (
     ContentDialogView,
     DialogView,
+    FormInputView,
     FormView,
     InputView,
-    LabelRowInputView,
     MainView,
     PageView,
     RecordTableView,
@@ -48,7 +48,7 @@ class RoomsPage(PageView):
 
 @define_view
 class NameForm(FormView):
-    name: LabelRowInputView = child(LabelRowInputView, label="Name")
+    name: FormInputView = child(FormInputView, label="Name")
 
 
 @define_view

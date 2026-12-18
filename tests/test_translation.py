@@ -30,8 +30,10 @@ from composeui.core.view import (
     CellWidget,
     Column,
     Crumb,
+    FormComboBoxView,
+    FormInputView,
+    FormLabel,
     GroupFormView,
-    LabelRowComboBoxView,
     LanguageMenu,
     MainView,
     PageView,
@@ -170,7 +172,7 @@ class Color(enum.Enum):
 
 
 @define_view
-class ColorRowView(LabelRowComboBoxView[Color]):
+class ColorRowView(FormComboBoxView[Color]):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -494,6 +496,43 @@ def test_a_cell_button_s_text_follows_the_language(
     assert main_view.runs.cell_widgets[0].text == "Relancer"
     main_view.set_language("en")
     assert main_view.tasks.cell_widgets[0].text == "Retry"
+
+
+@define_view
+class MeshMainView(MainView):
+    extension = ".mesh"
+
+    size: FormInputView = child(
+        FormInputView, label=FormLabel(T("Mesh size"), help=T("The length of an edge"))
+    )
+    # text the app didn't mark: left as it is
+    solver: FormInputView = child(
+        FormInputView, label=FormLabel("Solveur", help="Le solveur", help_button_text="Aide")
+    )
+
+
+def test_a_row_s_label_and_its_help_follow_the_language(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalog = {"Mesh size": "Taille de maille", "The length of an edge": "La longueur d'une arête"}
+    (tmp_path / "fr.json").write_text(json.dumps(catalog), encoding="utf-8")
+    monkeypatch.setattr(MeshMainView, "translations_dir", tmp_path)
+    main_view = MeshMainView()
+    solver_label = main_view.solver.label
+
+    main_view.set_language("fr")
+
+    assert main_view.solver.label is solver_label  # not set again: its renderer not refreshed
+
+    # the "?" button's name from ComposeUI's own catalog
+    assert main_view.size.label == FormLabel(
+        "Taille de maille", help="La longueur d'une arête", help_button_text="Aide"
+    )
+    # a label that code gives once the language is set: its "?" button too
+    main_view.size.label = FormLabel(main_view.size.tr("Mesh size"), help="")
+    assert main_view.size.label.help_button_text == "Aide"
+    main_view.set_language("en")
+    assert main_view.size.label == FormLabel("Mesh size", help="")
 
 
 @define_view

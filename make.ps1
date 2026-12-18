@@ -5,7 +5,7 @@
 .EXAMPLE
     .\make.ps1 check test
     .\make.ps1 screenshots -Examples pipeform, batman
-    .\make.ps1 widget-screenshots -Widgets ButtonView, RowInputView
+    .\make.ps1 widget-screenshots -Widgets ButtonView, FormInputView
     .\make.ps1 css -TailwindPlatform windows-x64
     .\make.ps1 js-check -TscPlatform win32-x64
     .\make.ps1 specs -EverystatePlatform win32-x64

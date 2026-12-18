@@ -7,8 +7,8 @@ import re
 from attrs import Factory
 
 from composeui.core.view import (
+    FormParsedInputView,
     FormView,
-    LabelRowParsedInputView,
     MainView,
     child,
     define_view,
@@ -34,8 +34,8 @@ def memory_text(value: int) -> str:
 
 @define_view
 class MemoryForm(FormView):
-    memory: LabelRowParsedInputView[int] = child(
-        LabelRowParsedInputView, label="Memory", parse=memory_mb, format=memory_text, value=4096
+    memory: FormParsedInputView[int] = child(
+        FormParsedInputView, label="Memory", parse=memory_mb, format=memory_text, value=4096
     )
 
 

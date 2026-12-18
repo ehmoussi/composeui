@@ -9,9 +9,9 @@ from typing_extensions import override
 
 from composeui.core.view import (
     ButtonView,
+    FormInputView,
     FormView,
     HorizontalView,
-    LabelRowInputView,
     MainView,
     TableView,
     TypedFormDialogView,
@@ -29,7 +29,7 @@ class FolderButtons(HorizontalView):
 class FolderForm(FormView):
     """Its rows, a row of buttons and a table: one form, every view shown."""
 
-    folder: LabelRowInputView = child(LabelRowInputView, label="Folder", text="/studies/beam")
+    folder: FormInputView = child(FormInputView, label="Folder", text="/studies/beam")
     buttons: FolderButtons = attrs.Factory(FolderButtons)
     entries: TableView = child(TableView, headers=["Name"], rows=[["beam.export"]])
 

@@ -36,7 +36,6 @@ from composeui.core.renderer import (
 )
 from composeui.core.view import (
     EnlargeMixin,
-    FormLabelRowView,
     FormRowView,
     NodeMark,
     View,
@@ -538,19 +537,16 @@ class WebRenderer(Renderer[TView, str]):
             attributes.append(Html('aria-describedby="{}"').format(" ".join(descriptions)))
         if log is not None and isinstance(self._view, FormRowView) and self._view.is_invalid:
             attributes.append(Markup('aria-invalid="true"'))
-        if self.label_target != self.widget_id and label is not None:
+        if self.label_target != self.widget_id and label is not None and label.has_text():
             attributes.append(Html('aria-labelledby="{}"').format(label.text_id))
         return Markup("").join(Html(" {}").format(attribute) for attribute in attributes)
 
     def _row_renderer(self, part: str) -> WebRenderer[Any] | None:
-        """Get another renderer of the view's row, e.g. its "log", if it has one."""
+        """Get another renderer of the view's row, e.g. its "log"; None for a view outside a row."""
         container = self._view.renderer  # type: ignore[attr-defined]
         if not isinstance(container, RendererContainer):
             return None
-        try:
-            renderer = container.get_renderer(part)
-        except KeyError:
-            return None
+        renderer = container.get_renderer(part)  # every row has each part
         assert isinstance(renderer, WebRenderer)  # a row's part, rendered by this backend
         return renderer
 
@@ -625,9 +621,7 @@ def _view_html(view: View) -> Markup:
     if isinstance(renderer, WebRenderer) and renderer.is_drawn_apart:
         return Markup()
     if isinstance(view, FormRowView) and isinstance(renderer, RendererContainer):
-        parts = (
-            ["label", "field", "log"] if isinstance(view, FormLabelRowView) else ["field", "log"]
-        )
+        parts = ["label", "field", "log"]
         # field right before log: the page's stylesheet marks a field followed by an error
         return Html('<div data-cui="row" class="flex flex-col gap-1">{}</div>').format(
             Markup("").join(_fragment(renderer.get_renderer(part)) for part in parts)

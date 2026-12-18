@@ -6,17 +6,17 @@ from typing_extensions import override
 from composeui.core.application import run
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    FormFloatInputView,
+    FormInputView,
+    FormRadioGroupView,
     GroupFormView,
-    LabelRowFloatInputView,
-    LabelRowInputView,
-    LabelRowRadioGroupView,
     MainView,
     define_view,
 )
 
 
 @define_view
-class NameRowView(LabelRowInputView):
+class NameRowView(FormInputView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -30,7 +30,7 @@ class NameRowView(LabelRowInputView):
 
 
 @define_view
-class SizeRowView(LabelRowFloatInputView):
+class SizeRowView(FormFloatInputView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -40,7 +40,7 @@ class SizeRowView(LabelRowFloatInputView):
 
 
 @define_view
-class ShapeRowView(LabelRowRadioGroupView[str]):
+class ShapeRowView(FormRadioGroupView[str]):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()

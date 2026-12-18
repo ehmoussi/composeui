@@ -15,10 +15,10 @@ from composeui.core.view import (
     ButtonView,
     FormView,
     HorizontalView,
-    LabelRowCheckBoxView,
-    LabelRowComboBoxView,
-    LabelRowFloatInputView,
-    LabelRowInputView,
+    FormCheckBoxView,
+    FormComboBoxView,
+    FormFloatInputView,
+    FormInputView,
     MainView,
     child,
     define_view,
@@ -31,7 +31,7 @@ class Material(enum.Enum):
 
 
 @define_view
-class NameRow(LabelRowInputView):
+class NameRow(FormInputView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.set_validator(self._check_name, self.text_edited)
@@ -44,14 +44,14 @@ class NameRow(LabelRowInputView):
 @define_view
 class PipeForm(FormView):
     name: NameRow = child(NameRow, label="Name")
-    radius: LabelRowFloatInputView = child(LabelRowFloatInputView, label="Radius", minimum=0)
-    material: LabelRowComboBoxView[Material] = child(
-        LabelRowComboBoxView,
+    radius: FormFloatInputView = child(FormFloatInputView, label="Radius", minimum=0)
+    material: FormComboBoxView[Material] = child(
+        FormComboBoxView,
         label="Material",
         values={material.value: material for material in Material},
         value=Material.STEEL,
     )
-    insulated: LabelRowCheckBoxView = child(LabelRowCheckBoxView, label="Insulated")
+    insulated: FormCheckBoxView = child(FormCheckBoxView, label="Insulated")
 
 
 @define_view
@@ -102,7 +102,7 @@ if __name__ == "__main__":
 Each view needs its own child views, so a view field takes a function that builds them:
 
 - `Factory(PipeForm)` builds the view with its defaults.
-- `child(LabelRowInputView, label="Name")` builds it with these fields. Each view gets
+- `child(FormInputView, label="Name")` builds it with these fields. Each view gets
   its own copy of the arguments, so a list among them is never shared.
 
 Use `child` to set a few fields where the view is declared. Use a subclass with an
@@ -341,13 +341,13 @@ Drawn again while a dialog is open over it, the view goes back to its place, und
 Set `tooltip` to explain a view while the pointer rests on it, for example what a button does:
 
 ```python
-from composeui.core.view import ButtonView, LabelRowFloatInputView, MainView, child, define_view
+from composeui.core.view import ButtonView, FormFloatInputView, MainView, child, define_view
 
 
 @define_view
 class SolverView(MainView):
-    mesh_size: LabelRowFloatInputView = child(
-        LabelRowFloatInputView, label="Mesh size", tooltip="The length of an element's edge"
+    mesh_size: FormFloatInputView = child(
+        FormFloatInputView, label="Mesh size", tooltip="The length of an element's edge"
     )
     run: ButtonView = child(ButtonView, text="Run", tooltip="Run the solver on the mesh")
 ```
@@ -357,7 +357,7 @@ class SolverView(MainView):
 - **Containers.** The tooltip of a row, a column or a form shows over the views in it that have
   none of their own, on Qt and the web.
 - **Form rows.** A form row's tooltip shows on its field, not on its label. For a longer text,
-  use the row's `help`, which every backend shows (see
+  give the row's label a help, which every backend shows (see
   [Forms and their fields](#forms-and-their-fields)).
 - **Actions.** A toolbar's action shows its tooltip on its button. On the web, its shortcut
   follows, as in "Run the solver (Alt+Shift+R)".
@@ -377,13 +377,24 @@ main pipe and the incident pipe are in `pipeform.py`.
 | --- | --- |
 | ![The pipe form has Name, Radius, Material, and Insulated fields](../images/guide/form-feedback-web.png) | ![The pipe form example groups the main and incident pipe dimensions](../images/pipeform-web.png) |
 
-Each field has three views:
+Each field has two views:
 
 | View | Shows | Example | On the web |
 | --- | --- | --- | --- |
 | `InputView` | Only the field, anywhere | A search field in a toolbar | ![A standalone text field](../images/widgets/InputView-web.png) |
-| `RowInputView` | A row of a form, without a label | A field under a heading | ![A text field inside a form](../images/widgets/RowInputView-web.png) |
-| `LabelRowInputView` | A row of a form, with a `label` and an optional `help` | Most form fields | ![A text field with a Room details label](../images/widgets/LabelRowInputView-web.png) |
+| `FormInputView` | A row of a form: its `label`, if any, its field, and the message of its check | Most form fields | ![A text field with a Room details label](../images/widgets/FormInputView-web.png) |
+
+A row's `label` is one of these:
+
+- **`None`, the default.** The row has no label. On Qt, its field takes the whole width of the
+  form, for example a text area under a heading.
+- **A text, such as `"Name"`.** The label shows before the field. An empty text `""` keeps the
+  label's place: on Qt, the field lines up with the fields of the other rows.
+- **A `FormLabel`, for a label with help.** `FormLabel("Name", help="As on the door")` shows
+  a "?" button beside the label (see [Help on a form row](widgets.md#help-on-a-form-row)). Help
+  needs a label to show beside: a row without a label has no help.
+
+Code can change `label` at any time, for example from `None` to a text.
 
 The fields:
 
@@ -411,9 +422,8 @@ The fields:
 | `FloatRangeSliderView` | `value`, a pair of decimal ends | Drags two handles |
 | `FileUploadView` | `files`, which the study does not save (see [File upload](widgets.md#file-upload)) | Gives the app a file (`uploaded`) |
 
-Each field has its row views too, for example `RowFloatInputView` and
-`LabelRowFloatInputView`, or `LabelRowDateInputView` for a date. The
-[widget catalog](../widgets.md#form-rows) lists every row view.
+Each field has its row view, for example `FormFloatInputView`, or `FormDateInputView` for a
+date. The [widget catalog](../widgets.md#form-rows) lists every row view.
 
 A row shows in any view, such as a `SidebarView` or a `VerticalView`, as a form shows it:
 its label, its field, and its message. A `FormView` adds what concerns its rows together:
@@ -460,8 +470,8 @@ A `FloatInputView` or an `IntInputView` shows its `unit` in the field, at its ri
 ```python
 from composeui.core.view import (
     FormView,
-    LabelRowFloatInputView,
-    LabelRowIntInputView,
+    FormFloatInputView,
+    FormIntInputView,
     child,
     define_view,
 )
@@ -469,11 +479,11 @@ from composeui.core.view import (
 
 @define_view
 class AntennaForm(FormView):
-    frequency: LabelRowFloatInputView = child(
-        LabelRowFloatInputView, label="Frequency", unit="MHz", value=868.0
+    frequency: FormFloatInputView = child(
+        FormFloatInputView, label="Frequency", unit="MHz", value=868.0
     )
-    azimuth: LabelRowIntInputView = child(
-        LabelRowIntInputView, label="Azimuth", unit="°", minimum=0, maximum=359
+    azimuth: FormIntInputView = child(
+        FormIntInputView, label="Azimuth", unit="°", minimum=0, maximum=359
     )
 ```
 
@@ -502,8 +512,8 @@ Their row views have it too:
 
 ```python
 from composeui.core.view import (
-    LabelRowCheckListView,
-    LabelRowRadioGroupView,
+    FormCheckListView,
+    FormRadioGroupView,
     Orientation,
     VerticalView,
     child,
@@ -513,15 +523,15 @@ from composeui.core.view import (
 
 @define_view
 class MeshForm(VerticalView):
-    element: LabelRowRadioGroupView[str] = child(
-        LabelRowRadioGroupView,
+    element: FormRadioGroupView[str] = child(
+        FormRadioGroupView,
         label="Element",
         values={"Linear": "linear", "Quadratic": "quadratic"},
         value="linear",
         orientation=Orientation.VERTICAL,
     )
-    groups: LabelRowCheckListView[str] = child(
-        LabelRowCheckListView,
+    groups: FormCheckListView[str] = child(
+        FormCheckListView,
         label="Groups",
         values={"Inlet": "inlet", "Outlet": "outlet", "Wall": "wall"},
         orientation=Orientation.HORIZONTAL,
@@ -570,8 +580,8 @@ checks of several rows.
 
 ## Compose views from mixins
 
-You can compose a view by mixing traits. For example, `LabelRowFloatInputView` combines
-`FormLabelRowView` and `FloatInputMixin`. The mixins of `composeui.core.view` are the available
+You can compose a view by mixing traits. For example, `FormFloatInputView` combines
+`FormRowView` and `FloatInputMixin`. The mixins of `composeui.core.view` are the available
 building blocks: `InputMixin`, `FloatInputMixin`, `IntInputMixin`, `ParsedInputMixin`,
 `DateInputMixin`, `DateRangeInputMixin`, `FilePathInputMixin`, `SliderMixin`, `FloatSliderMixin`,
 `RangeSliderMixin`, `FloatRangeSliderMixin`, `CheckBoxMixin`, `RadioGroupMixin`, `ComboBoxMixin`,
@@ -1077,13 +1087,13 @@ from __future__ import annotations
 from attrs import field
 
 from composeui.core.application import run
-from composeui.core.view import OMIT, LabelRowIntInputView, MainView, child, define_view
+from composeui.core.view import OMIT, FormIntInputView, MainView, child, define_view
 
 
 @define_view
 class OwnedMainView(MainView):
     owner: str = field(metadata={OMIT: True})
-    number: LabelRowIntInputView = child(LabelRowIntInputView)
+    number: FormIntInputView = child(FormIntInputView)
 
     def build_initial_view(self) -> OwnedMainView:
         return OwnedMainView(owner=self.owner)

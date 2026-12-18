@@ -116,11 +116,11 @@ its error:
 ```python
 from typing import Optional
 
-from composeui.core.view import FormView, LabelRowInputView, child, define_view
+from composeui.core.view import FormView, FormInputView, child, define_view
 
 
 @define_view
-class NameRow(LabelRowInputView):
+class NameRow(FormInputView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.set_validator(self._check_name, self.text_edited)

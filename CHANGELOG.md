@@ -38,6 +38,20 @@ backends' modules included, can change in any release without an entry here.
   given to `--host` is allowed too. A test
   that drives the app with Starlette's `TestClient` gives it an address of the computer, such as
   `base_url="http://127.0.0.1"`: the server refuses the client's own name, `testserver`.
+- Each field has one form row, `Form...View`, such as `FormInputView` or
+  `FormComboBoxView[str]`, in place of its `Row...View` and `LabelRow...View`, which are gone with
+  `FormLabelRowView`. A row's `label` is `None` by default, for no label, a text, or a
+  `FormLabel` with its `help` and `help_button_text`, which are no longer fields of the row: a
+  row's help needs a label. Code can change `label` at any time. A former `LabelRow...View`
+  without a label now has none: Qt lays its field across the form, and Textual and the web
+  leave out the empty line of its label. Give it `label=""` to keep the label's place. Move
+  each row's `help="..."` into its label: `label=FormLabel("Name", help="...")`. This command
+  renames the classes, and only those of ComposeUI:
+
+  ```bash
+  sed -i -E 's/\b(LabelRow|Row)((Input|TextArea|FloatInput|IntInput|ParsedInput|DateInput|FileUpload|FilePathInput|SavePathInput|FolderPathInput|Slider|FloatSlider|RangeSlider|FloatRangeSlider|DateRangeInput|CheckBox|RadioGroup|ComboBox|CheckList|MultiComboBox)View)\b/Form\2/g' $(git ls-files '*.py')
+  ```
+
 - A view of your own that a radio group's renderer shows (`_renderer_key = "radio_group"`, or
   `_field_renderer_key` for a form row) builds on `RadioGroupMixin` instead of
   `ValuesGroupMixin`, and one that a check list's renderer shows builds on `CheckListMixin`

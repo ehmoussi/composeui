@@ -17,12 +17,12 @@ from __future__ import annotations
 
 import attrs
 from composeui.core.view import (
-    FormDialogView, FormView, LabelRowInputView, TypedFormDialogView, child, define_view,
+    FormDialogView, FormView, FormInputView, TypedFormDialogView, child, define_view,
 )
 
 @define_view
 class PipeForm(FormView):
-    name: LabelRowInputView = child(LabelRowInputView)
+    name: FormInputView = child(FormInputView)
 
 @define_view
 class EditPipe(TypedFormDialogView[PipeForm]):

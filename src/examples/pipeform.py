@@ -13,14 +13,15 @@ from composeui.core.view import (
     ActionView,
     DialogKind,
     DialogView,
+    FormCheckBoxView,
+    FormComboBoxView,
+    FormFloatInputView,
+    FormInputView,
+    FormLabel,
+    FormRadioGroupView,
+    FormTextAreaView,
     FormView,
     GroupFormView,
-    LabelRowCheckBoxView,
-    LabelRowComboBoxView,
-    LabelRowFloatInputView,
-    LabelRowInputView,
-    LabelRowRadioGroupView,
-    LabelRowTextAreaView,
     LanguageMenu,
     MainView,
     MarkdownView,
@@ -35,7 +36,7 @@ from composeui.core.view import (
 
 
 @define_view
-class DimensionInputView(LabelRowFloatInputView):
+class DimensionInputView(FormFloatInputView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -70,12 +71,13 @@ class EdgeType(enum.Enum):
 
 
 @define_view
-class EdgeTypeView(LabelRowRadioGroupView[EdgeType]):
+class EdgeTypeView(FormRadioGroupView[EdgeType]):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.label = self.tr("Edge Type")
-        self.help = self.tr("How the edge joining the two pipes is finished")
+        self.label = FormLabel(
+            self.tr("Edge Type"), help=self.tr("How the edge joining the two pipes is finished")
+        )
         self.values = {self.tr(edge_type.value): edge_type for edge_type in EdgeType}
         self.value = EdgeType.Normal
 
@@ -88,7 +90,7 @@ class Material(enum.Enum):
 
 
 @define_view
-class MaterialView(LabelRowComboBoxView[Material]):
+class MaterialView(FormComboBoxView[Material]):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -98,7 +100,7 @@ class MaterialView(LabelRowComboBoxView[Material]):
 
 
 @define_view
-class InsulatedView(LabelRowCheckBoxView):
+class InsulatedView(FormCheckBoxView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -131,7 +133,7 @@ class FilletDimensionView(GroupFormView):
 
 
 @define_view
-class PipeNameRowView(LabelRowInputView):
+class PipeNameRowView(FormInputView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -144,7 +146,7 @@ class PipeNameRowView(LabelRowInputView):
 
 
 @define_view
-class CommentRowView(LabelRowTextAreaView):
+class CommentRowView(FormTextAreaView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()

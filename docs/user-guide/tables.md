@@ -1039,7 +1039,7 @@ from composeui.core.sqlitemodel import (
     DatabaseModel, SqliteDatabase, SqliteSource, SqliteTable, per_session, table,
 )
 from composeui.core.view import (
-    OMIT, FormView, LabelRowInputView, MainView, SourceColumn, SourceTableView,
+    OMIT, FormView, FormInputView, MainView, SourceColumn, SourceTableView,
     TypedFormDialogView, child, define_view,
 )
 
@@ -1067,7 +1067,7 @@ class OrderModel(DatabaseModel):
 
 @define_view
 class DeliveryForm(FormView):
-    city: LabelRowInputView = child(LabelRowInputView, label="Delivery city")
+    city: FormInputView = child(FormInputView, label="Delivery city")
 
 
 @define_view

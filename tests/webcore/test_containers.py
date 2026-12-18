@@ -32,9 +32,9 @@ from composeui.core.view import (
     ButtonVariant,
     ButtonView,
     DialogView,
+    FormInputView,
     Frame,
     InputView,
-    LabelRowInputView,
     LabelView,
     ListView,
     MainView,
@@ -1016,7 +1016,7 @@ class _CachedNames(ListView[str]):
     @override
     def build_item(self, item: str) -> View:
         if item not in self._cache:
-            self._cache[item] = LabelRowInputView(label=item)
+            self._cache[item] = FormInputView(label=item)
         return self._cache[item]
 
 
@@ -1031,7 +1031,7 @@ def test_a_form_row_that_the_app_gives_back_to_a_list_takes_events_again() -> No
     view.names.items = ["Name", "Code"]
     session = WebSession(view)
     row = view.names.item_views[0]
-    assert isinstance(row, LabelRowInputView)
+    assert isinstance(row, FormInputView)
     field_id = _part(row, "field").widget_id
 
     view.names.items = ["Code"]

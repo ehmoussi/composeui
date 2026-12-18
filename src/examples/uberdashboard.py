@@ -25,10 +25,10 @@ from composeui.core.view import (
     Axis,
     ChartView,
     DownloadView,
+    FormDateRangeInputView,
+    FormMultiComboBoxView,
+    FormRangeSliderView,
     HorizontalView,
-    LabelRowDateRangeInputView,
-    LabelRowMultiComboBoxView,
-    LabelRowRangeSliderView,
     LabelView,
     MapView,
     MetricView,
@@ -57,13 +57,11 @@ def read_pickups(_job: Job[pl.DataFrame]) -> pl.DataFrame:
 
 @define_view
 class Filters(SidebarView):
-    bases: LabelRowMultiComboBoxView[str] = column_filter(
-        LabelRowMultiComboBoxView[str], "Base", label="Bases"
+    bases: FormMultiComboBoxView[str] = column_filter(
+        FormMultiComboBoxView[str], "Base", label="Bases"
     )
-    days: LabelRowDateRangeInputView = column_filter(
-        LabelRowDateRangeInputView, "Date/Time", label="Days"
-    )
-    hours: LabelRowRangeSliderView = column_filter(LabelRowRangeSliderView, "Hour", label="Hours")
+    days: FormDateRangeInputView = column_filter(FormDateRangeInputView, "Date/Time", label="Days")
+    hours: FormRangeSliderView = column_filter(FormRangeSliderView, "Hour", label="Hours")
 
 
 @define_view

@@ -118,7 +118,7 @@ docs:
 screenshots:
 	QT_QPA_PLATFORM=offscreen uv run --group browser python docs/screenshots.py $(EXAMPLES)
 
-# make widget-screenshots WIDGETS="ButtonView RowInputView"
+# make widget-screenshots WIDGETS="ButtonView FormInputView"
 .PHONY: widget-screenshots
 widget-screenshots:
 	QT_QPA_PLATFORM=offscreen uv run --group browser python docs/screenshots.py --widgets $(WIDGETS)

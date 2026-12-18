@@ -44,12 +44,12 @@ from composeui.core.view import (
     DialogKind,
     DialogView,
     ExpanderView,
+    FormComboBoxView,
+    FormDateInputView,
+    FormFloatInputView,
+    FormInputView,
     FormView,
     HorizontalView,
-    LabelRowComboBoxView,
-    LabelRowDateInputView,
-    LabelRowFloatInputView,
-    LabelRowInputView,
     LabelView,
     ListView,
     MainView,
@@ -250,7 +250,7 @@ class PipeCatalogueModel(DatabaseModel):
 
 
 @define_view
-class DimensionRowView(LabelRowFloatInputView):
+class DimensionRowView(FormFloatInputView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -259,7 +259,7 @@ class DimensionRowView(LabelRowFloatInputView):
 
 
 @define_view
-class NameRowView(LabelRowInputView):
+class NameRowView(FormInputView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -272,7 +272,7 @@ class NameRowView(LabelRowInputView):
 
 
 @define_view
-class MaterialRowView(LabelRowComboBoxView[Material]):
+class MaterialRowView(FormComboBoxView[Material]):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -282,7 +282,7 @@ class MaterialRowView(LabelRowComboBoxView[Material]):
 
 
 @define_view
-class InstalledRowView(LabelRowDateInputView):
+class InstalledRowView(FormDateInputView):
     """When the pipe was installed, if known: never in the future."""
 
     @override
@@ -331,7 +331,7 @@ class PipeFormView(FormView):
 
 
 @define_view
-class MaterialFilterRowView(LabelRowComboBoxView[str]):
+class MaterialFilterRowView(FormComboBoxView[str]):
     """A material to show, by name, or every material ("")."""
 
     @override
@@ -348,8 +348,8 @@ class ShownFormView(FormView):
     min_radius: DimensionRowView = child(
         DimensionRowView, label="Outer radius at least (mm)", placeholder="Any"
     )
-    installed_from: LabelRowDateInputView = child(
-        LabelRowDateInputView, label="Installed on or after", placeholder="Any"
+    installed_from: FormDateInputView = child(
+        FormDateInputView, label="Installed on or after", placeholder="Any"
     )
 
     def shown(self) -> Shown:

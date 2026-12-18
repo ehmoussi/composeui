@@ -46,8 +46,8 @@ from composeui.core.theme import Palette, Theme
 from composeui.core.view import (
     ButtonView,
     FileView,
+    FormInputView,
     InputView,
-    LabelRowInputView,
     MainView,
     MapView,
     define_view,
@@ -278,7 +278,7 @@ def test_the_views_an_app_builds_see_its_backend_and_the_views_it_shows(
     def build_main_view() -> MainView:
         # as a main view's own fields are built
         seen.append(
-            (current_backend(), renders(MapView), renders(LabelRowInputView), renders(FileView))
+            (current_backend(), renders(MapView), renders(FormInputView), renders(FileView))
         )
         return MainView()
 
@@ -297,7 +297,7 @@ def test_before_an_app_is_built_there_is_no_backend_and_no_view_shows(
     monkeypatch.setattr("composeui.core.application._Running.backend", None)
 
     assert current_backend() is None
-    assert not renders(LabelRowInputView)
+    assert not renders(FormInputView)
 
 
 @pytest.mark.parametrize(

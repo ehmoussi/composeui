@@ -910,13 +910,13 @@ by default. For a form of your own, subclass `TypedFormDialogView[PipeForm]`:
 from attrs import Factory
 
 from composeui.core.view import (
-    FormView, LabelRowInputView, TypedFormDialogView, child, define_view,
+    FormView, FormInputView, TypedFormDialogView, child, define_view,
 )
 
 
 @define_view
 class PipeForm(FormView):
-    name: LabelRowInputView = child(LabelRowInputView, label="Name")
+    name: FormInputView = child(FormInputView, label="Name")
 
 
 @define_view

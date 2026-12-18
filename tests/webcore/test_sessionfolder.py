@@ -37,10 +37,10 @@ from composeui.core.view import (
     CheckListView,
     ConsoleView,
     DialogView,
+    FormFilePathInputView,
+    FormFileUploadView,
+    FormIntInputView,
     FormView,
-    LabelRowFilePathInputView,
-    LabelRowFileUploadView,
-    LabelRowIntInputView,
     MainView,
     PageView,
     Router,
@@ -649,9 +649,7 @@ class _RunMainView(DataFileMainView):
     """A run's page: its output, the files a run takes, and a search among its cases."""
 
     console: ConsoleView = Factory(lambda: ConsoleView(ansi_colors=True))
-    inputs: LabelRowFileUploadView = Factory(
-        lambda: LabelRowFileUploadView(label="Inputs", multiple=True)
-    )
+    inputs: FormFileUploadView = Factory(lambda: FormFileUploadView(label="Inputs", multiple=True))
     cases: CheckListView[str] = Factory(
         lambda: CheckListView[str](values={"Wall": "wall", "Beam": "beam"}, has_search=True)
     )
@@ -828,11 +826,11 @@ def test_a_restored_upload_view_keeps_the_app_s_own_file(tmp_path: Path) -> None
 class _CopiedPathMainView(DataFilesTableMainView):
     """Fields whose uploads a user can copy the path of, and a field to paste it in."""
 
-    measurements: LabelRowFilePathInputView = Factory(
-        lambda: LabelRowFilePathInputView(label="Measurements")
+    measurements: FormFilePathInputView = Factory(
+        lambda: FormFilePathInputView(label="Measurements")
     )
-    dataset: LabelRowFileUploadView = Factory(lambda: LabelRowFileUploadView(label="Dataset"))
-    results: LabelRowFilePathInputView = Factory(lambda: LabelRowFilePathInputView(label="Results"))
+    dataset: FormFileUploadView = Factory(lambda: FormFileUploadView(label="Dataset"))
+    results: FormFilePathInputView = Factory(lambda: FormFilePathInputView(label="Results"))
 
 
 def _upload_measurements(session: WebSession) -> Path:
@@ -890,17 +888,17 @@ class _FirstPage(PageView):
     route = "first"
 
     #: where a user can paste the path of an upload of the other page
-    results: LabelRowFilePathInputView = Factory(lambda: LabelRowFilePathInputView(label="Results"))
+    results: FormFilePathInputView = Factory(lambda: FormFilePathInputView(label="Results"))
     #: what the app connects to a change of the other page
     reset: ButtonView = Factory(lambda: ButtonView(text="Reset"))
 
 
 @define_view
 class _FilesForm(FormView):
-    measurements: LabelRowFilePathInputView = Factory(
-        lambda: LabelRowFilePathInputView(label="Measurements")
+    measurements: FormFilePathInputView = Factory(
+        lambda: FormFilePathInputView(label="Measurements")
     )
-    dataset: LabelRowFileUploadView = Factory(lambda: LabelRowFileUploadView(label="Dataset"))
+    dataset: FormFileUploadView = Factory(lambda: FormFileUploadView(label="Dataset"))
 
 
 @define_view
@@ -983,8 +981,8 @@ def test_a_woken_field_on_a_page_not_built_yet_holds_its_upload_until_its_next_o
 
 @define_view
 class _FilesTab(TabPage):
-    measurements: LabelRowFilePathInputView = Factory(
-        lambda: LabelRowFilePathInputView(label="Measurements")
+    measurements: FormFilePathInputView = Factory(
+        lambda: FormFilePathInputView(label="Measurements")
     )
 
 
@@ -1108,7 +1106,7 @@ def _clear_dataset(pages: _FilesPages) -> None:
 
 
 def _replace_dataset(pages: _FilesPages) -> None:
-    pages.files.form.dataset = LabelRowFileUploadView(label="Dataset")
+    pages.files.form.dataset = FormFileUploadView(label="Dataset")
 
 
 @pytest.mark.parametrize("change", [_clear_dataset, _replace_dataset])
@@ -1142,7 +1140,7 @@ def test_a_woken_upload_view_on_a_page_not_built_yet_lets_go_of_its_upload_once_
 
 def _hand_over_to_a_new_view(pages: _FilesPages) -> None:
     form = pages.files.form
-    replacing = LabelRowFileUploadView(label="Dataset")
+    replacing = FormFileUploadView(label="Dataset")
     replacing.take_files(form.dataset.files)
     form.dataset = replacing
 
@@ -1292,7 +1290,7 @@ _STARTS = itertools.count(1)
 class _NumberedMainView(MainView):
     """A main view whose field starts with another value at each build, as a date would."""
 
-    number: LabelRowIntInputView = Factory(lambda: LabelRowIntInputView(value=next(_STARTS)))
+    number: FormIntInputView = Factory(lambda: FormIntInputView(value=next(_STARTS)))
 
 
 def test_a_session_saved_in_a_folder_comes_back_with_a_value_its_field_starts_with(

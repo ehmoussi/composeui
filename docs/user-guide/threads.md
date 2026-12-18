@@ -467,7 +467,7 @@ from composeui.core.jobs import Job
 from composeui.core.view import (
     ButtonView,
     FormView,
-    LabelRowInputView,
+    FormInputView,
     MainView,
     child,
     define_view,
@@ -482,7 +482,7 @@ def solve(job: Job[str], study: str) -> str:
 
 @define_view
 class SolverForm(FormView):
-    study: LabelRowInputView = child(LabelRowInputView, label="Study", text="beam.comm")
+    study: FormInputView = child(FormInputView, label="Study", text="beam.comm")
 
 
 @define_view
