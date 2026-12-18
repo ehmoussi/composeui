@@ -457,12 +457,33 @@ _ROUTE_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 
 
 @define_view
+class PageAction(ActionView):
+    """The entry of a page in its router's toolbar or side list: an action, and its group.
+
+    `PageView` sets it from its own `section` and `badge`; an app sets those on the page.
+    """
+
+    #: the heading of the group of entries in a side list (`PageNavigation.SIDE_LIST`); the
+    #: pages that follow one another with the same section go under one heading. Empty, the
+    #: entry has no heading. A toolbar shows no section
+    section: str = attrs.field(default="", metadata={UI_TEXT: True})
+    #: shown after the text in a small rounded badge, e.g. "3"; empty, no badge shows.
+    #: Data, not the app's text: never translated
+    badge: str = ""
+
+
+#: the properties of a page that its entry shows, which no field of a page may name
+_PAGE_PROPERTIES = frozenset({"title", "icon", "section", "badge"})
+
+
+@define_view
 class PageView(View):
     """A page of the app, shown while its `Router` is on the page's `route`.
 
     Its view fields are its content, laid out in a column. `action` is its entry in the
-    router's toolbar, which shows the page's `title` and `icon`. The action isn't content.
-    It is navigation, not study data: never saved, loaded or reset.
+    router's toolbar or side list, which shows the page's `title`, `icon` and `badge`, under
+    its `section` in a side list. The action isn't content. It is navigation, not study data:
+    never saved, loaded or reset.
 
     On the web, the page's content is in a card. A subclass sets ``has_card = False`` to
     show its content on the window's background instead, e.g. sections drawn as cards of
@@ -478,13 +499,28 @@ class PageView(View):
     route: ClassVar[str] = ""
     #: the `title` the page starts with: ``page_title = T("Results")``
     page_title: ClassVar[str] = ""
+    #: the `section` the page starts with: ``page_section = T("Analysis")``
+    page_section: ClassVar[str] = ""
 
-    action: ActionView = attrs.field(factory=ActionView, metadata={OMIT: True})
+    action: PageAction = attrs.field(factory=PageAction, metadata={OMIT: True})
+
+    @classmethod
+    def __attrs_init_subclass__(cls) -> None:
+        # a field of such a name would take the property's place, and its value would go to
+        # the page's entry, or be lost
+        taken = [field.name for field in view_fields(cls) if field.name in _PAGE_PROPERTIES]
+        if taken:
+            message = (
+                f"{cls.__name__} can't name a field {', '.join(taken)}: the page's entry shows"
+                f" it ({', '.join(sorted(_PAGE_PROPERTIES))} are the page's properties)"
+            )
+            raise TypeError(message)
 
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.title = self.page_title
+        self.section = self.page_section
 
     @property
     def title(self) -> str:
@@ -503,6 +539,24 @@ class PageView(View):
     @icon.setter
     def icon(self, icon: Optional[str]) -> None:
         self.action.icon = icon
+
+    @property
+    def section(self) -> str:
+        """The heading of the page's group in a side list; empty, none."""
+        return self.action.section
+
+    @section.setter
+    def section(self, section: str) -> None:
+        self.action.section = section
+
+    @property
+    def badge(self) -> str:
+        """The badge after the page's title, e.g. a count; empty, none."""
+        return self.action.badge
+
+    @badge.setter
+    def badge(self, badge: str) -> None:
+        self.action.badge = badge
 
     @property
     def content_views(self) -> list[View]:

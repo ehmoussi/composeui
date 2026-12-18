@@ -348,6 +348,21 @@ class WebDriver:
         assert values is not None
         self._send(view, values)
 
+    def page_entries(self, router: Router) -> list[str]:
+        finder = _PageEntryFinder()
+        finder.feed(self._page())
+        return finder.entries
+
+    async def click_page_entry(self, router: Router, title: str) -> None:
+        (page,) = [page for page in router.pages if page.title == title]
+        descendants = _element(self._page(), _widget_id(page.action.renderer)).descendants
+        link = [attributes for tag, attributes in descendants if tag == "a"]
+        # the entry is its link, in a toolbar, or holds it, in a side list
+        attributes = (
+            link[0] if link else _element(self._page(), _widget_id(page.action.renderer)).attributes
+        )
+        self._send(page.action, json.loads(attributes["hx-vals"] or "{}"))
+
     def tooltip(self, view: View, *, part: Literal["field", "label", "log"] = "field") -> str:
         renderer = view.renderer
         if isinstance(renderer, RendererContainer):
@@ -519,6 +534,60 @@ class _CrumbFinder(HTMLParser):
         if self._depth > 2 and self.crumbs:
             text, values = self.crumbs[-1]
             self.crumbs[-1] = (text + data, values)
+
+
+class _PageEntryFinder(HTMLParser):
+    """Find the entries of the pages, in the header's toolbar or the sidebar's side list.
+
+    `entries` writes them as `Driver.page_entries` does: a section's heading shows while
+    one of its list's entries does (`app.css`).
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._depth = 0  # the tags open in the toolbar or the list, from it
+        self._group = 0  # the list of a section, in the side list
+        #: each heading's or entry's group, whether it's a heading, its text's parts,
+        #: whether it's hidden, and whether it's the page shown
+        self._items: list[tuple[int, bool, list[str], bool, list[bool]]] = []
+
+    @property
+    def entries(self) -> list[str]:
+        shown_groups = {
+            group
+            for group, is_heading, _, hidden, _ in self._items
+            if not is_heading and not hidden
+        }
+        return [
+            f"[{' '.join(text)}]" if is_heading else ("> " if current[0] else "") + " ".join(text)
+            for group, is_heading, text, hidden, current in self._items
+            if not hidden and (not is_heading or group in shown_groups)
+        ]
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+        attributes = dict(attrs)
+        if self._depth == 0 and attributes.get("data-cui") not in ("page_tabs", "page_list"):
+            return
+        self._depth += 1
+        if tag == "ul":
+            self._group += 1
+        elif "menu-title" in (attributes.get("class") or ""):
+            self._items.append((self._group, True, [], False, [False]))
+        elif attributes.get("data-cui") == "action":
+            self._items.append((self._group, False, [], "hidden" in attributes, [False]))
+        if attributes.get("aria-current") == "page":
+            self._items[-1][4][0] = True
+
+    @override
+    def handle_endtag(self, tag: str) -> None:
+        if self._depth > 0:
+            self._depth -= 1
+
+    @override
+    def handle_data(self, data: str) -> None:
+        if self._depth > 0 and self._items and data.strip():
+            self._items[-1][2].append(data.strip())
 
 
 class _AnswerFinder(HTMLParser):

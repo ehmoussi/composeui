@@ -28,7 +28,10 @@ from composeui.core.registry import RendererType
 from composeui.core.renderer import RendererContainer
 from composeui.textualcore._renderers.actions import TextualActionRenderer
 from composeui.textualcore._renderers.dialogs import TextualFormDialogRenderer
-from composeui.textualcore._renderers.navigation import TextualMainRenderer
+from composeui.textualcore._renderers.navigation import (
+    TextualMainRenderer,
+    TextualRouterRenderer,
+)
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composechecklist import ComposeCheckList, ComposeMultiComboBox
 from composeui.textualcore.widgets.composecombobox import ComposeComboBox
@@ -42,6 +45,7 @@ from composeui.textualcore.widgets.composesourcetable import ComposeDataFilterTa
 from composeui.textualcore.widgets.composestatusbar import ComposeStatusBar
 from composeui.textualcore.widgets.composetable import ComposeRowEditor
 from composeui.textualcore.widgets.composetexteditor import ComposeTextEditorBox
+from composeui.textualcore.widgets.composetoolbar import ComposeToolbarButton
 from composeui.textualcore.widgets.composetree import ComposeSearchTree, ComposeTree
 from tests.textualcore.support import _widget
 
@@ -52,7 +56,7 @@ if TYPE_CHECKING:
     from textual.widget import Widget
     from textual.widgets.tree import TreeNode
 
-    from composeui.core.view import ComboBoxView, MainView, TableMixin, View
+    from composeui.core.view import ComboBoxView, MainView, Router, TableMixin, View
     from composeui.textualcore.widgets.composeformdialog import ComposeFormDialog
 
 
@@ -375,6 +379,32 @@ class TextualDriver:
             if isinstance(part, ComposeLink)
             or (isinstance(part, Label) and not part.has_class("-separator"))
         ]
+
+    def page_entries(self, router: Router) -> list[str]:
+        renderer = router.renderer
+        assert isinstance(renderer, TextualRouterRenderer)
+        holder = renderer.entries
+        assert holder is not None
+        entries: list[str] = []
+        for widget in holder.children:
+            if not widget.display:
+                continue
+            if isinstance(widget, ComposeToolbarButton):
+                current = "> " if widget.variant == "primary" else ""
+                entries.append(current + " ".join(str(widget.label).split()))
+            else:
+                assert isinstance(widget, Label)
+                entries.append(f"[{widget.render()}]")
+        return entries
+
+    async def click_page_entry(self, router: Router, title: str) -> None:
+        (page,) = [page for page in router.pages if page.title == title]
+        renderer = page.action.renderer
+        assert isinstance(renderer, TextualActionRenderer)
+        assert renderer.button is not None
+        # by key: a button can take a click only some time after the last
+        await self._focus(renderer.button)
+        await self._press("enter")
 
     def dialog_buttons(self, view: View) -> list[str]:
         screen = _form_screen(view)

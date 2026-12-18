@@ -21,6 +21,7 @@ from composeui.core.view import (
     MainView,
     Menu,
     MenuButtonView,
+    PageAction,
     PickFileAction,
     Ribbon,
     RibbonGroup,
@@ -30,6 +31,7 @@ from composeui.core.view import (
     View,
 )
 from composeui.webcore._renderers.controls import _BUTTON_CLASSES
+from composeui.webcore.changes import _DIRTY
 from composeui.webcore.markup import Html
 from composeui.webcore.page import SAVE_FORM_ID
 
@@ -74,8 +76,18 @@ class Placement(enum.Enum):
     ITEM = "item"  # an item of a dropdown
     BUTTON = "button"  # a button of its own
     PAGE = "page"  # a link to a page, in the header's toolbar of pages
+    SIDE = "side"  # a link to a page, in the side list of pages, in the sidebar
     TOOL = "tool"  # a button of a `ToolBar`
     OMITTED = "omitted"  # not shown: Save As next to Save (both download), Exit
+
+
+def _badge_html(view: ActionView, *, side: bool = False) -> Markup:
+    """Get a page's badge after its title (`PageView.badge`); none for another action."""
+    if not isinstance(view, PageAction) or view.badge == "":
+        return Markup("")
+    # at the end of a side list's row, after the title
+    place = " ml-auto" if side else ""
+    return Html('<span class="badge badge-sm{}">{}</span>').format(place, view.badge)
 
 
 def _between_items(items: list[tuple[bool, str]]) -> list[tuple[bool, str]]:
@@ -247,6 +259,20 @@ class WebActionRenderer(WebRenderer[ActionView]):
         )
         if isinstance(view, PickFileAction):
             self._refresh_dispatcher["extensions"] = self._mark_dirty  # the picker's types
+        #: set by the sidebar listing a page's action (`Placement.SIDE`): it groups the
+        #: entries under their sections, so a section's change swaps it whole
+        self.list_holder: WebRenderer[Any] | None = None
+        if isinstance(view, PageAction):
+            self._refresh_dispatcher.update(
+                {"badge": self._mark_dirty, "section": self._refresh_section}
+            )
+
+    def _refresh_section(self, _view: ActionView, _rendered_object: str, _value: str) -> None:
+        # the toolbar shows no section
+        holder = self.list_holder
+        dirty = _DIRTY.get()
+        if self.placement is Placement.SIDE and holder is not None and dirty is not None:
+            dirty[holder.widget_id] = holder
 
     @override
     def _mark_dirty(self, view: ActionView, rendered_object: str, value: Any) -> None:
@@ -263,6 +289,8 @@ class WebActionRenderer(WebRenderer[ActionView]):
             return self._button_html(oob=oob)
         if self.placement is Placement.PAGE:
             return self._page_link_html(oob=oob)
+        if self.placement is Placement.SIDE:
+            return self._side_link_html(oob=oob)
         if self.placement is Placement.TOOL:
             return self._tool_html(oob=oob)
         view = self._view
@@ -367,8 +395,9 @@ class WebActionRenderer(WebRenderer[ActionView]):
         shortcut = _web_shortcut(view.shortcut)
         text = view.text
         icon = _file_icon(view.icon)
-        label = Html("{}{}").format(icon, text)
-        gap = " gap-2" if icon else ""
+        badge = _badge_html(view)
+        label = Html("{}{}{}").format(icon, text, badge)
+        gap = " gap-2" if icon or badge else ""
         classes = f"tab tab-active{gap}" if is_current else f"tab{gap}"
         current = Markup(' aria-current="page"') if is_current else ""
         if not view.is_enabled:
@@ -387,6 +416,33 @@ class WebActionRenderer(WebRenderer[ActionView]):
             classes=classes,
             link=link_attributes(self.href or ""),
             current=current,
+            widget_id=self.widget_id,
+            key=key,
+            label=label,
+        )
+
+    def _side_link_html(self, *, oob: bool) -> Markup:
+        """Render an entry of the side list: a link to its page, as the toolbar's are."""
+        view = self._view
+        is_current = view.is_checkable and view.is_checked
+        shortcut = _web_shortcut(view.shortcut)
+        label = Html("{}<span>{}</span>{}").format(
+            _file_icon(view.icon), view.text, _badge_html(view, side=True)
+        )
+        if not self.is_enabled:
+            return Html(
+                '<li {root_attributes} class="menu-disabled">'
+                '<a aria-disabled="true">{label}</a></li>'
+            ).format(root_attributes=self._root_attributes(oob=oob), label=label)
+        active = Markup(' class="menu-active" aria-current="page"') if is_current else ""
+        key = Html(' data-shortcut="{}"').format(shortcut[1]) if shortcut else ""
+        return Html(
+            '<li {root_attributes}><a{active}{link} hx-post="/_composeui/widget/{widget_id}"'
+            """ hx-vals='{{"event": "triggered"}}' hx-swap="none"{key}>{label}</a></li>"""
+        ).format(
+            root_attributes=self._root_attributes(oob=oob),
+            active=active,
+            link=link_attributes(self.href or ""),
             widget_id=self.widget_id,
             key=key,
             label=label,

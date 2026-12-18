@@ -52,6 +52,7 @@ from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qexpander import QExpander
 from composeui.qtcore.widgets.qflowlayout import QFlowLayout
 from composeui.qtcore.widgets.qpagearea import QPageArea
+from composeui.qtcore.widgets.qpageentry import BADGE_STYLE
 from composeui.qtcore.widgets.qplaintext import plain_label
 from composeui.qtcore.widgets.qsearchtree import QSearchTree
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
@@ -505,14 +506,6 @@ def _tab_of(widget: QWidget) -> tuple[QTabWidget, int] | None:
     return None if index < 0 else (parent, index)
 
 
-#: a tab's badge: a gray tint, which reads on the tab bar in a light or a dark palette, with
-#: rounded ends; a radius over half the height would draw none
-_TAB_BADGE_STYLE = (
-    "QLabel {{ border-radius: {radius}px; padding: 0px 6px;"
-    " background: rgba(128, 128, 128, 0.25); }}"
-)
-
-
 def _show_tab_badge(tab_widget: QTabWidget, index: int, title: str, badge: str) -> None:
     """Show the tab's badge after its title, and give screen readers both."""
     bar = tab_widget.tabBar()
@@ -529,7 +522,7 @@ def _show_tab_badge(tab_widget: QTabWidget, index: int, title: str, badge: str) 
     # putting the same one again hides it
     new_label = plain_label()
     new_label.setText(badge)
-    new_label.setStyleSheet(_TAB_BADGE_STYLE.format(radius=new_label.fontMetrics().height() // 2))
+    new_label.setStyleSheet(BADGE_STYLE.format(radius=new_label.fontMetrics().height() // 2))
     bar.setTabButton(index, position, new_label)
     if label is not None:
         label.deleteLater()

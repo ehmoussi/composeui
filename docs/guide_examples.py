@@ -192,6 +192,16 @@ def results_page(view: views.View) -> None:
     router.navigate("results")
 
 
+def badge_results(view: views.View) -> None:
+    """Fill the Results page of the side list's example, badge it and open it."""
+    main_view = cast("views.MainView", view)
+    router = next(child for child in main_view.children_views if isinstance(child, views.Router))
+    results_page(router)
+    results = router.page("results")
+    assert results is not None
+    results.badge = "2"
+
+
 def expand_order(view: views.View) -> None:
     """Expand order 101 in the table from the guide."""
     table = next(child for child in view.children_views if isinstance(child, views.RecordTableView))

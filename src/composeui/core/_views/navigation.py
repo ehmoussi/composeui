@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import enum
 import functools
 from collections import deque
 from collections.abc import Callable
 from typing import (
     TYPE_CHECKING,
+    ClassVar,
     Final,
     Optional,
     TypeVar,
@@ -53,16 +55,29 @@ def _checked_query(query: Mapping[str, _T], owner: str) -> dict[str, _T]:
     return dict(query)
 
 
+class PageNavigation(enum.Enum):
+    """Where a router shows the entries of its pages, which the user picks a page from."""
+
+    #: a row at the top of the window, or in the web page's header
+    TOOLBAR = enum.auto()
+    #: a column at the top of the main view's `SidebarView`, the pages grouped by their
+    #: `PageView.section`
+    SIDE_LIST = enum.auto()
+
+
 @define_view
 class Router(View):
-    """Pages shown one at a time, picked from a toolbar with an entry per page.
+    """Pages shown one at a time, picked from a toolbar or a side list with an entry per page.
 
-    Its page fields are the pages, in toolbar order. It starts on the first page;
+    Its page fields are the pages, in the entries' order. It starts on the first page;
     triggering a page's `action` navigates to the page, and only the shown page's action
     is checked. Pages can't be added or removed once built.
     """
 
     _renderer_key = "router"
+    #: where the entries of the pages show; a subclass sets it:
+    #: ``navigation = PageNavigation.SIDE_LIST``, which needs a `SidebarView` in the main view
+    navigation: ClassVar[PageNavigation] = PageNavigation.TOOLBAR
 
     #: the shown page's route; change it with `navigate`. Navigation, not study data:
     #: never saved, loaded or reset

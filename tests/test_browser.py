@@ -145,7 +145,7 @@ from tests.pages import PagesMainView, SectionsMainView, WidePageMainView
 from tests.piecharts import PiesMainView
 from tests.ranges import RangesMainView
 from tests.ribbon import RibbonMainView
-from tests.sidebar import SidebarMainView
+from tests.sidebar import SidebarMainView, SideListMainView
 from tests.splitter import SplitterMainView, VerticalSplitterMainView
 from tests.statuszones import ZonesMainView
 from tests.studyfiles import StudyFileMainView, StudyFilesTableMainView
@@ -4580,6 +4580,39 @@ def test_a_sidebar_retracts_beside_the_pages_and_is_a_drawer_on_a_phone(
     expect(create).to_be_hidden()
     expect(toggle).to_have_attribute("aria-expanded", "false")
     context.close()
+
+
+class _SideListApp(WebApplication[SideListMainView]):
+    """The pages in the sidebar's side list, the Inputs page's entry hidden."""
+
+    def __init__(self) -> None:
+        super().__init__(build_main_view=SideListMainView)
+
+    @override
+    def setup_session(self, main_view: SideListMainView) -> None:
+        main_view.router.inputs.action.is_visible = False
+
+
+def test_a_page_of_a_phone_s_side_list_shows_its_page_and_closes_the_drawer(
+    browser: Browser,
+) -> None:
+    with _serve(_SideListApp().create_starlette_app()) as url:
+        context = browser.new_context(base_url=url, viewport={"width": 400, "height": 700})
+        page = context.new_page()
+        page.goto("/")
+        create = page.get_by_role("button", name="Create")
+        page.get_by_role("button", name="Sidebar").click()
+        expect(create).to_be_visible()
+        pages = page.get_by_role("navigation", name="Pages")
+        # the Study section has no page shown: its heading goes with it
+        expect(pages.get_by_text("Study")).to_be_hidden()
+        expect(pages.get_by_text("Analysis")).to_be_visible()
+
+        with _posted(page):
+            pages.get_by_role("link", name="Results").click()
+        expect(page.get_by_text("Total: 0")).to_be_visible()
+        expect(create).to_be_hidden()  # the page shows, not the drawer over it
+        context.close()
 
 
 def test_a_list_view_adds_and_deletes_items_leaving_the_others_alone(

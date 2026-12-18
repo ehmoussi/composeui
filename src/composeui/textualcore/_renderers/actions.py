@@ -22,6 +22,7 @@ from composeui.core.view import (
     MainView,
     Menu,
     MenuButtonView,
+    PageAction,
     PickFileAction,
     Ribbon,
     RibbonGroup,
@@ -139,6 +140,16 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
         if isinstance(view, PickFileAction):
             # read by the picker each time it opens
             self._refresh_dispatcher["extensions"] = self._noop
+        #: set by its router's side list, for a page's action: called with the name and the
+        #: new value of its `section` or `is_visible`, which group the list's buttons
+        self.entry_changed: Callable[[str, Any], None] | None = None
+        if isinstance(view, PageAction):
+            self._refresh_dispatcher.update(
+                {
+                    "badge": functools.partial(self._refresh_label, "badge"),
+                    "section": self._refresh_section,
+                }
+            )
 
     @property
     def takes_input(self) -> bool:
@@ -162,12 +173,16 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
             "text": view.text,
             "is_checkable": view.is_checkable,
             "is_checked": view.is_checked,
-            name: value,
         }
+        badge = view.badge if isinstance(view, PageAction) else ""
+        if name == "badge":
+            badge = value
+        else:
+            state[name] = value
         if self.button is not None:
             button = self.button
             _call_on_app_thread(
-                _app_of(button), functools.partial(_show_on_button, button, **state)
+                _app_of(button), functools.partial(_show_on_button, button, **state, badge=badge)
             )
         if self.app is None:
             return
@@ -188,7 +203,14 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
         if self.button is not None:
             button = self.button
             _call_on_app_thread(_app_of(button), lambda: setattr(button, "display", value))
+        if self.entry_changed is not None:
+            self.entry_changed("is_visible", value)
         self.refresh_key()
+
+    def _refresh_section(self, _view: ActionView, _rendered_object: ActionView, value: str) -> None:
+        # the toolbar shows no section
+        if self.entry_changed is not None:
+            self.entry_changed("section", value)
 
     def _refresh_button_enabled(
         self, _view: ActionView, _rendered_object: ActionView, value: bool
@@ -213,10 +235,18 @@ class TextualActionRenderer(_TextualNoopRenderer[ActionView]):
 
 
 def _show_on_button(
-    button: ComposeToolbarButton, *, text: str, is_checkable: bool, is_checked: bool
+    button: ComposeToolbarButton,
+    *,
+    text: str,
+    is_checkable: bool,
+    is_checked: bool,
+    badge: str = "",
 ) -> None:
-    """Show an action on its toolbar button: its text, highlighted while checked."""
-    button.label = Content(text)
+    """Show an action on its toolbar button: its text and badge, highlighted while checked."""
+    # the badge in reverse colors, which read in any theme, as a tab's
+    button.label = (
+        Content.assemble(text, " ", (f" {badge} ", "reverse")) if badge else Content(text)
+    )
     button.variant = "primary" if is_checkable and is_checked else "default"
 
 

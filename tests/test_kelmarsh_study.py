@@ -118,7 +118,8 @@ def test_review_study_filters_and_annotations_round_trip_without_browser(
     table.menu.dismiss.triggered.emit()
     view.confirmation.accept()
     assert len(table.records) == count - 1
-    assert totals.dismissed.value == "1"
+    # on the page's entry, the anomalies neither annotated nor dismissed
+    assert (totals.dismissed.value, view.pages.anomalies.badge) == ("1", str(count - 2))
 
     view.file_menu.save.triggered.emit()
     assert not view.has_unsaved_changes()

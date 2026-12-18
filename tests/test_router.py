@@ -17,12 +17,14 @@ from composeui.core.view import (
     Crumb,
     LinkView,
     MainView,
+    PageNavigation,
     PageView,
     Router,
     define_view,
 )
 from tests.links import LinksMainView, RunFile, RunFilesTable
 from tests.pages import InputsPage, PagesMainView, PagesRouter
+from tests.sidebar import SideListMainView
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -453,3 +455,28 @@ def test_a_link_needs_a_router_but_does_nothing_outside_an_app() -> None:
     _add_reference_to_signals(main_view, None)
     with pytest.raises(ValueError, match="no router"):
         main_view.latest.click()
+
+
+@define_view
+class _SideListRouter(PagesRouter):
+    navigation = PageNavigation.SIDE_LIST
+
+
+@define_view
+class _NoSidebarMainView(MainView):
+    router: _SideListRouter = Factory(_SideListRouter)
+
+
+@pytest.mark.parametrize("name", ["title", "icon", "section", "badge"])
+def test_a_page_can_t_name_a_field_like_a_property_its_entry_shows(name: str) -> None:
+    namespace = {"__annotations__": {name: "str"}, name: ""}  # e.g. `section: str = ""`
+
+    with pytest.raises(TypeError, match=f"can't name a field {name}"):
+        define_view(type("ReviewPage", (PageView,), namespace))
+
+
+def test_a_router_listing_its_pages_in_the_sidebar_needs_one() -> None:
+    with pytest.raises(ValueError, match="has no SidebarView"):
+        _NoSidebarMainView()
+
+    SideListMainView()  # the same router beside a sidebar: no error

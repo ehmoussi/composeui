@@ -50,6 +50,7 @@ from composeui.core.view import (
     MapView,
     Menu,
     MetricView,
+    PageNavigation,
     PageView,
     PageWidth,
     RecordTableView,
@@ -224,6 +225,7 @@ class StudyFilters(kelmarsh.Filters):
 class OverviewPage(PageView):
     route = "overview"
     page_title = T("Overview")
+    page_section = T("Measurements")
     width = PageWidth.WIDE
 
     metrics: kelmarsh.Metrics = attrs.Factory(kelmarsh.Metrics)
@@ -248,6 +250,7 @@ class OverviewPage(PageView):
 class PowerPage(PageView):
     route = "power"
     page_title = T("Power curve")
+    page_section = T("Measurements")
     width = PageWidth.WIDE
 
     curve: ChartView = child(
@@ -346,6 +349,7 @@ class AnomalyTable(RecordTableView[Anomaly]):
 class AnomaliesPage(PageView):
     route = "anomalies"
     page_title = T("Anomalies")
+    page_section = T("Review")
     width = PageWidth.WIDE
 
     instructions: LabelView = child(
@@ -374,6 +378,7 @@ class ReviewTotals(HorizontalView):
 class ReportPage(PageView):
     route = "report"
     page_title = T("Report")
+    page_section = T("Review")
 
     scope: LabelView = child(LabelView, text=T("Totals for the current filters."))
     totals: ReviewTotals = attrs.Factory(ReviewTotals)
@@ -389,7 +394,9 @@ class ReportPage(PageView):
 
 @define_view
 class StudyPages(Router):
-    # These pages display results derived from the measurements, filters and database.
+    # These pages display results derived from the measurements, filters and database. They
+    # are listed above the filters, in the sidebar, grouped by their sections.
+    navigation = PageNavigation.SIDE_LIST
     overview: OverviewPage = attrs.Factory(OverviewPage)
     power: PowerPage = attrs.Factory(PowerPage)
     anomalies: AnomaliesPage = attrs.Factory(AnomaliesPage)
@@ -553,7 +560,10 @@ class KelmarshStudy(DashboardView):
                 records.append(Anomaly(period, severity, note.cause, note.comment))
         self.pages.anomalies.table.records = records
         totals = self.pages.report.totals
-        totals.unreviewed.value = str(len(records) - annotated)
+        unreviewed = len(records) - annotated
+        totals.unreviewed.value = str(unreviewed)
+        # the anomalies left to review, on the page's entry too
+        self.pages.anomalies.badge = str(unreviewed) if unreviewed > 0 else ""
         totals.annotated.value = str(annotated)
         totals.dismissed.value = str(dismissed)
 

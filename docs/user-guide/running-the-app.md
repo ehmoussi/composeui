@@ -932,6 +932,7 @@ These are the parts that carry a `data-cui`:
 | `header` | The header, with the brand, the pages' tabs, the toolbars, and the menus |
 | `brand` | The app's icon and title, in the header |
 | `page_tabs` | The tabs of the router's pages, in the header |
+| `page_list` | The list of the router's pages, at the top of the sidebar, with `PageNavigation.SIDE_LIST` |
 | `sidebar` | The sidebar |
 | `content` | The page's column, under the header |
 | `card` | The page's views, in the column, on the page itself: it has no box of its own |

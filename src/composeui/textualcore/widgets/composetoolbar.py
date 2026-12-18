@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Button, Static
+from textual.widgets import Button, Label, Static
 
 from composeui.core.signal import SignalNoArgs
 
@@ -60,3 +60,49 @@ class ComposeToolbars(Vertical):
         height: auto;
     }
     """
+
+
+class ComposePageList(Vertical):
+    """The side list of a router's pages: a button each, under the heading of its section.
+
+    Each button has a heading before it, which shows only for the first button of a group
+    that follows one another with the same section, while one of the group's buttons shows.
+    """
+
+    DEFAULT_CSS = """
+    ComposePageList {
+        height: auto;
+        margin-bottom: 1;
+        & > .page-list--section {
+            text-style: bold;
+            margin-top: 1;
+            &:first-child {
+                margin-top: 0;  /* under the sidebar's header, which keeps a line below it */
+            }
+        }
+        & > ComposeToolbarButton {
+            width: 1fr;
+            content-align: left middle;
+            text-align: left;
+        }
+    }
+    """
+
+    def __init__(self, buttons: list[ComposeToolbarButton]) -> None:
+        self.headings = [
+            Label(classes="page-list--section", markup=False) for _ in range(len(buttons))
+        ]
+        super().__init__(*(widget for pair in zip(self.headings, buttons) for widget in pair))
+
+    def show_sections(self, sections: list[str], shown: list[bool]) -> None:
+        """Show the heading of each group of buttons with a section, while one of them shows."""
+        start = 0
+        while start < len(sections):
+            end = start
+            while end < len(sections) and sections[end] == sections[start]:
+                end += 1
+            for index in range(start, end):
+                heading = self.headings[index]
+                heading.update(sections[index])
+                heading.display = index == start and sections[start] != "" and any(shown[start:end])
+            start = end

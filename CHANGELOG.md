@@ -15,6 +15,12 @@ backends' modules included, can change in any release without an entry here.
   or one above the other, as their `orientation` says (`Orientation.HORIZONTAL` or
   `Orientation.VERTICAL`). Side by side, the choices wrap onto the next line when the row is
   full. `RadioGroupMixin` and `CheckListMixin` hold the field.
+- A router lists its pages in the sidebar, grouped in sections, with
+  `navigation = PageNavigation.SIDE_LIST` and each page's `page_section`, on every backend. The
+  main view needs a `SidebarView`. A page's `badge`, such as a count, shows after its title, in a
+  toolbar or a side list. `PageView.action` is now a `PageAction`, the `ActionView` that holds its
+  section and its badge. A page can't name a field `title`, `icon`, `section` or `badge`, the
+  properties that its entry shows: it raises `TypeError` rather than lose the field's view.
 
 ### Changed
 

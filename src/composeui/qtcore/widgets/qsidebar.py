@@ -74,6 +74,10 @@ class QSidebar(QDockWidget):
         self.setWidget(body)
         self._show_expanded(is_expanded=True)
 
+    def set_page_list(self, page_list: QWidget) -> None:
+        """Show `page_list`, a router's pages, above the content."""
+        self.content_layout.insertWidget(0, page_list)
+
     def finish_content(self) -> None:
         """Leave the height to spare below the content, once it is added, not between it."""
         self.content_layout.add_spare_space()

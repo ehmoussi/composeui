@@ -299,7 +299,8 @@ def _kelmarsh_study(main_view: kelmarsh_study.KelmarshStudy, _model: Optional[Mo
 
 
 def _kelmarsh_study_web(page: Page) -> None:
-    page.get_by_role("link", name="Anomalies", exact=True).click()
+    # its name holds its badge, the number of anomalies left to review
+    page.get_by_role("navigation", name="Pages").get_by_role("link", name="Anomalies").click()
     page.get_by_role("button", name="Show the details").first.click()
     page.get_by_role("button", name="Actions", exact=True).first.click()
     page.get_by_role("menuitem", name="Annotate", exact=True).wait_for()
@@ -746,10 +747,15 @@ def _widget_examples() -> list[Example]:
         for name in view_module.__all__
         if isinstance(view_type := getattr(view_module, name), type) and issubclass(view_type, View)
         if (
-            key := getattr(view_type, "_field_renderer_key", None)
+            key := _shown_as.get(name)
+            or getattr(view_type, "_field_renderer_key", None)
             or getattr(view_type, "_renderer_key", None)
         )
     ]
+
+
+#: the views whose preview shows them in another view, by that view's key
+_shown_as = {"PageAction": "router"}  # its badge in the router's toolbar
 
 
 _WINDOW_KEYS = {

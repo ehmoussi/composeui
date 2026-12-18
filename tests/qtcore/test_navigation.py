@@ -6,7 +6,7 @@ import contextlib
 from typing import TYPE_CHECKING
 
 from qtpy.QtCore import QEvent, QEventLoop, QObject, Qt, QTimer
-from qtpy.QtGui import QKeySequence
+from qtpy.QtGui import QColor, QKeySequence, QPixmap
 from qtpy.QtWidgets import (
     QApplication,
     QDockWidget,
@@ -18,6 +18,7 @@ from qtpy.QtWidgets import (
     QStackedWidget,
     QStatusBar,
     QToolBar,
+    QToolButton,
     QWidget,
 )
 from typing_extensions import override
@@ -36,8 +37,10 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.qtcore._renderers import navigation
+from composeui.qtcore._renderers.actions import QtActionRenderer
 from composeui.qtcore._renderers.navigation import QtMainRenderer, QtMainWindow
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
+from composeui.qtcore.widgets.qpageentry import QPageEntry
 from composeui.qtcore.widgets.qsidebar import QSidebar
 from examples.pipeform import PipeMainView
 from tests.downloading import ReportMainView
@@ -46,7 +49,7 @@ from tests.opening import HELP_URL, OpeningMainView
 from tests.pages import (
     PagesMainView,
 )
-from tests.sidebar import SidebarMainView
+from tests.sidebar import SidebarMainView, SideListMainView
 from tests.toolbar import ToolBarMainView
 
 if TYPE_CHECKING:
@@ -178,6 +181,38 @@ class _WindowsShown(QObject):
         return False
 
 
+def test_a_page_s_entry_in_the_toolbar_shows_as_the_toolbar_s_own_buttons(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    icon = tmp_path / "results.png"
+    pixmap = QPixmap(16, 16)
+    pixmap.fill(QColor("#2563eb"))
+    assert pixmap.save(str(icon))
+    view = PagesMainView()
+    view.router.results.icon = str(icon)
+    view.render(RendererType.QT)
+    window = _widget(view)
+    assert isinstance(window, QMainWindow)
+    qtbot.addWidget(window)
+    toolbar = window.findChild(QToolBar)
+    assert isinstance(toolbar, QToolBar)
+    own = toolbar.widgetForAction(toolbar.addAction("Own"))  # a button the toolbar makes
+    assert isinstance(own, QToolButton)
+    (entry,) = [
+        entry for entry in toolbar.findChildren(QPageEntry) if entry.button.text() == "Results"
+    ]
+
+    styles = [(entry.button.toolButtonStyle(), own.toolButtonStyle())]
+    window.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)  # e.g. an app's choice
+    styles.append((entry.button.toolButtonStyle(), own.toolButtonStyle()))
+
+    # its icon alone at first, as before the entries had badges
+    assert styles == [
+        (Qt.ToolButtonStyle.ToolButtonIconOnly, Qt.ToolButtonStyle.ToolButtonIconOnly),
+        (Qt.ToolButtonStyle.ToolButtonTextUnderIcon, Qt.ToolButtonStyle.ToolButtonTextUnderIcon),
+    ]
+
+
 def test_the_toolbar_shows_one_page_at_a_time(qtbot: QtBot) -> None:
     view = PagesMainView()
     view.render(RendererType.QT)
@@ -188,15 +223,16 @@ def test_the_toolbar_shows_one_page_at_a_time(qtbot: QtBot) -> None:
     window.show()
     toolbar = window.findChild(QToolBar)
     assert isinstance(toolbar, QToolBar)
-    actions = {action.text(): action for action in toolbar.actions()}
-    assert list(actions) == ["Inputs", "Results"]
+    entries = {entry.button.text(): entry for entry in toolbar.findChildren(QPageEntry)}
+    assert list(entries) == ["Inputs", "Results"]
+    actions = {text: entry.button.defaultAction() for text, entry in entries.items()}
     name = _widget(view.router.inputs.name)
     assert name.isVisible()
     # a page is built the first time it's shown, from its views as they are then
     assert view.router.results.total.renderer is None
     view.router.results.total.text = "Total: 3"
 
-    results_button = toolbar.widgetForAction(actions["Results"])
+    results_button = entries["Results"].button
     windows = _WindowsShown()
     app = QApplication.instance()
     assert app is not None
@@ -280,6 +316,82 @@ def test_a_sidebar_is_docked_left_of_the_pages_whatever_the_page(qtbot: QtBot) -
     assert dock.toggle.geometry().right() == right  # still on the right, not in the middle
     view.sidebar.is_visible = False
     assert not dock.isVisible()
+
+
+def test_an_entry_of_a_side_list_draws_its_icon_then_its_text_from_the_left(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    icon = tmp_path / "inputs.png"
+    pixmap = QPixmap(16, 16)
+    pixmap.fill(QColor("#2563eb"))
+    assert pixmap.save(str(icon))
+    view = SideListMainView()
+    view.router.inputs.icon = str(icon)
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(900, 400)
+    window.show()
+    qtbot.waitExposed(window)
+    renderer = view.router.inputs.action.renderer
+    assert isinstance(renderer, QtActionRenderer)
+    entry = renderer.entry
+    assert isinstance(entry, QPageEntry)
+
+    image = entry.button.grab().toImage()
+    blue = [
+        x
+        for x in range(image.width())
+        if image.pixelColor(x, image.height() // 2).name() == "#2563eb"
+    ]
+    # at the start of the row, not in the middle of a wide button
+    assert blue
+    assert max(blue) < 32 < image.width() / 2
+
+
+def test_screen_readers_read_a_page_s_entry_with_its_badge(qtbot: QtBot) -> None:
+    view = SideListMainView()
+    results = view.router.results
+    view.render(RendererType.QT)
+    qtbot.addWidget(_widget(view))
+    renderer = results.action.renderer
+    assert isinstance(renderer, QtActionRenderer)
+    assert renderer.entry is not None
+    button = renderer.entry.button
+
+    names = [button.accessibleName()]
+    results.badge = "3"
+    names.append(button.accessibleName())
+    results.title = "Runs"  # e.g. in another language
+    names.append(button.accessibleName())
+    results.badge = ""
+    names.append(button.accessibleName())
+
+    # empty: its text alone, as Qt reads a button
+    assert names == ["", "Results 3", "Runs 3", ""]
+
+
+def test_a_page_s_key_shows_it_also_while_the_sidebar_listing_it_is_retracted(
+    qtbot: QtBot,
+) -> None:
+    view = SideListMainView()
+    results = view.router.results
+    results.action.shortcut = "Ctrl+R"
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    with qtbot.waitActive(window):  # the window's keys, which Qt sends to the active window
+        window.activateWindow()
+
+    view.sidebar.is_expanded = False
+    qtbot.keySequence(window, QKeySequence("Ctrl+R"))
+    assert view.router.current_route == "results"
+
+    view.router.navigate("inputs")
+    results.action.is_visible = False  # its entry hidden: no key either
+    qtbot.keySequence(window, QKeySequence("Ctrl+R"))
+    assert view.router.current_route == "inputs"
 
 
 def test_a_sidebar_retracts_to_a_strip_by_its_button_and_back(qtbot: QtBot) -> None:

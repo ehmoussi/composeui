@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.links import LinksMainView
+from tests.sidebar import SidebarMainView, SideListMainView
 
 if TYPE_CHECKING:
     from tests.contracts.support import Driver
@@ -36,3 +37,55 @@ async def test_a_breadcrumb_links_each_crumb_but_the_page_shown(driver: Driver) 
 
         await driver.click_crumb(router.run.crumbs, "Runs")
         assert (router.current_route, router.current_query) == ("runs", {})
+
+
+@pytest.mark.asyncio
+async def test_a_side_list_groups_the_pages_under_their_sections_and_shows_the_page_clicked(
+    driver: Driver,
+) -> None:
+    main_view = SideListMainView()
+    router = main_view.router
+    async with driver.open(main_view):
+        assert driver.page_entries(router) == ["[Study]", "> Inputs", "[Analysis]", "Results"]
+
+        await driver.click_page_entry(router, "Results")
+        assert router.current_route == "results"
+        assert driver.page_entries(router) == ["[Study]", "Inputs", "[Analysis]", "> Results"]
+
+        async with driver.by_code():
+            router.results.section = "Study"
+        assert driver.page_entries(router) == ["[Study]", "Inputs", "> Results"]
+
+        async with driver.by_code():
+            router.inputs.section = ""
+            router.results.section = "Analysis"
+        assert driver.page_entries(router) == ["Inputs", "[Analysis]", "> Results"]  # no heading
+
+        async with driver.by_code():
+            router.inputs.section = "Study"
+            router.inputs.action.is_visible = False
+        # a section none of whose pages shows has no heading
+        assert driver.page_entries(router) == ["[Analysis]", "> Results"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("main_view_type", [SidebarMainView, SideListMainView])
+async def test_a_page_s_badge_shows_after_its_title_before_the_page_is_ever_shown(
+    driver: Driver, main_view_type: type[SidebarMainView | SideListMainView]
+) -> None:
+    main_view = main_view_type()
+    router = main_view.router
+    router.results.badge = "2"  # before the window shows
+    async with driver.open(main_view):
+        entries = [entry for entry in driver.page_entries(router) if not entry.startswith("[")]
+        assert entries == ["> Inputs", "Results 2"]
+
+        async with driver.by_code():
+            router.results.badge = "3"
+        entries = [entry for entry in driver.page_entries(router) if not entry.startswith("[")]
+        assert entries == ["> Inputs", "Results 3"]
+
+        async with driver.by_code():
+            router.results.badge = ""
+        entries = [entry for entry in driver.page_entries(router) if not entry.startswith("[")]
+        assert entries == ["> Inputs", "Results"]

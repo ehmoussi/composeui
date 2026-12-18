@@ -176,7 +176,7 @@ uv run --extra tui python -m examples.kelmarsh_study --backend textual
 
 For standalone use, put `kelmarsh_study.py` beside `kelmarsh.py` and the sample CSV.
 Keep `locales/kelmarsh_study/fr.json` in the same relative location for French. uv installs
-the ComposeUI revision in the script's metadata. The study script has 598 lines.
+the ComposeUI revision in the script's metadata. The study script has 608 lines.
 
 ```bash
 uv run kelmarsh_study.py --language fr
@@ -200,7 +200,9 @@ expanded details below the table and shows the overview without a map.
 
 1. Reuse the dashboard's loader, filters, and chart updates. Put the metrics and overview
    charts on one [page](user-guide/organizing-the-window.md#pages), and the power curve and
-   measurements on another. Keep the filters in the sidebar for both pages.
+   measurements on another. Keep the filters in the sidebar for both pages, under the
+   [side list of pages](user-guide/organizing-the-window.md#pages-in-a-side-list), grouped in
+   two sections.
 2. Find periods in a loading job. Show them in a record table with
    [row details](user-guide/tables.md#details-under-a-row) and a
    [row menu](user-guide/tables.md#a-menu-on-each-row). Use a
@@ -208,6 +210,8 @@ expanded details below the table and shows the overview without a map.
 3. Use a per-session SQLite model for annotations. Let the model's change signal update the
    review list and report. Use [study files](user-guide/building-views.md#saving-and-loading-state)
    to save and open the model and filters together.
+4. Show the number of periods left to review in the
+   [badge](user-guide/organizing-the-window.md#a-badge-on-a-pages-entry) of the Anomalies page.
 
 The [study tests](../tests/test_kelmarsh_study.py) drive the views and reopen a saved study
 without a browser.
