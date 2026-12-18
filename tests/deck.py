@@ -11,6 +11,7 @@ from composeui.core.view import (
     ActionView,
     ButtonView,
     ChartView,
+    ComboBoxView,
     ContentDialogView,
     DialogKind,
     LanguageMenu,
@@ -55,6 +56,15 @@ class ReadOnlyEnlargeDeckMainView(DeckMainView):
         export_filename="study.export",
         can_enlarge=True,
         is_read_only=True,
+    )
+
+
+@define_view
+class ListDeckMainView(EnlargeDeckMainView):
+    """The file in a text editor that enlarges, over a drop-down list with a search."""
+
+    solver: ComboBoxView[str] = child(
+        ComboBoxView, values={"mumps": "MUMPS", "petsc": "PETSc"}, has_search=True
     )
 
 

@@ -57,6 +57,8 @@ backends' modules included, can change in any release without an entry here.
   dialog.
 - On the web, Escape puts a view enlarged in a dialog back in its place, and the dialog stays
   open, also at an Escape in a field of the view. Before, Escape closed the dialog.
+- On the web, the focus stays in an enlarged view. Before, Tab could reach the controls hidden
+  under it, and the keys went to them.
 
 ## [0.5.0] - 2026-12-17
 
