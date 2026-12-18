@@ -326,13 +326,14 @@ class ResultsView(MainView):
   default, which are translated like the other texts of ComposeUI. A study does not save
   `can_enlarge`, nor whether a view is enlarged.
 
-Qt shows an icon button at the view's top right corner, or beside the other buttons of a mesh
-view, a console, or a text editor. It hides the other views of the window while the view is
-enlarged. Textual has no button: when the view, or a widget in it, has the focus, the `f` key
-enlarges it, and the footer shows the key. A field that types the key, such as a text editor's
-text, keeps it. Textual shows no map or mesh view. The web shows an "Enlarge" button in the
-view's header, and draws the view over the whole window. The focus stays in the enlarged view: Tab
-past its last control goes to its first, and Shift+Tab back to its last.
+Qt shows an icon button at the view's top right corner, or beside the other buttons of a mesh view,
+a console, or a text editor. It hides the other views of the window while the view is enlarged. It
+puts the view back when the view, or a view around it, is disabled, for example by a job: Qt
+disables the button and Escape with the view. Textual has no button: when the view, or a widget in
+it, has the focus, the `f` key enlarges it, and the footer shows the key. A field that types the
+key, such as a text editor's text, keeps it. Textual shows no map or mesh view. The web shows an
+"Enlarge" button in the view's header, and draws the view over the whole window. The focus stays in
+the enlarged view: Tab past its last control goes to its first, and Shift+Tab back to its last.
 
 ## Tooltips
 

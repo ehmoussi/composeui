@@ -509,6 +509,26 @@ def test_an_enlarged_view_goes_back_as_its_page_changes_or_its_button_goes(qtbot
     assert not _enlarge_button(chart).isVisible()
 
 
+@pytest.mark.parametrize("disabled", ["chart", "row"])
+def test_an_enlarged_view_goes_back_once_it_or_a_view_around_it_is_disabled(
+    qtbot: QtBot, disabled: str
+) -> None:
+    view = EnlargeMainView()
+    window = _shown_window(qtbot, view)
+    page = view.router.results
+    chart = _widget(page.row.chart)
+    places = _places(window, view)
+    qtbot.mouseClick(_enlarge_button(chart), Qt.MouseButton.LeftButton)
+    assert _enlarge_button(chart).accessibleName() == "Restore"
+
+    # disabled, its button and Escape could no longer put it back
+    (page.row.chart if disabled == "chart" else page.row).is_enabled = False
+
+    qtbot.waitUntil(lambda: _places(window, view) == places)
+    assert _widget(page.after).isVisible()
+    assert _enlarge_button(chart).accessibleName() == "Enlarge"
+
+
 def test_a_view_hidden_while_another_is_enlarged_stays_hidden_once_it_is_back(
     qtbot: QtBot,
 ) -> None:
