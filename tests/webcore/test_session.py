@@ -92,6 +92,7 @@ if TYPE_CHECKING:
 
 from tests.webcore.support import (
     _MAIN_VIEW_TYPES,
+    LOCAL_SERVER,
     _action_id,
     _Browser,
     _Clock,
@@ -2109,7 +2110,9 @@ def test_a_failed_session_setup_closes_its_model_and_a_retry_owns_its_own() -> N
         pass
 
     app = App(build_main_view=HelloMainView, build_model=build_model, setup_model=setup_model)
-    with TestClient(app.create_starlette_app(), raise_server_exceptions=False) as client:
+    with TestClient(
+        app.create_starlette_app(), base_url=LOCAL_SERVER, raise_server_exceptions=False
+    ) as client:
         for _ in range(3):
             assert client.get("/").status_code == 500
         assert [model.closes for model in models] == [1, 1, 1]
@@ -2143,7 +2146,7 @@ def test_a_failed_setup_of_a_session_without_a_model_keeps_its_own_error() -> No
 
     app = App(build_main_view=HelloMainView)
     with (
-        TestClient(app.create_starlette_app()) as client,
+        TestClient(app.create_starlette_app(), base_url=LOCAL_SERVER) as client,
         pytest.raises(RuntimeError, match="the setup failed"),
     ):
         client.get("/")

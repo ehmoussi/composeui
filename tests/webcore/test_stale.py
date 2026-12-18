@@ -91,9 +91,9 @@ def test_a_request_of_no_older_page_keeps_its_not_found(
 @pytest.mark.parametrize(
     ("referer", "link"),
     [
-        ("http://testserver/results?tab=2", "/results"),  # its page, without the query
+        ("http://127.0.0.1/results?tab=2", "/results"),  # its page, without the query
         ("http://other.example/results", "/"),  # another site's page: never a way out
-        ("http://testserver//other.example/x", "/"),  # another host's address for a browser
+        ("http://127.0.0.1//other.example/x", "/"),  # another host's address for a browser
         (None, "/"),
     ],
 )

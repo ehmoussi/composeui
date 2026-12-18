@@ -34,7 +34,7 @@ import weakref
 from pathlib import Path
 from typing import Any
 
-from uber import EXAMPLES, HOURS, MIB, _environment, fetch_data
+from uber import EXAMPLES, HOURS, LOCAL_SERVER, MIB, _environment, fetch_data
 
 #: the header that the app's same-origin check reads, as a browser sends it
 HEADERS = {"Sec-Fetch-Site": "same-origin"}
@@ -137,7 +137,7 @@ def _left_case(example: str, data: Path, delay: float) -> dict[str, Any]:
             main_views.append(weakref.ref(main_view))
 
     starlette_app = _new_app(module, App).create_starlette_app()
-    with TestClient(starlette_app, headers=HEADERS) as browser:
+    with TestClient(starlette_app, base_url=LOCAL_SERVER, headers=HEADERS) as browser:
         _check(browser.get("/"))
         time.sleep(delay)
         view = main_views[0]()
@@ -175,7 +175,7 @@ def _cleanup_case(example: str, data: Path, count: int) -> dict[str, Any]:
     starlette_app = _new_app(module, App).create_starlette_app()
     store = starlette_app.state.sessions
     measures: dict[str, Any] = {}
-    with TestClient(starlette_app, headers=HEADERS) as browser:
+    with TestClient(starlette_app, base_url=LOCAL_SERVER, headers=HEADERS) as browser:
         measures["before"] = _snapshot()
         loads, opened = [], []
         databases: set[str] = set()

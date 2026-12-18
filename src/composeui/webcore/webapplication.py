@@ -46,7 +46,12 @@ from typing_extensions import override
 from composeui.core._files import hold_scratch, scratch_directory
 from composeui.core._views.base import made_signals, view_fields
 from composeui.core._views.tables import FILTER_PATTERNS_VARIABLE
-from composeui.core.application import Application, WebSettings, _add_reference_to_signals
+from composeui.core.application import (
+    Application,
+    WebSettings,
+    _add_reference_to_signals,
+    take_allowed_hosts,
+)
 from composeui.core.jobs import starting_study, stop_running_processes
 from composeui.core.reactivity import start_reactions
 from composeui.core.registry import RendererType
@@ -57,6 +62,7 @@ from composeui.core.translation import CATALOGS_DIR, translator
 from composeui.core.view import View
 from composeui.webcore._renderers.navigation import INTERNAL_ROUTE, check_routes
 from composeui.webcore.headers import SecurityHeadersMiddleware
+from composeui.webcore.hosts import HostCheckMiddleware, is_ip_address
 from composeui.webcore.icons import icon_url
 from composeui.webcore.limits import BodySizeLimitMiddleware
 from composeui.webcore.order import DuplicatePostError
@@ -102,7 +108,7 @@ from composeui.webcore.users import UserHeaderMiddleware, UserHeaders
 
 if TYPE_CHECKING:
     import datetime
-    from collections.abc import AsyncIterator, Sequence
+    from collections.abc import AsyncIterator, Iterable, Sequence
 
     from starlette.types import ASGIApp, Receive, Scope, Send
     from typing_extensions import TypeVarTuple, Unpack
@@ -183,6 +189,7 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
     logout_url: str | None = None,
     notice_look: NoticeLook | None = None,
     services: Sequence[Service[Any]] = (),
+    allowed_hosts: Iterable[str] = (),
 ) -> Starlette:
     """Create the Starlette app serving one main view per browser session.
 
@@ -197,7 +204,8 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
     the browser's (`browser_id`). With `user_headers`, each request must name its user
     there, and each user gets sessions of their own (`MainView.user`). With `logout_url`,
     the route of Log out sends the page there (`MainView.log_out`). The server runs `services`
-    for all its sessions.
+    for all its sessions. It answers only a request for ``localhost``, an IP address or a name of
+    `allowed_hosts` (`HostCheckMiddleware`).
     """
     style_files = StyleFiles(style)
     # after the origin check, which refuses another site's request whoever its user
@@ -245,6 +253,8 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
         middleware=[
             # outermost: every response, a refusal too, carries them
             Middleware(SecurityHeadersMiddleware),
+            # before any other: a request for another site's name reaches nothing of the app
+            Middleware(HostCheckMiddleware, allowed_hosts=allowed_hosts),
             # before a route reads the body: Starlette would spool an upload of any size
             Middleware(BodySizeLimitMiddleware, max_upload_size=max_upload_size),
             # a request another origin sent is refused before it reaches a session
@@ -594,12 +604,16 @@ class WebApplication(Application[MainViewT]):
         self.style = style
         self._build_main_view = build_main_view
         self._connections: list[_Connection] = []
+        take_allowed_hosts()  # a mistyped name stops the app here, not at a first request
         if not self.settings.filter_patterns:
             # the only switch that the tables read, and a reloaded server process inherits it
             os.environ[FILTER_PATTERNS_VARIABLE] = "off"
         super().__init__(build_main_view=build_main_view, services=services)
         self._parser.add_argument(
-            "--host", metavar="HOST", help="Host to serve on.", default="127.0.0.1"
+            "--host",
+            metavar="HOST",
+            help="Host to serve on. The server answers a name given here (see allowed_hosts).",
+            default="127.0.0.1",
         )
         self._parser.add_argument(
             "--port", metavar="PORT", help="Port to serve on.", type=int, default=8000
@@ -696,12 +710,23 @@ class WebApplication(Application[MainViewT]):
                 logout_url=settings.logout_url,
                 notice_look=self._notice_look(),
                 services=self.services,
+                allowed_hosts=(
+                    *settings.allowed_hosts,
+                    *take_allowed_hosts(),
+                    *self._served_name(),
+                ),
             )
         except BaseException:
             # e.g. a stylesheet missing: the app fixed, the server made again takes it
             if sessions.keeps_sessions:
                 sessions.close_folder()
             raise
+
+    def _served_name(self) -> tuple[str, ...]:
+        """Get the name that ``--host`` serves on, which its users open: none for an address."""
+        if self._args is None or is_ip_address(self._args.host):
+            return ()
+        return (self._args.host,)
 
     def _notice_look(self) -> NoticeLook:
         """Get what a notice page takes from the app: the template main view's look.

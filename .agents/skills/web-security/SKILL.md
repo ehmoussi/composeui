@@ -88,6 +88,7 @@ the checklist; the [OWASP Top 10](https://owasp.org/Top10/) is the overview.
 | Defense | Where | What it does |
 | --- | --- | --- |
 | `SecurityHeadersMiddleware` | `headers.py` | Adds `Content-Security-Policy` (`POLICY`, with `frame-ancestors 'none'`) and `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: same-origin` (the app's own requests keep `Referer`, the origin check's fallback) to every response. Outermost middleware, so refusals get them too. |
+| `HostCheckMiddleware` | `hosts.py`, `WebSettings.allowed_hosts`, `COMPOSEUI_ALLOWED_HOSTS` | Answers 400 to a request whose `Host` isn't `localhost`, an IP address, or a name the app allows (DNS rebinding: another site points its own name at the server, and its script's requests pass the origin check, which compares with that same `Host`). An IP address always passes: the attack needs a name that its site owns. The whole value must parse, a port of digits only, an IPv6 address in brackets: a value that mixes a served name with another is refused, never read in part. No zone (`%eth0`) in brackets, one final dot only. The variable's names add to the settings', and so does a name (not an address) given to `--host`; a value that isn't a name stops the app as it starts. `*` serves every name. The server logs a refusal at most once each `LOG_INTERVAL` (10 s), with the name without its port: a scan of many names can't fill the log, nor hide the name to add. Right inside `SecurityHeadersMiddleware`: a refused request reads no body and builds no session. The check stops a browser only: a program on the server's network can send any `Host`, so it grants nothing. |
 | `BodySizeLimitMiddleware` | `limits.py` | Answers 413 to a body over `MAX_BODY_SIZE` (a study plus 1 MiB), or over `max_upload_size` plus 1 MiB on `/_composeui/widget/{id}/file` alone: by `Content-Length` before reading, else (chunked) once the body read passes it. Starlette would otherwise spool a multipart body of any size to disk before the routes check `MAX_STATE_SIZE` and `MainView.max_upload_size`. |
 | Form limits | `limits.py` (`read_fields`), `uploads.py` (`receive_upload`) | Answers 400 to a form of more than `MAX_FORM_FIELDS` (1000) fields before it is parsed, and to a multipart form with more than 16 KiB of headers in a part. On Python 3.9, no version of Starlette or python-multipart refuses them: 4 MiB of empty fields, or 6 MiB of headers, took about 8 seconds of the event loop. Never call `request.form()` in a route: `read_fields` reads a form without a file, `receive_upload` one with files. |
 | Session limit | `session.py` (`SessionStore.get_or_create`), `WebSettings.max_sessions` | At most `max_sessions` (1000) live, sessions being built included: a new browser then gets 503. A browser (a request whose `Accept` has `text/html`) gets a session only once the signed cookie came back (`_before_session` in `routes.py`), so one that keeps no cookie can't reload its page into new sessions without end. Full refuses new sessions rather than dropping old ones, so cookie-less requests can't push out a user's unsaved work. No limit per client yet (one client can still take every slot for `session_ttl`). With `session_idle`, idle sessions go to disk and free their slot: at most `max_saved_sessions` (10 000) there, each in a folder of its id under a `mkdtemp` folder (only its owner reads it), so cookie-less requests can fill at most that much disk. With `session_folder`, the saves go to that folder instead, within the same `max_saved_sessions`, the stop's saves included: each session's folder is made with mode 0700, whatever the folder's own mode. Their path uploads go to the folder's `uploads/` (mode 0700), and `_saved_uploads` owns only a directory there. The server refuses a folder that holds files of something else (`claim`), and removes only the names it gives (a session id, alone or with `.partial`, `uploads/composeui-*`), so a folder given by mistake loses no data; `min_free_disk` is checked on the temporary folder, where a file arrives, not on the session folder. |
@@ -123,8 +124,9 @@ the checklist; the [OWASP Top 10](https://owasp.org/Top10/) is the overview.
 4. **Don't add CORS** (`CORSMiddleware`, `Access-Control-Allow-*`) without the user's
    decision. Never a wildcard origin with credentials.
 5. **Keep the middleware order** in `create_starlette_app`: `SecurityHeadersMiddleware`, then
-   `BodySizeLimitMiddleware`, then `SameOriginMiddleware`, then `StalePageMiddleware`, then
-   `UserHeaderMiddleware` (with `user_header` only), then `SessionMiddleware`.
+   `HostCheckMiddleware`, then `BodySizeLimitMiddleware`, then `SameOriginMiddleware`, then
+   `StalePageMiddleware`, then `UserHeaderMiddleware` (with `user_header` only), then
+   `SessionMiddleware`.
 6. **Build HTML with `Html`, never an f-string.** Write the template in `Html(...)` and
    pass every value to `.format(...)`, which escapes it, attributes included. Return
    `Markup` from a function returning HTML, `Markup()` for nothing, and join parts with
@@ -180,6 +182,9 @@ the checklist; the [OWASP Top 10](https://owasp.org/Top10/) is the overview.
   header).
 - A new kind of response goes in `test_every_response_carries_the_security_headers`
   (`test_security.py`).
+- The test client names its server `testserver`, which the server refuses: give each client
+  `base_url=LOCAL_SERVER` (`support.py`), as `_Browser` does. Code outside pytest that drives the
+  app with a `TestClient`, such as `specs/log_out_traces.py` and the benchmarks, does the same.
 - `test_every_view_text_is_escaped` (`test_renderer.py`) puts hostile text in every text
   field of each main view in `_MAIN_VIEW_TYPES`, then parses the page in each state of
   `_states` (dialogs open, a cell edited, a table searched and filtered). The text must
@@ -201,7 +206,9 @@ the checklist; the [OWASP Top 10](https://owasp.org/Top10/) is the overview.
 
 These are open, not oversights to fix silently. Raise them when a change touches them:
 
-- **Behind a reverse proxy,** the origin check compares with the `Host` the proxy forwards.
+- **Behind a reverse proxy,** the origin check compares with the `Host` the proxy forwards,
+  which the app must allow (`allowed_hosts`). A proxy that sends its own `Host`, such as
+  `127.0.0.1:8000`, turns the host check off: the server always answers an address.
   OWASP prefers a configured expected origin, and trusts `X-Forwarded-Host` only from
   known proxies. The user guide's "Deploy behind nginx" gives a tried configuration that
   keeps `Host` (with its port), `Origin`, `Referer` and `Sec-Fetch-*`, and forwards the

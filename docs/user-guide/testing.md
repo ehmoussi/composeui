@@ -377,7 +377,11 @@ user presses, a page that the server sends. The tests of ComposeUI do this, and 
   without a display.
 - **Textual:** `App.run_test()` and its pilot, in
   [`tests/textualcore/`](../../tests/textualcore/).
-- **The web:** Starlette's `TestClient`, in [`tests/webcore/`](../../tests/webcore/).
+- **The web:** Starlette's `TestClient`, in [`tests/webcore/`](../../tests/webcore/). Give it
+  an address of the computer, such as
+  `TestClient(app.create_starlette_app(), base_url="http://127.0.0.1")`. The server refuses the
+  client's own name, `testserver`, unless the app allows it (see
+  [Serve the app to other users](running-the-app.md#serve-the-app-to-other-users)).
 
 Each of these folders has a module per family of views, such as `test_tables.py` for the
 tables.
