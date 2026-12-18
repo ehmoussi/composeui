@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from qtpy.QtCore import QEvent, QRect, Qt, Signal, Slot
 from qtpy.QtGui import QColor, QPainter, QPalette, QSyntaxHighlighter, QTextCharFormat
@@ -77,6 +77,19 @@ class QTextEditor(QSearchText):
         """Get the width of the numbers' margin: the last line's number, a space each side."""
         digits = len(str(self.blockCount()))
         return self.fontMetrics().horizontalAdvance("9" * (digits + 2))
+
+    @override
+    def event(self, event: QEvent) -> bool:
+        # before the window's shortcuts: an enlarged editor's Escape would put it back. A text
+        # read only leaves Escape to them, as on Textual and the web
+        if (
+            event.type() == QEvent.Type.ShortcutOverride
+            and cast("QKeyEvent", event).key() == Qt.Key.Key_Escape
+            and not self.isReadOnly()
+        ):
+            event.accept()
+            return True
+        return super().event(event)
 
     @override
     def keyPressEvent(self, event: QKeyEvent) -> None:

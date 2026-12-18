@@ -44,7 +44,7 @@ from composeui.textualcore.widgets.composetexteditor import ComposeTextEditorBox
 from examples.pipeform import PipeMainView
 from examples.textual_demo import TextualDemoMainView
 from tests.bookings import BookingMainView
-from tests.deck import EXPORT, DeckMainView
+from tests.deck import EXPORT, DeckMainView, EnlargeDeckMainView
 from tests.hours import HoursMainView
 from tests.memory import MemoryMainView
 from tests.ranges import FIRST_DAY, RangesMainView
@@ -151,6 +151,47 @@ async def test_a_text_editor_numbers_its_lines_keeps_them_whole_and_indents_with
         await pilot.pause()
         assert view.deck.text.startswith("    P line ")
         assert app.focused is editor  # Tab types, it doesn't leave
+
+
+@pytest.mark.asyncio
+async def test_an_enlarged_text_editor_types_its_key_and_leaves_escape_to_its_text() -> None:
+    view = EnlargeDeckMainView()
+    app = _app_of(view)
+    box = _editor_box(view)
+    editor = box.editor
+
+    async with app.run_test(size=(80, 40)) as pilot:
+        await pilot.pause()
+        own = box.region
+        box.save.focus()  # in its bar, the key enlarges it
+        await pilot.press("f")
+        assert app.screen.maximized is box
+        await pilot.pause()
+        assert box.region.height > max(30, own.height)
+
+        app.screen.set_focus(editor)
+        await pilot.press("f")  # in its text, the key types
+        assert view.deck.text == f"f{EXPORT}"
+        assert app.screen.maximized is box
+
+        await pilot.press("escape")
+        assert app.focused is box.search  # the next widget, in the editor
+        await pilot.press(*"comm")
+        await pilot.press("escape")  # a search with text: emptied first
+        assert (box.search.value, app.focused) == ("", editor)
+        assert app.screen.maximized is box
+
+        await pilot.press("escape", "escape")  # out of the text, then from the empty search
+        assert app.screen.maximized is None
+        await pilot.pause()
+        assert box.region == own
+
+        view.deck.is_read_only = True  # nothing in it takes Escape: the first puts it back
+        app.screen.set_focus(editor)
+        await pilot.press("f")
+        assert app.screen.maximized is box
+        await pilot.press("escape")
+        assert app.screen.maximized is None
 
 
 @pytest.mark.asyncio

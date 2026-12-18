@@ -15,6 +15,7 @@ from composeui.core._views.content import follow_match
 from composeui.core._views.inputs import HIGHLIGHT_COLORS, highlight_lines
 from composeui.core.signal import Signal
 from composeui.core.view import find_in_lines
+from composeui.textualcore.widgets.composeenlarge import Enlargeable
 from composeui.textualcore.widgets.composetextarea import ComposeTextArea
 
 if TYPE_CHECKING:
@@ -139,14 +140,15 @@ class ComposeTextEditor(ComposeTextArea):
         self.matches_changed.emit(self._current + 1 if matches else 0, len(matches))
 
 
-class ComposeTextEditorBox(Vertical):
+class ComposeTextEditorBox(Enlargeable, Vertical):
     """A `ComposeTextEditor` under a row: its `file_name`, a search, the caret's place, Copy, Save.
 
     Ctrl+F goes to the search. In it, typing searches, Enter shows the next match, and
     Escape clears it and goes back to the text. `matches` shows their count. Save asks
     where to save the text, in textual-fspicker's save dialog, and `save_path_chosen`
     emits the path chosen. Copy copies the whole text to the clipboard, as the terminal
-    lets an app (`App.copy_to_clipboard`).
+    lets an app (`App.copy_to_clipboard`). In an enlarged editor, Escape in the text moves
+    the focus out of it, and in an empty search puts the editor back.
     """
 
     DEFAULT_CSS = """
@@ -227,7 +229,9 @@ class ComposeTextEditorBox(Vertical):
         self.editor.step()
 
     def on_key(self, event: events.Key) -> None:
-        if event.key == "escape" and self.search.has_focus:
+        # an enlarged editor's empty search leaves it to put the editor back
+        is_left = self.is_maximized and self.search.value == ""
+        if event.key == "escape" and self.search.has_focus and not is_left:
             event.stop()
             self.search.value = ""  # its highlights go
             self.editor.focus()

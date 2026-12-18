@@ -212,6 +212,12 @@ class StudyView(MainView):
   text in UTF-8, and the status bar says so. On Qt and Textual, "Save as" calls it. On the web,
   the browser downloads the text, so `export_text` doesn't run and the status bar says nothing.
   `texts["save"]` and `texts["copy"]` name the controls, "Save as" and "Copy all" by default.
+- **Enlarge.** With `can_enlarge=True`, the user enlarges the editor to the whole window to read
+  or edit a long file, then puts it back. In the text, the first Escape keeps its role (see
+  "Indents"), and a second Escape puts the editor back. In a read-only text, or in an empty
+  search, one Escape puts it back. On Textual, the `f` key enlarges the editor from its Copy and
+  Save buttons, or from a read-only text: the search and an editable text type it. See
+  [Enlarge a view](building-views.md#enlarge-a-view).
 - **Search the text.** The user searches the text, as in a [console](#console): every match
   is highlighted, the current one darker, and the count says which one it is. Enter shows the
   next match, and the matches follow the user's edits.

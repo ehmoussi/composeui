@@ -1291,9 +1291,21 @@
      its text: Escape again, once out of it, puts the view back */
   var OWN_ESCAPE = 'input:not([type="checkbox"], [type="radio"]), select, textarea,'
     + " [contenteditable], dialog, [popover]:not([data-enlarged])";
+  /* a text editor's text has no more use for Escape once read only, or after the Escape that
+     lets Tab leave it; nor its search once empty: as on Qt and Textual, Escape then puts the
+     editor back */
+  /** @param {Element} target */
+  function leavesEscape(target) {
+    if (target instanceof HTMLTextAreaElement && "textEditor" in target.dataset) {
+      return target.readOnly || "leaving" in target.dataset;
+    }
+    return target instanceof HTMLInputElement && "editorSearch" in target.dataset
+      && target.value === "";
+  }
   document.addEventListener("keydown", function (event) {
     if (event.key !== "Escape" || enlarged === null || event.defaultPrevented) return;
-    if (/** @type {Element} */ (event.target).closest(OWN_ESCAPE) !== null) return;
+    var target = /** @type {Element} */ (event.target);
+    if (target.closest(OWN_ESCAPE) !== null && !leavesEscape(target)) return;
     putBack();
   });
   /* at the swap, whose `hidden` attribute is final, which htmx doesn't settle. Once settled

@@ -7,7 +7,8 @@ with a chart that enlarges too, and a chart per record of its list. The menu's R
 Results chart new points, its Lock takes that chart's button away, and its Hide Row hides the
 chart's row, or shows it again.
 
-`EveryViewMainView` holds a view of each kind that enlarges, each at a height of its own.
+`EveryViewMainView` holds a view of each kind that enlarges, each at a height of its own but
+the text editor, which has none.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from composeui.core.view import (
     TableView,
     TabPage,
     TabView,
+    TextEditorView,
     View,
     child,
     define_view,
@@ -175,3 +177,4 @@ class EveryViewMainView(MainView):
     table: TableView = child(TableView, can_enlarge=True, headers=["Run"], rows=[["Run 1"]])
     source_table: SourceTableView = child(SourceTableView, can_enlarge=True)
     console: ConsoleView = child(ConsoleView, can_enlarge=True, height=VIEW_HEIGHT)
+    editor: TextEditorView = child(TextEditorView, can_enlarge=True)

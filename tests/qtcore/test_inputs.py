@@ -15,6 +15,7 @@ from qtpy.QtWidgets import (
     QPlainTextEdit,
     QSpinBox,
     QTableView,
+    QToolButton,
 )
 
 from composeui.core._views.inputs import HIGHLIGHT_COLORS, MAX_HIGHLIGHT_SIZE
@@ -31,7 +32,7 @@ from composeui.qtcore.widgets.qtexteditor import QTextEditorBox
 from composeui.qtcore.widgets.qunitlabel import QUnitLabel
 from examples.pipeform import PipeMainView
 from tests.bookings import BookingMainView
-from tests.deck import EXPORT, DeckMainView
+from tests.deck import EXPORT, DeckMainView, EnlargeDeckMainView
 from tests.hours import HoursMainView
 from tests.memory import MemoryMainView
 from tests.ranges import FIRST_DAY, RangesMainView
@@ -318,6 +319,39 @@ def test_a_text_editor_s_buttons_copy_its_text_and_save_it_where_the_user_picks(
         assert (tmp_path / picked).read_text(encoding="utf-8") == EXPORT
     else:  # cancelled
         assert list(tmp_path.iterdir()) == []
+
+
+def test_an_enlarged_text_editor_leaves_escape_to_its_text_then_goes_back(qtbot: QtBot) -> None:
+    view = EnlargeDeckMainView()
+    box = _shown_editor(qtbot, view)
+    editor = box.text
+    (button,) = [b for b in box.findChildren(QToolButton) if b.accessibleName() == "Enlarge"]
+    # after the other buttons, above the text: it covers neither
+    assert button.geometry().left() > box.save.geometry().right()
+    assert not button.geometry().intersects(editor.geometry())
+
+    # alone in its window, it fills it in its place too: its height is the shared test's
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    assert button.accessibleName() == "Restore"
+    editor.setFocus()
+    qtbot.waitUntil(editor.hasFocus)
+    qtbot.keyClicks(editor, "P")
+    assert view.deck.text == f"P{EXPORT}"  # still edited
+
+    qtbot.keyClick(editor, Qt.Key.Key_Escape)
+    assert not editor.hasFocus()
+    assert button.accessibleName() == "Restore"
+    focused = QApplication.focusWidget()
+    assert focused is not None
+    qtbot.keyClick(focused, Qt.Key.Key_Escape)
+    assert button.accessibleName() == "Enlarge"
+
+    view.deck.is_read_only = True  # nothing in it takes Escape: the first puts it back
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    editor.setFocus()
+    qtbot.waitUntil(editor.hasFocus)
+    qtbot.keyClick(editor, Qt.Key.Key_Escape)
+    assert button.accessibleName() == "Enlarge"
 
 
 def test_float_input_renderer_round_trips_typed_value_and_rejects_bad_input(qtbot: QtBot) -> None:

@@ -407,7 +407,17 @@ def _fills_window(widget: QWidget, window: QWidget) -> bool:
     return widget.height() > central.height() * 9 // 10
 
 
-_ENLARGED_VIEWS = ["chart", "pie", "heatmap", "image", "map", "table", "source_table", "console"]
+_ENLARGED_VIEWS = [
+    "chart",
+    "pie",
+    "heatmap",
+    "image",
+    "map",
+    "table",
+    "source_table",
+    "console",
+    "editor",
+]
 
 
 @pytest.mark.parametrize("name", _ENLARGED_VIEWS)
