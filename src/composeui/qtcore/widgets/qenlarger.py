@@ -49,7 +49,7 @@ class QEnlarger(QObject):
 
     The button sits over the widget's top right corner, unless `place_button` puts it in
     the widget's own layout. Escape puts the widget back too, unless the widget with the
-    focus takes it, e.g. a search field holding text.
+    focus takes it, e.g. a search field holding text. Hidden or disabled, the widget goes back.
     """
 
     def __init__(self, widget: QWidget, grow: Grow) -> None:
@@ -226,6 +226,10 @@ class QEnlarger(QObject):
             self._place_over()
         elif event.type() == QEvent.Type.Hide and not event.spontaneous():
             # its page changed, or its view was hidden or taken away: not the window minimized
+            self.restore()
+        elif event.type() == QEvent.Type.EnabledChange and not self._widget.isEnabled():
+            # its view, or one around it, disabled: so are the button and Escape, which can't
+            # put it back any more
             self.restore()
         return super().eventFilter(watched, event)
 

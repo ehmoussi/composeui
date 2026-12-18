@@ -49,6 +49,9 @@ backends' modules included, can change in any release without an entry here.
   open, also at an Escape in a field of the view. Before, Escape closed the dialog.
 - On the web, the focus stays in an enlarged view. Before, Tab could reach the controls hidden
   under it, and the keys went to them.
+- On Qt, an enlarged view goes back to its place once it, or a view around it, is disabled, for
+  example by a job. Before, it stayed enlarged, and its disabled button and Escape could not put
+  it back until it was enabled again.
 
 ## [0.5.0] - 2026-12-17
 
