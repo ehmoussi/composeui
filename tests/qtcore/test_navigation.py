@@ -273,8 +273,11 @@ def test_a_sidebar_is_docked_left_of_the_pages_whatever_the_page(qtbot: QtBot) -
 
     view.router.navigate("results")
     assert create.isVisible()  # still beside the other page
+    right = dock.toggle.geometry().right()
     view.sidebar.title = ""
     assert not dock.title.isVisible()  # no empty heading
+    QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)  # the header laid out again
+    assert dock.toggle.geometry().right() == right  # still on the right, not in the middle
     view.sidebar.is_visible = False
     assert not dock.isVisible()
 

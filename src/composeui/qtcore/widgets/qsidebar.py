@@ -56,7 +56,8 @@ class QSidebar(QDockWidget):
         self.toggle = QToolButton()
         self.toggle.setAutoRaise(True)
         self.toggle.clicked.connect(self._on_toggle_clicked)
-        header.addWidget(self.toggle, 0, Qt.AlignmentFlag.AlignTop)
+        # on the right, also without a title, which would else leave it in the middle
+        header.addWidget(self.toggle, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
         body_layout.addLayout(header)
         content = QWidget()
         self.content_layout = QColumnLayout(content)

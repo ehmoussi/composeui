@@ -28,6 +28,11 @@ backends' modules included, can change in any release without an entry here.
 - On Textual, a radio group puts its buttons side by side by default, as Qt and the web do. Set
   `orientation=Orientation.VERTICAL` to keep them one above the other.
 
+### Fixed
+
+- On Qt, the button that retracts a sidebar without a title stays on the right of its header,
+  rather than in its middle.
+
 ## [0.5.0] - 2026-12-17
 
 ### Added
