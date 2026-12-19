@@ -116,6 +116,7 @@ from tests.containeddialogs import HolderMainView
 from tests.datafiles import DataFileMainView
 from tests.deck import (
     COMM,
+    DECK_HEIGHT,
     EXPORT,
     CommMainView,
     DeckMainView,
@@ -124,6 +125,7 @@ from tests.deck import (
     ListDeckMainView,
     ReadOnlyEnlargeDeckMainView,
     ScriptMainView,
+    SizedDeckMainView,
 )
 from tests.dialogs import DialogsMainView, LongButtonsMainView
 from tests.downloading import ReportMainView
@@ -528,6 +530,13 @@ def enlarge_deck_base_url() -> Iterator[str]:
     """Serve an app editing a run's `.export` file in an editor that enlarges."""
     app = WebApplication(build_main_view=EnlargeDeckMainView).create_starlette_app()
     with _serve(app) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def sized_deck_base_url() -> Iterator[str]:
+    """Serve an app editing a file in an editor of its own height, that enlarges."""
+    with _serve(WebApplication(build_main_view=SizedDeckMainView).create_starlette_app()) as url:
         yield url
 
 
@@ -10551,4 +10560,29 @@ def test_a_markdown_view_scrolls_its_text_in_its_max_height_with_the_keys(
     page.keyboard.press("End")
 
     expect(page.get_by_text("Step 39.", exact=True)).to_be_in_viewport()
+    context.close()
+
+
+@pytest.mark.browser
+def test_a_text_editor_takes_its_height_until_enlarged(
+    browser: Browser, sized_deck_base_url: str
+) -> None:
+    context = browser.new_context(base_url=sized_deck_base_url)
+    page = context.new_page()
+    page.set_viewport_size({"width": 1000, "height": 1000})
+    page.goto("/")
+    body = page.locator(".cui-editor-body")
+    box = body.bounding_box()
+    assert box is not None
+    # over its stylesheet's 24rem, 384 pixels
+    assert box["height"] == DECK_HEIGHT
+
+    page.get_by_role("button", name="Enlarge").click()
+
+    def taller() -> None:
+        enlarged = body.bounding_box()
+        assert enlarged is not None
+        assert enlarged["height"] > DECK_HEIGHT + 200
+
+    _eventually(taller)
     context.close()

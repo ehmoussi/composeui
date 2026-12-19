@@ -126,6 +126,7 @@ class TextEditorViewLike(InputViewLike, Protocol):
     export_filename: str
     language: str | Lexer | None
     is_read_only: bool
+    height: int | None
 
     def export_text(self, path: Path) -> None: ...
 
@@ -146,6 +147,7 @@ class QtTextEditorRenderer(QtWidgetRenderer[TextEditorViewLike, QTextEditorBox])
                 "export_filename": self._refresh_export_filename,
                 "language": self._refresh_language,
                 "is_read_only": self._refresh_read_only,
+                "height": self._refresh_height,
             }
         )
 
@@ -202,6 +204,24 @@ class QtTextEditorRenderer(QtWidgetRenderer[TextEditorViewLike, QTextEditorBox])
         _view: TextEditorViewLike, rendered_object: QTextEditorBox, value: bool
     ) -> None:
         rendered_object.text.set_read_only(is_read_only=value)
+
+    @override
+    def fill(self, minimum_height: int | None = None) -> None:
+        super().fill(minimum_height)
+        assert self._rendered_object is not None
+        self._rendered_object.set_text_height(None)
+
+    def _refresh_height(
+        self, _view: TextEditorViewLike, rendered_object: QTextEditorBox, value: int | None
+    ) -> None:
+        is_enlarged = self._enlarger is not None and self._enlarger.is_enlarged
+        rendered_object.set_text_height(None if self.fills or is_enlarged else value)
+
+    @override
+    def _grow(self, *, grows: bool) -> None:
+        box = self._rendered_object
+        assert box is not None
+        box.set_text_height(None if grows or self.fills else self._view.height)
 
     @override
     def _place_enlarge_button(self, enlarger: QEnlarger) -> None:

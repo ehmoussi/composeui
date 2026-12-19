@@ -29,6 +29,7 @@ from composeui.core._views.base import (
     UI_TEXT,
     EnlargeMixin,
     View,
+    _check_height,
     define_view,
     notify_renderer,
     write_view_text,
@@ -240,6 +241,12 @@ class TextEditorView(EnlargeMixin, TextAreaMixin, View):
     )
     #: whether the user only reads the text, never types in it
     is_read_only: bool = attrs.field(default=False, metadata={OMIT: True})
+    #: the height of its text on screen, in pixels (a terminal line is about 16 pixels); None:
+    #: the backend's own, the column's spare height on Qt and Textual, 24rem on the web. The
+    #: app's layout: a study doesn't save it
+    height: Optional[int] = attrs.field(
+        default=None, validator=[_check_height], metadata={OMIT: True}
+    )
 
     def export_text(self, path: Path) -> None:
         """Write the text to the file `path`, in UTF-8, and say how it went.
