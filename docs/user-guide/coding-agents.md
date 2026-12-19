@@ -47,7 +47,7 @@ curl -o .agents/skills/composeui/SKILL.md \
   https://raw.githubusercontent.com/ehmoussi/composeui/<commit>/docs/_site/skills/composeui/SKILL.md
 ```
 
-The version of a commit, such as `0.2.1.dev4+g1a2b3c4`, starts with the minor version of
+The version of a commit, such as `0.5.1.dev4+g1a2b3c4`, starts with the minor version of
 the previous release. So the agent cannot tell from it that the copy is older than the code.
 
 The skill is for the app's code, not for ComposeUI's own: to change ComposeUI, read the

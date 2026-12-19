@@ -21,7 +21,9 @@ chart.series = [*chart.series, Series.line("D = 50 mm", flows, drops)]
 ```
 
 As for the rows of a table, set a new `series` list to draw the chart again. A job that
-adds points does the same. The study saves the series.
+adds points does the same. The study saves the series. It also saves `reference_lines`,
+`categories`, and `hidden_series`, not the axes or the layout (`bar_mode`, `horizontal`,
+`height`).
 
 ## Kinds of chart
 
@@ -607,8 +609,8 @@ expenses: PieChartView = child(
 - **Colors.** Each backend colors the slices in the order of the series' colors, as a chart's,
   and the rest in gray. A slice with a `color` of its own, as `#rrggbb`, has that color in every
   theme.
-- **What a study saves.** The study saves `title` and `slices`. `max_slices`, `hole`, and
-  `height` are the app's layout, as for a chart.
+- **What a study saves.** The study saves `slices`. `title` is a text of the app, and
+  `max_slices`, `hole`, and `height` are the app's layout, as for a chart.
 
 Set a new `slices` list to draw the chart again, for example when a filter changes the total.
 `height` sets its height on screen, in pixels, as for a chart.

@@ -19,7 +19,10 @@ app can change its default with `run(MainViewClass, default_backend=RendererType
 
 `run` imports only the backend that you choose. Without the extra of that backend, `run`
 stops, and says which extra to install, for example `pip install "composeui[web]"`. `run`
-leaves the rest of the command line to the app (`--help` lists it). To always start one backend,
+leaves the rest of the command line to the app (`--help` lists it). Every app takes `-f FILE`,
+a [study](building-views.md#saving-and-loading-state) to open at the start, and `--language`, the
+language of its [texts](translation.md). `run(MainViewClass, services=[...])` starts the app's
+[services](threads.md#services-of-the-app). To always start one backend,
 build its application yourself, for example `QtApplication(build_main_view=HelloMainView).run()`.
 
 Every application takes a function it can call without arguments to build the main view.
@@ -593,10 +596,10 @@ For a fuller example, see [`src/examples/webhello.py`](../../src/examples/webhel
   - `WebApplication.setup_session(main_view)` runs for the main view of each new session.
     Override it in a subclass.
 - **Models are per session too.** `run(..., build_model=..., setup_model=...)` builds one
-  model per session. `WebModelApplication` takes the same arguments. `setup_model` wires the
-  model to its main view, and callbacks that ask for `model` get the model of their session.
-  Do not share a model between browsers. Each browser sees only what its own requests
-  return, so the other browsers would show stale views.
+  model per session. `WebModelApplication` takes them by keyword, with `build_main_view=`.
+  `setup_model` wires the model to its main view, and callbacks that ask for `model` get the
+  model of their session. Do not share a model between browsers. Each browser sees only what its
+  own requests return, so the other browsers would show stale views.
 - **Save and Open** download the state as a file and upload a file. The File menu is in the
   page header. Its shortcuts use Alt+Shift (Alt+Shift+S saves), because browsers keep the
   Ctrl shortcuts for themselves. A study can be at most 5 MiB, and a notification says when a

@@ -1167,11 +1167,12 @@ class HistoryView(VerticalView):
 ```
 
 The button is then enabled only while the condition is true and no file is being made.
-ComposeUI checks the condition again when a view field that it reads changes. With
+ComposeUI checks the condition again when a view field or a task's state that it reads changes. With
 `enabled_if`, the button owns its `is_enabled`: the app doesn't set it.
 
 It is a [button](#buttons) too: its `variant` is `SECONDARY` by default, and `clicked` emits
-before the file is made. The state saves none of its fields: the app's code sets them.
+before the file is made. The state saves its `variant`, not the other fields, which the app's
+code sets.
 
 To give a file without a button, call the main view's `download(filename, content, media_type)`,
 for example from a job's `finished` callback, not from the job function. While no backend
@@ -1201,6 +1202,7 @@ job, or a `StreamContent` that writes the file as the user receives it.
 
 ```python
 import csv
+import tempfile
 from pathlib import Path
 
 from composeui.core.view import DownloadView, TableView, VerticalView, child, define_view
@@ -1215,24 +1217,33 @@ class RunsView(VerticalView):
     export: DownloadView = child(
         DownloadView, text="Export CSV", filename="runs.csv", in_job=True
     )
+
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
+        self.export.prepare = self.shown_runs
         self.export.content = self.runs_csv
 
-    def runs_csv(self) -> Path:
+    def shown_runs(self) -> tuple[list[str], list[list[str]]]:
+        # at the click, on the main thread: a change sets new lists, so these stay as they are
+        return (self.runs.headers, self.runs.rows)
+
+    def runs_csv(self, headers: list[str], rows: list[list[str]]) -> Path:
+        # in the job: it reads no view. A file of its own, as another session can export too
         EXPORTS.mkdir(exist_ok=True)
-        path = EXPORTS / "runs.csv"
-        with path.open("w", newline="", encoding="utf-8") as file:
+        with tempfile.NamedTemporaryFile(
+            "w", newline="", encoding="utf-8", suffix=".csv", dir=EXPORTS, delete=False
+        ) as file:
             writer = csv.writer(file)
-            writer.writerow(self.runs.headers)
-            writer.writerows(self.runs.rows)
-        return path
+            writer.writerow(headers)
+            writer.writerows(rows)
+        return Path(file.name)
 ```
 
 The job writes the file on the disk, in a thread of its own. Then the web sends the file from the
 disk in pieces, and Qt and Textual copy it: it is never whole in memory. The user's download
-starts once the file is written. ComposeUI never deletes the file: the app writes it in a folder
-of its own, and overwrites it at the next export.
+starts once the file is written. The user gets it as `filename`, `runs.csv`. ComposeUI never
+deletes the file: the app writes each export to a new file in a folder of its own, as another
+session can export at the same time, and deletes the old files, for example by their age.
 
 **A file written as it is sent.** For an export of many gigabytes, such as the rows of a large
 Parquet dataset, writing the file first takes as much disk, and the user waits for the whole file.
@@ -1345,6 +1356,9 @@ a position and not an amount, for example a balance from -1 to 1. The track then
 on both sides of the handle. On Qt, a style that never fills the track, such as `Windows`, looks
 the same with both values.
 
+A study saves `value`, `minimum`, `maximum`, `step`, and `is_filled`. So a study opens with the
+range that it was saved with, even when the app sets the range from its data.
+
 ### Decimal slider
 
 A `FloatSliderView` is a slider for a decimal number, for example an opacity from 0 to 1. It has
@@ -1444,7 +1458,8 @@ still sets the arrow and color, even if rounding shows zero. The app supplies `v
 and `delta`; the view does not calculate the change. Set `delta=None` to hide the badge.
 An invalid format raises `ValueError` when the view is created or the format is assigned.
 The format can have at most 64 characters, with width and precision at most 1,000.
-These limits prevent excessive memory use when a study restores the format.
+These limits prevent excessive memory use when a study restores the format. A study saves
+`value`, `delta`, and `delta_format`, not the texts.
 
 Qt and Textual show the value in bold, and the web as a daisyUI stat.
 
@@ -1650,9 +1665,9 @@ changes.
   proportions. `height` sets its height in pixels, and can make it grow.
 - **Description.** `description` says what the image shows, for a screen reader. Without an image,
   or with one that the backend cannot draw, the view shows this text.
-- **Saved state.** A study saves the `description`, not `image` or `height`. A study can come from a
-  user, so it must not name a file for the app to show. To show an image again after a study opens,
-  set it in `MainView.loaded`.
+- **Saved state.** A study saves none of `image`, `height`, and `description`. A study can come
+  from a user, so it must not name a file for the app to show. To show an image again after a
+  study opens, set it in `MainView.loaded`.
 
 Qt shows the image in a `QLabel`, and reads the types that its plugins have, such as PNG, JPEG, and
 SVG. The web shows an `<img>` of PNG, JPEG, GIF, WebP, BMP, ICO, or SVG, and only the session that

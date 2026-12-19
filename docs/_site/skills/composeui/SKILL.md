@@ -191,9 +191,11 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   callback's default is used for what is missing, or the call raises `ValueError` without one.
   A signal belongs to one view: giving it to another view raises `ValueError`.
   A callback may take fewer of the signal's arguments than it emits.
-- **Check a form with a validator:** `self.set_validator(self._check, self.text_edited)`
-  where `_check` returns an error message or `None`. Then call `form.check()` and read
-  `form.is_valid`.
+- **Check a form with a validator:** in a form row (a `Form...View`, such as
+  `FormInputView`), `self.set_validator(self._check, self.text_edited)` where `_check` returns
+  an error message or `None`; a plain `InputView` has no `set_validator`. For a check of
+  several rows, `form.add_validator(check, *signals)`, with `rows=` for the rows it marks. Then
+  call `form.check()` and read `form.is_valid`.
 - **Take a user's file with `FileUploadView`**, not a file path input, on a public app: it has no
   text field, so the user cannot type a path of the server. Connect `uploaded`, which gives an
   `UploadedFile`, and read its `path`. On the web, that copy stays for a job that reads it, until
@@ -263,18 +265,20 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   column's text to `CellWidget.file_path`, `folder_path`, or `save_path`, and the cell's
   widget follows the kind the user picks. Read a cell's path with
   `table.cell_widget(row, column).path(text)`.
-  See https://ehmoussi.github.io/composeui/user-guide/tables.html#paths-by-the-rows-kind
+  See https://ehmoussi.github.io/composeui/user-guide/tables.html#paths-by-the-row-s-kind
 - **Give each row its own cell widget by overriding `cell_widget(row, column)`** on a
   `TableView` subclass, when no cell of the row tells which. Set what it reads before `rows`.
   See https://ehmoussi.github.io/composeui/user-guide/tables.html#a-widget-per-row
 - **Give a link cell a query of values that no column shows by overriding
   `link_query(row, column)`**, such as a record's field or the study's id. Assign `records`
   again when a value that it reads changes alone.
-  See https://ehmoussi.github.io/composeui/user-guide/tables.html#a-links-query-from-the-record
+  See https://ehmoussi.github.io/composeui/user-guide/tables.html#a-link-s-query-from-the-record
 - **Give `allowed=AllowedUrls(hosts={...})` to `fill_from_url` for a URL from a user.** Without it,
   the import trusts the URL: any host, any redirect, and local files.
 - **Import a Parquet file with `fill_from_frame(table, frame)`**, from
   `composeui.core.dataframesource`: the app reads the file with its own dataframe library.
+  `table` is a `CSVSqliteTable`. It returns a generator: read it to its end to commit the rows,
+  for example `for _ in fill_from_frame(table, frame): pass`.
 - **Write a file the user names with `main_view.write_file(field, write)`**: a path typed
   in a save path input is never asked about by its picker. `write_file` asks before
   replacing a file that exists, once per file, then calls `write(path)`. Bind the data when
@@ -432,9 +436,10 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   viewport, not the points: build them again from the model after a load. Textual shows no
   map. Follow OpenStreetMap's tile policy.
   See https://ehmoussi.github.io/composeui/user-guide/maps.html
-- **Use `MeshView` for a 3D mesh,** with the `mesh` extra: assign a new `Mesh(points, cells,
-  groups)` to change it; its arrays are read-only. `Mesh.from_meshlane` makes one of a meshlane
-  or meshio mesh, such as a MED file that it reads, `Mesh.from_medcoupling` one of a
+- **Use `MeshView` for a 3D mesh,** with the `mesh` extra (the `vtk` extra on Qt): assign a
+  new `Mesh(points, cells, groups)` to change it; its arrays are read-only.
+  `Mesh.from_meshlane` makes one of a meshlane or meshio mesh, such as a MED file that it
+  reads, `Mesh.from_medcoupling` one of a
   MEDCoupling mesh, `Mesh.from_mefikit` one of a mefikit mesh, `Mesh.from_pyvista` one of
   a PyVista dataset, and `Mesh.from_vtk` one of a VTK dataset, each with the other library's
   fields (`fields=` names those to keep;

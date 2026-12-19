@@ -581,12 +581,9 @@ checks of several rows.
 ## Compose views from mixins
 
 You can compose a view by mixing traits. For example, `FormFloatInputView` combines
-`FormRowView` and `FloatInputMixin`. The mixins of `composeui.core.view` are the available
-building blocks: `InputMixin`, `FloatInputMixin`, `IntInputMixin`, `ParsedInputMixin`,
-`DateInputMixin`, `DateRangeInputMixin`, `FilePathInputMixin`, `SliderMixin`, `FloatSliderMixin`,
-`RangeSliderMixin`, `FloatRangeSliderMixin`, `CheckBoxMixin`, `RadioGroupMixin`, `ComboBoxMixin`,
-`CheckListMixin`, `MultiComboBoxMixin`, `TableMixin`, `LogMixin`, `LabelMixin`, and
-`MarkdownMixin`.
+`FormRowView` and `FloatInputMixin`. The mixins of `composeui.core.view` are the building
+blocks, such as `InputMixin`, `FloatInputMixin`, `CheckBoxMixin`, and `TableMixin`. The
+[API reference](../api/view.md) lists them all.
 
 Larger views have sections of their own:
 
@@ -999,11 +996,11 @@ A session keeps some of this as it's saved and opened again: on a
 (`session_idle`, see
 [Serve the app to other users](running-the-app.md#serve-the-app-to-other-users)). It keeps the tab
 shown, the sizes of the panes, whether the sidebar is retracted, the text typed in the search of a
-check list or a multi-combobox, and the files of an [upload view](widgets.md#file-upload). These
-fields are tagged `SESSION`, with `OMIT`. It also keeps the text of a
-[console](widgets.md#console), with its colors. It keeps none of these in the views of a
-[list of views](organizing-the-window.md#a-list-of-views). Tag a field of your own views the
-same way, for where the user is rather than their data:
+check list or a multi-combobox, a chart's `region` and `drag_mode`, and the files of an
+[upload view](widgets.md#file-upload). These fields are tagged `SESSION`, with `OMIT`. It also
+keeps the text of a [console](widgets.md#console), with its colors. It keeps none of these in
+the views of a [list of views](organizing-the-window.md#a-list-of-views). Tag a field of your
+own views the same way, for where the user is rather than their data:
 `attrs.field(default=0, metadata={OMIT: True, SESSION: True})`.
 
 The main view emits `loaded` once the views and the model's data are in place: once as the

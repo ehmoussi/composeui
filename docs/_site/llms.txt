@@ -37,7 +37,7 @@
 ## Reference
 
 - [Widget catalog](https://ehmoussi.github.io/composeui/widgets.html): every view that a backend renders
-- [API reference](https://ehmoussi.github.io/composeui/api/index.html): built from the docstrings of `composeui.core` (view, signal, application, model, sqlitemodel, dataframesource, dashboard, study, translation, translationcheck, jobs, shared, services, reactivity, renderer, registry, reload, chartimage, colorscale) and the backends
+- [API reference](https://ehmoussi.github.io/composeui/api/index.html): built from the docstrings of `composeui.core` (view, signal, application, client, theme, webstyle, qtstyle, model, sqlitemodel, dataframesource, dashboard, study, jobs, shared, services, reactivity, reload, autosave, translation, translationcheck, renderer, registry, chartimage, histogram, colorscale) and the backends
 
 ## Contributing
 

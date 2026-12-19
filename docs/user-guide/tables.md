@@ -672,9 +672,8 @@ class StudiesMainView(MainView):
 - **Set once.** Give `row_menu` when the table is built, as a field's default or an argument:
   it can't change after.
 - **Entries only.** A row's menu holds `ActionView` and `SeparatorAction` fields. A submenu or
-  a file action (`OpenFileAction`, `PickFileAction`, `SaveAction` or `SaveAsAction`) raises a
-  `TypeError`. An entry's `shortcut` does nothing there: the menu
-  acts on the row it opened on.
+  a file action (a `PickFileAction`, or the Open, Save, or Save As entry of `FileMenu`) raises a
+  `TypeError`. An entry's `shortcut` does nothing there: the menu acts on the row it opened on.
 - **Not saved.** The study doesn't save, load or reset the menu, its entries, or `menu_row`.
 
 Qt pops up a `QMenu` at the pointer on a right click on a row, and under the current cell on
@@ -709,7 +708,7 @@ table.cell_styles = {
 ![A shared header spans two columns and colors distinguish the cell states](../images/guide/table-header-styles-web.png)
 
 - **`background`** is a color as `#rrggbb`, the same in every theme. The text on it is black
-  or white, whichever reads better (`text_color`).
+  or white, whichever reads better (`CellStyle.text_color`).
 - **`is_enabled`**, `True` by default, as for a view. `False` grays the cell. The user never
   edits it, even in an editable column, and its widget is disabled. `check_all` leaves it as it is,
   and `column_checked` ignores it.

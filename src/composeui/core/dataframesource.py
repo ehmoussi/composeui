@@ -469,8 +469,9 @@ def fill_from_frame(
     """Import the rows of a frame into `table`, and yield cumulative row counts.
 
     Build the frame with any library that `narwhals` reads, such as a Parquet file read with
-    ``polars.read_parquet``. A column gives the field of its name, and its null values give
-    None. A lazy frame is collected first: the data stays in memory during the import.
+    ``polars.read_parquet``. A column gives the field whose CSV header it names: its `csv_field`
+    name, else its field name. Its null values give None. A lazy frame is collected first: the
+    data stays in memory during the import.
 
     The frame's library checks the columns. Python checks each row when the row class runs
     its own code, such as a converter, or when a column needs a conversion, such as text for a

@@ -55,7 +55,7 @@ Each extra adds a backend or a feature:
 | `web` | Starlette, uvicorn | The web backend, the default |
 | `pyside6` | PySide6 | The Qt backend, a desktop window |
 | `tui` | Textual | The Textual backend, a terminal |
-| `report` | Matplotlib | The report images of charts |
+| `report` | Matplotlib | The report images of charts, and Matplotlib figures in an `ImageView` |
 | `mesh` | NumPy | [3D meshes](https://ehmoussi.github.io/composeui/user-guide/meshes.html) on the web |
 | `vtk` | NumPy, VTK | [3D meshes](https://ehmoussi.github.io/composeui/user-guide/meshes.html) on Qt |
 | `terminal-images` | textual-image | [Images](https://ehmoussi.github.io/composeui/user-guide/widgets.html#image) in pixels on Textual, on Python 3.12 or later |
@@ -115,8 +115,9 @@ With `pip`, leave out `uv run`. The web backend serves the page at http://127.0.
 app reloads each time that you save the file.
 
 The command imports only the backend that you choose. It gives the options after the file to
-the app, and `composeui run hello.py --help` lists them. To run an app without the command, or
-to serve it to other users, read
+the app, and `composeui run hello.py --help` lists them. `--backend` is not in that list: it
+takes `web`, `qt`, or `textual`. To run an app without the command, or to serve it to other
+users, read
 [Running the app](https://ehmoussi.github.io/composeui/user-guide/running-the-app.html).
 
 <img alt="The quickstart on the web: a text field holds Ada, and the status bar says Hello, Ada!" src="https://raw.githubusercontent.com/ehmoussi/composeui/main/docs/images/quickstart-web.png" width="600">
