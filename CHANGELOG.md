@@ -77,6 +77,9 @@ backends' modules included, can change in any release without an entry here.
   build, such as a `MainView()` made in a callback, gets a `ServiceError`: start the job from the
   app's main view. On the web and in a test, a call made before the app runs waits for its start,
   where it raised a `ServiceError`.
+- A study no longer saves the `variant` of a button, a download button, a menu button, or a dialog
+  button, nor the `is_filled` of a slider: the app's code sets them. A study saved before opens
+  with the app's own values.
 
 ### Fixed
 

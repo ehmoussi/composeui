@@ -35,6 +35,8 @@ from composeui.core.view import (
     AnySeries,
     Axis,
     BarMode,
+    ButtonVariant,
+    ButtonView,
     ChartKind,
     ChartRegion,
     ChartView,
@@ -43,6 +45,8 @@ from composeui.core.view import (
     ColorScheme,
     ComboBoxView,
     DateRangeInputView,
+    DialogButtonView,
+    DownloadView,
     DragMode,
     FloatInputMixin,
     FloatRangeSliderView,
@@ -60,6 +64,7 @@ from composeui.core.view import (
     ListSource,
     LogType,
     MainView,
+    MenuButtonView,
     MetricView,
     MultiComboBoxView,
     ProgressBarView,
@@ -365,6 +370,43 @@ def test_a_study_neither_saves_nor_loads_a_large_table_s_colors(tmp_path: Path) 
     view.load_state(filepath)
     assert view.tables.source.column_colors == {}
     assert colors != {}
+
+
+@define_view
+class _StylesMainView(MainView):
+    """Buttons of each kind and sliders, whose styles the app's code sets."""
+
+    run: ButtonView = child(ButtonView, text="Run", variant=ButtonVariant.DANGER)
+    export: DownloadView = child(DownloadView, text="Export")
+    more: MenuButtonView = child(MenuButtonView, text="More")
+    dismiss: DialogButtonView = child(DialogButtonView, text="Dismiss")
+    count: SliderView = child(SliderView, is_filled=False)
+    ratio: FloatSliderView = child(FloatSliderView)
+
+
+_BUTTONS = ("run", "export", "more", "dismiss")
+_SLIDERS = ("count", "ratio")
+
+
+def test_a_study_neither_saves_nor_loads_a_button_s_style_or_a_slider_s_fill() -> None:
+    view = _StylesMainView()
+    data = view.state_data()
+    assert [name for name in _BUTTONS if "variant" in data[name]] == []
+    assert [name for name in _SLIDERS if "is_filled" in data[name]] == []
+
+    # a study of a version that saved them: the app's styles stay
+    for name in _BUTTONS:
+        data[name]["variant"] = CONVERTER.unstructure(ButtonVariant.PRIMARY)
+    for name in _SLIDERS:
+        data[name]["is_filled"] = not getattr(view, name).is_filled
+    view.load_state_data(data)
+    assert [getattr(view, name).variant for name in _BUTTONS] == [
+        ButtonVariant.DANGER,
+        ButtonVariant.SECONDARY,
+        ButtonVariant.SECONDARY,
+        ButtonVariant.SECONDARY,
+    ]
+    assert (view.count.is_filled, view.ratio.is_filled) == (False, True)
 
 
 def test_radio_group_rejects_a_value_not_in_values() -> None:
