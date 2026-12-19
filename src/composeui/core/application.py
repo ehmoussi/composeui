@@ -302,7 +302,10 @@ class Application(Generic[MainViewT]):
 
     Each app runs its own services. Once the app is built, a call to them waits for the block,
     also from a job that the main view starts as it is built. At its end, the services stop as
-    they do when the app stops. A web test starts them with the test client instead.
+    they do when the app stops. Then the block raises one `ServiceError` that names each service
+    whose setup still fails, or whose function failed after its ``yield``, as `running_services`
+    does. A web
+    test starts them with the test client instead, which logs these errors only.
     """
 
     #: the backend that shows the app, given by each backend's app (`current_backend`)
@@ -391,8 +394,8 @@ class Application(Generic[MainViewT]):
         self._running_services.start()
         return self
 
-    def __exit__(self, *_: object) -> None:
-        self._running_services.stop()
+    def __exit__(self, _type: object, error: BaseException | None, _traceback: object) -> None:
+        self._running_services.end_block(error)
 
     def run(self) -> None:
         self._args = self._parse_arguments()

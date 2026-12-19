@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import subprocess
 import sys
@@ -575,6 +576,26 @@ class _GreeterApp(WebApplication[HelloMainView]):
     def setup_session(self, main_view: HelloMainView) -> None:
         job: Job[str, None] = main_view.jobs.start(lambda job: _greeter.call(job, str.upper))
         job.finished.connect(self.answers.append)
+
+
+@service
+def _broken(_context: ServiceContext) -> Iterator[str]:
+    msg = "no route to the station"
+    raise OSError(msg)
+    yield "never"
+
+
+def test_a_server_whose_service_fails_logs_it_and_stops_without_raising(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    app = WebApplication(build_main_view=HelloMainView, services=[_broken])
+
+    with caplog.at_level(logging.ERROR, logger="COMPOSEUI"), _Browser(app.create_starlette_app()):
+        deadline = time.monotonic() + 10
+        while "can't start" not in caplog.text and time.monotonic() < deadline:
+            time.sleep(0.01)  # until its thread logs the failed setup
+
+    assert "The service _broken can't start" in caplog.text  # and the server's stop didn't raise
 
 
 def test_a_second_server_of_the_app_refused_leaves_the_first_one_s_service_running() -> None:

@@ -799,8 +799,9 @@ The rules of a service:
   wait that doubles, up to 1 minute. Meanwhile, the jobs that ask get a `ServiceError`.
 - **The stop.** On the web, the service stops after the sessions. The app cancels the service's
   jobs, and drops their results. Then the function goes on after its `yield`. The services have 5
-  seconds to end. A service that takes longer is logged, and the app ends without it. A long setup
-  can read `context.is_stopping`.
+  seconds to end. A service that takes longer is logged, and the app ends without it. The app logs
+  an error that the function raises after its `yield`. A long setup can read
+  `context.is_stopping`, and raise to leave early.
 - **An end that does not come.** After a crash, or when the system kills the app, nothing after
   the `yield` runs. It is the same for a Qt app that Ctrl+C stops, and for a Qt or Textual app
   that receives SIGTERM. At its start, the service must find what the previous run left, such as
@@ -808,10 +809,11 @@ The rules of a service:
 - **One per app.** Each app runs its own services, and its sessions share them. Serve the app with
   one process, as `run` does: each process would run its own.
 - **In a test.** A test has no `run`: start the services in a `with` block, as in
-  [Test a service](testing.md#test-a-service). On the web, the test client starts them while it is
-  open as a context manager (`with TestClient(...)`). To test the value that the service yields
-  alone, give it the jobs of a main view that nobody shows: `Computations(MainView().jobs)`.
-  `Jobs.wait` waits for them.
+  [Test a service](testing.md#test-a-service). At its end, the block raises `ServiceError` for a
+  service whose setup still fails, or whose function failed after its `yield`. On the web, the
+  test client starts them while it is open as a context manager (`with TestClient(...)`). To test
+  the value that the service yields alone, give it the jobs of a main view that nobody shows:
+  `Computations(MainView().jobs)`. `Jobs.wait` waits for them.
 - **`--reload`.** A change starts the services again in a new process. On Qt, an app with services
   does not keep its window on a reload.
 
