@@ -5,14 +5,22 @@ from __future__ import annotations
 import contextlib
 import logging
 import threading
+import time
 from typing import TYPE_CHECKING, Any, Callable
 
 import pytest
 
 from composeui.core import jobs as jobs_module
 from composeui.core import services as services_module
-from composeui.core.jobs import Job, JobCanceledError
-from composeui.core.services import RunningServices, ServiceContext, ServiceError, service
+from composeui.core.application import Application
+from composeui.core.jobs import Job, JobCanceledError, owned_by
+from composeui.core.services import (
+    RunningServices,
+    ServiceContext,
+    ServiceError,
+    running_services,
+    service,
+)
 from composeui.core.sqlitemodel import (
     DatabaseModel,
     SqliteDatabase,
@@ -36,6 +44,7 @@ _TIMEOUT = 30.0
 
 @contextlib.contextmanager
 def _running(*services: Service[Any]) -> Generator[RunningServices]:
+    """Run `services` in the block, for a test that stops them before its end."""
     running = RunningServices(services)
     running.start()
     try:
@@ -44,11 +53,30 @@ def _running(*services: Service[Any]) -> Generator[RunningServices]:
         running.stop()
 
 
-class _Asked:
-    """A session's job that asks a service, and what it got."""
+def _timeout_note(jobs: Jobs, *, names_a_service: bool = True) -> str:
+    """Get what `Jobs.wait` says once it names a service that no one started, or no longer."""
+    deadline = time.monotonic() + _TIMEOUT / 3  # before the waits of the tests' services
+    while True:  # until the job's thread is in the call, or out of it
+        with pytest.raises(TimeoutError) as raised:
+            jobs.wait(0.05)
+        note = str(raised.value)
+        if ("no one started" in note) is names_a_service or time.monotonic() > deadline:
+            return note
 
-    def __init__(self, ask: Callable[[Job[Any, Any]], object]) -> None:
-        self.main_view = MainView()
+
+def _session_of(running: RunningServices) -> MainView:
+    """Build a session's main view of the app that runs `running`, as a web app does."""
+    with owned_by(running):
+        return MainView()
+
+
+class _Asked:
+    """A session's job that asks a service, and what it got; of no app without `main_view`."""
+
+    def __init__(
+        self, ask: Callable[[Job[Any, Any]], object], main_view: MainView | None = None
+    ) -> None:
+        self.main_view = MainView() if main_view is None else main_view
         self.results: list[object] = []
         self.errors: list[Exception] = []
         self.progress: list[object] = []
@@ -83,7 +111,7 @@ def test_a_job_of_the_service_gives_its_progress_and_result_to_the_session_that_
             job.report_progress(step)
         return f"{name} done"
 
-    with _running(_jobs_of):
+    with running_services(_jobs_of):
         asked = [
             _Asked(lambda job: _jobs_of.relay(job, lambda jobs: jobs.start(count, "alice"))),
             _Asked(lambda job: _jobs_of.relay(job, lambda jobs: jobs.start(count, "bob"))),
@@ -96,7 +124,7 @@ def test_a_job_of_the_service_gives_its_progress_and_result_to_the_session_that_
 
 
 def test_a_relay_that_starts_nothing_gives_none() -> None:
-    with _running(_jobs_of):
+    with running_services(_jobs_of):
         asked = _Asked(lambda job: _jobs_of.relay(job, lambda _jobs: None)).wait()
 
     assert asked.results == [None]
@@ -118,7 +146,7 @@ def test_every_session_waiting_for_one_job_gets_its_error() -> None:
             both_joined.set()
         return joined[0]
 
-    with _running(_jobs_of):
+    with running_services(_jobs_of):
         asked = [_Asked(lambda job: _jobs_of.relay(job, join)) for _ in range(2)]
         try:
             assert both_joined.wait(_TIMEOUT)
@@ -146,7 +174,7 @@ def test_a_call_runs_on_the_service_s_thread_and_raises_its_errors_in_the_job() 
         msg = "nothing to stop"
         raise ValueError(msg)
 
-    with _running(counter):
+    with running_services(counter):
         read_by = _Asked(lambda job: counter.call(job, read)).wait()
         refused = _Asked(lambda job: counter.call(job, refuse)).error()
 
@@ -172,7 +200,7 @@ def test_a_session_that_stops_waiting_leaves_the_service_s_job_running() -> None
         job.finished.connect(done.append)
         return job
 
-    with _running(_jobs_of):
+    with running_services(_jobs_of):
         asked = _Asked(lambda job: _jobs_of.relay(job, start))
         try:
             assert started.wait(_TIMEOUT)
@@ -205,7 +233,7 @@ def test_a_job_that_ends_without_an_outcome_doesn_t_leave_the_session_waiting(en
             other.finished.connect(lambda _result: jobs.drop())
         return job
 
-    with _running(_jobs_of):
+    with running_services(_jobs_of):
         try:
             error = _Asked(lambda job: _jobs_of.relay(job, start)).error()
         finally:
@@ -219,7 +247,7 @@ def test_a_relay_refuses_a_job_that_the_service_doesn_t_run() -> None:
     session = MainView()
     foreign: Job[None, None] = session.jobs.start(lambda _job: None)
 
-    with _running(_jobs_of):
+    with running_services(_jobs_of):
         error = _Asked(lambda job: _jobs_of.relay(job, lambda _jobs: foreign)).error()
     session.jobs.wait()
 
@@ -230,7 +258,7 @@ def test_a_relay_refuses_a_job_that_the_service_doesn_t_run() -> None:
 def test_a_service_is_asked_in_a_job_with_its_own_job_only() -> None:
     other: Job[None, None] = MainView().jobs.start(lambda _job: None)
 
-    with _running(_jobs_of):
+    with running_services(_jobs_of):
         # on the main thread, it would freeze the app; on the service's, it would wait for itself
         with pytest.raises(RuntimeError, match="in a job's function"):
             _jobs_of.call(other, lambda _jobs: None)
@@ -249,8 +277,11 @@ def test_a_service_s_job_asks_another_service() -> None:
     def ask(job: Job[bool]) -> bool:
         return _jobs_of.call(job, lambda jobs: jobs.is_running)
 
-    with _running(_jobs_of, station):
-        asked = _Asked(lambda job: station.relay(job, lambda jobs: jobs.start(ask))).wait()
+    # an app's: its services' jobs ask its services too
+    with Application(build_main_view=MainView, services=[_jobs_of, station]) as app:
+        asked = _Asked(
+            lambda job: station.relay(job, lambda jobs: jobs.start(ask)), app.main_view
+        ).wait()
 
     assert asked.results == [False]
 
@@ -289,7 +320,7 @@ def _runs_model() -> type[_RunsModel]:
 
 @pytest.mark.parametrize("database", ["data", "study"])
 def test_a_service_is_not_asked_inside_a_transaction_that_it_could_wait_for(database: str) -> None:
-    with contextlib.closing(_runs_model()()) as model, _running(_jobs_of):
+    with contextlib.closing(_runs_model()()) as model, running_services(_jobs_of):
 
         def ask_inside(job: Job[None]) -> None:
             with getattr(model, database).connection():
@@ -330,7 +361,7 @@ def test_a_service_follows_the_sessions_writes_and_gives_its_callbacks_the_model
             ready.set()
             yield
 
-    with contextlib.closing(build_model()) as session, _running(runs):
+    with contextlib.closing(build_model()) as session, running_services(runs):
         assert ready.wait(_TIMEOUT)
         session.data.runs.add("solver")
         assert told.wait(_TIMEOUT)
@@ -362,7 +393,7 @@ def test_a_service_s_repeated_work_runs_without_a_session_past_a_callback_s_erro
         task.start()
         yield
 
-    with caplog.at_level(logging.ERROR, logger="COMPOSEUI"), _running(poller):
+    with caplog.at_level(logging.ERROR, logger="COMPOSEUI"), running_services(poller):
         assert third.wait(_TIMEOUT)
 
     assert looks[:3] == [1, 2, 3]
@@ -378,7 +409,7 @@ def test_a_job_waits_for_the_setup_and_can_stop_waiting() -> None:
         assert release.wait(_TIMEOUT)
         yield "ready"
 
-    with _running(slow):
+    with running_services(slow):
         try:
             assert opening.wait(_TIMEOUT)
             canceled = _Asked(lambda job: slow.call(job, str.upper))
@@ -409,7 +440,7 @@ def test_a_setup_that_fails_is_logged_and_tried_again_until_it_works(
         has_opened.set()
         yield "sunny"
 
-    with caplog.at_level(logging.ERROR, logger="COMPOSEUI"), _running(station):
+    with caplog.at_level(logging.ERROR, logger="COMPOSEUI"), running_services(station):
         refused = _Asked(lambda job: station.call(job, str.upper)).error()
         is_up.set()
         assert has_opened.wait(_TIMEOUT)
@@ -442,11 +473,13 @@ def test_the_stop_ends_the_service_s_jobs_then_its_function_and_wakes_who_waits(
             events.append(f"stopping: {context.is_stopping}")
 
     with _running(runs) as running:
-        asked = _Asked(lambda job: runs.relay(job, lambda jobs: jobs.start(work)))
+        asked = _Asked(
+            lambda job: runs.relay(job, lambda jobs: jobs.start(work)), _session_of(running)
+        )
         assert started.wait(_TIMEOUT)
         running.stop()
         error = asked.error()
-        late = _Asked(lambda job: runs.call(job, lambda _jobs: None)).error()
+        late = _Asked(lambda job: runs.call(job, lambda _jobs: None), _session_of(running)).error()
 
     assert events == ["closed, running jobs: False", "stopping: True"]
     assert str(error) == str(late) == "The service runs has stopped"
@@ -461,23 +494,224 @@ def test_a_service_starts_again_after_a_stop_and_only_then() -> None:
 
     answers: list[object] = []
     for _ in range(2):  # as a server that starts again does
-        with _running(numbered):
-            with pytest.raises(RuntimeError, match="already running"):
-                RunningServices([numbered]).start()
+        with running_services(numbered):
+            # a job of no app wouldn't know which block to ask
+            with (
+                pytest.raises(RuntimeError, match="Another block of running_services runs"),
+                running_services(numbered),
+            ):
+                pass
             answers += _Asked(lambda job: numbered.call(job, str.upper)).wait().results
 
     assert answers == ["FIRST", "SECOND"]
 
 
-def test_a_service_not_given_to_the_app_says_so() -> None:
+def test_each_app_runs_its_own_service_which_the_other_apps_don_t_touch() -> None:
+    @service
+    def numbered(_context: ServiceContext) -> Iterator[object]:
+        yield object()  # its run's own
+
+    def ask(job: Job[object]) -> object:
+        return numbered.call(job, lambda value: value)
+
+    unstarted = Application(
+        build_main_view=MainView, services=[numbered]
+    )  # as a test without its block
+    waiting = _Asked(ask, unstarted.main_view)
+    try:
+        assert "the service numbered" in _timeout_note(waiting.main_view.jobs)
+        with Application(build_main_view=MainView, services=[numbered]) as first:
+            with Application(build_main_view=MainView, services=[numbered]) as second:
+                answers = [_Asked(ask, app.main_view).wait().results for app in (first, second)]
+            after_second = _Asked(ask, first.main_view).wait().results
+        # the other apps' blocks didn't serve it
+        assert "the service numbered" in _timeout_note(waiting.main_view.jobs)
+    finally:
+        waiting.job.cancel()
+        waiting.main_view.jobs.wait(_TIMEOUT)
+
+    assert answers[0] != answers[1]
+    assert after_second == answers[0]  # the end of the second app's block left the first's running
+
+
+def test_an_app_that_runs_again_refuses_a_second_start_and_starts_new_runs() -> None:
+    opened = iter(range(2))
+
+    @service
+    def numbered(_context: ServiceContext) -> Iterator[int]:
+        yield next(opened)
+
+    app = Application(build_main_view=MainView, services=[numbered])
+    answers: list[object] = []
+    for _ in range(2):  # as a web server that starts again does
+        with app:
+            with pytest.raises(RuntimeError, match="already run"), app:
+                pass
+            answers += (
+                _Asked(lambda job: numbered.call(job, lambda n: n), app.main_view).wait().results
+            )
+
+    assert answers == [0, 1]
+
+
+def test_an_app_in_a_with_block_runs_its_services_and_a_call_made_as_it_is_built_waits() -> None:
+    asking, answered, release = threading.Event(), threading.Event(), threading.Event()
+    results: list[bool] = []
+    started: list[Job[bool]] = []
+
+    def ask(job: Job[bool]) -> bool:
+        asking.set()
+        is_running = _jobs_of.call(job, lambda jobs: jobs.is_running)
+        answered.set()
+        assert release.wait(_TIMEOUT)  # the job goes on, waiting for something else
+        return is_running
+
+    def build() -> MainView:
+        main_view = MainView()
+        started.append(main_view.jobs.start(ask))
+        started[0].finished.connect(results.append)
+        return main_view
+
+    app = Application(build_main_view=build, services=[_jobs_of])
+    try:
+        assert asking.wait(_TIMEOUT)
+        # neither refused nor answered, it waits; a test without the block is told why
+        note = _timeout_note(app.main_view.jobs)
+        assert "waiting for the service _jobs_of, which no one started" in note
+        with app:
+            assert answered.wait(_TIMEOUT)
+            with pytest.raises(TimeoutError) as raised:
+                app.main_view.jobs.wait(0.05)
+            assert "no one started" not in str(raised.value)  # no longer its wait
+            release.set()
+            app.main_view.jobs.wait(_TIMEOUT)
+    finally:
+        release.set()
+        started[0].cancel()  # else, after a failure, it would wait for ever
+    after = _Asked(lambda job: _jobs_of.call(job, lambda jobs: jobs.is_running), app.main_view)
+
+    assert results == [False]
+    assert str(after.error()) == "The service _jobs_of has stopped"
+
+
+def test_the_timeout_names_a_service_until_it_starts_not_until_its_setup_ends() -> None:
+    opening, release = threading.Event(), threading.Event()
+
+    @service
+    def slow(_context: ServiceContext) -> Iterator[str]:
+        opening.set()
+        assert release.wait(_TIMEOUT)
+        yield "ready"
+
+    app = Application(build_main_view=MainView, services=[slow])
+    asked = _Asked(lambda job: slow.call(job, str.upper), app.main_view)
+    try:
+        assert "waiting for the service slow" in _timeout_note(asked.main_view.jobs)
+        with app:
+            assert opening.wait(_TIMEOUT)
+            # started, its setup held: no longer "no one started"
+            note = _timeout_note(asked.main_view.jobs, names_a_service=False)
+            assert "no one started" not in note
+            release.set()
+            asked.wait()
+    finally:
+        release.set()
+        asked.job.cancel()  # else, after a failure, it would wait for ever
+
+    assert asked.results == ["READY"]
+
+
+def test_a_service_that_no_one_runs_for_the_job_says_what_to_do() -> None:
     @service
     def forgotten(_context: ServiceContext) -> Iterator[str]:
         yield "unused"
 
-    error = _Asked(lambda job: forgotten.call(job, str.upper)).error()
+    app = Application(build_main_view=MainView)
+    of_the_app = _Asked(lambda job: forgotten.call(job, str.upper), app.main_view).error()
+    of_no_app = _Asked(lambda job: forgotten.call(job, str.upper)).error()
 
-    assert isinstance(error, ServiceError)
-    assert "pass it to run(services=[...])" in str(error)
+    assert isinstance(of_the_app, ServiceError)
+    assert "isn't one of this app's: pass it to `run(services=[...])`" in str(of_the_app)
+    assert isinstance(of_no_app, ServiceError)
+    assert "In a test, run the job in `with running_services(...)`" in str(of_no_app)
+
+
+def test_a_job_of_an_app_without_the_service_asks_a_test_s_block() -> None:
+    # e.g. a test that gives an app built without it a service of its own
+    app = Application(build_main_view=MainView)
+    with running_services(_jobs_of):
+        asked = _Asked(lambda job: _jobs_of.call(job, lambda jobs: jobs.is_running), app.main_view)
+
+        assert asked.wait().results == [False]
+
+
+def test_an_app_s_job_asks_its_app_s_service_before_a_test_s_block() -> None:
+    @service
+    def numbered(_context: ServiceContext) -> Iterator[object]:
+        yield object()  # its run's own
+
+    def ask(job: Job[object]) -> object:
+        return numbered.call(job, lambda value: value)
+
+    with (
+        running_services(numbered),
+        Application(build_main_view=MainView, services=[numbered]) as app,
+    ):
+        of_the_app = _Asked(ask, app.main_view).wait().results
+        of_the_block = _Asked(ask).wait().results
+        again = _Asked(ask, app.main_view).wait().results
+
+    assert of_the_app != of_the_block
+    assert again == of_the_app
+
+
+def test_the_timeout_names_each_service_that_no_one_started_once() -> None:
+    @service
+    def other(_context: ServiceContext) -> Iterator[None]:
+        yield
+
+    app = Application(build_main_view=MainView, services=[_jobs_of, other])  # never started
+    jobs = app.main_view.jobs
+    asked = [
+        jobs.start(lambda job: _jobs_of.call(job, lambda _jobs: None)),
+        jobs.start(lambda job: _jobs_of.call(job, lambda _jobs: None)),
+        jobs.start(lambda job: other.call(job, lambda _value: None)),
+    ]
+    try:
+        note = _timeout_note(jobs)
+        deadline = time.monotonic() + _TIMEOUT / 3
+        while "other" not in note and time.monotonic() < deadline:  # until all three wait
+            note = _timeout_note(jobs)
+    finally:
+        for job in asked:
+            job.cancel()
+        jobs.wait(_TIMEOUT)
+
+    assert "waiting for the service _jobs_of, the service other, which no one started" in note
+    assert "start them with" in note
+
+
+def test_services_that_can_t_all_start_leave_none_running(monkeypatch: pytest.MonkeyPatch) -> None:
+    @service
+    def last(_context: ServiceContext) -> Iterator[None]:
+        yield
+
+    start = threading.Thread.start
+
+    def start_but_the_last(thread: threading.Thread) -> None:
+        if thread.name == "composeui-service-last":
+            msg = "can't start new thread"
+            raise RuntimeError(msg)
+        start(thread)
+
+    app = Application(build_main_view=MainView, services=[_jobs_of, last])
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", start_but_the_last)
+        with pytest.raises(RuntimeError, match="can't start new thread"), app:
+            pass
+    refused = _Asked(lambda job: _jobs_of.call(job, lambda jobs: jobs.is_running), app.main_view)
+
+    assert str(refused.error()) == "The service _jobs_of has stopped"
 
 
 def test_a_stuck_service_is_left_behind_and_the_others_end(
@@ -502,14 +736,14 @@ def test_a_stuck_service_is_left_behind_and_the_others_end(
         assert release.wait(_TIMEOUT)
 
     with caplog.at_level(logging.WARNING, logger="COMPOSEUI"), _running(_jobs_of, other) as running:
-        asked = _Asked(lambda job: _jobs_of.call(job, block))
+        asked = _Asked(lambda job: _jobs_of.call(job, block), _session_of(running))
         try:
             assert stuck.wait(_TIMEOUT)
             running.stop()
             error = asked.error()
             assert jobs_started[0].is_canceled
             # the next run shares nothing with the thread left behind
-            with _running(_jobs_of):
+            with running_services(_jobs_of):
                 fresh = _Asked(lambda job: _jobs_of.call(job, lambda jobs: jobs.is_running)).wait()
         finally:
             release.set()
@@ -536,7 +770,7 @@ def test_errors_as_a_service_ends_are_logged(caplog: pytest.LogCaptureFixture) -
         msg = "the end fails"
         raise ValueError(msg)
 
-    with caplog.at_level(logging.ERROR, logger="COMPOSEUI"), _running(untidy):
+    with caplog.at_level(logging.ERROR, logger="COMPOSEUI"), running_services(untidy):
         _Asked(lambda job: untidy.call(job, str.upper)).wait()
 
     assert "the callback fails" in caplog.text
@@ -560,7 +794,7 @@ def test_a_service_stopped_before_its_setup_ends_never_answers_and_still_closes(
     with _running(slow) as running:
         try:
             assert opening.wait(_TIMEOUT)
-            asked = _Asked(lambda job: slow.call(job, str.upper))
+            asked = _Asked(lambda job: slow.call(job, str.upper), _session_of(running))
             running.stop()
             error = asked.error()
         finally:
@@ -581,42 +815,32 @@ def test_the_stop_doesn_t_wait_for_the_next_try_of_a_setup(
         raise OSError(msg)
         yield "never"
 
-    with caplog.at_level(logging.WARNING, logger="COMPOSEUI"), _running(station):
+    with caplog.at_level(logging.WARNING, logger="COMPOSEUI"), running_services(station):
         refused = _Asked(lambda job: station.call(job, str.upper)).error()  # it waits to retry
 
     assert "can't start" in str(refused)
     assert "doesn't stop" not in caplog.text  # its thread ended in time
 
 
-def test_a_job_started_before_the_app_runs_waits_for_the_service() -> None:
-    services = RunningServices([_jobs_of])
-    services.expect()  # as a desktop app does once built
-    asking, answered = threading.Event(), threading.Event()
+def test_an_app_stopped_before_it_runs_refuses_the_calls_that_wait_until_it_starts() -> None:
+    running = RunningServices([_jobs_of])
+    waiting = _Asked(
+        lambda job: _jobs_of.call(job, lambda jobs: jobs.is_running), _session_of(running)
+    )
+    assert "the service _jobs_of" in _timeout_note(waiting.main_view.jobs)
 
-    def ask(job: Job[bool]) -> bool:
-        asking.set()
-        try:
-            return _jobs_of.call(job, lambda jobs: jobs.is_running)
-        finally:
-            answered.set()
-
-    asked = _Asked(ask)
-    assert asking.wait(_TIMEOUT)
-    assert not answered.wait(0.2)  # neither refused nor answered: it waits
-    services.start()
+    running.stop()  # as a backend does after a start that failed
+    refused = waiting.error()
+    running.start()  # as a server started again: new runs
     try:
-        asked.wait()
-        services.expect()  # as the app that a reload builds does: the service goes on
-        again = _Asked(lambda job: _jobs_of.call(job, lambda jobs: jobs.is_running)).wait()
+        answered = _Asked(
+            lambda job: _jobs_of.call(job, lambda jobs: jobs.is_running), _session_of(running)
+        ).wait()
     finally:
-        services.stop()
+        running.stop()
 
-    services.expect()
-    unanswered = _Asked(lambda job: _jobs_of.call(job, lambda jobs: jobs.is_running))
-    services.stop()  # the app failed to start
-
-    assert asked.results == again.results == [False]
-    assert str(unanswered.error()) == "The service _jobs_of has stopped"
+    assert str(refused) == "The service _jobs_of has stopped"
+    assert answered.results == [False]
 
 
 def test_an_error_that_comes_once_the_session_stopped_waiting_is_logged(
@@ -630,7 +854,7 @@ def test_an_error_that_comes_once_the_session_stopped_waiting_is_logged(
         msg = "the run can't stop"
         raise ValueError(msg)
 
-    with caplog.at_level(logging.ERROR, logger="COMPOSEUI"), _running(_jobs_of):
+    with caplog.at_level(logging.ERROR, logger="COMPOSEUI"), running_services(_jobs_of):
         asked = _Asked(lambda job: _jobs_of.call(job, fail))
         try:
             assert started.wait(_TIMEOUT)

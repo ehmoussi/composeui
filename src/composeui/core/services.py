@@ -15,7 +15,7 @@ from typing_extensions import TypeVar, assert_never, overload
 
 from composeui.core._views.base import set_references
 from composeui.core._views.main import MainView
-from composeui.core.jobs import TURNS, Job, Jobs, current_job, stop_running_processes
+from composeui.core.jobs import TURNS, Job, Jobs, current_job, owned_by, stop_running_processes
 from composeui.core.shared import own_copy
 
 if TYPE_CHECKING:
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
     from composeui.core.model import Model
 
-__all__ = ["Service", "ServiceContext", "ServiceError", "service"]
+__all__ = ["Service", "ServiceContext", "ServiceError", "running_services", "service"]
 
 LOGGER = logging.getLogger("COMPOSEUI")
 
@@ -86,18 +86,15 @@ class ServiceContext:
 class Service(Generic[ValueT]):
     """Work of the whole app, with a thread of its own: see `service`.
 
-    Pass it to `composeui.core.application.run`, as ``services=[...]``. The app has one,
-    whatever the number of sessions. A session's job uses the value that the service yields
-    with `call` and `relay`, never directly: the value belongs to the service's thread.
+    Pass it to `composeui.core.application.run`, as ``services=[...]``. Each app runs its
+    own, whatever the number of its sessions. A job uses the value that its app's service
+    yields with `call` and `relay`, never directly: the value belongs to the service's thread.
     """
 
     def __init__(self, setup: Callable[[ServiceContext], Iterator[ValueT]]) -> None:
         self.__name__: str = getattr(setup, "__name__", "service")
         self.__doc__ = setup.__doc__
         self._block = contextlib.contextmanager(setup)
-        self._lock = threading.Lock()
-        # the run of the app started last: a stopped one refuses the calls
-        self._run: _Run[ValueT] | None = None
 
     def call(self, job: Job[Any, Any], function: Callable[[ValueT], R]) -> R:
         """Call ``function(value)`` on the service's thread, and return its result.
@@ -170,13 +167,7 @@ class Service(Generic[ValueT]):
                 " could wait for ever for a thread that waits for it: make it after"
             )
             raise RuntimeError(msg)
-        run = self._run
-        if run is None:
-            msg = (
-                f"The service {self.__name__} isn't running: pass it to run(services=[...]), and"
-                " ask it once the app runs, e.g. from the main view's loaded"
-            )
-            raise ServiceError(msg)
+        run = self._run_for(job)
         call: _Call[R, ProgressT] = _Call()
         try:
             run.give(call, act, job)
@@ -184,33 +175,27 @@ class Service(Generic[ValueT]):
         finally:
             run.forget(call)
 
-    def _expect(self) -> _Run[ValueT]:
-        """Have the calls wait for a start to come (`RunningServices.expect`).
-
-        One that already runs stays: a reload builds the changed app, whose module of the
-        service may not be run again, while the previous app still runs.
-        """
-        with self._lock:
-            run = self._run
-            return (
-                run if run is not None and run.has_started and not run.is_over else self._next_run()
+    def _run_for(self, job: Job[Any, Any]) -> _Run[ValueT]:
+        """Get the run of the service that `job` asks: its app's, else a test's block's."""
+        owner = job._services  # noqa: SLF001 (the app of the job)
+        run = None if owner is None else owner._run_of(self)  # noqa: SLF001 (its own module's)
+        if run is None:
+            with _BLOCKS_LOCK:
+                block = _BLOCKS.get(self)
+            run = None if block is None else block._run_of(self)  # noqa: SLF001 (its own module's)
+        if run is None and owner is not None:
+            msg = (
+                f"The service {self.__name__} isn't one of this app's: pass it to"
+                " `run(services=[...])`"
             )
-
-    def _start(self) -> _Run[ValueT]:
-        """Start the service's thread, for an app that runs (`RunningServices.start`)."""
-        with self._lock:
-            run = self._next_run()
-            run.thread.start()
-            return run
-
-    def _next_run(self) -> _Run[ValueT]:
-        """Get the run to start: the one that the calls already wait for, or a new one."""
-        run = self._run
-        if run is None or run.is_over:
-            run = self._run = _Run(self.__name__, self._block)
-        elif run.has_started:
-            msg = f"The service {self.__name__} is already running in this process"
-            raise RuntimeError(msg)
+            raise ServiceError(msg)
+        if run is None:
+            msg = (
+                f"The service {self.__name__} isn't running for a job of a main view that no app"
+                " built: ask it from a job of the app. In a test, run the job in"
+                " `with running_services(...)`"
+            )
+            raise ServiceError(msg)
         return run
 
 
@@ -229,13 +214,55 @@ def service(setup: Callable[[ServiceContext], Iterator[ValueT]]) -> Service[Valu
 
         run(AppView, services=[weather])
 
-    The function runs on a thread of its own. Its setup never holds back the app's start: one
-    that fails is logged, and runs again after a wait. Once the app stops, the jobs of the
-    service are dropped, and the function goes on after its ``yield``. It has a few seconds
-    to end. The sessions' jobs use the value yielded with `Service.call` and
-    `Service.relay`.
+    Each app runs the function on a thread of its own. Its setup never holds back the app's
+    start: one that fails is logged, and runs again after a wait. Once the app stops, the jobs
+    of the service are dropped, and the function goes on after its ``yield``. It has a few
+    seconds to end. The sessions' jobs use the value yielded with `Service.call` and
+    `Service.relay`. A test, which has no `run`, starts it in the app's
+    ``with`` block (`composeui.core.application.Application`), or with `running_services`.
     """
     return Service(setup)
+
+
+@contextlib.contextmanager
+def running_services(*services: Service[Any]) -> Iterator[None]:
+    """Run `services` in the block, as `composeui.core.application.run` does in the app.
+
+    For a test, which has no ``run``. For example::
+
+        def test_the_station_answers() -> None:
+            with running_services(weather):
+                ...  # the jobs that call weather get its answers
+
+    A job asks the services of its app, else those of the block: a job of a main view that no
+    app built, such as ``MainView()``, or of an app without the service. The block doesn't wait
+    for their setups: a call waits for the setup of its service. At its end, the services stop as
+    they do when the app stops. Raises `RuntimeError` for a service that another block runs: a
+    job wouldn't know which one to ask.
+    """
+    running = RunningServices(services)
+    with _BLOCKS_LOCK:
+        taken = sorted({each.__name__ for each in services if each in _BLOCKS})
+        if len(taken) > 0:
+            msg = f"Another block of running_services runs {', '.join(taken)}"
+            raise RuntimeError(msg)
+        for each in services:
+            _BLOCKS[each] = running
+    try:
+        running.start()
+        yield
+    finally:
+        try:
+            running.stop()
+        finally:
+            with _BLOCKS_LOCK:
+                for each in services:
+                    _BLOCKS.pop(each, None)
+
+
+#: the services of the blocks of `running_services`, for the jobs of no app
+_BLOCKS: dict[Service[Any], RunningServices] = {}
+_BLOCKS_LOCK = threading.Lock()
 
 
 @attrs.frozen
@@ -320,15 +347,18 @@ _Phase = Union[_Starting, _Ready[ValueT], _Failed, _Stopped]
 
 
 class _Run(Generic[ValueT]):
-    """A service from a start of the app to its stop; another start makes another one."""
+    """A service of an app from its start to its stop; another start makes another one."""
 
     def __init__(
         self,
         name: str,
         block: Callable[[ServiceContext], contextlib.AbstractContextManager[ValueT]],
+        owner: RunningServices,
     ) -> None:
         self.name = name
         self._block = block
+        # the services of the app: those that the service's jobs ask
+        self._owner = owner
         self._stopping = threading.Event()
         self._condition = threading.Condition()
         # both change under the condition
@@ -355,6 +385,17 @@ class _Run(Generic[ValueT]):
         job: Job[Any, Any],
     ) -> None:
         """Queue `act` for the service's thread, once it is ready; wait for it in `job`."""
+        try:
+            self._give(call, act, job)
+        finally:
+            job._waits_for = None  # noqa: SLF001 (what the job waits for, for `Jobs.wait`)
+
+    def _give(
+        self,
+        call: _Call[R, ProgressT],
+        act: Callable[[ValueT, Jobs, _Call[R, ProgressT]], None],
+        job: Job[Any, Any],
+    ) -> None:
         while True:
             with self._condition:
                 phase = self._phase
@@ -370,6 +411,10 @@ class _Run(Generic[ValueT]):
                     raise self._stopped_error()
                 if not isinstance(phase, _Starting):
                     assert_never(phase)
+                # held by an app that no one runs, e.g. a test's without its `with`: say so if
+                # `Jobs.wait` stops waiting for the job
+                waits_for = None if self.has_started else f"the service {self.name}"
+                job._waits_for = waits_for  # noqa: SLF001 (what the job waits for, for `Jobs.wait`)
                 self._condition.wait(_POLL)
             job.raise_if_canceled()
 
@@ -425,7 +470,8 @@ class _Run(Generic[ValueT]):
 
     def _serve(self) -> Exception | None:
         """Open the service, answer until it is canceled, and close it; return why it can't open."""
-        main_view = MainView()
+        with owned_by(self._owner):
+            main_view = MainView()
         is_open = False
         try:
             with self._block(ServiceContext(main_view, self._stopping)) as value:
@@ -473,52 +519,77 @@ def _do_nothing() -> None:
 class RunningServices:
     """The services of an app, started together and stopped together.
 
-    A backend's application starts them as its app runs, and calls `stop` once its sessions are
-    over, in a `finally`: it does nothing for services not started. A server that starts again
-    starts them again.
+    The app holds them from its build: its jobs' calls wait for `start`. A backend's
+    application starts them as its app runs, and calls `stop` once its sessions are over, in a
+    `finally`. A server that starts again starts them again, as new runs.
     """
 
     def __init__(self, services: Sequence[Service[Any]]) -> None:
-        self._services = services
-        self._runs: list[_Run[Any]] = []
+        self._services = tuple(services)
+        # replaced as a whole, for the jobs' threads that read it
+        self._runs: dict[Service[Any], _Run[Any]] = self._new_runs()
 
     def __len__(self) -> int:
         return len(self._services)
 
-    def expect(self) -> None:
-        """Have the calls wait for `start`: an app's jobs can start before it runs."""
-        self._runs = [each._expect() for each in self._services]  # noqa: SLF001 (its own module's)
+    def _new_runs(self) -> dict[Service[Any], _Run[Any]]:
+        return {each: _Run(each.__name__, each._block, self) for each in self._services}  # noqa: SLF001 (its own module's)
+
+    def _run_of(self, service: Service[ValueT]) -> _Run[ValueT] | None:
+        """Get the run of `service` that the calls ask, or None if the app doesn't have it."""
+        run: _Run[ValueT] | None = self._runs.get(service)
+        return run
 
     def start(self) -> None:
-        """Start them, without waiting for their setups."""
-        for each in self._services:
-            run = each._start()  # noqa: SLF001 (its own module's)
-            if run not in self._runs:  # else expected
-                self._runs.append(run)
+        """Start them, without waiting for their setups; `RuntimeError` if they already run."""
+        runs = self._runs
+        if any(run.has_started and not run.is_over for run in runs.values()):
+            msg = "The services of this app already run: stop them before starting them again"
+            raise RuntimeError(msg)
+        # a server that starts again, or an app stopped before it started
+        if any(run.has_started or run.is_over for run in runs.values()):
+            runs = self._runs = self._new_runs()
+        started: list[_Run[Any]] = []
+        try:
+            for run in runs.values():
+                run.thread.start()
+                started.append(run)
+        except BaseException:  # e.g. no thread left: none of them is left running
+            _stop(started)
+            raise
 
     def cancel(self) -> None:
         """Ask the services to stop, without waiting."""
-        for run in self._runs:
+        for run in self._runs.values():
             run.cancel()
 
     def stop(self) -> None:
-        """Stop the services, and wait for them a few seconds; log those that don't end."""
-        self.cancel()
-        self._join(_STOP_SECONDS)
-        if any(run.thread.is_alive() for run in self._runs):
-            for run in self._runs:
-                run.cancel_jobs()
-            # e.g. a program that ignores the signal to stop
-            stop_running_processes()
-            self._join(_LAST_STOP_SECONDS)
-        for run in self._runs:
-            if run.thread.is_alive():
-                LOGGER.warning("The service %s doesn't stop: the app goes on without it", run.name)
-            run.become(_Stopped())  # also one that never started
-        self._runs.clear()
+        """Stop the services, and wait for them a few seconds; log those that don't end.
 
-    def _join(self, seconds: float) -> None:
-        deadline = time.monotonic() + seconds
-        for run in self._runs:
-            if run.has_started:
-                run.thread.join(max(deadline - time.monotonic(), 0))
+        The calls then raise `ServiceError`, until a next `start`.
+        """
+        _stop(list(self._runs.values()))
+
+
+def _stop(runs: Sequence[_Run[Any]]) -> None:
+    """Stop `runs`, and wait for them a few seconds; log those that don't end."""
+    for run in runs:
+        run.cancel()
+    _join(runs, _STOP_SECONDS)
+    if any(run.thread.is_alive() for run in runs):
+        for run in runs:
+            run.cancel_jobs()
+        # e.g. a program that ignores the signal to stop
+        stop_running_processes()
+        _join(runs, _LAST_STOP_SECONDS)
+    for run in runs:
+        if run.thread.is_alive():
+            LOGGER.warning("The service %s doesn't stop: the app goes on without it", run.name)
+        run.become(_Stopped())  # also one that never started
+
+
+def _join(runs: Sequence[_Run[Any]], seconds: float) -> None:
+    deadline = time.monotonic() + seconds
+    for run in runs:
+        if run.has_started:
+            run.thread.join(max(deadline - time.monotonic(), 0))

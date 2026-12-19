@@ -249,9 +249,17 @@ rule: the service's thread is the main thread of its jobs, as a toolkit's is for
   and `Task` work without a change, and code that takes a main view runs in a service.
   `Jobs._serve` empties the queue of its callbacks, and blocks while the queue is empty. The
   service follows shared databases as a session does (`Jobs.follows_others`).
-- **A run per start.** A `Service` only describes the work. Each start makes a `_Run` with its own
-  thread, phase, and calls. So a web server that starts again has a new run, and a stuck thread
-  left behind shares nothing with it.
+- **The app holds the runs.** A `Service` only describes the work: it holds no state. Each app has
+  a `RunningServices`, with a `_Run` per service: its own thread, phase, and calls. So two apps of
+  one process, such as two tests', share nothing. A start after a stop makes new runs: a web
+  server that starts again has its own, and a stuck thread left behind shares nothing with it.
+- **A job finds its app.** `owned_by` gives the jobs of the main views built in its block, on its
+  thread, the app's `RunningServices`. The app builds its main view in the block. The web builds
+  each session's main view there, also one woken from disk. A run builds its service's main view
+  there. `Service.call` reads them from its job. A main view built on another thread, or outside
+  the block, has no app. A job whose app doesn't have the service, or that no app built, asks the
+  block of `running_services` that runs it, else it gets a `ServiceError`. One block at a time
+  runs a service: such a job couldn't choose.
 - **The phase decides.** `_Starting` makes the calls wait, `_Ready` queues them, and `_Failed` and
   `_Stopped` refuse them. The phase changes under one `threading.Condition`, with the set of the
   calls that wait. `_Stopped` is final, and gives each of these calls an error.
@@ -263,8 +271,14 @@ rule: the service's thread is the main thread of its jobs, as a toolkit's is for
 - **The order of the end.** The web stops the services after it closes the sessions, also when a
   session fails to close. Qt and Textual ask them to stop first, then close the autosave and the
   model, and wait for the services last.
-- **Before the app runs.** On Qt and Textual, the app's own jobs can start as it is built. So the
-  application calls `RunningServices.expect` first: the calls then wait for a start to come.
+- **Before the app runs.** The runs exist from the app's build, in `_Starting`: a job that the
+  main view starts as it is built waits for `start`. A test starts them with the app's `with`
+  block. A job that waits for a service that no one started sets `Job._waits_for`, which the
+  `TimeoutError` of `Jobs.wait` names. An app dropped before a job asks its services leaves
+  nothing behind. A job that waits holds the runs until it is canceled.
+- **A start refused.** `RunningServices.start` refuses services that already run, before it starts
+  any. The web's lifespan then stops nothing: the services can be another server's of the same
+  app. A thread that fails to start stops those started before it.
 
 `tests/test_services.py` drives each order with events.
 

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Generic, Optional, Protocol, Te
 from urllib.parse import urlsplit
 
 import attrs
-from typing_extensions import TypedDict, TypeVarTuple, Unpack, overload, override
+from typing_extensions import Self, TypedDict, TypeVarTuple, Unpack, overload, override
 
 from composeui.core._files import cleanup_abandoned
 from composeui.core._views.base import _STREAM_HANDLER as VIEW_STREAM_HANDLER
@@ -27,7 +27,7 @@ from composeui.core._views.base import set_references
 from composeui.core._views.tables import take_filter_patterns
 from composeui.core.autosave import Autosave
 from composeui.core.client import ClientCapabilities, set_client
-from composeui.core.jobs import starting_study
+from composeui.core.jobs import owned_by, starting_study
 from composeui.core.reactivity import TRACE_LOGGER as REACTIVITY_LOGGER
 from composeui.core.reactivity import start_reactions
 from composeui.core.registry import RendererType, has_renderer
@@ -294,6 +294,15 @@ class Application(Generic[MainViewT]):
 
     The app builds its main view itself, so every backend takes the same arguments: a web
     app builds one per browser session.
+
+    A test, which has no `run`, starts the app's `services` in a ``with`` block::
+
+        with Application(build_main_view=AppView, services=[weather]) as app:
+            ...
+
+    Each app runs its own services. Once the app is built, a call to them waits for the block,
+    also from a job that the main view starts as it is built. At its end, the services stop as
+    they do when the app stops. A web test starts them with the test client instead.
     """
 
     #: the backend that shows the app, given by each backend's app (`current_backend`)
@@ -311,15 +320,15 @@ class Application(Generic[MainViewT]):
     ) -> None:
         #: the work outside any session, which the app starts as it runs (`Service`)
         self.services = services
+        # the app's own: its jobs' calls wait for their start
         self._running_services = RunningServices(services)
-        if self.has_one_session:
-            self._running_services.expect()  # before what follows starts jobs
         cleanup_abandoned()  # what a crash left: nothing else would remove it
         take_filter_patterns()  # a mistyped setting stops the app here, not at a first filter
         if self.backend is not None:
             _Running.backend = self.backend
         set_client(self._client())
-        self._main_view = build_main_view()
+        with owned_by(self._running_services):  # a job started as it is built asks them
+            self._main_view = build_main_view()
         self._args: argparse.Namespace | None = None
         self._parser = argparse.ArgumentParser()
         self._parser.add_argument("--debug", help="Run the app in debug mode", action="store_true")
@@ -376,6 +385,14 @@ class Application(Generic[MainViewT]):
     def render(self, renderer_type: RendererType) -> None:
         self._main_view.is_visible = True
         self._main_view.render(renderer_type)
+
+    def __enter__(self) -> Self:
+        """Start the app's services, for a test: see the class."""
+        self._running_services.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._running_services.stop()
 
     def run(self) -> None:
         self._args = self._parse_arguments()

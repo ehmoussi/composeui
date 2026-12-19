@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -558,6 +559,40 @@ class _LoggedModel(Model):
         raise OSError(msg)
 
 
+@service
+def _greeter(_context: ServiceContext) -> Iterator[str]:
+    yield "hello"
+
+
+class _GreeterApp(WebApplication[HelloMainView]):
+    """An app whose sessions ask its service as they open."""
+
+    def __init__(self) -> None:
+        super().__init__(build_main_view=HelloMainView, services=[_greeter])
+        self.answers: list[str] = []
+
+    @override
+    def setup_session(self, main_view: HelloMainView) -> None:
+        job: Job[str, None] = main_view.jobs.start(lambda job: _greeter.call(job, str.upper))
+        job.finished.connect(self.answers.append)
+
+
+def test_a_second_server_of_the_app_refused_leaves_the_first_one_s_service_running() -> None:
+    app = _GreeterApp()
+    first, second = app.create_starlette_app(), app.create_starlette_app()
+
+    with _Browser(first) as browser:
+        # its services are the app's, which the first server runs
+        with pytest.raises(RuntimeError, match="already run"), _Browser(second):
+            pass
+        browser.get("/")
+        deadline = time.monotonic() + 10
+        while len(app.answers) == 0 and time.monotonic() < deadline:  # its session's job ends
+            browser.get("/_composeui/jobs")
+
+    assert app.answers == ["HELLO"]
+
+
 def test_a_server_s_sessions_share_its_service_which_stops_after_them_and_starts_again() -> None:
     events: list[str] = []
 
@@ -587,8 +622,9 @@ def test_a_server_s_sessions_share_its_service_which_stops_after_them_and_starts
             for browser in [first, *(_Browser(web) for _ in range(sessions - 1))]:
                 browser.get("/")
                 answers = len(views)
-                while events.count("HELLO") < answers:  # its session's job ends
-                    browser.get("/_composeui/jobs")
+                deadline = time.monotonic() + 10
+                while events.count("HELLO") < answers and time.monotonic() < deadline:
+                    browser.get("/_composeui/jobs")  # until its session's job ends
 
     with pytest.raises(OSError, match="can't close"):  # what the stop of a session raises
         serve(sessions=1)
