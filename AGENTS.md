@@ -271,17 +271,31 @@ docs/            # user guide, examples guide, technical guide; Sphinx site (con
   the change needs and the behavior each one protects, and which documentation pages and
   `CHANGELOG.md` line it changes. For a bug fix, the plan is the cause that you found, the fix,
   and its test.
-- Write the plan so that the user can judge it: start in plain words with what changes for them,
-  what can go wrong, and what can't be checked before the merge. Compare it with the simplest
-  option, which can be to change nothing.
+- Write the plan so that the user can judge it without the code or the documentation in mind:
+  start in plain words with what changes for them, what can go wrong, and what can't be checked
+  before the merge. Compare it with the simplest option, which can be to change nothing.
+- Before the plan uses the name of a function, a class, a file or a rule, say in one line what
+  it does. Give an example for each change that the user must judge: a few lines of an app's
+  code, what the screen shows, or the same case before and after the change.
 - Once the user approves the plan, do all of it, tests and documentation included, without
   asking again. Ask again only when the work must leave the plan: another design, or a test or
   a page to delete.
-- Before you report the work done, review the branch's whole diff (`git diff origin/main...`),
-  not only the last step, with the skills that apply to it. A skill applies when the diff
-  changes what its description names, such as `state-machines` for a job or a timer, or
-  `web-security` for a route. Skip the others, even on a large diff. Fix what the review finds
-  in the commit that it belongs to, and say which skills you applied.
+- Before you report the work done, start subagents to review the branch's whole diff
+  (`git diff origin/main...`), not only the last step. Give each subagent the diff and its
+  task, not your conclusions, so that it does not only confirm them:
+  - **One subagent per skill that applies, except `documentation-style`.** A skill applies
+    when the diff changes what its description names, such as `state-machines` for a job or a
+    timer, or `web-security` for a route. Skip the others, even on a large diff.
+  - **One subagent for the documentation, also when the diff changes no documentation.** It
+    searches `README.md`, `docs/`, the docstrings, `docs/_site/llms.txt`,
+    `docs/_site/skills/composeui/SKILL.md`, `CHANGELOG.md`, `ROADMAP.md`, this file and
+    `.agents/skills/` for each name and behavior that the diff changes. It reports the text
+    that no longer matches the code. It applies the `documentation-style` skill to the text
+    that it reads.
+- Check each finding in the code before you act on it: a subagent can be wrong. Fix the true
+  ones in the commit that they belong to. Run the subagents again when a fix changes behavior
+  or adds code that they did not review. Report which subagents ran, what you fixed, and which
+  findings you rejected, with the reason.
 
 ## Testing
 
