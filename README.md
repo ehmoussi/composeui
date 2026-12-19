@@ -133,10 +133,9 @@ to serve it to other users, read
 4. Run the example apps, in the order of the
    [examples guide](https://ehmoussi.github.io/composeui/examples-guide.html#where-to-start).
    The first,
-   [`src/examples/pipeform.py`](https://github.com/ehmoussi/composeui/blob/main/src/examples/pipeform.py),
-   has forms, radio groups, a check box, a read-only table, checks, and a File menu that
-   saves and opens:
-   `uv run python -m examples.pipeform --backend qt`, or `textual`, or `web`.
+   [`src/examples/earthquakes/dashboard.py`](https://github.com/ehmoussi/composeui/blob/main/src/examples/earthquakes/dashboard.py),
+   is a dashboard of the world's earthquakes, with filters, metrics, a map, charts, and a large
+   table: `uv run python -m examples.earthquakes.dashboard --backend qt`, or `textual`, or `web`.
 
 ## Build with your coding agent
 

@@ -4,14 +4,15 @@ The example apps in [`src/examples/`](../src/examples/) show ComposeUI's feature
 complete apps. This guide says what each example shows, and how to run it. Each section
 has a screenshot of the example on each backend that shows it. The
 [user guide](user-guide.md) explains each feature. The examples live in the repository.
-The [Kelmarsh dashboard](#kelmarsh-wind-farm) and [study](#kelmarsh-wind-farm-study) also run
-as standalone scripts.
+The [earthquakes dashboard](#world-earthquakes), the [Kelmarsh dashboard](#kelmarsh-wind-farm)
+and its [study](#kelmarsh-wind-farm-study) also run as standalone scripts.
 
 ## Contents
 
 - [Run an example](#run-an-example)
 - [Overview](#overview)
 - [Where to start](#where-to-start)
+- [World earthquakes](#world-earthquakes)
 - [Kelmarsh wind farm](#kelmarsh-wind-farm)
 - [Kelmarsh wind farm study](#kelmarsh-wind-farm-study)
 - [Pipe form](#pipe-form)
@@ -50,6 +51,7 @@ options, such as `--language` and `-f FILE`.
 
 | Example | Default backend | Shows |
 | --- | --- | --- |
+| [`earthquakes/dashboard.py`](../src/examples/earthquakes/dashboard.py) | web | The world's earthquakes of a year: dashboard filters, metrics, a map, a histogram, a line chart, and a large table exported as CSV |
 | [`kelmarsh.py`](../src/examples/kelmarsh.py) | web | Wind and power measurements, dashboard filters, metrics, three charts, a turbine map, a table, and a CSV download |
 | [`kelmarsh_study.py`](../src/examples/kelmarsh_study.py) | web | Dashboard pages, anomaly review, a record table with details and actions, a form dialog, SQLite studies, and a French translation |
 | [`pipeform.py`](../src/examples/pipeform.py) | web | Forms and their checks, pages, a menu, a confirm dialog, Markdown help, a French translation |
@@ -75,9 +77,9 @@ The tests in [`tests/`](../tests/) also run these examples, as
 
 ## Where to start
 
-Start with the [Kelmarsh wind farm](#kelmarsh-wind-farm) to see how to turn a dataframe into a
-dashboard. Continue with the [Kelmarsh wind farm study](#kelmarsh-wind-farm-study) to add
-pages and save the user's work.
+Start with [World earthquakes](#world-earthquakes) to see how to turn a dataframe into a
+dashboard. The [Kelmarsh wind farm](#kelmarsh-wind-farm) is another dashboard, and the
+[Kelmarsh wind farm study](#kelmarsh-wind-farm-study) adds pages to it and saves the user's work.
 
 Read the examples in this order. Each one adds a few features to the ones before it:
 
@@ -108,6 +110,62 @@ The other examples each show one topic:
   its camera.
 - [Web hello](#web-hello): an app that only the web shows.
 - [Textual demo](#textual-demo): an app in a terminal.
+
+## World earthquakes
+
+[`earthquakes/dashboard.py`](../src/examples/earthquakes/dashboard.py) shows the earthquakes of
+magnitude 2.5 or more recorded worldwide in 2025. Select a magnitude range, a period, a depth
+range, and the event types in the sidebar. The script has 180 lines.
+
+From the repository root, select the extra for the backend you want to run.
+
+```bash
+uv run --extra web python -m examples.earthquakes.dashboard
+uv run --extra pyside6 python -m examples.earthquakes.dashboard --backend qt
+uv run --extra tui python -m examples.earthquakes.dashboard --backend textual
+```
+
+From a copy of the `earthquakes` folder, run one of these commands in it. uv installs the
+dependencies declared in the script, and the ComposeUI revision that its metadata names.
+
+```bash
+uv run dashboard.py
+uv run --with "composeui[pyside6]" dashboard.py --backend qt
+uv run --with "composeui[tui]" dashboard.py --backend textual
+```
+
+The [sample](../src/examples/earthquakes/earthquakes-sample.parquet) has 29,339 events from the
+catalogue of the U.S. Geological Survey (USGS). Most are earthquakes. The others are mining
+explosions, explosions, landslides, other events, and a volcanic eruption. Keep it beside the
+script, so that the script doesn't download it. If the sample is absent, the script
+reads it from the repository on GitHub.
+[`scripts/earthquakes_sample.py`](../scripts/earthquakes_sample.py) wrote it from the
+[USGS earthquake catalogue](https://earthquake.usgs.gov/fdsnws/event/1/). USGS data is in the
+public domain.
+
+The metrics show the number of events, the strongest magnitude, and the median depth. The map
+shows the 5,000 strongest events of the selection at most. So each change of a filter sends the
+map a limited number of points. The histogram counts the magnitudes in bins of 0.5.
+A line chart counts the events of each day.
+
+The table holds the rows that match the sidebar filters. It shows each time to the second, and
+each number with a fixed count of decimals. A click on a column's header sorts the rows, and a
+change of a filter keeps the order. Its search and filter bar narrows them, and **Export CSV**
+writes the rows that it shows, each value in full.
+
+Textual shows the dashboard without the map. On the web and Qt, the map's street tiles use an
+internet connection.
+
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![Earthquakes on the web](images/earthquakes_dashboard-web.png) | ![Earthquakes on Qt](images/earthquakes_dashboard-qt.png) | ![Earthquakes on Textual](images/earthquakes_dashboard-textual.png) |
+
+It shows [filters of a frame's columns](user-guide/dashboards.md#filters-of-a-frames-columns),
+[data shared by the sessions](user-guide/threads.md#data-shared-by-the-sessions),
+[a frame in a table](user-guide/dashboards.md#a-frame-in-a-table) and its
+[Export CSV](user-guide/tables.md#cells-selection-copy-and-export),
+[a map](user-guide/maps.md), a [histogram](user-guide/charts.md#histograms), and a
+[line chart on dates](user-guide/charts.md#dates-and-times).
 
 ## Kelmarsh wind farm
 

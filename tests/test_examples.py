@@ -29,9 +29,13 @@ def _guide_backends() -> Iterator[tuple[str, str]]:
     """Get each example's module and default backend, as the guide's overview lists them."""
     overview = _GUIDE.read_text(encoding="utf-8").split("## Overview", 1)[1].split("\n## ", 1)[0]
     for match in re.finditer(
-        r"^\| \[`(\w+)\.py`\]\([^)]*\) \| ([\w ]+) \|", overview, re.MULTILINE
+        r"^\| \[`([\w/]+)\.py`\]\([^)]*\) \| ([\w ]+) \|", overview, re.MULTILINE
     ):
-        yield match[1], match[2].removesuffix(" only")  # "web only": `WebApplication`
+        # a module of `examples`, or of one of its theme's folders, such as `earthquakes/`
+        yield (
+            match[1].replace("/", "."),
+            match[2].removesuffix(" only"),
+        )  # "web only": `WebApplication`
 
 
 @pytest.mark.parametrize(("module", "backend"), list(_guide_backends()))

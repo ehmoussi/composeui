@@ -28,6 +28,10 @@ backends' modules included, can change in any release without an entry here.
   as `MainView()`. When a job waits for a service that no block started, the `TimeoutError` of
   `jobs.wait()` names the service. At its end, each block raises one `ServiceError` that names each
   service whose setup still fails, or whose function failed after its `yield`.
+- The world earthquakes example filters a year of USGS events by magnitude, period, depth, and
+  type, and shows metrics, a map, a histogram, a daily chart, and a table exported as CSV. It
+  includes a Parquet sample, so that it needs no download, and runs with uv as a standalone
+  script.
 
 ### Changed
 

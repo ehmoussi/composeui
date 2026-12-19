@@ -86,7 +86,7 @@ IMPORTING_EXAMPLES = [
     *EXAMPLES,
     *(
         pytest.param(path.read_text(encoding="utf-8"), id=path.relative_to(ROOT).as_posix())
-        for path in sorted((ROOT / "src" / "examples").glob("*.py"))
+        for path in sorted((ROOT / "src" / "examples").glob("**/*.py"))
     ),
 ]
 
@@ -264,8 +264,12 @@ def _sections(text: str) -> dict[str, str]:
 
 
 EXAMPLES_GUIDE = DOCS / "examples-guide.md"
+#: each app's path in `src/examples` without `.py`: a module, or a module of a theme's folder;
+#: every module of a theme's folder is an app, with its own row in the examples guide
 EXAMPLE_APPS = sorted(
-    path.stem for path in (ROOT / "src" / "examples").glob("*.py") if path.stem != "__init__"
+    path.relative_to(ROOT / "src" / "examples").with_suffix("").as_posix()
+    for path in (ROOT / "src" / "examples").glob("**/*.py")
+    if path.stem != "__init__"
 )
 
 
@@ -276,6 +280,7 @@ def test_each_example_has_its_row_section_and_screenshots_in_the_examples_guide(
     text = EXAMPLES_GUIDE.read_text(encoding="utf-8")
     link = f"[`{example}.py`](../src/examples/{example}.py)"
     code = (ROOT / "src" / "examples" / f"{example}.py").read_text(encoding="utf-8")
+    module, stem = example.replace("/", "."), example.replace("/", "_")
     default = re.search(r"default_backend=RendererType\.(\w+)", code)
     row = re.search(rf"^\| {re.escape(link)} \| ([\w ]+) \|", text, re.MULTILINE)
     backend = "web" if default is None else default[1].lower()
@@ -286,7 +291,9 @@ def test_each_example_has_its_row_section_and_screenshots_in_the_examples_guide(
         section for section in _sections(text).values() if section.lstrip().startswith(link)
     ]
     commands = re.findall(
-        rf"^uv run (?:--extra [\w-]+ )?python -m examples\.{example}\b.*$", section, re.MULTILINE
+        rf"^uv run (?:--extra [\w-]+ )?python -m examples\.{re.escape(module)}\b.*$",
+        section,
+        re.MULTILINE,
     )
     assert commands != []
     # A command without an extra follows the guide's shared installation instructions.
@@ -299,7 +306,7 @@ def test_each_example_has_its_row_section_and_screenshots_in_the_examples_guide(
         else:
             selected = re.search(r"--backend (\w+)", command.partition("#")[0])
             assert extra[1] == extras[backend if selected is None else selected[1]]
-    screenshots = re.findall(rf"\]\((images/{example}-\w+\.png)\)", section)
+    screenshots = re.findall(rf"\]\((images/{stem}-\w+\.png)\)", section)
     assert screenshots != []
     assert [image for image in screenshots if not (DOCS / image).is_file()] == []
 
