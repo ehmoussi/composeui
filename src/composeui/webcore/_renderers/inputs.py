@@ -592,7 +592,8 @@ def _date_field_html(
     calendar_id = f"{field_id}-calendar"
     field_vals = Html(" hx-vals='{}'").format(json.dumps(dict(vals))) if vals else Markup()
     return (
-        # daisyUI's field around both, its colors, focus ring and invalid border theirs
+        # daisyUI's field around both, its colors and invalid border theirs, the focus outline
+        # ours (css/app.css)
         Html(
             '<div {root_attributes} class="input relative w-full pe-1">'
             '<input id="{field_id}-field"{row_attributes}'
