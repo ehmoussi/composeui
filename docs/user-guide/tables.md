@@ -644,7 +644,7 @@ class StudiesTableView(RecordTableView[Study]):
 
     def _delete_results(self) -> None:
         row = self.menu_row
-        if row is not None:  # None: its row is gone since
+        if row is not None:  # None when the row is gone since the menu opened
             records = list(self.records)
             records[row] = attrs.evolve(records[row], has_results=False)
             self.records = records

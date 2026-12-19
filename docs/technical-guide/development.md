@@ -392,8 +392,9 @@ uv sync --group dev --group docs --all-extras
   without a change to `docs/widgets.md`.
 - **A warning fails the build**, as a broken link or a docstring that autodoc cannot read.
 - **`tests/test_docs.py` checks examples and navigation:** that the examples import only public
-  names and run, that the contents lists and `llms.txt` follow the pages, that the README's
-  links have a target, and the Markdown's form. Read its tests for the full list.
+  names and run, that a result shown in a comment matches the value of its line, that the
+  contents lists and `llms.txt` follow the pages, that the README's links have a target, and
+  the Markdown's form. Read its tests for the full list.
 - **The screenshots of the examples are taken by a script.** `make screenshots` runs
   `docs/screenshots.py`, which writes `docs/images/<example>-<backend>.png` for Qt,
   Textual, and the web, in the light theme. The script sets each example up first, for
