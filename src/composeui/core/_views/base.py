@@ -619,9 +619,46 @@ def view_fields(cls: type) -> tuple[attrs.Attribute[Any], ...]:
     return fields
 
 
+def _base_fields(cls: type) -> dict[str, attrs.Attribute[Any]]:
+    """Get each field of the `attrs` bases of `cls`, by name, from the nearest base that has it."""
+    found: dict[str, attrs.Attribute[Any]] = {}
+    for base in cls.__mro__[1:]:
+        for field in getattr(base, "__attrs_attrs__", ()):
+            found.setdefault(field.name, field)
+    return found
+
+
+def _inherit_redeclared(cls: type, fields: list[Any]) -> list[Any]:
+    """Give a field redeclared in `cls` the settings of its base's that it doesn't give.
+
+    A redeclaration only changes the default, as ``row_menu: Optional[Menu] = child(...)``
+    does: `attrs` would otherwise drop the base's validator, hooks and tags, such as a
+    frozen field becoming settable, or `OMIT` data that a study saves.
+    """
+    bases = _base_fields(cls)
+    kept = []
+    for field in fields:
+        base = None if field.inherited else bases.get(field.name)
+        if base is not None:
+            own = field.validator
+            validator = base.validator if own is None else own
+            if own is not None and base.validator is not None:
+                validator = attrs.validators.and_(base.validator, own)
+            # a signal's factory is its own field's: the base's would make the base's signal
+            metadata = {k: v for k, v in base.metadata.items() if k != _LAZY_SIGNAL}
+            field = field.evolve(  # noqa: PLW2901 (the field, replaced by its changed copy)
+                validator=validator,
+                converter=base.converter if field.converter is None else field.converter,
+                on_setattr=base.on_setattr if field.on_setattr is None else field.on_setattr,
+                metadata={**metadata, **field.metadata},
+            )
+        kept.append(field)
+    return kept
+
+
 def _fix_collections_on_set(_cls: type, fields: list[Any]) -> list[Any]:
     """Run `_fix_collections` first among the hooks of each field that has hooks of its own."""
-    fields = _lazy_signals_on_set(_cls, fields)
+    fields = _lazy_signals_on_set(_cls, _inherit_redeclared(_cls, fields))
     fixed = []
     for field in fields:
         hooks = field.on_setattr
@@ -654,6 +691,10 @@ def define_view(
     `attrs.define`. The fields are keyword-only. Hooks of its own (``on_setattr``) run
     after the validators, before the renderer hears the change. A field whose default makes
     a `Signal` makes it on its first read, and its `repr` leaves it out.
+
+    A field that a subclass declares again keeps the validator, converter, hooks and metadata
+    of its base's field. Those that it gives replace them, except a validator, which runs
+    after the base's, and the metadata, which adds to the base's.
 
     `renderer_key` names the renderer that shows the view, for a view that a package outside
     ComposeUI adds with its renderers (see `composeui.core.registry`).
