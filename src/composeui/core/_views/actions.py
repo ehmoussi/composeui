@@ -167,7 +167,8 @@ class MenuButtonView(View):
     default_stretch = 0
 
     text: str = attrs.field(default="", metadata={UI_TEXT: True})
-    variant: ButtonVariant = attrs.field(default=ButtonVariant.SECONDARY)
+    #: how much the button stands out: the app's setup, not study data
+    variant: ButtonVariant = attrs.field(default=ButtonVariant.SECONDARY, metadata={OMIT: True})
 
 
 @define_view

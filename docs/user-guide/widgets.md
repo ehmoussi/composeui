@@ -1171,8 +1171,7 @@ ComposeUI checks the condition again when a view field or a task's state that it
 `enabled_if`, the button owns its `is_enabled`: the app doesn't set it.
 
 It is a [button](#buttons) too: its `variant` is `SECONDARY` by default, and `clicked` emits
-before the file is made. The state saves its `variant`, not the other fields, which the app's
-code sets.
+before the file is made. A study saves none of its own fields: the app's code sets them.
 
 To give a file without a button, call the main view's `download(filename, content, media_type)`,
 for example from a job's `finished` callback, not from the job function. While no backend
@@ -1356,8 +1355,8 @@ a position and not an amount, for example a balance from -1 to 1. The track then
 on both sides of the handle. On Qt, a style that never fills the track, such as `Windows`, looks
 the same with both values.
 
-A study saves `value`, `minimum`, `maximum`, `step`, and `is_filled`. So a study opens with the
-range that it was saved with, even when the app sets the range from its data.
+A study saves `value`, `minimum`, `maximum`, and `step`, not `is_filled`. So a study opens with
+the range that it was saved with, even when the app sets the range from its data.
 
 ### Decimal slider
 

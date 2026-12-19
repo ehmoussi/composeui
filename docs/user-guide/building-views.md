@@ -985,7 +985,8 @@ otherwise:
   [dialog](organizing-the-window.md#dialogs).
 - **Layout:** the sizes of [resizable panes](organizing-the-window.md#resizable-panes), and whether
   the [sidebar](organizing-the-window.md#sidebar) is retracted.
-- **The app's setup:** class variables, the `icon` of an
+- **The app's setup:** class variables, the `variant` of a [button](widgets.md#buttons), the
+  `is_filled` of a [slider](widgets.md#slider), the `icon` of an
   [action](organizing-the-window.md#toolbars), the `extensions` of a
   [file path input](widgets.md#file-path-input), and the `cell_widgets` and `cell_styles` of
   a [table](tables.md#a-table-of-records). The `header_groups` and `row_headers` of a table

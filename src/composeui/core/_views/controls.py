@@ -119,8 +119,8 @@ class SliderMixin:
     #: the last step, if ``maximum - minimum`` is not a whole number of steps, falls short of it
     maximum: int = attrs.field(default=100, validator=[_check_steps])
     step: int = attrs.field(default=1, validator=[_check_step, _check_steps])
-    #: the track is filled up to the handle
-    is_filled: bool = attrs.field(default=True)
+    #: the track is filled up to the handle, the app's setup: not study data
+    is_filled: bool = attrs.field(default=True, metadata={OMIT: True})
     #: the user moved the handle; not emitted when `value` is set in code
     value_changed: Signal[int] = attrs.Factory(Signal[int])
 
@@ -194,8 +194,8 @@ class FloatSliderMixin:
     #: the last step, if ``maximum - minimum`` is not a whole number of steps, falls short of it
     maximum: float = attrs.field(default=1.0, validator=[_check_finite, _check_steps])
     step: float = attrs.field(default=0.1, validator=[_check_finite, _check_step, _check_steps])
-    #: the track is filled up to the handle
-    is_filled: bool = attrs.field(default=True)
+    #: the track is filled up to the handle, the app's setup: not study data
+    is_filled: bool = attrs.field(default=True, metadata={OMIT: True})
     #: the user moved the handle; not emitted when `value` is set in code
     value_changed: Signal[float] = attrs.Factory(Signal[float])
 
@@ -484,7 +484,8 @@ class ButtonView(View):
     default_stretch = 0
 
     text: str = attrs.field(default="", metadata={UI_TEXT: True})
-    variant: ButtonVariant = attrs.field(default=ButtonVariant.PRIMARY)
+    #: how much the button stands out: the app's setup, not study data
+    variant: ButtonVariant = attrs.field(default=ButtonVariant.PRIMARY, metadata={OMIT: True})
     #: an image file's path; set by the app, not study data, as `ActionView.icon`
     icon: Optional[str] = attrs.field(default=None, metadata={OMIT: True})
     #: whether the icon shows without the text; the text shows while there is no icon
@@ -525,7 +526,8 @@ class DownloadView(ButtonView):
         self._follow_allowed()  # None too: the button is then enabled while no file is made
         return cast("Optional[Callable[[], bool]]", notify_renderer(self, attribute, enabled_if))
 
-    variant: ButtonVariant = attrs.field(default=ButtonVariant.SECONDARY)
+    #: how much the button stands out: the app's setup, not study data
+    variant: ButtonVariant = attrs.field(default=ButtonVariant.SECONDARY, metadata={OMIT: True})
     #: the name offered for the file, unless `content` returns a `DownloadedFile`
     filename: str = attrs.field(default="download", metadata={OMIT: True})
     #: what the file holds, e.g. "text/csv"; guessed from `filename` when None
@@ -673,7 +675,8 @@ class DialogButtonView(ButtonView):
 
     _renderer_key = "dialog_button"
 
-    variant: ButtonVariant = attrs.field(default=ButtonVariant.SECONDARY)
+    #: how much the button stands out: the app's setup, not study data
+    variant: ButtonVariant = attrs.field(default=ButtonVariant.SECONDARY, metadata={OMIT: True})
     #: whether clicking it closes the dialog
     closes: bool = attrs.field(default=False)
     #: whether it runs the dialog's checks first, and waits for them to pass
