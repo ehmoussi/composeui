@@ -169,6 +169,24 @@ When an example changes what it shows, update its section, its row, and its scre
 module docstring of each example is the first source for what it shows: check it against the code.
 Do not document an example that is not committed.
 
+## Write a changelog line
+
+A change that users see gets a line under "Unreleased" in `CHANGELOG.md`. Read the whole
+"Unreleased" section before you write it:
+
+- **Change the line of a feature that is not released yet.** When "Unreleased" already has a
+  line for the feature, change that line. Do not add a line that corrects or contradicts it:
+  users never saw the first version.
+- **Put the line in its subsection.** "Added" holds what is new, "Changed" what works in
+  another way, and "Fixed" what was wrong. A change that can break an app goes in "Changed",
+  even when it comes with a new feature, such as a field whose type changes. A removal goes in
+  "Changed" too: this file has no "Removed" or "Deprecated" subsection.
+- **Say each change once.** When two lines of "Unreleased" describe the same case, read the
+  code and keep one true line.
+- **Put the line next to a line on the same topic, not first.** Two pull requests that each
+  add a line at the top of a subsection conflict, and the one that merges second needs a rebase
+  and a new CI run.
+
 ## Write clear technical English
 
 - Write short sentences. Give each sentence one main idea.
