@@ -222,6 +222,13 @@ these items need.
 
 - **Points that carry data** (Now). A color taken from a value, with a `ColorScale` and its
   legend, a size, and a text shown on hover. For example, wind turbines colored by availability.
+- **Dense points** (Next). Points that overlap get darker where they are dense, on Qt too, and
+  the app sets their opacity and radius. Today Qt fills every point as one shape, so thousands
+  of earthquakes along a fault show as a solid line.
+- **A world map centered on the Pacific** (Next). When the points cover almost every longitude,
+  the largest gap that the fit removes can fall anywhere. The 5,000 strongest earthquakes of
+  2025 center on longitude 33°, and the Pacific Ring of Fire splits between both edges. The app
+  picks the longitude where the map cuts.
 - **Picking points** (Now). A click on a point emits that point, not only its coordinates. The
   points selected show on the map, so that a map and a table can share one selection.
 - **A map updated in place** (Now). On the web, new points replace the old ones in the map shown,
@@ -234,6 +241,10 @@ these items need.
 - **Lines** (Next). Paths such as GPS tracks, networks or delivery rounds, colored by value.
 - **Other tile servers** (Next). The app gives the address of its tiles and their attribution,
   for a company's own server or a network without internet access.
+- **A map without tiles** (Next). The coasts and borders of the countries, from a small GeoJSON
+  file that ComposeUI ships, drawn under the points with no network request. For screenshots,
+  tests, and apps that run without internet access, where `tiles=False` shows only the points.
+  It draws GeoJSON as "Areas colored by value" does, and comes after it.
 - **Very large sets of points** (When needed). The web sends the coordinates as binary data, not
   JSON. First measure from how many points it helps, and what Qt can draw.
 
