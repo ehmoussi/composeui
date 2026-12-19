@@ -31,6 +31,9 @@ backends' modules included, can change in any release without an entry here.
   scroll when the user selects or expands a node.
 - `MarkdownView.max_height` sets the most height of a Markdown text, in pixels, on every backend.
   The view scrolls the rest of its text, with the mouse, or with the keys once it has the focus.
+- `TextEditorView.height` sets the height of a text editor's text, in pixels, on every backend,
+  as `ConsoleView.height` does for a console. An editor that fills the window or is enlarged
+  takes the room it gets.
 - `Application` starts the app's services in a `with` block, for a test, which has no `run`:
   `with Application(..., services=[...]) as app:`. `running_services(...)`, from
   `composeui.core.services`, starts services for the jobs of a main view that no app built, such

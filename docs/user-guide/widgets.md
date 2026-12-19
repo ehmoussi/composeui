@@ -229,6 +229,12 @@ class StudyView(MainView):
   text in UTF-8, and the status bar says so. On Qt and Textual, "Save as" calls it. On the web,
   the browser downloads the text, so `export_text` doesn't run and the status bar says nothing.
   `texts["save"]` and `texts["copy"]` name the controls, "Save as" and "Copy all" by default.
+- **Height.** `height` sets the height of the text in pixels, such as
+  `child(TextEditorView, height=600)`. Textual makes it a number of rows, of about 16 pixels each.
+  Without a height, Qt and Textual give the text the height that the other views leave, and the
+  web shows 24rem, which the user can resize. The web keeps at least 8rem. A study does not save
+  the height. To give the editor the window's height on every backend, see
+  [Fill the window's height](building-views.md#fill-the-windows-height).
 - **Enlarge.** With `can_enlarge=True`, the user enlarges the editor to the whole window to read
   or edit a long file, then puts it back. In the text, the first Escape keeps its role (see
   "Indents"), and a second Escape puts the editor back. In a read-only text, or in an empty

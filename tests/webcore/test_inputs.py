@@ -24,11 +24,12 @@ from composeui.webcore.session import WebSession
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import (
     UnsupportedEventError,
+    WebRenderer,
     handle_event,
     render_dirty,
 )
 from tests.bookings import BookingMainView
-from tests.deck import EXPORT, DeckMainView
+from tests.deck import DECK_HEIGHT, EXPORT, DeckMainView, SizedDeckMainView
 from tests.hours import HoursMainView
 from tests.leftpages import LeftPagesMainView
 from tests.memory import MemoryMainView
@@ -578,3 +579,23 @@ def test_number_and_date_fields_take_a_cleared_value_and_report_a_date_once() ->
 
     assert changes == [None]
     assert hours.form.opening.value is None
+
+
+def test_a_text_editor_s_body_takes_its_height() -> None:
+    view = SizedDeckMainView()
+    view.render(RendererType.WEB)
+    renderer = view.deck.renderer
+    assert isinstance(renderer, WebRenderer)
+
+    assert f'style="height: {DECK_HEIGHT}px"' in _editor_body(renderer.to_html())
+
+    view.deck.height = None
+
+    assert "style" not in _editor_body(renderer.to_html())
+
+
+def _editor_body(markup: str) -> str:
+    """Get the opening tag of a text editor's body, which holds its lines and its text."""
+    match = re.search(r'<div class="cui-editor-body"[^>]*>', markup)
+    assert match is not None
+    return match.group()

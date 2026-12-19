@@ -196,6 +196,11 @@ class ComposeTextEditorBox(Enlargeable, Vertical):
             yield self.save
         yield self.editor
 
+    def set_text_height(self, rows: int | None) -> None:
+        """Make the text `rows` rows tall, under its bar; None: the room it's given."""
+        self.styles.height = None if rows is None else "auto"
+        self.editor.styles.height = rows
+
     def show_position(self, text: str) -> None:
         """Write the caret's place in `text`'s words, e.g. "Line {line}, column {column}"."""
         self._position_text = text

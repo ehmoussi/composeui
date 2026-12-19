@@ -46,6 +46,7 @@ from composeui.textualcore.widgets.composefiltertable import ComposeFilterBar
 from composeui.textualcore.widgets.composeformdialog import ComposeFormDialog
 from composeui.textualcore.widgets.composesplitter import ComposeSplitter, SplitterHandle
 from composeui.textualcore.widgets.composetabbedcontent import ComposeTabbedContent
+from composeui.textualcore.widgets.composetexteditor import ComposeTextEditorBox
 from composeui.textualcore.widgets.composetoolbar import ComposeToolbarButton
 from examples.pipeform import PipeMainView
 from tests.expander import RecordMainView
@@ -53,6 +54,7 @@ from tests.filling import (
     CONSOLE_HEIGHT,
     LEAST_HEIGHT,
     LEAST_ROUTES,
+    FilledNotesMainView,
     LeastLogMainView,
     LeastMainView,
     LogMainView,
@@ -977,6 +979,21 @@ async def test_a_console_that_fills_takes_the_screen_s_spare_rows_past_its_own()
         view.log.height = CONSOLE_HEIGHT
         await pilot.pause()
         assert box.log_view.size.height > 30
+
+
+@pytest.mark.asyncio
+async def test_a_text_editor_that_fills_takes_the_screen_s_spare_rows_past_its_own() -> None:
+    view = FilledNotesMainView()
+    app = _app_of(view)
+    box = _widget(view.notes)
+    assert isinstance(box, ComposeTextEditorBox)
+
+    async with app.run_test(size=(80, 40)) as pilot:
+        await _wait_until(pilot, lambda: box.editor.size.height > 30)
+
+        view.notes.height = CONSOLE_HEIGHT // 2
+        await pilot.pause()
+        assert box.editor.size.height > 30
 
 
 async def _check_least_height(view: MainView, log: ConsoleView) -> None:

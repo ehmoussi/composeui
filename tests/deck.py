@@ -46,6 +46,24 @@ class EnlargeDeckMainView(DeckMainView):
     )
 
 
+#: the height of `SizedDeckMainView`'s text, in pixels: over the web's 24rem, 384 pixels, and
+#: 30 of a terminal's lines
+DECK_HEIGHT = 480
+
+
+@define_view
+class SizedDeckMainView(DeckMainView):
+    """The file in a text editor of its own height, that the user can enlarge."""
+
+    deck: TextEditorView = child(
+        TextEditorView,
+        text=EXPORT,
+        export_filename="study.export",
+        can_enlarge=True,
+        height=DECK_HEIGHT,
+    )
+
+
 @define_view
 class ReadOnlyEnlargeDeckMainView(DeckMainView):
     """The file, read only, in a text editor that the user can enlarge."""
