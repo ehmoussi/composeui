@@ -42,6 +42,7 @@ if TYPE_CHECKING:
 
     from composeui.core.model import Model
     from composeui.core.renderer import Renderer, RendererContainer
+    from composeui.core.services import RunningServices
     from composeui.core.view import ActionView, ButtonView, LabelView, MainView, View
 
 __all__ = ["CalledInJobError", "Job", "JobCanceledError", "JobSlots", "Jobs", "Task"]
@@ -59,6 +60,8 @@ _CURRENT = threading.local()
 #: in a thread, `held`: how many turns on a database it holds (`sqlitemodel`), which another
 #: thread that it waits for could need
 TURNS = threading.local()
+#: the services of the app building a main view on this thread (`owned_by`)
+_OWNER = threading.local()
 
 #: seconds between two looks of a job waiting for a slot at whether it was canceled
 _SLOT_POLL = 0.1
@@ -95,6 +98,21 @@ class JobCanceledError(Exception):
     The job fails with it, as with any exception, but it's logged as information only:
     the user asked for it.
     """
+
+
+@contextlib.contextmanager
+def owned_by(services: RunningServices) -> Iterator[None]:
+    """Give the jobs of the main views built in the block, on this thread, the app's `services`.
+
+    For the app as it builds a main view: a job that the main view starts as it is built
+    finds them (`composeui.core.services.Service.call`).
+    """
+    previous = getattr(_OWNER, "services", None)
+    _OWNER.services = services
+    try:
+        yield
+    finally:
+        _OWNER.services = previous
 
 
 def current_job() -> Job[Any, Any] | None:
@@ -168,6 +186,11 @@ class Job(Generic[R, ProgressT]):
         self._over: list[Callable[[], None]] = []
         # started with the study (`starting_study`): what it gives isn't the user's change
         self._is_the_study_s = False
+        # set by its thread while it waits for what may never come, such as a service that
+        # no one started: `Jobs.wait` names it
+        self._waits_for: str | None = None
+        # the services of the app of its main view, which its calls ask (`Jobs._services`)
+        self._services: RunningServices | None = None
 
     @property
     def is_dropped(self) -> bool:
@@ -1256,6 +1279,8 @@ class Jobs:
 
     def __init__(self, main_view: MainView) -> None:
         self._main_view = weakref.ref(main_view)
+        # those of the app that built the main view, if one did (`owned_by`)
+        self._services: RunningServices | None = getattr(_OWNER, "services", None)
         self._model: weakref.ReferenceType[Model] | None = None
         #: True as the first job starts, False once the last one is over
         self.running_changed = Signal[bool]()
@@ -1395,6 +1420,7 @@ class Jobs:
 
     def _new_job(self, work: Callable[Concatenate[Job[R, ProgressT], P], R]) -> Job[R, ProgressT]:
         job: Job[R, ProgressT] = Job(self._hand_over)
+        job._services = self._services  # noqa: SLF001 (its jobs)
         job._is_the_study_s = threading.get_ident() in self._starting_study  # noqa: SLF001 (set by the jobs for the study's job)
         name = getattr(work, "__name__", "job")
         self._bind_signal(job.finished, f"{name}.finished")
@@ -1569,7 +1595,8 @@ class Jobs:
         that come after it wait for a later call. While no result comes, it checks `until()`
         every 50 ms: a job's thread can make it true, e.g. by setting an event.
         Raises `TimeoutError` if jobs are still running, or `until()` is still false, after
-        `timeout` seconds.
+        `timeout` seconds. The error names each service that a job waits for and that no one
+        started.
         """
         main_view = self._main_view()
         if main_view is not None and main_view.renderer is not None:
@@ -1594,10 +1621,22 @@ class Jobs:
                     msg = f"The condition is still false after {timeout} s"
                 else:
                     msg = f"{len(self._running)} jobs still running after {timeout} s"
-                raise TimeoutError(msg) from None
+                raise TimeoutError(msg + self._waiting_note()) from None
             self._catch_up()
             emit()
         self._catch_up()
+
+    def _waiting_note(self) -> str:
+        """Say what the jobs wait for that may never come, for `wait`'s `TimeoutError`."""
+        waiting = {job._waits_for for job in self._running}  # noqa: SLF001 (its jobs)
+        waits_for = sorted(what for what in waiting if what is not None)
+        if len(waits_for) == 0:
+            return ""
+        them = "it" if len(waits_for) == 1 else "them"
+        return (
+            f", waiting for {', '.join(waits_for)}, which no one started: in a test, start"
+            f" {them} with the app's `with` block, or a web app's test client"
+        )
 
     def _runs(self, job: Job[Any, Any]) -> bool:
         """Tell whether `job` is one of these jobs, and not over yet; on the main thread."""

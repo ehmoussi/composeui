@@ -208,8 +208,8 @@ class _Reloads:
             else:
                 acknowledge_changes()
                 return
-        # A new QApplication starts from the system's style, font and stylesheet. A service
-        # can't start again in this process until it has ended.
+        # A new QApplication starts from the system's style, font and stylesheet. The new app's
+        # services would run beside the previous app's, which end only with it.
         self._timer.stop()
         try:
             if run.model is not None and run.model is not self._run.model:

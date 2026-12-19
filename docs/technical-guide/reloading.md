@@ -61,7 +61,8 @@ On Qt, `--reload` works like this:
    (`acknowledge_changes`), and the supervisor keeps it running.
 6. **In a new process.** When the theme or ComposeUI's own code changes, the app exits after it
    saves the study. So does an app with [services](architecture.md#services), or one whose change
-   adds or removes one: a service can't start again in the process until the previous one ends. It
+   adds or removes one: the new app's services would run beside the previous app's, which end
+   only with it. It
    does the same when the new main view fails to show. It exits without the question on unsaved
    changes (`_quit_without_asking`). Qt 6's `QApplication.quit` closes the windows. If a window
    refuses to close, the app keeps running. The supervisor then starts a new child, which opens

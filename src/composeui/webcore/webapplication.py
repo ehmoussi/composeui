@@ -52,7 +52,7 @@ from composeui.core.application import (
     _add_reference_to_signals,
     take_allowed_hosts,
 )
-from composeui.core.jobs import starting_study, stop_running_processes
+from composeui.core.jobs import owned_by, starting_study, stop_running_processes
 from composeui.core.reactivity import start_reactions
 from composeui.core.registry import RendererType
 from composeui.core.reload import has_change_events
@@ -188,7 +188,7 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
     user_headers: UserHeaders | None = None,
     logout_url: str | None = None,
     notice_look: NoticeLook | None = None,
-    services: Sequence[Service[Any]] = (),
+    services: RunningServices | None = None,
     allowed_hosts: Iterable[str] = (),
 ) -> Starlette:
     """Create the Starlette app serving one main view per browser session.
@@ -203,9 +203,9 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
     seconds after the last answer, at most `MAX_COOKIE_AGE`: it holds the session's id and
     the browser's (`browser_id`). With `user_headers`, each request must name its user
     there, and each user gets sessions of their own (`MainView.user`). With `logout_url`,
-    the route of Log out sends the page there (`MainView.log_out`). The server runs `services`
-    for all its sessions. It answers only a request for ``localhost``, an IP address or a name of
-    `allowed_hosts` (`HostCheckMiddleware`).
+    the route of Log out sends the page there (`MainView.log_out`). The server runs `services`,
+    the app's, for all its sessions. It answers only a request for ``localhost``, an IP
+    address or a name of `allowed_hosts` (`HostCheckMiddleware`).
     """
     style_files = StyleFiles(style)
     # after the origin check, which refuses another site's request whoever its user
@@ -282,7 +282,9 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
             Middleware(_GZipMiddleware, minimum_size=1024, compresslevel=1),
         ],
         exception_handlers={DuplicatePostError: duplicate_post, FreedWidgetError: freed_widget},
-        lifespan=_lifespan(sessions, RunningServices(services), reloading=reloading),
+        lifespan=_lifespan(
+            sessions, RunningServices(()) if services is None else services, reloading=reloading
+        ),
     )
     app.state.sessions = sessions
     #: the headers that name each request's user, or None without a login
@@ -453,8 +455,10 @@ def _lifespan(
                 min(sessions.hibernation.idle / 2, _MAX_SWEEP_INTERVAL), _MIN_SWEEP_INTERVAL
             )
             sweeper = asyncio.ensure_future(_sweep(sessions, interval, stopping))
+        started = False
         try:
             services.start()
+            started = True
             yield
         finally:
             stopping.set()
@@ -469,7 +473,8 @@ def _lifespan(
                 else:
                     sessions.close_all()
             finally:  # also when an app's model fails to close
-                await run_in_threadpool(services.stop)
+                if started:  # else they may be another server's of the same app, which runs
+                    await run_in_threadpool(services.stop)
                 # uvicorn ends on SIGTERM by sending it again: Python's exit then doesn't run
                 stop_running_processes()
                 # the closed sessions' jobs end their writes: the process's end would cut them
@@ -709,7 +714,7 @@ class WebApplication(Application[MainViewT]):
                 ),
                 logout_url=settings.logout_url,
                 notice_look=self._notice_look(),
-                services=self.services,
+                services=self._running_services,
                 allowed_hosts=(
                     *settings.allowed_hosts,
                     *take_allowed_hosts(),
@@ -787,7 +792,8 @@ class WebApplication(Application[MainViewT]):
 
     def _new_session(self) -> tuple[MainViewT, Model | None]:
         """Build a new session's main view, wired, and its model."""
-        main_view = self._build_main_view()
+        with owned_by(self._running_services):  # the app's, which the session's jobs ask
+            main_view = self._build_main_view()
         # first: no message's timer sees the main view before the mark (see `_MessageTimer`)
         main_view.jobs._await_session()  # noqa: SLF001 (until the session renders it)
         model = self._new_session_model()

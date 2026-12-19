@@ -3,7 +3,7 @@
 The views hold the whole state of the UI, so most tests need no backend. A test builds the
 app, acts as the user does on the views, and checks their fields. The tests run with
 [pytest](https://docs.pytest.org/), and without a window, a terminal, or a browser. These sections
-cover views, components, forms, jobs, models, and the backends.
+cover views, components, forms, jobs, services, downloads, models, and the backends.
 
 ## Test the views
 
@@ -212,6 +212,97 @@ def test_count_shows_the_rows_once_its_job_is_over() -> None:
   [shared database](sqlite-model.md#a-database-shared-by-every-session), `jobs.wait()` emits
   the `changed` of its tables, also with no job running. So a test can check that a page shows
   another session's write.
+
+## Test a service
+
+A test has no `run`, so the app's [services](threads.md#services-of-the-app) don't start by
+themselves. Build the app in a `with` block: the block starts the services that the app gets as
+`services=[...]`, and stops them at its end:
+
+```python
+from collections.abc import Iterator
+
+from composeui.core.application import Application
+from composeui.core.jobs import Job
+from composeui.core.services import ServiceContext, running_services, service
+from composeui.core.view import ButtonView, LabelView, MainView, child, define_view
+
+
+class Station:
+    def temperature(self) -> float:
+        return 21.5
+
+
+@service
+def weather(context: ServiceContext) -> Iterator[Station]:
+    yield Station()
+
+
+def read_temperature(job: Job[float]) -> float:  # in its thread
+    return weather.call(job, Station.temperature)
+
+
+@define_view
+class WeatherView(MainView):
+    measure: ButtonView = child(ButtonView, text="Measure")
+    temperature: LabelView = child(LabelView)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.measure.clicked.connect(self._measure)
+
+    def _measure(self) -> None:
+        job = self.jobs.start(read_temperature)
+        job.finished.connect(self._show)
+
+    def _show(self, degrees: float) -> None:
+        self.temperature.text = f"{degrees} °C"
+
+
+def test_measure_shows_the_temperature_of_the_station() -> None:
+    with Application(build_main_view=WeatherView, services=[weather]) as app:
+        app.main_view.measure.clicked.emit()
+        app.main_view.jobs.wait()
+
+    assert app.main_view.temperature.text == "21.5 °C"
+
+
+def test_the_station_gives_a_temperature() -> None:
+    main_view = MainView()
+    temperatures: list[float] = []
+    with running_services(weather):
+        job = main_view.jobs.start(read_temperature)
+        job.finished.connect(temperatures.append)
+        main_view.jobs.wait()
+
+    assert temperatures == [21.5]
+```
+
+- **A service without an app.** `running_services(...)`, from `composeui.core.services`,
+  starts the services that it gets in the same way. The jobs of a main view that no app built,
+  such as `MainView()`, ask them, and so do the jobs of an app built without the service. Use it
+  to test a service, or the code that calls it, without the app. Outside a block, these jobs'
+  calls raise `ServiceError`.
+- **Each app has its own.** Each app runs its own services: two tests' apps share nothing, even
+  in one process. An app built without its block starts no service. A job of it that calls a
+  service waits until it is canceled: cancel it at the end of the test, or build the app in a
+  `with` block.
+- **A call before the block waits.** Once the app is built, a call to one of its services waits
+  for the block, also from a job that the main view starts as it is built. If no block starts the
+  service, `jobs.wait()` raises `TimeoutError` after its `timeout`, and the error names the
+  service.
+- **One block at a time.** Two blocks of `running_services` can't run the same service at once:
+  the second raises `RuntimeError`, as a job of no app couldn't choose between them. An app's
+  `with` block can't start its services twice either.
+- **The end of the block.** The services stop as they do when the app stops: their function goes
+  on after its `yield`. The block waits about 5 seconds for them. It logs a service that doesn't
+  end in time, and that service's thread goes on.
+- **Not around `run`.** A backend's application starts the services itself as it runs. Inside a
+  `with` block, they would start twice: on Qt and Textual, `run` raises `RuntimeError`, and on the
+  web the server doesn't start.
+- **On the web.** The test client starts the services while it is open as a context manager
+  (`with TestClient(...)`). Don't also build the app in a `with` block: the server would refuse
+  to start the services a second time.
 
 ## Test a download
 

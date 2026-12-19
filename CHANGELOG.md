@@ -22,6 +22,11 @@ backends' modules included, can change in any release without an entry here.
 - `TextEditorView.can_enlarge` lets the user enlarge a text editor to the whole window, to read or
   edit a long file, then put it back. In the text, the first Escape keeps its role, and a second
   Escape puts the editor back.
+- `Application` starts the app's services in a `with` block, for a test, which has no `run`:
+  `with Application(..., services=[...]) as app:`. `running_services(...)`, from
+  `composeui.core.services`, starts services for the jobs of a main view that no app built, such
+  as `MainView()`. When a job waits for a service that no block started, the `TimeoutError` of
+  `jobs.wait()` names the service.
 
 ### Changed
 
@@ -62,6 +67,11 @@ backends' modules included, can change in any release without an entry here.
   a `PageAction`. A page can't name a field `title`, `icon`, `section` or `badge`, the
   properties that its entry shows: it raises `TypeError` rather than lose the field's view.
   Rename such a field.
+- **Breaking:** each app runs its own services, where the process ran one for every app. A job
+  asks the services of the app that built its main view. A job of a main view that the app didn't
+  build, such as a `MainView()` made in a callback, gets a `ServiceError`: start the job from the
+  app's main view. On the web and in a test, a call made before the app runs waits for its start,
+  where it raised a `ServiceError`.
 
 ### Fixed
 
