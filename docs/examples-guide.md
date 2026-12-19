@@ -4,8 +4,9 @@ The example apps in [`src/examples/`](../src/examples/) show ComposeUI's feature
 complete apps. This guide says what each example shows, and how to run it. Each section
 has a screenshot of the example on each backend that shows it. The
 [user guide](user-guide.md) explains each feature. The examples live in the repository.
-The [earthquakes dashboard](#world-earthquakes), the [Kelmarsh dashboard](#kelmarsh-wind-farm)
-and its [study](#kelmarsh-wind-farm-study) also run as standalone scripts.
+The [earthquakes dashboard](#world-earthquakes), the [Kelmarsh dashboard](#kelmarsh-wind-farm),
+its [study](#kelmarsh-wind-farm-study), and [Vélib' live](#vélib-live) also run as standalone
+scripts.
 
 ## Contents
 
@@ -15,6 +16,7 @@ and its [study](#kelmarsh-wind-farm-study) also run as standalone scripts.
 - [World earthquakes](#world-earthquakes)
 - [Kelmarsh wind farm](#kelmarsh-wind-farm)
 - [Kelmarsh wind farm study](#kelmarsh-wind-farm-study)
+- [Vélib' live](#vélib-live)
 - [Pipe form](#pipe-form)
 - [Markdown viewer](#markdown-viewer)
 - [Study inputs](#study-inputs)
@@ -54,6 +56,7 @@ options, such as `--language` and `-f FILE`.
 | [`earthquakes/dashboard.py`](../src/examples/earthquakes/dashboard.py) | web | The world's earthquakes of a year: dashboard filters, metrics, a map, a histogram, a line chart, and a large table exported as CSV |
 | [`kelmarsh.py`](../src/examples/kelmarsh.py) | web | Wind and power measurements, dashboard filters, metrics, three charts, a turbine map, a table, and a CSV download |
 | [`kelmarsh_study.py`](../src/examples/kelmarsh_study.py) | web | Dashboard pages, anomaly review, a record table with details and actions, a form dialog, SQLite studies, and a French translation |
+| [`velib.py`](../src/examples/velib.py) | web | Paris's bike-sharing stations live: a service that reads a feed for every session, a repeating task, metrics and their trend, a map and a chart updated at each reading, alarms in a table with cell states and a button, a history the app keeps |
 | [`pipeform.py`](../src/examples/pipeform.py) | web | Forms and their checks, pages, a menu, a confirm dialog, Markdown help, a French translation |
 | [`markdownviewer.py`](../src/examples/markdownviewer.py) | web | A Markdown view, a file path input, a notification, an option of the app's own, no File menu |
 | [`studyinputs.py`](../src/examples/studyinputs.py) | web | A table of a study's files: paths picked by each row's kind, relative to the study's folder; a summary saved after asking before replacing a file |
@@ -110,6 +113,8 @@ The other examples each show one topic:
   its camera.
 - [Web hello](#web-hello): an app that only the web shows.
 - [Textual demo](#textual-demo): an app in a terminal.
+- [Vélib' live](#vélib-live): a service that the sessions share, a repeating task, and alarms
+  that the user acknowledges.
 
 ## World earthquakes
 
@@ -273,6 +278,80 @@ expanded details below the table and shows the overview without a map.
 
 The [study tests](../tests/test_kelmarsh_study.py) drive the views and reopen a saved study
 without a browser.
+
+## Vélib' live
+
+[`velib.py`](../src/examples/velib.py) follows the Vélib' bike-sharing stations of Paris as
+their state changes. It reads the open data feed of Vélib' Métropole every minute, and shows
+the bikes available and the empty and full stations.
+
+From the repository root, select the extra for the backend you want to run.
+
+```bash
+uv run --extra web python -m examples.velib
+uv run --extra pyside6 python -m examples.velib --backend qt
+uv run --extra tui python -m examples.velib --backend textual
+```
+
+From a directory with a copy of the script, run one of these commands. uv installs the
+dependencies declared in the script, and the ComposeUI revision that its metadata names. The
+script has 573 lines.
+
+```bash
+uv run velib.py
+uv run --with "composeui[pyside6]" velib.py --backend qt
+uv run --with "composeui[tui]" velib.py --backend textual
+```
+
+The app needs an internet connection: it reads the feed, and has no recorded data to run
+without it. To serve the app on the web alone, for example behind a reverse proxy, run this
+command:
+
+```bash
+uv run --extra web uvicorn examples.velib:create_app --factory
+```
+
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![Vélib' live on the web](images/velib-web.png) | ![Vélib' live on Qt](images/velib-qt.png) | ![Vélib' live on Textual](images/velib-textual.png) |
+
+It shows:
+
+- a [service](user-guide/threads.md#services-of-the-app) that reads the feed for every
+  session, with a [repeating task](user-guide/threads.md#repeat-a-task). Each session asks the
+  service for the last reading every 15 seconds. The session changes its views only when the
+  reading, the alarms or a read error change.
+- [metrics](user-guide/widgets.md#metric) with their change since the previous reading.
+- a [map](user-guide/maps.md) of the stations in alarm, drawn again at each reading, beside a
+  chart of the bikes available. Textual has no map: it leaves it out.
+- two [tabs](user-guide/organizing-the-window.md#tabs). The "Alarms" tab shows in its badge
+  the number of alarms that wait for the user.
+- a table of alarms whose state shows in a badge
+  ([How cells and headers look](user-guide/tables.md#how-cells-and-headers-look)). An alarm
+  is a warning, then critical after 15 minutes. A warning ends when its station is back, and
+  its "Acknowledge" button is disabled. A critical alarm stays, even once its station is back,
+  until the user acknowledges it with the button of its row
+  ([Widgets in cells](user-guide/tables.md#widgets-in-cells)). When its station alarms again
+  before that, the new alarm is critical at once. The sessions share the alarms: an alarm
+  acknowledged in a session shows so in the others. A station closed for works raises no alarm.
+- a [large table](user-guide/tables.md#a-large-table) of every station with its mechanical
+  bikes, e-bikes and free docks. The stations selected in it show over time in a
+  [chart](user-guide/charts.md#dates-and-times).
+- a [most height](user-guide/tables.md#a-table-of-records) on both tables: their rows scroll
+  inside them, not the page.
+- a history that the app keeps in memory: the last 1,440 readings, a day or two. It starts
+  empty at each start of the app, as the feed has no history.
+- a `create_app` function for a server, beside `run` for the three backends.
+
+The web draws the map, the table and the charts again at each reading, in about 0.2 to 0.4
+seconds in a browser without a GPU. Empty and full stations are dots of the same color: the
+map doesn't show which is which.
+
+Vélib' Métropole publishes the
+[feed](https://www.velib-metropole.fr/donnees-open-data-gbfs-du-service-velib-metropole) under
+the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/). The tests
+and the screenshots use a [recording of the feed](../src/examples/velib-sample.json.gz), which
+stays under the ODbL ([notice](../src/examples/velib-sample-NOTICE.md)).
 
 ## Pipe form
 

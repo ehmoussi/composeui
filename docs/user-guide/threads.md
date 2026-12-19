@@ -611,6 +611,9 @@ main_view.checker.cancel()
   makes true, such as `jobs.wait(until=lambda: len(values) == 3)` for a `finished` callback
   that keeps the values in a list. Then `wait` also waits for the timer.
 
+The [Vélib' example](../../src/examples/velib.py) reads a live feed every minute with a
+repeating task.
+
 ## Data shared by the sessions
 
 `@shared_data`, from `composeui.core.shared`, loads data once per process, for every session
@@ -816,6 +819,9 @@ The rules of a service:
   `Computations(MainView().jobs)`. `Jobs.wait` waits for them.
 - **`--reload`.** A change starts the services again in a new process. On Qt, an app with services
   does not keep its window on a reload.
+
+The [Vélib' example](../../src/examples/velib.py) reads a live feed in a service, and its
+sessions share the readings and the alarms.
 
 For data that is loaded once and needs no end, use [`@shared_data`](#data-shared-by-the-sessions).
 
