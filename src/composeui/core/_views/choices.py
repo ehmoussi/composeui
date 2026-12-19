@@ -25,6 +25,7 @@ from composeui.core._views.base import (
     UI_TEXT,
     Orientation,
     View,
+    _check_height,
     _fixed,
     define_view,
     notify_renderer,
@@ -769,6 +770,13 @@ class TreeView(View):
     selection_changed: Signal[TreePath] = attrs.Factory(Signal[TreePath])
     #: whether a search field above the nodes shows only those that it finds (`found`)
     has_search: bool = attrs.field(default=False, metadata={OMIT: True})
+    #: the most height of its nodes on screen, in pixels (a terminal line is about 16 pixels):
+    #: the tree scrolls its other nodes; None: the backend's own, as tall as its nodes on the
+    #: web, the column's spare height on Qt, 20 lines on Textual. The app's layout: a study
+    #: doesn't save it
+    max_height: Optional[int] = attrs.field(
+        default=None, validator=[_check_height], metadata={OMIT: True}
+    )
     #: the text of the search field; not study data, but kept with the session (`SESSION`)
     search: str = attrs.field(default="", metadata={OMIT: True, SESSION: True})
     #: the search field's placeholder, as a screen reader names it too

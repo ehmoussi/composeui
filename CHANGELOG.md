@@ -26,6 +26,9 @@ backends' modules included, can change in any release without an entry here.
   table, in pixels, on every backend. The table scrolls its other rows, and its headers stay at the
   top. An enlarged table takes the whole window. On the web, a table of records keeps its scroll
   when the user clicks a row.
+- `TreeView.max_height` sets the most height of a tree's nodes, in pixels, on every backend. The
+  tree scrolls its other nodes, under its search field if it has one. On the web, the tree keeps its
+  scroll when the user selects or expands a node.
 - `Application` starts the app's services in a `with` block, for a test, which has no `run`:
   `with Application(..., services=[...]) as app:`. `running_services(...)`, from
   `composeui.core.services`, starts services for the jobs of a main view that no app built, such

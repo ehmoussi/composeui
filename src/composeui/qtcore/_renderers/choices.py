@@ -14,6 +14,7 @@ from composeui.core._views.base import emit_if_made
 from composeui.core._views.choices import walk_tree
 from composeui.core.renderer import ViewLike
 from composeui.core.view import NodeMark, Orientation, TreeView
+from composeui.qtcore._renderers.containers import _cap_part
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
 from composeui.qtcore.widgets.qmarkicon import QMarkAnimation, mark_icon, running_frame
@@ -379,6 +380,7 @@ class QtTreeRenderer(QtWidgetRenderer[TreeView, QSearchTree]):
                 "search_text": self._refresh_search_text,
                 "clear_search_text": self._refresh_clear_search_text,
                 "no_match_text": self._refresh_no_match_text,
+                "max_height": lambda _view, widget, value: _cap_part(widget, widget.tree, value),
                 "done_text": functools.partial(self._refresh_mark_text, NodeMark.DONE),
                 "warning_text": functools.partial(self._refresh_mark_text, NodeMark.WARNING),
                 "error_text": functools.partial(self._refresh_mark_text, NodeMark.ERROR),
