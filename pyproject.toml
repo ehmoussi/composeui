@@ -209,6 +209,9 @@ include = ["tests"]
 markers = [
     "browser: drives the web backend in a real browser (Playwright); run by `make browser-test`",
 ]
+# a test that runs 5 minutes has hung: print the stack of each of its threads, which names it
+# and the wait that holds it. pytest-xdist's workers print only a dot per test
+faulthandler_timeout = 300
 # a Qt warning fails the test: Qt reports a misuse of its API, such as a commit to a view
 # that no longer has the editor, only in its log
 qt_log_level_fail = "WARNING"

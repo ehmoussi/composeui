@@ -308,6 +308,9 @@ docs/            # user guide, examples guide, technical guide; Sphinx site (con
   Set fewer workers on a machine short of memory: `make test PYTEST_WORKERS=8`.
 - `tests/conftest.py` turns off automatic garbage collection, and collects on the main thread
   after each test: PySide can crash when a job's thread collects a main view that a test dropped.
+- A test that runs 5 minutes has hung: pytest prints the stack of each of its threads
+  (`faulthandler_timeout` in `pyproject.toml`), which names the test and the wait that holds it.
+  CI stops the Windows and macOS jobs after 30 minutes: their log shows the stack.
 - A test that reads what a worker thread or a job does waits for that work, not for a fixed
   number of pauses: `await app.workers.wait_for_complete()` after a Textual file action,
   `main_view.jobs.wait()` for a job, `qtbot.waitUntil(...)` on Qt. On the web, a test reads
