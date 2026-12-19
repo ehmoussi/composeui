@@ -100,4 +100,5 @@ ComposeUI has no offline street map yet, and no other tile server.
 
 The [Uber pickups example](../../src/examples/uberpickups.py) shows up to 10,000 pickups
 for the hour that a slider picks (`uv run python -m examples.uberpickups --backend qt`, or
-`web`).
+`web`). The [world earthquakes example](../../src/examples/earthquakes/dashboard.py) shows the
+5,000 strongest of the events that its filters select.

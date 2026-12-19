@@ -70,6 +70,7 @@ from examples import (
     uberpickupsframe,
     webhello,
 )
+from examples.earthquakes import dashboard as earthquakes
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -283,6 +284,11 @@ def _uberdashboard(main_view: Any, _model: Optional[Model]) -> None:
     main_view.filters.hours.value = (6, 22)
 
 
+def _earthquakes(main_view: earthquakes.EarthquakesDashboard, _model: Optional[Model]) -> None:
+    main_view.overview.locations.tiles = False
+    main_view.jobs.wait()
+
+
 def _kelmarsh(main_view: kelmarsh.KelmarshDashboard, _model: Optional[Model]) -> None:
     main_view.locations.tiles = False
     main_view.apply_arguments(argparse.Namespace(full=False))
@@ -370,6 +376,14 @@ def _examples() -> list[Example]:
             fits_height=TALL,
         ),
         Example("taskview", taskview.TaskMainView, _taskview, fits_height=TALL),
+        Example(
+            "earthquakes_dashboard",
+            earthquakes.EarthquakesDashboard,
+            _earthquakes,
+            window=(1280, 900),
+            terminal=(120, 50),
+            fits_height=("web",),
+        ),
         Example(
             "kelmarsh",
             kelmarsh.KelmarshDashboard,

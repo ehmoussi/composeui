@@ -1,0 +1,180 @@
+# /// script
+# requires-python = ">=3.9"
+# dependencies = ["composeui[web]>=0.5.0", "polars>=1.36.1", "typing-extensions>=4.12"]
+#
+# [tool.uv.sources.composeui]
+# git = "https://github.com/ehmoussi/composeui.git"
+# rev = "ffa743213ea9ef847dba7a6dc88772be265a957a"
+# ///
+"""Explore the world's earthquakes of 2025, filtered by magnitude, period, depth and type.
+
+Run ``uv run dashboard.py`` for the web. For Qt and Textual, run
+``uv run --with "composeui[pyside6]" dashboard.py --backend qt`` or
+``uv run --with "composeui[tui]" dashboard.py --backend textual``.
+
+Data from the U.S. Geological Survey's earthquake catalogue, in the public domain
+(https://earthquake.usgs.gov/fdsnws/event/1/).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import polars as pl
+from typing_extensions import override
+
+from composeui.core.application import run
+from composeui.core.dashboard import (
+    DashboardView,
+    column_filter,
+    fill_filters,
+    filtered,
+    show_frame,
+)
+from composeui.core.dataframesource import points_of
+from composeui.core.histogram import histogram
+from composeui.core.reactivity import reactive
+from composeui.core.shared import shared_data
+from composeui.core.view import (
+    Axis,
+    ChartView,
+    FormDateRangeInputView,
+    FormFloatRangeSliderView,
+    FormMultiComboBoxView,
+    HorizontalView,
+    LabelView,
+    MapView,
+    MetricView,
+    Scale,
+    Series,
+    SidebarView,
+    SourceTableView,
+    VerticalView,
+    child,
+    define_view,
+)
+
+if TYPE_CHECKING:
+    from composeui.core.jobs import Job
+
+SAMPLE = Path(__file__).with_name("earthquakes-sample.parquet")
+SAMPLE_URL = (
+    "https://raw.githubusercontent.com/ehmoussi/composeui/main/"
+    "src/examples/earthquakes/earthquakes-sample.parquet"
+)
+TIME = "Time (UTC)"
+MAGNITUDE = "Magnitude"
+DEPTH = "Depth (km)"
+EVENT_TYPE = "Event type"
+# bins of half a magnitude, from 2.5 to 9.5
+MAGNITUDE_EDGES = [edge / 2 for edge in range(5, 20)]
+MAP_LIMIT = 5000
+
+
+@shared_data
+def read_sample(_job: Job[pl.DataFrame]) -> pl.DataFrame:
+    """Read the earthquakes once, for every session."""
+    return pl.read_parquet(SAMPLE if SAMPLE.is_file() else SAMPLE_URL)
+
+
+@define_view
+class Filters(SidebarView):
+    magnitude: FormFloatRangeSliderView = column_filter(
+        FormFloatRangeSliderView, MAGNITUDE, label="Magnitude"
+    )
+    period: FormDateRangeInputView = column_filter(FormDateRangeInputView, TIME, label="Period")
+    depth: FormFloatRangeSliderView = column_filter(
+        FormFloatRangeSliderView, DEPTH, label="Depth (km)"
+    )
+    event_types: FormMultiComboBoxView[str] = column_filter(
+        FormMultiComboBoxView[str], EVENT_TYPE, label="Event types"
+    )
+
+
+@define_view
+class Metrics(HorizontalView):
+    count: MetricView = child(MetricView, label="Events")
+    strongest: MetricView = child(MetricView, label="Strongest magnitude")
+    median_depth: MetricView = child(MetricView, label="Median depth (km)")
+
+
+@define_view
+class Charts(VerticalView):
+    magnitudes: ChartView = child(
+        ChartView, title="Magnitudes", x=Axis(MAGNITUDE), y=Axis("Events"), height=200
+    )
+    daily: ChartView = child(
+        ChartView,
+        title="Events per day",
+        x=Axis("Date (UTC)", scale=Scale.TIME),
+        y=Axis("Events"),
+        height=200,
+    )
+
+
+@define_view
+class Overview(HorizontalView):
+    locations: MapView = child(MapView, title=f"The {MAP_LIMIT:,} strongest", height=460)
+    charts: Charts = child(Charts)
+
+
+@define_view
+class EarthquakesDashboard(DashboardView):
+    app_title = "World earthquakes"
+
+    filters: Filters = child(Filters, title="Filters")
+    status: LabelView = child(LabelView)
+    metrics: Metrics = child(Metrics)
+    overview: Overview = child(Overview)
+    table: SourceTableView = child(
+        SourceTableView,
+        export_filename="earthquakes.csv",
+        column_formats={
+            TIME: "%Y-%m-%d %H:%M:%S",
+            "Latitude": ".4f",
+            "Longitude": ".4f",
+            DEPTH: ".1f",
+            MAGNITUDE: ".1f",
+        },
+    )
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.loader = self.jobs.task(read_sample)
+        self.loader.show_state(
+            self.status, views=[self.filters, self.metrics, self.overview, self.table]
+        )
+        self.loader.start()
+
+    @reactive
+    def fill(self) -> None:
+        if (earthquakes := self.loader.result) is not None:
+            fill_filters(self.filters, earthquakes)
+
+    @reactive
+    def show_earthquakes(self) -> None:
+        if (earthquakes := self.loader.result) is None:
+            return
+        rows: pl.DataFrame = filtered(earthquakes, self.filters)
+        top, depth = rows.select(pl.col(MAGNITUDE).max(), pl.col(DEPTH).median()).row(0)
+        self.metrics.count.value = f"{rows.height:,}"
+        self.metrics.strongest.value = "—" if top is None else f"{top:.1f}"
+        self.metrics.median_depth.value = "—" if depth is None else f"{depth:.1f}"
+        strongest = rows.top_k(MAP_LIMIT, by=MAGNITUDE)
+        self.overview.locations.points = points_of(strongest, "Latitude", "Longitude")
+        charts = self.overview.charts
+        counts = histogram(rows[MAGNITUDE], MAGNITUDE_EDGES)
+        charts.magnitudes.series = [Series.histogram("Events", MAGNITUDE_EDGES, counts)]
+        daily = rows.group_by(pl.col(TIME).dt.date()).len().sort(TIME)
+        charts.daily.series = [Series.line("Events", daily[TIME], daily["len"])]
+        show_frame(self.table, rows)
+
+
+def main() -> None:
+    run(EarthquakesDashboard)
+
+
+if __name__ == "__main__":
+    main()

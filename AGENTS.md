@@ -88,8 +88,8 @@ src/composeui/
 css/             # source of webcore/static/app.css (`make css`; tools land in css/vendor/)
 js/              # the scripts' type check (`make js-check`; TypeScript lands in js/vendor/)
 specs/           # TLA+ specs, checked by everystate (`make specs`; it lands in specs/vendor/)
-scripts/         # the typing scan of src/ (`make type-coverage`)
-src/examples/    # example apps (pipeform.py, pipecatalogue.py, ...), also used by tests; not in the wheel
+scripts/         # the typing scan of src/ (`make type-coverage`), the script that writes the earthquakes sample
+src/examples/    # example apps (pipeform.py, earthquakes/dashboard.py, ...), also used by tests; not in the wheel
 tests/           # pytest suite (pytest-qt, pytest-asyncio, Textual run_test pilot)
   qtcore/        # the Qt backend's tests, a module per family, as in _renderers/
   textualcore/   # the Textual backend's tests, a module per family, as in _renderers/

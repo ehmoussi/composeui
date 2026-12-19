@@ -900,7 +900,8 @@ filters.
 ### Cells, selection, copy, and export
 
 - **The cells** show the values in the format that `column_formats` gives, such as `".2f"`
-  or `".0%"`. A cell of `None` is empty. An enum shows its text.
+  or `".0%"`. A date or a time takes the codes of `strftime`, such as `"%Y-%m-%d %H:%M"`. The
+  export keeps the full value. A cell of `None` is empty. An enum shows its text.
 - **The selection** is a list of ids: `selected_ids`. A new order keeps the selected rows
   that it still shows. A click on a row selects it. With `SelectionMode.MULTIPLE`, the
   click adds the row, or removes it if it is selected. `selection_changed` emits the ids.
