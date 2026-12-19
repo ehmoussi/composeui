@@ -398,10 +398,16 @@ uv sync --group dev --group docs --all-extras
   shows a screenshot for a renderer in its `RENDERERS`. A new widget or backend is in the catalog
   without a change to `docs/widgets.md`.
 - **A warning fails the build**, as a broken link or a docstring that autodoc cannot read.
+- **The links to the site by its address are checked in the built site.** The README, the
+  changelog, `llms.txt`, the users' skill, and some guides link to the site by its address. At
+  the end of the build of `main`, `docs/_ext/sitelinks.py` checks that each link reaches a
+  built page, and the `id` of its anchor in that page. The built ids, not GitHub's, count: a
+  heading with an apostrophe, such as "row's", gives `row-s`.
 - **`tests/test_docs.py` checks examples and navigation:** that the examples import only public
   names and run, that a result shown in a comment matches the value of its line, that the
-  contents lists and `llms.txt` follow the pages, that the README's links have a target, and
-  the Markdown's form. Read its tests for the full list.
+  contents lists follow the pages, that the README's links to the repository's files have a
+  target, and the Markdown's form. Read its tests for the full list. `tests/test_llms_txt.py`
+  checks that `llms.txt` links to each page and names each module of the API reference.
 - **The screenshots of the examples are taken by a script.** `make screenshots` runs
   `docs/screenshots.py`, which writes `docs/images/<example>-<backend>.png` for Qt,
   Textual, and the web, in the light theme. The script sets each example up first, for

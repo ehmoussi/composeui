@@ -431,7 +431,7 @@ document owns what, and the checks.
 - **Keep user docs for users.** Internal design decisions go in the technical guide (the web
   backend's in "Design of the web backend") or in a code comment, rules for agents here or in
   a skill. Do not document an example that is not committed.
-- **`make docs` must pass** (warnings are errors) after any change to `docs/` or a
+- **`make docs` must pass** (warnings are errors) after any change to `docs/`, the README, or a
   docstring.
 
 ## Commits
@@ -458,7 +458,7 @@ document owns what, and the checks.
 - Before you push, run `make check test`. Also run `make typecheck` after a change to
   `tests/`: Pyright, Pyrefly and ty check the tests in CI, and `make check` runs none of
   them. Run `make slow-test SLOW_TESTS=...` on the test modules that you change. Run
-  `make docs` after a change to `docs/` or a docstring, and `make browser-test`
+  `make docs` after a change to `docs/`, the README, or a docstring, and `make browser-test`
   after a change to the page's scripts or a web renderer. Run them again after a rebase,
   unless its only conflicts were in `CHANGELOG.md` or other Markdown files: then CI runs them
   on the pushed branch.
