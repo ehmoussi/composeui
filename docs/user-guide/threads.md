@@ -526,9 +526,9 @@ assert main_view.solver.result == "beam.comm: stopped"
   self.solver.disables(self.run, enabled_if=lambda: self.form.study.text != "")
   ```
 
-  The task checks the condition again each time a view field that it reads changes, as a
-  [reactive method](reactive-methods.md) does. An empty study then disables Run, also after
-  a run.
+  The task checks the condition again each time a view field or a task's state that it reads
+  changes, as a [reactive method](reactive-methods.md) does. An empty study then disables Run,
+  also after a run.
 
 ### Repeat a task
 

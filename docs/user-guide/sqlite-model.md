@@ -46,7 +46,8 @@ class PipeModel(DatabaseModel):
 Give the model to the app:
 `run(PipeMainView, build_model=PipeModel, setup_model=PipeMainView.connect_model)`.
 A `ModelApplication` (`QtModelApplication`, `TextualModelApplication`,
-`WebModelApplication`) takes the same arguments. Callbacks that ask for `model` reach the
+`WebModelApplication`) takes them by keyword: `build_main_view=`, `build_model=`, and
+`setup_model=`. Callbacks that ask for `model` reach the
 tables through the database (`model.study.runs.add(...)`).
 
 - **One database per study.** A `DatabaseModel` declares at most one `per_session` database,
@@ -129,8 +130,6 @@ tables through the database (`model.study.runs.add(...)`).
   the step from the previous version to its `migrations` (`{1: add_stress_column}`). When the
   user opens a study saved by an older version, the database is brought up to date. A study
   saved by a newer version is refused.
-
-  version is refused.
 - **Opened databases are checked.** A study can come from anyone, such as a web upload or
   an email. Its database must be made as a new one is: the same tables with the same
   columns, and the same views, triggers, and indexes, with the same SQL. Otherwise it is

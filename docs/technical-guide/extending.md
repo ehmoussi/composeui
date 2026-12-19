@@ -24,8 +24,8 @@ ComposeUI adds a widget.
 2. In each backend, add a renderer and its `RENDERERS` entry (`"label": QtLabelRenderer`).
    Put it in its family's module in the backend's `_renderers/` package, and its entry in
    that backend's `renderers.py`.
-   The renderer registers a handler per view attribute and creates its rendered object in
-   `render`:
+   The renderer registers a handler per view attribute in `__init__`, and creates its rendered
+   object in `render`. After `__init__`, `_refresh_dispatcher` is read-only:
 
    ```python
    class QtLabelRenderer(QtWidgetRenderer[LabelViewLike, QLabel]):
@@ -55,7 +55,9 @@ ComposeUI adds a widget.
 
    When the user can change the widget, `render` also connects the widget's signal to a
    method. The method sets the view attribute inside `stop_refresh()`, as `QtInputRenderer`
-   does for the text of a `QLineEdit`.
+   does for the text of a `QLineEdit`. A Qt renderer connects a widget's signal with
+   `self._connect(widget.signal, method, ...)`, and a view's signal with `self._relay(...)`,
+   not with a bare `connect`.
 
    A web renderer has no widget to keep. It renders its fragment in `to_html`, and applies the
    browser's events to the view in `dispatch`. Its handlers mark it dirty (`_mark_dirty`). See
@@ -86,10 +88,12 @@ ComposeUI adds a widget.
    of the widget's family in `tests/qtcore/`, `tests/textualcore/` and `tests/webcore/`. See
    [Tests](development.md#tests). For example, `test_label_renderer_pushes_view_state_to_the_widget`
    in [`tests/qtcore/test_content.py`](../../tests/qtcore/test_content.py) checks that changing
-   the view updates the widget.
-4. Document the widget in the [user guide](../user-guide.md), and delete its item in
-   [`ROADMAP.md`](../../ROADMAP.md). When an example app uses the widget, update the
-   [examples guide](../examples-guide.md) too.
+   the view updates the widget. A rule that every backend follows, such as "a field reports the
+   user's text, not the text code sets", goes once in `tests/contracts/` instead.
+4. Document the widget in the [user guide](../user-guide.md), with a line under "Unreleased"
+   in [`CHANGELOG.md`](../../CHANGELOG.md), and add it to the summary of its page in
+   `docs/_site/llms.txt`. Delete its item in [`ROADMAP.md`](../../ROADMAP.md). When an example
+   app uses the widget, update the [examples guide](../examples-guide.md) too.
 
 ## Add a widget from another package
 
@@ -157,8 +161,10 @@ The backends then find the view's renderer:
    `setup_model=` for the model application.
 4. Add the new backend's `RENDERERS` to
    `test_every_backend_registers_the_same_renderer_keys_except_graphical_views` in
-   `tests/test_renderer_registry.py`. Register each supported view; Textual omits maps, and
-   only Qt draws meshes. Then add tests for its renderers and its application. See
+   `tests/test_renderer_registry.py`. Register each supported view; Textual omits maps and
+   meshes. Then add tests for its renderers and its application, and a driver for the tests of
+   `tests/contracts/`: a module beside `qtdriver.py`, and a branch for it in the `driver`
+   fixture of `tests/contracts/conftest.py`, with its name in `params`. See
    [Tests](development.md#tests).
 5. Add the backend and its extra to the "Backends" table of the
    [user guide](../user-guide/running-the-app.md#backends). In each feature section of the user

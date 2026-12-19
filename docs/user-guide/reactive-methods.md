@@ -68,7 +68,7 @@ Try these changes separately in the order example:
 | A different `main_view.quantity.value` | Yes. The method always reads it. |
 | `main_view.delivery_prices = {"standard": 7}` while **Include delivery** is unchecked | No. The last run did not read `delivery_prices`. |
 | `main_view.delivery_prices = {"standard": 7}` while **Include delivery** is checked | Yes. The last run read the field, and the assignment replaces the dictionary. |
-| `main_view.delivery_prices["standard"] = 7` while **Include delivery** is checked | No. This changes a dictionary entry, not the field. |
+| `main_view.delivery_prices["standard"] = 7` while **Include delivery** is checked | No. It raises `TypeError`: a view's dict can't change in place. |
 
 Only public view fields and [task state](#slow-work-in-a-task) can be inputs. Signals and
 `renderer` do not count. A helper or property can read a field on behalf of the method.
@@ -317,13 +317,17 @@ their first runs. On the web, it also traces the first runs of each session.
 
 ## Helpers that follow their inputs
 
-Two helpers use the same scheduling rules as reactive methods:
+Three helpers use the same scheduling rules as reactive methods:
 
 - **Show views from a check box.** [`CheckBoxMixin.shows`](building-views.md#forms-and-their-fields)
   shows views only while the check box is checked. `reactive_inputs` lists `shows` on the
   check box.
 - **Show a task's state.** [`Task.show_state`](threads.md#show-a-tasks-state) shows the
   state of a task in a status line. `reactive_inputs` lists `show_state` on the status line.
+- **Enable views on a condition.**
+  [`Task.disables(..., enabled_if=...)`](threads.md#disable-views-while-a-task-runs) enables
+  views only while the task isn't running and the condition is true. `reactive_inputs` lists
+  `disables` on each of the views.
 
 Calling a helper schedules its first run. After that, it runs again when an input changes.
 If the view's methods stop, the helper also stops. Starting the view's methods again does not

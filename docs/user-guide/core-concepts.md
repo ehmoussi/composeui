@@ -9,7 +9,7 @@ the views:
 | Main view | The root view, a subclass of `MainView`: the window, with its menus, its status bar, its notification, and its content. See [The main view](building-views.md#the-main-view). |
 | Signal (`composeui.core.signal`) | An event of a view or a model, such as `clicked`. `signal.connect(callback)` calls the callback on each event, and gives it the `view`, `main_view`, or `model` that it asks for. |
 | Reactive method (`composeui.core.reactivity`) | A view method decorated with `@reactive`. ComposeUI runs it again each time a view field that it read changes. See [Reactive methods](reactive-methods.md). |
-| Model (`composeui.core.model`) | The app's data beside the views. It is optional. `DatabaseModel` keeps the data in a [SQLite database](sqlite-model.md). |
+| Model (`composeui.core.model`) | The app's data beside the views. It is optional. `DatabaseModel` (`composeui.core.sqlitemodel`) keeps the data in a [SQLite database](sqlite-model.md). |
 | Study | The file that the File menu saves and opens: the state of the views, and the data of the model, if it has data to save. For a `DatabaseModel`, this data is its `per_session` database. A [shared database](sqlite-model.md#a-database-shared-by-every-session) is not in the study. The `extension` of the main view names its file type. See [Saving and loading state](building-views.md#saving-and-loading-state). |
 | Backend | The toolkit that shows the views: Qt, Textual, or the web. `run(MainViewClass)` starts the app on the backend that `--backend` names. See [Backends](running-the-app.md#backends). |
 | Jobs (`composeui.core.jobs`) | `main_view.jobs`: functions that [run in worker threads](threads.md). They report their results through signals. |
@@ -79,8 +79,9 @@ the model.
 
 A list can hold items that do not change, such as a chart's `Series` or a drawing's shapes.
 Their own lists and dicts, such as a series' `x`, raise a `TypeError` on a change in place too.
-Make a new item instead, for example with `attrs.evolve(series, x=..., y=...)`. A copy of
-the item, or of its list, keeps that rule. `list(series.x)` is a plain list that you can change.
+Make a new item instead, for example with `attrs.evolve(series, x=..., y=...)`.
+`copy.copy(series)` and `copy.copy(series.x)`, and their `copy.deepcopy`, keep that rule.
+`list(series.x)`, `series.x.copy()`, and `series.x[:]` give a plain list that you can change.
 
 ## Signals inject arguments
 

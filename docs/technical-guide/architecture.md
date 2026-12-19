@@ -62,8 +62,7 @@ When a view needs a renderer, the registry imports the renderers module for that
   Qt and the web use this mode. Textual renders the content of every page and tab up front.
   See [Pages, tabs, and dialogs](web-backend.md#pages-tabs-and-dialogs) for the web backend.
 
-The three backends register the same keys, except for maps, which Textual omits, and meshes,
-which only Qt draws.
+The three backends register the same keys, except for maps and meshes, which Textual omits.
 `test_every_backend_registers_the_same_renderer_keys_except_graphical_views` checks this contract.
 
 ## Views and renderers
@@ -81,7 +80,10 @@ or `refresh()` calls.
 `__all__`, and its last line sets up the `Shape` union, once every class it needs exists. Each
 family of views has its module in `core/_views/`, as the three backends' renderers do: `inputs.py`,
 `controls.py`, `choices.py`, `content.py`, `charts.py`, `graphics.py`, `tables.py`, `files.py`,
-`forms.py`, `actions.py`, `dialogs.py`, `containers.py` and `navigation.py`. `base.py` holds
+`forms.py`, `actions.py`, `dialogs.py`, `containers.py`, `navigation.py` and `meshes.py`. The
+backends have no `meshes.py`: the web draws a mesh in `_renderers/graphics.py`, and Qt in
+`qtcore/meshrenderer.py`, which `_renderers/graphics.py` loads only when a mesh is drawn.
+`base.py` holds
 `View`, `define_view`, the lazy signals, the converter `CONVERTER` and the helpers that several
 families share. `main.py` holds `MainView` and the state code, which treats some views apart
 (choices, record tables, charts): it imports any family, and no family imports it at run time.
@@ -120,7 +122,9 @@ rendered object. It syncs them in both directions:
 
 `_refresh_dispatcher` maps each view attribute that the renderer cares about to its
 handler. When a view attribute changes and it has no handler,
-`refresh_attribute` raises `MissingRefreshAttributeFunctionError`.
+`refresh_attribute` raises `MissingRefreshAttributeFunctionError`. Register every handler in
+`__init__`: once it ends, `_refresh_dispatcher` is read-only. The renderers that register the
+same methods for the same attributes then share one table.
 
 Inside `stop_refresh()`, `is_updating_state()` is true. `notify_renderer` then does not
 refresh the toolkit with the values that came from it.
@@ -297,7 +301,9 @@ converter `CONVERTER` of `composeui.core.view`. A new view field must stay seria
 be excluded:
 
 - Fields of the types in `_OMITTED_TYPES` (`Signal`, `Renderer`, `RendererContainer`,
-  `threading.Timer`) are skipped automatically.
+  `threading.Timer`) are skipped automatically, and so are fields of a `DialogView`, a
+  `LanguageMenu`, a `ThemeMenu` or `StatusZones`: what the app asks, how it shows, and what it
+  does now are not study data.
 - Other fields that cannot be serialized, such as `Validator` fields, take the `OMIT`
   metadata key.
 - A field that a study leaves out but a session keeps, such as the tab shown, takes `SESSION`

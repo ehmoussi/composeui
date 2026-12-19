@@ -181,8 +181,8 @@ uv run --extra tui python -m examples.kelmarsh --backend textual
 ```
 
 From a directory with a copy of the script, run one of these commands. uv installs the
-dependencies declared in the script. The script has 324 lines, including data loading,
-archive extraction, and caching.
+dependencies declared in the script. The script includes data loading, archive extraction,
+and caching.
 
 ```bash
 uv run kelmarsh.py
@@ -234,7 +234,7 @@ uv run --extra tui python -m examples.kelmarsh_study --backend textual
 
 For standalone use, put `kelmarsh_study.py` beside `kelmarsh.py` and the sample CSV.
 Keep `locales/kelmarsh_study/fr.json` in the same relative location for French. uv installs
-the ComposeUI revision in the script's metadata. The study script has 608 lines.
+the ComposeUI revision in the script's metadata.
 
 ```bash
 uv run kelmarsh_study.py --language fr
@@ -298,7 +298,7 @@ On the web:
 It shows:
 
 - [forms](user-guide/building-views.md#forms-and-their-fields) with labeled rows: text, float
-  inputs, a check box, radio groups, a combobox, and a comment of several lines.
+  inputs, a check box, a radio group, a combobox, and a comment of several lines.
 - checks on a row, such as the name, and across rows, such as a main pipe that must
   fit the incident pipe.
 - three [pages](user-guide/organizing-the-window.md#pages): Inputs, Results (a read-only table of
@@ -371,7 +371,7 @@ It shows:
   that exists asks first.
 - [relative paths](user-guide/widgets.md#relative-paths): the paths start from the study's
   folder, `--study`, whatever folder the app started in. The line under the table shows
-  where the selected row's path leads (`cell_widget(row, column).path(text)`).
+  where the selected row's path leads (`cell_widgets[PATH].for_row(cells).path(text)`).
 - on the web, the "…" button lists the study's folder: its `server_roots`.
 - "Save summary" writes the table's rows to the text file of the
   [save path input](user-guide/widgets.md#save-path-input) beside it. Over a file that
@@ -505,7 +505,7 @@ It shows:
 - a [date input](user-guide/widgets.md#date-input) for the installation date of a pipe.
 - studies saved as a `.pipes` file with the views and the database. A study saved before
   pipes had an installation date gets the column, empty, when it opens, through a
-  migration (`PipeCatalogueModel.migrations`).
+  migration (`CatalogueDatabase.migrations`).
 
 ## Pipe sweep
 

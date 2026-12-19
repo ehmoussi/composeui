@@ -86,8 +86,8 @@ Results, and Help.
 
 A page can show one record of many, such as one run among the runs. A query says which one:
 `navigate("run", {"run": "42"})` shows the page on the route `run`, and the page reads the
-query in `current_query`. A new query on the same page is a change too: `route_changed` emits
-the route again. The toolbar's entries show their pages without a query.
+query in its router's `current_query`. A new query on the same page is a change too:
+`route_changed` emits the route again. The toolbar's entries show their pages without a query.
 
 Each navigation adds an entry to the history, which Back leaves. A choice that only refines what
 the page shows, such as a run chosen in a list, can replace the current entry instead:
@@ -280,7 +280,8 @@ class PipeTabs(TabView):
 The view starts on the first tab. Code shows another tab with `current_index`, counted from
 0. `current_tab` is the tab shown. `current_changed` reports the user's picks.
 
-- **Not study data.** The tab shown is navigation, as for pages.
+- **Not study data.** The tab shown is navigation, as for pages. The
+  [session](building-views.md#saving-and-loading-state) keeps it.
 - **Hidden and disabled tabs.** A hidden tab page hides its tab. The user cannot pick a disabled
   tab page.
 - **Not [pages](#pages).** Tabs live inside a page or a form, and have no address of their own.
@@ -330,7 +331,8 @@ After that, `sizes` holds the panes shown, in percent of their width. `resized` 
 them once the user drops the border. It never reports them when code sets `sizes`.
 
 - A pane never shrinks to nothing. A hidden pane leaves its width to the other panes.
-- The width of the panes is layout, not study data: it is never saved, loaded, or reset.
+- The width of the panes is layout, not study data: a study never saves, loads, or resets it.
+  The [session](building-views.md#saving-and-loading-state) keeps it.
 
 Qt shows a `QSplitter`. Textual shows a row of panes with a `│` border between two panes.
 The web shows an ARIA window splitter. Side by side, each pane is at least 12rem wide, so
@@ -742,7 +744,8 @@ The user retracts the sidebar and expands it again with a button that `toggle_te
 - On the web, the button is in the page header.
 
 Code does the same with `is_expanded`, and reacts to the user's toggles through `toggled`.
-Whether the sidebar is retracted is layout, not study data.
+Whether the sidebar is retracted is layout, not study data. The
+[session](building-views.md#saving-and-loading-state) keeps it.
 
 On a phone, the web shows the sidebar as a drawer over the page. The button in the header
 opens it. A tap beside it, or Escape, closes it.
@@ -1090,7 +1093,8 @@ database checks. Do the work in the dialog's `refusing`, rather than in the view
 connect it to `accepting` for OK:
 
 ```python
-# `save_settings` is the app's own work: the model raises `RefusedError` to refuse it
+# `save_settings` is the app's own work: it raises `RefusedError` (`composeui.core.model`) to
+# refuse it
 def save(dialog: SettingsDialog) -> None:
     with dialog.refusing("Can't save the settings: {error}."):
         save_settings(dialog.content.folder.text)

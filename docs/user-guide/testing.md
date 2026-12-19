@@ -354,8 +354,9 @@ then read what it wrote: `file.content.write(buffer)`, then `buffer.getvalue()`.
 
 ## Test with a model
 
-Build the app with `ModelApplication`, with the same arguments as `run`. A fixture builds
-the app for each test, and closes the model after it:
+Build the app with `ModelApplication`, with the `build_main_view=`, `build_model=`, and
+`setup_model=` that you give `run`, by keyword. A fixture builds the app for each test, and
+closes the model after it:
 
 ```python
 from collections.abc import Iterator
@@ -478,11 +479,31 @@ user presses, a page that the server sends. The tests of ComposeUI do this, and 
   without a display.
 - **Textual:** `App.run_test()` and its pilot, in
   [`tests/textualcore/`](../../tests/textualcore/).
-- **The web:** Starlette's `TestClient`, in [`tests/webcore/`](../../tests/webcore/). Give it
-  an address of the computer, such as
-  `TestClient(app.create_starlette_app(), base_url="http://127.0.0.1")`. The server refuses the
+- **The web:** Starlette's `TestClient`, in [`tests/webcore/`](../../tests/webcore/). It needs
+  `httpx2`, or `httpx` before Python 3.11. Build the app with `WebApplication`, which serves
+  the main view, and give the client an address of the computer. The server refuses the
   client's own name, `testserver`, unless the app allows it (see
   [Serve the app to other users](running-the-app.md#serve-the-app-to-other-users)).
+
+  ```python
+  from starlette.testclient import TestClient
+
+  from composeui.core.view import LabelView, MainView, child, define_view
+  from composeui.webcore.webapplication import WebApplication
+
+
+  @define_view
+  class HelloMainView(MainView):
+      greeting: LabelView = child(LabelView, text="Hello")
+
+
+  def test_the_page_shows_the_greeting() -> None:
+      app = WebApplication(build_main_view=HelloMainView)
+      with TestClient(app.create_starlette_app(), base_url="http://127.0.0.1") as client:
+          page = client.get("/")
+      assert page.status_code == 200
+      assert "Hello" in page.text
+  ```
 
 Each of these folders has a module per family of views, such as `test_tables.py` for the
 tables.

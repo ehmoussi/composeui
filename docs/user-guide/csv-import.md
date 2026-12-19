@@ -77,6 +77,9 @@ finally:
   - The types of the fields are `str`, `int`, `bool`, `float`, `bytes`, `decimal.Decimal`,
     `datetime.date`, and `datetime.datetime`, or an `Optional` of one of them.
   - An `Optional` field accepts SQL `NULL`. The other fields are `NOT NULL`.
+  - An empty cell is the text `""`, which a number or date field refuses, even an `Optional`
+    one. A converter makes it `None`:
+    `csv_field(name="Value", converter=lambda text: float(text) if text else None)`.
   - A default fills a column that the CSV data does not have, not an empty cell.
   - A computed field (`init=False`) is stored too.
   - The table has no primary key. Use SQLite's `rowid` to identify a row.
@@ -200,7 +203,7 @@ with open_csv_url(url) as text:
 
 - An error of the network, of the decompression, or of the decoding goes to the caller. An
   error of conversion or of validation in `fill_from_url` becomes a `RefusedError`, as in
-  `fill`. A URL of another scheme raises `ValueError`.
+  `fill`. Without `allowed`, a URL of another scheme raises `ValueError`.
 - **Without `allowed`, give these functions trusted URLs only.** They then accept every host,
   follow redirects, and read local files.
 
@@ -292,8 +295,8 @@ def read_parquet(readings: Readings, path: Path, job) -> None:
             job.report_progress(count)
 ```
 
-- **Columns.** A column gives the field of the same name, or of its `csv_field` name. The import
-  ignores the other columns.
+- **Columns.** A column gives the field whose CSV header it names: its `csv_field` name, else its
+  field name. The import ignores the other columns.
 - **Values.** A date stays a date, and a field's `date_format` is not used for it. A missing
   value gives `None`, including `NaN`, `NaT`, and `pd.NA`. A value converts only when nothing is
   lost: `2.0` fits an `int` field, and a date and time at midnight fits a date field. So `1.9`

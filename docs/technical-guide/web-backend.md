@@ -38,8 +38,11 @@ This is the click of [A button click](architecture.md#a-button-click) on the web
    `BodySizeLimitMiddleware` (`limits.py`) refuses a body that is too large.
    `SameOriginMiddleware` (`origin.py`) refuses a request from another origin.
    `StalePageMiddleware` (`stale.py`) reloads a page of an older version whose address is gone
-   (see [Order and sessions](#order-and-sessions)). Starlette's `SessionMiddleware` reads the
-   signed session cookie.
+   (see [Order and sessions](#order-and-sessions)). With `user_header`, `UserHeaderMiddleware`
+   (`users.py`) refuses a request that doesn't name exactly one user (403). `_SessionMiddleware`,
+   Starlette's `SessionMiddleware` with a signer of its own, reads the signed session cookie.
+   `_GZipMiddleware` compresses the answers, except the files of a download, which go as they
+   are, and the static files, which come compressed once (`CompressedStaticFiles`).
 3. **The route finds the session.** `widget_event` (`routes.py`) gets the session from the
    cookie's id. When the session is gone, or did not serve the page, the response has
    `HX-Refresh`. The page reloads, with the cookie's session or a new one. Otherwise, the
