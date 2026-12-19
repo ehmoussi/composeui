@@ -86,6 +86,9 @@ backends' modules included, can change in any release without an entry here.
 - On the web, Escape puts a view enlarged in a dialog back in its place, and the dialog stays
   open. An Escape in a field of the view stays the field's, and doesn't close the dialog either.
   Before, Escape closed the dialog.
+- On the web, a field in a frame with an icon or a unit, such as a table's search or a number
+  field with a unit, shows the focus outline only around its frame. Before, the field also had
+  its own outline, which drew two lines inside the frame.
 - On the web, the focus stays in an enlarged view. Before, Tab could reach the controls hidden
   under it, and the keys went to them.
 - On the web, a view enlarged, then drawn again while a dialog is open over it, goes back to its

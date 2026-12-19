@@ -3386,6 +3386,20 @@ def test_a_focused_field_is_outlined_in_ink_and_an_invalid_one_in_its_error_colo
     assert outline(main_radius) == [error, "2px", "0px"]
 
 
+def test_a_focused_search_is_outlined_at_its_frame_only(rooms_page: Page) -> None:
+    """The field after the icon has no outline of its own: it would draw two lines in the frame."""
+    page = rooms_page
+    page.goto("/")
+    search = page.get_by_label("Search", exact=True)
+    frame = search.locator("xpath=..")
+    search.click()
+    assert search.evaluate("field => getComputedStyle(field).outlineStyle") == "none"
+    # at the frame's edge, as any focused field's, not daisyUI's 2px away from it
+    assert frame.evaluate(
+        "frame => ['outlineWidth', 'outlineOffset'].map(name => getComputedStyle(frame)[name])"
+    ) == ["2px", "0px"]
+
+
 def test_checking_and_unchecking_the_box_reaches_the_server(pipe_page: Page) -> None:
     """An unchecked box posts no value: htmx leaves it out, as a form would."""
     pipe_page.goto("/")

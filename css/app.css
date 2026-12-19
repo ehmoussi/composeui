@@ -166,6 +166,11 @@ html {
   outline-offset: 0;
   box-shadow: none;
 }
+/* a field inside a frame, such as a search after its icon: the frame alone shows the outline.
+   daisyUI removes the field's in a layer, and the unlayered rule above wins over a layer */
+.input input:focus-visible {
+  outline: none;
+}
 
 /* a secondary button: a hairline on the page, not daisyUI's gray; its color shows on hover.
    A soft button of a role, such as a selected segment's, keeps its tint. */
