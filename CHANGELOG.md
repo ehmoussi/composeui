@@ -11,34 +11,31 @@ backends' modules included, can change in any release without an entry here.
 
 ### Added
 
-- `RadioGroupView` and `CheckListView`, and their row views, lay out their choices side by side
+- `RadioGroupView` and `CheckListView`, and their form rows, lay out their choices side by side
   or one above the other, as their `orientation` says (`Orientation.HORIZONTAL` or
   `Orientation.VERTICAL`). Side by side, the choices wrap onto the next line when the row is
   full. `RadioGroupMixin` and `CheckListMixin` hold the field.
 - A router lists its pages in the sidebar, grouped in sections, with
   `navigation = PageNavigation.SIDE_LIST` and each page's `page_section`, on every backend. The
   main view needs a `SidebarView`. A page's `badge`, such as a count, shows after its title, in a
-  toolbar or a side list. `PageView.action` is now a `PageAction`, the `ActionView` that holds its
-  section and its badge. A page can't name a field `title`, `icon`, `section` or `badge`, the
-  properties that its entry shows: it raises `TypeError` rather than lose the field's view.
-
+  toolbar or a side list.
 - `TextEditorView.can_enlarge` lets the user enlarge a text editor to the whole window, to read or
   edit a long file, then put it back. In the text, the first Escape keeps its role, and a second
   Escape puts the editor back.
 
 ### Changed
 
-- The web server answers 400 to a request whose address names another host than `localhost`, an
-  IP address, or a name of the new `WebSettings.allowed_hosts`. Another site could otherwise point
-  its own name at the server's address, and reach the app from the user's browser (DNS
-  rebinding). An app that users open at a name, such as `http://mypc:8000` on a network or
-  `app.example.org` behind a reverse proxy, now gets 400 until it allows that name:
+- **Breaking:** the web server answers 400 to a request whose address names another host than
+  `localhost`, an IP address, or a name of the new `WebSettings.allowed_hosts`. Another site
+  could otherwise point its own name at the server's address, and reach the app from the user's
+  browser (DNS rebinding). An app that users open at a name, such as `http://mypc:8000` on a
+  network or `app.example.org` behind a reverse proxy, now gets 400 until it allows that name:
   `WebSettings(allowed_hosts=("app.example.org",))`, or the environment variable
   `COMPOSEUI_ALLOWED_HOSTS=app.example.org`, whose names add to those of the settings. A name
-  given to `--host` is allowed too. A test
-  that drives the app with Starlette's `TestClient` gives it an address of the computer, such as
-  `base_url="http://127.0.0.1"`: the server refuses the client's own name, `testserver`.
-- Each field has one form row, `Form...View`, such as `FormInputView` or
+  given to `--host` is allowed too. A test that drives the app with Starlette's `TestClient`
+  gives it an address of the computer, such as `base_url="http://127.0.0.1"`: the server
+  refuses the client's own name, `testserver`.
+- **Breaking:** each field has one form row, `Form...View`, such as `FormInputView` or
   `FormComboBoxView[str]`, in place of its `Row...View` and `LabelRow...View`, which are gone with
   `FormLabelRowView`. A row's `label` is `None` by default, for no label, a text, or a
   `FormLabel` with its `help` and `help_button_text`, which are no longer fields of the row: a
@@ -52,25 +49,32 @@ backends' modules included, can change in any release without an entry here.
   sed -i -E 's/\b(LabelRow|Row)((Input|TextArea|FloatInput|IntInput|ParsedInput|DateInput|FileUpload|FilePathInput|SavePathInput|FolderPathInput|Slider|FloatSlider|RangeSlider|FloatRangeSlider|DateRangeInput|CheckBox|RadioGroup|ComboBox|CheckList|MultiComboBox)View)\b/Form\2/g' $(git ls-files '*.py')
   ```
 
-- A view of your own that a radio group's renderer shows (`_renderer_key = "radio_group"`, or
-  `_field_renderer_key` for a form row) builds on `RadioGroupMixin` instead of
-  `ValuesGroupMixin`, and one that a check list's renderer shows builds on `CheckListMixin`
-  instead of `MultiValuesMixin`. The renderers read `orientation`, which only the new mixins
-  have: such a view on the old mixins fails when it is rendered.
-- On Qt, radio buttons wrap onto the next line when their row is full, as on the web: they no
-  longer make their row wider than the window.
+- **Breaking:** a view of your own that a radio group's renderer shows
+  (`_renderer_key = "radio_group"`, or `_field_renderer_key` for a form row) builds on
+  `RadioGroupMixin` instead of `ValuesGroupMixin`, and one that a check list's renderer shows
+  builds on `CheckListMixin` instead of `MultiValuesMixin`. The renderers read `orientation`,
+  which only the new mixins have: such a view on the old mixins fails when it is rendered.
 - On Textual, a radio group puts its buttons side by side by default, as Qt and the web do. Set
   `orientation=Orientation.VERTICAL` to keep them one above the other.
+- **Breaking:** `PageView.action` is now a `PageAction`, the `ActionView` that holds the page's
+  section and badge. A page whose `action` is an `ActionView` raises `AttributeError` when its
+  badge is read, as when the page is drawn, and its section too once code sets `action`: give it
+  a `PageAction`. A page can't name a field `title`, `icon`, `section` or `badge`, the
+  properties that its entry shows: it raises `TypeError` rather than lose the field's view.
+  Rename such a field.
 
 ### Fixed
 
 - On Qt, the button that retracts a sidebar without a title stays on the right of its header,
   rather than in its middle.
+- On Qt, radio buttons wrap onto the next line when their row is full, as on the web. Before,
+  they made their row wider than the window.
 - On the web, the first Escape in a text editor in a dialog no longer closes the dialog: as
   outside a dialog, it lets Tab move the focus out of the text, and the next Escape closes the
   dialog.
 - On the web, Escape puts a view enlarged in a dialog back in its place, and the dialog stays
-  open, also at an Escape in a field of the view. Before, Escape closed the dialog.
+  open. An Escape in a field of the view stays the field's, and doesn't close the dialog either.
+  Before, Escape closed the dialog.
 - On the web, the focus stays in an enlarged view. Before, Tab could reach the controls hidden
   under it, and the keys went to them.
 - On the web, a view enlarged, then drawn again while a dialog is open over it, goes back to its
