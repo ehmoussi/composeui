@@ -9,6 +9,7 @@ import io
 import json
 import os
 import pickle
+import re
 import sys
 import threading
 from collections import defaultdict
@@ -1539,3 +1540,14 @@ def test_a_download_view_without_a_job_lets_a_bug_in_its_content_escape_as_a_job
         main_view.export.clicked.emit()
 
     assert main_view.notification.message == ""
+
+
+@pytest.mark.parametrize(
+    ("make", "name"),
+    [
+        (lambda: TableView(max_height=0), "TableView.max_height"),
+    ],
+)
+def test_a_view_refuses_a_height_that_is_not_positive(make: Callable[[], View], name: str) -> None:
+    with pytest.raises(ValueError, match=rf"{re.escape(name)} to 0: it must be positive"):
+        make()

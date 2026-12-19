@@ -57,7 +57,8 @@ declare global {
     "htmx:afterRequest": CustomEvent<HtmxRequestDetail>;
     "htmx:beforeOnLoad": CustomEvent<HtmxRequestDetail>;
     "htmx:beforeSwap": CustomEvent<HtmxRequestDetail & { serverResponse: string }>;
-    "htmx:oobBeforeSwap": CustomEvent<{ fragment: Element }>;
+    /* `target`: the element that the fragment replaces */
+    "htmx:oobBeforeSwap": CustomEvent<{ fragment: Element; target: Element }>;
     "htmx:afterSettle": CustomEvent<{ elt: HTMLElement }>;
     "htmx:load": CustomEvent<{ elt: HTMLElement }>;
   }

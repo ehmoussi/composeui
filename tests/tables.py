@@ -19,6 +19,7 @@ from composeui.core.view import (
     ExpanderView,
     FormView,
     HeaderGroup,
+    LabelView,
     ListSource,
     MainView,
     Menu,
@@ -603,3 +604,22 @@ class OrderMenusMainView(MainView):
         records = list(self.orders.records)
         records[row] = attrs.evolve(records[row], parts=())
         self.orders.records = records
+
+
+#: the most height of `CappedTableMainView`'s table, in pixels: 12 of a terminal's lines
+CAPPED_HEIGHT = 192
+
+
+@define_view
+class CappedTableMainView(MainView):
+    """A table of a hundred runs, capped by its `max_height`, over a label."""
+
+    runs: TableView = Factory(
+        lambda: TableView(
+            can_enlarge=True,
+            max_height=CAPPED_HEIGHT,
+            headers=["Run"],
+            rows=[[f"Run {index}"] for index in range(100)],
+        )
+    )
+    after: LabelView = child(LabelView, text="After")

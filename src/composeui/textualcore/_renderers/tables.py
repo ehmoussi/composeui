@@ -17,7 +17,11 @@ from composeui.textualcore._renderers.actions import (
     _ComposeUIApp,
 )
 from composeui.textualcore._renderers.forms import _widget_of
-from composeui.textualcore.textualrenderer import TextualWidgetRenderer, refresh_once_mounted
+from composeui.textualcore.textualrenderer import (
+    PIXELS_PER_ROW,
+    TextualWidgetRenderer,
+    refresh_once_mounted,
+)
 from composeui.textualcore.widgets.composefiltertable import ComposeFilterTable
 from composeui.textualcore.widgets.composemenubutton import ComposeMenuPopup
 from composeui.textualcore.widgets.composesourcetable import ComposeDataFilterTable
@@ -240,6 +244,7 @@ class TextualSourceTableRenderer(
 
 class TableViewLike(ViewLike, Protocol):
     headers: list[str]
+    max_height: int | None
     filter_texts: dict[str, str]
     selection_mode: SelectionMode
     rows: list[list[str]]
@@ -311,6 +316,7 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
         self._refresh_dispatcher.update(
             {
                 "headers": self._refresh_headers,
+                "max_height": self._refresh_max_height,
                 "filter_texts": self._refresh_filter_texts,
                 "selection_mode": self._refresh_selection_mode,
                 "activates_on_click": self._refresh_activates_on_click,
@@ -350,6 +356,19 @@ class TextualTableRenderer(TextualWidgetRenderer[TableViewLike, ComposeFilterTab
         )
         #: the row menu's popup while it shows
         self._menu_popup: ComposeMenuPopup | None = None
+
+    @staticmethod
+    def _refresh_max_height(
+        _view: TableViewLike, rendered_object: ComposeFilterTable, value: int | None
+    ) -> None:
+        if rendered_object.is_maximized:
+            return  # enlarged, it takes its height once back (`_grow`)
+        _cap(rendered_object, value)
+
+    @override
+    def _grow(self, *, grows: bool) -> None:
+        assert self._rendered_object is not None  # a view that can enlarge has a widget
+        _cap(self._rendered_object, None if grows else self._view.max_height)
 
     @override
     def render(self) -> None:
@@ -669,3 +688,14 @@ def _count_text(view: TableViewLike, shown: list[int]) -> str:
     if len(shown) == len(view.rows):
         return ""
     return view.filter_texts.get("count", "").format(shown=len(shown), total=len(view.rows))
+
+
+def _cap(widget: ComposeFilterTable, height: int | None) -> None:
+    """Give a table's rows the most height `height`, in pixels; None: its CSS's height.
+
+    The headers and a row at least. The cap takes the place of the terminal's height, the
+    most of a table in a column.
+    """
+    widget.table.styles.max_height = (
+        None if height is None else max(2, round(height / PIXELS_PER_ROW))
+    )

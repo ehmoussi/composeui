@@ -43,6 +43,7 @@ from composeui.webcore.markup import Html
 from composeui.webcore.serverfiles import resolve_roots
 from composeui.webcore.webrenderer import (
     _MARK_ICONS,
+    KEEP_SCROLL,
     TView,
     UnsupportedEventError,
     WebRenderer,
@@ -90,8 +91,13 @@ _BADGE_CLASSES: Final = {
 }
 
 
+#: the headers of a table whose frame scrolls its rows (`max_height`): over the rows
+_PINNED_HEAD = Markup(' class="sticky top-0 z-10 bg-base-100"')
+
+
 class TableViewLike(ViewLike, Protocol):
     headers: list[str]
+    max_height: int | None
     filter_texts: dict[str, str]
     selection_mode: SelectionMode
     rows: list[list[str]]
@@ -661,6 +667,7 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         self._refresh_dispatcher.update(
             {
                 "headers": self._mark_dirty,
+                "max_height": self._mark_dirty,
                 "filter_texts": self._mark_dirty,
                 "file_texts": self._mark_dirty,
                 "selection_mode": self._mark_dirty,
@@ -831,12 +838,14 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         return Html(
             '<div {root_attributes} class="flex flex-col gap-2">'
             "{bar_html}"
-            '<div class="overflow-x-auto rounded-box border border-base-300" data-enlarge-body>'
+            '<div class="overflow-x-auto rounded-box border border-base-300"{capped}'
+            " data-enlarge-body>"
             '<table class="table table-zebra table-sm"{grid}>'
             "{head_html}{body_html}</table></div>{files_html}</div>"
         ).format(
             root_attributes=self._root_attributes(oob=oob),
             bar_html=self._bar_html(),
+            capped=self._capped(),
             grid=grid,
             head_html=self._head_html(),
             body_html=self._body_html(),
@@ -965,11 +974,25 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         rows = Html("<tr>{}</tr>").format(Markup("").join([*top, *corner])) + (
             Html("<tr>{}</tr>").format(Markup("").join(bottom)) if groups else ""
         )
+        # in a frame that scrolls its rows: the headers stay over them
+        pinned = _PINNED_HEAD if self._view.max_height is not None else ""
         return self._table_part(
-            Html('<thead id="{widget_id}-head"{oob}>{rows}</thead>').format(
-                widget_id=self.widget_id, oob=self._oob(oob=oob), rows=rows
+            Html('<thead id="{widget_id}-head"{pinned}{oob}>{rows}</thead>').format(
+                widget_id=self.widget_id, pinned=pinned, oob=self._oob(oob=oob), rows=rows
             ),
             oob=oob,
+        )
+
+    def _capped(self) -> Markup:
+        """Give the frame its `max_height`: it scrolls the other rows."""
+        height = self._view.max_height
+        if height is None:
+            return Markup()
+        # an inline style, which an enlarged table's own rule lifts (`!important`, app.css). It
+        # keeps its scroll through a swap of the whole table, such as a click's on a row, as
+        # through a swap of its rows alone, such as a search's (`page.js`)
+        return Html(' id="{}-frame" style="max-height: {}px"{}').format(
+            self.widget_id, int(height), KEEP_SCROLL
         )
 
     def _header_html(self, column: int, span: str) -> Markup:

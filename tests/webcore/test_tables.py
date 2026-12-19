@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import json
+import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -44,8 +45,10 @@ from tests.growth import growth
 from tests.leftpages import LeftPagesMainView, PipePage, RoomMenu
 from tests.studyfiles import StudyFilesTableMainView, StudyPathsMainView
 from tests.tables import (
+    CAPPED_HEIGHT,
     ORDERS,
     CachedOrdersMainView,
+    CappedTableMainView,
     CellWidgetsMainView,
     DataFilesTableMainView,
     EditableTableMainView,
@@ -2482,3 +2485,29 @@ def test_a_cell_s_list_of_the_server_s_files_closes_once_its_row_moves_or_change
     session.handle_event(table_id, "browse-file", {"name": "hall.pdf"})  # on its way already
     plan = str(tmp_path.resolve() / "plans" / "hall.pdf")
     assert [row[1] for row in table.rows if row[1] != ""] == ([plan] if stays else [])
+
+
+def _frame(markup: str) -> str:
+    """Get the opening tag of a table's frame, which scrolls its rows."""
+    match = re.search(r"<div [^>]*data-enlarge-body[^>]*>", markup)
+    assert match is not None
+    return match.group()
+
+
+def test_a_table_s_frame_takes_its_max_height_its_headers_pinned_over_the_rows() -> None:
+    view = CappedTableMainView()
+    view.render(RendererType.WEB)
+    renderer = view.runs.renderer
+    assert isinstance(renderer, WebTableRenderer)
+    head = f"{_widget_id(renderer)}-head"
+
+    capped = renderer.to_html()
+
+    assert f'style="max-height: {CAPPED_HEIGHT}px"' in _frame(capped)
+    assert "sticky" in (_element(capped, head).attributes.get("class") or "")
+
+    view.runs.max_height = None
+    whole = renderer.to_html()
+
+    assert "style" not in _frame(whole)
+    assert _element(whole, head).attributes.get("class") is None
