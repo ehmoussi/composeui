@@ -164,6 +164,7 @@ from tests.tables import (
     CAPPED_HEIGHT,
     LONG_FOLDER,
     LONG_NOTE,
+    CappedSourceTableMainView,
     CappedTableMainView,
     CellWidgetsMainView,
     DataFilesTableMainView,
@@ -324,6 +325,14 @@ def enlarge_base_url() -> Iterator[str]:
 def capped_table_base_url() -> Iterator[str]:
     """Serve an app with a long table capped by its `max_height`, for the whole module."""
     app = WebApplication(build_main_view=CappedTableMainView).create_starlette_app()
+    with _serve(app) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def capped_source_table_base_url() -> Iterator[str]:
+    """Serve an app with a large table capped by its `max_height`, for the whole module."""
+    app = WebApplication(build_main_view=CappedSourceTableMainView).create_starlette_app()
     with _serve(app) as url:
         yield url
 
@@ -10433,6 +10442,32 @@ def test_a_table_scrolls_its_rows_in_its_max_height_until_enlarged(
     # swapped back with the click's selection, where the user scrolled it
     expect(last).to_have_attribute("aria-current", "true")
     expect(page.get_by_role("cell", name="Run 99", exact=True)).to_be_in_viewport()
+
+    page.get_by_role("button", name="Enlarge").click()
+
+    def taller() -> None:
+        enlarged = frame.bounding_box()
+        assert enlarged is not None
+        assert enlarged["height"] > 2 * CAPPED_HEIGHT
+
+    _eventually(taller)
+    context.close()
+
+
+@pytest.mark.browser
+def test_a_large_table_scrolls_its_rows_in_its_max_height_until_enlarged(
+    browser: Browser, capped_source_table_base_url: str
+) -> None:
+    context = browser.new_context(base_url=capped_source_table_base_url)
+    page = context.new_page()
+    page.set_viewport_size({"width": 1000, "height": 900})
+    page.goto("/")
+    frame = page.locator("[data-enlarge-body]")
+    expect(page.get_by_role("cell", name="Room 0", exact=True)).to_be_visible()
+    box = frame.bounding_box()
+    assert box is not None
+    # under its classes' 36rem, 576 pixels
+    assert box["height"] == CAPPED_HEIGHT
 
     page.get_by_role("button", name="Enlarge").click()
 
