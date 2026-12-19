@@ -15,6 +15,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
+import attrs
 import pytest
 from attrs import Factory
 from hypothesis import example, given, settings
@@ -36,6 +37,8 @@ from composeui.core._views.main import load_session_data, session_data
 from composeui.core.application import Application
 from composeui.core.model import RefusedError
 from composeui.core.view import (
+    OMIT,
+    SESSION,
     CellKind,
     CellWidget,
     ChartView,
@@ -119,6 +122,79 @@ def test_a_view_s_own_on_setattr_hooks_run_before_its_renderer_hears(
     view.text = "  Ready  "
 
     assert view.text == "Ready"
+
+
+def _not_negative(_view: object, _attribute: object, value: int) -> None:
+    if value < 0:
+        msg = "negative"
+        raise ValueError(msg)
+
+
+def _even(_view: object, _attribute: object, value: int) -> None:
+    if value % 2:
+        msg = "odd"
+        raise ValueError(msg)
+
+
+def _plus_two(value: int) -> int:
+    return value + 2
+
+
+@define_view
+class _SetupView(View):
+    """A field of the app's setup: checked, set once, not study data."""
+
+    size: int = attrs.field(
+        default=0,
+        converter=_plus_two,
+        validator=_not_negative,
+        on_setattr=attrs.setters.frozen,
+        metadata={OMIT: True},
+    )
+
+
+@define_view
+class _RedeclaredSetupView(_SetupView):
+    """Its field redeclared with another default, a check and a tag of its own."""
+
+    # Pyright types a field with a converter as its descriptor, which `int` doesn't match
+    size: int = attrs.field(  # pyright: ignore[reportIncompatibleVariableOverride]
+        default=2, validator=_even, metadata={SESSION: True}
+    )
+
+
+@define_view
+class _SettableSetupView(_RedeclaredSetupView):
+    """Its field declared a third time: settable, and study data again."""
+
+    size: int = attrs.field(default=4, on_setattr=attrs.setters.validate, metadata={OMIT: False})
+
+
+@define_view
+class _SetupMainView(MainView):
+    setup: _RedeclaredSetupView = child(_RedeclaredSetupView)
+    settable: _SettableSetupView = child(_SettableSetupView)
+
+
+def test_a_redeclared_field_keeps_the_checks_hooks_and_tags_of_its_base() -> None:
+    main_view = _SetupMainView()
+    assert main_view.setup.size == 4  # its own default, through its base's converter
+    with pytest.raises(ValueError, match="negative"):
+        _RedeclaredSetupView(size=-3)  # its base's check first, then its own
+    with pytest.raises(ValueError, match="odd"):
+        _RedeclaredSetupView(size=3)
+    with pytest.raises(attrs.exceptions.FrozenAttributeError):
+        main_view.setup.size = 4
+    assert "size" not in main_view.state_data()["setup"]  # `OMIT`, its base's
+    assert session_data(main_view)["setup.size"] == 4  # `SESSION`, its own
+
+
+def test_a_field_declared_again_replaces_the_hooks_and_removes_the_tags_that_it_gives() -> None:
+    main_view = _SetupMainView()
+    main_view.settable.size = 8  # its own hook, in place of `frozen`
+    with pytest.raises(ValueError, match="odd"):  # its nearest base's check
+        main_view.settable.size = 5
+    assert main_view.state_data()["settable"]["size"] == 8  # `OMIT` set to False
 
 
 def test_a_language_menu_has_no_action_for_a_language_it_doesn_t_offer() -> None:

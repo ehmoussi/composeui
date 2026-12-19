@@ -109,6 +109,17 @@ Use `child` to set a few fields where the view is declared. Use a subclass with 
 `__attrs_post_init__`, as `NameRow` does, when the view also needs code: signals, checks,
 or text built from other fields.
 
+A subclass gives a field of its base another default by declaring the field again, such as
+a table's [`row_menu`](tables.md#a-menu-on-each-row):
+`row_menu: Optional[Menu] = child(StudyMenu)`. The field keeps the checks, hooks, converter,
+and tags of the base's field, such as the [`OMIT`](#saving-and-loading-state) tag, or a hook
+that freezes the field once the view is built:
+
+- **A tag** that the new declaration gives is added to the base's. To remove a tag such as
+  `OMIT`, set it to `False`: `metadata={OMIT: False}`.
+- **A check** (`validator`) that it gives runs after the base's. The base's check always runs.
+- **A hook** (`on_setattr`) or a converter that it gives replaces the base's.
+
 ## Lay out views
 
 - **A main view, a page, and a form put their view fields one above the other,** in the

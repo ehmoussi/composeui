@@ -100,6 +100,10 @@ backends' modules included, can change in any release without an entry here.
 - On Qt, an enlarged view goes back to its place once it, or a view around it, is disabled, for
   example by a job. Before, it stayed enlarged, and its disabled button and Escape could not put
   it back until it was enabled again.
+- A field that a subclass declares again, such as a table's `row_menu` given a menu of the
+  subclass, keeps the checks, hooks, and tags of the base's field. Before, the new declaration
+  dropped them: the menu took a file action, could be replaced once the table was built, and a
+  study saved it.
 
 ## [0.5.0] - 2026-12-17
 

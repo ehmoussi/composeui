@@ -288,7 +288,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `cattrs`, which handles `datetime.date` and `datetime.datetime` as ISO 8601 text. A new
   field must be serializable, or carry the `OMIT` metadata. Text that the code sets, not
   the user, carries `UI_TEXT`. Where the user is, such as a tab shown, carries `SESSION` with
-  `OMIT`: a reload and an idle web session keep it, a study doesn't. A new or removed field
+  `OMIT`: a reload and an idle web session keep it, a study doesn't. A field that a subclass
+  declares again keeps the tags and checks of its base's field. A new or removed field
   needs no new version. To rename or move a field, raise the main view's `state_version`, and
   upgrade an older study in
   `migrate_state`. Older versions of the app then refuse the new studies. A load sets the
