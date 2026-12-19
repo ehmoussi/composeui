@@ -487,3 +487,7 @@ document owns what, and the checks.
   such as screenshots left in the repository's root.
 - When a check fails for an unrelated reason, such as a flaky browser test, show that
   `main` fails the same way before you say so.
+- After you push, follow the pull request's CI until it passes, or until each failure left is
+  one that the branch does not cause. Fold each fix into the commit that it belongs to, run the
+  checks of "Before you push" again, push with `git push --force-with-lease`, and follow the CI
+  again. Never merge a pull request: the user merges it.
