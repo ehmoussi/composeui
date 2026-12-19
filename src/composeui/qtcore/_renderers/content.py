@@ -163,12 +163,22 @@ class QtImageRenderer(QtWidgetRenderer[ImageViewLike, QImageLabel]):
 
 class MarkdownViewLike(ViewLike, Protocol):
     text: str
+    max_height: int | None
 
 
 class QtMarkdownRenderer(QtWidgetRenderer[MarkdownViewLike, QTextBrowser]):
     def __init__(self, view: MarkdownViewLike) -> None:
         super().__init__(view)
-        self._refresh_dispatcher.update({"text": self._refresh_text})
+        self._refresh_dispatcher.update(
+            {"text": self._refresh_text, "max_height": self._refresh_max_height}
+        )
+
+    @staticmethod
+    def _refresh_max_height(
+        _view: MarkdownViewLike, rendered_object: QTextBrowser, value: int | None
+    ) -> None:
+        # it scrolls the rest of its text
+        rendered_object.setMaximumHeight(_QWIDGETSIZE_MAX if value is None else value)
 
     @override
     def render(self) -> None:

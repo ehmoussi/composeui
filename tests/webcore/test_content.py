@@ -54,7 +54,7 @@ from tests.console import (
     is_step_of_five,
 )
 from tests.leftpages import LeftPagesMainView
-from tests.markdown import HelpMainView
+from tests.markdown import CAPPED_HELP_HEIGHT, HelpMainView, LongHelpMainView
 from tests.pagestatus import ReportMainView, report_main_view
 from tests.statuszones import ZonesMainView
 from tests.webcore.support import (
@@ -903,3 +903,22 @@ def test_a_console_built_again_tells_the_line_shown_since_from_the_one_shown_bef
     log.show_line(1)  # again, while its page is freed
     assert shows() == ("1", "2")
     session.close()
+
+
+def test_a_markdown_view_takes_its_max_height_and_the_focus_to_scroll() -> None:
+    view = LongHelpMainView()
+    view.render(RendererType.WEB)
+    renderer = view.help.renderer
+    assert isinstance(renderer, WebRenderer)
+    widget_id = _widget_id(renderer)
+
+    capped = _element(renderer.to_html(), widget_id).attributes
+
+    assert f"max-height: {CAPPED_HELP_HEIGHT}px" in (capped["style"] or "")
+    assert capped["tabindex"] == "0"
+
+    view.help.max_height = None
+    whole = _element(renderer.to_html(), widget_id).attributes
+
+    assert "style" not in whole
+    assert "tabindex" not in whole

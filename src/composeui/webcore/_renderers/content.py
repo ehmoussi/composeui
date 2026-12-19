@@ -36,7 +36,13 @@ from composeui.core._views.content import (
     shown_lines_after,
 )
 from composeui.core.view import ConsoleView, LogType, MetricView, TextRole, TextStyle
-from composeui.webcore.webrenderer import WebRenderer, _icon, _is_shown, _view_html
+from composeui.webcore.webrenderer import (
+    WebRenderer,
+    _icon,
+    _is_shown,
+    _view_html,
+    max_height_style,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -233,6 +239,7 @@ class WebImageRenderer(WebRenderer[ImageViewLike]):
 
 class MarkdownViewLike(ViewLike, Protocol):
     text: str
+    max_height: int | None
 
 
 class WebMarkdownRenderer(WebRenderer[MarkdownViewLike]):
@@ -246,15 +253,22 @@ class WebMarkdownRenderer(WebRenderer[MarkdownViewLike]):
 
     def __init__(self, view: MarkdownViewLike) -> None:
         super().__init__(view)
-        self._refresh_dispatcher.update({"text": self._mark_dirty})
+        self._refresh_dispatcher.update(dict.fromkeys(("text", "max_height"), self._mark_dirty))
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
         parser = MarkdownIt("commonmark", {"html": False}).enable("table")
         # markup the parser escaped itself: the text's own HTML is off
         content = Markup(parser.render(self._view.text))  # noqa: S704
-        return Html('<div {} class="cui-markdown">{}</div>').format(
-            self._root_attributes(oob=oob), content
+        height = self._view.max_height
+        # capped, it scrolls the rest, with the keys too once it has the focus
+        capped = (
+            Markup()
+            if height is None
+            else Html(' style="{}; overflow-y: auto" tabindex="0"').format(max_height_style(height))
+        )
+        return Html('<div {} class="cui-markdown"{}>{}</div>').format(
+            self._root_attributes(oob=oob), capped, content
         )
 
 

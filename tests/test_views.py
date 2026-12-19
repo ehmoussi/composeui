@@ -64,6 +64,7 @@ from composeui.core.view import (
     MainView,
     MapPoint,
     MapView,
+    MarkdownView,
     NodeMark,
     ParsedInputMixin,
     ParsedInputView,
@@ -1549,6 +1550,7 @@ def test_a_download_view_without_a_job_lets_a_bug_in_its_content_escape_as_a_job
         (lambda: TableView(max_height=0), "TableView.max_height"),
         (lambda: SourceTableView(max_height=0), "SourceTableView.max_height"),
         (lambda: TreeView(max_height=0), "TreeView.max_height"),
+        (lambda: MarkdownView(max_height=0), "MarkdownView.max_height"),
     ],
 )
 def test_a_view_refuses_a_height_that_is_not_positive(make: Callable[[], View], name: str) -> None:
