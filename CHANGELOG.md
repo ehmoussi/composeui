@@ -29,6 +29,8 @@ backends' modules included, can change in any release without an entry here.
 - `TreeView.max_height` sets the most height of a tree's nodes, in pixels, on every backend. The
   tree scrolls its other nodes, under its search field if it has one. On the web, the tree keeps its
   scroll when the user selects or expands a node.
+- `MarkdownView.max_height` sets the most height of a Markdown text, in pixels, on every backend.
+  The view scrolls the rest of its text, with the mouse, or with the keys once it has the focus.
 - `Application` starts the app's services in a `with` block, for a test, which has no `run`:
   `with Application(..., services=[...]) as app:`. `running_services(...)`, from
   `composeui.core.services`, starts services for the jobs of a main view that no app built, such

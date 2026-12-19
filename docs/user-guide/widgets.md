@@ -1629,6 +1629,12 @@ markup: Qt and the web show it as text, and Textual leaves out its tags.
 
 ![A Markdown heading and two list items render as formatted text](../images/widgets/MarkdownView-web.png)
 
+By default, the web and Textual show the whole text, and Qt gives the view the spare height of
+its column. Set `max_height`, in pixels, to keep a long text short, for example
+`max_height=300`. The view then scrolls the rest of its text, with the mouse, or with the keys
+once it has the focus. A new `text` shows from its top. On Textual, a line is about 16 pixels.
+A study does not save `max_height`.
+
 [`src/examples/pipeform.py`](../../src/examples/pipeform.py) has a help page.
 [`src/examples/markdownviewer.py`](../../src/examples/markdownviewer.py) shows a Markdown file
 (`uv run python -m examples.markdownviewer --markdown README.md --backend qt`).

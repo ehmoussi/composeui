@@ -44,10 +44,11 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
-from composeui.textualcore.textualrenderer import TextualWidgetRenderer
+from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
 from composeui.textualcore.widgets import composeimage
 from composeui.textualcore.widgets.composeconsole import ComposeConsoleBox
 from composeui.textualcore.widgets.composeimage import ComposeImage
+from composeui.textualcore.widgets.composemarkdown import ComposeMarkdown
 from composeui.textualcore.widgets.composemetric import ComposeMetric
 from composeui.textualcore.widgets.composestatusbar import ComposeStatusBar
 from examples.pipeform import PipeMainView
@@ -60,7 +61,7 @@ from tests.console import (
     RunMainView,
     is_step_of_five,
 )
-from tests.markdown import HelpMainView
+from tests.markdown import CAPPED_HELP_HEIGHT, HelpMainView, LongHelpMainView
 from tests.metrics import JobsMainView
 from tests.notifications import runs_main_view
 
@@ -1055,3 +1056,26 @@ async def test_a_long_message_beside_zones_leaves_the_status_bar_on_one_line() -
 
     assert rows == 1
     assert line.text == "Saved the study to …"
+
+
+@pytest.mark.asyncio
+async def test_a_markdown_view_shows_the_lines_of_its_max_height_and_scrolls_with_the_keys() -> (
+    None
+):
+    view = LongHelpMainView()
+    app = _app_of(view)
+    widget = _widget(view.help)
+    assert isinstance(widget, ComposeMarkdown)
+    lines = CAPPED_HELP_HEIGHT // PIXELS_PER_ROW
+
+    async with app.run_test(size=(80, 30)) as pilot:
+        # without its cap, as tall as its text
+        await _wait_until(pilot, lambda: widget.region.height == lines and widget.max_scroll_y > 0)
+        widget.focus()
+        await pilot.press("end")
+        await _wait_until(pilot, lambda: widget.scroll_y == widget.max_scroll_y)
+
+        view.help.max_height = None
+
+        await _wait_until(pilot, lambda: widget.region.height > lines)
+        assert not widget.can_focus
