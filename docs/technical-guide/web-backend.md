@@ -250,6 +250,12 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   the button that had it. The arrow of a node that the search expands is disabled, and a post of
   it, from a stale page, swaps the lists back. `page.js` shows the field's clear button, as for
   a table's search (`data-search`, `data-clear-search`).
+- **A part that scrolls under `max_height`.** A swap puts an element scrolled to its top in the
+  place of the old one: a table of records whose frame the user scrolled would jump to its first
+  row at a click on a row. So `page.js` reads the scroll of each `data-keep-scroll` element at
+  `htmx:oobBeforeSwap`, and sets it on the new element of the same id at `htmx:oobAfterSwap`.
+  Each fragment's swap empties what the last one read: a deletion adds no element and fires no
+  `oobAfterSwap`.
 - **A drop-down list swapped while open.** When the app updates a multi-combobox, the response
   replaces the entire control.
   Each box has an id made from its key, so htmx gives it the focus back. But the dropdown is

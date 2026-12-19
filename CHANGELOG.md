@@ -22,6 +22,10 @@ backends' modules included, can change in any release without an entry here.
 - `TextEditorView.can_enlarge` lets the user enlarge a text editor to the whole window, to read or
   edit a long file, then put it back. In the text, the first Escape keeps its role, and a second
   Escape puts the editor back.
+- `TableView.max_height`, and so `RecordTableView.max_height`, sets the most height of a table, in
+  pixels, on every backend. The table scrolls its other rows, and its headers stay at the top. An
+  enlarged table takes the whole window. On the web, the table keeps its scroll when the user
+  clicks a row.
 - `Application` starts the app's services in a `with` block, for a test, which has no `run`:
   `with Application(..., services=[...]) as app:`. `running_services(...)`, from
   `composeui.core.services`, starts services for the jobs of a main view that no app built, such

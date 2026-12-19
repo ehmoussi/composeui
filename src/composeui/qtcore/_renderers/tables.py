@@ -17,7 +17,7 @@ from composeui.core.view import CellKind, NodeMark, SelectionMode
 from composeui.qtcore._renderers.actions import QtMenuRenderer
 from composeui.qtcore._renderers.files import _ask_file, _ask_folder, _ask_save
 from composeui.qtcore._renderers.forms import _widget_of
-from composeui.qtcore.qtrenderer import QtWidgetRenderer
+from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
 from composeui.qtcore.widgets.qfiltertable import QFilterTable
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 
@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
 class TableViewLike(ViewLike, Protocol):
     headers: list[str]
+    max_height: int | None
     filter_texts: dict[str, str]
     selection_mode: SelectionMode
     rows: list[list[str]]
@@ -324,6 +325,7 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
         self._refresh_dispatcher.update(
             {
                 "headers": self._refresh_headers,
+                "max_height": self._refresh_max_height,
                 "filter_texts": self._refresh_filter_texts,
                 "selection_mode": self._refresh_selection_mode,
                 "activates_on_click": self._refresh_activates_on_click,
@@ -359,6 +361,19 @@ class QtTableRenderer(QtWidgetRenderer[TableViewLike, QFilterTable]):
                 "menu_row": self._refresh_menu_row,
             }
         )
+
+    def _refresh_max_height(
+        self, _view: TableViewLike, rendered_object: QFilterTable, value: int | None
+    ) -> None:
+        if self._enlarger is not None and self._enlarger.is_enlarged:
+            return  # enlarged, it takes its height once back (`_grow`)
+        _cap(rendered_object, value)
+
+    @override
+    def _grow(self, *, grows: bool) -> None:
+        super()._grow(grows=grows)
+        assert self._rendered_object is not None  # a view that can enlarge has a widget
+        _cap(self._rendered_object, None if grows else self._view.max_height)
 
     @override
     def render(self) -> None:
@@ -684,3 +699,10 @@ def _count_text(view: TableViewLike, shown: list[int]) -> str:
     if len(shown) == len(view.rows):
         return ""
     return view.filter_texts.get("count", "").format(shown=len(shown), total=len(view.rows))
+
+
+def _cap(widget: QFilterTable, height: int | None) -> None:
+    """Give a table's rows the most height `height`; None: as tall as its rows."""
+    # the rows' part: the filter bar keeps its own height over it
+    widget.table.setMaximumHeight(_QWIDGETSIZE_MAX if height is None else height)
+    widget.table.updateGeometry()

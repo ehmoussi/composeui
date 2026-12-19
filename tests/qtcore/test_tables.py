@@ -26,6 +26,7 @@ from qtpy.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMenu,
+    QToolButton,
     QToolTip,
     QWidget,
 )
@@ -64,7 +65,9 @@ from examples.studyinputs import OUTPUT_FOLDER, PATH, StudyInputsMainView
 from tests.horizontal import HorizontalMainView
 from tests.studyfiles import StudyFilesTableMainView, StudyPathsMainView
 from tests.tables import (
+    CAPPED_HEIGHT,
     ORDERS,
+    CappedTableMainView,
     CellWidgetsMainView,
     DataFilesTableMainView,
     EditableTableMainView,
@@ -2431,3 +2434,30 @@ def test_a_right_click_on_a_row_pops_its_menu_up_under_the_pointer(qtbot: QtBot)
     assert opened == [2]
     qtbot.waitUntil(menu.isVisible)
     assert menu.geometry().topLeft() == point
+
+
+def test_a_table_scrolls_its_rows_under_its_max_height_until_enlarged(qtbot: QtBot) -> None:
+    view = CappedTableMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 600)
+    window.show()
+    qtbot.waitExposed(window)
+    box = _widget(view.runs)
+    assert isinstance(box, QFilterTable)
+    # alone in the window over a label, it would take the window's spare height
+    qtbot.waitUntil(lambda: 0 < box.table.height() <= CAPPED_HEIGHT)
+    assert box.table.verticalScrollBar().maximum() > 0
+    (button,) = [b for b in box.findChildren(QToolButton) if b.accessibleName() == "Enlarge"]
+
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: box.table.height() > CAPPED_HEIGHT)
+    enlarged = box.table.height()
+    view.runs.max_height = CAPPED_HEIGHT // 2  # taken once back
+    assert box.table.height() == enlarged
+
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: box.table.height() <= CAPPED_HEIGHT // 2)
+    view.runs.max_height = None
+    qtbot.waitUntil(lambda: box.table.height() > CAPPED_HEIGHT)

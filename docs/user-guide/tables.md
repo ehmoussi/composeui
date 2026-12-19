@@ -28,9 +28,18 @@ runs: RecordTableView[Run] = child(
   record made by `attrs.evolve`.
 - **Selection.** Read `selected_record`, or `selected_records`.
 - **Height on Textual.** In a page, a tab, or a column, the table is as tall as its rows, but
-  not taller than the terminal. It scrolls its other rows, and the page scrolls to the views
-  under the table. Where the window sets its height, such as alone in the window or in a pane
-  of a vertical `SplitterView`, the table is not taller than that height.
+  not taller than the terminal, or than `max_height` when it is set. It scrolls its other rows,
+  and the page scrolls to the views under the table. Where the window sets its height, such as
+  alone in the window or in a pane of a vertical `SplitterView`, the table is not taller than
+  that height.
+- **Most height.** By default, the table is as tall as its rows. Set `max_height`, in pixels,
+  to keep a long table short, for example `max_height=400`. The table then scrolls its other
+  rows, and its headers stay at the top. The height counts the headers and the rows, not the
+  filter bar. On Textual, a line is about 16 pixels: 400 gives 25 lines, the headers included,
+  and the table keeps at least 2 lines. There, `max_height` replaces the terminal's height as
+  the limit of a table in a column. On the web, the table keeps its scroll when the user
+  clicks a row. Enlarged with `can_enlarge`, the table takes the whole window. A study does not
+  save `max_height`.
 - **Activation.** Connect to `row_activated` to open a row: a double click, or Enter, emits the
   row's index in `rows`. A double click on a cell that edits, or on a button or a link, does not.
   Enter in a cell while the user edits it keeps the text, and neither opens the row nor answers

@@ -50,7 +50,7 @@ from composeui.core.view import (
     replace_cell,
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
-from composeui.textualcore.textualrenderer import TextualWidgetRenderer
+from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
 from composeui.textualcore.widgets.composefilepathinput import (
     ReplaceFileScreen,
 )
@@ -75,7 +75,9 @@ from tests.horizontal import HorizontalMainView
 from tests.links import LinksMainView
 from tests.studyfiles import StudyFilesTableMainView, StudyPathsMainView
 from tests.tables import (
+    CAPPED_HEIGHT,
     ORDERS,
+    CappedTableMainView,
     CellWidgetsMainView,
     DataFilesTableMainView,
     EditableTableMainView,
@@ -2212,3 +2214,31 @@ async def test_a_long_table_in_a_splitter_s_pane_shows_its_rows_in_the_pane(
                 and widget.table.region.height == widget.region.height
             ),
         )
+
+
+@pytest.mark.asyncio
+async def test_a_table_shows_the_lines_of_its_max_height_until_enlarged() -> None:
+    view = CappedTableMainView()
+    app = _app_of(view)
+    widget = _widget(view.runs)
+    assert isinstance(widget, ComposeFilterTable)
+    lines = CAPPED_HEIGHT // PIXELS_PER_ROW
+    async with app.run_test(size=(80, 30)) as pilot:
+        # in a column, it would take the terminal's height
+        await _wait_until(pilot, lambda: widget.table.region.height == lines)
+        widget.table.focus()
+
+        await pilot.press("f")
+        await _wait_until(
+            pilot,
+            lambda: app.screen.maximized is widget and widget.table.region.height > lines,
+        )
+        enlarged = widget.table.region.height
+        view.runs.max_height = PIXELS_PER_ROW  # taken once back: the headers and a row
+        await pilot.pause()
+        assert widget.table.region.height == enlarged
+
+        await pilot.press("f")
+        await _wait_until(pilot, lambda: widget.table.region.height == 2)
+        view.runs.max_height = None
+        await _wait_until(pilot, lambda: widget.table.region.height > lines)

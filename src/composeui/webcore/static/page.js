@@ -847,6 +847,29 @@
     dropdown.classList.add("dropdown-open");
     dropdown.dataset.keptOpen = "";
   });
+  /* a part that scrolls under its view's `max_height`, such as a table's frame
+     (`data-keep-scroll`): a swap replaces it with an element scrolled to its top, so the new
+     one takes the old one's scroll, where the user left it. Each fragment's swap reads its
+     parts, then sets them: one that adds no element, such as a deletion, leaves nothing for
+     the next one. */
+  /** @type {Map<string, number>} each such part's scroll, by its id, while it is swapped */
+  var keptScrolls = new Map();
+  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+    keptScrolls.clear();
+    var target = event.detail.target;
+    var parts = Array.from(target.querySelectorAll("[data-keep-scroll]"));
+    if (target.matches("[data-keep-scroll]")) parts.push(target);
+    parts.forEach(function (part) {
+      if (part.id !== "") keptScrolls.set(part.id, part.scrollTop);
+    });
+  });
+  document.addEventListener("htmx:oobAfterSwap", function () {
+    keptScrolls.forEach(function (top, id) {
+      var part = document.getElementById(id);
+      if (part !== null && part.dataset.keepScroll === "") part.scrollTop = top;
+    });
+    keptScrolls.clear();
+  });
   /* once that list settled, not another answer's element: before it, htmx would give it the
      class again */
   document.addEventListener("htmx:afterSettle", function (event) {

@@ -161,8 +161,10 @@ from tests.splitter import SplitterMainView, VerticalSplitterMainView
 from tests.statuszones import ZonesMainView
 from tests.studyfiles import StudyFileMainView, StudyFilesTableMainView
 from tests.tables import (
+    CAPPED_HEIGHT,
     LONG_FOLDER,
     LONG_NOTE,
+    CappedTableMainView,
     CellWidgetsMainView,
     DataFilesTableMainView,
     EditableTableMainView,
@@ -315,6 +317,14 @@ def hidden_fill_base_url() -> Iterator[str]:
 def enlarge_base_url() -> Iterator[str]:
     """Serve an app whose chart and table enlarge to the window, for the whole module."""
     with _serve(WebApplication(build_main_view=EnlargeMainView).create_starlette_app()) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def capped_table_base_url() -> Iterator[str]:
+    """Serve an app with a long table capped by its `max_height`, for the whole module."""
+    app = WebApplication(build_main_view=CappedTableMainView).create_starlette_app()
+    with _serve(app) as url:
         yield url
 
 
@@ -10392,3 +10402,44 @@ def test_a_browser_whose_cookies_never_come_back_is_told_so_and_loads_nothing_mo
             expect(page.get_by_role("heading", name="This app needs cookies")).to_be_visible()
 
     assert documents == [f"{url}/", f"{url}/", f"{url}/?cui-without-time-zone="]
+
+
+def test_a_table_scrolls_its_rows_in_its_max_height_until_enlarged(
+    browser: Browser, capped_table_base_url: str
+) -> None:
+    context = browser.new_context(base_url=capped_table_base_url)
+    page = context.new_page()
+    page.set_viewport_size({"width": 1000, "height": 700})
+    page.goto("/")
+    frame = page.locator("[data-enlarge-body]")
+    header = page.get_by_role("columnheader", name="Run")
+    box = frame.bounding_box()
+    assert box is not None
+    assert box["height"] <= CAPPED_HEIGHT
+    # the label after a hundred rows: in the window, the page not as long as the rows
+    expect(page.get_by_text("After", exact=True)).to_be_in_viewport()
+
+    frame.evaluate("frame => { frame.scrollTop = frame.scrollHeight; }")
+
+    expect(page.get_by_role("cell", name="Run 99", exact=True)).to_be_in_viewport()
+    header_box, frame_box = header.bounding_box(), frame.bounding_box()
+    assert header_box is not None
+    assert frame_box is not None
+    assert frame_box["y"] <= header_box["y"] < frame_box["y"] + header_box["height"]
+    last = page.get_by_role("row", name="Run 99")
+
+    last.click()
+
+    # swapped back with the click's selection, where the user scrolled it
+    expect(last).to_have_attribute("aria-current", "true")
+    expect(page.get_by_role("cell", name="Run 99", exact=True)).to_be_in_viewport()
+
+    page.get_by_role("button", name="Enlarge").click()
+
+    def taller() -> None:
+        enlarged = frame.bounding_box()
+        assert enlarged is not None
+        assert enlarged["height"] > 2 * CAPPED_HEIGHT
+
+    _eventually(taller)
+    context.close()

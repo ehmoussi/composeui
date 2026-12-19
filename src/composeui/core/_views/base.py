@@ -1040,9 +1040,9 @@ CONVERTER.register_unstructure_hook(decimal.Decimal, _unstructure_decimal)
 CONVERTER.register_structure_hook(decimal.Decimal, _structure_decimal)
 
 
-def _check_height(view: View, _attribute: attrs.Attribute[Any], height: Optional[int]) -> None:
+def _check_height(view: View, attribute: attrs.Attribute[Any], height: Optional[int]) -> None:
     if height is not None and height <= 0:
-        msg = f"Cannot set {type(view).__name__}.height to {height}: it must be positive."
+        msg = f"Cannot set {type(view).__name__}.{attribute.name} to {height}: it must be positive."
         raise ValueError(msg)
 
 

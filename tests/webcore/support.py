@@ -99,6 +99,7 @@ from tests.statuszones import ZonesMainView
 from tests.studyfiles import StudyFileMainView, StudyFilesTableMainView
 from tests.switches import SwitchMainView
 from tests.tables import (
+    CappedTableMainView,
     CellWidgetsMainView,
     DataFilesTableMainView,
     EditableTableMainView,
@@ -416,6 +417,7 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     RecordMainView,
     PipesMainView,
     HelpMainView,
+    CappedTableMainView,
     JobsMainView,
     ColorsMainView,
     ColoredTablesMainView,

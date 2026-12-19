@@ -577,6 +577,10 @@ def link_attributes(address: str) -> Markup:
     return Html(' href="{}" data-cui-link hx-trigger="cui-follow"').format(address)
 
 
+#: a part that scrolls keeps its scroll through a swap (`page.js`)
+KEEP_SCROLL: Final = Markup(" data-keep-scroll")
+
+
 def _file_types(extensions: dict[str, tuple[str, ...]]) -> list[str]:
     """Get the file types a picker offers, e.g. [".md", ".markdown"]; empty for any."""
     return list(dict.fromkeys(t.lower() for ts in extensions.values() for t in ts))

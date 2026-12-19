@@ -58,6 +58,7 @@ from composeui.core._views.base import (
     LogType,
     Tone,
     View,
+    _check_height,
     _editing_cell,
     _release_tasks,
     _set_up_built,
@@ -1790,6 +1791,13 @@ class TableView(EnlargeMixin, TableMixin, View):
     """A table of text that the app formats cell by cell (see `TableMixin`)."""
 
     _renderer_key = "table"
+
+    #: the most height on screen, in pixels (a terminal line is about 16 pixels): the table
+    #: scrolls its other rows; None: as tall as its rows. The app's layout: a study doesn't
+    #: save it
+    max_height: Optional[int] = attrs.field(
+        default=None, validator=[_check_height], metadata={OMIT: True}
+    )
 
     @override
     def __attrs_post_init__(self) -> None:
