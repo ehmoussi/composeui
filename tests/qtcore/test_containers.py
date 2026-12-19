@@ -39,6 +39,7 @@ from composeui.qtcore.style import AppStylesheet
 from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qexpander import QExpander
 from composeui.qtcore.widgets.qpagearea import QPageArea
+from composeui.qtcore.widgets.qsearchtree import QSearchTree
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 from examples.pipecatalogue import PipeCatalogueMainView
 from examples.pipeform import PipeMainView
@@ -1090,25 +1091,44 @@ def test_a_capped_view_that_scrolls_stays_at_the_top_of_its_row(qtbot: QtBot) ->
     _shown_window(qtbot, view)
     row = view.row
     tall = _widget(row.tall)
-    rooms = _widget(row.rooms)
+    rooms, site = _widget(row.rooms), _widget(row.site)
     assert isinstance(rooms, QDataFilterTable)
-    capped = [rooms]
-    parts = [rooms.table]
+    assert isinstance(site, QSearchTree)
+    capped = [rooms, site]
+    parts = [rooms.table, site.tree]
     qtbot.waitUntil(lambda: tall.height() > ROW_CAP + 100)
 
     # as tall as their cap, where the row puts its other views: not centred, not shorter
-    assert [part.height() for part in parts] == [ROW_CAP]
-    assert [widget.y() for widget in capped] == [tall.y()]
+    assert [part.height() for part in parts] == [ROW_CAP] * 2
+    assert [widget.y() for widget in capped] == [tall.y()] * 2
 
-    row.rooms.max_height = None
+    row.rooms.max_height = row.site.max_height = None
 
     # as tall as the row
     qtbot.waitUntil(lambda: all(widget.height() >= tall.height() for widget in capped))
 
-    row.rooms.max_height = ROW_CAP
+    row.rooms.max_height = row.site.max_height = ROW_CAP
 
-    qtbot.waitUntil(lambda: [part.height() for part in parts] == [ROW_CAP])
-    assert [widget.y() for widget in capped] == [tall.y()]
+    qtbot.waitUntil(lambda: [part.height() for part in parts] == [ROW_CAP] * 2)
+    assert [widget.y() for widget in capped] == [tall.y()] * 2
+
+
+def test_a_capped_tree_stays_capped_in_its_row_when_its_search_finds_nothing(
+    qtbot: QtBot,
+) -> None:
+    view = CappedRowMainView()
+    _shown_window(qtbot, view)
+    tall, site = _widget(view.row.tall), _widget(view.row.site)
+    assert isinstance(site, QSearchTree)
+    qtbot.waitUntil(lambda: tall.height() > ROW_CAP + 100)
+
+    view.row.site.search = "Nothing"
+
+    # its line for no match is its own: the box is no taller than its parts
+    qtbot.waitUntil(site.no_match.isVisible)
+    assert site.tree.height() <= ROW_CAP
+    assert site.height() < tall.height()
+    assert site.y() == tall.y()
 
 
 def test_a_view_uncapped_while_enlarged_takes_its_row_s_height_once_back(qtbot: QtBot) -> None:

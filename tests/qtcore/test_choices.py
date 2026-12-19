@@ -29,7 +29,7 @@ from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
 from composeui.qtcore.widgets.qsearchtree import QSearchTree
 from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox
 from examples.pipeform import EdgeType, PipeMainView
-from tests.buildings import SiteMainView, styled_site
+from tests.buildings import CAPPED_TREE_HEIGHT, SiteMainView, TallSiteMainView, styled_site
 from tests.choices import (
     Base,
     ChoicesMainView,
@@ -542,3 +542,27 @@ def test_a_combobox_s_search_field_moves_in_its_list_and_picks_by_key(qtbot: QtB
     qtbot.mouseClick(field, Qt.MouseButton.LeftButton)  # the combobox's own list
     qtbot.waitUntil(field.view().isVisible)
     field.hidePopup()
+
+
+def test_a_tree_scrolls_its_nodes_under_its_max_height(qtbot: QtBot) -> None:
+    view = TallSiteMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 600)
+    window.show()
+    qtbot.waitExposed(window)
+    box = _widget(view.site)
+    assert isinstance(box, QSearchTree)
+    # its box ends with its nodes: without its cap, it takes the column's spare height
+    qtbot.waitUntil(
+        lambda: (
+            0 < box.tree.height() <= CAPPED_TREE_HEIGHT
+            and box.tree.geometry().bottom() == box.contentsRect().bottom()
+        )
+    )
+    assert box.tree.verticalScrollBar().maximum() > 0
+
+    view.site.max_height = None
+
+    qtbot.waitUntil(lambda: box.tree.height() > CAPPED_TREE_HEIGHT)

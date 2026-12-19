@@ -51,6 +51,7 @@ from composeui.webcore.webrenderer import (
     _icon,
     _view_html,
     link_attributes,
+    max_height_style,
 )
 
 if TYPE_CHECKING:
@@ -97,15 +98,6 @@ _PINNED_HEAD = Markup(' class="sticky top-0 z-10 bg-base-100"')
 
 #: between a frame's own style and its `max_height`
 _CAP_JOIN = Markup("; ")
-
-
-def _max_height(height: int) -> Markup:
-    """Give a frame's style its view's `max_height`: it scrolls the rest.
-
-    An inline style, over the frame's own classes, which an enlarged view's rule lifts
-    (`!important`, app.css).
-    """
-    return Html("max-height: {}px").format(int(height))
 
 
 class TableViewLike(ViewLike, Protocol):
@@ -997,14 +989,16 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         )
 
     def _capped(self) -> Markup:
-        """Give the frame its `max_height`: it scrolls the other rows."""
+        """Give the frame its `max_height`: it scrolls the other rows.
+
+        It keeps its scroll through a swap of the whole table, such as a click's on a row, as
+        through a swap of its rows alone, such as a search's (`page.js`).
+        """
         height = self._view.max_height
         if height is None:
             return Markup()
-        # it keeps its scroll through a swap of the whole table, such as a click's on a row, as
-        # through a swap of its rows alone, such as a search's (`page.js`)
         return Html(' id="{}-frame" style="{}"{}').format(
-            self.widget_id, _max_height(height), KEEP_SCROLL
+            self.widget_id, max_height_style(height), KEEP_SCROLL
         )
 
     def _header_html(self, column: int, span: str) -> Markup:
@@ -2367,7 +2361,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             oob=Markup(' hx-swap-oob="true"') if oob else Markup(),
             capped=Markup()
             if view.max_height is None
-            else _CAP_JOIN + _max_height(view.max_height),
+            else _CAP_JOIN + max_height_style(view.max_height),
             row_count=view.row_count + 1,
             head=head,
             rows_html=self._rows_html(),

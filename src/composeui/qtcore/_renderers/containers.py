@@ -11,6 +11,7 @@ from qtpy.QtWidgets import (
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
+    QLayout,
     QPushButton,
     QScrollArea,
     QSplitter,
@@ -45,7 +46,7 @@ from composeui.core.view import (
     View,
 )
 from composeui.qtcore._renderers.forms import _widget_of
-from composeui.qtcore.qtrenderer import QtWidgetRenderer
+from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
 from composeui.qtcore.theme import add_own_rules, set_theme_style, theme_color
 from composeui.qtcore.widgets.qcapped import (
     CAPPED,
@@ -65,8 +66,6 @@ from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 from composeui.qtcore.widgets.qsplitter import QComposeSplitter
 
 if TYPE_CHECKING:
-    from qtpy.QtWidgets import QLayout
-
     from composeui.core.view import Frame
 
 TLayout = TypeVar("TLayout", bound="HorizontalView | VerticalView | GridView")
@@ -688,3 +687,23 @@ def _place_capped(widget: QWidget, height: int | None) -> None:
     widget.setProperty(CAPPED, height is not None)
     widget.updateGeometry()  # its size hint changes (`capped_hint`)
     place_in_row(widget)
+
+
+def _cap_part(box: QWidget, part: QWidget, height: int | None) -> None:
+    """Give `part` of `box`, such as a tree under its search, the most height `height`.
+
+    None: the column's spare height. Capped, the box is no taller than its parts, rather
+    than the column's spare height with a gap under them.
+    """
+    part.setMaximumHeight(_QWIDGETSIZE_MAX if height is None else height)
+    layout = box.layout()
+    assert layout is not None  # made with its widget
+    layout.setSizeConstraint(
+        QLayout.SizeConstraint.SetDefaultConstraint
+        if height is None
+        else QLayout.SizeConstraint.SetMinAndMaxSize
+    )
+    if height is None:
+        box.setMaximumHeight(_QWIDGETSIZE_MAX)
+    _place_capped(box, height)
+    part.updateGeometry()

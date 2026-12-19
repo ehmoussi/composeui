@@ -89,7 +89,13 @@ from examples.pipeform import PipeMainView
 from examples.taskview import TASK_COUNT, TaskMainView
 from examples.webhello import HelloApp, HelloMainView, NameRowView
 from tests.bookings import BookingMainView
-from tests.buildings import SearchedSiteMainView, SiteMainView, SitePlanMainView
+from tests.buildings import (
+    CAPPED_TREE_HEIGHT,
+    SearchedSiteMainView,
+    SiteMainView,
+    SitePlanMainView,
+    TallSiteMainView,
+)
 from tests.charts import ChartPagesMainView
 from tests.choices import (
     CheckedGroupMainView,
@@ -714,6 +720,13 @@ def data_files_table_base_url() -> Iterator[str]:
 def site_base_url() -> Iterator[str]:
     """Serve an app with a tree, for the whole module."""
     with _serve(WebApplication(build_main_view=SiteMainView).create_starlette_app()) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def tall_site_base_url() -> Iterator[str]:
+    """Serve an app with a long tree capped by its `max_height`, for the whole module."""
+    with _serve(WebApplication(build_main_view=TallSiteMainView).create_starlette_app()) as url:
         yield url
 
 
@@ -10477,4 +10490,36 @@ def test_a_large_table_scrolls_its_rows_in_its_max_height_until_enlarged(
         assert enlarged["height"] > 2 * CAPPED_HEIGHT
 
     _eventually(taller)
+    context.close()
+
+
+@pytest.mark.browser
+def test_a_tree_scrolls_its_nodes_in_its_max_height_and_keeps_its_scroll_through_a_click(
+    browser: Browser, tall_site_base_url: str
+) -> None:
+    context = browser.new_context(base_url=tall_site_base_url)
+    page = context.new_page()
+    page.set_viewport_size({"width": 1000, "height": 700})
+    page.goto("/")
+    lists = page.locator("[data-keep-scroll]")
+    box = lists.bounding_box()
+    assert box is not None
+    assert box["height"] <= CAPPED_TREE_HEIGHT
+    # the label after forty nodes: in the window, the page not as long as the nodes
+    expect(page.get_by_text("After", exact=True)).to_be_in_viewport()
+    lists.evaluate("lists => { lists.scrollTop = lists.scrollHeight; }")
+    node = page.get_by_role("button", name="Building 39")
+
+    node.click()
+
+    # swapped back with the click's selection, where the user scrolled it
+    expect(node).to_have_attribute("aria-current", "true")
+    expect(node).to_be_in_viewport()
+    assert lists.evaluate("lists => lists.scrollTop") > 0
+
+    page.get_by_role("searchbox").fill("Building 1")
+
+    # other nodes: from their top
+    expect(page.get_by_role("button", name="Building 1", exact=True)).to_be_in_viewport()
+    assert lists.evaluate("lists => lists.scrollTop") == 0
     context.close()

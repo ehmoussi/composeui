@@ -1566,6 +1566,13 @@ tree's running mark turns, as a spinner (⠋⠙⠹…), while the app animates f
 
 On the web, a label that is too long for the tree ends in an ellipsis.
 
+By default, the web shows every node, Qt gives the tree the spare height of its column, and
+Textual shows 20 lines at most. Set `max_height`, in pixels, for another limit, for example
+`max_height=300`. The tree then scrolls its other nodes, under its search field if it has one.
+On Textual, a line is about 16 pixels. On the web, the tree keeps its scroll when the user
+selects or expands a node, and shows the nodes of a new search from the top. A study does not
+save `max_height`.
+
 [`src/examples/pipecatalogue.py`](../../src/examples/pipecatalogue.py) shows its pipes in a
 tree, under their material. It builds the tree again from the database whenever the pipes
 change.

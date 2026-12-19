@@ -17,6 +17,8 @@ from composeui.core.view import (
     MainView,
     SourceTableView,
     TableView,
+    TreeNode,
+    TreeView,
     child,
     define_view,
 )
@@ -274,6 +276,9 @@ class CappedRow(HorizontalView):
     """Views that scroll within themselves, capped by their `max_height`, beside a tall one."""
 
     rooms: SourceTableView = child(SourceTableView, max_height=ROW_CAP, can_enlarge=True)
+    site: TreeView = child(
+        TreeView, max_height=ROW_CAP, has_search=True, nodes=[TreeNode("Building")]
+    )
     tall: ConsoleView = child(ConsoleView, height=2 * ROW_CAP)
 
 

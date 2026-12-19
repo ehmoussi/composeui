@@ -249,13 +249,17 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   of its position in the whole tree, not among the nodes shown, so htmx gives the focus back to
   the button that had it. The arrow of a node that the search expands is disabled, and a post of
   it, from a stale page, swaps the lists back. `page.js` shows the field's clear button, as for
-  a table's search (`data-search`, `data-clear-search`).
+  a table's search (`data-search`, `data-clear-search`). With `max_height`, the lists keep their
+  scroll through a swap, as a table's frame does (see below), but the nodes of a new search
+  come from the top: the lists' key is their search.
 - **A part that scrolls under `max_height`.** A swap puts an element scrolled to its top in the
   place of the old one: a table of records whose frame the user scrolled would jump to its first
   row at a click on a row. So `page.js` reads the scroll of each `data-keep-scroll` element at
-  `htmx:oobBeforeSwap`, and sets it on the new element of the same id at `htmx:oobAfterSwap`.
-  Each fragment's swap empties what the last one read: a deletion adds no element and fires no
-  `oobAfterSwap`.
+  `htmx:oobBeforeSwap`, and sets it on the new element of the same id at `htmx:oobAfterSwap`,
+  if the attribute's value, a key, is the same. The page compares the keys, not the renderer:
+  a renderer can render a part twice for one answer, once alone and once in its container, and
+  one session serves several tabs. Each fragment's swap empties what the last one read: a
+  deletion adds no element and fires no `oobAfterSwap`.
 - **A drop-down list swapped while open.** When the app updates a multi-combobox, the response
   replaces the entire control.
   Each box has an id made from its key, so htmx gives it the focus back. But the dropdown is

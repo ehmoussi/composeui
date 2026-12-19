@@ -64,6 +64,23 @@ class SearchedSiteMainView(MainView):
     site: TreeView = child(TreeView, nodes=SITE, expanded=[("Building A",)], has_search=True)
 
 
+#: the most height of `TallSiteMainView`'s nodes, in pixels: 10 of a terminal's lines
+CAPPED_TREE_HEIGHT = 160
+
+
+@define_view
+class TallSiteMainView(MainView):
+    """Forty buildings in a tree with a search, capped by its `max_height`, over a label."""
+
+    site: TreeView = child(
+        TreeView,
+        nodes=[TreeNode(f"Building {index}") for index in range(40)],
+        has_search=True,
+        max_height=CAPPED_TREE_HEIGHT,
+    )
+    after: LabelView = child(LabelView, text="After")
+
+
 @define_view
 class PlanPane(VerticalView):
     plan: LabelView = child(LabelView, text="Plan")
