@@ -310,9 +310,10 @@ files, and delete `js/vendor/`.
     `isinstance`.
 
   When code that you change breaks the second or third form, say so and propose the change.
-  A type change to a public class changes the API: weigh it and say so in its commit. A type
-  sees one process and one language. The browser's JavaScript, the order of events between
-  the main thread and a job, and the life of a widget still need their tests.
+  A type change to a public class changes the API: weigh it, say so in its commit, and mark its
+  changelog line `**Breaking:**`. A type sees one process and one language. The browser's
+  JavaScript, the order of events between the main thread and a job, and the life of a widget
+  still need their tests.
 - In `qtcore`, import Qt from `qtpy`, never from `PySide6` or `PyQt*`.
 - In a Qt renderer, connect a widget's signal to a method of the renderer with
   `self._connect(widget.toggled, self._update_checked)`, and to a view's signal with

@@ -181,6 +181,9 @@ A change that users see gets a line under "Unreleased" in `CHANGELOG.md`. Read t
   another way, and "Fixed" what was wrong. A change that can break an app goes in "Changed",
   even when it comes with a new feature, such as a field whose type changes. A removal goes in
   "Changed" too: this file has no "Removed" or "Deprecated" subsection.
+- **Mark a change that can break an app.** Put it in "Changed", as above, and start its line
+  with `**Breaking:**`. Then say what stops working and what an app does instead, such as a
+  name to rename or a setting to add.
 - **Say each change once.** When two lines of "Unreleased" describe the same case, read the
   code and keep one true line.
 - **Put the line next to a line on the same topic, not first.** Two pull requests that each

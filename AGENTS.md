@@ -205,10 +205,10 @@ docs/            # user guide, examples guide, technical guide; Sphinx site (con
     `isinstance`.
 
   When code that you change breaks the second or third form, say so and propose the change.
-  A type change to a public class changes the API: weigh it, let the user decide, and say so in
-  its commit. A type sees one process and one language. The browser's JavaScript, the order of
-  events between the main thread and a job, and a widget's life still need the `state-machines`
-  table and their tests.
+  A type change to a public class changes the API: weigh it, let the user decide, say so in its
+  commit, and mark its changelog line `**Breaking:**`. A type sees one process and one
+  language. The browser's JavaScript, the order of events between the main thread and a job,
+  and a widget's life still need the `state-machines` table and their tests.
 - Use `qtpy` imports, never `PySide6`/`PyQt*` directly, in `qtcore`.
 - A Qt renderer connects a widget's signal to its own methods with `_connect`, e.g.
   `self._connect(widget.toggled, self._update_checked)`, and to a view's signal with
