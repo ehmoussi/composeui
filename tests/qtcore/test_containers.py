@@ -38,6 +38,7 @@ from composeui.qtcore.style import AppStylesheet
 from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qexpander import QExpander
 from composeui.qtcore.widgets.qpagearea import QPageArea
+from composeui.qtcore.widgets.qtexteditor import QTextEditorBox
 from examples.pipecatalogue import PipeCatalogueMainView
 from examples.pipeform import PipeMainView
 from tests.expander import RecordMainView
@@ -46,6 +47,7 @@ from tests.filling import (
     IMAGE_HEIGHT,
     LEAST_HEIGHT,
     LEAST_ROUTES,
+    FilledNotesMainView,
     LeastLogMainView,
     LeastMainView,
     LeastTabsMainView,
@@ -957,6 +959,20 @@ def test_a_console_that_fills_takes_the_window_s_spare_height_past_its_own(
     assert button.height() == button.sizeHint().height()
 
     view.log.height = CONSOLE_HEIGHT // 2
+    assert box.text.height() > 3 * CONSOLE_HEIGHT
+
+
+def test_a_text_editor_that_fills_takes_the_window_s_spare_height_past_its_own(
+    qtbot: QtBot,
+) -> None:
+    view = FilledNotesMainView()
+    _shown_window(qtbot, view)
+    box = _widget(view.notes)
+    assert isinstance(box, QTextEditorBox)
+
+    qtbot.waitUntil(lambda: box.text.height() > 3 * CONSOLE_HEIGHT)
+
+    view.notes.height = CONSOLE_HEIGHT // 2
     assert box.text.height() > 3 * CONSOLE_HEIGHT
 
 

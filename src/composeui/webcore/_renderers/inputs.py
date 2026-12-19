@@ -176,6 +176,7 @@ class TextEditorViewLike(InputViewLike, Protocol):
     export_filename: str
     language: str | Lexer | None
     is_read_only: bool
+    height: int | None
 
     def tr(self, text: str) -> str: ...
 
@@ -217,6 +218,7 @@ class WebTextEditorRenderer(WebTextAreaRenderer):
                 "export_filename": self._mark_dirty,
                 "language": self._mark_dirty,
                 "is_read_only": self._mark_dirty,
+                "height": self._mark_dirty,
             }
         )
 
@@ -257,7 +259,7 @@ class WebTextEditorRenderer(WebTextAreaRenderer):
             ' data-save-text="{widget_id}-text" data-filename="{filename}">'
             '{save_icon}<span class="cui-editor-label" aria-hidden="true">{save}</span>'
             "</button>{enlarge}</div>"
-            '<div class="cui-editor-body" data-enlarge-body>'
+            '<div class="cui-editor-body" data-enlarge-body{height}>'
             '<pre class="cui-editor-lines" aria-hidden="true" data-editor-lines>{numbers}</pre>'
             '<div class="cui-editor-code">{colors}'
             '<textarea id="{widget_id}-text" class="cui-editor-text" rows="18"'
@@ -272,6 +274,10 @@ class WebTextEditorRenderer(WebTextAreaRenderer):
         ).format(
             root_attributes=self._root_attributes(oob=oob),
             widget_id=self.widget_id,
+            # over the stylesheet's 24rem; filling or enlarged, the flex basis wins over it
+            height=Markup("")
+            if view.height is None
+            else Html(' style="height: {}px"').format(int(view.height)),
             file_icon=_icon("file", "size-4 shrink-0 opacity-60"),
             filename=view.export_filename,
             search=view.texts.get("search", ""),

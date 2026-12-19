@@ -36,6 +36,7 @@ from composeui.core.view import (
     SplitterView,
     TabPage,
     TabView,
+    TextEditorView,
     TreeNode,
     TreeView,
     VerticalView,
@@ -56,6 +57,16 @@ class LogMainView(MainView):
     run: ButtonView = child(ButtonView, text="Run")
     log: ConsoleView = attrs.field(
         factory=lambda: ConsoleView(height=CONSOLE_HEIGHT), metadata={FILL: True}
+    )
+
+
+@define_view
+class FilledNotesMainView(MainView):
+    """A text editor of its own height that fills the window under a button."""
+
+    run: ButtonView = child(ButtonView, text="Run")
+    notes: TextEditorView = attrs.field(
+        factory=lambda: TextEditorView(height=CONSOLE_HEIGHT), metadata={FILL: True}
     )
 
 

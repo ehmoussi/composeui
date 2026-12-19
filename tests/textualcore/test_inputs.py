@@ -32,7 +32,11 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
-from composeui.textualcore.textualrenderer import ROW_INVALID_CLASS, TextualWidgetRenderer
+from composeui.textualcore.textualrenderer import (
+    PIXELS_PER_ROW,
+    ROW_INVALID_CLASS,
+    TextualWidgetRenderer,
+)
 from composeui.textualcore.widgets.composedateinput import (
     ComposeCalendar,
     ComposeDateInput,
@@ -44,7 +48,7 @@ from composeui.textualcore.widgets.composetexteditor import ComposeTextEditorBox
 from examples.pipeform import PipeMainView
 from examples.textual_demo import TextualDemoMainView
 from tests.bookings import BookingMainView
-from tests.deck import EXPORT, DeckMainView, EnlargeDeckMainView
+from tests.deck import DECK_HEIGHT, EXPORT, DeckMainView, EnlargeDeckMainView, SizedDeckMainView
 from tests.hours import HoursMainView
 from tests.memory import MemoryMainView
 from tests.ranges import FIRST_DAY, RangesMainView
@@ -859,3 +863,31 @@ async def test_a_date_input_s_calendar_picks_no_day_outside_a_range_changed_whil
 
         assert changes == []
         assert isinstance(app.screen, ComposeCalendar)
+
+
+@pytest.mark.asyncio
+async def test_a_text_editor_takes_the_lines_of_its_height_until_enlarged() -> None:
+    view = SizedDeckMainView()
+    app = _app_of(view)
+    box = _editor_box(view)
+    lines = DECK_HEIGHT // PIXELS_PER_ROW
+
+    async with app.run_test(size=(80, 40)) as pilot:
+        # without its height, it takes the terminal's spare height
+        await _wait_until(pilot, lambda: box.editor.region.height == lines)
+        box.save.focus()  # in its bar, the key enlarges it
+
+        await pilot.press("f")
+        await _wait_until(
+            pilot, lambda: app.screen.maximized is box and box.editor.region.height > lines
+        )
+        enlarged = box.editor.region.height
+        view.deck.height = 5 * PIXELS_PER_ROW  # taken once back
+        await pilot.pause()
+        assert box.editor.region.height == enlarged
+
+        box.save.focus()
+        await pilot.press("f")
+        await _wait_until(pilot, lambda: box.editor.region.height == 5)
+        view.deck.height = None
+        await _wait_until(pilot, lambda: box.editor.region.height > lines)

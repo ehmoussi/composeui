@@ -32,7 +32,7 @@ from composeui.qtcore.widgets.qtexteditor import QTextEditorBox
 from composeui.qtcore.widgets.qunitlabel import QUnitLabel
 from examples.pipeform import PipeMainView
 from tests.bookings import BookingMainView
-from tests.deck import EXPORT, DeckMainView, EnlargeDeckMainView
+from tests.deck import DECK_HEIGHT, EXPORT, DeckMainView, EnlargeDeckMainView, SizedDeckMainView
 from tests.hours import HoursMainView
 from tests.memory import MemoryMainView
 from tests.ranges import FIRST_DAY, RangesMainView
@@ -713,3 +713,23 @@ def test_a_date_range_s_end_typed_before_its_start_moves_the_start_to_it(qtbot: 
     qtbot.keyClicks(field.start.line_edit, "09/05/2014")  # after the end: the end follows
     fifth = datetime.date(2014, 9, 5)
     assert (days.value, field.end.line_edit.text()) == ((fifth, fifth), "09/05/2014")
+
+
+def test_a_text_editor_takes_its_height_until_enlarged(qtbot: QtBot) -> None:
+    view = SizedDeckMainView()
+    box = _shown_editor(qtbot, view)
+    _widget(view).resize(800, 700)
+    # without its height, it takes the window's spare height
+    qtbot.waitUntil(lambda: box.text.height() == DECK_HEIGHT)
+    (button,) = [b for b in box.findChildren(QToolButton) if b.accessibleName() == "Enlarge"]
+
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: box.text.height() > DECK_HEIGHT)
+    enlarged = box.text.height()
+    view.deck.height = DECK_HEIGHT // 2  # taken once back
+    assert box.text.height() == enlarged
+
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: box.text.height() == DECK_HEIGHT // 2)
+    view.deck.height = None
+    qtbot.waitUntil(lambda: box.text.height() > DECK_HEIGHT)

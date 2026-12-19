@@ -72,7 +72,7 @@ from tests.choices import ChoicesMainView, GroupMainView
 from tests.colorscales import ColoredTablesMainView, ColorsMainView
 from tests.console import RunMainView
 from tests.datafiles import DataFileMainView
-from tests.deck import CommMainView, DeckMainView
+from tests.deck import CommMainView, DeckMainView, SizedDeckMainView
 from tests.dialogs import DialogsMainView
 from tests.downloading import ReportMainView
 from tests.drawings import DrawingMainView
@@ -422,6 +422,7 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     CappedTableMainView,
     CappedSourceTableMainView,
     TallSiteMainView,
+    SizedDeckMainView,
     JobsMainView,
     ColorsMainView,
     ColoredTablesMainView,

@@ -13,7 +13,7 @@ from composeui.core._views.content import matches_text
 from composeui.core._views.inputs import date_hint
 from composeui.core.renderer import ViewLike
 from composeui.core.view import DateRangeInputMixin
-from composeui.textualcore.textualrenderer import TextualWidgetRenderer
+from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
 from composeui.textualcore.widgets.composedateinput import ComposeDateInput
 from composeui.textualcore.widgets.composeinput import ComposeInput
 from composeui.textualcore.widgets.composerange import ComposeDateRangeInput
@@ -127,6 +127,7 @@ class TextEditorViewLike(InputViewLike, Protocol):
     export_filename: str
     language: str | Lexer | None
     is_read_only: bool
+    height: int | None
 
     def export_text(self, path: Path) -> None: ...
 
@@ -145,6 +146,7 @@ class TextualTextEditorRenderer(TextualWidgetRenderer[TextEditorViewLike, Compos
                 "export_filename": self._refresh_export_filename,
                 "language": self._refresh_language,
                 "is_read_only": self._refresh_read_only,
+                "height": self._refresh_height,
             }
         )
 
@@ -157,6 +159,29 @@ class TextualTextEditorRenderer(TextualWidgetRenderer[TextEditorViewLike, Compos
             editor.value_submitted.connect(self._editing_finished)
             editor.matches_changed.connect(self._show_matches)
             self._rendered_object.save_path_chosen.connect(self._view.export_text)
+
+    @override
+    def fill(self, minimum_height: int | None = None) -> None:
+        assert self._rendered_object is not None
+        self._rendered_object.set_text_height(None)
+        super().fill(minimum_height)
+
+    def _refresh_height(
+        self, _view: TextEditorViewLike, rendered_object: ComposeTextEditorBox, value: int | None
+    ) -> None:
+        if self.fills or rendered_object.is_maximized:
+            return  # enlarged, it takes its height once back (`_grow`)
+        rows = None if value is None else max(1, round(value / PIXELS_PER_ROW))
+        rendered_object.set_text_height(rows)
+
+    @override
+    def _grow(self, *, grows: bool) -> None:
+        box = self._rendered_object
+        assert box is not None
+        if grows:
+            box.set_text_height(None)
+        else:
+            self._refresh_height(self._view, box, self._view.height)
 
     @staticmethod
     def _refresh_text(
