@@ -21,7 +21,9 @@ import argparse
 import asyncio
 import contextlib
 import datetime
+import gzip
 import importlib
+import json
 import os
 import random
 import re
@@ -45,6 +47,7 @@ from typing_extensions import override
 from composeui.core import view as view_module
 from composeui.core.model import Model
 from composeui.core.registry import RendererType
+from composeui.core.services import Service
 from composeui.core.view import MainView, UploadedFile, View
 from composeui.qtcore.qtapplication import QtApplication, QtModelApplication
 from composeui.textualcore.textualapplication import TextualApplication, TextualModelApplication
@@ -68,6 +71,7 @@ from examples import (
     uberdashboard,
     uberpickups,
     uberpickupsframe,
+    velib,
     webhello,
 )
 from examples.earthquakes import dashboard as earthquakes
@@ -104,6 +108,10 @@ class Example:
     build_model: Optional[Callable[[], Model]] = None
     setup_model: Optional[Callable[[Any, Any], None]] = None
     backends: tuple[str, ...] = BACKENDS
+    #: the app's services, which each backend starts before `prepare`
+    services: tuple[Service[Any], ...] = ()
+    #: what to do before each backend builds the app, such as replace the data it reads
+    setup: Callable[[], None] = lambda: None
     #: the web app's class, when the example has its own
     web_application: Optional[Callable[..., Any]] = None
     #: the window's size on Qt and the page's on the web, in pixels
@@ -111,6 +119,8 @@ class Example:
     #: the backends whose window fits the views' height: the height to spare goes under them, an
     #: empty area in an image, and a fixed window trims taller views. Not Qt where a view stretches
     fits_height: tuple[str, ...] = ()
+    #: the web takes the whole page, not only the window, e.g. not a page of a hundred alarms
+    full_page: bool = True
     #: VTK draws a view of it in Qt's OpenGL widget, which Qt's offscreen platform lacks: Qt
     #: takes it in a window of the display, in a process of its own
     on_display: bool = False
@@ -346,6 +356,48 @@ def _quickstart(main_view: Any, _model: Optional[Model]) -> None:
     main_view.greeting.text_edited.emit("Ada")
 
 
+_VELIB_SAMPLE = Path(velib.__file__).with_name("velib-sample.json.gz")
+#: stations of the recording whose bikes change most, followed in the chart
+_VELIB_FOLLOWED = ("3011", "14035", "15026")
+
+
+def _velib_setup() -> None:
+    """Replay the recording of the Vélib' feed fast, from its first reading: no network."""
+    with gzip.open(_VELIB_SAMPLE, "rt", encoding="utf-8") as sample:
+        recorded = json.load(sample)
+    statuses = iter(recorded["station_status"])
+    last = recorded["station_status"][-1]
+
+    def read_recorded(name: str) -> Any:
+        if name == "station_information.json":
+            return recorded["station_information"]
+        return next(statuses, last)
+
+    velib.read_json = read_recorded
+    # each session looks every 15 s, as in the app: the web page then has quiet times
+    velib.READ_EVERY = 0.05
+
+
+def _velib(main_view: velib.VelibView, _model: Optional[Model]) -> None:
+    main_view.overview.places.tiles = False
+    with gzip.open(_VELIB_SAMPLE, "rt", encoding="utf-8") as sample:
+        statuses = json.load(sample)["station_status"]
+    stamp = statuses[-1]["lastUpdatedOther"]
+    last = f"Stations at {datetime.datetime.fromtimestamp(stamp, velib.PARIS):%H:%M}"
+    main_view.watcher.start()  # before the app's start emits `loaded`
+    main_view.jobs.wait(until=lambda: main_view.status.text == last, timeout=60)
+    stations = main_view.tabs.stations.row
+    stations.table.selected_ids = list(_VELIB_FOLLOWED)
+    stations.table.selection_changed.emit(list(_VELIB_FOLLOWED))
+    main_view.jobs.wait(
+        until=lambda: (
+            [len(series.y) for series in stations.followed.series]
+            == [len(statuses)] * len(_VELIB_FOLLOWED)
+        )
+    )
+    main_view.jobs.cancel()  # the recording is over: the page stays as it is
+
+
 def _examples() -> list[Example]:
     return [
         Example(
@@ -402,6 +454,16 @@ def _examples() -> list[Example]:
             terminal=(120, 27),
             fits_height=("web",),
             web_action=_kelmarsh_study_web,
+        ),
+        Example(
+            "velib",
+            velib.VelibView,
+            _velib,
+            services=(velib.velib,),
+            setup=_velib_setup,
+            window=(1200, 1300),
+            full_page=False,
+            terminal=(120, 60),
         ),
         Example(
             "uberdashboard",
@@ -468,9 +530,12 @@ def _examples() -> list[Example]:
 
 
 def _application(example: Example, application: Any, model_application: Any) -> Application[Any]:
-    """Build the app of `example` with the backend's classes, then set it up."""
+    """Build the app of `example` with the backend's classes, start its services, set it up."""
+    example.setup()
     if example.build_model is None:
-        app = application(build_main_view=example.build_main_view)
+        app = application(build_main_view=example.build_main_view, services=example.services)
+        if example.services:
+            app.__enter__()  # no `run`: start the services as a test does
         model = None
     else:
         app = model_application(
@@ -485,6 +550,8 @@ def _application(example: Example, application: Any, model_application: Any) -> 
 
 
 def _close(app: Any) -> None:
+    if len(app.services) > 0:
+        app.__exit__(None, None, None)
     model = getattr(app, "model", None)
     if model is not None:
         model.close()
@@ -651,6 +718,7 @@ def svg_to_png(browser: Browser, svg: str, path: Path) -> None:
 
 
 def _web_starlette_app(example: Example) -> Starlette:
+    example.setup()
     prepare = example.prepare
     if example.build_model is None:
         base = example.web_application or WebApplication
@@ -664,7 +732,7 @@ def _web_starlette_app(example: Example) -> Starlette:
         app = (
             PreparedApp()
             if example.web_application is not None
-            else PreparedApp(build_main_view=example.build_main_view)
+            else PreparedApp(build_main_view=example.build_main_view, services=example.services)
         )
     else:
 
@@ -730,7 +798,7 @@ def web_screenshot(browser: Browser, example: Example, path: Path) -> None:
         if example.web_target:
             page.locator(example.web_target).screenshot(path=str(path))
         else:
-            page.screenshot(path=str(path), full_page=True)
+            page.screenshot(path=str(path), full_page=example.full_page)
         context.close()
 
 
