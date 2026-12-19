@@ -30,7 +30,7 @@ from composeui.webcore.webrenderer import (
     handle_event,
 )
 from examples.webhello import Colour, GreetingStyle, HelloMainView
-from tests.buildings import SiteMainView, styled_site
+from tests.buildings import CAPPED_TREE_HEIGHT, SiteMainView, TallSiteMainView, styled_site
 from tests.choices import (
     Base,
     CheckedGroupMainView,
@@ -312,6 +312,40 @@ def test_a_tree_s_search_swaps_its_lists_alone_and_needs_its_field() -> None:
     fragments = tree.to_html(oob=True)
     assert _find(fragments, search_id) is None
     assert list(_tree_buttons(fragments, list_id)) == ["Lobby"]
+
+
+def test_a_tree_s_lists_take_its_max_height_and_keep_their_scroll() -> None:
+    view = TallSiteMainView()
+    view.render(RendererType.WEB)
+    site = view.site
+    tree = site.renderer
+    assert isinstance(tree, WebRenderer)
+    list_id = f"{tree.widget_id}-list"
+    cap = f"max-height: {CAPPED_TREE_HEIGHT}px"
+
+    searched = tree.to_html()
+
+    # the lists, under the search field, which stays in sight
+    assert cap in (_element(searched, list_id).attributes["style"] or "")
+    assert _element(searched, list_id).attributes["data-keep-scroll"] == ""
+    assert "style" not in _element(searched, tree.widget_id).attributes
+
+    site.search = "Building 2"
+
+    # its key: the page keeps the scroll of the same search, each time it is rendered
+    for _ in range(2):
+        keyed = _element(tree.to_html(), list_id).attributes
+        assert keyed["data-keep-scroll"] == "Building 2"
+
+    site.has_search = False
+    plain = _element(tree.to_html(), tree.widget_id).attributes
+
+    assert cap in (plain["style"] or "")
+    assert "data-keep-scroll" in plain
+
+    site.max_height = None
+
+    assert "style" not in _element(tree.to_html(), tree.widget_id).attributes
 
 
 def test_a_tree_shows_its_nodes_icon_style_and_mark_described_to_screen_readers(

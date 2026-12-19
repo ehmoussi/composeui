@@ -33,13 +33,19 @@ from composeui.core.view import (
     define_view,
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
-from composeui.textualcore.textualrenderer import TextualWidgetRenderer
+from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
 from composeui.textualcore.widgets.composechecklist import ComposeCheckList, ComposeMultiComboBox
 from composeui.textualcore.widgets.composecombobox import ComposeComboBox
 from composeui.textualcore.widgets.composeradioset import ComposeRadioSet
 from composeui.textualcore.widgets.composetree import ComposeSearchTree, ComposeTree
 from examples.pipeform import EdgeType, PipeMainView
-from tests.buildings import SITE, SiteMainView, styled_site
+from tests.buildings import (
+    CAPPED_TREE_HEIGHT,
+    SITE,
+    SiteMainView,
+    TallSiteMainView,
+    styled_site,
+)
 from tests.choices import Base, ChoicesMainView, GroupMainView, OrientedMainView
 from tests.filters import FiltersMainView
 from tests.textualcore.support import (
@@ -618,3 +624,18 @@ async def test_a_combobox_shows_the_search_set_before_the_app_runs_in_its_open_l
             "2 more: refine the search",
         ]
         assert str(label.render()) == "⌕ wall 1"  # open: the search
+
+
+@pytest.mark.asyncio
+async def test_a_tree_shows_the_lines_of_its_max_height() -> None:
+    view = TallSiteMainView()
+    app = _app_of(view)
+    widget = _widget(view.site)
+    assert isinstance(widget, ComposeSearchTree)
+    lines = CAPPED_TREE_HEIGHT // PIXELS_PER_ROW
+
+    async with app.run_test(size=(80, 40)) as pilot:
+        # without its cap, its CSS's 20 lines
+        await _wait_until(pilot, lambda: widget.node_tree.region.height == lines)
+        view.site.max_height = None
+        await _wait_until(pilot, lambda: widget.node_tree.region.height == 20)

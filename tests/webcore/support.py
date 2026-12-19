@@ -66,7 +66,7 @@ from examples.pipesweep import PipeSweepMainView
 from examples.taskview import TaskMainView
 from examples.webhello import HelloMainView
 from tests.bookings import BookingMainView
-from tests.buildings import SiteMainView, SitePlanMainView
+from tests.buildings import SiteMainView, SitePlanMainView, TallSiteMainView
 from tests.charts import ChartPagesMainView
 from tests.choices import ChoicesMainView, GroupMainView
 from tests.colorscales import ColoredTablesMainView, ColorsMainView
@@ -420,6 +420,7 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     HelpMainView,
     CappedTableMainView,
     CappedSourceTableMainView,
+    TallSiteMainView,
     JobsMainView,
     ColorsMainView,
     ColoredTablesMainView,

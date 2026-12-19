@@ -10,7 +10,7 @@ from typing_extensions import Protocol, assert_never, override
 from composeui.core._views.base import emit_if_made
 from composeui.core.renderer import ViewLike
 from composeui.core.view import Orientation, TreeView
-from composeui.textualcore.textualrenderer import TextualWidgetRenderer
+from composeui.textualcore.textualrenderer import PIXELS_PER_ROW, TextualWidgetRenderer
 from composeui.textualcore.widgets.composechecklist import ComposeCheckList, ComposeMultiComboBox
 from composeui.textualcore.widgets.composecombobox import ComposeComboBox
 from composeui.textualcore.widgets.composeradioset import ComposeRadioSet
@@ -360,6 +360,7 @@ class TextualTreeRenderer(TextualWidgetRenderer[TreeView, ComposeSearchTree]):
                 "search_text": self._refresh_search_text,
                 "clear_search_text": self._refresh_clear_search_text,
                 "no_match_text": self._refresh_no_match_text,
+                "max_height": self._refresh_max_height,
                 # a terminal shows the marks' glyphs, not their names
                 "done_text": lambda _view, _rendered_object, _value: None,
                 "warning_text": lambda _view, _rendered_object, _value: None,
@@ -376,6 +377,13 @@ class TextualTreeRenderer(TextualWidgetRenderer[TreeView, ComposeSearchTree]):
             self._rendered_object.node_tree.selected.connect(self._update_selected)
             self._rendered_object.node_tree.toggled.connect(self._update_expanded)
             self._rendered_object.search.search_edited.connect(self._update_search)
+
+    @staticmethod
+    def _refresh_max_height(_view: TreeView, widget: ComposeSearchTree, value: int | None) -> None:
+        # None: its CSS's 20 lines
+        widget.node_tree.styles.max_height = (
+            None if value is None else max(1, round(value / PIXELS_PER_ROW))
+        )
 
     @staticmethod
     def _refresh_nodes(view: TreeView, widget: ComposeSearchTree, value: list[TreeNode]) -> None:

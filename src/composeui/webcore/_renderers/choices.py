@@ -25,7 +25,13 @@ from typing import TYPE_CHECKING, Generic
 from typing_extensions import Protocol
 
 from composeui.core.view import SEARCH_DELAY_MS
-from composeui.webcore.webrenderer import _MARK_ICONS, WebRenderer, _file_icon, _icon
+from composeui.webcore.webrenderer import (
+    _MARK_ICONS,
+    WebRenderer,
+    _file_icon,
+    _icon,
+    max_height_style,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -687,7 +693,8 @@ class WebTreeRenderer(WebRenderer[TreeView]):
         super().__init__(view)
         self._refresh_dispatcher.update(
             dict.fromkeys(
-                ("has_search", "search", "search_text", "clear_search_text"), self._mark_dirty
+                ("has_search", "search", "search_text", "clear_search_text", "max_height"),
+                self._mark_dirty,
             )
         )
         self._refresh_dispatcher.update(
@@ -708,6 +715,7 @@ class WebTreeRenderer(WebRenderer[TreeView]):
         )
         #: whether to swap the lists alone, unless the whole is
         self._is_list_dirty = False
+        #: the search that the lists last showed, None before the first render
         self._is_whole_dirty = False
 
     @override
@@ -735,8 +743,8 @@ class WebTreeRenderer(WebRenderer[TreeView]):
         is_whole, self._is_whole_dirty = self._is_whole_dirty or not oob or not is_list, False
         found = self._view.found
         if not self._view.has_search:
-            return Html('<ul {} class="{}">{}</ul>').format(
-                self._root_attributes(oob=oob), _TREE_CLASS, self._nodes_html(found)
+            return Html('<ul {} class="{}"{}>{}</ul>').format(
+                self._root_attributes(oob=oob), _TREE_CLASS, self._capped(), self._nodes_html(found)
             )
         if not is_whole:
             return self._list_html(found, oob=True)
@@ -774,8 +782,21 @@ class WebTreeRenderer(WebRenderer[TreeView]):
             return Html(
                 '<p id="{}-list" class="px-3 py-1 text-sm text-base-content/60"{}>{}</p>'
             ).format(self.widget_id, swap, self._view.no_match_text)
-        return Html('<ul id="{}-list" class="{}"{}>{}</ul>').format(
-            self.widget_id, _TREE_CLASS, swap, self._nodes_html(found)
+        return Html('<ul id="{}-list" class="{}"{}{}>{}</ul>').format(
+            self.widget_id, _TREE_CLASS, self._capped(), swap, self._nodes_html(found)
+        )
+
+    def _capped(self) -> Markup:
+        """Give the lists their `max_height`, and keep their scroll through a swap (`page.js`).
+
+        The key is the search: the nodes of another search show from their top. The page
+        compares it, not the renderer, which can render twice for one swap and serves each tab.
+        """
+        height = self._view.max_height
+        if height is None:
+            return Markup()
+        return Html(' style="{}; overflow-y: auto" data-keep-scroll="{}"').format(
+            max_height_style(height), self._view.search
         )
 
     def _nodes_html(self, found: TreeFound | None) -> Markup:

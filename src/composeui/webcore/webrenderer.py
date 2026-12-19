@@ -577,8 +577,18 @@ def link_attributes(address: str) -> Markup:
     return Html(' href="{}" data-cui-link hx-trigger="cui-follow"').format(address)
 
 
-#: a part that scrolls keeps its scroll through a swap (`page.js`)
+#: a part that scrolls keeps its scroll through a swap (`page.js`), if its new element has the
+#: same key, its value: here, none
 KEEP_SCROLL: Final = Markup(" data-keep-scroll")
+
+
+def max_height_style(height: int) -> Markup:
+    """Get the style of a view's `max_height`, a scrolling part's most height.
+
+    An inline style, over the part's own classes, which an enlarged view's rule lifts
+    (`!important`, app.css).
+    """
+    return Html("max-height: {}px").format(int(height))
 
 
 def _file_types(extensions: dict[str, tuple[str, ...]]) -> list[str]:
