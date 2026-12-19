@@ -623,3 +623,20 @@ class CappedTableMainView(MainView):
         )
     )
     after: LabelView = child(LabelView, text="After")
+
+
+@define_view
+class CappedSourceTableMainView(MainView):
+    """A large table of a hundred rooms, capped by its `max_height`, over a label."""
+
+    rooms: SourceTableView = child(SourceTableView, can_enlarge=True, max_height=CAPPED_HEIGHT)
+    after: LabelView = child(LabelView, text="After")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.rooms.source = ListSource(
+            Room,
+            {"name": T("Room")},
+            [Room(f"Room {index}", 20.0) for index in range(100)],
+        )

@@ -882,7 +882,7 @@ body:has(.cui-sidebar[hidden]) [data-sidebar-toggle] {
 [data-enlarged] [data-enlarge-body] {
   flex: 1 1 0;
   min-height: 0;
-  /* over a table's own `max_height`, an inline style */
+  /* over a view's own `max_height`, an inline style */
   max-height: none !important;
 }
 /* an editor keeps its frame, at the window's edges: its bar and its text touch, as in place */

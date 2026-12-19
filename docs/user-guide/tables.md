@@ -866,6 +866,14 @@ one record changed. To keep the selection, give the source an `id_field`.
 When the app sets a new source, the view drops the sort and the filters on the columns that
 the new source does not have.
 
+By default, the web shows a large table in a frame of 36rem at most, Qt gives it the spare
+height of its column, and Textual makes it as tall as its rows, but not taller than the terminal
+(see below). Set `max_height`, in pixels, for another limit, for example `max_height=300`: its
+box is then as tall as its rows, up to that height, and the table scrolls its other rows. As on
+a [table of records](#a-table-of-records), the height counts the headers and the rows, a
+terminal line is about 16 pixels, and an enlarged table takes the whole window. A study does not
+save `max_height`.
+
 ### Sorting and filtering a large table
 
 These settings of the view name the columns of the source:
@@ -959,7 +967,8 @@ What each backend shows:
   - While a job orders the rows, the cursor over them is busy.
 - **Textual** draws the headers on the first line, then only the lines on screen.
   - In a page, a tab, or a column, the table is as tall as its rows, but not taller than the
-    terminal, as a table of records. Elsewhere, it takes all the free lines.
+    terminal, or than `max_height` when it is set, as a table of records. Elsewhere, it takes
+    all the free lines.
   - A cursor marks a row. The arrow keys, Page Up, Page Down, Home, and End move it.
   - Space selects the row of the cursor, and Shift+Space or Shift+click a range. Enter or
     a double click activates the row.

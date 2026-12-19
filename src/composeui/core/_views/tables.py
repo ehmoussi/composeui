@@ -2924,6 +2924,13 @@ class SourceTableView(EnlargeMixin, View):
         _store(self, attribute, value)
         return value
 
+    #: the most height on screen, in pixels (a terminal line is about 16 pixels): the table
+    #: scrolls its other rows; None: the backend's own, 36rem at most on the web, the column's
+    #: spare height on Qt, as tall as its rows in a column on Textual. The app's layout: a
+    #: study doesn't save it
+    max_height: Optional[int] = attrs.field(
+        default=None, validator=[_check_height], metadata={OMIT: True}
+    )
     # first: the settings check their columns against it
     source: Optional[TableSource[Any]] = attrs.field(
         default=None, on_setattr=_reconcile_source, repr=False, metadata={OMIT: True}

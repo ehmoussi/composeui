@@ -95,6 +95,19 @@ _BADGE_CLASSES: Final = {
 _PINNED_HEAD = Markup(' class="sticky top-0 z-10 bg-base-100"')
 
 
+#: between a frame's own style and its `max_height`
+_CAP_JOIN = Markup("; ")
+
+
+def _max_height(height: int) -> Markup:
+    """Give a frame's style its view's `max_height`: it scrolls the rest.
+
+    An inline style, over the frame's own classes, which an enlarged view's rule lifts
+    (`!important`, app.css).
+    """
+    return Html("max-height: {}px").format(int(height))
+
+
 class TableViewLike(ViewLike, Protocol):
     headers: list[str]
     max_height: int | None
@@ -988,11 +1001,10 @@ class WebTableRenderer(WebFilterBarRenderer[TableViewLike]):
         height = self._view.max_height
         if height is None:
             return Markup()
-        # an inline style, which an enlarged table's own rule lifts (`!important`, app.css). It
-        # keeps its scroll through a swap of the whole table, such as a click's on a row, as
+        # it keeps its scroll through a swap of the whole table, such as a click's on a row, as
         # through a swap of its rows alone, such as a search's (`page.js`)
-        return Html(' id="{}-frame" style="max-height: {}px"{}').format(
-            self.widget_id, int(height), KEEP_SCROLL
+        return Html(' id="{}-frame" style="{}"{}').format(
+            self.widget_id, _max_height(height), KEEP_SCROLL
         )
 
     def _header_html(self, column: int, span: str) -> Markup:
@@ -1952,6 +1964,7 @@ def _click_marker(action: ClickAction) -> Markup:
 
 
 class SourceTableViewLike(ViewLike, Protocol):
+    max_height: int | None
     texts: dict[str, str]
     sort_column: str | None
     sort_descending: bool
@@ -2049,6 +2062,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
                         "filter_texts",
                         "filterable_columns",
                         "export_filename",
+                        "max_height",
                     ),
                     self._mark_dirty,
                 ),
@@ -2338,7 +2352,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         return Html(
             '<div id="{widget_id}-frame" class="max-h-[36rem] overflow-y-auto rounded-box'
             # rows swapped, one with the focus, would else move the scroll position: to the end
-            ' border border-base-300" style="overflow-anchor: none" tabindex="0"'
+            ' border border-base-300" style="overflow-anchor: none{capped}" tabindex="0"'
             " data-virtual-scroll data-enlarge-body{oob}>"
             '<input type="hidden" name="offset" id="{widget_id}-offset" data-scroll-offset>'
             '<input type="hidden" name="start" data-scroll-start'
@@ -2351,6 +2365,9 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         ).format(
             widget_id=self.widget_id,
             oob=Markup(' hx-swap-oob="true"') if oob else Markup(),
+            capped=Markup()
+            if view.max_height is None
+            else _CAP_JOIN + _max_height(view.max_height),
             row_count=view.row_count + 1,
             head=head,
             rows_html=self._rows_html(),

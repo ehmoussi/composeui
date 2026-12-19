@@ -67,6 +67,7 @@ from tests.studyfiles import StudyFilesTableMainView, StudyPathsMainView
 from tests.tables import (
     CAPPED_HEIGHT,
     ORDERS,
+    CappedSourceTableMainView,
     CappedTableMainView,
     CellWidgetsMainView,
     DataFilesTableMainView,
@@ -2460,4 +2461,38 @@ def test_a_table_scrolls_its_rows_under_its_max_height_until_enlarged(qtbot: QtB
     qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
     qtbot.waitUntil(lambda: box.table.height() <= CAPPED_HEIGHT // 2)
     view.runs.max_height = None
+    qtbot.waitUntil(lambda: box.table.height() > CAPPED_HEIGHT)
+
+
+def test_a_large_table_scrolls_its_rows_under_its_max_height_until_enlarged(
+    qtbot: QtBot,
+) -> None:
+    view = CappedSourceTableMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 600)
+    window.show()
+    qtbot.waitExposed(window)
+    box = _widget(view.rooms)
+    assert isinstance(box, QDataFilterTable)
+    # its box ends with its rows: without its cap, it takes the column's spare height
+    qtbot.waitUntil(
+        lambda: (
+            0 < box.table.height() <= CAPPED_HEIGHT
+            and box.table.geometry().bottom() == box.contentsRect().bottom()
+        )
+    )
+    assert box.table.verticalScrollBar().maximum() > 0
+    (button,) = [b for b in box.findChildren(QToolButton) if b.accessibleName() == "Enlarge"]
+
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: box.table.height() > CAPPED_HEIGHT)
+    enlarged = box.table.height()
+    view.rooms.max_height = CAPPED_HEIGHT // 2  # taken once back
+    assert box.table.height() == enlarged
+
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: box.table.height() <= CAPPED_HEIGHT // 2)
+    view.rooms.max_height = None
     qtbot.waitUntil(lambda: box.table.height() > CAPPED_HEIGHT)
