@@ -404,7 +404,9 @@ Load the `documentation-style` skill before you write or review documentation: `
 document owns what, and the checks.
 
 - **Change the docs in the commit that changes the behavior.** A change that users see gets
-  a line under "Unreleased" in `CHANGELOG.md`. A new view gets a section
+  a line under "Unreleased" in `CHANGELOG.md`, in its subsection (Added, Changed, Fixed), next to
+  a line on the same topic rather than first: two pull requests that add a line at the same
+  place conflict. A new view gets a section
   in its page of `docs/user-guide/` and a class docstring, which the widget catalog shows. Add
   it to the summary of its page in `docs/_site/llms.txt`, to the list of larger views in
   "Building views" if it is one, and to "Design of the web backend" in the technical guide if
@@ -464,6 +466,16 @@ document owns what, and the checks.
   on the pushed branch.
 - When pull requests depend on each other, open one at a time. Push the next once the
   previous one merges, rebased on `origin/main` and checked again.
+- Wait in the same way for an open pull request that conflicts with your branch, if it is not a
+  draft and was updated in the last 7 days. The pull request that merges second would need a
+  rebase and a new CI run. `main` does not require an up-to-date branch, so a pull request
+  without a conflict merges as it is. Find them with
+  `gh pr list --search "draft:false updated:>=YYYY-MM-DD"`, and leave out your own. Test each
+  with `git fetch origin pull/N/head` and
+  `git merge-tree --write-tree --name-only --no-messages FETCH_HEAD HEAD`, which exits with 1 on
+  a conflict and lists the files in conflict after the tree's id. When only `CHANGELOG.md`
+  conflicts, move your line next to a line on the same topic and test again. Tell the user
+  which pull request you wait for.
 - The title is the commit's subject, or for several commits, one subject that covers them.
   The body says what was wrong or missing, what changes, and which tests cover it, commit by
   commit, without AI attribution (see "Commits").
