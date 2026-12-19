@@ -32,14 +32,14 @@ _WAITS_ON_ERRORS = (
 )
 
 
-def _outcome(work: Callable[[Job[int]], int]) -> int | Exception:
+def _outcome(work: Callable[[Job[int]], int], timeout: float = 20) -> int | Exception:
     """Run `work` as a job; get what it returned, or the exception it failed with."""
     main_view = MainView()
     outcome: list[int | Exception] = []
     job = main_view.jobs.start(work)
     job.finished.connect(outcome.append)
     job.failed.connect(outcome.append)
-    main_view.jobs.wait(timeout=20)
+    main_view.jobs.wait(timeout=timeout)
     (value,) = outcome
     return value
 
@@ -295,6 +295,7 @@ def test_a_process_stopping_on_sigterm_gets_its_last_output_to_on_output() -> No
         "time.sleep(60)\n"
     )
     output: list[str] = []
+    grace = 60.0
 
     def work(job: Job[int]) -> int:
         def on_output(text: str) -> None:
@@ -304,9 +305,11 @@ def test_a_process_stopping_on_sigterm_gets_its_last_output_to_on_output() -> No
 
         # a busy machine can be slow to run the handler: no SIGKILL before it does
         command = [sys.executable, "-c", script]
-        return job.run_process(command, on_output=on_output, grace=60)
+        return job.run_process(command, on_output=on_output, grace=grace)
 
-    assert isinstance(_outcome(work), JobCanceledError)
+    # past the grace time: a late handler still runs, and one that never runs gets SIGKILL
+    # and fails on the output, not on the wait
+    assert isinstance(_outcome(work, timeout=grace + 30), JobCanceledError)
     assert "".join(output) == "ready\nsaved\n"
 
 
