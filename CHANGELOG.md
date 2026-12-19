@@ -26,7 +26,8 @@ backends' modules included, can change in any release without an entry here.
   `with Application(..., services=[...]) as app:`. `running_services(...)`, from
   `composeui.core.services`, starts services for the jobs of a main view that no app built, such
   as `MainView()`. When a job waits for a service that no block started, the `TimeoutError` of
-  `jobs.wait()` names the service.
+  `jobs.wait()` names the service. At its end, each block raises one `ServiceError` that names each
+  service whose setup still fails, or whose function failed after its `yield`.
 
 ### Changed
 

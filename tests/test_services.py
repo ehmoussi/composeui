@@ -6,6 +6,7 @@ import contextlib
 import logging
 import threading
 import time
+import unittest
 from typing import TYPE_CHECKING, Any, Callable
 
 import pytest
@@ -456,6 +457,138 @@ def test_a_setup_that_fails_is_logged_and_tried_again_until_it_works(
     assert left[0].is_canceled  # the failed setup's job doesn't outlive it
 
 
+@service
+def _broken(_context: ServiceContext) -> Iterator[str]:
+    msg = "no 'cluster' in the settings"
+    raise KeyError(msg)
+    yield "never"
+
+
+@pytest.mark.parametrize("block", ["running_services", "app"])
+def test_a_block_ends_with_the_error_of_a_setup_that_fails_above_the_test_s_own(
+    block: str,
+) -> None:
+    app = Application(build_main_view=MainView, services=[_broken])
+    services: contextlib.AbstractContextManager[object] = (
+        running_services(_broken) if block == "running_services" else app
+    )
+    # the jobs of a main view of no app ask the block, the app's jobs its own service
+    main_view = MainView() if block == "running_services" else app.main_view
+    refused: list[Exception] = []
+
+    def run_one() -> None:  # e.g. a run that the broken service would end
+        refused.append(_Asked(lambda job: _broken.call(job, str.upper), main_view).error())
+        msg = f"the run didn't end: {refused[0]}"
+        raise TimeoutError(msg)
+
+    with pytest.raises(ServiceError) as raised, services:
+        run_one()
+
+    assert "can't start" in str(refused[0])  # its setup failed before the block's end
+    assert str(raised.value) == "The service _broken can't start: \"no 'cluster' in the settings\""
+    assert isinstance(raised.value.__context__, TimeoutError)  # the test's, shown above it
+    assert not raised.value.__suppress_context__
+
+
+def test_a_block_that_ends_well_raises_each_failure_from_the_first() -> None:
+    @service
+    def untidy(_context: ServiceContext) -> Iterator[str]:
+        yield "open"
+        msg = "the end fails"
+        raise ValueError(msg)
+
+    def ask_both() -> None:
+        _Asked(lambda job: untidy.call(job, str.upper)).wait()
+        assert "can't start" in str(_Asked(lambda job: _broken.call(job, str.upper)).error())
+
+    with pytest.raises(ServiceError) as raised, running_services(_broken, untidy):
+        ask_both()
+
+    assert str(raised.value) == (
+        "The service _broken can't start: \"no 'cluster' in the settings\";"
+        " The service untidy failed as it stopped: the end fails"
+    )
+    assert isinstance(raised.value.__cause__, KeyError)
+
+
+def _skip() -> None:
+    msg = "e.g. a tool the test needs is missing"
+    raise pytest.skip.Exception(msg)  # as pytest.skip does: ty reads no parameter in it
+
+
+def _skip_unittest() -> None:
+    msg = "e.g. a tool the test needs is missing"
+    raise unittest.SkipTest(msg)
+
+
+def _fail() -> None:
+    msg = "the test's own failure"
+    raise pytest.fail.Exception(msg)  # as pytest.fail does
+
+
+@pytest.mark.parametrize(
+    ("end", "ends_with"),
+    [
+        (_skip, pytest.skip.Exception),
+        (_skip_unittest, unittest.SkipTest),
+        (_fail, pytest.fail.Exception),
+    ],
+)
+def test_a_block_skipped_or_failed_by_pytest_ends_so_whatever_its_services(
+    end: Callable[[], None], ends_with: type[BaseException]
+) -> None:
+    def end_once_it_failed() -> None:
+        assert "can't start" in str(_Asked(lambda job: _broken.call(job, str.upper)).error())
+        end()
+
+    with pytest.raises(ends_with), running_services(_broken):
+        end_once_it_failed()
+
+
+def test_a_setup_that_the_stop_makes_leave_ends_the_block_without_error() -> None:
+    opening = threading.Event()
+
+    @service
+    def long(context: ServiceContext) -> Iterator[str]:
+        opening.set()
+        deadline = time.monotonic() + _TIMEOUT
+        while not context.is_stopping and time.monotonic() < deadline:  # a long setup
+            time.sleep(0.01)
+        msg = "left early, as the stop asks"
+        raise RuntimeError(msg)
+        yield "never"
+
+    with running_services(long):
+        assert opening.wait(_TIMEOUT)  # the block ends during the setup, and raises nothing
+
+
+def test_a_block_stops_a_stuck_service_once(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(services_module, "_STOP_SECONDS", 0.1)
+    monkeypatch.setattr(services_module, "_LAST_STOP_SECONDS", 0.1)
+    stuck, release = threading.Event(), threading.Event()
+    threads: list[threading.Thread] = []
+
+    def block(_jobs: Jobs) -> None:
+        threads.append(threading.current_thread())
+        stuck.set()
+        assert release.wait(_TIMEOUT)
+
+    with caplog.at_level(logging.WARNING, logger="COMPOSEUI"):
+        try:
+            with running_services(_jobs_of):
+                asked = _Asked(lambda job: _jobs_of.call(job, block))
+                assert stuck.wait(_TIMEOUT)
+            error = asked.error()
+        finally:
+            release.set()
+        threads[0].join(_TIMEOUT)
+
+    assert str(error) == "The service _jobs_of has stopped"
+    assert caplog.text.count("The service _jobs_of doesn't stop") == 1
+
+
 def test_the_stop_ends_the_service_s_jobs_then_its_function_and_wakes_who_waits() -> None:
     events: list[str] = []
     started = threading.Event()
@@ -755,7 +888,9 @@ def test_a_stuck_service_is_left_behind_and_the_others_end(
     assert "The service _jobs_of doesn't stop" in caplog.text
 
 
-def test_errors_as_a_service_ends_are_logged(caplog: pytest.LogCaptureFixture) -> None:
+def test_errors_as_a_service_ends_are_logged_and_its_own_ends_the_block(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     @service
     def untidy(context: ServiceContext) -> Iterator[str]:
         task = context.jobs.task(_sleep)
@@ -770,11 +905,17 @@ def test_errors_as_a_service_ends_are_logged(caplog: pytest.LogCaptureFixture) -
         msg = "the end fails"
         raise ValueError(msg)
 
-    with caplog.at_level(logging.ERROR, logger="COMPOSEUI"), running_services(untidy):
+    with (
+        caplog.at_level(logging.ERROR, logger="COMPOSEUI"),
+        pytest.raises(ServiceError) as raised,
+        running_services(untidy),
+    ):
         _Asked(lambda job: untidy.call(job, str.upper)).wait()
 
-    assert "the callback fails" in caplog.text
-    assert "the end fails" in caplog.text
+    assert "the callback fails" in caplog.text  # a callback's, not the service's own
+    assert "The service untidy failed as it stopped" in caplog.text  # all that a backend says
+    assert str(raised.value) == "The service untidy failed as it stopped: the end fails"
+    assert isinstance(raised.value.__cause__, ValueError)
 
 
 def test_a_service_stopped_before_its_setup_ends_never_answers_and_still_closes(
@@ -815,10 +956,15 @@ def test_the_stop_doesn_t_wait_for_the_next_try_of_a_setup(
         raise OSError(msg)
         yield "never"
 
-    with caplog.at_level(logging.WARNING, logger="COMPOSEUI"), running_services(station):
-        refused = _Asked(lambda job: station.call(job, str.upper)).error()  # it waits to retry
+    refused: list[BaseException] = []
+    with (
+        caplog.at_level(logging.WARNING, logger="COMPOSEUI"),
+        pytest.raises(ServiceError, match="can't start"),
+        running_services(station),
+    ):
+        refused.append(_Asked(lambda job: station.call(job, str.upper)).error())  # waits to retry
 
-    assert "can't start" in str(refused)
+    assert "can't start" in str(refused[0])
     assert "doesn't stop" not in caplog.text  # its thread ended in time
 
 

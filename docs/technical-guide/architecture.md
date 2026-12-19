@@ -276,6 +276,14 @@ rule: the service's thread is the main thread of its jobs, as a toolkit's is for
   block. A job that waits for a service that no one started sets `Job._waits_for`, which the
   `TimeoutError` of `Jobs.wait` names. An app dropped before a job asks its services leaves
   nothing behind. A job that waits holds the runs until it is canceled.
+- **A failure for the test.** A `_Run` keeps its `_Failure`: the error of its last setup, until a
+  next setup works, or the error of its function after the `yield`. A setup that fails once the
+  stop has come keeps none: the stop can make it leave. `RunningServices.end_block`, at the end
+  of a test's block, stops the runs. Then it raises one `ServiceError` whose text joins their
+  failures. After an error of the block, that error is its context, so that Python shows both,
+  the block's first. After a block that ended well, the first failure's error is its cause. It
+  raises nothing over a skip or an exception that isn't an `Exception`, such as `pytest.fail`. A
+  backend's app calls `stop`, which only logs.
 - **A start refused.** `RunningServices.start` refuses services that already run, before it starts
   any. The web's lifespan then stops nothing: the services can be another server's of the same
   app. A thread that fails to start stops those started before it.

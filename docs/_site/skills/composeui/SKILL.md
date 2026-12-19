@@ -348,7 +348,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   signals: write to a `shared` database to tell the sessions. Each app runs its own services. A
   test has no `run`: it starts them with `with Application(..., services=[...]) as app:`, or, for
   the jobs of a main view that no app built, such as `MainView()`, with `running_services(...)`
-  (`composeui.core.services`).
+  (`composeui.core.services`). At its end, each block raises `ServiceError` for a service whose
+  setup still fails, or whose function failed after its `yield`.
   See https://ehmoussi.github.io/composeui/user-guide/threads.html#services-of-the-app
 - **Limit heavy work across sessions** with a module-level `JobSlots(n)`
   (`composeui.core.jobs`): in the job's function, `with SLOTS.slot(job, on_wait=...):` runs

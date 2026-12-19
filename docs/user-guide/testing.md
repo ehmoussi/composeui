@@ -297,12 +297,22 @@ def test_the_station_gives_a_temperature() -> None:
 - **The end of the block.** The services stop as they do when the app stops: their function goes
   on after its `yield`. The block waits about 5 seconds for them. It logs a service that doesn't
   end in time, and that service's thread goes on.
+- **A service that failed.** At its end, the block raises one `ServiceError` that names each
+  service whose setup still fails, or whose function failed after its `yield`. When the test then
+  fails too, such as on the `TimeoutError` of `jobs.wait()`, it ends on the `ServiceError`: Python
+  shows the test's error above it. Nothing else raises:
+  - a setup that failed and then worked;
+  - a setup that the end of the block makes leave early;
+  - a test that calls `pytest.skip`, `pytest.fail` or `pytest.xfail` in the block, or raises
+    `unittest.SkipTest`: it ends as it would without the services.
+
+  To test a service that fails, put the block in `pytest.raises(ServiceError)`.
 - **Not around `run`.** A backend's application starts the services itself as it runs. Inside a
   `with` block, they would start twice: on Qt and Textual, `run` raises `RuntimeError`, and on the
   web the server doesn't start.
 - **On the web.** The test client starts the services while it is open as a context manager
   (`with TestClient(...)`). Don't also build the app in a `with` block: the server would refuse
-  to start the services a second time.
+  to start the services a second time. The test client only logs the errors of the services.
 
 ## Test a download
 

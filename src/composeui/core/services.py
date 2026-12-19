@@ -43,7 +43,11 @@ _LAST_STOP_SECONDS = 1.0
 
 
 class ServiceError(RuntimeError):
-    """A service can't answer: it isn't running, its setup failed, or it stopped meanwhile."""
+    """A service can't answer, or failed: it isn't running, its setup failed, or it stopped.
+
+    At the end of a test's block, it also names a service whose setup still fails, or whose
+    function failed after its ``yield``.
+    """
 
 
 class ServiceContext:
@@ -237,8 +241,11 @@ def running_services(*services: Service[Any]) -> Iterator[None]:
     A job asks the services of its app, else those of the block: a job of a main view that no
     app built, such as ``MainView()``, or of an app without the service. The block doesn't wait
     for their setups: a call waits for the setup of its service. At its end, the services stop as
-    they do when the app stops. Raises `RuntimeError` for a service that another block runs: a
-    job wouldn't know which one to ask.
+    they do when the app stops. Then the block raises one `ServiceError` that names each service
+    whose setup still fails, or whose function failed after its ``yield``. It does so also when
+    the block raised an error of its own, which Python shows above it, but not over a skip or
+    another exception that isn't an error, such as ``pytest.fail``. Raises `RuntimeError` for a
+    service that another block runs: a job wouldn't know which one to ask.
     """
     running = RunningServices(services)
     with _BLOCKS_LOCK:
@@ -249,15 +256,17 @@ def running_services(*services: Service[Any]) -> Iterator[None]:
         for each in services:
             _BLOCKS[each] = running
     try:
-        running.start()
-        yield
-    finally:
+        running.start()  # which stops what it started, if it fails
         try:
-            running.stop()
-        finally:
-            with _BLOCKS_LOCK:
-                for each in services:
-                    _BLOCKS.pop(each, None)
+            yield
+        except BaseException as error:
+            running.end_block(error)
+            raise
+        running.end_block(None)
+    finally:
+        with _BLOCKS_LOCK:
+            for each in services:
+                _BLOCKS.pop(each, None)
 
 
 #: the services of the blocks of `running_services`, for the jobs of no app
@@ -339,6 +348,14 @@ class _Failed:
 
 
 @attrs.frozen
+class _Failure:
+    """Why a service ends a test's block in failure: what it says, and the error."""
+
+    text: str
+    error: Exception
+
+
+@attrs.frozen
 class _Stopped:
     """The app stops, or its service was abandoned: final, and the calls are refused."""
 
@@ -361,9 +378,11 @@ class _Run(Generic[ValueT]):
         self._owner = owner
         self._stopping = threading.Event()
         self._condition = threading.Condition()
-        # both change under the condition
+        # these change under the condition
         self._phase: _Phase[ValueT] = _Starting()
         self._calls: set[_Call[Any, Any]] = set()
+        # a setup that failed and no other worked since, or the function's end that failed
+        self._failure: _Failure | None = None
         # a daemon: a stuck service doesn't hold the process
         self.thread = threading.Thread(
             target=self._work, name=f"composeui-service-{name}", daemon=True
@@ -377,6 +396,11 @@ class _Run(Generic[ValueT]):
     def is_over(self) -> bool:
         with self._condition:
             return isinstance(self._phase, _Stopped)
+
+    @property
+    def failure(self) -> _Failure | None:
+        with self._condition:
+            return self._failure
 
     def give(
         self,
@@ -405,8 +429,7 @@ class _Run(Generic[ValueT]):
                     phase.jobs._post(answer)  # noqa: SLF001 (the service runs its jobs)
                     return
                 if isinstance(phase, _Failed):
-                    msg = f"The service {self.name} can't start: {phase.error}"
-                    raise ServiceError(msg) from phase.error
+                    raise ServiceError(self._cant_start(phase.error)) from phase.error
                 if isinstance(phase, _Stopped):
                     raise self._stopped_error()
                 if not isinstance(phase, _Starting):
@@ -437,6 +460,9 @@ class _Run(Generic[ValueT]):
             if isinstance(self._phase, _Ready):
                 self._phase.jobs._cancel_from_outside()  # noqa: SLF001 (the service runs its jobs)
 
+    def _cant_start(self, error: Exception) -> str:
+        return f"The service {self.name} can't start: {error}"
+
     def _stopped_error(self) -> ServiceError:
         return ServiceError(f"The service {self.name} has stopped")
 
@@ -446,6 +472,10 @@ class _Run(Generic[ValueT]):
             if isinstance(self._phase, _Stopped):  # e.g. abandoned
                 return
             self._phase = phase
+            if isinstance(phase, _Failed):
+                self._failure = _Failure(self._cant_start(phase.error), phase.error)
+            elif isinstance(phase, _Ready):  # a next try worked
+                self._failure = None
             if isinstance(phase, _Stopped):
                 for call in self._calls:
                     call.messages.put(_Error(self._stopped_error()))
@@ -458,6 +488,9 @@ class _Run(Generic[ValueT]):
             while not self._stopping.is_set():
                 error = self._serve()
                 if error is None:
+                    return
+                if self._stopping.is_set():  # e.g. a long setup that the stop made leave
+                    LOGGER.warning("The service %s stopped before its setup ended", self.name)
                     return
                 LOGGER.error(
                     "The service %s can't start, next try in %g s", self.name, wait, exc_info=error
@@ -485,6 +518,9 @@ class _Run(Generic[ValueT]):
             if not is_open:
                 return error
             LOGGER.exception("The service %s failed as it stopped", self.name)
+            with self._condition:
+                text = f"The service {self.name} failed as it stopped: {error}"
+                self._failure = _Failure(text, error)
         finally:
             _drop(main_view.jobs)  # those of a setup that failed too
         return None
@@ -569,6 +605,26 @@ class RunningServices:
         The calls then raise `ServiceError`, until a next `start`.
         """
         _stop(list(self._runs.values()))
+
+    def end_block(self, error: BaseException | None) -> None:
+        """Stop them at the end of a test's block, then raise why services failed, if they did.
+
+        `error` is what the block raised. Nothing replaces a skip or an exception that isn't an
+        error, such as ``pytest.fail``. Python shows another error above this one.
+        """
+        import unittest  # noqa: PLC0415 (for a test's block only, not at the app's start)
+
+        self.stop()
+        failures = [
+            each for each in (run.failure for run in self._runs.values()) if each is not None
+        ]
+        skipped = isinstance(error, unittest.SkipTest)  # an error that pytest shows as a skip
+        if len(failures) == 0 or skipped or not (error is None or isinstance(error, Exception)):
+            return
+        failed = ServiceError("; ".join(each.text for each in failures))
+        if error is not None:  # the block's error stays shown, above it
+            raise failed
+        raise failed from failures[0].error
 
 
 def _stop(runs: Sequence[_Run[Any]]) -> None:
