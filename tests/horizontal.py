@@ -15,6 +15,7 @@ from composeui.core.view import (
     HorizontalView,
     LabelView,
     MainView,
+    MarkdownView,
     SourceTableView,
     TableView,
     TreeNode,
@@ -279,6 +280,7 @@ class CappedRow(HorizontalView):
     site: TreeView = child(
         TreeView, max_height=ROW_CAP, has_search=True, nodes=[TreeNode("Building")]
     )
+    help: MarkdownView = child(MarkdownView, text="Help", max_height=ROW_CAP)
     tall: ConsoleView = child(ConsoleView, height=2 * ROW_CAP)
 
 

@@ -383,6 +383,13 @@ class MarkdownView(MarkdownMixin, View):
 
     _renderer_key = "markdown"
 
+    #: the most height on screen, in pixels (a terminal line is about 16 pixels): the text
+    #: scrolls the rest; None: as tall as its text, the column's spare height on Qt. The
+    #: app's layout: a study doesn't save it
+    max_height: Optional[int] = attrs.field(
+        default=None, validator=[_check_height], metadata={OMIT: True}
+    )
+
 
 def image_content(image: Union[Path, bytes, None]) -> Optional[bytes]:
     """Get the bytes of an `ImageView.image`; None without one, or for a file it can't read."""

@@ -55,7 +55,7 @@ from tests.console import (
     RunMainView,
     is_step_of_five,
 )
-from tests.markdown import HelpMainView
+from tests.markdown import CAPPED_HELP_HEIGHT, HelpMainView, LongHelpMainView
 from tests.metrics import JobsMainView
 from tests.notifications import RunsMainView, runs_main_view
 from tests.pagestatus import report_main_view
@@ -832,3 +832,24 @@ def test_a_message_on_a_page_not_built_clears_on_the_gui_thread(qtbot: QtBot) ->
     # the label of the page shown, a widget that only the GUI thread may touch
     assert report_status.text() == ""
     assert set(view.copy_threads.threads) == {threading.current_thread()}
+
+
+def test_a_markdown_view_scrolls_its_text_under_its_max_height(qtbot: QtBot) -> None:
+    view = LongHelpMainView()
+    view.render(RendererType.QT)
+    window = _widget(view)
+    qtbot.addWidget(window)
+    window.resize(800, 600)
+    window.show()
+    qtbot.waitExposed(window)
+    browser = _widget(view.help)
+    assert isinstance(browser, QTextBrowser)
+    # without its cap, it takes the column's spare height
+    qtbot.waitUntil(lambda: 0 < browser.height() <= CAPPED_HELP_HEIGHT)
+    scroll_bar = browser.verticalScrollBar()
+    assert scroll_bar is not None
+    assert scroll_bar.maximum() > 0
+
+    view.help.max_height = None
+
+    qtbot.waitUntil(lambda: browser.height() > CAPPED_HELP_HEIGHT)

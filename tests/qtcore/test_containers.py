@@ -1091,26 +1091,26 @@ def test_a_capped_view_that_scrolls_stays_at_the_top_of_its_row(qtbot: QtBot) ->
     _shown_window(qtbot, view)
     row = view.row
     tall = _widget(row.tall)
-    rooms, site = _widget(row.rooms), _widget(row.site)
+    rooms, site, help_ = _widget(row.rooms), _widget(row.site), _widget(row.help)
     assert isinstance(rooms, QDataFilterTable)
     assert isinstance(site, QSearchTree)
-    capped = [rooms, site]
-    parts = [rooms.table, site.tree]
+    capped = [rooms, site, help_]
+    parts = [rooms.table, site.tree, help_]
     qtbot.waitUntil(lambda: tall.height() > ROW_CAP + 100)
 
     # as tall as their cap, where the row puts its other views: not centred, not shorter
-    assert [part.height() for part in parts] == [ROW_CAP] * 2
-    assert [widget.y() for widget in capped] == [tall.y()] * 2
+    assert [part.height() for part in parts] == [ROW_CAP] * 3
+    assert [widget.y() for widget in capped] == [tall.y()] * 3
 
-    row.rooms.max_height = row.site.max_height = None
+    row.rooms.max_height = row.site.max_height = row.help.max_height = None
 
     # as tall as the row
     qtbot.waitUntil(lambda: all(widget.height() >= tall.height() for widget in capped))
 
-    row.rooms.max_height = row.site.max_height = ROW_CAP
+    row.rooms.max_height = row.site.max_height = row.help.max_height = ROW_CAP
 
-    qtbot.waitUntil(lambda: [part.height() for part in parts] == [ROW_CAP] * 2)
-    assert [widget.y() for widget in capped] == [tall.y()] * 2
+    qtbot.waitUntil(lambda: [part.height() for part in parts] == [ROW_CAP] * 3)
+    assert [widget.y() for widget in capped] == [tall.y()] * 3
 
 
 def test_a_capped_tree_stays_capped_in_its_row_when_its_search_finds_nothing(

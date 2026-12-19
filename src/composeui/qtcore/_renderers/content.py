@@ -42,9 +42,11 @@ from composeui.core.view import (
     StatusZones,
     TextRole,
 )
+from composeui.qtcore._renderers.containers import _place_capped
 from composeui.qtcore._renderers.forms import _widget_of
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
 from composeui.qtcore.theme import set_theme_style, theme_color, theme_text_color
+from composeui.qtcore.widgets.qcapped import QCappedTextBrowser
 from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qimagelabel import QImageLabel
 from composeui.qtcore.widgets.qmetric import QMetric
@@ -163,17 +165,28 @@ class QtImageRenderer(QtWidgetRenderer[ImageViewLike, QImageLabel]):
 
 class MarkdownViewLike(ViewLike, Protocol):
     text: str
+    max_height: int | None
 
 
 class QtMarkdownRenderer(QtWidgetRenderer[MarkdownViewLike, QTextBrowser]):
     def __init__(self, view: MarkdownViewLike) -> None:
         super().__init__(view)
-        self._refresh_dispatcher.update({"text": self._refresh_text})
+        self._refresh_dispatcher.update(
+            {"text": self._refresh_text, "max_height": self._refresh_max_height}
+        )
+
+    @staticmethod
+    def _refresh_max_height(
+        _view: MarkdownViewLike, rendered_object: QTextBrowser, value: int | None
+    ) -> None:
+        # it scrolls the rest of its text
+        rendered_object.setMaximumHeight(_QWIDGETSIZE_MAX if value is None else value)
+        _place_capped(rendered_object, value)
 
     @override
     def render(self) -> None:
         if self._rendered_object is None:
-            self._rendered_object = QTextBrowser()
+            self._rendered_object = QCappedTextBrowser()
             self._rendered_object.setOpenExternalLinks(True)
             self.refresh()
 

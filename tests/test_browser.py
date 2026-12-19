@@ -153,7 +153,7 @@ from tests.leftpages import LeftPagesMainView
 from tests.links import LinksMainView
 from tests.listview import PIPES, PipesMainView
 from tests.maps import AutoMapMainView, MapMainView
-from tests.markdown import HelpMainView
+from tests.markdown import CAPPED_HELP_HEIGHT, HelpMainView, LongHelpMainView
 from tests.menubutton import MenuButtonMainView
 from tests.meshlight import iso_shares
 from tests.notifications import runs_main_view
@@ -340,6 +340,13 @@ def capped_source_table_base_url() -> Iterator[str]:
     """Serve an app with a large table capped by its `max_height`, for the whole module."""
     app = WebApplication(build_main_view=CappedSourceTableMainView).create_starlette_app()
     with _serve(app) as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def long_help_base_url() -> Iterator[str]:
+    """Serve an app with a long help text capped by its `max_height`, for the whole module."""
+    with _serve(WebApplication(build_main_view=LongHelpMainView).create_starlette_app()) as url:
         yield url
 
 
@@ -10522,4 +10529,26 @@ def test_a_tree_scrolls_its_nodes_in_its_max_height_and_keeps_its_scroll_through
     # other nodes: from their top
     expect(page.get_by_role("button", name="Building 1", exact=True)).to_be_in_viewport()
     assert lists.evaluate("lists => lists.scrollTop") == 0
+    context.close()
+
+
+@pytest.mark.browser
+def test_a_markdown_view_scrolls_its_text_in_its_max_height_with_the_keys(
+    browser: Browser, long_help_base_url: str
+) -> None:
+    context = browser.new_context(base_url=long_help_base_url)
+    page = context.new_page()
+    page.set_viewport_size({"width": 1000, "height": 700})
+    page.goto("/")
+    text = page.locator(".cui-markdown")
+    box = text.bounding_box()
+    assert box is not None
+    assert box["height"] <= CAPPED_HELP_HEIGHT
+    # the label after forty paragraphs: in the window, the page not as long as the text
+    expect(page.get_by_text("After", exact=True)).to_be_in_viewport()
+
+    text.focus()
+    page.keyboard.press("End")
+
+    expect(page.get_by_text("Step 39.", exact=True)).to_be_in_viewport()
     context.close()

@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from qtpy.QtCore import QSize, Qt
-
-if TYPE_CHECKING:
-    from qtpy.QtWidgets import QWidget
+from qtpy.QtWidgets import QTextBrowser, QWidget
+from typing_extensions import override
 
 #: dynamic properties of a widget that scrolls within itself: whether a view's most height
 #: caps it, and the vertical alignment of the row that holds it
@@ -42,3 +39,11 @@ def place_in_row(widget: QWidget) -> None:
 def row_alignment(widget: QWidget, alignment: Qt.AlignmentFlag) -> Qt.AlignmentFlag:
     """Get the alignment of `widget`, which scrolls within itself, in a row of `alignment`."""
     return alignment if widget.property(CAPPED) else Qt.AlignmentFlag(0)
+
+
+class QCappedTextBrowser(QTextBrowser):
+    """A `QTextBrowser` as tall as its most height when capped in a row (`capped_hint`)."""
+
+    @override
+    def sizeHint(self) -> QSize:
+        return capped_hint(self, super().sizeHint())

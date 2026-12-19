@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from textual.content import Content
-from textual.widgets import Markdown, Static
+from textual.widgets import Static
 from typing_extensions import Protocol, override
 
 from composeui.core._views.content import (
@@ -31,6 +31,7 @@ from composeui.textualcore.widgets.composebutton import ComposeButton
 from composeui.textualcore.widgets.composeconsole import ComposeConsoleBox
 from composeui.textualcore.widgets.composeimage import ComposeImage
 from composeui.textualcore.widgets.composelabel import ComposeLabel
+from composeui.textualcore.widgets.composemarkdown import ComposeMarkdown
 from composeui.textualcore.widgets.composemetric import ComposeMetric
 from composeui.textualcore.widgets.composenotificationbar import ComposeNotificationBar
 from composeui.textualcore.widgets.composestatusbar import ComposeStatusBar, ComposeStatusZones
@@ -124,22 +125,35 @@ class TextualImageRenderer(TextualWidgetRenderer[ImageViewLike, ComposeImage]):
 
 class MarkdownViewLike(ViewLike, Protocol):
     text: str
+    max_height: int | None
 
 
-class TextualMarkdownRenderer(TextualWidgetRenderer[MarkdownViewLike, Markdown]):
+class TextualMarkdownRenderer(TextualWidgetRenderer[MarkdownViewLike, ComposeMarkdown]):
     """A `Markdown`, whose links open in the browser (Textual's `open_links`)."""
 
     def __init__(self, view: MarkdownViewLike) -> None:
         super().__init__(view)
-        self._refresh_dispatcher.update({"text": self._refresh_text})
+        self._refresh_dispatcher.update(
+            {"text": self._refresh_text, "max_height": self._refresh_max_height}
+        )
 
     @override
     def render(self) -> None:
         if self._rendered_object is None:
-            self._rendered_object = Markdown()
+            self._rendered_object = ComposeMarkdown()
 
     @staticmethod
-    def _refresh_text(_view: MarkdownViewLike, rendered_object: Markdown, value: str) -> None:
+    def _refresh_max_height(
+        _view: MarkdownViewLike, rendered_object: ComposeMarkdown, value: int | None
+    ) -> None:
+        rendered_object.set_most_lines(
+            None if value is None else max(1, round(value / PIXELS_PER_ROW))
+        )
+
+    @staticmethod
+    def _refresh_text(
+        _view: MarkdownViewLike, rendered_object: ComposeMarkdown, value: str
+    ) -> None:
         # not awaited: Textual mounts the new blocks in a task, one update after another
         rendered_object.update(value)
 
