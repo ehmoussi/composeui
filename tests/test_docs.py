@@ -295,17 +295,16 @@ def test_each_guide_lists_its_pages_and_sections(guide: str, heading: str) -> No
 def test_each_link_of_the_readme_to_the_project_has_a_target() -> None:
     # Sphinx checks the links of `docs/`, but not the README's. PyPI shows the README too, where
     # a relative link is broken: a page of `docs/` is linked on the site, another file on GitHub.
+    # `make docs` checks the links to the site in the built pages (`docs/_ext/sitelinks.py`);
+    # this checks those to a file on GitHub, whose anchors are GitHub's.
     links = re.findall(r"\]\(([^)\s]+)\)", (ROOT / "README.md").read_text(encoding="utf-8"))
     assert [link for link in links if "://" not in link] == []
     missing = []
     for link in links:
         url, _, anchor = link.partition("#")
-        if url.startswith(SITE_URL):
-            target = DOCS / re.sub(r"\.html$", ".md", url[len(SITE_URL) :])
-        elif url.startswith(REPOSITORY_URL):
-            target = ROOT / url[len(REPOSITORY_URL) :]
-        else:
+        if not url.startswith(REPOSITORY_URL):
             continue
+        target = ROOT / url[len(REPOSITORY_URL) :]
         text = target.read_text(encoding="utf-8") if target.is_file() else ""
         anchors = {_anchor(heading) for heading in re.findall(r"^#{1,3} (.+)$", text, re.MULTILINE)}
         if not target.is_file() or (anchor and anchor not in anchors):

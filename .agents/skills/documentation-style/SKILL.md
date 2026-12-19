@@ -114,6 +114,12 @@ in CI too. The technical guide ("Documentation site") explains it for contributo
 - **Anchors go to level 3.** `#core-concepts` links work for `#`, `##`, and `###`
   headings only (`myst_heading_anchors = 3`). Do not link to a `####` heading. Keep each
   heading unique in its page, so that a link to it has one target.
+- **A link to the site by its address takes the built page's id.** The README, the
+  changelog, `llms.txt`, and the users' skill link to
+  `https://ehmoussi.github.io/composeui/...#anchor`. `make docs` checks each against the built
+  pages (`docs/_ext/sitelinks.py`). The built ids differ from GitHub's for an apostrophe:
+  "row's kind" gives `row-s-kind`. A relative link in `docs/` keeps GitHub's id
+  (`#paths-by-the-rows-kind`), which MyST maps: copy a link by address from the built page.
 - **The API reference follows the modules.** When a module is added to `composeui.core`,
   or a backend's application module, add its page in `docs/api/` with an `{eval-rst}`
   block that runs `automodule`, as the other pages do. Autodoc writes reStructuredText,
@@ -303,7 +309,7 @@ presenting them as wording-only edits.
 7. When a Python example changes, check each name against `composeui.core`. Run the example
    with `uv run python`, or `uv run pytest` for one that defines `test_` functions, in the
    scratchpad directory, as "Write a code example" says.
-8. Run `git diff --check`. When you change a file of `docs/` or a docstring, run
+8. Run `git diff --check`. When you change a file of `docs/`, the README, or a docstring, run
    `make docs` and `tests/test_docs.py`, which checks the rules above that a script can.
    Run focused checks for changed commands or behavior if needed.
 9. Report the changes and checks briefly. Do not claim checks that were not run.

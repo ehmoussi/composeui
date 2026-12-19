@@ -17,7 +17,7 @@ from docutils import nodes
 if TYPE_CHECKING:
     from sphinx.application import Sphinx
 
-# the local extension that writes the widget catalog
+# the local extensions: the widget catalog, and the check of the links to the site
 sys.path.insert(0, str(Path(__file__).parent / "_ext"))
 
 project = "ComposeUI"
@@ -68,6 +68,10 @@ if not _LATEST_TAG and (git := shutil.which("git")):
     ).stdout.splitlines()
     _LATEST_TAG = tags[0] if tags else ""
 _SITE_ROOT = "https://ehmoussi.github.io/composeui/"
+# the links of main's files, on main's build only: the build of a release copies this file into
+# the release, whose `_ext` lacks the check, and whose files keep the links of their day
+if _DOCS_REF == "main":
+    extensions.append("sitelinks")
 html_baseurl = _SITE_ROOT + ("stable/" if _DOCS_REF != "main" else "")
 sitemap_url_scheme = "{link}"
 # Sphinx marks its search page as noindex.

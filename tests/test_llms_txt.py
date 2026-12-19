@@ -1,4 +1,4 @@
-"""The site's `llms.txt` has an entry for each page of the documentation."""
+"""The site's `llms.txt` has an entry for each page of the documentation and each API module."""
 
 from __future__ import annotations
 
@@ -35,3 +35,10 @@ def test_each_page_has_an_entry() -> None:
     }
     pages.add("api/index")
     assert not pages - _linked_pages()
+
+
+def test_its_api_line_names_each_module_of_the_api_reference() -> None:
+    text = (DOCS / "_site" / "llms.txt").read_text(encoding="utf-8")
+    (listed,) = re.findall(r"from the docstrings of `composeui\.core` \(([^)]*)\)", text)
+    documented = {page.stem for page in (DOCS / "api").glob("*.md")} - {"index", "backends"}
+    assert sorted(listed.split(", ")) == sorted(documented)
