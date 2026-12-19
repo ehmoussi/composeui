@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import subprocess
 import sys
@@ -104,17 +105,26 @@ async def test_a_scheme_set_on_another_thread_changes_the_theme_on_the_app_s() -
     apply_theme(app, _THEME)
     threads: list[int] = []
 
-    async with app.run_test(size=(80, 24)) as pilot:
+    async with app.run_test(size=(80, 24)):
         app_thread = threading.get_ident()
+        themed = asyncio.Event()
+
         # Textual calls a watcher on the thread that sets the theme
-        app.watch(app, "theme", lambda _name: threads.append(threading.get_ident()), init=False)
+        def record(_name: str) -> None:
+            threads.append(threading.get_ident())
+            themed.set()
+
+        app.watch(app, "theme", record, init=False)
         worker = threading.Thread(
             target=setattr, args=(view.theme_menu, "scheme", ColorScheme.LIGHT)
         )
         worker.start()
-        # the worker waits for the app's thread to set it: the loop must run meanwhile
-        await _wait_until(pilot, lambda: app.theme == LIGHT_THEME)
-        worker.join()
+        # back as soon as the theme is set: before the loop hands the worker its answer, at its
+        # next turn. A join on the loop would wait for the worker, which waits for the loop. No
+        # `wait_for`: its own task would give the loop that turn first
+        await themed.wait()
+        await asyncio.to_thread(worker.join)
+        assert app.theme == LIGHT_THEME
 
     assert threads == [app_thread]
 
