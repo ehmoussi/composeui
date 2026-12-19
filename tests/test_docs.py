@@ -6,13 +6,15 @@ import ast
 import builtins
 import importlib
 import importlib.util
+import io
 import re
-import runpy
 import subprocess
 import sys
 import textwrap
+import tokenize
+import types
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 import pytest
 from packaging.version import Version
@@ -81,6 +83,89 @@ COMPLETE_EXAMPLES = [
 ]
 
 
+def _shown_result(comment: str) -> Optional[str]:
+    """Give the Python literal that a comment shows as a result, alone or before a colon."""
+    parts = comment.split(": ")
+    for end in range(len(parts), 0, -1):
+        text = ": ".join(parts[:end])
+        try:
+            value = ast.literal_eval(text)
+        except (ValueError, SyntaxError):
+            continue
+        return None if value is Ellipsis else text  # `# ...` leaves code out
+    return None
+
+
+def _shown_results(code: str) -> dict[int, str]:
+    """Give the result that the comment of each line shows, by the line's number."""
+    comments = (
+        (token.start[0], _shown_result(token.string[1:].strip()))
+        for token in tokenize.generate_tokens(io.StringIO(code).readline)
+        if token.type == tokenize.COMMENT
+    )
+    return {line: result for line, result in comments if result is not None}
+
+
+def _checking_results(code: str) -> ast.Module:
+    """Give the code's tree, with a check of each result that a comment shows."""
+    results = _shown_results(code)
+    tree = ast.parse(code)
+    # the comment of a line is the result of the last statement that ends on it
+    last = {node.end_lineno: node for node in tree.body}
+    body: list[ast.stmt] = []
+    for node in tree.body:
+        result = results.get(node.end_lineno or 0) if last[node.end_lineno] is node else None
+        checks = None if result is None else _checks(node, result)
+        if checks is None:
+            body.append(node)
+        else:
+            body += checks
+            del results[node.end_lineno or 0]
+    assert not results, f"Results that no check reads, on the lines {sorted(results)}"
+    tree.body = body
+    return ast.fix_missing_locations(tree)
+
+
+def _checks(node: ast.stmt, result: str) -> Optional[list[ast.stmt]]:
+    """Give the statement and a check of the result that it shows, or None if it shows none."""
+    if isinstance(node, ast.Assign) and len(node.targets) == 1:
+        target = node.targets[0]
+        if isinstance(target, ast.Name):
+            return [node, _check(ast.Name(target.id, ast.Load()), result, node, printed=False)]
+    elif isinstance(node, ast.Expr):
+        value = node.value
+        if (
+            not isinstance(value, ast.Call)
+            or not isinstance(value.func, ast.Name)
+            or value.func.id != "print"
+        ):
+            return [_check(value, result, node, printed=False)]
+        if len(value.args) == 1 and not value.keywords:
+            argument = value.args[0]
+            if not isinstance(argument, ast.Starred):
+                return [_check(argument, result, node, printed=True)]
+    return None
+
+
+#: the name of `_check_result` in the example, which no example uses
+CHECK_RESULT = "__check_result__"
+
+
+def _check(value: ast.expr, result: str, line: ast.stmt, *, printed: bool) -> ast.stmt:
+    """Give a call of `_check_result` on the value that a line shows, at that line."""
+    arguments: list[ast.expr] = [value, ast.Constant(result), ast.Constant(printed)]
+    call = ast.Call(ast.Name(CHECK_RESULT, ast.Load()), arguments, [])
+    return ast.copy_location(ast.Expr(ast.copy_location(call, line)), line)
+
+
+def _check_result(value: object, result: str, printed: bool) -> None:
+    """Check that a value shows as the result in the comment of its line."""
+    # print shows the text of a value, and a comment shows the repr of its literal
+    shown = str(value) if printed else repr(value)
+    expected = result if printed else repr(ast.literal_eval(result))
+    assert shown == expected, f"{shown} is not {expected}"
+
+
 #: the example apps too: users copy from them as from the guides
 IMPORTING_EXAMPLES = [
     *EXAMPLES,
@@ -130,6 +215,8 @@ def test_each_complete_example_runs(
         if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
     ]
     if tests:
+        # a test shows its results in its asserts, which pytest checks
+        assert not _shown_results(code)
         # an example of a test runs as pytest runs it, with its fixtures
         example = tmp_path / "test_example.py"
         example.write_text(code, encoding="utf-8")
@@ -140,8 +227,15 @@ def test_each_complete_example_runs(
     else:
         # not as `__main__`: an app's `run` would start its backend
         example = tmp_path / "example.py"
-        example.write_text(code, encoding="utf-8")
-        runpy.run_path(str(example), run_name="doc_example")
+        example.write_text(code, encoding="utf-8")  # the lines that a failure shows
+        # without the `__future__` imports of this module, as a copy of the example runs
+        checked = compile(_checking_results(code), str(example), "exec", dont_inherit=True)
+        # a module, as attrs reads the types of a view's fields in the module of the view
+        module = types.ModuleType("doc_example")
+        module.__file__ = str(example)
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+        setattr(module, CHECK_RESULT, _check_result)
+        exec(checked, module.__dict__)  # noqa: S102 (the page's code, with its checks)
 
 
 def _anchor(heading: str) -> str:
