@@ -47,6 +47,12 @@ from composeui.core.view import (
 from composeui.qtcore._renderers.forms import _widget_of
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.theme import add_own_rules, set_theme_style, theme_color
+from composeui.qtcore.widgets.qcapped import (
+    CAPPED,
+    ROW_ALIGNMENT,
+    place_in_row,
+    row_alignment,
+)
 from composeui.qtcore.widgets.qcolumnlayout import QColumnLayout
 from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qexpander import QExpander
@@ -269,8 +275,11 @@ class QtHorizontalRenderer(_QtLayoutRenderer[HorizontalView]):
                 # the row
                 alignment = _VERTICAL_ALIGNMENTS[self._view.vertical_align]
                 for widget, stretch in widgets:
-                    scrolls = isinstance(widget, _SCROLLING_WIDGETS)
-                    layout.addWidget(widget, stretch, Qt.AlignmentFlag(0) if scrolls else alignment)
+                    if isinstance(widget, _SCROLLING_WIDGETS):
+                        widget.setProperty(ROW_ALIGNMENT, alignment.value)
+                        layout.addWidget(widget, stretch, row_alignment(widget, alignment))
+                    else:
+                        layout.addWidget(widget, stretch, alignment)
                 if self._view.align is not Align.END:
                     layout.addStretch(0)
             else:
@@ -672,3 +681,10 @@ class QtGridRenderer(_QtLayoutRenderer[GridView]):
             # height to spare, next to a taller view, goes below the rows, not between them
             layout.setRowStretch(self._view.row_count, 1)
             self.refresh()
+
+
+def _place_capped(widget: QWidget, height: int | None) -> None:
+    """Keep whether `widget`, which scrolls within itself, is capped, and place it in its row."""
+    widget.setProperty(CAPPED, height is not None)
+    widget.updateGeometry()  # its size hint changes (`capped_hint`)
+    place_in_row(widget)

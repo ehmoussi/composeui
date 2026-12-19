@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from PIL import Image
-from qtpy.QtCore import QPoint, QRect, Qt
+from qtpy.QtCore import QEvent, QPoint, QRect, Qt
 from qtpy.QtGui import QColor
 from qtpy.QtWidgets import (
     QApplication,
@@ -20,6 +20,7 @@ from qtpy.QtWidgets import (
     QTabBar,
     QTabWidget,
     QTextBrowser,
+    QToolButton,
     QWidget,
 )
 
@@ -38,6 +39,7 @@ from composeui.qtcore.style import AppStylesheet
 from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qexpander import QExpander
 from composeui.qtcore.widgets.qpagearea import QPageArea
+from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 from examples.pipecatalogue import PipeCatalogueMainView
 from examples.pipeform import PipeMainView
 from tests.expander import RecordMainView
@@ -55,8 +57,10 @@ from tests.filling import (
 from tests.frames import FramedMainView, ToneColumn, TonedFramesMainView
 from tests.grid import GridMainView
 from tests.horizontal import (
+    ROW_CAP,
     AlignedMainView,
     ButtonsMainView,
+    CappedRowMainView,
     HorizontalMainView,
     ManyButtonsMainView,
     ManyStartButtons,
@@ -1079,3 +1083,48 @@ def test_a_row_and_a_column_that_fill_give_the_page_s_height_to_their_views_that
     assert isinstance(other, QConsoleBox)
     qtbot.waitUntil(other.isVisible)
     assert other.text.height() == CONSOLE_HEIGHT
+
+
+def test_a_capped_view_that_scrolls_stays_at_the_top_of_its_row(qtbot: QtBot) -> None:
+    view = CappedRowMainView()
+    _shown_window(qtbot, view)
+    row = view.row
+    tall = _widget(row.tall)
+    rooms = _widget(row.rooms)
+    assert isinstance(rooms, QDataFilterTable)
+    capped = [rooms]
+    parts = [rooms.table]
+    qtbot.waitUntil(lambda: tall.height() > ROW_CAP + 100)
+
+    # as tall as their cap, where the row puts its other views: not centred, not shorter
+    assert [part.height() for part in parts] == [ROW_CAP]
+    assert [widget.y() for widget in capped] == [tall.y()]
+
+    row.rooms.max_height = None
+
+    # as tall as the row
+    qtbot.waitUntil(lambda: all(widget.height() >= tall.height() for widget in capped))
+
+    row.rooms.max_height = ROW_CAP
+
+    qtbot.waitUntil(lambda: [part.height() for part in parts] == [ROW_CAP])
+    assert [widget.y() for widget in capped] == [tall.y()]
+
+
+def test_a_view_uncapped_while_enlarged_takes_its_row_s_height_once_back(qtbot: QtBot) -> None:
+    view = CappedRowMainView()
+    _shown_window(qtbot, view)
+    tall, rooms = _widget(view.row.tall), _widget(view.row.rooms)
+    assert isinstance(rooms, QDataFilterTable)
+    qtbot.waitUntil(lambda: rooms.table.height() == ROW_CAP)
+    (button,) = [b for b in rooms.findChildren(QToolButton) if b.accessibleName() == "Enlarge"]
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: not tall.isVisible())
+
+    view.row.rooms.max_height = None
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(tall.isVisible)
+    QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+
+    # back, as tall as the row, not the cap that it had before
+    assert rooms.height() >= tall.height()

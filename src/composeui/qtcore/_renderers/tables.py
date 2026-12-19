@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from qtpy.QtCore import QPoint, Qt
-from qtpy.QtWidgets import QApplication, QFileDialog, QMenu
+from qtpy.QtWidgets import QApplication, QFileDialog, QLayout, QMenu
 from typing_extensions import Protocol, override
 
 from composeui.core._views.tables import SourceTableByPosition, click_action
@@ -15,6 +15,7 @@ from composeui.core.registry import RendererType
 from composeui.core.renderer import ViewLike
 from composeui.core.view import CellKind, NodeMark, SelectionMode
 from composeui.qtcore._renderers.actions import QtMenuRenderer
+from composeui.qtcore._renderers.containers import _place_capped
 from composeui.qtcore._renderers.files import _ask_file, _ask_folder, _ask_save
 from composeui.qtcore._renderers.forms import _widget_of
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
@@ -89,6 +90,7 @@ class TableViewLike(ViewLike, Protocol):
 
 
 class SourceTableViewLike(ViewLike, Protocol):
+    max_height: int | None
     texts: dict[str, str]
     export_filename: str | None
     sort_column: str | None
@@ -158,6 +160,7 @@ class QtSourceTableRenderer(QtWidgetRenderer[SourceTableViewLike, QDataFilterTab
                 "selection_mode": lambda _view, _table, _value: None,
                 "activates_on_click": self._refresh_activates_on_click,
                 "selected_ids": self._repaint,
+                "max_height": self._refresh_max_height,
                 "texts": self._refresh_texts,
                 "export_filename": self._refresh_export_filename,
                 "is_ordering": self._refresh_is_ordering,
@@ -165,6 +168,19 @@ class QtSourceTableRenderer(QtWidgetRenderer[SourceTableViewLike, QDataFilterTab
                 "csv_escapes_formulas": lambda _view, _table, _value: None,
             }
         )
+
+    def _refresh_max_height(
+        self, _view: SourceTableViewLike, rendered_object: QDataFilterTable, value: int | None
+    ) -> None:
+        if self._enlarger is not None and self._enlarger.is_enlarged:
+            return  # enlarged, it takes its height once back (`_grow`)
+        _cap_source(rendered_object, value)
+
+    @override
+    def _grow(self, *, grows: bool) -> None:
+        super()._grow(grows=grows)
+        assert self._rendered_object is not None  # a view that can enlarge has a widget
+        _cap_source(self._rendered_object, None if grows else self._view.max_height)
 
     @override
     def render(self) -> None:
@@ -705,4 +721,21 @@ def _cap(widget: QFilterTable, height: int | None) -> None:
     """Give a table's rows the most height `height`; None: as tall as its rows."""
     # the rows' part: the filter bar keeps its own height over it
     widget.table.setMaximumHeight(_QWIDGETSIZE_MAX if height is None else height)
+    widget.table.updateGeometry()
+
+
+def _cap_source(widget: QDataFilterTable, height: int | None) -> None:
+    """Give a large table's rows the most height `height`; None: the column's spare height."""
+    widget.table.setMaximumHeight(_QWIDGETSIZE_MAX if height is None else height)
+    layout = widget.layout()
+    assert layout is not None  # made with its widget
+    # capped, the box is no taller than its parts, not the column's spare height with a gap
+    layout.setSizeConstraint(
+        QLayout.SizeConstraint.SetDefaultConstraint
+        if height is None
+        else QLayout.SizeConstraint.SetMinAndMaxSize
+    )
+    if height is None:
+        widget.setMaximumHeight(_QWIDGETSIZE_MAX)
+    _place_capped(widget, height)
     widget.table.updateGeometry()

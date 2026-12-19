@@ -9,6 +9,7 @@ from qtpy.QtCore import (
     QModelIndex,
     QObject,
     QPersistentModelIndex,
+    QSize,
     Qt,
     Signal,
 )
@@ -26,6 +27,7 @@ from qtpy.QtWidgets import (
 from typing_extensions import override
 
 from composeui.core.colorscale import text_color
+from composeui.qtcore.widgets.qcapped import capped_hint
 from composeui.qtcore.widgets.qfiltertable import QTableFilterBar
 from composeui.qtcore.widgets.qplaintext import plain_label
 from composeui.qtcore.widgets.qrowhover import QRowHover
@@ -275,6 +277,8 @@ class QDataFilterTable(QWidget):
         self.empty = plain_label()
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty.setVisible(False)
+        # its own line, also under a cap: shown, it doesn't lift the box's most height
+        self.empty.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.bar)
@@ -283,3 +287,7 @@ class QDataFilterTable(QWidget):
         layout.addWidget(self.empty)
         self.bar.setVisible(False)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    @override
+    def sizeHint(self) -> QSize:
+        return capped_hint(self, super().sizeHint())

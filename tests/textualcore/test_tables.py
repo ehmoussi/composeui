@@ -77,6 +77,7 @@ from tests.studyfiles import StudyFilesTableMainView, StudyPathsMainView
 from tests.tables import (
     CAPPED_HEIGHT,
     ORDERS,
+    CappedSourceTableMainView,
     CappedTableMainView,
     CellWidgetsMainView,
     DataFilesTableMainView,
@@ -2241,4 +2242,38 @@ async def test_a_table_shows_the_lines_of_its_max_height_until_enlarged() -> Non
         await pilot.press("f")
         await _wait_until(pilot, lambda: widget.table.region.height == 2)
         view.runs.max_height = None
+        await _wait_until(pilot, lambda: widget.table.region.height > lines)
+
+
+@pytest.mark.asyncio
+async def test_a_large_table_shows_the_lines_of_its_max_height_until_enlarged() -> None:
+    view = CappedSourceTableMainView()
+    app = _app_of(view)
+    widget = _widget(view.rooms)
+    assert isinstance(widget, ComposeDataFilterTable)
+    lines = CAPPED_HEIGHT // PIXELS_PER_ROW
+    async with app.run_test(size=(80, 30)) as pilot:
+        # its box ends with its rows: without its cap, it takes the terminal's spare height
+        await _wait_until(
+            pilot,
+            lambda: (
+                widget.table.region.height == lines
+                and widget.table.region.bottom == widget.region.bottom
+            ),
+        )
+        widget.table.focus()
+
+        await pilot.press("f")
+        await _wait_until(
+            pilot,
+            lambda: app.screen.maximized is widget and widget.table.region.height > lines,
+        )
+        enlarged = widget.table.region.height
+        view.rooms.max_height = PIXELS_PER_ROW  # taken once back: the headers and a row
+        await pilot.pause()
+        assert widget.table.region.height == enlarged
+
+        await pilot.press("f")
+        await _wait_until(pilot, lambda: widget.table.region.height == 2)
+        view.rooms.max_height = None
         await _wait_until(pilot, lambda: widget.table.region.height > lines)

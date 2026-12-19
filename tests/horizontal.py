@@ -10,11 +10,14 @@ from composeui.core.view import (
     STRETCH,
     Align,
     ButtonView,
+    ConsoleView,
     FileUploadView,
     HorizontalView,
     LabelView,
     MainView,
+    SourceTableView,
     TableView,
+    child,
     define_view,
 )
 
@@ -259,3 +262,21 @@ class ImportMainView(MainView):
     extension = ".machines"
 
     buttons: ImportButtons = Factory(ImportButtons)
+
+
+#: the most height of `CappedRow`'s views, in pixels: over Qt's size hint of a view that
+#: scrolls within itself, so that a test sees the cap, not the hint
+ROW_CAP = 300
+
+
+@define_view
+class CappedRow(HorizontalView):
+    """Views that scroll within themselves, capped by their `max_height`, beside a tall one."""
+
+    rooms: SourceTableView = child(SourceTableView, max_height=ROW_CAP, can_enlarge=True)
+    tall: ConsoleView = child(ConsoleView, height=2 * ROW_CAP)
+
+
+@define_view
+class CappedRowMainView(MainView):
+    row: CappedRow = child(CappedRow)

@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
 
 class SourceTableViewLike(ViewLike, Protocol):
+    max_height: int | None
     texts: dict[str, str]
     export_filename: str | None
     sort_column: str | None
@@ -108,6 +109,7 @@ class TextualSourceTableRenderer(
                 "selection_mode": lambda _view, _table, _value: None,
                 "activates_on_click": self._refresh_activates_on_click,
                 "selected_ids": self._repaint,
+                "max_height": self._refresh_max_height,
                 "texts": self._refresh_texts,
                 "export_filename": self._refresh_export_filename,
                 "is_ordering": self._refresh_is_ordering,
@@ -115,6 +117,19 @@ class TextualSourceTableRenderer(
                 "csv_escapes_formulas": lambda _view, _table, _value: None,
             }
         )
+
+    @staticmethod
+    def _refresh_max_height(
+        _view: SourceTableViewLike, rendered_object: ComposeDataFilterTable, value: int | None
+    ) -> None:
+        if rendered_object.is_maximized:
+            return  # enlarged, it takes its height once back (`_grow`)
+        _cap_source(rendered_object, value)
+
+    @override
+    def _grow(self, *, grows: bool) -> None:
+        assert self._rendered_object is not None  # a view that can enlarge has a widget
+        _cap_source(self._rendered_object, None if grows else self._view.max_height)
 
     @override
     def render(self) -> None:
@@ -699,3 +714,16 @@ def _cap(widget: ComposeFilterTable, height: int | None) -> None:
     widget.table.styles.max_height = (
         None if height is None else max(2, round(height / PIXELS_PER_ROW))
     )
+
+
+def _cap_source(widget: ComposeDataFilterTable, height: int | None) -> None:
+    """Give a large table's rows the most height `height`, in pixels; None: its CSS's height.
+
+    Capped, the box is as tall as its parts, not the column's spare height with a gap.
+    """
+    rows = None if height is None else max(2, round(height / PIXELS_PER_ROW))
+    auto = None if rows is None else "auto"
+    widget.styles.height = auto
+    widget.table.styles.height = auto
+    widget.table.styles.min_height = None if rows is None else min(rows, 5)
+    widget.table.styles.max_height = rows

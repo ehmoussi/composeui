@@ -48,6 +48,7 @@ from tests.tables import (
     CAPPED_HEIGHT,
     ORDERS,
     CachedOrdersMainView,
+    CappedSourceTableMainView,
     CappedTableMainView,
     CellWidgetsMainView,
     DataFilesTableMainView,
@@ -2511,3 +2512,17 @@ def test_a_table_s_frame_takes_its_max_height_its_headers_pinned_over_the_rows()
 
     assert "style" not in _frame(whole)
     assert _element(whole, head).attributes.get("class") is None
+
+
+def test_a_large_table_s_frame_takes_its_max_height_over_its_own() -> None:
+    view = CappedSourceTableMainView()
+    view.render(RendererType.WEB)
+    renderer = view.rooms.renderer
+    assert isinstance(renderer, WebRenderer)
+
+    assert f"max-height: {CAPPED_HEIGHT}px" in _frame(renderer.to_html())
+
+    view.rooms.max_height = None
+
+    # 36rem, its classes'
+    assert "max-height" not in _frame(renderer.to_html())

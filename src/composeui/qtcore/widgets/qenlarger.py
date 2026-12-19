@@ -20,6 +20,7 @@ from qtpy.QtWidgets import (
 )
 from typing_extensions import override
 
+from composeui.qtcore.widgets.qcapped import place_in_row
 from composeui.qtcore.widgets.qleastheight import QLeastHeight
 
 if TYPE_CHECKING:
@@ -162,6 +163,8 @@ class QEnlarger(QObject):
         for layout, child, alignment in self._alignments:
             layout.setAlignment(child, alignment)
         self._alignments = []
+        # its alignment in a row follows its cap, which can have changed meanwhile
+        place_in_row(widget)
         for area, horizontal, vertical in self._scrolls:
             area.horizontalScrollBar().setValue(horizontal)
             area.verticalScrollBar().setValue(vertical)
