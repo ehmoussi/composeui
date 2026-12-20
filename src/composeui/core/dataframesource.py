@@ -7,17 +7,14 @@ rows with its own expressions, never row by row in Python.
 from __future__ import annotations
 
 import array
-import contextlib
 import datetime
 import decimal
 import math
 import operator
-import sys
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple, Optional, Union
 
 import attrs
-import narwhals.stable.v2 as nw
 
 from composeui.core._views.graphics import MAP_LATITUDE_LIMIT, MAP_POINT_RADIUS
 from composeui.core._views.tables import ColumnKind, column_kind, has_range
@@ -28,17 +25,11 @@ from composeui.core.view import FilterOperator, MapMarker, MapPoint, Series, Sou
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Hashable, Iterator, Mapping, Sequence
 
+    import narwhals.stable.v2 as nw
     from narwhals.stable.v2.typing import IntoFrame
 
     from composeui.core.sqlitemodel import CSVSqliteTable, Parameters, _CSVField
     from composeui.core.view import Filter, Sort
-
-if sys.version_info < (3, 10):  # pragma: no cover (a new process's test on Python 3.9 runs it)
-    # Narwhals looks for NumPy's classes once NumPy is in `sys.modules`, where it is before it
-    # has them while a job's thread imports it. Narwhals 2.28 ignores such a module, but needs
-    # Python 3.10: here, NumPy is imported before any frame is read.
-    with contextlib.suppress(ImportError):
-        import numpy as np  # noqa: F401 (for the reason above)
 
 __all__ = ["DataFrameSource", "fill_from_frame", "points_of", "series_of"]
 
@@ -51,12 +42,6 @@ _CELL_ID_KEY = "__composeui_cell_id"
 #: a frame's row positions, which break a sort's ties when the ids aren't them
 _POSITION_KEY = "__composeui_position"
 
-_PYTHON_TYPES = (
-    (nw.Boolean, bool),
-    (nw.Datetime, datetime.datetime),
-    (nw.Date, datetime.date),
-    (nw.Duration, datetime.timedelta),
-)
 _TEXT_OPERATORS = (
     FilterOperator.CONTAINS,
     FilterOperator.NOT_CONTAINS,
@@ -69,11 +54,18 @@ _TEXT_OPERATORS = (
 
 def _python_type(dtype: Any) -> Any:
     """Get the Python type of a column's values, which sets how it sorts and filters."""
+    from composeui.core._narwhals import nw
+
     if dtype.is_integer():
         return int
     if dtype.is_numeric():  # a float or a decimal
         return float
-    for frame_type, python_type in _PYTHON_TYPES:
+    for frame_type, python_type in (
+        (nw.Boolean, bool),
+        (nw.Datetime, datetime.datetime),
+        (nw.Date, datetime.date),
+        (nw.Duration, datetime.timedelta),
+    ):
         if dtype == frame_type:
             return python_type
     return str  # a text, a category, or a type shown as its text
@@ -161,6 +153,8 @@ class DataFrameSource:
     @staticmethod
     def _type_of(frame: Union[nw.DataFrame[Any], nw.LazyFrame[Any]], name: str, dtype: Any) -> Any:
         """Get a column's Python type: pandas holds decimals as objects, so read the values."""
+        from composeui.core._narwhals import nw
+
         if dtype == nw.Object and isinstance(frame, nw.DataFrame):
             values = frame.get_column(name).drop_nulls().to_list()
             if all(isinstance(value, decimal.Decimal) for value in values):
@@ -172,6 +166,8 @@ class DataFrameSource:
         return None if self._id_column is not None else object()
 
     def _wrapped(self, frame: IntoFrame) -> Union[nw.DataFrame[Any], nw.LazyFrame[Any]]:
+        from composeui.core._narwhals import nw
+
         wrapped = nw.from_native(frame)
         if self._id_column is not None:
             return wrapped
@@ -181,6 +177,8 @@ class DataFrameSource:
         return wrapped.with_row_index(ROW_ID)
 
     def count(self) -> int:
+        from composeui.core._narwhals import nw
+
         return int(_collected(self._frame.select(nw.len())).item())
 
     def ordered_ids(
@@ -192,6 +190,8 @@ class DataFrameSource:
         hold, come in an `array`. With NumPy installed, they read in one block, not as Python
         objects. Other ids come in a list.
         """
+        from composeui.core._narwhals import nw
+
         for name in [*filters, *([] if sort is None else [sort.column])]:
             self._column(name)
         # the frame once: in a job, the main thread may assign a new one meanwhile
@@ -260,6 +260,8 @@ class DataFrameSource:
         return _ids(_collected(ordered).get_column(self._id))
 
     def cells(self, ids: Sequence[Hashable], columns: Sequence[str]) -> dict[Hashable, list[Any]]:
+        from composeui.core._narwhals import nw
+
         names = [self._column(name).name for name in columns]
         frame = self._frame
         if isinstance(frame, nw.DataFrame) and self._id_column is None:
@@ -283,6 +285,8 @@ class DataFrameSource:
 
         The frame's library computes them, NaN and infinities left out.
         """
+        from composeui.core._narwhals import nw
+
         if not has_range(self._column(name).type):
             return None
         frame, cell = self._frame, nw.col(name)
@@ -312,6 +316,8 @@ class DataFrameSource:
 
         An empty cell's text is "", and it fails a comparison. `time_zone` is the column's.
         """
+        from composeui.core._narwhals import nw
+
         cell = nw.col(column.name)
         operator, value = row_filter.operator, row_filter.value
         if operator is FilterOperator.EMPTY:
@@ -342,6 +348,8 @@ def series_of(frame: IntoFrame, x: str, y: str, *, name: Optional[str] = None) -
 
     The rows missing either value are left out, in the frame's order otherwise.
     """
+    from composeui.core._narwhals import nw
+
     rows = _collected(nw.from_native(frame).select(x, y).drop_nulls())
     return Series.line(
         y if name is None else name, rows.get_column(x).to_list(), rows.get_column(y).to_list()
@@ -365,6 +373,8 @@ def points_of(  # noqa: PLR0913 (a column's name for each part of a point)
     hover. A missing value takes no color of the scale, a missing radius is the default one,
     and a missing text shows none. A text that isn't a string shows as `str` writes it.
     """
+    from composeui.core._narwhals import nw
+
     # a column once, though it gives the value and the radius
     columns = list(dict.fromkeys(name for name in (value, radius, text) if name is not None))
     rows = _collected(
@@ -412,6 +422,8 @@ def _lowered(frame: Union[nw.DataFrame[Any], nw.LazyFrame[Any]], name: str, text
     where Python's `str.lower` makes it "i̇": the text would not find its own cell. A
     pandas column lowers by its type: with PyArrow in a "string[pyarrow]" one.
     """
+    from composeui.core._narwhals import nw
+
     if isinstance(frame, nw.DataFrame):
         # in place of the column's first text, so that it is lowered by the column's type
         first = frame.head(1).select(_as_text(nw.col(name))).get_column(name)
@@ -426,11 +438,15 @@ def _lowered(frame: Union[nw.DataFrame[Any], nw.LazyFrame[Any]], name: str, text
 
 def _text(name: str) -> nw.Expr:
     """Get a cell's text in lower case, an empty cell's being ""."""
+    from composeui.core._narwhals import nw
+
     return _as_text(nw.col(name)).str.to_lowercase()
 
 
 def _as_text(cell: nw.Expr) -> nw.Expr:
     """Get a cell's text, an empty cell's being "": pandas casts it to "None" or "nan"."""
+    from composeui.core._narwhals import nw
+
     # not `otherwise`: in `narwhals.stable.v2` it returns an `Expr` of the unstable API
     return nw.when(~cell.is_null()).then(cell.cast(nw.String)).fill_null("")
 
@@ -497,6 +513,8 @@ def _python_value(value: Any) -> Any:
 
 
 def _collected(frame: Union[nw.DataFrame[Any], nw.LazyFrame[Any]]) -> nw.DataFrame[Any]:
+    from composeui.core._narwhals import nw
+
     return frame.collect() if isinstance(frame, nw.LazyFrame) else frame
 
 
@@ -538,6 +556,8 @@ def fill_from_frame(
     stopping early, as with `CSVSqliteTable.fill`. A row that its row class refuses raises
     `RefusedError`.
     """
+    from composeui.core._narwhals import nw
+
     collected = _collected(nw.from_native(frame))
     yield from table._insert_rows(  # noqa: SLF001 (the table's import, from a frame's columns)
         _frame_parameters(table, collected, batch_size=batch_size, limit=limit),
@@ -579,8 +599,6 @@ _OPTIONAL_VALIDATOR: type[Any] = type(attrs.validators.optional(attrs.validators
 _ISO_TEXT = operator.methodcaller("isoformat")
 #: the integers that SQLite stores, in absolute value, at most
 _INTEGER_BOUND = float(2**63)  # a float: PyArrow compares a column to a C long
-#: the integer types that `_INTEGER_BOUND` holds
-_INTEGERS = (nw.Int8, nw.Int16, nw.Int32, nw.Int64, nw.UInt8, nw.UInt16, nw.UInt32)
 
 
 class _Column(NamedTuple):
@@ -657,7 +675,7 @@ def _stored_columns(
 
 def _runs_own_code(table: CSVSqliteTable) -> bool:
     """Tell whether the table's row class or its import runs code of the app on each row."""
-    from composeui.core.sqlitemodel import CSVSqliteTable  # noqa: PLC0415 (loaded: `table` is one)
+    from composeui.core.sqlitemodel import CSVSqliteTable  # loaded: `table` is one
 
     return (
         hasattr(table.row_type, "__attrs_post_init__")
@@ -676,7 +694,7 @@ def _default_cells(field: attrs.Attribute[Any]) -> Optional[_Default]:
         or isinstance(default, attrs.Factory)  # type: ignore[arg-type]
     ):
         return None
-    from composeui.core.sqlitemodel import _STORED_AS_IS, _csv_cell  # noqa: PLC0415 (loaded)
+    from composeui.core.sqlitemodel import _STORED_AS_IS, _csv_cell  # loaded
 
     return _Default(default if type(default) in _STORED_AS_IS else _csv_cell(default))
 
@@ -706,7 +724,8 @@ def _typed_column(
     series: nw.Series[Any], field: _CSVField, position: int, refusals: list[_Refusal]
 ) -> Optional[_Column]:
     """Get a column of the frame as `_typed_value` gets its values, or None if it can't."""
-    from composeui.core.sqlitemodel import _typed_value  # noqa: PLC0415 (loaded with the table)
+    from composeui.core._narwhals import nw
+    from composeui.core.sqlitemodel import _typed_value  # loaded with the table
 
     def refuse(row: int) -> None:
         _typed_value(_cell(series, row), field.value_type, field.header)
@@ -733,12 +752,16 @@ class _Refuse(NamedTuple):
 def _plain_column(
     series: nw.Series[Any], missing: nw.Series[Any], value_type: Any, refuse: _Refuse
 ) -> Optional[_Column]:
+    from composeui.core._narwhals import nw
+
     dtype = series.dtype
+    # the integer types that `_INTEGER_BOUND` holds
+    integers = (nw.Int8, nw.Int16, nw.Int32, nw.Int64, nw.UInt8, nw.UInt16, nw.UInt32)
     if (value_type is str and dtype == nw.String) or (value_type is bool and dtype == nw.Boolean):
         return _Column(series, missing)
-    if value_type is float and (dtype.is_float() or isinstance(dtype, _INTEGERS)):
+    if value_type is float and (dtype.is_float() or isinstance(dtype, integers)):
         return _Column(series.cast(nw.Float64), missing)
-    if value_type is int and isinstance(dtype, _INTEGERS):
+    if value_type is int and isinstance(dtype, integers):
         return _Column(series, missing)
     if value_type is int and dtype.is_float():
         kept = ~missing
@@ -754,6 +777,8 @@ def _plain_column(
 def _date_column(
     series: nw.Series[Any], missing: nw.Series[Any], value_type: Any, refuse: _Refuse
 ) -> Optional[_Column]:
+    from composeui.core._narwhals import nw
+
     dtype = series.dtype
     if isinstance(dtype, nw.Datetime) and dtype.time_zone is not None:
         return None
@@ -847,6 +872,8 @@ def _ids(column: nw.Series[Any]) -> Sequence[Hashable]:
     The column's type says that each id is an integer: no test of each id, as
     `SourceTableView` makes of a list's.
     """
+    from composeui.core._narwhals import nw
+
     dtype = column.dtype
     if (
         not dtype.is_integer()
@@ -855,7 +882,7 @@ def _ids(column: nw.Series[Any]) -> Sequence[Hashable]:
     ):
         return list(column.to_list())
     try:
-        import numpy as np  # noqa: PLC0415 (optional, and slow to import)
+        import numpy as np  # optional, and slow to import
     except ImportError:
         return array.array("q", column.to_list())
     ids = array.array("q")

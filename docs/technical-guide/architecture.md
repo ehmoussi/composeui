@@ -38,9 +38,10 @@ When a view needs a renderer, the registry imports the renderers module for that
 **Narwhals and a library that another thread imports.** Python lists a module in `sys.modules`
 before the module has its classes. Narwhals 2.28 ignores a module until its import ends, so
 ComposeUI needs that version from Python 3.10. Python 3.9 has Narwhals 2.21.0 at most, which fails
-on such a module. There, `core/dataframesource.py` imports NumPy as it loads: Polars imports NumPy
-only when it needs it, often in a job. ComposeUI does not import pandas or Polars, which are slower
-to import. On Python 3.9, the app imports them when it starts.
+on such a module. There, `core/_narwhals.py`, from which the frame helpers import Narwhals,
+imports NumPy too, which waits for an import that another thread began: Polars imports NumPy only
+when it needs it, often in a job. ComposeUI does not import pandas or Polars, which are slower to
+import. On Python 3.9, the app imports them when it starts.
 
 ## The registry
 
