@@ -202,6 +202,9 @@ backends' modules included, can change in any release without an entry here.
   refuses a NumPy void scalar, such as a structured one, whose fields a session could write. It
   refuses a tuple or a frozen `attrs` class that holds itself through its items, on which the
   check never ended. A refused value leaves the app's NumPy arrays as they were before the load.
+- A `@shared_data` load no longer fails with "partially initialized module" while another
+  thread imports NumPy, Polars, PyArrow or pandas. Two jobs that start together could make it
+  fail.
 - When an app stops a service, the service waits for the threads of its jobs, then runs the end
   of its function. Before, a canceled job that did not look whether it was canceled, such as in
   a long command, went on after the function closed what the job used. The stop keeps its limit,
