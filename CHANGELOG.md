@@ -44,6 +44,8 @@ backends' modules included, can change in any release without an entry here.
   as `MainView()`. When a job waits for a service that no block started, the `TimeoutError` of
   `jobs.wait()` names the service. At its end, each block raises one `ServiceError` that names each
   service whose setup still fails, or whose function failed after its `yield`.
+  Once a block ends, the threads of the services' jobs are over, unless the log warns that they
+  still run.
 - The world earthquakes example filters a year of USGS events by magnitude, period, depth, and
   type, and shows metrics, a map, a histogram, a daily chart, and a table exported as CSV. It
   includes a Parquet sample, so that it needs no download, and runs with uv as a standalone
@@ -142,6 +144,10 @@ backends' modules included, can change in any release without an entry here.
   subclass, keeps the checks, hooks, and tags of the base's field. Before, the new declaration
   dropped them: the menu took a file action, could be replaced once the table was built, and a
   study saved it.
+- When an app stops a service, the service waits for the threads of its jobs, then runs the end
+  of its function. Before, a canceled job that did not look whether it was canceled, such as in
+  a long command, went on after the function closed what the job used. The stop keeps its limit,
+  and logs a service whose jobs still run.
 
 ## [0.5.0] - 2026-12-17
 

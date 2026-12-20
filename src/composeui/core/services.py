@@ -219,11 +219,15 @@ def service(setup: Callable[[ServiceContext], Iterator[ValueT]]) -> Service[Valu
         run(AppView, services=[weather])
 
     Each app runs the function on a thread of its own. Its setup never holds back the app's
-    start: one that fails is logged, and runs again after a wait. Once the app stops, the jobs
-    of the service are dropped, and the function goes on after its ``yield``. It has a few
-    seconds to end. The sessions' jobs use the value yielded with `Service.call` and
-    `Service.relay`. A test, which has no `run`, starts it in the app's
-    ``with`` block (`composeui.core.application.Application`), or with `running_services`.
+    start: one that fails is logged, and runs again after a wait. Once the app stops, it drops
+    the jobs of the service, and the service waits for their threads while its value is still
+    open: a job goes on until it next looks whether it was canceled (`Job.raise_if_canceled`).
+    Then the function goes on after its ``yield``. The service has a few seconds for both. Then
+    the app stops the programs that jobs still run (`Job.run_process`), logs a warning, and goes
+    on without what still runs: the end of a function whose job never ends doesn't run. The
+    sessions' jobs use the value yielded with `Service.call` and `Service.relay`. A test, which
+    has no `run`, starts it in the app's ``with`` block
+    (`composeui.core.application.Application`), or with `running_services`.
     """
     return Service(setup)
 
@@ -241,11 +245,13 @@ def running_services(*services: Service[Any]) -> Iterator[None]:
     A job asks the services of its app, else those of the block: a job of a main view that no
     app built, such as ``MainView()``, or of an app without the service. The block doesn't wait
     for their setups: a call waits for the setup of its service. At its end, the services stop as
-    they do when the app stops. Then the block raises one `ServiceError` that names each service
-    whose setup still fails, or whose function failed after its ``yield``. It does so also when
-    the block raised an error of its own, which Python shows above it, but not over a skip or
-    another exception that isn't an error, such as ``pytest.fail``. Raises `RuntimeError` for a
-    service that another block runs: a job wouldn't know which one to ask.
+    they do when the app stops: the threads of their jobs are over, unless the log warns that a
+    service doesn't stop or that its jobs still run. Then the block raises one `ServiceError`
+    that names each service whose setup still fails, or whose function failed after its
+    ``yield``. It does so also when the block raised an error of its own, which Python shows
+    above it, but not over a skip or another exception that isn't an error, such as
+    ``pytest.fail``. Raises `RuntimeError` for a service that another block runs: a job
+    wouldn't know which one to ask.
     """
     running = RunningServices(services)
     with _BLOCKS_LOCK:
@@ -383,6 +389,10 @@ class _Run(Generic[ValueT]):
         self._calls: set[_Call[Any, Any]] = set()
         # a setup that failed and no other worked since, or the function's end that failed
         self._failure: _Failure | None = None
+        # the jobs that its thread dropped, whose threads may still run: its thread's own
+        self._dropped: list[Jobs] = []
+        # whether its thread waits for the threads of its dropped jobs, for the stop's warning
+        self._waits_for_jobs = False
         # a daemon: a stuck service doesn't hold the process
         self.thread = threading.Thread(
             target=self._work, name=f"composeui-service-{name}", daemon=True
@@ -401,6 +411,11 @@ class _Run(Generic[ValueT]):
     def failure(self) -> _Failure | None:
         with self._condition:
             return self._failure
+
+    @property
+    def waits_for_jobs(self) -> bool:
+        with self._condition:
+            return self._waits_for_jobs
 
     def give(
         self,
@@ -500,20 +515,25 @@ class _Run(Generic[ValueT]):
                 wait = min(2 * wait, _LONGEST_RETRY)
         finally:  # also for an exception that isn't an error, such as `sys.exit`
             self.become(_Stopped())
+            dropped, self._dropped = self._dropped, []
+            self._wait_for(dropped)  # those of the setups that failed
 
     def _serve(self) -> Exception | None:
         """Open the service, answer until it is canceled, and close it; return why it can't open."""
         with owned_by(self._owner):
             main_view = MainView()
-        is_open = False
+        jobs = main_view.jobs
+        is_open = is_ended = False
         try:
             with self._block(ServiceContext(main_view, self._stopping)) as value:
                 is_open = True
-                self.become(_Ready(value, main_view.jobs))
-                main_view.jobs._serve(self._stopping.is_set)  # noqa: SLF001 (the service runs its jobs)
-                # before the end of the function, which closes what the calls use
+                self.become(_Ready(value, jobs))
+                jobs._serve(self._stopping.is_set)  # noqa: SLF001 (the service runs its jobs)
+                # before the end of the function, which closes what the calls and the jobs use
                 self.become(_Stopped())
-                _drop(main_view.jobs)
+                self._end_jobs(jobs)
+                self._wait_for([jobs])
+                is_ended = True
         except Exception as error:
             if not is_open:
                 return error
@@ -522,8 +542,41 @@ class _Run(Generic[ValueT]):
                 text = f"The service {self.name} failed as it stopped: {error}"
                 self._failure = _Failure(text, error)
         finally:
-            _drop(main_view.jobs)  # those of a setup that failed too
+            try:
+                if is_ended:  # those that the function's end started, without their callbacks
+                    jobs._drop_runs()  # noqa: SLF001 (the service runs its jobs)
+                else:  # those of a setup that failed too
+                    self._end_jobs(jobs)
+            finally:  # waited for as the thread ends, not here: a setup's next try would wait
+                self._dropped = [each for each in self._dropped if each.has_workers]
+                if jobs.has_workers:
+                    self._dropped.append(jobs)
         return None
+
+    def _end_jobs(self, jobs: Jobs) -> None:
+        """Drop the service's jobs: a canceled job goes on until it next looks whether it was.
+
+        For example, until the end of a command.
+        """
+        try:
+            _drop(jobs)
+        finally:  # those that a callback of the drop started, without their callbacks
+            jobs._drop_runs()  # noqa: SLF001 (the service runs its jobs)
+
+    def _wait_for(self, dropped: list[Jobs]) -> None:
+        """Wait for the threads of the `dropped` jobs, before what they use is closed.
+
+        Without a limit: the stop gives the service a few seconds, stops the programs that the
+        jobs run, then leaves the thread waiting (`_stop`).
+        """
+        with self._condition:
+            self._waits_for_jobs = len(dropped) > 0
+        for jobs in dropped:
+            are_over = threading.Event()
+            jobs.after_workers(are_over.set)
+            are_over.wait()
+        with self._condition:
+            self._waits_for_jobs = False
 
 
 def _answer(
@@ -639,7 +692,12 @@ def _stop(runs: Sequence[_Run[Any]]) -> None:
         stop_running_processes()
         _join(runs, _LAST_STOP_SECONDS)
     for run in runs:
-        if run.thread.is_alive():
+        if run.thread.is_alive() and run.waits_for_jobs:
+            LOGGER.warning(
+                "The jobs of the service %s still run after the stop: the app goes on without them",
+                run.name,
+            )
+        elif run.thread.is_alive():
             LOGGER.warning("The service %s doesn't stop: the app goes on without it", run.name)
         run.become(_Stopped())  # also one that never started
 
