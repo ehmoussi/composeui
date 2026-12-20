@@ -4,7 +4,7 @@
 #
 # [tool.uv.sources.composeui]
 # git = "https://github.com/ehmoussi/composeui.git"
-# rev = "dfc0d55e973aa016ef6226d4e8884347092ed52f"
+# rev = "5a94d315fab9fed6c8be63badd6294fb2900c56c"
 # ///
 """Watch the Vélib' bike-sharing stations of Paris live: bikes, empty and full stations.
 
@@ -42,6 +42,7 @@ from composeui.core.services import ServiceContext, service
 from composeui.core.view import (
     AnySeries,
     Axis,
+    Better,
     CellStyle,
     CellWidget,
     ChartView,
@@ -372,8 +373,9 @@ def _as_shown(time: datetime) -> datetime:
 @define_view
 class Metrics(HorizontalView):
     bikes: MetricView = child(MetricView, label="Bikes available")
-    empty: MetricView = child(MetricView, label="Empty stations")
-    full: MetricView = child(MetricView, label="Full stations")
+    # fewer empty or full stations is better: a rise shows red
+    empty: MetricView = child(MetricView, label="Empty stations", better=Better.LOWER)
+    full: MetricView = child(MetricView, label="Full stations", better=Better.LOWER)
 
 
 def _time_text(time: datetime) -> str:

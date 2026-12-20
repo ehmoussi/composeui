@@ -295,7 +295,7 @@ uv run --extra tui python -m examples.velib --backend textual
 
 From a directory with a copy of the script, run one of these commands. uv installs the
 dependencies declared in the script, and the ComposeUI revision that its metadata names. The
-script has 573 lines.
+script has 575 lines.
 
 ```bash
 uv run velib.py
@@ -321,7 +321,8 @@ It shows:
   session, with a [repeating task](user-guide/threads.md#repeat-a-task). Each session asks the
   service for the last reading every 15 seconds. The session changes its views only when the
   reading, the alarms or a read error change.
-- [metrics](user-guide/widgets.md#metric) with their change since the previous reading.
+- [metrics](user-guide/widgets.md#metric) with their change since the previous reading. Fewer
+  empty or full stations is better: their rise shows red.
 - a [map](user-guide/maps.md) of the stations in alarm, drawn again at each reading, beside a
   chart of the bikes available. Textual has no map: it leaves it out.
 - two [tabs](user-guide/organizing-the-window.md#tabs). The "Alarms" tab shows in its badge
