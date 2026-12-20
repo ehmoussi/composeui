@@ -53,10 +53,13 @@ class QMap(QWidget):
         self._settings: tuple[str, bool] | None = None
         self.configure(user_agent, tiles=tiles)
 
-    def configure(self, user_agent: str, *, tiles: bool) -> None:
-        """Load the component with its tile settings, which Qt's plugin reads only once."""
+    def configure(self, user_agent: str, *, tiles: bool) -> bool:
+        """Load the component with its tile settings, which Qt's plugin reads only once.
+
+        Return whether it loaded the component again, which then shows no point.
+        """
         if self._settings == (user_agent, tiles):
-            return
+            return False
         self._settings = (user_agent, tiles)
         self.map.setSource(QUrl())
         self.map.rootContext().setContextProperty("mapUserAgent", user_agent)
@@ -64,6 +67,7 @@ class QMap(QWidget):
         self.map.setSource(QUrl.fromLocalFile(str(Path(__file__).with_name("map.qml"))))
         self.root.viewportMoved.connect(self.viewport_moved)
         self.root.pointClicked.connect(self.point_clicked)
+        return True
 
     @property
     def root(self) -> Any:

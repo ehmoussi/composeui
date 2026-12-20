@@ -99,12 +99,15 @@ class TurbinesMainView(MainView):
   `None`. Infinity raises `ValueError`.
 - **Colors.** `color_scale` is a [`ColorScale`](tables.md#color-scales), viridis by default. A
   scale without its own `low` or `high` takes the lowest or the highest value of the points.
+  The points are translucent: their color is paler than in the legend, and points that overlap
+  are darker.
 - **Radius.** `radius` is in pixels, 3 by default, as a `MapPoint`'s. It stays the same at
   every zoom. Compute it from your data, such as a magnitude. It is a positive, finite number:
   zero, a negative number or infinity raises `ValueError`.
 - **Text.** `text` shows in a box beside the pointer, while the pointer is over the point, as
-  plain text: markup such as `<b>` shows as it is written. Where points overlap, the box shows
-  the text of the point on top. When that point has no text, the default `""`, no box shows.
+  plain text: markup such as `<b>` shows as it is written. The points are drawn in the order of
+  the list, so the last one is on top. Where points overlap, the box shows the text of the
+  point on top. When that point has no text, the default `""`, no box shows.
   The text needs a pointer: the keyboard does not show it.
 - **Points without a value.** When no point has a value, the points are blue, and the map
   shows no legend. When other points have a value, a point without one is gray.
@@ -147,9 +150,9 @@ ComposeUI has no offline street map yet, and no other tile server.
 
 - **Qt** shows the Qt Location QML plugin in a `QQuickWidget`. PySide6 includes the
   plugin: no other mapping package, browser engine, or QWebEngine is needed. One canvas
-  draws all the points, not a QML item per point: one shape for the points of each color and
-  radius. When a point has a text, each move of the pointer looks for the point under it among
-  all the points.
+  draws all the points, not a QML item per point: it fills each point on its own, in the order
+  of the list. When a point has a text, each move of the pointer looks for the point under it
+  among all the points.
   A `QColorLegend` under the map shows the colors of the values. When you package the app as an
   executable, include `map.qml`, the Qt Location and Qt Positioning QML modules, and the
   location plugins.

@@ -5,8 +5,10 @@ import QtPositioning
 Item {
     id: root
     property var points: []
-    // [color, radius, count]: the points in runs of one color and radius, each filled as one shape
-    property var runs: []
+    // each point's color, in the order of the points, or a single color for all of them
+    property var colors: []
+    // each point's radius, in pixels, or a single radius for all of them
+    property var radii: []
     // each point's text on hover, in the order of the points; empty: no point has one
     property var texts: []
     // the text of the point under the pointer, shown beside it; "": none
@@ -135,32 +137,38 @@ Item {
             }
             const centerY = mercator(root.latitude)
             const points = root.points
-            const runs = root.runs
+            const colors = root.colors
+            const radii = root.radii
+            const oneColor = colors.length === 1
+            const oneRadius = radii.length === 1
             // the spots only when a point has a text: else nothing reads them
             const count = root.texts.length > 0 ? points.length : 0
             const spots = { texts: root.texts, xs: new Float64Array(count), ys: new Float64Array(count),
                 radii: new Float64Array(count) }
-            let i = 0
-            for (let r = 0; r < runs.length; ++r) {
-                ctx.fillStyle = runs[r][0]
-                const radius = runs[r][1]
-                ctx.beginPath()
-                for (const end = i + runs[r][2]; i < end; ++i) {
-                    const p = points[i]
-                    let dx = (p[1] - root.longitude) / 360
-                    dx -= Math.round(dx)
-                    const x = width / 2 + dx * world
-                    const y = height / 2 + (mercator(p[0]) - centerY) * world
-                    if (count > 0) {
-                        spots.xs[i] = x
-                        spots.ys[i] = y
-                        spots.radii[i] = radius
-                    }
-                    if (x < -radius || x > width + radius || y < -radius || y > height + radius)
-                        continue
-                    ctx.moveTo(x + radius, y)
-                    ctx.arc(x, y, radius, 0, 2 * Math.PI)
+            let fill = ""
+            // a fill per point, in their order as on the web: one path of thousands of circles
+            // took 5 times longer to draw
+            for (let i = 0; i < points.length; ++i) {
+                const p = points[i]
+                const radius = radii[oneRadius ? 0 : i]
+                let dx = (p[1] - root.longitude) / 360
+                dx -= Math.round(dx)
+                const x = width / 2 + dx * world
+                const y = height / 2 + (mercator(p[0]) - centerY) * world
+                if (count > 0) {
+                    spots.xs[i] = x
+                    spots.ys[i] = y
+                    spots.radii[i] = radius
                 }
+                if (x < -radius || x > width + radius || y < -radius || y > height + radius)
+                    continue
+                const color = colors[oneColor ? 0 : i]
+                if (color !== fill) {
+                    ctx.fillStyle = color
+                    fill = color
+                }
+                ctx.beginPath()
+                ctx.arc(x, y, radius, 0, 2 * Math.PI)
                 ctx.fill()
             }
             root.spots = spots
@@ -189,6 +197,7 @@ Item {
         }
     }
     onPointsChanged: overlay.requestPaint()
-    onRunsChanged: overlay.requestPaint()
+    onColorsChanged: overlay.requestPaint()
+    onRadiiChanged: overlay.requestPaint()
     onTextsChanged: overlay.requestPaint()
 }

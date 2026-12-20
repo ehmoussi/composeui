@@ -73,6 +73,8 @@ def test_map_renders_points_and_syncs_the_viewport_and_clicks(qtbot: QtBot) -> N
     view.map.title = "Paris"
     view.map.height = 250
     view.map.user_agent = "ComposeUI test"
+    # a new component, which gets the points again
+    assert widget.root.property("points") == [[48.86, 2.35]]
     assert widget.title.text() == "Paris"
     assert widget.map.height() == 250
     assert widget.root.property("latitude") == 48.86
@@ -147,6 +149,10 @@ def test_map_draws_its_points_in_order_by_value_and_radius_under_their_text(
 
     view.color_scale = ColorScale(("#00ff00", "#0000ff"))
     qtbot.waitUntil(lambda: _channel(widget, middle) == 2)
+    # an equal scale draws nothing, and lets go of the scale drawn: the next one is drawn
+    view.color_scale = ColorScale(("#00ff00", "#0000ff"))
+    view.color_scale = ColorScale(("#0000ff", "#ff0000"))
+    qtbot.waitUntil(lambda: _channel(widget, middle) == 0)
     view.legend_title = "Depth"
     view.value_format = "{:.1f}"
     assert widget.legend.title.text() == "Depth"
@@ -155,6 +161,24 @@ def test_map_draws_its_points_in_order_by_value_and_radius_under_their_text(
     assert not widget.legend.isVisible()
     view.value_format = "{:.2f}"
     assert not widget.legend.isVisible()
+
+
+def test_map_draws_its_points_in_the_order_of_the_list(qtbot: QtBot) -> None:
+    view = MapView(
+        tiles=False,
+        zoom=12,
+        center=MapPoint(latitude=48.86, longitude=2.35),
+        points=[
+            MapMarker(latitude=48.86, longitude=2.35, value=value, radius=8, text=text)
+            for value, text in [(0, "First"), (5, "Second"), (0, "Last")]
+        ],
+        color_scale=ColorScale(("#ff0000", "#00ff00")),
+    )
+    widget = _shown_map(qtbot, view)
+    # the last point, red, over the olive one before it: not the points of a color together
+    qtbot.waitUntil(lambda: _channel(widget, widget.map.width() // 2) == 0)
+    qtbot.mouseMove(widget.map, widget.map.rect().center())
+    qtbot.waitUntil(lambda: widget.root.property("hoveredText") == "Last")
 
 
 def test_map_shows_the_text_of_points_that_change_under_the_pointer(qtbot: QtBot) -> None:

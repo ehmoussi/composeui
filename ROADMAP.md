@@ -220,9 +220,8 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
 Not on Textual. On the web, the deck.gl file that the page already loads has the layers that
 these items need.
 
-- **Dense points** (Next). Points that overlap get darker where they are dense, on Qt too, and
-  the app sets their opacity. Today Qt fills every point as one shape, so thousands
-  of earthquakes along a fault show as a solid line.
+- **Opacity of a map's points** (Next). The app sets the opacity of the points: today it is the
+  same on every map, so a value's color on the map is paler than in its legend.
 - **A world map centered on the Pacific** (Next). When the points cover almost every longitude,
   the largest gap that the fit removes can fall anywhere. The 5,000 strongest earthquakes of
   2025 center on longitude 33°, and the Pacific Ring of Fire splits between both edges. The app

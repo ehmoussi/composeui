@@ -49,8 +49,8 @@ backends' modules included, can change in any release without an entry here.
 - `MapMarker` is a map's point with a `value`, a `radius` in pixels, and a `text`, on Qt and the
   web. `MapView.color_scale` gives each value its color, and a legend under the map shows the
   scale, with `legend_title` and `value_format`. When no point has a value, the points are blue,
-  and the map shows no legend. Else a point without a value is gray. The text shows while the
-  pointer is over the point, as plain text.
+  and the map shows no legend. When other points have a value, a point without one is gray. The
+  text shows while the pointer is over the point, as plain text.
   `points_of(..., value=..., radius=..., text=...)` reads them from a dataframe's columns.
 - The world earthquakes example filters a year of USGS events by magnitude, period, depth, and
   type, and shows metrics, a map colored by depth and sized by magnitude, with each event's place
@@ -98,6 +98,9 @@ backends' modules included, can change in any release without an entry here.
   which only the new mixins have: such a view on the old mixins fails when it is rendered.
 - On Textual, a radio group puts its buttons side by side by default, as Qt and the web do. Set
   `orientation=Orientation.VERTICAL` to keep them one above the other.
+- On Qt, a map fills each point on its own, in the order of the list, as the web does. A map of
+  thousands of points draws several times faster, and points that overlap get darker where
+  they are dense.
 - **Breaking:** `PageView.action` is now a `PageAction`, the `ActionView` that holds the page's
   section and badge. A page whose `action` is an `ActionView` raises `AttributeError` when its
   badge is read, as when the page is drawn, and its section too once code sets `action`: give it
