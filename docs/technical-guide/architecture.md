@@ -235,8 +235,11 @@ The state changes under one `threading.Condition`:
   detached, as `forget` detaches it. A detached run gives its outcome to its own waiters only: a
   canceled load's part, or a value forgotten, is never kept.
 - **Checked once.** `_sharer` checks the value as the load ends, and returns how each job gets
-  it: a clone, a shallow copy, a view, or the value itself. Narwhals tells the frame types
-  apart, so the core imports no frame library.
+  it: a clone, a shallow copy, a view, or the value itself. It tells frames, arrays and NumPy
+  scalars apart by the classes of the modules already in `sys.modules`, and imports a library
+  only for a value of it. A module that another thread imports is there before its classes:
+  until the import ends, no other thread has an instance of them, so the value is not of that
+  type.
 - **Containers walked without recursion.** `_Walk` walks the items of tuples and frozen `attrs`
   classes with a list of its own, as a value can nest deeper than Python's recursion limit. It
   refuses a container that holds itself. It builds, once, a function per container that holds a

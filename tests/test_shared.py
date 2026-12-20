@@ -5,8 +5,10 @@ from __future__ import annotations
 import contextlib
 import functools
 import importlib.metadata
+import sys
 import threading
 import traceback
+import types
 from typing import TYPE_CHECKING, Any, Callable, ClassVar, NamedTuple, Optional, cast
 
 import attrs
@@ -514,6 +516,11 @@ def _pyarrow_table() -> object:
     return pa.table({"a": [1]})
 
 
+def _pyarrow_column() -> object:
+    pa = pytest.importorskip("pyarrow")
+    return pa.chunked_array([[1], [2]])
+
+
 @pytest.mark.parametrize(
     "value",
     [
@@ -523,6 +530,7 @@ def _pyarrow_table() -> object:
         lambda: pl.LazyFrame({"a": [1]}),
         _numpy_scalars,
         _pyarrow_table,
+        _pyarrow_column,
     ],
     ids=[
         "immutable",
@@ -531,6 +539,7 @@ def _pyarrow_table() -> object:
         "polars-lazy",
         "numpy-scalars",
         "pyarrow",
+        "pyarrow-chunked-array",
     ],
 )
 def test_values_no_session_can_change_are_shared_as_they_are(value: Callable[[], object]) -> None:
@@ -741,6 +750,44 @@ def test_a_numpy_array_is_shared_read_only(shape: tuple[int, ...]) -> None:
         owner[0] = 9
 
 
+def _numpy_array() -> object:
+    return pytest.importorskip("numpy").arange(3)
+
+
+@pytest.mark.parametrize(
+    ("importing", "value", "shared"),
+    [
+        ("numpy", lambda: pl.DataFrame({"a": [1]}), lambda value: value.shape == (1, 1)),
+        ("numpy", lambda: [1], lambda value: "returned a list," in str(value)),
+        ("polars", _numpy_array, lambda value: not value.flags.writeable),
+        ("pyarrow", _numpy_array, lambda value: not value.flags.writeable),
+        ("pandas", lambda: [1], lambda value: "returned a list," in str(value)),
+        ("fireducks", lambda: [1], lambda value: "returned a list," in str(value)),
+    ],
+    ids=[
+        "numpy-polars-frame",
+        "numpy-list",
+        "polars-array",
+        "pyarrow-array",
+        "pandas-list",
+        "fireducks-list",
+    ],
+)
+def test_a_load_is_shared_while_another_thread_imports_a_library_it_checks_for(
+    monkeypatch: pytest.MonkeyPatch,
+    importing: str,
+    value: Callable[[], object],
+    shared: Callable[[Any], bool],
+) -> None:
+    made = value()
+    # in `sys.modules` before its classes, as while another thread imports it
+    monkeypatch.setitem(sys.modules, importing, types.ModuleType(importing))
+
+    result = _Session(shared_data(lambda _job: made)).result()
+
+    assert shared(result), result
+
+
 def test_a_memory_mapped_array_is_shared_from_its_file(tmp_path: Path) -> None:
     numpy = pytest.importorskip("numpy")
     numpy.save(tmp_path / "values.npy", numpy.arange(6))
@@ -777,6 +824,36 @@ def test_a_pandas_frame_with_copy_on_write_is_a_copy_per_session() -> None:
             "a": [3, 1, 2],
             "s": ["x", "y", "z"],
         }
+
+
+def test_a_pandas_series_with_copy_on_write_is_a_copy_per_session() -> None:
+    pd = pytest.importorskip("pandas")
+    with _copy_on_write():
+        shared = shared_data(lambda _job: pd.Series(["x", "y"]))
+        _Session(shared).result()[0] = "changed"
+
+        assert _Session(shared).result().tolist() == ["x", "y"]
+
+
+class _FireDucksFrame:
+    """A frame of FireDucks, whose `fireducks.pandas` stands for pandas."""
+
+    dtypes = ()
+
+    def copy(self, *, deep: bool) -> _FireDucksFrame:
+        return self
+
+
+def test_a_fireducks_frame_is_a_copy_per_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("pandas")
+    fireducks = types.ModuleType("fireducks")
+    fireducks.__dict__["pandas"] = types.SimpleNamespace(DataFrame=_FireDucksFrame)
+    monkeypatch.setitem(sys.modules, "fireducks", fireducks)
+    made = _FireDucksFrame()
+    with _copy_on_write():
+        copy = _Session(shared_data(lambda _job: made)).result()
+
+    assert copy is made
 
 
 def test_a_pandas_frame_holding_lists_is_refused_even_with_copy_on_write() -> None:

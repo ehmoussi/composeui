@@ -354,26 +354,24 @@ class _Walk:
         if isinstance(value, frozenset):
             self.check_immutable([value])
             return None
-        # narwhals takes about 80 ms to import: only a shared value needs it
-        from narwhals.stable.v2 import dependencies  # noqa: PLC0415
-
-        if dependencies.is_polars_dataframe(value) or dependencies.is_polars_series(value):
+        if _instance_of(value, "polars", "DataFrame") or _instance_of(value, "polars", "Series"):
             import polars as pl  # noqa: PLC0415 (only when the value is one)
 
-            dtypes = value.dtypes if dependencies.is_polars_dataframe(value) else [value.dtype]
+            frame = cast("Any", value)
+            dtypes = frame.dtypes if isinstance(frame, pl.DataFrame) else [frame.dtype]
             if any(dtype == pl.Object for dtype in dtypes):
                 _refuse(self.name, "a Polars frame with a column of Python objects")
             return _clone  # shares the columns: a session's change stays in its clone
         if (
-            dependencies.is_polars_lazyframe(value)
-            or dependencies.is_pyarrow_table(value)
-            or dependencies.is_pyarrow_chunked_array(value)
+            _instance_of(value, "polars", "LazyFrame")
+            or _instance_of(value, "pyarrow", "Table")
+            or _instance_of(value, "pyarrow", "ChunkedArray")
         ):
             return None
-        if dependencies.is_numpy_array(value):
+        if _instance_of(value, "numpy", "ndarray"):
             self._freeze(value)
             return _view
-        if not (dependencies.is_pandas_dataframe(value) or dependencies.is_pandas_series(value)):
+        if not (_is_pandas(value, "DataFrame") or _is_pandas(value, "Series")):
             _refuse(self.name, f"a {type(value).__name__}")
         self._check_pandas(value)
         return _shallow_copy
@@ -478,9 +476,6 @@ class _Walk:
 
     def _check_pandas(self, value: Any) -> None:
         """Refuse a pandas value that a session's shallow copy could change."""
-        # narwhals takes about 80 ms to import: only a shared value needs it
-        from narwhals.stable.v2 import dependencies  # noqa: PLC0415
-
         # not on pandas 3, which always copies on write: the tests of Python 3.11+ install it
         if not _copies_on_write():  # pragma: no cover
             _refuse(
@@ -488,7 +483,7 @@ class _Walk:
                 "a pandas frame without copy-on-write: turn it on"
                 " (pd.options.mode.copy_on_write = True), or return a Polars or PyArrow frame",
             )
-        frame = value.to_frame() if dependencies.is_pandas_series(value) else value
+        frame = value.to_frame() if _is_pandas(value, "Series") else value
         # by position: a name can be that of several columns
         for position, dtype in enumerate(frame.dtypes):
             if dtype.kind == "O":
@@ -501,13 +496,10 @@ class _Walk:
         Not a copy: the arrays it is a view of are made read-only too, the app's own included,
         and a memory-mapped file stays in its file.
         """
-        # narwhals takes about 80 ms to import: only a shared value needs it
-        from narwhals.stable.v2 import dependencies  # noqa: PLC0415
-
         # a structured array's fields too
         if array.dtype.hasobject:
             self.check_immutable(array.ravel().tolist())
-        numpy = dependencies.get_numpy()
+        numpy: Any = sys.modules["numpy"]  # imported: it made the array
         base = array
         while isinstance(base, numpy.ndarray):
             self.frozen.setdefault(id(base), (base, base.flags.writeable))
@@ -523,10 +515,9 @@ class _Walk:
 
     def thaw(self) -> None:
         """Make the arrays made read-only writeable again, as they were."""
-        # narwhals takes about 80 ms to import: only a shared value needs it
-        from narwhals.stable.v2 import dependencies  # noqa: PLC0415
-
-        numpy = dependencies.get_numpy()
+        if not self.frozen:
+            return
+        numpy: Any = sys.modules["numpy"]  # imported: it made the arrays
         for array, _ in self.frozen.values():
             # an array can be writeable only once the arrays it is a view of are
             chain = []
@@ -663,12 +654,30 @@ def _is_frozen_attrs(cls: type) -> TypeIs[type[attrs.AttrsInstance]]:
 def _is_scalar(value: object) -> bool:
     if isinstance(value, _IMMUTABLE):
         return True
-    # as narwhals' `get_numpy`, without an import for each value
+    # as `_instance_of`, with one lookup for both classes: it runs for each item
     numpy = sys.modules.get("numpy")
-    # not a structured scalar, whose fields can be written
-    return (
-        numpy is not None and isinstance(value, numpy.generic) and not isinstance(value, numpy.void)
-    )
+    generic = getattr(numpy, "generic", ())
+    # not a structured scalar, whose fields can be written: refused while `void` is missing
+    return isinstance(value, generic) and not isinstance(value, getattr(numpy, "void", generic))
+
+
+def _instance_of(value: object, module: str, name: str) -> bool:
+    """Tell whether `value` is an instance of the class `name` of `module`, without importing it.
+
+    `name` can be dotted, such as `pandas.DataFrame` of `fireducks`.
+
+    Another thread may be importing the module: it is in `sys.modules` before it has its
+    classes. Until the import ends, no other thread has an instance of them.
+    """
+    owner: Any = sys.modules.get(module)
+    for part in name.split("."):
+        owner = getattr(owner, part, ())  # an instance of no class
+    return isinstance(value, owner)
+
+
+def _is_pandas(value: object, name: str) -> bool:
+    """Tell whether `value` is a pandas `name`, or one of FireDucks, as narwhals does."""
+    return _instance_of(value, "pandas", name) or _instance_of(value, "fireducks", f"pandas.{name}")
 
 
 def _refuse(name: str, what: str) -> NoReturn:
