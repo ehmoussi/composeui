@@ -6,6 +6,7 @@ rows with its own expressions, never row by row in Python.
 
 from __future__ import annotations
 
+import array
 import datetime
 import decimal
 import operator
@@ -174,7 +175,13 @@ class DataFrameSource:
 
     def ordered_ids(
         self, sort: Optional[Sort], search: str, filters: Mapping[str, Filter]
-    ) -> list[Hashable]:
+    ) -> Sequence[Hashable]:
+        """Get the ids as `TableSource.ordered_ids` says: integer ids in an `array`.
+
+        Positions, and the ids of an integer column that has no null and that 64 signed bits
+        hold, come in an `array`. With NumPy installed, they read in one block, not as Python
+        objects. Other ids come in a list.
+        """
         for name in [*filters, *([] if sort is None else [sort.column])]:
             self._column(name)
         # the frame once: in a job, the main thread may assign a new one meanwhile
@@ -240,7 +247,7 @@ class DataFrameSource:
                 )
                 .select(self._id)
             )
-        return list(_collected(ordered).get_column(self._id).to_list())
+        return _ids(_collected(ordered).get_column(self._id))
 
     def cells(self, ids: Sequence[Hashable], columns: Sequence[str]) -> dict[Hashable, list[Any]]:
         names = [self._column(name).name for name in columns]
@@ -778,3 +785,29 @@ def _validator_refusal(field: attrs.Attribute[Any], column: _Column) -> Callable
             raise RefusedError(str(error)) from error
 
     return refuse
+
+
+#: the ids that an `array` of 64-bit integers holds
+_INT64_MIN, _INT64_MAX = -(2**63), 2**63 - 1
+
+
+def _ids(column: nw.Series[Any]) -> Sequence[Hashable]:
+    """Get a column's ids: integers in an `array` (8 bytes each), any others in a list.
+
+    The column's type says that each id is an integer: no test of each id, as
+    `SourceTableView` makes of a list's.
+    """
+    dtype = column.dtype
+    if (
+        not dtype.is_integer()
+        or column.null_count() > 0
+        or (len(column) > 0 and (column.min() < _INT64_MIN or column.max() > _INT64_MAX))
+    ):
+        return list(column.to_list())
+    try:
+        import numpy as np  # noqa: PLC0415 (optional, and slow to import)
+    except ImportError:
+        return array.array("q", column.to_list())
+    ids = array.array("q")
+    ids.frombytes(column.cast(nw.Int64).to_numpy().astype(np.int64, copy=False).tobytes())
+    return ids
