@@ -38,7 +38,7 @@ from composeui.core.model import InvalidStateError
 from composeui.core.reactivity import batch, stop_reactions
 from composeui.core.registry import RendererType
 from composeui.core.reload import load_reloaded_state, save_reloaded_state
-from composeui.core.study import has_data, open_named_study, save_study
+from composeui.core.study import has_data, noting_opened, open_named_study, save_study
 from composeui.core.view import (
     ConsoleView,
     FilePathInputMixin,
@@ -1461,19 +1461,24 @@ class WebSession(RenderTarget):
         with tempfile.TemporaryDirectory(prefix="composeui-", dir=scratch_directory()) as directory:
             path = Path(directory, "study")
             path.write_bytes(content)
-            try:
-                open_named_study(
-                    self.main_view,
-                    self.model,
-                    path,
-                    Path(filename).name,
-                    max_size=MAX_UNPACKED_SIZE,
-                )
-            except InvalidStateError as error:
-                self._refuse_upload(filename, str(error))
-                return
-        self.main_view.state_filepath = Path(Path(filename).name)
-        self._note_loaded_sources()
+            with noting_opened() as opened:
+                try:
+                    open_named_study(
+                        self.main_view,
+                        self.model,
+                        path,
+                        Path(filename).name,
+                        max_size=MAX_UNPACKED_SIZE,
+                    )
+                except InvalidStateError as error:
+                    self._refuse_upload(filename, str(error))
+                finally:
+                    # open, also when `loaded` raised: the user's file, not our copy, unless
+                    # a callback of `loaded` put another study in its place
+                    if opened:
+                        if self.main_view.state_filepath == path:
+                            self.main_view.state_filepath = Path(Path(filename).name)
+                        self._note_loaded_sources()
 
     def _refuse_upload(self, filename: str, error: str) -> None:
         message = self.main_view.tr("Can't open {name}: {error}.")

@@ -39,7 +39,7 @@ from composeui.core._views.main import (
 )
 from composeui.core.jobs import starting_study
 from composeui.core.model import InvalidStateError
-from composeui.core.study import open_study, save_study
+from composeui.core.study import noting_opened, open_study, save_study
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Sequence
@@ -365,19 +365,18 @@ def load_reloaded_state(
     token = _RELOADED_STATE.set(
         lambda state: _with_code_edits(state, previous_code_state, code_state)
     )
-    try:
-        open_study(main_view, model, directory / _STUDY_NAME)
-    except BaseException as error:
-        if main_view.language != language:
-            main_view.set_language(language)
-        if not isinstance(error, InvalidStateError):
-            raise
-        LOGGER.warning("The state of the previous run is dropped: %s", error)
-        # the session starts anew: what the app showed of that state goes too
-        restore_shown()
-        return
-    finally:
-        _RELOADED_STATE.reset(token)
+    with noting_opened() as opened:
+        try:
+            open_study(main_view, model, directory / _STUDY_NAME)
+        except BaseException as error:
+            if not opened or not isinstance(error, Exception):
+                _drop_reloaded_state(main_view, language, error, restore_shown)
+                return
+            # open, but `loaded` raised: the session goes on, as after any callback's error,
+            # rather than lose what the user had
+            LOGGER.exception("`loaded` raised as the session opened again")
+        finally:
+            _RELOADED_STATE.reset(token)
     state_filepath = session.get("state_filepath")
     main_view.state_filepath = Path(state_filepath) if isinstance(state_filepath, str) else None
     study_file = session.get("study_file")
@@ -399,8 +398,12 @@ def load_reloaded_state(
     if made_signal(main_view, "session_restored") is not None:  # else none sets anything
         # what its callbacks set and start is the session's start, as `loaded`'s, not the
         # user's change
-        with starting_study(main_view.jobs):
-            main_view.session_restored.emit()
+        try:
+            with starting_study(main_view.jobs):
+                main_view.session_restored.emit()
+        except Exception:
+            # as after `loaded`: the session goes on, rather than lose what the user had
+            LOGGER.exception("A callback of `session_restored` raised")
         main_view._mark_saved()  # noqa: SLF001 (as `open_study` does after `loaded`)
     if session.get("unsaved") is True:
         main_view._mark_unsaved()  # noqa: SLF001 (the study opened is the scratch save's)
@@ -676,3 +679,19 @@ def _stop(child: subprocess.Popen[bytes] | None) -> None:
     except subprocess.TimeoutExpired:  # posix only: Windows' terminate can't be ignored
         child.kill()
         child.wait()
+
+
+def _drop_reloaded_state(
+    main_view: MainView,
+    language: str,
+    error: BaseException,
+    restore_shown: Callable[[], None],
+) -> None:
+    """Start anew after the state of the previous run failed to open, or raise again."""
+    if main_view.language != language:
+        main_view.set_language(language)
+    if not isinstance(error, InvalidStateError):
+        raise error
+    LOGGER.warning("The state of the previous run is dropped: %s", error)
+    # the session starts anew: what the app showed of that state goes too
+    restore_shown()

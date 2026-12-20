@@ -1112,6 +1112,13 @@ so a callback connected only to those does not run. On New and Open, a model rea
 The app's own command-line options apply after `loaded` (see
 [Command-line options of your own](#command-line-options-of-your-own)).
 
+A callback of `loaded`, or the model's `loaded`, that raises leaves the study open, after New,
+Open, and a restore of the [unsaved work](#autosave). Its error goes where a callback's error
+goes, such as `sys.excepthook` on Qt. Open never shows it as a file that can't open: an error of
+a study that doesn't fit (`InvalidStateError`) from the callback comes as the cause of a
+`RuntimeError`. A [reload](running-the-app.md#reloading-the-app-on-a-change) and a web session
+that wakes log the error and go on, also one of `session_restored`.
+
 When a session opens again where the user left it, the session first sets what the app showed,
 such as the progress bars and the badges. Then the main view emits `loaded`. Then the session
 sets where the user is, and the main view emits `session_restored`. This happens on a

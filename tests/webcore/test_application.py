@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import sqlite3
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -20,10 +22,10 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 from composeui.core.application import ModelApplication, WebSettings
 from composeui.core.client import ClientCapabilities
-from composeui.core.model import Model
+from composeui.core.model import InvalidStateError, Model
 from composeui.core.services import ServiceContext, service
 from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, per_session
-from composeui.core.study import save_study
+from composeui.core.study import new_study, open_study, save_study
 from composeui.core.view import (
     MainView,
     define_view,
@@ -45,7 +47,6 @@ from tests.translated import Size, TranslatedMainView
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Iterator
-    from pathlib import Path
 
     from starlette.applications import Starlette
     from starlette.testclient import TestClient
@@ -228,6 +229,48 @@ def test_an_upload_that_leaves_values_out_names_the_user_s_file(app: _HelloApp) 
     assert view.notification.message == (
         "Opened mine.hello, but 1 value no longer fits this version of the app and was left out."
     )
+
+
+@pytest.mark.parametrize(
+    "callback", ["raises", "refuses", "starts a new study", "opens another study"]
+)
+def test_an_upload_s_study_takes_the_user_s_file_name_unless_loaded_drops_it(
+    app: _HelloApp, callback: str, tmp_path: Path
+) -> None:
+    upload = json.dumps(HelloMainView().file_data()).encode()
+    other = tmp_path / "other.hello"
+    HelloMainView().save_state(other)
+    web = app.create_starlette_app()
+    with _Browser(web) as browser:
+        browser.get("/")
+        (view,) = app.session_views
+
+        def act() -> None:
+            if callback == "raises":
+                raise RuntimeError
+            if callback == "refuses":
+                msg = "the results folder is missing"
+                raise InvalidStateError(msg)
+            if view.state_filepath not in (None, other):  # once
+                if callback == "starts a new study":
+                    new_study(view, None)
+                else:
+                    open_study(view, None, other)
+
+        view.loaded.connect(act)
+        open_file = {"trigger": _widget_id(view.file_menu.open_file.renderer)}
+        raises = callback in ("raises", "refuses")
+        with pytest.raises(RuntimeError) if raises else contextlib.nullcontext():
+            # the test client raises the server's error
+            browser.post(
+                "/_composeui/state", files={"file": ("mine.hello", upload)}, data=open_file
+            )
+
+    # Save downloads the study as the user's file, not the server's copy; and the study
+    # that the callback put in its place as that one
+    assert view.notification.message == ""  # open, not refused
+    expected = {"starts a new study": None, "opens another study": other}
+    assert view.state_filepath == expected.get(callback, Path("mine.hello"))
 
 
 def test_a_state_file_that_leaves_values_out_warns_each_new_session(

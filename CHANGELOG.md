@@ -208,6 +208,15 @@ backends' modules included, can change in any release without an entry here.
   before, so that one study showed values of another.
 - Open leaves out a table's selected rows that the table no longer has or selects, rather than
   refuse the whole study.
+- A callback of `loaded`, or the model's `loaded`, that raises leaves the study open, as before,
+  and the rest of New and Open happens all the same. Before, the study counted as changed, and a
+  restore of the unsaved work stopped the autosave. The web kept the name of its own copy of an
+  uploaded study, which Save then downloaded as `study`. An `InvalidStateError` from the
+  callback also said that the file couldn't open: Open now raises it as the cause of a
+  `RuntimeError`. A reload and a web session that wakes now log the error, also one
+  of `session_restored`, and go on. Before, a web session that woke lost its unsaved work.
+- On the web, an uploaded study whose callback of `loaded` starts a new study, or opens another
+  one, keeps that study's name, as on Qt and Textual. Before, it took the uploaded file's name.
 - A field that a subclass declares again, such as a table's `row_menu` given a menu of the
   subclass, keeps the checks, hooks, tags, and place of the base's field. Before, the new
   declaration dropped them: the menu took a file action, could be replaced once the table was

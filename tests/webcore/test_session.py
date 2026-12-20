@@ -1677,6 +1677,45 @@ def test_a_session_that_fails_to_wake_keeps_its_save_while_the_save_may_still_op
     assert all(model.is_closed for model in models)  # the woken one's too
 
 
+@pytest.mark.parametrize("signal", ["loaded", "session_restored"])
+def test_a_session_whose_callback_raises_as_it_wakes_keeps_its_work(
+    caplog: pytest.LogCaptureFixture, signal: str
+) -> None:
+    clock = _Clock()
+
+    def build() -> tuple[MainView, Model | None]:
+        main_view = HelloMainView()
+
+        def fail() -> None:
+            if main_view.form.name.text == "Bob":  # the woken study's, not the start's
+                raise RuntimeError
+
+        getattr(main_view, signal).connect(fail)
+        return main_view, None
+
+    with mock.patch.object(session_module, "time", clock):
+        store = SessionStore(build, ttl=60.0, max_sessions=1, hibernation=Hibernation(5.0, 10))
+        created = store.get_or_create(None)
+        assert created is not None
+        session_id, session = created
+        assert isinstance(session.main_view, HelloMainView)
+        session.main_view._mark_saved()  # noqa: SLF001 (as the app's start does)
+        session.main_view.form.name.text = "Bob"
+        clock.now += 6.0
+        store.hibernate_idle()
+        assert not store.is_at_hand(session_id)
+
+        woken = store.get(session_id)
+        again = store.get(session_id)
+    store.close_all()
+    assert woken is not None
+    assert again is woken  # its next request finds it
+    assert isinstance(woken.main_view, HelloMainView)
+    assert woken.main_view.form.name.text == "Bob"  # the user's work, not a new session
+    assert woken.main_view.has_unsaved_changes()
+    assert "raised" in caplog.text
+
+
 def test_a_session_on_disk_keeps_its_uploads_until_the_server_stops() -> None:
     clock = _Clock()
     with mock.patch.object(session_module, "time", clock):
