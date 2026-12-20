@@ -49,7 +49,8 @@ type-coverage:
 	$(TYPECHECK_RUN) python scripts/type_coverage.py
 
 # the main views of the apps with catalogs, as module:Class
-TRANSLATED_MAIN_VIEWS := examples.kelmarsh_study:KelmarshStudy \
+TRANSLATED_MAIN_VIEWS := examples.earthquakes.application:EarthquakesApplication \
+	examples.kelmarsh_study:KelmarshStudy \
 	examples.pipeform:PipeMainView \
 	examples.pipesweep:PipeSweepMainView \
 	examples.taskview:TaskMainView

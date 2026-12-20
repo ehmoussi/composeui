@@ -36,14 +36,24 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 _SLOW_RUNNER = pytest.MonkeyPatch()
 
 
+#: the earthquakes application's catalogue, for the whole run
+_CATALOGUE = pytest.MonkeyPatch()
+
+
 def pytest_configure(config: pytest.Config) -> None:
     lateness = config.getoption("--slow-runner")
     if lateness is not None:
         make_late(lateness, _SLOW_RUNNER)
+    if importlib.util.find_spec("polars") is not None:
+        from examples.earthquakes import application, dashboard  # noqa: PLC0415 (with Polars)
+
+        # the sample: the tests that start the app don't download the catalogue (21 MB)
+        _CATALOGUE.setattr(application, "CATALOGUE", dashboard.SAMPLE)
 
 
 def pytest_unconfigure() -> None:
     _SLOW_RUNNER.undo()
+    _CATALOGUE.undo()
 
 
 #: whether the pyside6 extra is installed: else pytest-qt can't start (run pytest with

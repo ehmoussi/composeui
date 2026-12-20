@@ -4,9 +4,9 @@ The example apps in [`src/examples/`](../src/examples/) show ComposeUI's feature
 complete apps. This guide says what each example shows, and how to run it. Each section
 has a screenshot of the example on each backend that shows it. The
 [user guide](user-guide.md) explains each feature. The examples live in the repository.
-The [earthquakes dashboard](#world-earthquakes), the [Kelmarsh dashboard](#kelmarsh-wind-farm),
-its [study](#kelmarsh-wind-farm-study), and [Vélib' live](#vélib-live) also run as standalone
-scripts.
+The [earthquakes dashboard](#world-earthquakes), its [application](#earthquake-sequences), the
+[Kelmarsh dashboard](#kelmarsh-wind-farm), its [study](#kelmarsh-wind-farm-study), and
+[Vélib' live](#vélib-live) also run as standalone scripts.
 
 ## Contents
 
@@ -14,6 +14,7 @@ scripts.
 - [Overview](#overview)
 - [Where to start](#where-to-start)
 - [World earthquakes](#world-earthquakes)
+- [Earthquake sequences](#earthquake-sequences)
 - [Kelmarsh wind farm](#kelmarsh-wind-farm)
 - [Kelmarsh wind farm study](#kelmarsh-wind-farm-study)
 - [Vélib' live](#vélib-live)
@@ -54,6 +55,7 @@ options, such as `--language` and `-f FILE`.
 | Example | Default backend | Shows |
 | --- | --- | --- |
 | [`earthquakes/dashboard.py`](../src/examples/earthquakes/dashboard.py) | web | The world's earthquakes of a year: dashboard filters, metrics, a map, a histogram, a line chart, and a large table exported as CSV |
+| [`earthquakes/application.py`](../src/examples/earthquakes/application.py) | web | The earthquakes dashboard grown into an application: pages, the aftershock sequences of a catalogue of a million events, a tree beside a record table with a menu and details on each row, a form dialog, a confirm dialog, a SQLite study, a notification, a French translation |
 | [`kelmarsh.py`](../src/examples/kelmarsh.py) | web | Wind and power measurements, dashboard filters, metrics, three charts, a turbine map, a table, and a CSV download |
 | [`kelmarsh_study.py`](../src/examples/kelmarsh_study.py) | web | Dashboard pages, anomaly review, a record table with details and actions, a form dialog, SQLite studies, and a French translation |
 | [`velib.py`](../src/examples/velib.py) | web | Paris's bike-sharing stations live: a service that reads a feed for every session, a repeating task, metrics and their trend, a map and a chart updated at each reading, alarms in a table with cell states and a button, a history the app keeps |
@@ -81,7 +83,9 @@ The tests in [`tests/`](../tests/) also run these examples, as
 ## Where to start
 
 Start with [World earthquakes](#world-earthquakes) to see how to turn a dataframe into a
-dashboard. The [Kelmarsh wind farm](#kelmarsh-wind-farm) is another dashboard, and the
+dashboard. [Earthquake sequences](#earthquake-sequences) grows it into an application, with
+pages and a review that a study saves. The [Kelmarsh wind farm](#kelmarsh-wind-farm) is another
+dashboard, and the
 [Kelmarsh wind farm study](#kelmarsh-wind-farm-study) adds pages to it and saves the user's work.
 
 Read the examples in this order. Each one adds a few features to the ones before it:
@@ -120,7 +124,7 @@ The other examples each show one topic:
 
 [`earthquakes/dashboard.py`](../src/examples/earthquakes/dashboard.py) shows the earthquakes of
 magnitude 2.5 or more recorded worldwide in 2025. Select a magnitude range, a period, a depth
-range, and the event types in the sidebar. The script has 180 lines.
+range, and the event types in the sidebar. The script has 191 lines.
 
 From the repository root, select the extra for the backend you want to run.
 
@@ -171,6 +175,87 @@ It shows [filters of a frame's columns](user-guide/dashboards.md#filters-of-a-fr
 [Export CSV](user-guide/tables.md#cells-selection-copy-and-export),
 [a map](user-guide/maps.md), a [histogram](user-guide/charts.md#histograms), and a
 [line chart on dates](user-guide/charts.md#dates-and-times).
+
+## Earthquake sequences
+
+[`earthquakes/application.py`](../src/examples/earthquakes/application.py) grows the
+[earthquakes dashboard](#world-earthquakes) into an application, to review the aftershock
+sequences of the world's great earthquakes since 1970. The script has 527 lines, beside the
+191 lines of the dashboard that it imports.
+
+From the repository root, select the extra for the backend you want to run.
+
+```bash
+uv run --extra web python -m examples.earthquakes.application
+uv run --extra pyside6 python -m examples.earthquakes.application --backend qt
+uv run --extra tui python -m examples.earthquakes.application --backend textual
+```
+
+From a copy of the `earthquakes` folder, run one of these commands in it. Keep
+`dashboard.py` beside `application.py`, and `locales/fr.json` for French.
+
+```bash
+uv run application.py --language fr
+uv run --with "composeui[pyside6]" application.py --backend qt
+uv run --with "composeui[tui]" application.py --backend textual
+```
+
+The first start downloads the USGS catalogue, 1,048,030 events from 1970 to November 2026
+(21 MB), beside the script. The next starts read that file.
+[`scripts/earthquakes_sample.py`](../scripts/earthquakes_sample.py) wrote it with `--full`, and
+a release of the repository publishes it. The tests and the screenshots read the
+[sample](../src/examples/earthquakes/earthquakes-sample.parquet) of 2025 in its place.
+
+A sequence starts at an earthquake of magnitude 7 or more. Its aftershocks are the earthquakes
+of the next 30 days within a distance that grows with the magnitude: 71 km for a magnitude of 7,
+94 km for 8 (Gardner and Knopoff, 1974). The app reads the catalogue and finds the sequences
+once, for every session: 786 sequences in less than a second.
+
+- **Overview** is the dashboard's page: the same filters, metrics, map, charts, and table, the
+  latest earthquakes first. The filters apply to the other pages too: a sequence shows when its
+  great earthquake passes them.
+- **Sequences** shows a tree of the regions and their sequences beside the table of the
+  sequences, in resizable panes. Select a region to show its sequences alone. Expand a row to
+  see the count of its aftershocks, their distance, the largest one, and the comment.
+  Open the row's menu to annotate or delete it. On Qt, right-click the row. On Textual, select
+  it and press **Shift+F10**. On the web, use the button at the end of the row. An annotation
+  records a region, a mechanism, and a comment. The region is required, and moves the
+  sequence in the tree.
+- **Report** counts the sequences to review, annotated, and deleted, for the filters.
+
+**File** saves the filters and the SQLite annotations in one `.earthquakes` file. **New** and
+**Open** ask before they discard unsaved changes. Qt and Textual also save a recovery copy of
+unsaved work. Textual shows the overview without the map.
+
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![Earthquake sequences on the web](images/earthquakes_application-web.png) | ![Earthquake sequences on Qt](images/earthquakes_application-qt.png) | ![Earthquake sequences on Textual](images/earthquakes_application-textual.png) |
+
+The dashboard grows into the application in these steps:
+
+1. Make the dashboard's code reusable: its panels are already view classes, and
+   `show_earthquakes` fills them from the rows filtered. Import them, and put them on a
+   [page](user-guide/organizing-the-window.md#pages), with the filters in the sidebar under the
+   [side list of pages](user-guide/organizing-the-window.md#pages-in-a-side-list).
+2. Find the sequences once, in
+   [data shared by the sessions](user-guide/threads.md#data-shared-by-the-sessions). Show them in
+   a record table with [row details](user-guide/tables.md#details-under-a-row) and a
+   [row menu](user-guide/tables.md#a-menu-on-each-row), beside a
+   [tree](user-guide/widgets.md#tree) in
+   [resizable panes](user-guide/organizing-the-window.md#resizable-panes).
+3. Check the annotation in a [form dialog](user-guide/organizing-the-window.md#form-dialogs),
+   and ask before a deletion in a [confirm dialog](user-guide/organizing-the-window.md#dialogs).
+   Keep the annotations in a per-session [SQLite model](user-guide/sqlite-model.md), whose change
+   signal updates the pages, and save them with the filters in
+   [study files](user-guide/building-views.md#saving-and-loading-state).
+4. Show the sequences left to review in the
+   [badge](user-guide/organizing-the-window.md#a-badge-on-a-pages-entry) of the Sequences page,
+   and [translate](user-guide/translation.md) the app into French. A
+   [notification](user-guide/building-views.md#notifications) confirms each annotation.
+
+The [application's tests](../tests/test_earthquakes_application.py) find the sequences of a
+small catalogue, review a sample's sequences, and open the saved study again, without a
+browser.
 
 ## Kelmarsh wind farm
 

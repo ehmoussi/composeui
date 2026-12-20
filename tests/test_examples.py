@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import re
+import time
 import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
@@ -92,9 +93,23 @@ def _web_sessions(
                 router = next((v for v in main_view.children_views if hasattr(v, "pages")), None)
                 sessions.append((session, router))
             if all(router is not None for _session, router in sessions):
+                for session, _router in sessions:
+                    _wait_for_loads(session)
                 yield tuple(sessions)
             for session, _router in sessions:
                 session.close()
+
+
+def _wait_for_loads(session: WebSession) -> None:
+    """Wait for the jobs that `session` starts with, which fill its pages.
+
+    A job's thread ends it under the session's lock, after its callbacks: the next page read
+    shows what they did.
+    """
+    deadline = time.monotonic() + 10
+    while session.main_view.jobs.is_running and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert not session.main_view.jobs.is_running
 
 
 def _views_in(page: PageView) -> list[View]:

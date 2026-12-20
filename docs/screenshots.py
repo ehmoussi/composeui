@@ -74,6 +74,7 @@ from examples import (
     velib,
     webhello,
 )
+from examples.earthquakes import application as earthquakes_application
 from examples.earthquakes import dashboard as earthquakes
 
 if TYPE_CHECKING:
@@ -299,6 +300,27 @@ def _earthquakes(main_view: earthquakes.EarthquakesDashboard, _model: Optional[M
     main_view.jobs.wait()
 
 
+def _earthquakes_application_setup() -> None:
+    # the sample in place of the catalogue, a download of 21 MB
+    earthquakes_application.CATALOGUE = earthquakes.SAMPLE
+
+
+def _earthquakes_application(
+    main_view: earthquakes_application.EarthquakesApplication, _model: Optional[Model]
+) -> None:
+    main_view.pages.overview.overview.locations.tiles = False
+    main_view.loaded.emit()  # as the app's start does
+    main_view.jobs.wait()
+    main_view.pages.navigate("sequences")
+    main_view.pages.sequences.browser.table.toggle_detail(0)
+
+
+def _earthquakes_application_web(page: Page) -> None:
+    # its name holds its badge, the number of sequences left to review
+    page.get_by_role("navigation", name="Pages").get_by_role("link", name="Sequences").click()
+    page.get_by_role("button", name="Show the details").first.click()
+
+
 def _kelmarsh(main_view: kelmarsh.KelmarshDashboard, _model: Optional[Model]) -> None:
     main_view.locations.tiles = False
     main_view.apply_arguments(argparse.Namespace(full=False))
@@ -435,6 +457,18 @@ def _examples() -> list[Example]:
             window=(1280, 900),
             terminal=(120, 50),
             fits_height=("web",),
+        ),
+        Example(
+            "earthquakes_application",
+            earthquakes_application.EarthquakesApplication,
+            _earthquakes_application,
+            earthquakes_application.EarthquakesModel,
+            earthquakes_application.EarthquakesApplication.connect_model,
+            setup=_earthquakes_application_setup,
+            window=(1440, 700),
+            terminal=(120, 40),
+            fits_height=("web",),
+            web_action=_earthquakes_application_web,
         ),
         Example(
             "kelmarsh",
