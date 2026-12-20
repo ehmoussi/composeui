@@ -591,8 +591,8 @@ class DataForm(FormView):
 - **`browse_text`** and **`reload_text`** name the two buttons in a tooltip and for a screen
   reader. The catalogs translate them.
 
-The state saves `text` and `has_reload`, but not `extensions`, `server_roots`,
-`restrict_to_roots`, `base_folder`, `normalize_text`, or `upload_folder`, which the app sets.
+The state saves `text`, but not `has_reload`, `extensions`, `server_roots`, `restrict_to_roots`,
+`base_folder`, `normalize_text`, or `upload_folder`, which the app sets.
 
 What the "…" button opens:
 
@@ -1426,6 +1426,11 @@ While `maximum` is `None`, the bar shows only that the task runs.
 | --- | --- | --- |
 | ![A filled bar shows the work at 65 percent](../images/widgets/ProgressBarView-qt.png) | ![The terminal bar shows completed and remaining work](../images/widgets/ProgressBarView-textual.png) | ![The browser draws a blue progress bar](../images/widgets/ProgressBarView-web.png) |
 
+The bar shows the task that runs now, not the study. A study doesn't save its `value` and
+`maximum`: Open keeps them, and New sets them back to the values of the app's code. A reload and
+an idle web session keep them. To show what a study holds, such as the runs that it saved, use a
+[metric](#metric), whose `value` a study saves, or set the bar in a callback of `loaded`.
+
 Qt shows a `QProgressBar`, Textual a `ProgressBar`, and the web a `<progress>` bar.
 
 [`src/examples/taskview.py`](../../src/examples/taskview.py) follows tasks that run in
@@ -1463,7 +1468,7 @@ still sets the arrow, and the color with `better`, even if rounding shows zero. 
 supplies `value` and `delta`; the view does not calculate the change. Set `delta=None` to
 hide the badge. An invalid format raises `ValueError` when the view is created or the
 format is assigned. The format can have at most 64 characters, with width and precision at
-most 1,000. These limits prevent excessive memory use when a study restores the format.
+most 1,000. These limits prevent excessive memory use when the view formats the change.
 
 Set `better` to say which way the figure is better. The default, `Better.HIGHER`, means
 that a higher figure is better: a rise is green and a fall is red. Set `better=Better.LOWER`
@@ -1479,8 +1484,8 @@ The badge shows `↑ 2` in red. `Better.NEITHER` keeps the badge gray, for a fig
 temperature. [`src/examples/taskview.py`](../../src/examples/taskview.py) shows its failed tasks
 this way.
 
-A study saves `value`, `delta`, and `delta_format`. It does not save the texts or `better`:
-they are part of the app's code, not of the user's data.
+A study saves `value` and `delta`. It does not save `delta_format`, the texts or `better`: they
+are part of the app's code, not of the user's data.
 
 Qt and Textual show the value in bold, and the web as a daisyUI stat.
 
@@ -1532,7 +1537,9 @@ process, use a [console](#console).
 An `ExpanderView` is a collapsible section, for example the details of a record with its
 Edit and Delete buttons. The view fields of a subclass are its content, one above the
 other. They show only while `is_expanded` is true. The user clicks the `title` to expand
-or collapse the section (`toggled`).
+or collapse the section (`toggled`). Whether it's expanded is layout: a study doesn't save it,
+and New and Open leave it as it is. A session keeps it (see
+[Saving and loading state](building-views.md#saving-and-loading-state)).
 
 ![The expanded Room details section reveals a sentence about the windows](../images/widgets/ExpanderView-web.png)
 

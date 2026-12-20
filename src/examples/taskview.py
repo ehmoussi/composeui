@@ -220,6 +220,7 @@ class TaskMainView(MainView):
         self.buttons.cancel.clicked.connect(self.jobs.cancel)
         self.jobs.running_changed.connect(self._show_running)
         self.details.tasks.cell_clicked.connect(self._click_task)
+        self.loaded.connect(self._show_ended)
 
     def start(self) -> None:
         """Start a run of `TASK_COUNT` tasks, each a job of its own."""
@@ -242,6 +243,14 @@ class TaskMainView(MainView):
         for task in self._tasks:
             self._start_task(task, failure_rate)
         self._show()
+
+    def _show_ended(self) -> None:
+        """Show on the bar the tasks that ended, of the run that a study holds.
+
+        A study doesn't save the bar, but it saves the metrics that count them.
+        """
+        ended = (TaskStatus.SUCCEEDED, TaskStatus.FAILED, TaskStatus.CANCELED)
+        self.progress.value = sum(int(self.metrics.metric(status).value) for status in ended)
 
     def _start_task(self, task: Task, failure_rate: float) -> None:
         task.status = TaskStatus.RUNNING

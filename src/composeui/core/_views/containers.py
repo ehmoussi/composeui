@@ -263,7 +263,8 @@ class ExpanderView(View):
 
     #: shown in the header the user clicks to expand or collapse the section
     title: str = attrs.field(default="", metadata={UI_TEXT: True})
-    is_expanded: bool = attrs.field(default=False)
+    #: layout, not study data: the session keeps it
+    is_expanded: bool = attrs.field(default=False, metadata={OMIT: True, SESSION: True})
     #: the user expanded or collapsed the section; not emitted when `is_expanded` is set in code
     toggled: Signal[bool] = attrs.Factory(Signal[bool])
 
@@ -288,8 +289,9 @@ class TabPage(View):
 
     title: str = attrs.field(default="", metadata={UI_TEXT: True})
     #: shown after the title in a small rounded badge, e.g. "3"; empty, no badge shows.
-    #: Data, not the app's text: never translated
-    badge: str = ""
+    #: Set by the app, not study data: Open keeps it, New sets it back, and a session keeps
+    #: it. Never translated
+    badge: str = attrs.field(default="", metadata={UI_TEXT: True, SESSION: True})
 
 
 @define_view
@@ -468,8 +470,9 @@ class PageAction(ActionView):
     #: entry has no heading. A toolbar shows no section
     section: str = attrs.field(default="", metadata={UI_TEXT: True})
     #: shown after the text in a small rounded badge, e.g. "3"; empty, no badge shows.
-    #: Data, not the app's text: never translated
-    badge: str = ""
+    #: Set by the app, not study data: a study never saves it, New leaves a page's entry alone,
+    #: and a session keeps it. Never translated
+    badge: str = attrs.field(default="", metadata={UI_TEXT: True, SESSION: True})
 
 
 #: the properties of a page that its entry shows, which no field of a page may name

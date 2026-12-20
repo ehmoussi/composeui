@@ -245,9 +245,10 @@ main_view.pages.anomalies.badge = "3"  # an empty text shows no badge
 
 The page's entry is its `action`, a `PageAction`: the `ActionView` that also holds its
 `badge` and its `section` (see [Pages in a side list](#pages-in-a-side-list)). The badge
-shows on the page's entry also before the page is shown for the first time. It is data, not
-the app's text: it is never translated. Like the page shown, it is navigation, not
-study data: saving, opening, and New leave it alone.
+shows on the page's entry also before the page is shown for the first time. The app sets it,
+and it is never translated. It shows what the app counts now, not study data: saving, opening,
+and New leave it alone. A session keeps it (see
+[Saving and loading state](building-views.md#saving-and-loading-state)).
 
 Qt shows it in a gray rounded label after the entry's button, as on a tab. Textual shows it in
 reverse colors, and the web in a small rounded badge.
@@ -290,7 +291,8 @@ The view starts on the first tab. Code shows another tab with `current_index`, c
 - **A count on a tab.** A tab page's `badge` shows a short text after its title, in a small
   rounded badge, such as the number of runs that the tab lists. The app sets it as the count
   changes. Empty, the default, no badge shows. The badge is not part of the title, so it is
-  never translated. A screen reader reads it with the title, as the tab's name.
+  never translated. A screen reader reads it with the title, as the tab's name. A study doesn't
+  save it: Open keeps it, and New sets it back. A session keeps it.
 
 Qt shows a `QTabWidget`, Textual a `TabbedContent`, and the web a row of tabs. On the web,
 the arrow keys move between the tabs. The web sends only the shown tab's views: a tab's views

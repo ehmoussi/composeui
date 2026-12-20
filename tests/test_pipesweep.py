@@ -9,6 +9,7 @@ import pytest
 
 from composeui.core.application import ModelApplication
 from composeui.core.registry import RendererType
+from composeui.core.reload import load_reloaded_state, save_reloaded_state
 from examples import pipesweep
 from examples.pipesweep import PipeSweepMainView, PipeSweepModel, SweepRun
 
@@ -64,15 +65,30 @@ def test_a_sweep_s_runs_are_shown_on_the_main_thread_as_the_worker_writes_them(
     assert not main_view.buttons.cancel.is_enabled
 
 
-def test_a_sweep_runs_again_from_none(app: App) -> None:
-    app.main_view.buttons.run.clicked.emit()
-    app.main_view.jobs.wait()
-    app.main_view.form.steps.value = 2
+def test_a_sweep_runs_again_from_none(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    main_view = app.main_view
+    main_view.buttons.run.clicked.emit()
+    main_view.jobs.wait()
+    main_view.form.steps.value = 2
+    solving, resumed = threading.Event(), threading.Event()
+    solve = pipesweep.hoop_stress
 
-    app.main_view.buttons.run.clicked.emit()
-    app.main_view.jobs.wait()
+    def held_solve(pressure: float, radius: float, thickness: float) -> float:
+        solving.set()
+        resumed.wait(5)
+        return solve(pressure, radius, thickness)
 
-    assert app.main_view.runs.rows == [["20", "6"], ["40", "14"]]
+    monkeypatch.setattr(pipesweep, "hoop_stress", held_solve)
+    main_view.buttons.run.clicked.emit()
+    try:
+        assert solving.wait(5)
+        # the bar of the sweep running, from none of its 2 radii
+        assert (main_view.progress.value, main_view.progress.maximum) == (0, 2)
+    finally:
+        resumed.set()
+        main_view.jobs.wait(timeout=5)
+    assert main_view.runs.rows == [["20", "6"], ["40", "14"]]
+    assert main_view.progress.value == 2
 
 
 def test_a_canceled_sweep_keeps_the_runs_written(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -84,6 +100,42 @@ def test_a_canceled_sweep_keeps_the_runs_written(app: App, monkeypatch: pytest.M
 
     assert app.main_view.runs.rows == []
     assert app.main_view.status_bar.message == "Swept 0 of 3 radii"
+
+
+def test_a_study_without_runs_opens_with_an_empty_bar(app: App, tmp_path: Path) -> None:
+    empty = tmp_path / "empty.sweep"
+    app.main_view.file_view.filepath = empty
+    app.main_view.file_menu.save.triggered.emit()
+    app.main_view.buttons.run.clicked.emit()
+    app.main_view.jobs.wait()
+    app.main_view.file_view.filepath = tmp_path / "full.sweep"
+    app.main_view.file_menu.save_as.triggered.emit()  # else Open asks to discard the runs
+    assert app.main_view.progress.value == 3
+
+    app.main_view.file_view.filepath = empty
+    app.main_view.file_menu.open_file.triggered.emit()
+
+    assert app.main_view.runs.rows == []
+    assert app.main_view.progress.value == 0
+
+
+def test_a_reload_keeps_the_bar_of_a_canceled_sweep(app: App, tmp_path: Path) -> None:
+    app.main_view.buttons.run.clicked.emit()
+    app.main_view.jobs.wait()
+    app.main_view.progress.maximum = 5  # as a sweep of 5 radii canceled after its third
+    save_reloaded_state(app.main_view, app.model, tmp_path)
+    reloaded = App(
+        build_main_view=PipeSweepMainView,
+        build_model=PipeSweepModel,
+        setup_model=PipeSweepMainView.connect_model,
+    )
+
+    try:
+        load_reloaded_state(reloaded.main_view, reloaded.model, tmp_path)
+
+        assert (reloaded.main_view.progress.value, reloaded.main_view.progress.maximum) == (3, 5)
+    finally:
+        reloaded.model.close()
 
 
 @pytest.mark.parametrize(
@@ -149,10 +201,12 @@ def test_a_saved_sweep_opens_with_its_runs(app: App, tmp_path: Path) -> None:
     app.main_view.file_menu.save.triggered.emit()
     app.main_view.file_menu.new.triggered.emit()
     assert app.main_view.runs.rows == []
+    assert (app.main_view.progress.value, app.main_view.progress.maximum) == (0, 17)
 
     app.main_view.file_menu.open_file.triggered.emit()
 
     assert app.main_view.runs.rows == [["20", "6"], ["30", "10"], ["40", "14"]]
+    # not saved, but shown again from the runs of the study opened
     assert (app.main_view.progress.value, app.main_view.progress.maximum) == (3, 3)
 
 

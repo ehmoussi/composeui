@@ -264,8 +264,9 @@ class FloatInputMixin(_InputView):
     value: Optional[float] = attrs.field(default=None)
     minimum: Optional[float] = attrs.field(default=None)
     maximum: Optional[float] = attrs.field(default=None)
-    #: the most decimals the field shows (and, on Qt, takes); None: as many as `str` writes
-    decimals: Optional[int] = attrs.field(default=None)
+    #: the most decimals the field shows (and, on Qt, takes); None: as many as `str` writes.
+    #: The app's setup, not study data
+    decimals: Optional[int] = attrs.field(default=None, metadata={OMIT: True})
     #: the unit shown in the field, at its right, e.g. "MHz"; never part of `value`
     unit: str = attrs.field(default="", metadata={UI_TEXT: True})
 

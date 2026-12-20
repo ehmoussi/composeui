@@ -371,6 +371,45 @@ def _session_fields(view: View) -> Iterator[tuple[str, View, attrs.Attribute[Any
                 yield f"{prefix}{f.name}", current, f
 
 
+def _load_session_fields(view: View, data: Mapping[str, Any], *, shown: bool) -> None:
+    """Set the `SESSION` fields in `data` that are `UI_TEXT` as `shown` says, where they fit.
+
+    A field that the code added keeps its value, and so does one given a value that it no
+    longer takes (e.g. a tab removed): it's only where the user was, or what the app showed,
+    not their data.
+    """
+    for path, current, f in _session_fields(view):
+        if (
+            path in data
+            and bool(f.metadata.get(UI_TEXT, False)) is shown
+            # else kept as it is, e.g. a text that follows the language, not a copy of it
+            and CONVERTER.unstructure(getattr(current, f.name)) != data[path]
+        ):
+            # resolved by `_session_fields`
+            field_type = cast("type[Any]", f.type)
+            with contextlib.suppress(*_BAD_STATE_ERRORS):
+                setattr(current, f.name, CONVERTER.structure(data[path], field_type))
+
+
+def shown_session_values(view: View) -> Callable[[], None]:
+    """Get a function that sets what the app shows (`SESSION` and `UI_TEXT`) back as it is now.
+
+    With the values themselves, such as a text that follows the language, not copies.
+    """
+    values = [
+        (current, f.name, getattr(current, f.name))
+        for _, current, f in _session_fields(view)
+        if f.metadata.get(UI_TEXT, False)
+    ]
+
+    @batch()
+    def restore() -> None:
+        for current, name, value in values:
+            setattr(current, name, value)
+
+    return restore
+
+
 def session_data(view: View) -> dict[str, Any]:
     """Get the `SESSION` fields of `view` and of the views under it, by their path.
 
@@ -388,18 +427,23 @@ def session_data(view: View) -> dict[str, Any]:
 
 
 @batch()
-def load_session_data(view: View, data: Mapping[str, Any]) -> None:
-    """Set the `SESSION` fields that `session_data` got, wherever they still fit.
+def load_shown_session_data(view: View, data: Mapping[str, Any]) -> None:
+    """Set the `SESSION` fields of what the app shows (`UI_TEXT`) that `session_data` got.
 
-    A field that the code added keeps its value, and so does one given a value that it no
-    longer takes (e.g. a tab removed): it's only where the user was, not their data.
+    Before the study opens: a callback of `loaded` that shows them again, e.g. a badge's
+    count of the data, which may have changed meanwhile, gets the last word.
     """
-    for path, current, f in _session_fields(view):
-        if path in data:
-            # resolved by `_session_fields`
-            field_type = cast("type[Any]", f.type)
-            with contextlib.suppress(*_BAD_STATE_ERRORS):
-                setattr(current, f.name, CONVERTER.structure(data[path], field_type))
+    _load_session_fields(view, data, shown=True)
+
+
+@batch()
+def load_session_data(view: View, data: Mapping[str, Any]) -> None:
+    """Set the other `SESSION` fields that `session_data` got, where the user is.
+
+    After the study opens: the user's place wins over what a callback of `loaded` sets.
+    `load_shown_session_data` sets the rest.
+    """
+    _load_session_fields(view, data, shown=False)
     for prefix, current in session_views(view):
         key = f"{prefix}{_CONTENT_KEY}"
         if key in data:
@@ -523,8 +567,10 @@ class MainView(View):
     )
     state_filepath: Optional[Path] = None
 
-    minimum_width: int = attrs.field(default=720)
-    minimum_height: int = attrs.field(default=480)
+    #: the window's least width, in pixels; the app's setup, not study data
+    minimum_width: int = attrs.field(default=720, metadata={OMIT: True})
+    #: the window's least height, in pixels; the app's setup, not study data
+    minimum_height: int = attrs.field(default=480, metadata={OMIT: True})
 
     file_menu: FileMenu = attrs.Factory(FileMenu)
     # study_toolbar: StudyToolbar = StudyToolbar(title="study")

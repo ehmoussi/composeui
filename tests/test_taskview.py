@@ -19,6 +19,8 @@ from composeui.qtcore.widgets.qvalueslider import QValueSlider
 from examples.taskview import TASK_COUNT, TaskMainView, TaskStatus
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from pytestqt.qtbot import QtBot
 
     from composeui.core.view import View
@@ -193,6 +195,20 @@ def test_a_task_of_a_run_loaded_from_a_study_runs_nothing(main_view: TaskMainVie
 
     assert not main_view.jobs.is_running
     assert main_view.details.tasks.rows == rows
+
+
+def test_a_study_opens_with_the_bar_of_its_run_s_tasks_that_ended(tmp_path: Path) -> None:
+    main_view = Application(build_main_view=TaskMainView).main_view  # not drawn: no file dialog
+    metrics = main_view.metrics
+    metrics.succeeded.value, metrics.failed.value, metrics.canceled.value = "17", "2", "1"
+    main_view.file_view.filepath = tmp_path / "run.tasks"
+    main_view.file_menu.save.triggered.emit()
+    main_view.file_menu.new.triggered.emit()
+    assert main_view.progress.value == 0
+
+    main_view.file_menu.open_file.triggered.emit()
+
+    assert main_view.progress.value == 20
 
 
 def test_the_failure_percentage_is_a_slider_of_whole_percents(

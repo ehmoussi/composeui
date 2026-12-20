@@ -4,10 +4,11 @@
 outer radius of a pipe under pressure. A job, in a thread of its own, works out the wall's
 hoop stress at each radius, one radius at a time, and writes each run to the model's
 database as it is done. The views never hear from the worker. Each write's `changed` is
-emitted on the main thread (see `Job.call_on_main_thread`), where the progress bar, and
-the chart and the table, each on a tab, show the runs written so far. Cancel stops the
-sweep after the run it's working on; File saves and opens the runs with the views. The
-app is translated into French (`--language fr`, or its Language menu).
+emitted on the main thread (see `Job.call_on_main_thread`), where the chart and the table,
+each on a tab, show the runs written so far, and the progress bar shows how far the running
+sweep went. Cancel stops the sweep after the run it's working on; File saves and opens the runs
+with the views. A study doesn't save the bar: a callback of `loaded` shows the runs of the study
+opened on it. The app is translated into French (`--language fr`, or its Language menu).
 """
 
 from __future__ import annotations
@@ -228,7 +229,7 @@ class PipeSweepMainView(MainView):
 
     form: SweepForm = Factory(SweepForm)
     buttons: SweepButtons = Factory(SweepButtons)
-    #: the runs written, out of the radii swept
+    #: the runs written, out of the radii swept, while a sweep runs
     progress: ProgressBarView = child(ProgressBarView, maximum=17)
     results: ResultTabs = Factory(ResultTabs)
 
@@ -261,6 +262,7 @@ class PipeSweepMainView(MainView):
         radii = self.form.radii()
         model.study.runs.clear()
         self.progress.maximum = len(radii)
+        self.progress.value = 0
         job = self.jobs.start(
             sweep, model, self.form.pressure.value or 0, self.form.thickness.value or 0, radii
         )
@@ -277,7 +279,8 @@ class PipeSweepMainView(MainView):
                 [found.stress for found in runs],
             )
         ]
-        self.progress.value = len(runs)
+        if self.jobs.is_running:  # a study opened shows its own (`_show_study_runs`)
+            self.progress.value = len(runs)
 
     def _report(self, count: int) -> None:
         total = self.progress.maximum
@@ -292,6 +295,19 @@ class PipeSweepMainView(MainView):
     def connect_model(self, model: PipeSweepModel) -> None:
         """Keep the views showing the database's runs, whichever thread writes them."""
         model.study.runs.changed.connect(self.show_runs, now=True)
+        self.loaded.connect(self._show_study_runs)
+
+    def _show_study_runs(self, model: PipeSweepModel) -> None:
+        """Show on the bar the runs of the study opened, whose sweep no longer runs.
+
+        Left as it is when it shows them already, e.g. a canceled sweep's after a reload.
+        """
+        count = len(model.study.runs.all())
+        if self.progress.value == count:
+            return
+        self.progress.value = count
+        if count > 0:
+            self.progress.maximum = count
 
 
 def main() -> None:

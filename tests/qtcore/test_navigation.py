@@ -426,7 +426,7 @@ def test_closing_the_window_asks_before_it_discards_unsaved_changes(qtbot: QtBot
     view, window, _box = _dialog_window(qtbot)
     qtbot.waitExposed(window)
     view._mark_saved()  # noqa: SLF001 (as the app's start does)
-    view.minimum_width = 800  # a field the study keeps
+    view.name.is_visible = False  # a field the study keeps
 
     window.close()  # as its title bar's button does
     box = _qt_widget(view.discard_changes)
