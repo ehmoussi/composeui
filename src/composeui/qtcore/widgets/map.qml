@@ -5,7 +5,7 @@ import QtPositioning
 Item {
     id: root
     property var points: []
-    // [color, count]: the points in runs of one color, each run filled as one shape
+    // [color, radius, count]: the points in runs of one color and radius, each filled as one shape
     property var runs: []
     property bool tiles: true
     property real latitude: 0
@@ -109,16 +109,18 @@ Item {
             let i = 0
             for (let r = 0; r < runs.length; ++r) {
                 ctx.fillStyle = runs[r][0]
+                const radius = runs[r][1]
                 ctx.beginPath()
-                for (const end = i + runs[r][1]; i < end; ++i) {
+                for (const end = i + runs[r][2]; i < end; ++i) {
                     const p = points[i]
                     let dx = (p[1] - root.longitude) / 360
                     dx -= Math.round(dx)
                     const x = width / 2 + dx * world
                     const y = height / 2 + (mercator(p[0]) - centerY) * world
-                    if (x < -3 || x > width + 3 || y < -3 || y > height + 3) continue
-                    ctx.moveTo(x + 3, y)
-                    ctx.arc(x, y, 3, 0, 2 * Math.PI)
+                    if (x < -radius || x > width + radius || y < -radius || y > height + radius)
+                        continue
+                    ctx.moveTo(x + radius, y)
+                    ctx.arc(x, y, radius, 0, 2 * Math.PI)
                 }
                 ctx.fill()
             }

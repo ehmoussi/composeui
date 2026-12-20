@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime
 import decimal
+import math
 import operator
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple, Optional, Union
@@ -15,7 +16,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Optional, Union
 import attrs
 import narwhals.stable.v2 as nw
 
-from composeui.core._views.graphics import MAP_LATITUDE_LIMIT
+from composeui.core._views.graphics import MAP_LATITUDE_LIMIT, MAP_POINT_RADIUS
 from composeui.core._views.tables import ColumnKind, column_kind, has_range
 from composeui.core.model import RefusedError
 from composeui.core.signal import SignalNoArgs
@@ -332,30 +333,49 @@ def series_of(frame: IntoFrame, x: str, y: str, *, name: Optional[str] = None) -
 
 
 def points_of(
-    frame: IntoFrame, latitude: str, longitude: str, *, value: Optional[str] = None
+    frame: IntoFrame,
+    latitude: str,
+    longitude: str,
+    *,
+    value: Optional[str] = None,
+    radius: Optional[str] = None,
 ) -> list[MapPoint]:
     """Get a map's points of a frame's columns `latitude` and `longitude`, in degrees.
 
     The rows missing either coordinate, or out of a Web Mercator map (see `MapPoint`), are
-    left out. With `value`, the name of a column of numbers, each point is a `MapMarker` of
-    its row's value, which the map colors; a missing value takes no color of the scale.
+    left out. With `value` or `radius`, the names of columns of numbers, each point is a
+    `MapMarker` of its row's value, which the map colors, and radius, in pixels. A missing
+    value takes no color of the scale, and a missing radius is the default one.
     """
-    columns = [latitude, longitude] if value is None else [latitude, longitude, value]
+    # a column once, though it gives the value and the radius
+    columns = list(dict.fromkeys(name for name in (value, radius) if name is not None))
     rows = _collected(
         nw.from_native(frame)
-        .select(columns)
+        .select(latitude, longitude, *columns)
         .drop_nulls(subset=[latitude, longitude])
         .filter(
             nw.col(latitude).is_between(-MAP_LATITUDE_LIMIT, MAP_LATITUDE_LIMIT),
             nw.col(longitude).is_between(-180, 180),
         )
     )
-    if value is None:
-        return [MapPoint(latitude=lat, longitude=lon) for lat, lon in rows.iter_rows()]
+    if not columns:
+        return [MapPoint(latitude=row[0], longitude=row[1]) for row in rows.iter_rows()]
+    value_index = None if value is None else 2 + columns.index(value)
+    radius_index = None if radius is None else 2 + columns.index(radius)
     return [
-        MapMarker(latitude=lat, longitude=lon, value=number)
-        for lat, lon, number in rows.iter_rows()
+        MapMarker(
+            latitude=row[0],
+            longitude=row[1],
+            value=None if value_index is None else row[value_index],
+            radius=_radius(None if radius_index is None else row[radius_index]),
+        )
+        for row in rows.iter_rows()
     ]
+
+
+def _radius(value: Optional[float]) -> float:
+    """Get a point's radius, the default one for a missing value: None, or pandas' NaN."""
+    return MAP_POINT_RADIUS if value is None or math.isnan(value) else value
 
 
 def _lowered(frame: Union[nw.DataFrame[Any], nw.LazyFrame[Any]], name: str, text: str) -> str:

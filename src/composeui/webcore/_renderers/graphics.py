@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Callable, Final, NamedTuple, Optional
 from markupsafe import Markup
 from typing_extensions import Protocol, assert_never, override
 
-from composeui.core._views.graphics import map_marks
+from composeui.core._views.graphics import MAP_POINT_RADIUS, map_marks
 from composeui.core._views.meshes import (
     MESH_AMBIENT,
     MESH_AXIS_COLORS,
@@ -123,6 +123,12 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
                 "points": [[p.longitude, p.latitude] for p in view.points],
                 # None: all the points take the one color of a map without values
                 "colors": None if marks.legend is None else marks.colors,
+                # None: all the points of the radius of a `MapPoint`
+                "radii": (
+                    None
+                    if all(radius == MAP_POINT_RADIUS for radius in marks.radii)
+                    else marks.radii
+                ),
                 "tiles": view.tiles,
                 "enabled": self.is_enabled,
             },

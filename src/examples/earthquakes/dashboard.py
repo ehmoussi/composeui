@@ -72,6 +72,8 @@ EVENT_TYPE = "Event type"
 # bins of half a magnitude, from 2.5 to 9.5
 MAGNITUDE_EDGES = [edge / 2 for edge in range(5, 20)]
 MAP_LIMIT = 5000  # as the map's title says
+#: a point's radius on the map, in pixels: larger for a stronger event
+RADIUS = "Radius"
 COLUMN_FORMATS = {
     TIME: "%Y-%m-%d %H:%M:%S",
     "Latitude": ".4f",
@@ -180,8 +182,12 @@ def show_earthquakes(
     metrics.count.value = f"{rows.height:,}"
     metrics.strongest.value = "—" if top is None else f"{top:.1f}"
     metrics.median_depth.value = "—" if depth is None else f"{depth:.1f}"
-    strongest = rows.top_k(MAP_LIMIT, by=MAGNITUDE)
-    overview.locations.points = points_of(strongest, "Latitude", "Longitude", value=DEPTH)
+    strongest = rows.top_k(MAP_LIMIT, by=MAGNITUDE).with_columns(
+        (1.5 * (pl.col(MAGNITUDE) - 3)).clip(2, 10).alias(RADIUS)
+    )
+    overview.locations.points = points_of(
+        strongest, "Latitude", "Longitude", value=DEPTH, radius=RADIUS
+    )
     counts = histogram(rows[MAGNITUDE], MAGNITUDE_EDGES)
     charts = overview.charts
     charts.magnitudes.series = [

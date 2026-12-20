@@ -7,7 +7,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from composeui.core._views.graphics import MAP_NO_VALUE_COLOR, MAP_POINT_COLOR, map_marks
+from composeui.core._views.graphics import (
+    MAP_NO_VALUE_COLOR,
+    MAP_POINT_COLOR,
+    MAP_POINT_RADIUS,
+    map_marks,
+)
 from composeui.core.colorscale import ColorScale
 from composeui.core.registry import RendererType
 from composeui.core.view import MapMarker, MapPoint, MapView
@@ -31,16 +36,23 @@ def test_map_markers_refuse_an_infinite_value(value: float) -> None:
         MapMarker(latitude=0, longitude=0, value=value)
 
 
+@pytest.mark.parametrize("radius", [0, -1, float("nan"), float("inf")])
+def test_map_markers_refuse_a_radius_that_is_not_positive(radius: float) -> None:
+    with pytest.raises(ValueError, match="positive number of pixels"):
+        MapMarker(latitude=0, longitude=0, radius=radius)
+
+
 def test_a_marker_without_a_number_has_no_value() -> None:
     assert MapMarker(latitude=0, longitude=0, value=float("nan")).value is None
 
 
 def test_a_map_without_values_shows_its_points_in_one_color_and_no_legend() -> None:
-    points = [MapPoint(latitude=0, longitude=0), MapMarker(latitude=1, longitude=1)]
+    points = [MapPoint(latitude=0, longitude=0), MapMarker(latitude=1, longitude=1, radius=8)]
 
     marks = map_marks(points, ColorScale.sequential())
 
     assert marks.colors == [MAP_POINT_COLOR, MAP_POINT_COLOR]
+    assert marks.radii == [MAP_POINT_RADIUS, 8]
     assert marks.legend is None
 
 

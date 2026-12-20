@@ -95,10 +95,10 @@ def _map_spec(text: str, widget: str) -> dict[str, Any]:
     return spec
 
 
-def test_map_colors_its_points_by_value_and_shows_the_legend_of_the_scale() -> None:
+def test_map_colors_and_sizes_its_points_and_shows_the_legend_of_the_scale() -> None:
     view = MapMainView()
     view.map.points = [
-        MapMarker(latitude=40.73, longitude=-73.98, value=10),
+        MapMarker(latitude=40.73, longitude=-73.98, value=10, radius=8),
         MapMarker(latitude=40.74, longitude=-73.99, value=30),
     ]
     view.map.color_scale = ColorScale(("#000000", "#ffffff"))
@@ -108,7 +108,9 @@ def test_map_colors_its_points_by_value_and_shows_the_legend_of_the_scale() -> N
     with _Browser(app.create_starlette_app()) as client:
         response = client.get("/")
         widget = _widget_id(view.map.renderer)
-        assert _map_spec(response.text, widget)["colors"] == ["#000000", "#ffffff"]
+        spec = _map_spec(response.text, widget)
+        assert spec["colors"] == ["#000000", "#ffffff"]
+        assert spec["radii"] == [8, 3]
         figure = _element(response.text, widget)
         assert any("data-map-legend" in attrs for _tag, attrs in figure.descendants)
         assert "Depth (km)" in figure.text
@@ -117,7 +119,9 @@ def test_map_colors_its_points_by_value_and_shows_the_legend_of_the_scale() -> N
         view.map.points = [MapPoint(latitude=40.73, longitude=-73.98)]
         response = client.get("/")
         figure = _element(response.text, widget)
-        assert _map_spec(response.text, widget)["colors"] is None
+        spec = _map_spec(response.text, widget)
+        assert spec["colors"] is None
+        assert spec["radii"] is None
         assert not any("data-map-legend" in attrs for _tag, attrs in figure.descendants)
         assert "Depth (km)" not in figure.text
 

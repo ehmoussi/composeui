@@ -73,9 +73,19 @@ def _check_map_value(
         raise ValueError(msg)
 
 
+def _check_map_radius(_point: MapMarker, _attribute: attrs.Attribute[Any], radius: float) -> None:
+    if not (math.isfinite(radius) and radius > 0):
+        msg = f"Cannot draw a MapMarker of radius {radius}: give a positive number of pixels."
+        raise ValueError(msg)
+
+
+#: the radius of a map's point, in pixels
+MAP_POINT_RADIUS = 3.0
+
+
 @attrs.frozen(kw_only=True)
 class MapMarker(MapPoint):
-    """A map's point that carries data: a value that the map's `color_scale` colors.
+    """A map's point that carries data: a value that the map's `color_scale` colors, a radius.
 
     All arguments are keyword-only. A `value` of None or NaN takes no color of the scale.
     """
@@ -83,6 +93,10 @@ class MapMarker(MapPoint):
     #: the number that the map's color scale colors; None, or NaN: none
     value: Optional[float] = attrs.field(
         default=None, converter=_to_map_value, validator=_check_map_value
+    )
+    #: the radius of the point, in pixels at every zoom
+    radius: float = attrs.field(
+        default=MAP_POINT_RADIUS, converter=float, validator=_check_map_radius
     )
 
 
@@ -94,23 +108,33 @@ MAP_NO_VALUE_COLOR = "#9ca3af"
 
 @attrs.frozen
 class MapMarks:
-    """What a backend draws of a map's points: the color of each point, and the legend."""
+    """What a backend draws of a map's points: the color and radius of each, and the legend."""
 
     #: each point's color, as #rrggbb, in the order of the points
     colors: list[str]
+    #: each point's radius, in pixels, in the order of the points
+    radii: list[float]
     #: the range of the colors' legend; None: no point has a value, and the map shows none
     legend: Optional[tuple[float, float]]
 
 
 def map_marks(points: Sequence[MapPoint], scale: ColorScale) -> MapMarks:
-    """Get the colors of a map's points, by their values on `scale`, once for all the points.
+    """Get the colors of a map's points, by their values on `scale`, and their radii.
 
     A scale without its own `low` or `high` takes the lowest or the highest value.
     """
-    values = [point.value if isinstance(point, MapMarker) else None for point in points]
+    values: list[Optional[float]] = []
+    radii: list[float] = []
+    for point in points:
+        if isinstance(point, MapMarker):
+            values.append(point.value)
+            radii.append(point.radius)
+        else:
+            values.append(None)
+            radii.append(MAP_POINT_RADIUS)
     known = [value for value in values if value is not None]
     if not known:
-        return MapMarks([MAP_POINT_COLOR] * len(values), None)
+        return MapMarks([MAP_POINT_COLOR] * len(values), radii, None)
     low, high = scale.range(min(known), max(known))
     try:
         import numpy as np  # noqa: PLC0415 (optional: an array colors 10 times faster)
@@ -119,7 +143,7 @@ def map_marks(points: Sequence[MapPoint], scale: ColorScale) -> MapMarks:
     else:
         array = np.array([math.nan if value is None else value for value in values], dtype=float)
         colors = scale.colors_of(array, low=low, high=high)
-    return MapMarks([color or MAP_NO_VALUE_COLOR for color in colors], (low, high))
+    return MapMarks([color or MAP_NO_VALUE_COLOR for color in colors], radii, (low, high))
 
 
 @define_view
@@ -134,7 +158,7 @@ class MapView(EnlargeMixin, View):
 
     A `MapMarker` carries a value: `color_scale` gives it its color, and a legend under the map
     shows the scale, with `legend_title` over it and its values in `value_format`. A map whose
-    points have no value shows them in blue, without a legend.
+    points have no value shows them in blue, without a legend. A marker also sets its radius.
     """
 
     _renderer_key = "map"

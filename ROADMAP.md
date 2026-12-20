@@ -223,7 +223,7 @@ these items need.
 - **Points that carry data** (Now). A color taken from a value, with a `ColorScale` and its
   legend, a size, and a text shown on hover. For example, wind turbines colored by availability.
 - **Dense points** (Next). Points that overlap get darker where they are dense, on Qt too, and
-  the app sets their opacity and radius. Today Qt fills every point as one shape, so thousands
+  the app sets their opacity. Today Qt fills every point as one shape, so thousands
   of earthquakes along a fault show as a solid line.
 - **A world map centered on the Pacific** (Next). When the points cover almost every longitude,
   the largest gap that the fit removes can fall anywhere. The 5,000 strongest earthquakes of
