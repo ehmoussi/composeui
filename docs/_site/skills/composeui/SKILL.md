@@ -435,7 +435,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   moves, so that the scale stays the same.
   See https://ehmoussi.github.io/composeui/user-guide/widgets.html#drawing
 - **Use `MapView` for geographic points**, not `ChartView`: `MapPoint(latitude=...,
-  longitude=...)`. `center=None` and `zoom=None` fit the points. The study saves the
+  longitude=...)`, or `MapMarker(..., value=...)` for a point that `color_scale` colors, with
+  a legend. `center=None` and `zoom=None` fit the points. The study saves the
   viewport, not the points: build them again from the model after a load. Textual shows no
   map. Follow OpenStreetMap's tile policy.
   See https://ehmoussi.github.io/composeui/user-guide/maps.html

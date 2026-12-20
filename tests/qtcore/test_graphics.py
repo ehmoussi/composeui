@@ -7,8 +7,10 @@ from typing import TYPE_CHECKING
 import pytest
 from qtpy.QtCore import Qt, QUrl
 
+from composeui.core.colorscale import ColorScale
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    MapMarker,
     MapPoint,
     MapView,
 )
@@ -71,6 +73,46 @@ def test_map_renders_points_and_syncs_the_viewport_and_clicks(qtbot: QtBot) -> N
     assert widget.map.height() == 250
     assert widget.root.property("latitude") == 48.86
     assert widget.root.property("zoom") == 12
+
+
+def _center_channel(widget: QMap) -> int | None:
+    """Get the channel, 0 for red to 2 for blue, that leads at the map's center, if any."""
+    image = widget.map.grabFramebuffer()
+    color = image.pixelColor(image.width() // 2, image.height() // 2)
+    channels = [color.red(), color.green(), color.blue()]
+    first = max(range(3), key=channels.__getitem__)
+    others = [value for index, value in enumerate(channels) if index != first]
+    return first if channels[first] - max(others) > 50 else None
+
+
+def test_map_colors_its_points_by_value_and_shows_the_legend_of_the_scale(qtbot: QtBot) -> None:
+    view = MapView(
+        tiles=False,
+        zoom=12,
+        center=MapPoint(latitude=48.86, longitude=2.35),
+        points=[
+            MapMarker(latitude=48.86, longitude=2.35, value=0),
+            MapMarker(latitude=48.87, longitude=2.36, value=1),
+        ],
+        color_scale=ColorScale(("#ff0000", "#00ff00")),
+        legend_title="Depth (km)",
+    )
+    view.render(RendererType.QT)
+    assert isinstance(view.renderer, QtWidgetRenderer)
+    widget = view.renderer.qt_object
+    assert isinstance(widget, QMap)
+    qtbot.addWidget(widget)
+    widget.resize(640, 440)
+    widget.show()
+    # the point's red over the white background, not the other point's green
+    qtbot.waitUntil(lambda: _center_channel(widget) == 0)
+    assert widget.legend.isVisible()
+    assert widget.legend.title.text() == "Depth (km)"
+
+    view.color_scale = ColorScale(("#0000ff", "#00ff00"))
+    qtbot.waitUntil(lambda: _center_channel(widget) == 2)
+    view.points = [MapPoint(latitude=48.86, longitude=2.35)]
+    assert not widget.legend.isVisible()
 
 
 def test_map_fits_late_points_and_resizes_until_the_user_chooses_a_viewport(qtbot: QtBot) -> None:

@@ -25,6 +25,7 @@ import polars as pl
 from typing_extensions import override
 
 from composeui.core.application import run
+from composeui.core.colorscale import ColorScale
 from composeui.core.dashboard import (
     DashboardView,
     column_filter,
@@ -123,7 +124,15 @@ class Charts(VerticalView):
 
 @define_view
 class Overview(HorizontalView):
-    locations: MapView = child(MapView, title=T("The 5,000 strongest"), height=460)
+    locations: MapView = child(
+        MapView,
+        title=T("The 5,000 strongest"),
+        height=460,
+        # most events are shallow: the deep ones share the last color
+        color_scale=ColorScale.sequential(low=0, high=300),
+        legend_title=T("Depth (km)"),
+        value_format="{:.0f}",
+    )
     charts: Charts = child(Charts)
 
 
@@ -172,7 +181,7 @@ def show_earthquakes(
     metrics.strongest.value = "—" if top is None else f"{top:.1f}"
     metrics.median_depth.value = "—" if depth is None else f"{depth:.1f}"
     strongest = rows.top_k(MAP_LIMIT, by=MAGNITUDE)
-    overview.locations.points = points_of(strongest, "Latitude", "Longitude")
+    overview.locations.points = points_of(strongest, "Latitude", "Longitude", value=DEPTH)
     counts = histogram(rows[MAGNITUDE], MAGNITUDE_EDGES)
     charts = overview.charts
     charts.magnitudes.series = [

@@ -6,12 +6,14 @@ from typing import TYPE_CHECKING
 
 from typing_extensions import Protocol, override
 
+from composeui.core._views.graphics import map_marks
 from composeui.core.renderer import ViewLike
 from composeui.core.view import MapPoint, MapView
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
 from composeui.qtcore.widgets.qmap import QMap
 
 if TYPE_CHECKING:
+    from composeui.core.colorscale import ColorScale
     from composeui.core.signal import Signal, SignalNoArgs
 
 
@@ -20,6 +22,9 @@ class MapViewLike(ViewLike, Protocol):
     center: MapPoint | None
     zoom: float | None
     points: list[MapPoint]
+    color_scale: ColorScale
+    legend_title: str
+    value_format: str
     height: int
     tiles: bool
     user_agent: str
@@ -36,6 +41,9 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
                 "center": self._refresh_center,
                 "zoom": self._refresh_zoom,
                 "points": self._refresh_points,
+                "color_scale": self._refresh_color_scale,
+                "legend_title": self._refresh_legend_title,
+                "value_format": self._refresh_value_format,
                 "height": self._refresh_height,
                 "tiles": self._refresh_tiles,
                 "user_agent": self._refresh_user_agent,
@@ -67,8 +75,37 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
 
     @staticmethod
     def _refresh_points(view: MapViewLike, widget: QMap, value: list[MapPoint]) -> None:
-        widget.root.setProperty("points", [[p.latitude, p.longitude] for p in value])
+        QtMapRenderer._draw(widget, value, view.color_scale, view.value_format)
         QtMapRenderer._fit(widget, value, view.center, view.zoom)
+
+    @staticmethod
+    def _refresh_color_scale(view: MapViewLike, widget: QMap, value: ColorScale) -> None:
+        QtMapRenderer._draw(widget, view.points, value, view.value_format)
+
+    @staticmethod
+    def _refresh_legend_title(_view: MapViewLike, widget: QMap, value: str) -> None:
+        widget.legend.set_title(value)
+
+    @staticmethod
+    def _refresh_value_format(view: MapViewLike, widget: QMap, value: str) -> None:
+        QtMapRenderer._draw(widget, view.points, view.color_scale, value)
+
+    @staticmethod
+    def _draw(widget: QMap, points: list[MapPoint], scale: ColorScale, value_format: str) -> None:
+        """Give the canvas the points in runs of one color, and show the legend if any.
+
+        The canvas fills each run as one shape: a change of color per point would cost a fill
+        per point.
+        """
+        marks = map_marks(points, scale)
+        runs: dict[str, list[list[float]]] = {}
+        for point, color in zip(points, marks.colors):
+            runs.setdefault(color, []).append([point.latitude, point.longitude])
+        widget.root.setProperty("points", [point for run in runs.values() for point in run])
+        widget.root.setProperty("runs", [[color, len(run)] for color, run in runs.items()])
+        widget.legend.setVisible(marks.legend is not None)
+        if marks.legend is not None:
+            widget.legend.show_scale(scale, *marks.legend, value_format)
 
     @staticmethod
     def _fit(

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Callable, Final, NamedTuple, Optional
 from markupsafe import Markup
 from typing_extensions import Protocol, assert_never, override
 
+from composeui.core._views.graphics import map_marks
 from composeui.core._views.meshes import (
     MESH_AMBIENT,
     MESH_AXIS_COLORS,
@@ -74,6 +75,9 @@ class MapViewLike(ViewLike, Protocol):
     center: MapPoint | None
     zoom: float | None
     points: list[MapPoint]
+    color_scale: ColorScale
+    legend_title: str
+    value_format: str
     height: int
     tiles: bool
     user_agent: str
@@ -89,7 +93,18 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
         super().__init__(view)
         self._refresh_dispatcher.update(
             dict.fromkeys(
-                ("title", "center", "zoom", "points", "height", "tiles", "user_agent"),
+                (
+                    "title",
+                    "center",
+                    "zoom",
+                    "points",
+                    "color_scale",
+                    "legend_title",
+                    "value_format",
+                    "height",
+                    "tiles",
+                    "user_agent",
+                ),
                 self._mark_dirty,
             )
         )
@@ -98,6 +113,7 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
     def to_html(self, *, oob: bool = False) -> Markup:
         view = self._view
         center, span_x, span_y = MapView.point_bounds(view.points, view.center)
+        marks = map_marks(view.points, view.color_scale)
         spec = json.dumps(
             {
                 "latitude": center.latitude,
@@ -105,6 +121,8 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
                 "zoom": view.zoom,
                 "span": [span_x, span_y],
                 "points": [[p.longitude, p.latitude] for p in view.points],
+                # None: all the points take the one color of a map without values
+                "colors": None if marks.legend is None else marks.colors,
                 "tiles": view.tiles,
                 "enabled": self.is_enabled,
             },
@@ -123,7 +141,7 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
             '<figure {root} class="flex w-full flex-col gap-2">{caption}'
             '<div data-map="{spec}" data-widget="{widget}" data-enlarge-body role="region"'
             ' aria-label="{title}" tabindex="0" style="height:{height}px;position:relative;'
-            'width:100%;background:#e5e7eb"></div><small>{attribution}</small></figure>'
+            'width:100%;background:#e5e7eb"></div>{legend}<small>{attribution}</small></figure>'
         ).format(
             root=self._root_attributes(oob=oob),
             caption=self._caption_html(),
@@ -131,8 +149,19 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
             spec=spec,
             widget=self.widget_id,
             height=view.height,
+            legend=self._legend(marks.legend),
             attribution=attribution,
         )
+
+    def _legend(self, legend: tuple[float, float] | None) -> Markup:
+        """Get the legend of the points' colors, or nothing when no point has a value."""
+        if legend is None:
+            return Markup()
+        view = self._view
+        return Html(
+            '<div class="flex w-full flex-col gap-1" style="max-width:32rem" data-map-legend>'
+            "{}</div>"
+        ).format(color_legend_html(view.color_scale, view.legend_title, *legend, view.value_format))
 
     def _caption_html(self) -> Markup:
         """Get the map's title, with the button enlarging it at its end if it has one."""

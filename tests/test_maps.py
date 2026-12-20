@@ -7,8 +7,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from composeui.core._views.graphics import MAP_NO_VALUE_COLOR, MAP_POINT_COLOR, map_marks
+from composeui.core.colorscale import ColorScale
 from composeui.core.registry import RendererType
-from composeui.core.view import MapPoint, MapView
+from composeui.core.view import MapMarker, MapPoint, MapView
 from tests.maps import MapMainView
 
 if TYPE_CHECKING:
@@ -21,6 +23,60 @@ if TYPE_CHECKING:
 def test_maps_refuse_coordinates_outside_web_mercator(latitude: float, longitude: float) -> None:
     with pytest.raises(ValueError, match="must be"):
         MapPoint(latitude=latitude, longitude=longitude)
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("-inf")])
+def test_map_markers_refuse_an_infinite_value(value: float) -> None:
+    with pytest.raises(ValueError, match="finite value"):
+        MapMarker(latitude=0, longitude=0, value=value)
+
+
+def test_a_marker_without_a_number_has_no_value() -> None:
+    assert MapMarker(latitude=0, longitude=0, value=float("nan")).value is None
+
+
+def test_a_map_without_values_shows_its_points_in_one_color_and_no_legend() -> None:
+    points = [MapPoint(latitude=0, longitude=0), MapMarker(latitude=1, longitude=1)]
+
+    marks = map_marks(points, ColorScale.sequential())
+
+    assert marks.colors == [MAP_POINT_COLOR, MAP_POINT_COLOR]
+    assert marks.legend is None
+
+
+def test_a_map_colors_its_values_from_the_lowest_to_the_highest() -> None:
+    scale = ColorScale(("#000000", "#ffffff"))
+    points = [
+        MapMarker(latitude=0, longitude=0, value=30),
+        MapMarker(latitude=0, longitude=1, value=10),
+        MapMarker(latitude=0, longitude=2, value=20),
+        MapMarker(latitude=0, longitude=3),
+        MapPoint(latitude=0, longitude=4),
+    ]
+
+    marks = map_marks(points, scale)
+
+    assert marks.colors == [
+        "#ffffff",
+        "#000000",
+        "#808080",
+        MAP_NO_VALUE_COLOR,
+        MAP_NO_VALUE_COLOR,
+    ]
+    assert marks.legend == (10, 30)
+
+
+def test_a_map_colors_its_values_on_the_scale_s_own_range() -> None:
+    scale = ColorScale(("#000000", "#ffffff"), low=0, high=40)
+    points = [
+        MapMarker(latitude=0, longitude=0, value=10),
+        MapMarker(latitude=0, longitude=1, value=50),
+    ]
+
+    marks = map_marks(points, scale)
+
+    assert marks.colors == ["#404040", "#ffffff"]
+    assert marks.legend == (0, 40)
 
 
 @pytest.mark.parametrize("zoom", [-1, 20, float("nan"), float("inf")])

@@ -173,6 +173,7 @@ not in the package: run them from a clone of the repository (see
   - [Report images](user-guide/charts.md#report-images)
 - [Maps](user-guide/maps.md)
   - [Coordinates, points, and viewport](user-guide/maps.md#coordinates-points-and-viewport)
+  - [Points that carry data](user-guide/maps.md#points-that-carry-data)
   - [Tiles and network access](user-guide/maps.md#tiles-and-network-access)
   - [What each backend draws](user-guide/maps.md#what-each-backend-draws)
 - [Meshes](user-guide/meshes.md)

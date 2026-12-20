@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing_extensions import override
 
+from composeui.core.colorscale import ColorScale
 from composeui.core.view import (
     ButtonView,
     LabelView,
     MainView,
+    MapMarker,
     MapPoint,
     MapView,
     child,
@@ -70,3 +72,25 @@ class AutoMapMainView(MapMainView):
             MapPoint(latitude=48.85, longitude=2.34),
             MapPoint(latitude=48.87, longitude=2.36),
         ]
+
+
+@define_view
+class ColoredMapMainView(MainView):
+    """A map of two markers, the one at its center red, the other green."""
+
+    app_title = "Colored map"
+    extension = ".maps"
+
+    map: MapView = child(
+        MapView,
+        title="Depths",
+        tiles=False,
+        center=MapPoint(latitude=48.86, longitude=2.35),
+        zoom=12,
+        points=[
+            MapMarker(latitude=48.86, longitude=2.35, value=0),
+            MapMarker(latitude=48.87, longitude=2.36, value=1),
+        ],
+        color_scale=ColorScale(("#ff0000", "#00ff00")),
+        legend_title="Depth (km)",
+    )

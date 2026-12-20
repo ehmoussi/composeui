@@ -5,6 +5,8 @@ import QtPositioning
 Item {
     id: root
     property var points: []
+    // [color, count]: the points in runs of one color, each run filled as one shape
+    property var runs: []
     property bool tiles: true
     property real latitude: 0
     property real longitude: 0
@@ -95,29 +97,35 @@ Item {
         onPaint: {
             const ctx = getContext("2d")
             ctx.clearRect(0, 0, width, height)
-            ctx.fillStyle = "#2563eb"
             ctx.globalAlpha = 0.55
-            ctx.beginPath()
             const world = 256 * Math.pow(2, root.zoom)
             function mercator(latitude) {
                 const sine = Math.sin(latitude * Math.PI / 180)
                 return 0.5 - Math.log((1 + sine) / (1 - sine)) / (4 * Math.PI)
             }
             const centerY = mercator(root.latitude)
-            for (let i = 0; i < root.points.length; ++i) {
-                const p = root.points[i]
-                let dx = (p[1] - root.longitude) / 360
-                dx -= Math.round(dx)
-                const pixel = { x: width / 2 + dx * world,
-                    y: height / 2 + (mercator(p[0]) - centerY) * world }
-                if (pixel.x < -3 || pixel.x > width + 3 || pixel.y < -3 || pixel.y > height + 3) continue
-                ctx.moveTo(pixel.x + 3, pixel.y)
-                ctx.arc(pixel.x, pixel.y, 3, 0, 2 * Math.PI)
+            const points = root.points
+            const runs = root.runs
+            let i = 0
+            for (let r = 0; r < runs.length; ++r) {
+                ctx.fillStyle = runs[r][0]
+                ctx.beginPath()
+                for (const end = i + runs[r][1]; i < end; ++i) {
+                    const p = points[i]
+                    let dx = (p[1] - root.longitude) / 360
+                    dx -= Math.round(dx)
+                    const x = width / 2 + dx * world
+                    const y = height / 2 + (mercator(p[0]) - centerY) * world
+                    if (x < -3 || x > width + 3 || y < -3 || y > height + 3) continue
+                    ctx.moveTo(x + 3, y)
+                    ctx.arc(x, y, 3, 0, 2 * Math.PI)
+                }
+                ctx.fill()
             }
-            ctx.fill()
         }
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
     }
     onPointsChanged: overlay.requestPaint()
+    onRunsChanged: overlay.requestPaint()
 }
