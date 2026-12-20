@@ -340,9 +340,10 @@ def _samples() -> dict[str, Callable[[], v.View]]:
             center=v.MapPoint(latitude=48.86, longitude=2.34),
             zoom=11,
             points=[
-                v.MapPoint(latitude=lat, longitude=lon)
-                for lat, lon in [(48.86, 2.34), (48.88, 2.38), (48.84, 2.31)]
+                v.MapMarker(latitude=lat, longitude=lon, value=value, radius=8)
+                for lat, lon, value in [(48.86, 2.34, 12), (48.88, 2.38, 4), (48.84, 2.31, 7)]
             ],
+            legend_title="Visitors (millions)",
             tiles=False,
             height=230,
         ),

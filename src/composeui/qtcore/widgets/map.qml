@@ -7,6 +7,30 @@ Item {
     property var points: []
     // [color, radius, count]: the points in runs of one color and radius, each filled as one shape
     property var runs: []
+    // each point's text on hover, in the order of the points; empty: no point has one
+    property var texts: []
+    // the text of the point under the pointer, shown beside it; "": none
+    property string hoveredText: ""
+    // where each point was drawn last, in pixels, its radius and its text: what the pointer is
+    // over until the next paint, which may come after a new list of texts
+    property var spots: ({ texts: [], xs: new Float64Array(0), ys: new Float64Array(0), radii: new Float64Array(0) })
+
+    // Show the text of the point drawn last under `position`, the one on top, as the web does:
+    // none if that point has none.
+    function hoverAt(position) {
+        const spots = root.spots
+        for (let i = spots.xs.length - 1; i >= 0; --i) {
+            const dx = position.x - spots.xs[i]
+            const dy = position.y - spots.ys[i]
+            if (dx * dx + dy * dy <= spots.radii[i] * spots.radii[i]) {
+                tip.x = Math.min(position.x + 12, Math.max(0, width - tip.width))
+                tip.y = Math.min(position.y + 12, Math.max(0, height - tip.height))
+                hoveredText = spots.texts[i]
+                return
+            }
+        }
+        hoveredText = ""
+    }
     property bool tiles: true
     property real latitude: 0
     property real longitude: 0
@@ -90,6 +114,12 @@ Item {
                 root.pointClicked(position.latitude, position.longitude)
             }
         }
+        HoverHandler {
+            id: hover
+            enabled: root.texts.length > 0
+            onPointChanged: root.hoverAt(point.position)
+            onHoveredChanged: if (!hovered) root.hoveredText = ""
+        }
     }
     Canvas {
         id: overlay
@@ -106,6 +136,10 @@ Item {
             const centerY = mercator(root.latitude)
             const points = root.points
             const runs = root.runs
+            // the spots only when a point has a text: else nothing reads them
+            const count = root.texts.length > 0 ? points.length : 0
+            const spots = { texts: root.texts, xs: new Float64Array(count), ys: new Float64Array(count),
+                radii: new Float64Array(count) }
             let i = 0
             for (let r = 0; r < runs.length; ++r) {
                 ctx.fillStyle = runs[r][0]
@@ -117,6 +151,11 @@ Item {
                     dx -= Math.round(dx)
                     const x = width / 2 + dx * world
                     const y = height / 2 + (mercator(p[0]) - centerY) * world
+                    if (count > 0) {
+                        spots.xs[i] = x
+                        spots.ys[i] = y
+                        spots.radii[i] = radius
+                    }
                     if (x < -radius || x > width + radius || y < -radius || y > height + radius)
                         continue
                     ctx.moveTo(x + radius, y)
@@ -124,10 +163,32 @@ Item {
                 }
                 ctx.fill()
             }
+            root.spots = spots
+            // the points moved under the pointer, or others came
+            if (hover.hovered) root.hoverAt(hover.point.position)
+            else root.hoveredText = ""
         }
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
     }
+    Rectangle {
+        id: tip
+        visible: root.hoveredText !== ""
+        width: label.implicitWidth + 12
+        height: label.implicitHeight + 8
+        radius: 4
+        color: "#1f2937"
+        Text {
+            id: label
+            objectName: "hoverLabel"
+            anchors.centerIn: parent
+            // never rich text: a point's text is the app's data
+            textFormat: Text.PlainText
+            text: root.hoveredText
+            color: "#ffffff"
+        }
+    }
     onPointsChanged: overlay.requestPaint()
     onRunsChanged: overlay.requestPaint()
+    onTextsChanged: overlay.requestPaint()
 }

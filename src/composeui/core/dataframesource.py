@@ -332,23 +332,25 @@ def series_of(frame: IntoFrame, x: str, y: str, *, name: Optional[str] = None) -
     )
 
 
-def points_of(
+def points_of(  # noqa: PLR0913 (a column's name for each part of a point)
     frame: IntoFrame,
     latitude: str,
     longitude: str,
     *,
     value: Optional[str] = None,
     radius: Optional[str] = None,
+    text: Optional[str] = None,
 ) -> list[MapPoint]:
     """Get a map's points of a frame's columns `latitude` and `longitude`, in degrees.
 
     The rows missing either coordinate, or out of a Web Mercator map (see `MapPoint`), are
-    left out. With `value` or `radius`, the names of columns of numbers, each point is a
-    `MapMarker` of its row's value, which the map colors, and radius, in pixels. A missing
-    value takes no color of the scale, and a missing radius is the default one.
+    left out. With `value`, `radius` or `text`, the names of columns, each point is a
+    `MapMarker` of its row's value, which the map colors, its radius, in pixels, and its text on
+    hover. A missing value takes no color of the scale, a missing radius is the default one,
+    and a missing text shows none. A text that isn't a string shows as `str` writes it.
     """
     # a column once, though it gives the value and the radius
-    columns = list(dict.fromkeys(name for name in (value, radius) if name is not None))
+    columns = list(dict.fromkeys(name for name in (value, radius, text) if name is not None))
     rows = _collected(
         nw.from_native(frame)
         .select(latitude, longitude, *columns)
@@ -362,20 +364,29 @@ def points_of(
         return [MapPoint(latitude=row[0], longitude=row[1]) for row in rows.iter_rows()]
     value_index = None if value is None else 2 + columns.index(value)
     radius_index = None if radius is None else 2 + columns.index(radius)
+    text_index = None if text is None else 2 + columns.index(text)
     return [
         MapMarker(
             latitude=row[0],
             longitude=row[1],
             value=None if value_index is None else row[value_index],
-            radius=_radius(None if radius_index is None else row[radius_index]),
+            radius=_point_radius(None if radius_index is None else row[radius_index]),
+            text=_point_text(None if text_index is None else row[text_index]),
         )
         for row in rows.iter_rows()
     ]
 
 
-def _radius(value: Optional[float]) -> float:
+def _point_radius(value: Optional[float]) -> float:
     """Get a point's radius, the default one for a missing value: None, or pandas' NaN."""
     return MAP_POINT_RADIUS if value is None or math.isnan(value) else value
+
+
+def _point_text(value: object) -> str:
+    """Get a point's text on hover: none for a missing value, None or pandas' NaN."""
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return ""
+    return value if isinstance(value, str) else str(value)
 
 
 def _lowered(frame: Union[nw.DataFrame[Any], nw.LazyFrame[Any]], name: str, text: str) -> str:

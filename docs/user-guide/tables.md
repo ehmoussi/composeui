@@ -1205,8 +1205,9 @@ Polars frame this way.
 ## Color scales
 
 A `ColorScale` gives a value its color between a low and a high value, such as a
-temperature from blue to red. A table colors the cells of a column by it, and a
-`ColorLegendView` shows which value each color stands for.
+temperature from blue to red. A table colors the cells of a column by it, a map its points
+(see [Points that carry data](maps.md#points-that-carry-data)), and a `ColorLegendView` shows
+which value each color stands for.
 
 ```python
 from composeui.core.colorscale import ColorScale

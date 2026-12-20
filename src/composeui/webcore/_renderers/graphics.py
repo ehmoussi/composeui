@@ -129,6 +129,8 @@ class WebMapRenderer(WebRenderer[MapViewLike]):
                     if all(radius == MAP_POINT_RADIUS for radius in marks.radii)
                     else marks.radii
                 ),
+                # None: no point shows a text on hover
+                "texts": marks.texts if any(marks.texts) else None,
                 "tiles": view.tiles,
                 "enabled": self.is_enabled,
             },

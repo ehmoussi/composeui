@@ -35,8 +35,8 @@ class PickupsMainView(MainView):
 - **Points of a dataframe.** `points_of(frame, latitude, longitude)` from
   `composeui.core.dataframesource` gives the points of two columns of a pandas, Polars, or PyArrow
   frame. It leaves out the rows that miss a coordinate, or that are out of the map's range.
-- **Points.** Set a new `points` list to draw the points again. The points are blue, unless
-  they carry data (see [Points that carry data](#points-that-carry-data)). The view does not
+- **Points.** Set a new `points` list to draw the points again. The points are blue, unless a
+  point has a value (see [Points that carry data](#points-that-carry-data)). The view does not
   limit the number of points: the app keeps a large dataset to a size that the map can show.
 - **Automatic fit.** `center` and `zoom` are `None` by default. The map then fits the
   points, with 32 pixels of padding on each side. It fits again when the points or the size
@@ -63,9 +63,10 @@ class PickupsMainView(MainView):
 
 ## Points that carry data
 
-A `MapMarker` is a `MapPoint` with a `value` and a `radius`. The map's `color_scale` gives
-each value its color, and a legend under the map shows the scale. For example, color earthquakes
-by their depth and size them by their magnitude, or color wind turbines by their availability.
+A `MapMarker` is a `MapPoint` with a `value`, a `radius`, and a `text`. The map's `color_scale`
+gives each value its color, and a legend under the map shows the scale. The text shows while the
+pointer is over the point. For example, color earthquakes by their depth, size them by their
+magnitude, and name their place, or color wind turbines by their availability.
 
 ```python
 from composeui.core.colorscale import ColorScale
@@ -81,8 +82,12 @@ class TurbinesMainView(MainView):
         MapView,
         title="Turbines",
         points=[
-            MapMarker(latitude=52.4006, longitude=-0.9471, value=0.97, radius=6),
-            MapMarker(latitude=52.4026, longitude=-0.9495, value=0.91, radius=6),
+            MapMarker(
+                latitude=52.4006, longitude=-0.9471, value=0.97, radius=6, text="Turbine 1: 97%"
+            ),
+            MapMarker(
+                latitude=52.4026, longitude=-0.9495, value=0.91, radius=6, text="Turbine 2: 91%"
+            ),
         ],
         color_scale=ColorScale.sequential(low=0.9, high=1),
         legend_title="Availability",
@@ -97,16 +102,24 @@ class TurbinesMainView(MainView):
 - **Radius.** `radius` is in pixels, 3 by default, as a `MapPoint`'s. It stays the same at
   every zoom. Compute it from your data, such as a magnitude. It is a positive, finite number:
   zero, a negative number or infinity raises `ValueError`.
+- **Text.** `text` shows in a box beside the pointer, while the pointer is over the point, as
+  plain text: markup such as `<b>` shows as it is written. Where points overlap, the box shows
+  the text of the point on top. When that point has no text, the default `""`, no box shows.
+  The text needs a pointer: the keyboard does not show it.
 - **Points without a value.** When no point has a value, the points are blue, and the map
   shows no legend. When other points have a value, a point without one is gray.
 - **Legend.** It shows the colors of the scale, with round values under them, in
   `value_format`, such as `"{:.0f}"`. By default, the values have the digits that tell them
   apart. `legend_title` names what the values tell, over the colors.
 - **Points of a dataframe.** `points_of(frame, latitude, longitude, value="Depth",
-  radius="Radius")` gives a `MapMarker` for each row, with the value of the column `Depth` and
-  the radius of the column `Radius`. Both are optional. A row without a value keeps its point,
-  gray when other rows have a value. A row without a radius takes the radius of 3 pixels.
-- **State.** The study does not save `color_scale`, `legend_title`, or `value_format`.
+  radius="Radius", text="Place")` gives a `MapMarker` for each row, with the value of the column
+  `Depth`, the radius of the column `Radius`, and the text of the column `Place`. Each is
+  optional. A row without a value keeps its point, gray when other rows have a value. A row
+  without a radius takes the radius of 3 pixels, and a row without a text shows none. A radius
+  that is not positive raises `ValueError`. A text that is not a string, such as a number, shows
+  as `str` writes it.
+- **State.** The study does not save `color_scale`, `legend_title`, or `value_format`, nor the
+  points.
 
 ## Tiles and network access
 
@@ -135,14 +148,15 @@ ComposeUI has no offline street map yet, and no other tile server.
 - **Qt** shows the Qt Location QML plugin in a `QQuickWidget`. PySide6 includes the
   plugin: no other mapping package, browser engine, or QWebEngine is needed. One canvas
   draws all the points, not a QML item per point: one shape for the points of each color and
-  radius.
+  radius. When a point has a text, each move of the pointer looks for the point under it among
+  all the points.
   A `QColorLegend` under the map shows the colors of the values. When you package the app as an
   executable, include `map.qml`, the Qt Location and Qt Positioning QML modules, and the
   location plugins.
 - **The web** loads [deck.gl](https://deck.gl/), which ComposeUI serves itself, when the
   page first shows a map. A raster tile layer draws the streets, and a scatterplot layer
-  draws the points on the GPU. The legend of the values is HTML under the map. The browser
-  needs WebGL2. New points build the map again:
+  draws the points on the GPU, and finds the point under the pointer there too. The legend of
+  the values is HTML under the map. The browser needs WebGL2. New points build the map again:
   it fits the points, or keeps the viewport of the user.
 - **Textual** does not show a `MapView`. The other views of the app still show.
 
@@ -154,4 +168,4 @@ The [Uber pickups example](../../src/examples/uberpickups.py) shows up to 10,000
 for the hour that a slider picks (`uv run python -m examples.uberpickups --backend qt`, or
 `web`). The [world earthquakes example](../../src/examples/earthquakes/dashboard.py) shows the
 5,000 strongest of the events that its filters select, colored by their depth and sized by their
-magnitude.
+magnitude. The pointer over an event shows its magnitude, depth, and place.

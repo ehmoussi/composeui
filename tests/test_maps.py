@@ -47,12 +47,16 @@ def test_a_marker_without_a_number_has_no_value() -> None:
 
 
 def test_a_map_without_values_shows_its_points_in_one_color_and_no_legend() -> None:
-    points = [MapPoint(latitude=0, longitude=0), MapMarker(latitude=1, longitude=1, radius=8)]
+    points = [
+        MapPoint(latitude=0, longitude=0),
+        MapMarker(latitude=1, longitude=1, radius=8, text="Pickup"),
+    ]
 
     marks = map_marks(points, ColorScale.sequential())
 
     assert marks.colors == [MAP_POINT_COLOR, MAP_POINT_COLOR]
     assert marks.radii == [MAP_POINT_RADIUS, 8]
+    assert marks.texts == ["", "Pickup"]
     assert marks.legend is None
 
 

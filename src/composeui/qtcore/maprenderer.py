@@ -95,14 +95,18 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
         """Give the canvas the points in runs of one color and radius, and show the legend if any.
 
         The canvas fills each run as one shape: a change of color per point would cost a fill
-        per point.
+        per point. The points' texts follow the same order.
         """
         marks = map_marks(points, scale)
-        runs: dict[tuple[str, float], list[list[float]]] = {}
-        for point, color, radius in zip(points, marks.colors, marks.radii):
-            runs.setdefault((color, radius), []).append([point.latitude, point.longitude])
-        widget.root.setProperty("points", [point for run in runs.values() for point in run])
-        widget.root.setProperty(
+        runs: dict[tuple[str, float], list[int]] = {}
+        for index, (color, radius) in enumerate(zip(marks.colors, marks.radii)):
+            runs.setdefault((color, radius), []).append(index)
+        order = [index for run in runs.values() for index in run]
+        root = widget.root
+        # the texts first: the points' change draws them again, and finds the one hovered
+        root.setProperty("texts", [marks.texts[i] for i in order] if any(marks.texts) else [])
+        root.setProperty("points", [[points[i].latitude, points[i].longitude] for i in order])
+        root.setProperty(
             "runs", [[color, radius, len(run)] for (color, radius), run in runs.items()]
         )
         widget.legend.setVisible(marks.legend is not None)

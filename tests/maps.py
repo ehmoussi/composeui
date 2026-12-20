@@ -76,7 +76,10 @@ class AutoMapMainView(MapMainView):
 
 @define_view
 class ColoredMapMainView(MainView):
-    """A map of two markers, the one at its center red, of radius 16, the other green."""
+    """A map of two markers, the one at its center red, of radius 16, the other green.
+
+    The one at the center has a text on hover that looks like markup, and must show as text.
+    """
 
     app_title = "Colored map"
     extension = ".maps"
@@ -88,7 +91,7 @@ class ColoredMapMainView(MainView):
         center=MapPoint(latitude=48.86, longitude=2.35),
         zoom=12,
         points=[
-            MapMarker(latitude=48.86, longitude=2.35, value=0, radius=16),
+            MapMarker(latitude=48.86, longitude=2.35, value=0, radius=16, text="<b>Paris</b>"),
             MapMarker(latitude=48.87, longitude=2.36, value=1),
         ],
         color_scale=ColorScale(("#ff0000", "#00ff00")),

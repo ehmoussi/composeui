@@ -85,7 +85,7 @@ from tests.horizontal import HorizontalMainView
 from tests.links import LinksMainView
 from tests.listview import PipesMainView
 from tests.lonerows import LoneRowsMainView
-from tests.maps import MapMainView
+from tests.maps import ColoredMapMainView, MapMainView
 from tests.markdown import HelpMainView, LongHelpMainView
 from tests.menubutton import MenuButtonMainView
 from tests.metrics import JobsMainView
@@ -412,6 +412,7 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     SitePlanMainView,
     ChartPagesMainView,
     MapMainView,
+    ColoredMapMainView,
     DataFileMainView,
     DialogsMainView,
     EditedPipeMainView,

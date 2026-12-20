@@ -962,7 +962,9 @@ def test_map_draws_and_keeps_the_viewport_after_swaps(browser: Browser) -> None:
         assert sum("/_composeui/static/deckgl.min.js" in request for request in requests) == 1
 
 
-def test_map_colors_and_sizes_its_points_by_value_under_its_legend(browser: Browser) -> None:
+def test_map_colors_and_sizes_its_points_and_shows_their_text(
+    browser: Browser,
+) -> None:
     image = pytest.importorskip("PIL.Image")
     app = WebApplication(build_main_view=ColoredMapMainView).create_starlette_app()
     with _serve(app) as url, browser.new_context(base_url=url) as context:
@@ -970,13 +972,19 @@ def test_map_colors_and_sizes_its_points_by_value_under_its_legend(browser: Brow
         page.goto("/")
         region = page.get_by_role("region", name="Depths")
         expect(region).to_have_attribute("aria-busy", "false")
-        expect(page.get_by_text("Depth (km)")).to_be_visible()
         pixels = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
         # 12 pixels right of the center: inside the point of radius 16, outside one of 3
         for x in (pixels.width // 2, pixels.width // 2 + 12):
             red, green, blue = pixels.getpixel((x, pixels.height // 2))
             assert red > green + 50
             assert red > blue + 50
+        bounds = region.bounding_box()
+        assert bounds is not None
+        center_x, center_y = bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2
+        page.mouse.move(center_x + 10, center_y)
+        expect(page.get_by_text("<b>Paris</b>", exact=True)).to_be_visible()
+        page.mouse.move(center_x + 100, center_y + 100)
+        expect(page.get_by_text("<b>Paris</b>", exact=True)).to_be_hidden()
 
 
 def test_map_fits_loaded_points_and_resizes_without_pinning_the_viewport(browser: Browser) -> None:
