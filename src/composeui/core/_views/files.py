@@ -203,7 +203,8 @@ class FilePathInputMixin(PathInputMixin):
     extensions: dict[str, tuple[str, ...]] = attrs.field(
         factory=dict[str, tuple[str, ...]], metadata={OMIT: True}
     )
-    has_reload: bool = attrs.field(default=False)
+    #: whether a button reads the file again; the app's setup, not study data
+    has_reload: bool = attrs.field(default=False, metadata={OMIT: True})
     #: the folder that keeps the file the web's "…" uploads, under its own name, numbered
     #: if a file has it (``data-1.csv``): the app's, never removed by the session. None: a
     #: copy that the session keeps. Qt and Textual pick the user's file, without a copy.

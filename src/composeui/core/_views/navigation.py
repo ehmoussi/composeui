@@ -333,10 +333,13 @@ class LinkView(View):
     default_stretch = 0
 
     text: str = attrs.field(default="", metadata={UI_TEXT: True})
-    #: the route of the page it shows; none for a link that only emits `clicked`
-    route: str = attrs.field(default="", validator=[_check_route])
+    #: the route of the page it shows; none for a link that only emits `clicked`. The route and
+    #: the query are the app's setup, not study data
+    route: str = attrs.field(default="", validator=[_check_route], metadata={OMIT: True})
     #: what the page shows, in `Router.current_query`
-    query: dict[str, str] = attrs.field(factory=dict, validator=[_check_link_query])
+    query: dict[str, str] = attrs.field(
+        factory=dict, validator=[_check_link_query], metadata={OMIT: True}
+    )
     #: the user clicked the link, after the page it links to shows
     clicked: SignalNoArgs = attrs.Factory(SignalNoArgs)
 

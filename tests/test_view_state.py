@@ -26,8 +26,10 @@ from composeui.core._views.main import STATE_FORMAT, _is_omitted_type
 from composeui.core.application import ModelApplication, _add_reference_to_signals
 from composeui.core.model import InvalidStateError, Model
 from composeui.core.reactivity import reactive, start_reactions
+from composeui.core.reload import load_reloaded_state, save_reloaded_state
 from composeui.core.renderer import Renderer, RendererContainer
 from composeui.core.signal import Signal
+from composeui.core.translation import T
 from composeui.core.view import (
     CONVERTER,
     OMIT,
@@ -49,7 +51,10 @@ from composeui.core.view import (
     DialogButtonView,
     DownloadView,
     DragMode,
+    ExpanderView,
+    FilePathInputView,
     FloatInputMixin,
+    FloatInputView,
     FloatRangeSliderView,
     FloatSliderView,
     FormIntInputView,
@@ -62,22 +67,27 @@ from composeui.core.view import (
     InputView,
     LabelView,
     LineStyle,
+    LinkView,
     ListSource,
     LogType,
     MainView,
     MenuButtonView,
     MetricView,
     MultiComboBoxView,
+    NotificationBar,
+    PageView,
     ProgressBarView,
     RadioGroupView,
     RangeSliderView,
     ReferenceLine,
+    Router,
     Scale,
     SelectionMode,
     Series,
     SliderView,
     SourceTableView,
     TableView,
+    TabPage,
     TextRole,
     TreeNode,
     TreeView,
@@ -414,6 +424,255 @@ def test_a_study_neither_saves_nor_loads_a_button_s_style_a_slider_s_fill_or_a_m
     ]
     assert (view.count.is_filled, view.ratio.is_filled) == (False, True)
     assert view.failed.better is Better.LOWER
+
+
+@define_view
+class _AppSetupMainView(MainView):
+    """Views whose setup the app's code gives, beside what the user enters."""
+
+    run: ActionView = child(ActionView, text="Run", shortcut="Ctrl+R", is_checkable=True)
+    dismiss: DialogButtonView = child(DialogButtonView, text="Dismiss", closes=True)
+    path: FilePathInputView = child(FilePathInputView, has_reload=True)
+    number: FloatInputView = child(FloatInputView, decimals=2)
+    link: LinkView = child(LinkView, text="Runs", route="runs", query={"id": "1"})
+    gain: MetricView = child(MetricView, delta_format=".1f")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.minimum_width = 800
+        self.status_bar.timeout = 9.0
+
+
+#: the app's setup that a study of an older version saved, by view, with another value; a field
+#: that becomes the app's setup later goes here too
+_OLD_SETUP: dict[str, dict[str, Any]] = {
+    "run": {"data": "old", "shortcut": "F5", "is_checkable": False},
+    "dismiss": {"closes": False, "checks": False},
+    "path": {"has_reload": False},
+    "number": {"decimals": 5},
+    "link": {"route": "old", "query": {"id": "2"}},
+    "gain": {"delta_format": ".3f"},
+    "status_bar": {"timeout": 1.0},
+}
+
+
+def _setup(view: _AppSetupMainView) -> dict[str, Any]:
+    """Get the app's setup of `view`'s views, by view, as `_OLD_SETUP` names it."""
+    setup: dict[str, Any] = {
+        name: {field: CONVERTER.unstructure(getattr(getattr(view, name), field)) for field in old}
+        for name, old in _OLD_SETUP.items()
+    }
+    setup["minimum"] = (view.minimum_width, view.minimum_height)
+    return setup
+
+
+def _set_setup(view: _AppSetupMainView, setup: dict[str, dict[str, Any]]) -> None:
+    """Set the app's setup of `view`'s views to `setup`, as `_OLD_SETUP` names it."""
+    for name, values in setup.items():
+        current_view = getattr(view, name)
+        for field, value in values.items():
+            setattr(current_view, field, value)
+
+
+def test_a_study_neither_saves_nor_loads_the_app_s_setup() -> None:
+    view = _AppSetupMainView()
+    data = view.state_data()
+    assert {name: sorted(set(old) & set(data[name])) for name, old in _OLD_SETUP.items()} == {
+        name: [] for name in _OLD_SETUP
+    }
+    assert {"minimum_width", "minimum_height"}.isdisjoint(data)
+    assert data["run"]["is_checked"] is False  # the user's: the study's
+
+    # a study of a version that saved them: the app's setup stays
+    setup = _setup(view)
+    for name, old in _OLD_SETUP.items():
+        data[name].update(old)
+    data.update(minimum_width=1, minimum_height=1)
+    data["run"]["is_checked"] = True
+    view.load_state_data(data)
+    assert _setup(view) == setup
+    assert view.run.is_checked
+
+    _set_setup(view, _OLD_SETUP)  # by the app's code: New keeps it
+    view.minimum_width, view.minimum_height = 900, 600
+    changed = _setup(view)
+    view.reset_state()
+    assert _setup(view) == changed
+
+
+def test_a_reload_gives_the_app_s_setup_as_its_code_sets_it(tmp_path: Path) -> None:
+    previous = _AppSetupMainView()
+    built = _setup(previous)
+    _set_setup(previous, _OLD_SETUP)  # by the previous run's code: the next run's code wins
+    previous.minimum_width, previous.minimum_height = 900, 600
+    save_reloaded_state(previous, None, tmp_path)
+
+    reloaded = _AppSetupMainView()  # also as a web session idle on disk wakes
+    load_reloaded_state(reloaded, None, tmp_path)
+
+    assert _setup(reloaded) == built
+
+
+@define_view
+class _ErrorsPage(PageView):
+    route = "errors"
+    page_title = "Errors"
+
+
+@define_view
+class _PassingStateRouter(Router):
+    errors: _ErrorsPage = child(_ErrorsPage)
+
+
+@define_view
+class _PassingStateMainView(MainView):
+    """Views showing what the app does now, rather than the study."""
+
+    progress: ProgressBarView = child(ProgressBarView, maximum=4)
+    note: NotificationBar = child(NotificationBar)
+    runs: TabPage = child(TabPage, title="Runs")
+    pages: _PassingStateRouter = child(_PassingStateRouter)
+    more: ExpanderView = child(ExpanderView, title="More")
+
+
+def test_a_study_leaves_out_what_the_app_shows_now_and_new_sets_it_back() -> None:
+    view = _PassingStateMainView()
+    initial = view.state_data()
+    view.progress.value, view.progress.maximum = 3, 8
+    view.note.message, view.note.kind, view.note.timeout = "Disk full", LogType.ERROR, 0.0
+    view.runs.badge = view.pages.errors.badge = "2"
+    view.more.is_expanded = True
+    assert view.state_data() == initial
+
+    def shown() -> tuple[Any, ...]:
+        note = view.note
+        badges = (view.runs.badge, view.pages.errors.badge)
+        return (view.progress.value, view.progress.maximum, note.message, note.kind, *badges)
+
+    # Open keeps it, also from a study of a version that saved it
+    older = view.state_data()
+    older["progress"].update(value=1, maximum=2)
+    older["note"].update(message="Old", kind=CONVERTER.unstructure(LogType.INFO), timeout=1.0)
+    older["runs"]["badge"] = "9"
+    older["more"]["is_expanded"] = False
+    view.load_state_data(older)
+    assert shown() == (3, 8, "Disk full", LogType.ERROR, "2", "2")
+    assert (view.note.timeout, view.more.is_expanded) == (0.0, True)
+
+    view.reset_state()  # New: the view as the app builds it, but a page's entry as it is
+    assert shown() == (0, 4, "", LogType.INFO, "", "2")
+    assert view.note.timeout == 5.0
+
+
+def test_a_reload_lets_loaded_show_again_what_the_app_shows_but_not_where_the_user_is(
+    tmp_path: Path,
+) -> None:
+    previous = _PassingStateMainView()
+    previous.progress.value = 4
+    previous.runs.badge = "3"  # e.g. a count of the errors in data shared with others
+    previous.more.is_expanded = True
+    save_reloaded_state(previous, None, tmp_path)
+
+    def show_data(view: _PassingStateMainView) -> None:
+        view.runs.badge = "5"  # the count of the data now: others added 2 meanwhile
+        view.more.is_expanded = False
+
+    reloaded = _PassingStateMainView()  # also as a web session idle on disk wakes
+    reloaded.loaded.connect(show_data)
+    load_reloaded_state(reloaded, None, tmp_path)
+
+    # what `loaded` shows wins, the user's place too, and the session keeps the rest
+    assert (reloaded.runs.badge, reloaded.more.is_expanded, reloaded.progress.value) == (
+        "5",
+        True,
+        4,
+    )
+
+
+def test_a_reload_that_drops_its_study_drops_what_the_app_showed_of_it(tmp_path: Path) -> None:
+    previous = _PassingStateMainView()
+    previous.progress.value, previous.pages.errors.badge = 3, "3"
+    save_reloaded_state(previous, None, tmp_path)
+    (tmp_path / "study").write_text("not a study")  # e.g. a field whose type changed
+
+    reloaded = _PassingStateMainView()
+    reloaded.runs.badge = "12"  # as a callback of `loaded` shows it as the app starts
+    load_reloaded_state(reloaded, None, tmp_path)
+
+    shown = (reloaded.progress.value, reloaded.pages.errors.badge, reloaded.runs.badge)
+    assert shown == (0, "", "12")
+
+
+@pytest.mark.parametrize("study", ["fits", "dropped"])
+def test_a_reload_keeps_a_text_of_what_the_app_shows_in_step_with_the_language(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, study: str
+) -> None:
+    catalogs, saved = tmp_path / "catalogs", tmp_path / "saved"
+    catalogs.mkdir()
+    saved.mkdir()
+    (catalogs / "fr.json").write_text(json.dumps({"New": "Nouveau"}), encoding="utf-8")
+    monkeypatch.setattr(_PassingStateMainView, "translations_dir", catalogs)
+    previous = _PassingStateMainView()
+    previous.runs.badge = T("New")
+    previous.set_language("fr")
+    save_reloaded_state(previous, None, saved)
+    if study == "dropped":
+        (saved / "study").write_text("not a study")
+
+    reloaded = _PassingStateMainView()
+    reloaded.runs.badge = T("New")  # as the app shows it as it starts
+    load_reloaded_state(reloaded, None, saved)
+    language = reloaded.language
+    reloaded.set_language("en" if language == "fr" else "fr")
+
+    # the app's text, which follows the language, not the session's copy of it; a study
+    # dropped drops its language too
+    expected = {"fits": ("fr", "New"), "dropped": ("en", "Nouveau")}[study]
+    assert (language, reloaded.runs.badge) == expected
+
+
+@define_view
+class _EditedPassingStateMainView(_PassingStateMainView):
+    """`_PassingStateMainView` once its code changed the bar's maximum."""
+
+    progress: ProgressBarView = child(ProgressBarView, maximum=30)
+
+
+def test_a_reload_shows_a_change_of_the_code_in_what_the_app_shows(tmp_path: Path) -> None:
+    previous = _PassingStateMainView()
+    previous.progress.value = 2
+    save_reloaded_state(previous, None, tmp_path)
+
+    reloaded = _EditedPassingStateMainView()
+    load_reloaded_state(reloaded, None, tmp_path)
+
+    # the code's new maximum, and the value that the code didn't change
+    assert (reloaded.progress.value, reloaded.progress.maximum) == (2, 30)
+
+
+def test_a_session_keeps_what_the_app_shows_now_and_an_expander_open(tmp_path: Path) -> None:
+    view = _PassingStateMainView()
+    view.progress.value, view.progress.maximum = 3, 8
+    view.note.message, view.note.kind, view.note.timeout = "Disk full", LogType.ERROR, 0.0
+    view.runs.badge = view.pages.errors.badge = "2"
+    view.more.is_expanded = True
+    save_reloaded_state(view, None, tmp_path)
+
+    reopened = _PassingStateMainView()  # also as a web session idle on disk wakes
+    load_reloaded_state(reopened, None, tmp_path)
+    assert (reopened.progress.value, reopened.progress.maximum) == (3, 8)
+    # a message would come back without the timer that removes it, after the app's own
+    note = reopened.note
+    assert (note.message, note.kind, note.timeout) == ("", LogType.INFO, 5.0)
+    assert (reopened.runs.badge, reopened.pages.errors.badge, reopened.more.is_expanded) == (
+        "2",
+        "2",
+        True,
+    )
+
+    reopened.reset_state()  # New keeps the layout, as the tab shown
+    assert reopened.more.is_expanded
 
 
 def test_radio_group_rejects_a_value_not_in_values() -> None:
@@ -1142,8 +1401,8 @@ def test_a_study_keeps_a_file_path_but_not_the_file_types_the_app_offers(tmp_pat
     path = tmp_path / "study.measurements"
     view.save_state(path)
     saved = json.loads(path.read_text())["views"]["form"]["measurements"]
-    assert (saved["text"], saved["has_reload"]) == (" /data/flows.csv ", True)
-    assert "extensions" not in saved  # the app's, not the study's
+    assert saved["text"] == " /data/flows.csv "
+    assert {"extensions", "has_reload"}.isdisjoint(saved)  # the app's, not the study's
 
     view.reset_state()
     assert measurements.text == ""
@@ -1439,21 +1698,17 @@ def test_a_metric_refuses_an_invalid_or_excessive_format(spec: str) -> None:
     assert MetricView.badge(1 / 3, "", view.delta_format) == "↑ 0.3"
 
 
-@pytest.mark.parametrize("spec", ["1001.1f", ".1001f", "0" * 65 + ".1f"])
-def test_a_study_with_an_excessive_metric_format_leaves_the_current_study_unchanged(
-    tmp_path: Path, spec: str
-) -> None:
+def test_a_study_s_metric_format_even_excessive_is_left_to_the_app(tmp_path: Path) -> None:
     view = JobsMainView()
-    view.summary.running.value = "kept"
-    before = view.state_data()
     data = JobsMainView().file_data()
-    data["views"]["summary"]["running"].update(value="999", delta_format=spec)
+    data["views"]["summary"]["running"].update(value="999", delta_format="1001.1f")
     path = tmp_path / "excessive.jobs"
     path.write_text(json.dumps(data))
 
-    with pytest.raises(InvalidStateError, match="doesn't match this application"):
-        view.load_state(path)
-    assert view.state_data() == before
+    view.load_state(path)  # an older study, which saved the format
+
+    running = view.summary.running
+    assert (running.value, running.delta_format) == ("999", ".15g")
 
 
 @pytest.mark.parametrize("spec", ["1000.1f", ".1000f", "0" * 61 + ".1f"])
@@ -1516,7 +1771,7 @@ def test_a_choice_saved_by_its_label_still_loads() -> None:
 
 def test_save_and_load_state_round_trip_preserves_renderer_bindings(tmp_path: Path) -> None:
     view = _RadioMainView()
-    view.minimum_width = 999
+    view.is_enabled = False
     view.status_bar.message = "hi"
     view.radio.value = "b"
 
@@ -1530,7 +1785,7 @@ def test_save_and_load_state_round_trip_preserves_renderer_bindings(tmp_path: Pa
 
     fresh.load_state(filepath)
 
-    assert fresh.minimum_width == 999
+    assert not fresh.is_enabled
     assert fresh.status_bar.message == ""  # a passing message, which no timer would clear
     assert fresh.status_bar is status_bar_before
     assert fresh.radio.value == "b"
@@ -2050,7 +2305,7 @@ def test_reset_state_brings_back_a_newly_built_main_view_in_place() -> None:
     radio.values = {"b": "b", "c": "c"}  # drops "a", which clears the value
     radio.value = "c"
     note.text = "edited"
-    view.minimum_width = 1
+    view.is_enabled = False
     view.state_filepath = Path("old.study")
 
     view.reset_state()
@@ -2061,7 +2316,7 @@ def test_reset_state_brings_back_a_newly_built_main_view_in_place() -> None:
     assert radio.values == {"a": "a", "b": "b"}
     assert radio.value == "a"
     assert note.text == "initial note"
-    assert view.minimum_width == 720
+    assert view.is_enabled
     assert view.state_filepath is None
     assert view.title == "Study"  # frozen field untouched
     radio.value_changed.emit("b")  # connections survive the reset
@@ -2252,13 +2507,13 @@ def test_a_study_loads_and_resets_the_contents_but_not_the_layout_frame(tmp_path
 def test_load_state_failing_halfway_leaves_the_view_unchanged(tmp_path: Path) -> None:
     view = _StudyMainView()
     filepath = tmp_path / "bad.study"
-    # `minimum_width` is valid and applied before the timeout fails to convert
-    filepath.write_text('{"minimum_width": 1, "status_bar": {"timeout": "abc"}}')
+    # `is_enabled` is valid and applied before the file's path fails to convert
+    filepath.write_text('{"is_enabled": false, "state_filepath": 5}')
 
     with pytest.raises(InvalidStateError, match="doesn't match this application"):
         view.load_state(filepath)
 
-    assert view.minimum_width == 720
+    assert view.is_enabled
     assert view.state_filepath is None
 
 
@@ -2288,11 +2543,11 @@ def test_a_study_opens_with_required_main_view_arguments(tmp_path: Path) -> None
     assert view.number.value == 5
 
     bad_path = tmp_path / "bad.json"
-    bad_path.write_text('{"minimum_width": 1, "number": {"value": "not a number"}}')
+    bad_path.write_text('{"is_enabled": false, "number": {"value": "not a number"}}')
     with pytest.raises(InvalidStateError, match="doesn't match this application"):
         view.load_state(bad_path)
 
-    assert view.minimum_width == 720
+    assert view.is_enabled
     assert view.number.value == 5
     assert view.state_filepath == path
 
@@ -2307,13 +2562,13 @@ class _BrokenInitialView(MainView):
 
 def test_an_initial_view_build_error_is_not_reported_as_invalid_state(tmp_path: Path) -> None:
     path = tmp_path / "saved.json"
-    _BrokenInitialView(minimum_width=960).save_state(path)
+    _BrokenInitialView(is_enabled=False).save_state(path)
     view = _BrokenInitialView()
 
     with pytest.raises(TypeError, match="the app can't build its initial view"):
         view.load_state(path)
 
-    assert view.minimum_width == 720
+    assert view.is_enabled
     assert view.state_filepath is None
 
 

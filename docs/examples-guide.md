@@ -485,7 +485,8 @@ It shows:
   thread, where the views show it. A button cancels the jobs.
 - a configuration form with an [integer input](user-guide/widgets.md#integer-input) and a
   [slider](user-guide/widgets.md#slider).
-- a [progress bar](user-guide/widgets.md#progress-bar) of the tasks done.
+- a [progress bar](user-guide/widgets.md#progress-bar) of the tasks done. A study doesn't save
+  the bar: a callback of `loaded` counts it again from the metrics, which a study saves.
 - [metrics](user-guide/widgets.md#metric) that count the tasks. Once a run is over, they show how
   each count changed since the last run. More failed tasks shows red.
 - a [step chart](user-guide/charts.md#colors-fill-steps-and-height) of the tasks running over the
@@ -616,10 +617,11 @@ It shows:
   the sweep after the current run.
 - a form that checks the sweep before it starts, such as a wall thinner than the minimum
   radius.
-- a [progress bar](user-guide/widgets.md#progress-bar) of the runs written, and two
+- a [progress bar](user-guide/widgets.md#progress-bar) of the current sweep, and two
   [tabs](user-guide/organizing-the-window.md#tabs): a [line chart](user-guide/charts.md) of the
   runs, and a table of them.
-- the File menu, which saves and opens the runs with the views as a `.sweep` file.
+- the File menu, which saves and opens the runs with the views as a `.sweep` file. A study
+  doesn't save the progress bar: a callback of `loaded` shows the runs of the study opened on it.
 - a [French translation](user-guide/translation.md) and a Language menu. To start in
   French, add `--language fr`.
 

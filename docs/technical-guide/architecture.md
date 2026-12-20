@@ -304,17 +304,26 @@ be excluded:
   `threading.Timer`) are skipped automatically, and so are fields of a `DialogView`, a
   `LanguageMenu`, a `ThemeMenu` or `StatusZones`: what the app asks, how it shows, and what it
   does now are not study data.
-- Other fields that cannot be serialized, such as `Validator` fields, take the `OMIT`
-  metadata key.
-- A field that a study leaves out but a session keeps, such as the tab shown, takes `SESSION`
-  with `OMIT`. `save_reloaded_state` saves these fields apart from the study (`session_data`),
-  for a reload and for an idle web session. `load_reloaded_state` sets them back after the study
-  opens, and so after `loaded`, then emits `MainView.session_restored`. A view whose content no
-  field holds, such as a console's lines and their styles, gives it in `View._session_content`,
-  and shows it again in `View._load_session_content`. `session_data` walks the views of fields
-  only, not those of a list such as a `ListView`'s: the web keeps a session in memory while
-  those show what it would lose.
-- Text that the app's code sets, not the user, takes the `UI_TEXT` metadata key. See
+- Other fields that cannot be serialized, such as `Validator` fields, and the app's setup,
+  such as a shortcut or a number field's `decimals`, take the `OMIT` metadata key.
+- A field that a study leaves out but a session keeps, such as the tab shown, takes `SESSION` with
+  `OMIT`, and what the app shows now, such as a progress bar or a badge, `SESSION` with `UI_TEXT`.
+  `save_reloaded_state` saves these fields apart from the study (`session_data`), for a reload and
+  for an idle web session. `load_reloaded_state` sets the `UI_TEXT` ones back before the study opens
+  (`load_shown_session_data`), so that a callback of `loaded` shows them anew from the data, and the
+  others after it (`load_session_data`), so that the user's place wins. A `UI_TEXT` one whose
+  initial value the code changed takes the new value (`_without_code_edits`), and all of them go
+  back to what the app showed before when the study is dropped. A field that already shows the saved
+  value stays as it is: a text that follows the language stays one. Then it emits
+  `MainView.session_restored`. The app's setup is never `SESSION`: the session would set it after
+  the code, and hide a change of the code at a reload. A notification isn't `SESSION` either. The
+  session would show it again without the timer that removes it. A view whose content no field
+  holds, such as a console's lines and their styles, gives it in `View._session_content`, and shows
+  it again in `View._load_session_content`. `session_data` walks the views of fields only, not those
+  of a list such as a `ListView`'s: the web keeps a session in memory while those show what it would
+  lose.
+- Text that the app's code sets, not the user, takes the `UI_TEXT` metadata key, and so does
+  what the app shows now, such as a progress bar's `value`. See
   [Saving and loading state](../user-guide/building-views.md#saving-and-loading-state).
 - **A study read only before it changes.** A callback that isn't the user's, such as that of a job
   started with the study, leaves a study without unsaved changes so (`Jobs._keep_saved`). To know

@@ -23,6 +23,7 @@ from typing_extensions import override
 from composeui.core._views.base import (
     LOGGER,
     OMIT,
+    SESSION,
     UI_TEXT,
     LogType,
     View,
@@ -638,7 +639,11 @@ def _make(
 
 @define_view
 class ProgressBarView(View):
-    """How far a long task has gone, e.g. a computation working through its cases."""
+    """How far a long task has gone, e.g. a computation working through its cases.
+
+    A study doesn't save it: it shows the task that runs now. Open keeps it, New sets it back,
+    and a session keeps it.
+    """
 
     _renderer_key = "progress_bar"
 
@@ -647,10 +652,13 @@ class ProgressBarView(View):
             msg = f"Cannot set {type(self).__name__}.maximum to {maximum}: it must be positive."
             raise ValueError(msg)
 
+    # how far the app's task went, not study data: `UI_TEXT`, which New sets back
     #: steps done, from 0 to `maximum`; shown clamped to that range (see `clamp`)
-    value: int = attrs.field(default=0)
+    value: int = attrs.field(default=0, metadata={UI_TEXT: True, SESSION: True})
     #: steps the task takes; None while unknown, the bar then only showing that it runs
-    maximum: Optional[int] = attrs.field(default=100, validator=[_check_maximum])
+    maximum: Optional[int] = attrs.field(
+        default=100, validator=[_check_maximum], metadata={UI_TEXT: True, SESSION: True}
+    )
 
     @staticmethod
     def clamp(value: int, maximum: Optional[int]) -> int:
@@ -677,10 +685,10 @@ class DialogButtonView(ButtonView):
 
     #: how much the button stands out: the app's setup, not study data
     variant: ButtonVariant = attrs.field(default=ButtonVariant.SECONDARY, metadata={OMIT: True})
-    #: whether clicking it closes the dialog
-    closes: bool = attrs.field(default=False)
-    #: whether it runs the dialog's checks first, and waits for them to pass
-    checks: bool = attrs.field(default=True)
+    #: whether clicking it closes the dialog; the app's setup, not study data
+    closes: bool = attrs.field(default=False, metadata={OMIT: True})
+    #: whether it runs the dialog's checks first, and waits for them to pass; the app's setup
+    checks: bool = attrs.field(default=True, metadata={OMIT: True})
     #: set by its dialog: it checks, and a check fails, so it can't be pressed
     is_blocked: bool = attrs.field(default=False, init=False)
     #: its dialog's answer to a click, once the dialog is built; not the dialog, not a child

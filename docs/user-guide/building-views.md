@@ -706,8 +706,9 @@ main_view.status_bar.show_message("Saved")  # the zones stay shown
   `role` of a label gives its color. Set `is_visible` to `False` to hide a zone, such as the
   progress bar between two runs.
 - **A zone is not part of a study.** It shows what the app does now: a change of a zone is not an
-  unsaved change, and New and Open leave the zones as they are. An autosave restored, a web
-  session woken from disk, or a reload starts with the zones as the code builds them. To show a
+  unsaved change, and New and Open leave the zones as they are. An autosave restored starts with
+  the zones as the code builds them. A reload and a web session woken from disk too, except a
+  zone's progress bar, which the session keeps. To show a
   zone about the study opened, set it in a callback of `loaded`
   (see [Saving and loading state](#saving-and-loading-state)).
 - **A value that changes on its own,** such as the memory used or the duration of a run: measure it
@@ -983,14 +984,33 @@ otherwise:
 - **Navigation:** the [page](organizing-the-window.md#pages) and the
   [tab](organizing-the-window.md#tabs) shown, and an open
   [dialog](organizing-the-window.md#dialogs).
-- **Layout:** the sizes of [resizable panes](organizing-the-window.md#resizable-panes), and whether
-  the [sidebar](organizing-the-window.md#sidebar) is retracted.
-- **The app's setup:** class variables, the `variant` of a [button](widgets.md#buttons), the
-  `is_filled` of a [slider](widgets.md#slider), the `icon` of an
-  [action](organizing-the-window.md#toolbars), the `extensions` of a
-  [file path input](widgets.md#file-path-input), and the `cell_widgets` and `cell_styles` of
-  a [table](tables.md#a-table-of-records). The `header_groups` and `row_headers` of a table
-  are `UI_TEXT`: New sets them back.
+- **Layout:** the sizes of [resizable panes](organizing-the-window.md#resizable-panes), whether
+  the [sidebar](organizing-the-window.md#sidebar) is retracted, and whether an
+  [expander](widgets.md#expander) is open.
+- **The app's setup:** class variables, and what the app's code gives the views:
+  - the minimum size of the window (`minimum_width`, `minimum_height`), and the `timeout` of
+    the status bar's messages;
+  - the `icon`, `shortcut`, `is_checkable` and `data` of an
+    [action](organizing-the-window.md#toolbars). A study saves whether it is checked;
+  - the `variant` of a [button](widgets.md#buttons), and whether a
+    [dialog's button](organizing-the-window.md#buttons-and-checks-of-a-dialog) closes the
+    dialog or checks it first;
+  - the `is_filled` of a [slider](widgets.md#slider), the `decimals` of a decimal number field
+    (`FloatInputView`), the `extensions` and `has_reload` of a
+    [file path input](widgets.md#file-path-input), the `route` and `query` of a
+    [link](organizing-the-window.md#links-between-pages), and the `delta_format` and `better` of
+    a [metric](widgets.md#metric);
+  - the `cell_widgets` and `cell_styles` of a [table](tables.md#a-table-of-records). A study
+    saves a table's `selection_mode`, and for a `TableView` its `sortable_columns` and
+    `filterable_columns`: Open checks the study's selection, sort and filters against them. A
+    table of records takes these columns from its `columns`, not from the study.
+
+  The `header_groups` and `row_headers` of a table are `UI_TEXT`: New sets them back.
+- **What the app shows now:** the `value` and `maximum` of a
+  [progress bar](widgets.md#progress-bar), the `badge` of a [tab](organizing-the-window.md#tabs)
+  or of a [page](organizing-the-window.md#pages), and a `NotificationBar` that the app adds to a
+  view of its own. They are `UI_TEXT`: Open keeps them, and New sets them back, except a page's
+  badge, which New keeps. For the main view's notification, see [Notifications](#notifications).
 - **The `icon` of a [tree node](widgets.md#tree):** a study holds the nodes, but not their
   icons. Open replaces the nodes, so they show no icon. Set the icons again in a callback of
   `loaded`. New sets the nodes back, with their icons.
@@ -1006,14 +1026,25 @@ otherwise:
 A session keeps some of this as it's saved and opened again: on a
 [reload](running-the-app.md#reloading-the-app-on-a-change), and on the web while it's idle
 (`session_idle`, see
-[Serve the app to other users](running-the-app.md#serve-the-app-to-other-users)). It keeps the tab
-shown, the sizes of the panes, whether the sidebar is retracted, the text typed in the search of a
-check list or a multi-combobox, a chart's `region` and `drag_mode`, and the files of an
-[upload view](widgets.md#file-upload). These fields are tagged `SESSION`, with `OMIT`. It also
-keeps the text of a [console](widgets.md#console), with its colors. It keeps none of these in
-the views of a [list of views](organizing-the-window.md#a-list-of-views). Tag a field of your
-own views the same way, for where the user is rather than their data:
-`attrs.field(default=0, metadata={OMIT: True, SESSION: True})`.
+[Serve the app to other users](running-the-app.md#serve-the-app-to-other-users)):
+
+- **Where the user is:** the tab shown, the sizes of the panes, whether the sidebar is retracted
+  and an expander open, the text typed in the search of a check list or a multi-combobox, a
+  chart's `region` and `drag_mode`, and the files of an [upload view](widgets.md#file-upload).
+  These fields are tagged `SESSION`, with `OMIT`. The session sets them after `loaded`: the
+  user's place wins over what a callback of `loaded` sets.
+- **What the app shows now:** the progress bars, and the badges of tabs and pages. These fields
+  are tagged `SESSION`, with `UI_TEXT`. The session sets them before `loaded`: a callback of
+  `loaded` that shows them again from the data, which may have changed meanwhile, wins.
+- **The text of a [console](widgets.md#console),** with its colors.
+
+It keeps no notification, which would come back without the timer that removes it, and none of
+the app's setup, which the app's code gives again: a change of the code shows at the next
+reload. It keeps nothing in the views of a
+[list of views](organizing-the-window.md#a-list-of-views). Tag a field of your own views for
+where the user is rather than their data:
+`attrs.field(default=0, metadata={OMIT: True, SESSION: True})`. For what the app shows now, such
+as a count of its own: `attrs.field(default=0, metadata={UI_TEXT: True, SESSION: True})`.
 
 The main view emits `loaded` once the views and the model's data are in place: once as the
 app starts, after its setup, with the study that `-f FILE` opens or with a new one, then
@@ -1072,8 +1103,9 @@ so a callback connected only to those does not run. On New and Open, a model rea
 The app's own command-line options apply after `loaded` (see
 [Command-line options of your own](#command-line-options-of-your-own)).
 
-When a session opens again where the user left it, the main view emits `loaded` before the
-`SESSION` fields are set, and then `session_restored` after them. This happens on a
+When a session opens again where the user left it, the session first sets what the app showed,
+such as the progress bars and the badges. Then the main view emits `loaded`. Then the session
+sets where the user is, and the main view emits `session_restored`. This happens on a
 [reload](running-the-app.md#reloading-the-app-on-a-change), and when a web session comes back
 from disk: after `session_idle`, or after a restart with `session_folder`.
 `state_filepath` is set again before `session_restored` too. Connect `session_restored` to give

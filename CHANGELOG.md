@@ -18,7 +18,8 @@ backends' modules included, can change in any release without an entry here.
 - A router lists its pages in the sidebar, grouped in sections, with
   `navigation = PageNavigation.SIDE_LIST` and each page's `page_section`, on every backend. The
   main view needs a `SidebarView`. A page's `badge`, such as a count, shows after its title, in a
-  toolbar or a side list.
+  toolbar or a side list. A study doesn't save the badge: New and Open leave it as it is, and a
+  reload and an idle web session keep it.
 - `TextEditorView.can_enlarge` lets the user enlarge a text editor to the whole window, to read or
   edit a long file, then put it back. In the text, the first Escape keeps its role, and a second
   Escape puts the editor back.
@@ -96,9 +97,24 @@ backends' modules included, can change in any release without an entry here.
   build, such as a `MainView()` made in a callback, gets a `ServiceError`: start the job from the
   app's main view. On the web and in a test, a call made before the app runs waits for its start,
   where it raised a `ServiceError`.
-- A study no longer saves the `variant` of a button, a download button, a menu button, or a dialog
-  button, nor the `is_filled` of a slider: the app's code sets them. A study saved before opens
-  with the app's own values.
+- **Breaking:** a study no longer saves the app's setup, which the app's code sets. For a button:
+  the `variant` of a button, a download button, a menu button, or a dialog button, and whether a
+  dialog's button closes or checks. For the window: its minimum size, the status bar's
+  `timeout`, and an action's `shortcut`, `is_checkable` and `data`. For the other views: the
+  `is_filled` of a slider, the `has_reload` of a file path input, the `decimals` of a
+  `FloatInputView`, a link's `route` and `query`, and a metric's `delta_format`. A study saved
+  before opens with the app's own values, and New keeps them. A reload and an idle web session
+  take them from the app's code too, so a change of the code shows at the next reload. An app
+  that sets one of them from the study's data, such as a link's `query`, sets it again in a
+  callback of `loaded`: Open keeps the previous value, and a reload gives the code's.
+- A study no longer saves whether an expander is open: it is layout, as the sizes of the panes
+  are. New and Open leave it as it is, and a reload and an idle web session keep it.
+- **Breaking:** a study no longer saves a progress bar's `value` and `maximum`, the `badge` of a
+  tab, or a notification bar other than the main view's: Open keeps them, and New sets them
+  back. An app that shows a study's data in one of them, such as a count of saved runs in a
+  badge, sets it again in a callback of `loaded`. A reload and an idle web session keep the
+  progress bars and the badges, and set them before `loaded`, whose callbacks show them anew.
+  They don't keep a notification, which would come back without the timer that removes it.
 
 ### Fixed
 

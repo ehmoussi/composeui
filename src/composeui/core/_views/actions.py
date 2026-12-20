@@ -58,9 +58,12 @@ class ActionView(View):
     #: an image file's path; set by the app, not study data: never saved, loaded or
     #: reset (the web backend serves the file, so a study must not name one)
     icon: Optional[str] = attrs.field(default=None, metadata={OMIT: True})
-    data: Any = attrs.field(default=None)
-    shortcut: Optional[str] = attrs.field(default=None)
-    is_checkable: bool = attrs.field(default=False)
+    #: what the app attaches to the action; set by the app, not study data
+    data: Any = attrs.field(default=None, metadata={OMIT: True})
+    #: the key that triggers it, e.g. "Ctrl+R"; the app's setup, not study data
+    shortcut: Optional[str] = attrs.field(default=None, metadata={OMIT: True})
+    #: whether it toggles `is_checked`; the app's setup, not study data
+    is_checkable: bool = attrs.field(default=False, metadata={OMIT: True})
     is_checked: bool = attrs.field(default=False)
 
     triggered: SignalNoArgs = attrs.Factory(SignalNoArgs)

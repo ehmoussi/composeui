@@ -269,16 +269,16 @@ def test_a_reload_that_cannot_build_its_initial_view_restores_the_language(
 def test_a_reload_save_keeps_the_snapshot_if_the_initial_view_cannot_be_built(
     tmp_path: Path,
 ) -> None:
-    previous = MainView(minimum_width=800)
+    previous = MainView(is_enabled=False)
     save_reloaded_state(previous, None, tmp_path)
 
     with pytest.raises(TypeError, match="the app can't build its initial view"):
-        save_reloaded_state(_UnbuildableInitialView(minimum_width=900), None, tmp_path)
+        save_reloaded_state(_UnbuildableInitialView(), None, tmp_path)
 
     reloaded = MainView()
     load_reloaded_state(reloaded, None, tmp_path)
 
-    assert reloaded.minimum_width == 800
+    assert not reloaded.is_enabled
 
 
 @define_view

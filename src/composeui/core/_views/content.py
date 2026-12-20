@@ -122,7 +122,8 @@ class StatusBar(View):
     #: a passing message, not study data: no load brings it back without its timer
     message: str = attrs.field(default="", metadata={OMIT: True})
     message_changed: Signal[str] = attrs.Factory(Signal[str])
-    timeout: float = attrs.field(default=3.0)
+    #: the seconds a message stays; the app's setup, not study data
+    timeout: float = attrs.field(default=3.0, metadata={OMIT: True})
     _timer: _MessageTimer = attrs.field(
         factory=_MessageTimer, init=False, repr=False, eq=False, metadata={OMIT: True}
     )
@@ -183,15 +184,17 @@ class NotificationBar(View):
     `MainView.notify` shows one, e.g. why a file can't be saved, and `clear` removes it.
     A message replaces the one shown. An information goes after `timeout` seconds; a
     warning or an error stays until the user closes it (`closed`), or the app clears it.
-    Not saved with a study: a New or an Open keeps it.
+    A study doesn't save it, and an Open keeps it. New keeps the main view's bar, and clears
+    another one.
     """
 
     _renderer_key = "notification_bar"
 
-    message: str = attrs.field(default="")
-    kind: LogType = attrs.field(default=LogType.INFO)
+    # the app's message, not study data: `UI_TEXT`, which New sets back
+    message: str = attrs.field(default="", metadata={UI_TEXT: True})
+    kind: LogType = attrs.field(default=LogType.INFO, metadata={UI_TEXT: True})
     #: the seconds an information stays; 0 keeps it until closed
-    timeout: float = attrs.field(default=5.0)
+    timeout: float = attrs.field(default=5.0, metadata={UI_TEXT: True})
     #: the name of the close button, which screen readers say
     close_text: str = attrs.field(default=T("Close"), metadata={UI_TEXT: True})
     #: the user closed the message, never emitted when the app clears it
@@ -1039,8 +1042,11 @@ class MetricView(View):
     delta: Optional[float] = attrs.field(default=None)
     #: after the change in its badge, e.g. "since yesterday"
     delta_text: str = attrs.field(default="", metadata={UI_TEXT: True})
-    #: Python number format for the change's magnitude, e.g. ".1f" or ".1%"
-    delta_format: str = attrs.field(default=".15g", validator=[_check_delta_format])
+    #: Python number format for the change's magnitude, e.g. ".1f" or ".1%"; the app's setup,
+    #: not study data
+    delta_format: str = attrs.field(
+        default=".15g", validator=[_check_delta_format], metadata={OMIT: True}
+    )
     #: which way the figure is better: a change that way is green; left out of a study
     better: Better = attrs.field(default=Better.HIGHER, metadata={OMIT: True})
 

@@ -93,12 +93,14 @@ FILL = "fill"
 #: Field metadata key for a view field of a `GridView`: its cell, a `GridPosition` (or a
 #: tuple of its values)
 GRID_POSITION = "grid_position"
-#: Field metadata key for text the user reads rather than enters (labels, titles...): it
-#: belongs to the app's code and language, not to a study, so it's never saved or loaded
+#: Field metadata key for what the app's code shows rather than what the user enters: text
+#: (labels, titles...), and what the app shows now, such as a progress bar's value. It belongs
+#: to the app, not to a study: never saved or loaded, and New sets it back
 UI_TEXT = "ui_text"
-#: Field metadata key for a field left out of a study (`OMIT`) that a session keeps when it
-#: is saved and opened again, idle on the web (`WebSettings.session_idle`) or across a
-#: ``--reload``: where the user is, such as the tab shown, not study data
+#: Field metadata key for a field left out of a study (`OMIT` or `UI_TEXT`) that a session
+#: keeps when it is saved and opened again, idle on the web (`WebSettings.session_idle`) or
+#: across a ``--reload``: where the user is, such as the tab shown, or what the app shows now,
+#: such as a progress bar, not study data
 SESSION = "session"
 #: Field metadata key for a private field that holds an app's data, not the view's text: a
 #: change of language leaves it as it is

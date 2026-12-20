@@ -561,6 +561,9 @@ class WebSession(RenderTarget):
     def can_hibernate(self) -> bool:
         """Tell whether `save_to` and `open_saved` give the session back as it is now.
 
+        But for the app's setup, such as a link's `query`, which the app's code gives again, and
+        a notification, which would come back without its timer.
+
         Not while it's at work: a job, a file the page hasn't fetched, a long request. Nor
         while it shows what its views' state and its model's data don't hold: a dialog's
         question, a large table's source given since `loaded` or `session_restored`, a

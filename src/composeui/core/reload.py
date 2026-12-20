@@ -30,7 +30,13 @@ from typing import TYPE_CHECKING, Any
 
 from composeui.core._files import hold_scratch, scratch_directory
 from composeui.core._views.base import made_signal
-from composeui.core._views.main import _RELOADED_STATE, load_session_data, session_data
+from composeui.core._views.main import (
+    _RELOADED_STATE,
+    load_session_data,
+    load_shown_session_data,
+    session_data,
+    shown_session_values,
+)
 from composeui.core.jobs import starting_study
 from composeui.core.model import InvalidStateError
 from composeui.core.study import open_study, save_study
@@ -290,13 +296,17 @@ def save_reloaded_state(
         # what Save compares the user's file with: not changed by this scratch save
         "study_file": study_file,
         "language": main_view.language,
-        # where the user is, e.g. the tab shown, which a study doesn't hold
+        # where the user is, e.g. the tab shown, and what the app shows, which a study
+        # doesn't hold
         "views": session_data(main_view),
     }
     if code_edits:
         # built now, while it's still the previous code: what its fields start as, for its
         # own browser and user, as the process that opens it builds them
-        session["initial"] = main_view._initial_view().state_data()  # noqa: SLF001 (the view's own browser and user)
+        initial = main_view._initial_view()  # noqa: SLF001 (the view's own browser and user)
+        session["initial"] = initial.state_data()
+        # what the app shows starts as the code says too, e.g. a progress bar's `maximum`
+        session["initial_views"] = session_data(initial)
     # Prepare the session first so a build or serialization error leaves the old save intact.
     session_text = json.dumps(session)
     save_study(main_view, model, directory / _STUDY_NAME)
@@ -318,9 +328,10 @@ def load_reloaded_state(
     """Open the state the previous run saved, if any and if it still fits the app.
 
     From `directory`, else the one the supervisor shares with the app. A field whose initial
-    value changed in the code takes the new value, not the one saved. The main view emits
-    `loaded` as the study opens, then `session_restored` once its other fields are set
-    again, after `before_restored`.
+    value changed in the code takes the new value, not the one saved. What the app showed,
+    such as a progress bar, is set again first, so that a callback of `loaded` can show it
+    anew. The main view emits `loaded` as the study opens, then `session_restored` once the
+    user's place is set again, after `before_restored`.
     """
     directory = _state_directory() if directory is None else directory
     if not (directory / _STUDY_NAME).exists():
@@ -330,16 +341,24 @@ def load_reloaded_state(
     # built as `save_reloaded_state` builds it, not `main_view`, which a function may have
     # filled: the two would differ with no edit, and the user's values be lost. For the
     # browser and user of `main_view`, which the web's request that opens it gives
-    code_state = (
-        json.loads(json.dumps(main_view.build_initial_view().state_data()))
-        if isinstance(previous_code_state, dict)
-        else {}
-    )
+    initial = main_view.build_initial_view() if isinstance(previous_code_state, dict) else None
+    code_state = {} if initial is None else json.loads(json.dumps(initial.state_data()))
     language = main_view.language
+    # what the app shows as it starts, e.g. from `loaded`, in its language: back if the study
+    # is dropped
+    restore_shown = shown_session_values(main_view)
     # first: the study's text was saved in it
     saved_language = session.get("language")
     if isinstance(saved_language, str) and saved_language != language:
         main_view.set_language(saved_language)
+    views = session.get("views")
+    views = views if isinstance(views, dict) else {}
+    # before the study: `loaded` may show them again from data changed meanwhile
+    # as JSON gives them, as the session's
+    code_views = {} if initial is None else json.loads(json.dumps(session_data(initial)))
+    load_shown_session_data(
+        main_view, _without_code_edits(views, session.get("initial_views"), code_views)
+    )
     token = _RELOADED_STATE.set(
         lambda state: _with_code_edits(state, previous_code_state, code_state)
     )
@@ -351,6 +370,8 @@ def load_reloaded_state(
         if not isinstance(error, InvalidStateError):
             raise
         LOGGER.warning("The state of the previous run is dropped: %s", error)
+        # the session starts anew: what the app showed of that state goes too
+        restore_shown()
         return
     finally:
         _RELOADED_STATE.reset(token)
@@ -365,9 +386,7 @@ def load_reloaded_state(
         and isinstance(study_file[1], int)
         else None
     )
-    views = session.get("views")
-    if isinstance(views, dict):
-        load_session_data(main_view, views)
+    load_session_data(main_view, views)
     if before_restored is not None:
         before_restored()
     if made_signal(main_view, "session_restored") is not None:  # else none sets anything
@@ -378,6 +397,24 @@ def load_reloaded_state(
         main_view._mark_saved()  # noqa: SLF001 (as `open_study` does after `loaded`)
     if session.get("unsaved") is True:
         main_view._mark_unsaved()  # noqa: SLF001 (the study opened is the scratch save's)
+
+
+def _without_code_edits(
+    views: dict[str, Any], previous: Any, code: dict[str, Any]
+) -> dict[str, Any]:
+    """Get the session's `views`, but the fields whose initial value the code changed.
+
+    `previous` is what a new main view of the previous code had, `code` what one of the
+    changed code has, both by path as `session_data` gives them: such a field keeps the new
+    code's value.
+    """
+    if not isinstance(previous, dict):  # the session is missing or damaged, e.g. by a crash
+        return views
+    return {
+        path: value
+        for path, value in views.items()
+        if path not in previous or path not in code or previous[path] == code[path]
+    }
 
 
 def _with_code_edits(saved: dict[str, Any], previous: Any, code: dict[str, Any]) -> dict[str, Any]:
