@@ -19,6 +19,7 @@ not in the package: run them from a clone of the repository (see
 ## Pages of this guide
 
 - [Core concepts](user-guide/core-concepts.md)
+  - [One import for the whole API](user-guide/core-concepts.md#one-import-for-the-whole-api)
   - [How ComposeUI maps to MVVM](user-guide/core-concepts.md#how-composeui-maps-to-mvvm)
   - [Views are reactive](user-guide/core-concepts.md#views-are-reactive)
   - [Signals inject arguments](user-guide/core-concepts.md#signals-inject-arguments)

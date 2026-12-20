@@ -23,6 +23,38 @@ A backend leaves out a view that it cannot show, such as a `MapView` on Textual.
 logs a warning once per backend and renderer key. See
 [Adapt the views to the backend](running-the-app.md#adapt-the-views-to-the-backend).
 
+## One import for the whole API
+
+Import the package once, as `cui`, and write each name of the API after it:
+
+```python
+from __future__ import annotations
+
+import composeui as cui
+
+
+@cui.define_view
+class OrderView(cui.VerticalView):
+    place: cui.ButtonView = cui.child(cui.ButtonView, text="Place the order")
+```
+
+`composeui` holds the public names of the modules of `composeui.core` that apps use, such as
+`composeui.core.view` and `composeui.core.application`. The others stay in their module,
+such as `composeui.core.renderer` for a package that adds renderers. The two forms give the
+same objects: `cui.FormView` is `composeui.core.view.FormView`. The
+[API reference](../api/index.md) documents each name in its module. Type checkers see the
+names of `cui` with their types, so `cui.FormVeiw` is an error.
+
+A view's fields are typed with names that `attrs` reads when the class is built. If your app
+uses Ruff's `TC` rules, tell Ruff that `define_view` reads its annotations at run time.
+Otherwise Ruff asks you to move an import that only an annotation uses into an
+`if TYPE_CHECKING:` block, and the view then fails to build:
+
+```toml
+[tool.ruff.lint.flake8-type-checking]
+runtime-evaluated-decorators = ["composeui.define_view", "composeui.define_csv_row"]
+```
+
 ## How ComposeUI maps to MVVM
 
 ComposeUI follows the Model-View-ViewModel pattern, but its names are not the usual ones:
@@ -90,7 +122,7 @@ callback asks for `view`, `main_view`, or `model`, it gets them:
 
 ```python
 # `main_view` is injected automatically because it's a requested parameter.
-def _on_name_changed(self, text: str, *, main_view: MainView) -> None:
+def _on_name_changed(self, text: str, *, main_view: cui.MainView) -> None:
     main_view.status_bar.show_message(f"Hello, {text}!" if text else "")
 ```
 
@@ -98,11 +130,11 @@ With `signal.connect`, `view` is the view that owns the signal. It is available 
 app is built:
 
 ```python
-from composeui.core.view import ButtonView
+import composeui as cui
 
-button = ButtonView(text="Click")
+button = cui.ButtonView(text="Click")
 
-def on_click(*, view: ButtonView) -> None:
+def on_click(*, view: cui.ButtonView) -> None:
     view.text = "Clicked"
 
 button.clicked.connect(on_click)

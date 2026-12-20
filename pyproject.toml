@@ -300,6 +300,10 @@ runtime-evaluated-decorators = [
     "attrs.frozen",
     "composeui.core._views.base.define_view",
     "composeui.core.sqlitemodel.define_csv_row",
+    # ruff doesn't follow a name that a module imports from another
+    "composeui.core.view.define_view",
+    "composeui.define_view",
+    "composeui.define_csv_row",
 ]
 
 [tool.ruff.lint.isort]
@@ -312,6 +316,8 @@ keep-runtime-typing = true
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["PLR2004"]
+# the package gives the names of `composeui.core` modules, which list them in `__all__`
+"src/composeui/__init__.py" = ["F403"]
 # the frame helpers import Narwhals in each function: at module level, it adds 85 ms to the
 # start of every app that loads them, also one that shows no frame
 "src/composeui/core/{dashboard,dataframesource}.py" = ["PLC0415"]

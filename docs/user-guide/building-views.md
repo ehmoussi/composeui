@@ -9,20 +9,7 @@ from typing import Optional
 
 from attrs import Factory
 
-from composeui.core.application import run
-from composeui.core.view import (
-    Align,
-    ButtonView,
-    FormView,
-    HorizontalView,
-    FormCheckBoxView,
-    FormComboBoxView,
-    FormFloatInputView,
-    FormInputView,
-    MainView,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
 class Material(enum.Enum):
@@ -30,8 +17,8 @@ class Material(enum.Enum):
     COPPER = "Copper"
 
 
-@define_view
-class NameRow(FormInputView):
+@cui.define_view
+class NameRow(cui.FormInputView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.set_validator(self._check_name, self.text_edited)
@@ -41,28 +28,28 @@ class NameRow(FormInputView):
         return "A name is required" if self.text == "" else None
 
 
-@define_view
-class PipeForm(FormView):
-    name: NameRow = child(NameRow, label="Name")
-    radius: FormFloatInputView = child(FormFloatInputView, label="Radius", minimum=0)
-    material: FormComboBoxView[Material] = child(
-        FormComboBoxView,
+@cui.define_view
+class PipeForm(cui.FormView):
+    name: NameRow = cui.child(NameRow, label="Name")
+    radius: cui.FormFloatInputView = cui.child(cui.FormFloatInputView, label="Radius", minimum=0)
+    material: cui.FormComboBoxView[Material] = cui.child(
+        cui.FormComboBoxView,
         label="Material",
         values={material.value: material for material in Material},
         value=Material.STEEL,
     )
-    insulated: FormCheckBoxView = child(FormCheckBoxView, label="Insulated")
+    insulated: cui.FormCheckBoxView = cui.child(cui.FormCheckBoxView, label="Insulated")
 
 
-@define_view
-class FormButtons(HorizontalView):
-    align = Align.END
+@cui.define_view
+class FormButtons(cui.HorizontalView):
+    align = cui.Align.END
 
-    validate: ButtonView = child(ButtonView, text="Validate")
+    validate: cui.ButtonView = cui.child(cui.ButtonView, text="Validate")
 
 
-@define_view
-class PipeMainView(MainView):
+@cui.define_view
+class PipeMainView(cui.MainView):
     app_title = "Pipes"
     extension = ".pipe"
 
@@ -80,7 +67,7 @@ class PipeMainView(MainView):
 
 
 if __name__ == "__main__":
-    run(PipeMainView)
+    cui.run(PipeMainView)
 ```
 
 ## Define a view
@@ -93,8 +80,8 @@ if __name__ == "__main__":
 - **`__attrs_post_init__` wires the view once it is built.** Call
   `super().__attrs_post_init__()` first, then set values and connect signals.
 - **`T("...")` and `self.tr("...")` mark a text for translation.** Later examples of this
-  guide write their text so, for example `Column("radius", T("Radius"))`. Import `T` from
-  `composeui.core.view`. Until the app has catalogs, the text shows as written. See
+  guide write their text so, for example `cui.Column("radius", cui.T("Radius"))`. Until the
+  app has catalogs, the text shows as written. See
   [Translating the app](translation.md).
 
 ## `child` or `Factory`
@@ -163,17 +150,17 @@ for no border.
 | ![The Results frame contains the No results yet label](../images/guide/frame-qt.png) | ![The terminal border labels the Results group](../images/guide/frame-textual.png) | ![The Results legend labels the No results yet content](../images/guide/frame-web.png) |
 
 ```python
-from composeui.core.view import T, Frame, LabelView, MainView, VerticalView, child, define_view
+import composeui as cui
 
 
-@define_view
-class ResultsView(VerticalView):
-    summary: LabelView = child(LabelView, text=T("No results yet"))
+@cui.define_view
+class ResultsView(cui.VerticalView):
+    summary: cui.LabelView = cui.child(cui.LabelView, text=cui.T("No results yet"))
 
 
-@define_view
-class ReportView(MainView):
-    results: ResultsView = child(ResultsView, frame=Frame(title=T("Results")))
+@cui.define_view
+class ReportView(cui.MainView):
+    results: ResultsView = cui.child(ResultsView, frame=cui.Frame(title=cui.T("Results")))
 ```
 
 Set the frame when you build the layout. A study does not save or restore it. A title marked
@@ -183,9 +170,9 @@ Give the frame a `Tone` to tint its border and its background with a color of th
 example around an error and a button that goes to it in the log:
 
 ```python
-from composeui.core.view import Frame, Tone
+import composeui as cui
 
-error: ErrorView = child(ErrorView, frame=Frame(title=T("Error"), tone=Tone.ERROR))
+error: ErrorView = cui.child(ErrorView, frame=cui.Frame(title=cui.T("Error"), tone=cui.Tone.ERROR))
 ```
 
 The tones are `NEUTRAL` (gray), `INFO`, `SUCCESS`, `WARNING`, and `ERROR`, as for a table
@@ -234,13 +221,13 @@ buttons:
 ```python
 import attrs
 
-from composeui.core.view import FILL, ButtonView, ConsoleView, MainView, child, define_view
+import composeui as cui
 
 
-@define_view
-class RunView(MainView):
-    run: ButtonView = child(ButtonView, text="Run")
-    log: ConsoleView = attrs.field(factory=ConsoleView, metadata={FILL: True})
+@cui.define_view
+class RunView(cui.MainView):
+    run: cui.ButtonView = cui.child(cui.ButtonView, text="Run")
+    log: cui.ConsoleView = attrs.field(factory=cui.ConsoleView, metadata={cui.FILL: True})
 ```
 
 - **Where.** `FILL` applies to a field of a main view, a page, a tab, or a `VerticalView`, at
@@ -278,34 +265,24 @@ outcome:
 ```python
 import attrs
 
-from composeui.core.view import (
-    FILL,
-    ConsoleView,
-    HorizontalView,
-    LabelView,
-    MainView,
-    TableView,
-    VerticalView,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
-@define_view
-class ChosenRun(VerticalView):
-    outcome: LabelView = child(LabelView, text="Finished")
-    log: ConsoleView = attrs.field(factory=ConsoleView, metadata={FILL: True})
+@cui.define_view
+class ChosenRun(cui.VerticalView):
+    outcome: cui.LabelView = cui.child(cui.LabelView, text="Finished")
+    log: cui.ConsoleView = attrs.field(factory=cui.ConsoleView, metadata={cui.FILL: True})
 
 
-@define_view
-class RunsRow(HorizontalView):
-    runs: TableView = child(TableView, headers=["Run"])
-    run: ChosenRun = attrs.field(factory=ChosenRun, metadata={FILL: True})
+@cui.define_view
+class RunsRow(cui.HorizontalView):
+    runs: cui.TableView = cui.child(cui.TableView, headers=["Run"])
+    run: ChosenRun = attrs.field(factory=ChosenRun, metadata={cui.FILL: True})
 
 
-@define_view
-class RunsView(MainView):
-    row: RunsRow = attrs.field(factory=RunsRow, metadata={FILL: True})
+@cui.define_view
+class RunsView(cui.MainView):
+    row: RunsRow = attrs.field(factory=RunsRow, metadata={cui.FILL: True})
 ```
 
 ### Enlarge a view
@@ -314,13 +291,13 @@ Set `can_enlarge=True` to let the user enlarge a view to the whole window, then 
 for example a chart to read its points:
 
 ```python
-from composeui.core.view import ChartView, MainView, TableView, child, define_view
+import composeui as cui
 
 
-@define_view
-class ResultsView(MainView):
-    table: TableView = child(TableView, headers=["Run", "Status"])
-    chart: ChartView = child(ChartView, title="Pressure", can_enlarge=True)
+@cui.define_view
+class ResultsView(cui.MainView):
+    table: cui.TableView = cui.child(cui.TableView, headers=["Run", "Status"])
+    chart: cui.ChartView = cui.child(cui.ChartView, title="Pressure", can_enlarge=True)
 ```
 
 - **Which views.** A `ChartView`, a `PieChartView`, a `HeatmapView`, a `TableView`, a
@@ -355,15 +332,17 @@ Drawn again while a dialog is open over it, the view goes back to its place, und
 Set `tooltip` to explain a view while the pointer rests on it, for example what a button does:
 
 ```python
-from composeui.core.view import ButtonView, FormFloatInputView, MainView, child, define_view
+import composeui as cui
 
 
-@define_view
-class SolverView(MainView):
-    mesh_size: FormFloatInputView = child(
-        FormFloatInputView, label="Mesh size", tooltip="The length of an element's edge"
+@cui.define_view
+class SolverView(cui.MainView):
+    mesh_size: cui.FormFloatInputView = cui.child(
+        cui.FormFloatInputView, label="Mesh size", tooltip="The length of an element's edge"
     )
-    run: ButtonView = child(ButtonView, text="Run", tooltip="Run the solver on the mesh")
+    run: cui.ButtonView = cui.child(
+        cui.ButtonView, text="Run", tooltip="Run the solver on the mesh"
+    )
 ```
 
 - **Every view.** `tooltip` is a field of each view, empty by default. Set it again to change
@@ -482,22 +461,16 @@ A `FloatInputView` or an `IntInputView` shows its `unit` in the field, at its ri
 "MHz" or "°C". Their row views have it too:
 
 ```python
-from composeui.core.view import (
-    FormView,
-    FormFloatInputView,
-    FormIntInputView,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
-@define_view
-class AntennaForm(FormView):
-    frequency: FormFloatInputView = child(
-        FormFloatInputView, label="Frequency", unit="MHz", value=868.0
+@cui.define_view
+class AntennaForm(cui.FormView):
+    frequency: cui.FormFloatInputView = cui.child(
+        cui.FormFloatInputView, label="Frequency", unit="MHz", value=868.0
     )
-    azimuth: FormIntInputView = child(
-        FormIntInputView, label="Azimuth", unit="°", minimum=0, maximum=359
+    azimuth: cui.FormIntInputView = cui.child(
+        cui.FormIntInputView, label="Azimuth", unit="°", minimum=0, maximum=359
     )
 ```
 
@@ -525,30 +498,23 @@ A `RadioGroupView` and a `CheckListView` lay out their choices as their `orienta
 Their row views have it too:
 
 ```python
-from composeui.core.view import (
-    FormCheckListView,
-    FormRadioGroupView,
-    Orientation,
-    VerticalView,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
-@define_view
-class MeshForm(VerticalView):
-    element: FormRadioGroupView[str] = child(
-        FormRadioGroupView,
+@cui.define_view
+class MeshForm(cui.VerticalView):
+    element: cui.FormRadioGroupView[str] = cui.child(
+        cui.FormRadioGroupView,
         label="Element",
         values={"Linear": "linear", "Quadratic": "quadratic"},
         value="linear",
-        orientation=Orientation.VERTICAL,
+        orientation=cui.Orientation.VERTICAL,
     )
-    groups: FormCheckListView[str] = child(
-        FormCheckListView,
+    groups: cui.FormCheckListView[str] = cui.child(
+        cui.FormCheckListView,
         label="Groups",
         values={"Inlet": "inlet", "Outlet": "outlet", "Wall": "wall"},
-        orientation=Orientation.HORIZONTAL,
+        orientation=cui.Orientation.HORIZONTAL,
     )
 ```
 
@@ -672,27 +638,19 @@ the date of the last run, or the progress of a computation. The view fields of a
 are the zones, in the order of the fields. Make it a field of the main view, as a `ToolBar`:
 
 ```python
-from composeui.core.view import (
-    LabelView,
-    MainView,
-    ProgressBarView,
-    StatusZones,
-    TextRole,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
-@define_view
-class RunZones(StatusZones):
-    state: LabelView = child(LabelView, text="● Ready", role=TextRole.SUCCESS)
-    last_run: LabelView = child(LabelView, text="No run yet", role=TextRole.MUTED)
-    progress: ProgressBarView = child(ProgressBarView)
+@cui.define_view
+class RunZones(cui.StatusZones):
+    state: cui.LabelView = cui.child(cui.LabelView, text="● Ready", role=cui.TextRole.SUCCESS)
+    last_run: cui.LabelView = cui.child(cui.LabelView, text="No run yet", role=cui.TextRole.MUTED)
+    progress: cui.ProgressBarView = cui.child(cui.ProgressBarView)
 
 
-@define_view
-class RunView(MainView):
-    zones: RunZones = child(RunZones)
+@cui.define_view
+class RunView(cui.MainView):
+    zones: RunZones = cui.child(RunZones)
 
 
 main_view = RunView()
@@ -729,9 +687,9 @@ On the web, a screen reader reads out each message, but not the changes of the z
 why a file can't be saved:
 
 ```python
-from composeui.core.view import LogType
+import composeui as cui
 
-main_view.notify("Can't save to study.pipe: the disk is full.", LogType.ERROR)
+main_view.notify("Can't save to study.pipe: the disk is full.", cui.LogType.ERROR)
 ```
 
 ![An error notification says the disk is full](../images/guide/notification-web.png)
@@ -770,9 +728,9 @@ front, the system also shows it. Use it for what the user waits for in another w
 the end of a long run:
 
 ```python
-from composeui.core.view import LogType
+import composeui as cui
 
-main_view.notify_system("Run 12 failed: no licence left.", LogType.ERROR, title="Runs")
+main_view.notify_system("Run 12 failed: no licence left.", cui.LogType.ERROR, title="Runs")
 ```
 
 - **The bar shows it too,** with the rules of `notify`. The user sees it on coming back.
@@ -798,22 +756,22 @@ reports the permission as it loads and after the user's answer, each time with
 load:
 
 ```python
-from composeui.core.view import ButtonView, MainView, NotificationPermission, child, define_view
+import composeui as cui
 
 
-@define_view
-class RunsMainView(MainView):
+@cui.define_view
+class RunsMainView(cui.MainView):
     app_title = "Runs"
 
-    allow: ButtonView = child(ButtonView, text="Allow notifications", is_visible=False)
+    allow: cui.ButtonView = cui.child(cui.ButtonView, text="Allow notifications", is_visible=False)
 
 
 def build_main_view() -> RunsMainView:
     main_view = RunsMainView()
     main_view.allow.clicked.connect(main_view.ask_system_notifications)
 
-    def show_allow(permission: NotificationPermission) -> None:
-        main_view.allow.is_visible = permission == NotificationPermission.ASK
+    def show_allow(permission: cui.NotificationPermission) -> None:
+        main_view.allow.is_visible = permission == cui.NotificationPermission.ASK
 
     main_view.notification.permission_changed.connect(show_allow)
     return main_view
@@ -833,8 +791,8 @@ ComposeUI's icon. Set your own in the subclass, or set `None` for no icon:
 from pathlib import Path
 
 
-@define_view
-class PipeMainView(MainView):
+@cui.define_view
+class PipeMainView(cui.MainView):
     app_title = "Pipe Form"
     app_icon = Path(__file__).parent / "images" / "pipe.svg"
 ```
@@ -856,8 +814,8 @@ import argparse
 from pathlib import Path
 
 
-@define_view
-class MarkdownMainView(MainView):
+@cui.define_view
+class MarkdownMainView(cui.MainView):
     @classmethod
     def add_arguments(cls, parser: argparse.ArgumentParser) -> None:
         parser.add_argument("--markdown", type=Path, metavar="FILE", help="Show the Markdown FILE.")
@@ -878,24 +836,14 @@ components:
 ```python
 from attrs import Factory
 
-from composeui.core.application import run
-from composeui.core.signal import Signal
-from composeui.core.view import (
-    ButtonView,
-    HorizontalView,
-    InputView,
-    LabelView,
-    MainView,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
-@define_view
-class SearchBar(HorizontalView):
-    query: InputView = child(InputView, placeholder="Search...")
-    search: ButtonView = child(ButtonView, text="Search", is_enabled=False)
-    searched: Signal[str] = Factory(Signal[str])
+@cui.define_view
+class SearchBar(cui.HorizontalView):
+    query: cui.InputView = cui.child(cui.InputView, placeholder="Search...")
+    search: cui.ButtonView = cui.child(cui.ButtonView, text="Search", is_enabled=False)
+    searched: cui.Signal[str] = Factory(cui.Signal[str])
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -909,19 +857,19 @@ class SearchBar(HorizontalView):
         self.searched.emit(self.query.text)
 
 
-@define_view
-class LastSearch(LabelView):
+@cui.define_view
+class LastSearch(cui.LabelView):
     def show_search(self, query: str) -> None:
         self.text = f"Last search: {query}"
 
 
-@define_view
-class SearchMainView(MainView):
+@cui.define_view
+class SearchMainView(cui.MainView):
     app_title = "Search"
     has_file_menu = False
 
     search_bar: SearchBar = Factory(SearchBar)
-    last_search: LastSearch = child(LastSearch, text="No search yet")
+    last_search: LastSearch = cui.child(LastSearch, text="No search yet")
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -929,7 +877,7 @@ class SearchMainView(MainView):
 
 
 if __name__ == "__main__":
-    run(SearchMainView)
+    cui.run(SearchMainView)
 ```
 
 - **A component owns its views and their callbacks.** It connects the signals of its views
@@ -1063,16 +1011,7 @@ give again what a study does not hold, from the fields that it does hold, such a
 ```python
 from attrs import frozen
 
-from composeui.core.application import run
-from composeui.core.model import Model
-from composeui.core.view import (
-    ListSource,
-    MainView,
-    SliderView,
-    SourceTableView,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
 @frozen
@@ -1081,17 +1020,17 @@ class Reading:
     value: int
 
 
-class ReadingsModel(Model):
+class ReadingsModel(cui.Model):
     def __init__(self) -> None:
         self.readings = [Reading("A", 3), Reading("B", 8)]
 
 
-@define_view
-class ReadingsMainView(MainView):
+@cui.define_view
+class ReadingsMainView(cui.MainView):
     extension = ".readings"
 
-    threshold: SliderView = child(SliderView, maximum=10)
-    above: SourceTableView = child(SourceTableView)  # the readings above the threshold
+    threshold: cui.SliderView = cui.child(cui.SliderView, maximum=10)
+    above: cui.SourceTableView = cui.child(cui.SourceTableView)  # the readings above the threshold
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -1099,11 +1038,11 @@ class ReadingsMainView(MainView):
 
     def _show_above(self, *, model: ReadingsModel) -> None:
         records = [r for r in model.readings if r.value > self.threshold.value]
-        self.above.source = ListSource(Reading, {"sensor": "Sensor"}, records)
+        self.above.source = cui.ListSource(Reading, {"sensor": "Sensor"}, records)
 
 
 if __name__ == "__main__":
-    run(ReadingsMainView, build_model=ReadingsModel)
+    cui.run(ReadingsMainView, build_model=ReadingsModel)
 ```
 
 A load sets the fields without emitting their signals, such as the slider's `value_changed`,
@@ -1143,21 +1082,20 @@ from __future__ import annotations
 
 from attrs import field
 
-from composeui.core.application import run
-from composeui.core.view import OMIT, FormIntInputView, MainView, child, define_view
+import composeui as cui
 
 
-@define_view
-class OwnedMainView(MainView):
-    owner: str = field(metadata={OMIT: True})
-    number: FormIntInputView = child(FormIntInputView)
+@cui.define_view
+class OwnedMainView(cui.MainView):
+    owner: str = field(metadata={cui.OMIT: True})
+    number: cui.FormIntInputView = cui.child(cui.FormIntInputView)
 
     def build_initial_view(self) -> OwnedMainView:
         return OwnedMainView(owner=self.owner)
 
 
 if __name__ == "__main__":
-    run(lambda: OwnedMainView(owner="Ann"))
+    cui.run(lambda: OwnedMainView(owner="Ann"))
 ```
 
 ### Unsaved changes
@@ -1192,22 +1130,21 @@ see an object changed in place, such as a record: the study can then have unsave
 ```python
 from pathlib import Path
 
-from composeui.core.study import open_study
-from composeui.core.view import ActionView, MainView, Menu, child, define_view
+import composeui as cui
 
 EXAMPLE = Path("example.pipe")
 
 
-@define_view
-class ExamplesMenu(Menu):
-    open_example: ActionView = child(ActionView, text="Open the example")
+@cui.define_view
+class ExamplesMenu(cui.Menu):
+    open_example: cui.ActionView = cui.child(cui.ActionView, text="Open the example")
 
 
-@define_view
-class PipeMainView(MainView):
+@cui.define_view
+class PipeMainView(cui.MainView):
     extension = ".pipe"
 
-    examples: ExamplesMenu = child(ExamplesMenu, title="Examples")
+    examples: ExamplesMenu = cui.child(ExamplesMenu, title="Examples")
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -1215,7 +1152,7 @@ class PipeMainView(MainView):
 
     def _open_example(self) -> None:
         # Cancel opens nothing
-        self.ask_discard_changes(lambda: open_study(self, None, EXAMPLE))
+        self.ask_discard_changes(lambda: cui.open_study(self, None, EXAMPLE))
 ```
 
 Each backend asks in its own way:
@@ -1236,11 +1173,11 @@ the app's own. When the app ends without a clean close, such as a crash, the nex
 offers to restore that work. The app's code calls nothing:
 
 ```python
-from composeui.core.view import MainView, define_view
+import composeui as cui
 
 
-@define_view
-class PipeMainView(MainView):
+@cui.define_view
+class PipeMainView(cui.MainView):
     extension = ".pipe"
     autosave = True
 ```
@@ -1341,15 +1278,15 @@ from typing import Any
 
 from attrs import Factory
 
-from composeui.core.view import InputView, MainView, define_view
+import composeui as cui
 
 
-@define_view
-class PipeMainView(MainView):
+@cui.define_view
+class PipeMainView(cui.MainView):
     extension = ".pipe"
     state_version = 2  # version 1 named this field `name`
 
-    label: InputView = Factory(InputView)
+    label: cui.InputView = Factory(cui.InputView)
 
     def migrate_state(self, data: Any, version: int) -> Any:
         if version < 2:

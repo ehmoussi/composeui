@@ -6,6 +6,7 @@ import csv
 import gzip
 import socket
 import threading
+import urllib.request
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import TYPE_CHECKING, Any
@@ -15,7 +16,6 @@ from urllib.request import urlopen
 import attrs
 import pytest
 
-from composeui.core import sqlitemodel
 from composeui.core.model import RefusedError
 from composeui.core.sqlitemodel import (
     AllowedUrls,
@@ -88,7 +88,8 @@ def test_csv_url_closes_the_response_when_decoding_or_stream_setup_fails(
         responses.append(response)
         return response
 
-    monkeypatch.setattr(sqlitemodel, "urlopen", record_open)
+    # `open_csv_url` imports `urlopen` when it opens a URL
+    monkeypatch.setattr(urllib.request, "urlopen", record_open)
     with pytest.raises(error), open_csv_url(path.as_uri(), encoding=encoding) as text:
         text.read()
     assert len(responses) == 1

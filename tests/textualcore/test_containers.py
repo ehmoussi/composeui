@@ -76,7 +76,7 @@ from tests.tabs import TabsDialogMainView, TabsMainView
 from tests.vertical import VerticalMainView
 
 if TYPE_CHECKING:
-    from composeui.core.view import ConsoleView, View
+    from composeui.core.view import ConsoleView
 
 from tests.textualcore.support import (
     _app_of,

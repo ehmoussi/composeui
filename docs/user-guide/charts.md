@@ -11,13 +11,16 @@ draws, the part shown, the toolbar, hidden series, clicks, pie charts, heatmaps,
 images.
 
 ```python
-from composeui.core.view import Axis, ChartView, Series, child
+import composeui as cui
 
-chart: ChartView = child(
-    ChartView, title="Pressure Drop", x=Axis("Flow Rate", unit="L/s"), y=Axis(unit="kPa")
+chart: cui.ChartView = cui.child(
+    cui.ChartView,
+    title="Pressure Drop",
+    x=cui.Axis("Flow Rate", unit="L/s"),
+    y=cui.Axis(unit="kPa"),
 )
 
-chart.series = [*chart.series, Series.line("D = 50 mm", flows, drops)]
+chart.series = [*chart.series, cui.Series.line("D = 50 mm", flows, drops)]
 ```
 
 As for the rows of a table, set a new `series` list to draw the chart again. A job that
@@ -52,17 +55,17 @@ of a series names a category by its index. `Series.bars` puts its values in the 
 in order. The bars of several series stand side by side in each category:
 
 ```python
-from composeui.core.view import Axis, ChartView, Series, child
+import composeui as cui
 
-orders: ChartView = child(
-    ChartView,
+orders: cui.ChartView = cui.child(
+    cui.ChartView,
     title="Orders",
-    y=Axis(unit="k"),
+    y=cui.Axis(unit="k"),
     categories=["Jan", "Feb", "Mar"],
     series=[
-        Series.bars("Shop", [120, 140, 90]),
-        Series.bars("Online", [80, 95, 130]),
-        Series.line("Target", [0, 1, 2], [100, 110, 125]),
+        cui.Series.bars("Shop", [120, 140, 90]),
+        cui.Series.bars("Online", [80, 95, 130]),
+        cui.Series.line("Target", [0, 1, 2], [100, 110, 125]),
     ],
 )
 ```
@@ -84,15 +87,15 @@ orders: ChartView = child(
 other, and `BarMode.STACKED` on top of each other, for example the parts of a total:
 
 ```python
-from composeui.core.view import BarMode, ChartView, Series
+import composeui as cui
 
-energy = ChartView(
+energy = cui.ChartView(
     categories=["Kitchen", "Bedroom", "Office"],
-    bar_mode=BarMode.STACKED,
+    bar_mode=cui.BarMode.STACKED,
     series=[
-        Series.bars("Heating", [120, 80, 95]),
-        Series.bars("Cooling", [30, 45], x=[0, 2]),
-        Series.bars("Solar", [-40, -20, -60]),
+        cui.Series.bars("Heating", [120, 80, 95]),
+        cui.Series.bars("Cooling", [30, 45], x=[0, 2]),
+        cui.Series.bars("Solar", [-40, -20, -60]),
     ],
 )
 ```
@@ -115,10 +118,11 @@ takes the chart's `title` and `categories`, and optionally its axes (`x`, `y`) a
 `height`:
 
 ```python
-from composeui.core.dashboard import bar_chart
-from composeui.core.view import Axis, ChartView
+import composeui as cui
 
-energy: ChartView = bar_chart("Energy", ["Kitchen", "Bedroom", "Office"], y=Axis("Energy"))
+energy: cui.ChartView = cui.bar_chart(
+    "Energy", ["Kitchen", "Bedroom", "Office"], y=cui.Axis("Energy")
+)
 ```
 
 `series_of(frame, x, y)` from `composeui.core.dataframesource` makes a line of two columns of a
@@ -132,16 +136,16 @@ are long. The y axis is then at the bottom of the chart, and the x axis is down 
 with its first category at the top:
 
 ```python
-from composeui.core.view import Axis, ChartView, ReferenceLine, Series
+import composeui as cui
 
-languages = ChartView(
+languages = cui.ChartView(
     title="Developers",
-    x=Axis("Language"),
-    y=Axis("Developers", unit="k"),
+    x=cui.Axis("Language"),
+    y=cui.Axis("Developers", unit="k"),
     categories=["Python", "JavaScript", "TypeScript"],
     horizontal=True,
-    series=[Series.bars("2025", [520, 480, 310]), Series.bars("2026", [580, 470, 360])],
-    reference_lines=[ReferenceLine(400, "Target")],
+    series=[cui.Series.bars("2025", [520, 480, 310]), cui.Series.bars("2026", [580, 470, 360])],
+    reference_lines=[cui.ReferenceLine(400, "Target")],
 )
 ```
 
@@ -177,16 +181,15 @@ and one height for each bin: one fewer than the edges. The bins can have differe
 ![Trip durations are grouped into intervals measured in minutes](../images/guide/histogram-web.png)
 
 ```python
-from composeui.core.histogram import histogram
-from composeui.core.view import Axis, ChartView, Series, child
+import composeui as cui
 
 minutes = [4, 12, 15, 18, 26, 33, 47, 52, 75]  # the samples, such as a table's column
 edges = [0, 10, 20, 40, 80]
-durations: ChartView = child(
-    ChartView,
+durations: cui.ChartView = cui.child(
+    cui.ChartView,
     title="Trip Durations",
-    x=Axis("Duration", unit="min"),
-    series=[Series.histogram("Trips", edges, histogram(minutes, edges))],
+    x=cui.Axis("Duration", unit="min"),
+    series=[cui.Series.histogram("Trips", edges, cui.histogram(minutes, edges))],
 )
 ```
 
@@ -209,13 +212,13 @@ A sample on an inner edge goes in the bin to its right. The final edge belongs t
 bin. The calculation skips NaNs and samples outside the edges.
 
 ```python
-from composeui.core.histogram import HistogramMode, histogram
+import composeui as cui
 
 samples = [0, 1, 1, 3]
 edges = [0, 1, 3]
-counts = histogram(samples, edges)  # (1, 3)
-percentages = histogram(samples, edges, mode=HistogramMode.PERCENT)  # (25.0, 75.0)
-densities = histogram(samples, edges, mode=HistogramMode.DENSITY)  # (0.25, 0.375)
+counts = cui.histogram(samples, edges)  # (1, 3)
+percentages = cui.histogram(samples, edges, mode=cui.HistogramMode.PERCENT)  # (25.0, 75.0)
+densities = cui.histogram(samples, edges, mode=cui.HistogramMode.DENSITY)  # (0.25, 0.375)
 ```
 
 `PERCENT` gives each bin's share of the samples inside the edges, as a percentage.
@@ -242,9 +245,9 @@ An `Axis` does not change. To change an axis, set a new one:
 ```python
 import attrs
 
-from composeui.core.view import Scale
+import composeui as cui
 
-chart.y = attrs.evolve(chart.y, scale=Scale.LOG)
+chart.y = attrs.evolve(chart.y, scale=cui.Scale.LOG)
 ```
 
 The axes belong to the code of the app, as a title does. The study does not save them, and
@@ -260,9 +263,9 @@ The range of an axis fits the data. `minimum` and `maximum` set its ends instead
 example a load that is never negative, or a percentage:
 
 ```python
-from composeui.core.view import Axis
+import composeui as cui
 
-chart.y = Axis("Load", unit="kN", minimum=0)
+chart.y = cui.Axis("Load", unit="kN", minimum=0)
 ```
 
 - **One end or both.** With `minimum` alone, the axis starts there, and its top still fits
@@ -284,13 +287,13 @@ chart.y = Axis("Load", unit="kN", minimum=0)
 ```python
 import datetime
 
-from composeui.core.view import Axis, ChartView, Scale, Series
+import composeui as cui
 
 days = [datetime.date(2026, 11, day) for day in range(1, 8)]
-visits = ChartView(
+visits = cui.ChartView(
     title="Visits",
-    x=Axis("Day", scale=Scale.TIME),
-    series=[Series.bars("Visits", [5, 8, 6, 9, 12, 4, 3], x=days)],
+    x=cui.Axis("Day", scale=cui.Scale.TIME),
+    series=[cui.Series.bars("Visits", [5, 8, 6, 9, 12, 4, 3], x=days)],
 )
 ```
 
@@ -315,19 +318,19 @@ than `y`, for example a revenue over the units sold. A series or a horizontal re
 with `on_y2=True` is on it:
 
 ```python
-from composeui.core.view import Axis, ChartView, ReferenceLine, Scale, Series, child
+import composeui as cui
 
-sales: ChartView = child(
-    ChartView,
+sales: cui.ChartView = cui.child(
+    cui.ChartView,
     title="Sales",
-    x=Axis("Month"),
-    y=Axis("Units"),
-    y2=Axis("Revenue", unit="k€", scale=Scale.LOG),
+    x=cui.Axis("Month"),
+    y=cui.Axis("Units"),
+    y2=cui.Axis("Revenue", unit="k€", scale=cui.Scale.LOG),
     series=[
-        Series.bars("Units", [120, 150, 90], x=[1, 2, 3]),
-        Series.line("Revenue", [1, 2, 3], [3.2, 41, 12], on_y2=True),
+        cui.Series.bars("Units", [120, 150, 90], x=[1, 2, 3]),
+        cui.Series.line("Revenue", [1, 2, 3], [3.2, 41, 12], on_y2=True),
     ],
-    reference_lines=[ReferenceLine(200, "Target", on_y2=True)],
+    reference_lines=[cui.ReferenceLine(200, "Target", on_y2=True)],
 )
 ```
 
@@ -360,11 +363,11 @@ its legend beside the plot, because the legend can cover what either axis draws.
 ![The pipe chart shows the pump pressure as a line across the curves](../images/pipechart-qt.png)
 
 ```python
-from composeui.core.view import LineStyle, ReferenceLine
+import composeui as cui
 
 chart.reference_lines = [
-    ReferenceLine(40, "Max: 40", style=LineStyle.SOLID),
-    ReferenceLine(now, "Now", vertical=True),
+    cui.ReferenceLine(40, "Max: 40", style=cui.LineStyle.SOLID),
+    cui.ReferenceLine(now, "Now", vertical=True),
 ]
 ```
 
@@ -442,9 +445,9 @@ reference line (`uv run python -m examples.pipechart --backend qt`, or `textual`
 `y`. The app reads it to know where the user zoomed, and sets it to zoom by code:
 
 ```python
-from composeui.core.view import ChartRegion
+import composeui as cui
 
-chart.region = ChartRegion(x=(10, 20))  # y fits its data
+chart.region = cui.ChartRegion(x=(10, 20))  # y fits its data
 chart.region = None  # all the data again
 ```
 
@@ -498,13 +501,15 @@ study does not save `drag_mode`. It comes back with the session, as `region` doe
 Set `show_toolbar=False` to hide the buttons, for example for buttons of the app's own:
 
 ```python
-from composeui.core.view import ButtonView, ChartView, DragMode, MainView, child, define_view
+import composeui as cui
 
 
-@define_view
-class FlowMainView(MainView):
-    flow: ChartView = child(ChartView, title="Flow", show_toolbar=False, drag_mode=DragMode.ZOOM)
-    show_all: ButtonView = child(ButtonView, text="Show all")
+@cui.define_view
+class FlowMainView(cui.MainView):
+    flow: cui.ChartView = cui.child(
+        cui.ChartView, title="Flow", show_toolbar=False, drag_mode=cui.DragMode.ZOOM
+    )
+    show_all: cui.ButtonView = cui.child(cui.ButtonView, text="Show all")
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -533,13 +538,13 @@ series that the user hid (`True`) or showed (`False`). It does not emit when the
 `hidden_series`:
 
 ```python
-from composeui.core.view import ChartView, Series
+import composeui as cui
 
-gain = ChartView(title="Gain")  # in a view: `gain: ChartView = child(ChartView, title="Gain")`
+gain = cui.ChartView(title="Gain")  # in a view: `gain: ChartView = child(ChartView, title="Gain")`
 time = 1.5
 gain.series = [
-    Series.line(f"TE (t = {time} s)", [0, 30, 60], [12, 9, 2], key="TE"),
-    Series.line(f"TM (t = {time} s)", [0, 30, 60], [12, 7, 1], key="TM"),
+    cui.Series.line(f"TE (t = {time} s)", [0, 30, 60], [12, 9, 2], key="TE"),
+    cui.Series.line(f"TM (t = {time} s)", [0, 30, 60], [12, 7, 1], key="TM"),
 ]
 gain.hidden_series = ["TM"]
 gain.series_toggled.connect(lambda key, is_hidden: print(key, is_hidden))
@@ -592,12 +597,12 @@ order.
 | ![A donut chart splits expenses into rent, food, and transport](../images/guide/pie-qt.png) | ![The terminal shows shares of rent, food, and transport](../images/guide/pie-textual.png) | ![An Expenses donut chart and legend show the three shares](../images/guide/pie-web.png) |
 
 ```python
-from composeui.core.view import PieChartView, Slice, child
+import composeui as cui
 
-expenses: PieChartView = child(
-    PieChartView,
+expenses: cui.PieChartView = cui.child(
+    cui.PieChartView,
     title="Expenses",
-    slices=[Slice("Rent", 500), Slice("Food", 250), Slice("Transport", 100)],
+    slices=[cui.Slice("Rent", 500), cui.Slice("Food", 250), cui.Slice("Transport", 100)],
     max_slices=6,
     hole=0.5,
 )
@@ -643,20 +648,19 @@ for each column label.
 | ![The heatmap shows pickup counts by day and hour](../images/guide/heatmap-qt.png) | ![A terminal grid shows the same pickup counts](../images/guide/heatmap-textual.png) | ![The browser heatmap shows pickup counts and a color legend](../images/guide/heatmap-web.png) |
 
 ```python
-from composeui.core.colorscale import ColorScale
-from composeui.core.view import Axis, HeatmapGrid, HeatmapView, child
+import composeui as cui
 
-pickups: HeatmapView = child(
-    HeatmapView,
+pickups: cui.HeatmapView = cui.child(
+    cui.HeatmapView,
     title="Pickups",
-    x=Axis("Hour"),
-    y=Axis("Day"),
+    x=cui.Axis("Hour"),
+    y=cui.Axis("Day"),
     legend_title="Pickups",
     show_values=True,
-    grid=HeatmapGrid(
+    grid=cui.HeatmapGrid(
         [[10, 20, 30], [50, None, 70]], columns=["0h", "6h", "12h"], rows=["Mon", "Tue"]
     ),
-    color_scale=ColorScale.sequential(),
+    color_scale=cui.ColorScale.sequential(),
 )
 ```
 
@@ -707,10 +711,10 @@ a report:
 ```python
 from pathlib import Path
 
-from composeui.core.chartimage import ImageOptions, chart_figure, save_chart_image
+import composeui as cui
 
-save_chart_image(chart, Path("drop.pdf"), ImageOptions(width_mm=80, font_size=8))
-figure = chart_figure(chart)  # a Matplotlib `Figure`, to annotate before saving it
+cui.save_chart_image(chart, Path("drop.pdf"), cui.ImageOptions(width_mm=80, font_size=8))
+figure = cui.chart_figure(chart)  # a Matplotlib `Figure`, to annotate before saving it
 ```
 
 - The suffix of the file picks the format. PDF, SVG, and EPS keep their text as text. PNG is

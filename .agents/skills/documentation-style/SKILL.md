@@ -140,8 +140,8 @@ in CI too. The technical guide ("Documentation site") explains it for contributo
 A feature section in the user guide usually has this content, in this order:
 
 1. One or two sentences: what the view or feature does, and a typical use.
-2. A short Python example with the imports from `composeui.core`. Use
-   `@define_view` and `attrs` fields as the other examples do.
+2. A short Python example that imports `composeui as cui` and writes `cui.<name>`. Use
+   `@cui.define_view` and `attrs` fields as the other examples do.
 3. The attributes and signals that the reader uses, and the behavior that a
    reader cannot guess, such as what is saved with the state and what is not.
 4. What each backend shows, with the toolkit widget, for example:
@@ -150,7 +150,7 @@ A feature section in the user guide usually has this content, in this order:
 5. A link to an example app in `src/examples/` that uses the feature. From
    `docs/user-guide/`, the link is relative, such as `../../src/examples/pipecatalogue.py`.
 
-Use only names that exist in `composeui.core`. A comment such as `# a TreeView` can
+Use only names of `composeui.__all__`. A comment such as `# a TreeView` can
 stand for an application view that the example does not define.
 
 When the feature is a new widget, the widget catalog lists it from its class docstring.
@@ -306,7 +306,7 @@ presenting them as wording-only edits.
 6. For language-only changes, compare fenced code blocks and inline code with the
    original. Investigate every difference; preserve exact examples unless the task
    requires a change. Keep headings stable where practical: other sections link to them.
-7. When a Python example changes, check each name against `composeui.core`. Run the example
+7. When a Python example changes, check each name against `composeui.__all__`. Run the example
    with `uv run python`, or `uv run pytest` for one that defines `test_` functions, in the
    scratchpad directory, as "Write a code example" says.
 8. Run `git diff --check`. When you change a file of `docs/`, the README, or a docstring, run

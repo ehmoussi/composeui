@@ -17,39 +17,31 @@ pip install "composeui[pyside6,vtk]"   # Qt
 ```python
 import numpy as np
 
-from composeui.core.view import (
-    CellType,
-    MainView,
-    Mesh,
-    MeshView,
-    OtherCells,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
-def beam(length: int) -> Mesh:
+def beam(length: int) -> cui.Mesh:
     """Get a beam of `length` unit cubes along x, its ends in the groups "fixed" and "load"."""
     x, y, z = np.meshgrid(np.arange(length + 1), [0, 1], [0, 1], indexing="ij")
     points = np.column_stack([x.ravel(), y.ravel(), z.ravel()])
     first = 4 * np.arange(length)[:, None]  # the point (x, 0, 0) of each cube
     corners = np.array([0, 4, 6, 2, 1, 5, 7, 3])  # a hexahedron's corners, in VTK's order
-    return Mesh(
-        points, {CellType.HEXAHEDRON: first + corners}, {"fixed": [0], "load": [length - 1]}
+    return cui.Mesh(
+        points, {cui.CellType.HEXAHEDRON: first + corners}, {"fixed": [0], "load": [length - 1]}
     )
 
 
-@define_view
-class BeamMainView(MainView):
+@cui.define_view
+class BeamMainView(cui.MainView):
     app_title = "Beam"
 
-    beam: MeshView = child(
-        MeshView,
+    beam: cui.MeshView = cui.child(
+        cui.MeshView,
         title="Beam",
         description="A beam of 10 cubes, fixed at its left end",
         mesh=beam(10),
         shown_groups=["fixed", "load"],
-        other_cells=OtherCells.TRANSPARENT,
+        other_cells=cui.OtherCells.TRANSPARENT,
     )
 ```
 
@@ -81,23 +73,23 @@ example, read a MED file, the format of Code_Aster, with meshlane or with MEDCou
 ```python
 import meshlane
 
-from composeui.core.view import Mesh
+import composeui as cui
 
 
-def read_part(path: str) -> Mesh:
+def read_part(path: str) -> cui.Mesh:
     """Get the mesh of a file, its cell sets as groups."""
-    return Mesh.from_meshlane(meshlane.read(path))
+    return cui.Mesh.from_meshlane(meshlane.read(path))
 ```
 
 ```python
 from medcoupling import MEDFileUMesh
 
-from composeui.core.view import Mesh
+import composeui as cui
 
 
-def read_part(path: str) -> Mesh:
+def read_part(path: str) -> cui.Mesh:
     """Get the mesh of a MED file, the faces and the groups of each level too."""
-    return Mesh.from_medcoupling(MEDFileUMesh.New(path))
+    return cui.Mesh.from_medcoupling(MEDFileUMesh.New(path))
 ```
 
 - **meshlane and meshio.** `Mesh.from_meshlane(mesh)` takes a `meshlane.Mesh`, and also a
@@ -139,12 +131,12 @@ the [fields](#fields) of the mesh. For example, show a result file colored by it
 ```python
 import meshlane
 
-from composeui.core.view import Mesh, MeshView
+import composeui as cui
 
 
-def show_result(view: MeshView, path: str) -> None:
+def show_result(view: cui.MeshView, path: str) -> None:
     """Show the mesh of a result file, colored by its temperature."""
-    view.mesh = Mesh.from_meshlane(meshlane.read(path), fields=["temperature"])
+    view.mesh = cui.Mesh.from_meshlane(meshlane.read(path), fields=["temperature"])
     view.shown_field = "temperature"
 ```
 
@@ -284,10 +276,10 @@ such as a temperature, a displacement or a stress. The view colors the mesh by o
 ```python
 import numpy as np
 
-from composeui.core.view import CellType, FieldLocation, Mesh, MeshField, MeshView
+import composeui as cui
 
 
-def loaded_beam(length: int) -> Mesh:
+def loaded_beam(length: int) -> cui.Mesh:
     """Get a beam of `length` unit cubes along x, with a temperature and a displacement."""
     x, y, z = np.meshgrid(np.arange(length + 1), [0, 1], [0, 1], indexing="ij")
     points = np.column_stack([x.ravel(), y.ravel(), z.ravel()])
@@ -295,21 +287,21 @@ def loaded_beam(length: int) -> Mesh:
     corners = np.array([0, 4, 6, 2, 1, 5, 7, 3])  # a hexahedron's corners, in VTK's order
     along = points[:, 0]
     sag = -0.01 * along**2
-    return Mesh(
+    return cui.Mesh(
         points,
-        {CellType.HEXAHEDRON: first + corners},
+        {cui.CellType.HEXAHEDRON: first + corners},
         fields={
-            "Temperature": MeshField(20 + 5 * along, on=FieldLocation.POINTS),
-            "Displacement": MeshField(
+            "Temperature": cui.MeshField(20 + 5 * along, on=cui.FieldLocation.POINTS),
+            "Displacement": cui.MeshField(
                 np.column_stack([np.zeros_like(sag), np.zeros_like(sag), sag]),
-                on=FieldLocation.POINTS,
+                on=cui.FieldLocation.POINTS,
                 component_names=["DX", "DY", "DZ"],
             ),
         },
     )
 
 
-view = MeshView(
+view = cui.MeshView(
     title="Beam",
     mesh=loaded_beam(10),
     shown_field="Displacement",
@@ -368,18 +360,18 @@ lowers a peak. A field on `FieldLocation.CORNERS` keeps a value per corner of ea
 ```python
 import numpy as np
 
-from composeui.core.view import CellType, FieldLocation, Mesh, MeshField, MeshView
+import composeui as cui
 
 points = [(x, y, 0) for x in range(3) for y in range(2)]
 quads = [[0, 2, 3, 1], [2, 4, 5, 3]]  # two squares that share the points 2 and 3
 # a row per corner of each quad: the quads in turn, each one's corners in its points' order
 stress = np.array([80, 120, 120, 80, 30, 50, 50, 30])
-view = MeshView(
+view = cui.MeshView(
     title="Plate",
-    mesh=Mesh(
+    mesh=cui.Mesh(
         points,
-        {CellType.QUAD: quads},
-        fields={"Stress": MeshField(stress, on=FieldLocation.CORNERS)},
+        {cui.CellType.QUAD: quads},
+        fields={"Stress": cui.MeshField(stress, on=cui.FieldLocation.CORNERS)},
     ),
     shown_field="Stress",
 )
@@ -411,8 +403,7 @@ the deformed shape shows.
 ```python
 import numpy as np
 
-from composeui.core.colorscale import ColorScale
-from composeui.core.view import CellType, FieldLocation, Mesh, MeshCamera, MeshField, MeshView
+import composeui as cui
 
 nx, ny, nz = 21, 5, 5  # points along x, y and z: 20 by 4 by 4 cubes
 x, y, z = np.meshgrid(np.arange(nx), np.arange(ny), np.arange(nz), indexing="ij")
@@ -428,20 +419,20 @@ hexahedra = np.column_stack([((i + dx) * ny + j + dy) * nz + k + dz for dx, dy, 
 along = points[:, 0] / (nx - 1)
 sag = -0.1 * along**2 * (3 - along)
 displacement = np.column_stack([np.zeros_like(sag), np.zeros_like(sag), sag])
-beam = Mesh(
+beam = cui.Mesh(
     points,
-    {CellType.HEXAHEDRON: hexahedra},
-    fields={"Displacement": MeshField(displacement, on=FieldLocation.POINTS)},
+    {cui.CellType.HEXAHEDRON: hexahedra},
+    fields={"Displacement": cui.MeshField(displacement, on=cui.FieldLocation.POINTS)},
 )
-view = MeshView(
+view = cui.MeshView(
     title="Cantilever beam",
     mesh=beam,
     shown_field="Displacement",  # colored by its magnitude
-    color_scale=ColorScale.rainbow(),
+    color_scale=cui.ColorScale.rainbow(),
     deformation="Displacement",
     deformation_scale=30,  # the free end 6 down, 1.5 times the beam's height
     # from the side of the free end, above it: the bend and the section
-    camera=MeshCamera(position=(34, -26, 16), focal_point=(10, 2, -1)),
+    camera=cui.MeshCamera(position=(34, -26, 16), focal_point=(10, 2, -1)),
 )
 ```
 

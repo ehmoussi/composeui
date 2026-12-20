@@ -7,28 +7,27 @@ cover views, components, forms, jobs, services, downloads, models, and the backe
 
 ## Test the views
 
-Build the app with `Application` from `composeui.core.application`, the application of
-`composeui.core`. Then do what the user does, and check the fields:
+Build the app with `cui.Application`, the application of `composeui.core`, which shows no
+widget. Then do what the user does, and check the fields:
 
 ```python
 from attrs import Factory
 
-from composeui.core.application import Application
-from composeui.core.view import InputView, MainView, define_view
+import composeui as cui
 
 
-@define_view
-class GreetingInputView(InputView):
+@cui.define_view
+class GreetingInputView(cui.InputView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.text_edited.connect(self._on_name_changed)
 
-    def _on_name_changed(self, text: str, *, main_view: MainView) -> None:
+    def _on_name_changed(self, text: str, *, main_view: cui.MainView) -> None:
         main_view.status_bar.show_message(f"Hello, {text}!" if text else "")
 
 
-@define_view
-class HelloMainView(MainView):
+@cui.define_view
+class HelloMainView(cui.MainView):
     app_title = "Hello ComposeUI"
     extension = ".hello"
 
@@ -36,7 +35,7 @@ class HelloMainView(MainView):
 
 
 def test_the_status_bar_greets_the_name_typed() -> None:
-    app = Application(build_main_view=HelloMainView)
+    app = cui.Application(build_main_view=HelloMainView)
     app.main_view.status_bar.timeout = 0  # the message stays until the next one
 
     app.main_view.greeting.text = "Ada"  # as the user types, a renderer sets the text,
@@ -68,17 +67,16 @@ Then test the app that connects the components:
 ```python
 from attrs import Factory
 
-from composeui.core.application import Application
-from composeui.core.view import MainView, define_view
+import composeui as cui
 
 
-@define_view
-class SearchBarHost(MainView):
+@cui.define_view
+class SearchBarHost(cui.MainView):
     search_bar: SearchBar = Factory(SearchBar)  # the component of "Structure an app"
 
 
 def test_the_search_bar_says_what_to_search() -> None:
-    app = Application(build_main_view=SearchBarHost)
+    app = cui.Application(build_main_view=SearchBarHost)
     search_bar = app.main_view.search_bar
     searches = []
     search_bar.searched.connect(lambda query: searches.append(query))
@@ -92,8 +90,8 @@ def test_the_search_bar_says_what_to_search() -> None:
 
 
 def test_two_apps_share_no_state() -> None:
-    first = Application(build_main_view=SearchMainView)  # the app of "Structure an app"
-    second = Application(build_main_view=SearchMainView)
+    first = cui.Application(build_main_view=SearchMainView)  # the app of "Structure an app"
+    second = cui.Application(build_main_view=SearchMainView)
 
     first.main_view.search_bar.query.text = "steel"
     first.main_view.search_bar.search.clicked.emit()
@@ -116,11 +114,11 @@ its error:
 ```python
 from typing import Optional
 
-from composeui.core.view import FormView, FormInputView, child, define_view
+import composeui as cui
 
 
-@define_view
-class NameRow(FormInputView):
+@cui.define_view
+class NameRow(cui.FormInputView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.set_validator(self._check_name, self.text_edited)
@@ -129,9 +127,9 @@ class NameRow(FormInputView):
         return "A name is required" if self.text == "" else None
 
 
-@define_view
-class PipeForm(FormView):
-    name: NameRow = child(NameRow, label="Name")
+@cui.define_view
+class PipeForm(cui.FormView):
+    name: NameRow = cui.child(NameRow, label="Name")
 
 
 def test_a_pipe_needs_a_name() -> None:
@@ -162,19 +160,17 @@ No event loop runs in a test, so the results of the [jobs](threads.md) wait.
 ```python
 from attrs import Factory
 
-from composeui.core.application import Application
-from composeui.core.jobs import Job
-from composeui.core.view import ButtonView, LabelView, MainView, child, define_view
+import composeui as cui
 
 
-def count_rows(job: Job[int], count: int) -> int:  # in its thread
+def count_rows(job: cui.Job[int], count: int) -> int:  # in its thread
     return count
 
 
-@define_view
-class CountMainView(MainView):
-    count: ButtonView = child(ButtonView, text="Count")
-    result: LabelView = Factory(LabelView)
+@cui.define_view
+class CountMainView(cui.MainView):
+    count: cui.ButtonView = cui.child(cui.ButtonView, text="Count")
+    result: cui.LabelView = Factory(cui.LabelView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -189,7 +185,7 @@ class CountMainView(MainView):
 
 
 def test_count_shows_the_rows_once_its_job_is_over() -> None:
-    app = Application(build_main_view=CountMainView)
+    app = cui.Application(build_main_view=CountMainView)
 
     app.main_view.count.clicked.emit()
     app.main_view.jobs.wait()  # the job's signals then emit, on the test's thread
@@ -222,10 +218,7 @@ themselves. Build the app in a `with` block: the block starts the services that 
 ```python
 from collections.abc import Iterator
 
-from composeui.core.application import Application
-from composeui.core.jobs import Job
-from composeui.core.services import ServiceContext, running_services, service
-from composeui.core.view import ButtonView, LabelView, MainView, child, define_view
+import composeui as cui
 
 
 class Station:
@@ -233,19 +226,19 @@ class Station:
         return 21.5
 
 
-@service
-def weather(context: ServiceContext) -> Iterator[Station]:
+@cui.service
+def weather(context: cui.ServiceContext) -> Iterator[Station]:
     yield Station()
 
 
-def read_temperature(job: Job[float]) -> float:  # in its thread
+def read_temperature(job: cui.Job[float]) -> float:  # in its thread
     return weather.call(job, Station.temperature)
 
 
-@define_view
-class WeatherView(MainView):
-    measure: ButtonView = child(ButtonView, text="Measure")
-    temperature: LabelView = child(LabelView)
+@cui.define_view
+class WeatherView(cui.MainView):
+    measure: cui.ButtonView = cui.child(cui.ButtonView, text="Measure")
+    temperature: cui.LabelView = cui.child(cui.LabelView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -260,7 +253,7 @@ class WeatherView(MainView):
 
 
 def test_measure_shows_the_temperature_of_the_station() -> None:
-    with Application(build_main_view=WeatherView, services=[weather]) as app:
+    with cui.Application(build_main_view=WeatherView, services=[weather]) as app:
         app.main_view.measure.clicked.emit()
         app.main_view.jobs.wait()
 
@@ -268,9 +261,9 @@ def test_measure_shows_the_temperature_of_the_station() -> None:
 
 
 def test_the_station_gives_a_temperature() -> None:
-    main_view = MainView()
+    main_view = cui.MainView()
     temperatures: list[float] = []
-    with running_services(weather):
+    with cui.running_services(weather):
         job = main_view.jobs.start(read_temperature)
         job.finished.connect(temperatures.append)
         main_view.jobs.wait()
@@ -325,13 +318,12 @@ Without a backend, the files that the app gives with a [`DownloadView`](widgets.
 `filename`, its `content`, and its `media_type`:
 
 ```python
-from composeui.core.application import Application
-from composeui.core.view import DownloadView, MainView, child, define_view
+import composeui as cui
 
 
-@define_view
-class ExportMainView(MainView):
-    export: DownloadView = child(DownloadView, text="Export", filename="pipes.csv")
+@cui.define_view
+class ExportMainView(cui.MainView):
+    export: cui.DownloadView = cui.child(cui.DownloadView, text="Export", filename="pipes.csv")
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -342,7 +334,7 @@ class ExportMainView(MainView):
 
 
 def test_export_gives_the_pipes_as_csv() -> None:
-    app = Application(build_main_view=ExportMainView)
+    app = cui.Application(build_main_view=ExportMainView)
 
     app.main_view.export.clicked.emit()
 
@@ -370,16 +362,7 @@ import attrs
 import pytest
 from attrs import Factory
 
-from composeui.core.application import ModelApplication
-from composeui.core.sqlitemodel import (
-    DatabaseModel,
-    SqliteDatabase,
-    SqliteTable,
-    per_session,
-    table,
-)
-from composeui.core.study import open_study, save_study
-from composeui.core.view import ButtonView, MainView, TableView, child, define_view
+import composeui as cui
 
 
 @attrs.define
@@ -388,7 +371,7 @@ class Run:
     radius: float
 
 
-class Runs(SqliteTable):
+class Runs(cui.SqliteTable):
     create = "CREATE TABLE run(id INTEGER PRIMARY KEY, radius REAL NOT NULL);"
 
     def add(self, radius: float) -> None:
@@ -399,20 +382,20 @@ class Runs(SqliteTable):
         return self.fetch(Run, "SELECT * FROM run ORDER BY id")
 
 
-class PipeDatabase(SqliteDatabase):
-    runs = table(Runs)
+class PipeDatabase(cui.SqliteDatabase):
+    runs = cui.table(Runs)
 
 
-class PipeModel(DatabaseModel):
-    study = per_session(PipeDatabase)
+class PipeModel(cui.DatabaseModel):
+    study = cui.per_session(PipeDatabase)
 
 
-@define_view
-class PipeMainView(MainView):
+@cui.define_view
+class PipeMainView(cui.MainView):
     extension = ".pipe"
 
-    add: ButtonView = child(ButtonView, text="Add")
-    runs: TableView = child(TableView, headers=["Radius"])
+    add: cui.ButtonView = cui.child(cui.ButtonView, text="Add")
+    runs: cui.TableView = cui.child(cui.TableView, headers=["Radius"])
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -428,7 +411,7 @@ class PipeMainView(MainView):
         self.runs.rows = [[f"{run.radius:g}"] for run in model.study.runs.all()]
 
 
-App = ModelApplication[PipeMainView, PipeModel]
+App = cui.ModelApplication[PipeMainView, PipeModel]
 
 
 def _app() -> App:
@@ -454,11 +437,11 @@ def test_add_shows_the_new_run(app: App) -> None:
 
 def test_a_study_keeps_the_runs(app: App, tmp_path: Path) -> None:
     app.main_view.add.clicked.emit()
-    save_study(app.main_view, app.model, tmp_path / "runs.pipe")
+    cui.save_study(app.main_view, app.model, tmp_path / "runs.pipe")
 
     other = _app()
     try:
-        open_study(other.main_view, other.model, tmp_path / "runs.pipe")
+        cui.open_study(other.main_view, other.model, tmp_path / "runs.pipe")
         assert other.main_view.runs.rows == [["0.5"]]
     finally:
         other.model.close()
@@ -492,13 +475,13 @@ user presses, a page that the server sends. The tests of ComposeUI do this, and 
   ```python
   from starlette.testclient import TestClient
 
-  from composeui.core.view import LabelView, MainView, child, define_view
+  import composeui as cui
   from composeui.webcore.webapplication import WebApplication
 
 
-  @define_view
-  class HelloMainView(MainView):
-      greeting: LabelView = child(LabelView, text="Hello")
+  @cui.define_view
+  class HelloMainView(cui.MainView):
+      greeting: cui.LabelView = cui.child(cui.LabelView, text="Hello")
 
 
   def test_the_page_shows_the_greeting() -> None:

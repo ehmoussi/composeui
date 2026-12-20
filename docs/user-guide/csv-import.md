@@ -15,34 +15,26 @@ from io import StringIO
 
 import attrs
 
-from composeui.core.sqlitemodel import (
-    CSVSqliteTable,
-    DatabaseModel,
-    SqliteDatabase,
-    csv_field,
-    define_csv_row,
-    per_session,
-    table,
-)
+import composeui as cui
 
 
-@define_csv_row
+@cui.define_csv_row
 class Reading:
-    recorded: datetime = csv_field(name="Recorded", date_format="%d/%m/%Y %H:%M")
-    value: float = csv_field(name="Value", validator=attrs.validators.ge(0))
-    station: str = csv_field(name="Station", default="unknown")
+    recorded: datetime = cui.csv_field(name="Recorded", date_format="%d/%m/%Y %H:%M")
+    value: float = cui.csv_field(name="Value", validator=attrs.validators.ge(0))
+    station: str = cui.csv_field(name="Station", default="unknown")
 
 
-class Readings(CSVSqliteTable, row_type=Reading, name="reading"):
+class Readings(cui.CSVSqliteTable, row_type=Reading, name="reading"):
     pass
 
 
-class ReadingDatabase(SqliteDatabase):
-    readings = table(Readings)
+class ReadingDatabase(cui.SqliteDatabase):
+    readings = cui.table(Readings)
 
 
-class ReadingModel(DatabaseModel):
-    study = per_session(ReadingDatabase)
+class ReadingModel(cui.DatabaseModel):
+    study = cui.per_session(ReadingDatabase)
 
 
 model = ReadingModel()
@@ -87,7 +79,7 @@ finally:
   them. Do not set `create`: the table builds it from the row class.
 
   ```python
-  class Readings(CSVSqliteTable, row_type=Reading, name="reading"):
+  class Readings(cui.CSVSqliteTable, row_type=Reading, name="reading"):
       indexes = "CREATE INDEX reading_station ON reading(station);"
   ```
 
@@ -195,9 +187,9 @@ of the block:
 ```python
 import csv
 
-from composeui.core.sqlitemodel import open_csv_url
+import composeui as cui
 
-with open_csv_url(url) as text:
+with cui.open_csv_url(url) as text:
     print(next(csv.DictReader(text, delimiter=";")))
 ```
 
@@ -213,9 +205,9 @@ When a user types the URL, give `allowed` to `fill_from_url` or `open_csv_url`. 
 app accepts:
 
 ```python
-from composeui.core.sqlitemodel import AllowedUrls
+import composeui as cui
 
-ALLOWED = AllowedUrls(hosts={"data.example.org"}, follows_redirects=True)
+ALLOWED = cui.AllowedUrls(hosts={"data.example.org"}, follows_redirects=True)
 ```
 
 - **`hosts`** holds the host names, compared without case. An address with a user name or a
@@ -272,23 +264,22 @@ from pathlib import Path
 
 import polars as pl
 
-from composeui.core.dataframesource import fill_from_frame
-from composeui.core.sqlitemodel import CSVSqliteTable, define_csv_row
+import composeui as cui
 
 
-@define_csv_row
+@cui.define_csv_row
 class Reading:
     name: str
     value: float
 
 
-class Readings(CSVSqliteTable, row_type=Reading, name="readings"):
+class Readings(cui.CSVSqliteTable, row_type=Reading, name="readings"):
     pass
 
 
 def read_parquet(readings: Readings, path: Path, job) -> None:
     frame = pl.read_parquet(path)
-    with contextlib.closing(fill_from_frame(readings, frame)) as batches:
+    with contextlib.closing(cui.fill_from_frame(readings, frame)) as batches:
         for count in batches:
             if job.is_canceled:
                 return

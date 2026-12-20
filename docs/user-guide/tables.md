@@ -10,11 +10,11 @@ records, with a column per field, such as the records that the `fetch` of a
 [SQLite database](sqlite-model.md) returns:
 
 ```python
-from composeui.core.view import Column, RecordTableView, T, child
+import composeui as cui
 
-runs: RecordTableView[Run] = child(
-    RecordTableView[Run],
-    columns=[Column("id", T("Run")), Column("radius", T("Radius"), editable=True)],
+runs: cui.RecordTableView[Run] = cui.child(
+    cui.RecordTableView[Run],
+    columns=[cui.Column("id", cui.T("Run")), cui.Column("radius", cui.T("Radius"), editable=True)],
 )
 ```
 
@@ -133,7 +133,7 @@ sorts as a number:
 ```python
 import attrs
 
-from composeui.core.view import Column, RecordTableView, T
+import composeui as cui
 
 
 @attrs.frozen
@@ -146,10 +146,10 @@ def size_text(size: int) -> str:
     return f"{size} B" if size < 1024 else f"{size / 1024:.1f} KiB"
 
 
-files = RecordTableView[File](
+files = cui.RecordTableView[File](
     columns=[
-        Column("name", T("File")),
-        Column("size", T("Size"), sortable=True, filterable=True, text=size_text),
+        cui.Column("name", cui.T("File")),
+        cui.Column("size", cui.T("Size"), sortable=True, filterable=True, text=size_text),
     ],
     records=[File("small.txt", 171), File("mesh.med", 3482)],
 )
@@ -171,17 +171,24 @@ A column can show a widget in each of its cells, such as a check box to keep a v
 a combobox to pick its role. Set the column's `widget` to a `CellWidget`:
 
 ```python
-from composeui.core.view import CellWidget, Column, RecordTableView, T, child
+import composeui as cui
 
-variables: RecordTableView[Variable] = child(
-    RecordTableView[Variable],
+variables: cui.RecordTableView[Variable] = cui.child(
+    cui.RecordTableView[Variable],
     columns=[
-        Column("is_kept", T("Keep"), editable=True, widget=CellWidget.check_box(check_all=True)),
-        Column("name", T("Variable")),
-        Column("role", T("Role"), editable=True, widget=CellWidget.combobox()),
-        Column("distribution", T("Distribution"), widget=CellWidget.button()),
-        Column("doc", T("Help"), widget=CellWidget.link()),
-        Column("data", T("Data"), editable=True, widget=CellWidget.file_path({"CSV": (".csv",)})),
+        cui.Column(
+            "is_kept", cui.T("Keep"), editable=True, widget=cui.CellWidget.check_box(check_all=True)
+        ),
+        cui.Column("name", cui.T("Variable")),
+        cui.Column("role", cui.T("Role"), editable=True, widget=cui.CellWidget.combobox()),
+        cui.Column("distribution", cui.T("Distribution"), widget=cui.CellWidget.button()),
+        cui.Column("doc", cui.T("Help"), widget=cui.CellWidget.link()),
+        cui.Column(
+            "data",
+            cui.T("Data"),
+            editable=True,
+            widget=cui.CellWidget.file_path({"CSV": (".csv",)}),
+        ),
     ],
 )
 ```
@@ -307,27 +314,27 @@ per kind. The row's kind is the text of another of its cells, such as a combobox
 ```python
 from pathlib import Path
 
-from composeui.core.view import CellWidget, MainView, TableView, child, define_view
+import composeui as cui
 
 STUDY = Path.home() / "studies" / "beam"
 KIND, PATH = 1, 2
 
 
-@define_view
-class StudyFilesMainView(MainView):
-    files: TableView = child(
-        TableView,
+@cui.define_view
+class StudyFilesMainView(cui.MainView):
+    files: cui.TableView = cui.child(
+        cui.TableView,
         headers=["Name", "Kind", "Path"],
         rows=[["Mesh", "Input file", "inputs/mesh.med"], ["Results", "Output folder", "results"]],
         editable_columns=[KIND, PATH],
         cell_widgets={
-            KIND: CellWidget.combobox(["Input file", "Output file", "Output folder"]),
-            PATH: CellWidget.path_by(
+            KIND: cui.CellWidget.combobox(["Input file", "Output file", "Output folder"]),
+            PATH: cui.CellWidget.path_by(
                 KIND,
                 {
-                    "Input file": CellWidget.file_path({"MED": (".med",)}),
-                    "Output file": CellWidget.save_path({"Text": (".txt",)}),
-                    "Output folder": CellWidget.folder_path(),
+                    "Input file": cui.CellWidget.file_path({"MED": (".med",)}),
+                    "Output file": cui.CellWidget.save_path({"Text": (".txt",)}),
+                    "Output folder": cui.CellWidget.folder_path(),
                 },
                 base_folder=STUDY,
             ),
@@ -358,13 +365,13 @@ app knows which:
 ```python
 from typing import Optional
 
-from composeui.core.view import CellWidget, MainView, TableView, child, define_view
+import composeui as cui
 
 PATH = 1
 
 
-@define_view
-class InputsTableView(TableView):
+@cui.define_view
+class InputsTableView(cui.TableView):
     # the rows of folders, which no cell shows
     _folders: tuple[int, ...] = ()
 
@@ -372,15 +379,15 @@ class InputsTableView(TableView):
         self._folders = folders
         self.rows = rows
 
-    def cell_widget(self, row: int, column: int) -> Optional[CellWidget]:
+    def cell_widget(self, row: int, column: int) -> Optional[cui.CellWidget]:
         if column != PATH:
             return super().cell_widget(row, column)
-        return CellWidget.folder_path() if row in self._folders else CellWidget.file_path()
+        return cui.CellWidget.folder_path() if row in self._folders else cui.CellWidget.file_path()
 
 
-@define_view
-class StudyInputsMainView(MainView):
-    inputs: InputsTableView = child(
+@cui.define_view
+class StudyInputsMainView(cui.MainView):
+    inputs: InputsTableView = cui.child(
         InputsTableView, headers=["Name", "Path"], editable_columns=[PATH]
     )
 
@@ -410,16 +417,7 @@ but the table shows only its name:
 ```python
 import attrs
 
-from composeui.core.view import (
-    CellWidget,
-    Column,
-    MainView,
-    PageView,
-    RecordTableView,
-    Router,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
 @attrs.frozen
@@ -428,8 +426,8 @@ class RunFile:
     run: str
 
 
-@define_view
-class FilesTable(RecordTableView[RunFile]):
+@cui.define_view
+class FilesTable(cui.RecordTableView[RunFile]):
     # the study of the files, which no row shows
     _study: str = ""
 
@@ -442,35 +440,35 @@ class FilesTable(RecordTableView[RunFile]):
         return {"study": self._study, "run": record.run, "file": record.name}
 
 
-@define_view
-class FilesPage(PageView):
+@cui.define_view
+class FilesPage(cui.PageView):
     route = "files"
     page_title = "Files"
 
-    files: FilesTable = child(
+    files: FilesTable = cui.child(
         FilesTable,
         columns=[
-            Column("name", "File"),
-            Column("name", "View", widget=CellWidget.link("viewer")),
+            cui.Column("name", "File"),
+            cui.Column("name", "View", widget=cui.CellWidget.link("viewer")),
         ],
     )
 
 
-@define_view
-class ViewerPage(PageView):
+@cui.define_view
+class ViewerPage(cui.PageView):
     route = "viewer"
     page_title = "Viewer"
 
 
-@define_view
-class Pages(Router):
-    files: FilesPage = child(FilesPage)
-    viewer: ViewerPage = child(ViewerPage)
+@cui.define_view
+class Pages(cui.Router):
+    files: FilesPage = cui.child(FilesPage)
+    viewer: ViewerPage = cui.child(ViewerPage)
 
 
-@define_view
-class AppMainView(MainView):
-    pages: Pages = child(Pages)
+@cui.define_view
+class AppMainView(cui.MainView):
+    pages: Pages = cui.child(Pages)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -501,7 +499,7 @@ from collections.abc import Hashable
 
 import attrs
 
-from composeui.core.view import Column, Frame, MainView, RecordTableView, VerticalView, child, define_view
+import composeui as cui
 
 
 @attrs.frozen
@@ -517,23 +515,23 @@ class Order:
     parts: tuple[Part, ...] = ()
 
 
-@define_view
-class PartsTableView(RecordTableView[Part]):
+@cui.define_view
+class PartsTableView(cui.RecordTableView[Part]):
     pass
 
 
-@define_view
-class OrderDetail(VerticalView):
+@cui.define_view
+class OrderDetail(cui.VerticalView):
     parts: PartsTableView
 
 
-@define_view
-class OrdersTableView(RecordTableView[Order]):
+@cui.define_view
+class OrdersTableView(cui.RecordTableView[Order]):
     def build_detail(self, record: Order) -> OrderDetail:
         return OrderDetail(
-            frame=Frame(title=f"Order {record.number} items"),
+            frame=cui.Frame(title=f"Order {record.number} items"),
             parts=PartsTableView(
-                columns=[Column("name", "Part"), Column("quantity", "Quantity")],
+                columns=[cui.Column("name", "Part"), cui.Column("quantity", "Quantity")],
                 records=list(record.parts),
             ),
         )
@@ -548,11 +546,11 @@ class OrdersTableView(RecordTableView[Order]):
         return " ".join(part.name for part in record.parts)
 
 
-@define_view
-class OrdersMainView(MainView):
-    orders: OrdersTableView = child(
+@cui.define_view
+class OrdersMainView(cui.MainView):
+    orders: OrdersTableView = cui.child(
         OrdersTableView,
-        columns=[Column("number", "Order"), Column("client", "Client")],
+        columns=[cui.Column("number", "Order"), cui.Column("client", "Client")],
     )
 
     def __attrs_post_init__(self) -> None:
@@ -613,16 +611,7 @@ from typing import Optional, cast
 
 import attrs
 
-from composeui.core.view import (
-    ActionView,
-    Column,
-    MainView,
-    Menu,
-    RecordTableView,
-    SeparatorAction,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
 @attrs.frozen
@@ -631,16 +620,16 @@ class Study:
     has_results: bool = False
 
 
-@define_view
-class StudyMenu(Menu):
-    open_study: ActionView = child(ActionView, text="Open")
-    separator: SeparatorAction = child(SeparatorAction)
-    delete_results: ActionView = child(ActionView, text="Delete the results")
+@cui.define_view
+class StudyMenu(cui.Menu):
+    open_study: cui.ActionView = cui.child(cui.ActionView, text="Open")
+    separator: cui.SeparatorAction = cui.child(cui.SeparatorAction)
+    delete_results: cui.ActionView = cui.child(cui.ActionView, text="Delete the results")
 
 
-@define_view
-class StudiesTableView(RecordTableView[Study]):
-    row_menu: Optional[Menu] = child(StudyMenu)
+@cui.define_view
+class StudiesTableView(cui.RecordTableView[Study]):
+    row_menu: Optional[cui.Menu] = cui.child(StudyMenu)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -662,9 +651,9 @@ class StudiesTableView(RecordTableView[Study]):
             self.records = records
 
 
-@define_view
-class StudiesMainView(MainView):
-    studies: StudiesTableView = child(StudiesTableView, columns=[Column("name", "Study")])
+@cui.define_view
+class StudiesMainView(cui.MainView):
+    studies: StudiesTableView = cui.child(StudiesTableView, columns=[cui.Column("name", "Study")])
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -704,16 +693,16 @@ disabled, show a mark, or span the rows under it. Set `cell_styles`, a `CellStyl
 by its index in `rows` and its column:
 
 ```python
-from composeui.core.view import CellStyle, HeaderGroup, NodeMark, T
+import composeui as cui
 
 table.headers = ["Group", "Point", "Standard space", "Physical space"]
-table.header_groups = [HeaderGroup(T("Coordinates"), column=2, column_count=2)]
+table.header_groups = [cui.HeaderGroup(cui.T("Coordinates"), column=2, column_count=2)]
 table.rows = [["A", "P1", "0.5", "12.0"], ["", "P2", "nan", "nan"]]
 table.cell_styles = {
-    (0, 0): CellStyle(row_span=2),
-    (1, 2): CellStyle(background="#dc2626"),
-    (1, 3): CellStyle(background="#fde68a", mark=NodeMark.WARNING),
-    (1, 1): CellStyle(is_enabled=False),
+    (0, 0): cui.CellStyle(row_span=2),
+    (1, 2): cui.CellStyle(background="#dc2626"),
+    (1, 3): cui.CellStyle(background="#fde68a", mark=cui.NodeMark.WARNING),
+    (1, 1): cui.CellStyle(is_enabled=False),
 }
 ```
 
@@ -750,8 +739,8 @@ group at most.
 key/value table of results:
 
 ```python
-table.headers = [T("Value")]
-table.row_headers = [T("Number of calls"), T("Time (s)")]
+table.headers = [cui.T("Value")]
+table.row_headers = [cui.T("Number of calls"), cui.T("Time (s)")]
 table.rows = [["2500"], ["3.2"]]
 ```
 
@@ -790,13 +779,13 @@ A cell can show the state of a job, such as a computation: `NodeMark.RUNNING` wh
 cell's text, such as the start time or the position in the queue:
 
 ```python
-from composeui.core.view import CellStyle, NodeMark, Tone
+import composeui as cui
 
 runs.headers = ["Run", "State"]
 runs.rows = [["Mesh", "Since 10:02"], ["Load", "2nd in line"]]
 runs.cell_styles = {
-    (0, 1): CellStyle(mark=NodeMark.RUNNING, badge=Tone.INFO),
-    (1, 1): CellStyle(mark=NodeMark.QUEUED, badge=Tone.NEUTRAL),
+    (0, 1): cui.CellStyle(mark=cui.NodeMark.RUNNING, badge=cui.Tone.INFO),
+    (1, 1): cui.CellStyle(mark=cui.NodeMark.QUEUED, badge=cui.Tone.NEUTRAL),
 }
 ```
 
@@ -826,17 +815,17 @@ never reads all the rows. It reads only the rows that it shows, a window at a ti
 ![The source table shows sensor readings formatted to two decimal places](../images/guide/source-readings-web.png)
 
 ```python
-from composeui.core.view import ListSource, SourceTableView, T, child
+import composeui as cui
 
-readings: SourceTableView = child(
-    SourceTableView,
+readings: cui.SourceTableView = cui.child(
+    cui.SourceTableView,
     column_formats={"temperature": ".2f"},
     filterable_columns=["sensor", "temperature"],
 )
 
 # once the app has the records
-main_view.readings.source = ListSource(
-    Reading, {"sensor": T("Sensor"), "temperature": T("Temperature")}, records
+main_view.readings.source = cui.ListSource(
+    Reading, {"sensor": cui.T("Sensor"), "temperature": cui.T("Temperature")}, records
 )
 ```
 
@@ -1001,16 +990,15 @@ A [`CSVSqliteTable`](csv-import.md#a-csv-table) gives its own source:
 another table, or a query of your own, give the query and its columns:
 
 ```python
-from composeui.core.sqlitemodel import SqliteSource
-from composeui.core.view import SourceColumn, T
+import composeui as cui
 
-main_view.readings.source = SqliteSource(
+main_view.readings.source = cui.SqliteSource(
     model.study.readings,  # a SqliteTable: its connection, and its changed signal
     "SELECT * FROM reading",
     id_column="id",
     columns=[
-        SourceColumn("sensor", T("Sensor")),
-        SourceColumn("temperature", T("Temperature"), float),
+        cui.SourceColumn("sensor", cui.T("Sensor")),
+        cui.SourceColumn("temperature", cui.T("Temperature"), float),
     ],
 )
 ```
@@ -1054,18 +1042,10 @@ from typing import Optional
 
 from attrs import Factory, field, setters
 
-from composeui.core.application import run
-from composeui.core.model import RefusedError
-from composeui.core.sqlitemodel import (
-    DatabaseModel, SqliteDatabase, SqliteSource, SqliteTable, per_session, table,
-)
-from composeui.core.view import (
-    OMIT, FormView, FormInputView, MainView, SourceColumn, SourceTableView,
-    TypedFormDialogView, child, define_view,
-)
+import composeui as cui
 
 
-class Orders(SqliteTable):
+class Orders(cui.SqliteTable):
     create = """
         CREATE TABLE orders (id INTEGER PRIMARY KEY, city TEXT NOT NULL);
         INSERT INTO orders (id, city) VALUES (1, 'Paris'), (2, 'Lyon');
@@ -1075,45 +1055,45 @@ class Orders(SqliteTable):
         with self.connection() as db:
             result = db.execute("UPDATE orders SET city = ? WHERE id = ?", (city, order_id))
             if result.rowcount == 0:
-                raise RefusedError("This order was removed.")
+                raise cui.RefusedError("This order was removed.")
 
 
-class OrderDatabase(SqliteDatabase):
-    orders = table(Orders)
+class OrderDatabase(cui.SqliteDatabase):
+    orders = cui.table(Orders)
 
 
-class OrderModel(DatabaseModel):
-    study = per_session(OrderDatabase)
+class OrderModel(cui.DatabaseModel):
+    study = cui.per_session(OrderDatabase)
 
 
-@define_view
-class DeliveryForm(FormView):
-    city: FormInputView = child(FormInputView, label="Delivery city")
+@cui.define_view
+class DeliveryForm(cui.FormView):
+    city: cui.FormInputView = cui.child(cui.FormInputView, label="Delivery city")
 
 
-@define_view
-class DeliveryDialog(TypedFormDialogView[DeliveryForm]):
+@cui.define_view
+class DeliveryDialog(cui.TypedFormDialogView[DeliveryForm]):
     form: DeliveryForm = Factory(DeliveryForm)
     order_id: Optional[int] = field(
-        default=None, init=False, on_setattr=setters.NO_OP, metadata={OMIT: True},
+        default=None, init=False, on_setattr=setters.NO_OP, metadata={cui.OMIT: True},
     )
 
 
-@define_view
-class OrderMainView(MainView):
+@cui.define_view
+class OrderMainView(cui.MainView):
     app_title = "Orders"
-    orders: SourceTableView = Factory(SourceTableView)
-    edit: DeliveryDialog = child(DeliveryDialog, title="Edit order", accept_text="Save")
+    orders: cui.SourceTableView = Factory(cui.SourceTableView)
+    edit: DeliveryDialog = cui.child(DeliveryDialog, title="Edit order", accept_text="Save")
 
 
 def setup(main_view: OrderMainView, model: OrderModel) -> None:
     orders = model.study.orders
     dialog = main_view.edit
-    source = SqliteSource(
+    source = cui.SqliteSource(
         orders,
         "SELECT id, city FROM orders",
         id_column="id",
-        columns=[SourceColumn("city", "Delivery city")],
+        columns=[cui.SourceColumn("city", "Delivery city")],
     )
     main_view.orders.source = source
 
@@ -1137,7 +1117,7 @@ def setup(main_view: OrderMainView, model: OrderModel) -> None:
 
 
 if __name__ == "__main__":
-    run(OrderMainView, build_model=OrderModel, setup_model=setup)
+    cui.run(OrderMainView, build_model=OrderModel, setup_model=setup)
 ```
 
 The table's `row_activated` signal gives `edit_order` the row's id. The callback reads the
@@ -1160,10 +1140,10 @@ frames of pandas, Polars, PyArrow, and other libraries through one API.
 ```python
 import polars as pl
 
-from composeui.core.dataframesource import DataFrameSource
+import composeui as cui
 
 frame = pl.read_csv("readings.csv")
-main_view.readings.source = DataFrameSource(
+main_view.readings.source = cui.DataFrameSource(
     frame, {"sensor": "Sensor", "temperature": "Temperature"}
 )
 ```
@@ -1219,9 +1199,9 @@ temperature from blue to red. A table colors the cells of a column by it, a map 
 which value each color stands for.
 
 ```python
-from composeui.core.colorscale import ColorScale
+import composeui as cui
 
-scale = ColorScale.sequential(low=0, high=100)
+scale = cui.ColorScale.sequential(low=0, high=100)
 scale.color(25)  # "#3b528b"
 scale.color(150)  # "#fde725": past `high`, the color of `high`
 scale.color(None)  # None: no color
@@ -1264,12 +1244,12 @@ A `TableView` colors its cells through `cell_styles` (see
 white, whichever reads better:
 
 ```python
-from composeui.core.view import CellStyle
+import composeui as cui
 
 temperatures = [12.5, 48.0, 96.1]
 table.rows = [[f"{value:.1f}"] for value in temperatures]
 table.cell_styles = {
-    (row, 0): CellStyle(background=scale.color(value))
+    (row, 0): cui.CellStyle(background=scale.color(value))
     for row, value in enumerate(temperatures)
 }
 ```
@@ -1282,16 +1262,7 @@ A `RecordTableView` colors a column by the `color_scale` of its `Column`. A
 ```python
 import attrs
 
-from composeui.core.colorscale import ColorScale
-from composeui.core.view import (
-    Column,
-    ListSource,
-    RecordTableView,
-    SourceTableView,
-    VerticalView,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
 @attrs.frozen
@@ -1303,20 +1274,20 @@ class Sample:
 SAMPLES = [Sample("a", 12.5), Sample("b", 48.0), Sample("c", 96.1)]
 
 
-@define_view
-class SamplesView(VerticalView):
-    small: RecordTableView[Sample] = child(
-        RecordTableView[Sample],
+@cui.define_view
+class SamplesView(cui.VerticalView):
+    small: cui.RecordTableView[Sample] = cui.child(
+        cui.RecordTableView[Sample],
         columns=[
-            Column("name", "Name"),
-            Column("temperature", "Temperature", color_scale=ColorScale.sequential()),
+            cui.Column("name", "Name"),
+            cui.Column("temperature", "Temperature", color_scale=cui.ColorScale.sequential()),
         ],
         records=SAMPLES,
     )
-    large: SourceTableView = child(
-        SourceTableView,
-        source=ListSource(Sample, {"name": "Name", "temperature": "Temperature"}, SAMPLES),
-        column_colors={"temperature": ColorScale.sequential()},
+    large: cui.SourceTableView = cui.child(
+        cui.SourceTableView,
+        source=cui.ListSource(Sample, {"name": "Name", "temperature": "Temperature"}, SAMPLES),
+        column_colors={"temperature": cui.ColorScale.sequential()},
     )
 ```
 
@@ -1353,14 +1324,13 @@ A `ColorLegendView` shows the colors of its `scale` in a bar, with round values 
 bar. Its `title` goes over the bar:
 
 ```python
-from composeui.core.colorscale import ColorScale
-from composeui.core.view import ColorLegendView, VerticalView, child, define_view
+import composeui as cui
 
 
-@define_view
-class ResultsView(VerticalView):
-    legend: ColorLegendView = child(
-        ColorLegendView, scale=ColorScale.diverging(), title="Stress (MPa)"
+@cui.define_view
+class ResultsView(cui.VerticalView):
+    legend: cui.ColorLegendView = cui.child(
+        cui.ColorLegendView, scale=cui.ColorScale.diverging(), title="Stress (MPa)"
     )
 ```
 

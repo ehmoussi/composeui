@@ -12,16 +12,15 @@ other app.
 [`width`](organizing-the-window.md#page-width) is `WIDE`, and it has no File menu:
 
 ```python
-from composeui.core.dashboard import DashboardView
-from composeui.core.view import ChartView, LabelView, child, define_view
+import composeui as cui
 
 
-@define_view
-class SalesDashboard(DashboardView):
+@cui.define_view
+class SalesDashboard(cui.DashboardView):
     app_title = "Sales"
 
-    status: LabelView = child(LabelView)
-    sales: ChartView = child(ChartView, title="Sales by month")
+    status: cui.LabelView = cui.child(cui.LabelView)
+    sales: cui.ChartView = cui.child(cui.ChartView, title="Sales by month")
 ```
 
 A dashboard that saves studies sets `has_file_menu = True` and its `extension`. The
@@ -48,14 +47,13 @@ gives each session its own clone of the frame. Data too large to keep in memory 
 ```python
 import polars as pl
 
-from composeui.core.jobs import Job
-from composeui.core.shared import shared_data
+import composeui as cui
 
 DATA_URL = "https://s3-us-west-2.amazonaws.com/streamlit-demo-data/uber-raw-data-sep14.csv.gz"
 
 
-@shared_data
-def read_pickups(_job: Job[pl.DataFrame]) -> pl.DataFrame:
+@cui.shared_data
+def read_pickups(_job: cui.Job[pl.DataFrame]) -> pl.DataFrame:
     pickups = pl.read_csv(DATA_URL).with_columns(
         pl.col("Date/Time").str.to_datetime("%m/%d/%Y %H:%M:%S")
     )
@@ -69,25 +67,20 @@ view class, its second the column's name. The other arguments go to the view cla
 sidebar holds three filters:
 
 ```python
-from composeui.core.dashboard import column_filter
-from composeui.core.view import (
-    FormDateRangeInputView,
-    FormMultiComboBoxView,
-    FormRangeSliderView,
-    SidebarView,
-    define_view,
-)
+import composeui as cui
 
 
-@define_view
-class Filters(SidebarView):
-    bases: FormMultiComboBoxView[str] = column_filter(
-        FormMultiComboBoxView[str], "Base", label="Bases"
+@cui.define_view
+class Filters(cui.SidebarView):
+    bases: cui.FormMultiComboBoxView[str] = cui.column_filter(
+        cui.FormMultiComboBoxView[str], "Base", label="Bases"
     )
-    days: FormDateRangeInputView = column_filter(
-        FormDateRangeInputView, "Date/Time", label="Days"
+    days: cui.FormDateRangeInputView = cui.column_filter(
+        cui.FormDateRangeInputView, "Date/Time", label="Days"
     )
-    hours: FormRangeSliderView = column_filter(FormRangeSliderView, "Hour", label="Hours")
+    hours: cui.FormRangeSliderView = cui.column_filter(
+        cui.FormRangeSliderView, "Hour", label="Hours"
+    )
 ```
 
 [Filters of a frame's columns](#filters-of-a-frames-columns) lists the views that a filter can
@@ -102,50 +95,28 @@ depth: here, the main view and its sidebar. Each method runs again when a field 
 changes, so the dashboard follows each change of a filter:
 
 ```python
-from composeui.core.application import run
-from composeui.core.dashboard import (
-    DashboardView,
-    bar_chart,
-    counts_of,
-    fill_filters,
-    filtered,
-    frame_content,
-    show_frame,
-)
-from composeui.core.reactivity import reactive
-from composeui.core.view import (
-    Axis,
-    ChartView,
-    DownloadView,
-    HorizontalView,
-    LabelView,
-    MetricView,
-    Series,
-    SourceTableView,
-    child,
-    define_view,
-)
+import composeui as cui
 
 HOURS = [f"{hour:02d}:00" for hour in range(24)]
 
 
-@define_view
-class Summary(HorizontalView):
-    pickups: MetricView = child(MetricView, label="Pickups")
-    busiest_hour: MetricView = child(MetricView, label="Busiest hour")
+@cui.define_view
+class Summary(cui.HorizontalView):
+    pickups: cui.MetricView = cui.child(cui.MetricView, label="Pickups")
+    busiest_hour: cui.MetricView = cui.child(cui.MetricView, label="Busiest hour")
 
 
-@define_view
-class PickupsDashboard(DashboardView):
+@cui.define_view
+class PickupsDashboard(cui.DashboardView):
     app_title = "Uber pickups in NYC"
 
-    filters: Filters = child(Filters, title="Filters")
-    status: LabelView = child(LabelView)
-    summary: Summary = child(Summary)
-    by_hour: ChartView = bar_chart("Pickups by hour", HOURS, y=Axis("Pickups"))
-    table: SourceTableView = child(SourceTableView)
-    download_rows: DownloadView = child(
-        DownloadView, text="Download these pickups", filename="pickups.csv"
+    filters: Filters = cui.child(Filters, title="Filters")
+    status: cui.LabelView = cui.child(cui.LabelView)
+    summary: Summary = cui.child(Summary)
+    by_hour: cui.ChartView = cui.bar_chart("Pickups by hour", HOURS, y=cui.Axis("Pickups"))
+    table: cui.SourceTableView = cui.child(cui.SourceTableView)
+    download_rows: cui.DownloadView = cui.child(
+        cui.DownloadView, text="Download these pickups", filename="pickups.csv"
     )
 
     def __attrs_post_init__(self) -> None:
@@ -156,28 +127,28 @@ class PickupsDashboard(DashboardView):
         )
         self.loader.start()
 
-    @reactive
+    @cui.reactive
     def fill(self) -> None:
         pickups = self.loader.result
         if pickups is not None:
-            fill_filters(self, pickups)
+            cui.fill_filters(self, pickups)
 
-    @reactive
+    @cui.reactive
     def show_pickups(self) -> None:
         pickups = self.loader.result
         if pickups is None:
             return
-        rows: pl.DataFrame = filtered(pickups, self)
-        by_hour = counts_of(rows, "Hour", range(24))
+        rows: pl.DataFrame = cui.filtered(pickups, self)
+        by_hour = cui.counts_of(rows, "Hour", range(24))
         self.summary.pickups.value = f"{rows.height:,}"
         self.summary.busiest_hour.value = HOURS[by_hour.index(max(by_hour))] if rows.height else "-"
-        self.by_hour.series = [Series.bars("Pickups", by_hour)]
-        show_frame(self.table, rows)
-        self.download_rows.content = lambda: frame_content(rows)
+        self.by_hour.series = [cui.Series.bars("Pickups", by_hour)]
+        cui.show_frame(self.table, rows)
+        self.download_rows.content = lambda: cui.frame_content(rows)
 
 
 if __name__ == "__main__":
-    run(PickupsDashboard)
+    cui.run(PickupsDashboard)
 ```
 
 Put the three blocks in a file, such as `app.py`, and run it with `python app.py`, or with
@@ -277,7 +248,7 @@ memory, or read the file in a process with a memory limit. The
 where the rows are known:
 
 ```python
-self.download_rows.content = lambda: frame_content(rows)  # in a reactive method
+self.download_rows.content = lambda: cui.frame_content(rows)  # in a reactive method
 ```
 
 The file holds the rows as they are when the method runs. Name the file with the button's

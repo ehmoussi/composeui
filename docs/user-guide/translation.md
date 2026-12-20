@@ -14,13 +14,13 @@ folder of the catalogs:
 ```python
 from pathlib import Path
 
-from composeui.core.view import GroupFormView, MainView, T, child, define_view
+import composeui as cui
 
 
-@define_view
-class PipeDimensionView(GroupFormView):
-    radius: DimensionInputView = child(  # a FormFloatInputView
-        DimensionInputView, label=T("Radius")
+@cui.define_view
+class PipeDimensionView(cui.GroupFormView):
+    radius: DimensionInputView = cui.child(  # a FormFloatInputView
+        DimensionInputView, label=cui.T("Radius")
     )
 
     def __attrs_post_init__(self) -> None:
@@ -28,9 +28,9 @@ class PipeDimensionView(GroupFormView):
         self.title = self.tr("Main Pipe")
 
 
-@define_view
-class PipeMainView(MainView):
-    app_title = T("Pipe Form")
+@cui.define_view
+class PipeMainView(cui.MainView):
+    app_title = cui.T("Pipe Form")
     translations_dir = Path(__file__).parent / "locales"
 ```
 
