@@ -125,7 +125,7 @@ def open_named_study(  # noqa: PLR0913
                 main_view.loaded.emit()
             main_view._mark_saved()  # noqa: SLF001 (what `loaded`'s callbacks set too)
         finally:
-            main_view._tell_left_out(name, saves_in_place=saves_in_place)  # noqa: SLF001 (after `loaded`, which may notify too)
+            main_view._tell_left_out(path, name, saves_in_place=saves_in_place)  # noqa: SLF001 (after `loaded`, which may notify too)
         return
     invalid = f"it isn't a valid {main_view.extension} file"
     try:
@@ -177,4 +177,4 @@ def open_named_study(  # noqa: PLR0913
             main_view.loaded.emit()
         main_view._mark_saved()  # noqa: SLF001 (the main view's study, which only the core and backends keep)
     finally:
-        main_view._tell_left_out(name, saves_in_place=saves_in_place)  # noqa: SLF001 (after `loaded`, which may notify too)
+        main_view._tell_left_out(path, name, saves_in_place=saves_in_place)  # noqa: SLF001 (after `loaded`, which may notify too)

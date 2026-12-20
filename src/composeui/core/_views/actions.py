@@ -27,7 +27,7 @@ from composeui.core._views.base import (
     notify_renderer,
 )
 from composeui.core._views.controls import ButtonVariant
-from composeui.core._views.dialogs import _CHANGED_ON_DISK_QUESTION
+from composeui.core._views.dialogs import _CHANGED_ON_DISK_QUESTION, _LEFT_OUT_QUESTION
 from composeui.core.model import InvalidStateError, Model
 from composeui.core.renderer import MainRenderer
 from composeui.core.signal import Signal, SignalNoArgs
@@ -341,7 +341,8 @@ class FileMenu(Menu):
         """Save the study into its file; without one, ask for it, as Save As does.
 
         A file changed on disk since it was opened or saved, e.g. by another app or after a
-        restore, is replaced once the user agrees.
+        restore, is replaced once the user agrees, and so is a file that Open left values out
+        of, which the study would lose.
         """
         filepath = main_view.state_filepath
         renderer = main_view.renderer
@@ -349,12 +350,17 @@ class FileMenu(Menu):
             self._save_state(main_view=main_view, model=model)
             return
         write = functools.partial(self._save_study, main_view, model)
-        if not main_view._is_study_file_changed(filepath):  # noqa: SLF001 (the study's own)
+        # changed on disk first: the file's values left out may be gone already
+        if main_view._is_study_file_changed(filepath):  # noqa: SLF001 (the study's own)
+            question = _CHANGED_ON_DISK_QUESTION
+        elif main_view._is_left_out_file(filepath):  # noqa: SLF001 (the study's own)
+            question = _LEFT_OUT_QUESTION
+        else:
             write(filepath)
             return
         dialog = main_view.replace_file
         dialog.title, dialog.accept_text = "", main_view.tr("Replace")
-        dialog.save(filepath, write, question=_CHANGED_ON_DISK_QUESTION)
+        dialog.save(filepath, write, question=question)
 
     def _save_state(self, *, main_view: MainView, model: Optional[Model] = None) -> None:
         filepath = main_view.ask_save_filepath(

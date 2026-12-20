@@ -691,6 +691,11 @@ class MainView(View):
     _left_out_notice: int = attrs.field(
         default=0, init=False, repr=False, eq=False, metadata={OMIT: True}
     )
+    #: the study file that Open left values out of: Save asks before it replaces it. None if
+    #: none, or once it's saved
+    _left_out_file: Optional[str] = attrs.field(
+        default=None, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
     #: the app's autosave, which `_mark_saved` tells; None without one
     _autosave: Optional[Autosave] = attrs.field(
         default=None, init=False, repr=False, eq=False, metadata={OMIT: True}
@@ -996,16 +1001,26 @@ class MainView(View):
         return self._saved_study is not None and self._saved_study != self._study_mark()
 
     def _remember_study_file(self, path: Path) -> None:
-        """Remember the study file `path`, as opened or saved now: its modification time."""
+        """Remember the study file `path`, as opened or saved now: its modification time.
+
+        Opened, it holds what the load left out, which `_tell_left_out` tells of after. Saved
+        now, it holds the whole study: the warning of values left out of it goes, and Save no
+        longer asks about them.
+        """
         self._study_file = (str(path), path.stat().st_mtime_ns)
+        if self._is_left_out_file(path):
+            self._clear_left_out()
 
-    def _tell_left_out(self, name: str, *, saves_in_place: Optional[bool] = None) -> None:
-        """Warn that the study file `name` opened without the values that it left out, if any.
+    def _tell_left_out(
+        self, path: Path, name: str, *, saves_in_place: Optional[bool] = None
+    ) -> None:
+        """Warn that the study `path`, the file `name`, opened without the values it left out.
 
-        Not within a reload, which opens a session saved in a file of its own, not the user's:
-        it tells once the user's file is back (`_tell_left_out_of_study`). `saves_in_place`
-        says whether Save writes into the file, for a main view not rendered yet; else its
-        renderer says.
+        Nothing if it left none out, and not within a reload, which opens a session saved in a
+        file of its own, not the user's: it tells once the user's file is back
+        (`_tell_left_out_of_study`). Where Save writes into the file, it asks before it replaces
+        `path` (`_is_left_out_file`). `saves_in_place` says whether it does, for a main view not
+        rendered yet; else its renderer says.
         """
         count = self._left_out_count
         if count == 0 or _RELOADED_STATE.get() is not None:
@@ -1014,10 +1029,12 @@ class MainView(View):
         self._left_out_count = 0
         text = self.tr(_LEFT_OUT_ONE if count == 1 else _LEFT_OUT_MANY)
         message: str = text.format(name=name, count=count)
-        if self._saves_in_place() if saves_in_place is None else saves_in_place:
+        in_place = self._saves_in_place() if saves_in_place is None else saves_in_place
+        if in_place:
             message = join_text(" ", [message, self.tr(_KEEP_ORIGINAL)])
         self.notify(message, LogType.WARNING)
         self._left_out_notice = self.notification.number
+        self._left_out_file = str(path) if in_place else None
 
     def _tell_left_out_of_study(self) -> None:
         """Warn of the values that a reload or a restore of the unsaved work left out.
@@ -1027,7 +1044,7 @@ class MainView(View):
         """
         path = self.state_filepath
         if path is not None:
-            self._tell_left_out(path.name)
+            self._tell_left_out(path, path.name)
 
     def _clear_left_out(self) -> None:
         """Clear the warning of the study opened before, if the bar still shows it.
@@ -1040,6 +1057,16 @@ class MainView(View):
             self.clear_notification()
         self._left_out_notice = 0
         self._left_out_count = 0
+        self._left_out_file = None
+
+    def _is_left_out_file(self, path: Path) -> bool:
+        """Tell whether `path` is the file of the study opened with values left out.
+
+        Relative or absolute: `-f` gives the path as typed, a file dialog an absolute one.
+        """
+        left_out = self._left_out_file
+        # not `resolve`, which reads the disk
+        return left_out is not None and Path(left_out).absolute() == path.absolute()
 
     def _saves_in_place(self) -> bool:
         """Tell whether Save writes into the study's file: not on the web, which downloads it."""

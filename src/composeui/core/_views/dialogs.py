@@ -203,6 +203,10 @@ class DiscardChangesDialogView(DialogView):
 
 #: what Save asks before it replaces a study file changed on disk, its ``{name}`` the file's
 _CHANGED_ON_DISK_QUESTION = T("{name} changed on disk since it was opened. Replace it?")
+#: what Save asks before it replaces a study file that Open left values out of
+_LEFT_OUT_QUESTION = T(
+    "{name} holds values that this version of the app left out. Replace it and lose them?"
+)
 #: the answers of a `RestoreWorkDialogView` not asked, or answered already: nothing goes on
 _NOT_ASKED_RESTORE = (_do_nothing, _do_nothing, _do_nothing)
 #: the question `RestoreWorkDialogView` asks, its ``{time}`` the work's

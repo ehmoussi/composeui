@@ -3119,6 +3119,139 @@ def test_save_asks_before_it_replaces_a_file_changed_on_disk(
         assert json.loads(path.read_text())["views"]["note"]["text"] == "mine"
 
 
+def _open_left_out(view: _StudyMainView, path: Path) -> None:
+    """Open, from the File menu, a study saved with a choice that the app no longer offers."""
+    _StudyMainView().save_state(path)
+    _change_study(path, lambda views: views["radio"].update(value="c"))
+    view.file_view.filepath = path  # the answer a file dialog would give
+    view.file_menu.open_file.triggered.emit()
+
+
+def _saved_choice(path: Path) -> object:
+    return json.loads(path.read_text())["views"]["radio"]["value"]
+
+
+def test_save_asks_before_it_replaces_a_file_that_open_left_values_out_of(
+    tmp_path: Path,
+) -> None:
+    view = _StudyMainView()
+    _add_reference_to_signals(view, None)  # what an application does: injects `main_view`
+    path = tmp_path / "mine.study"
+    _open_left_out(view, path)
+
+    view.file_menu.save.triggered.emit()
+    question = view.replace_file
+    assert question.is_visible
+    assert question.text == (
+        "mine.study holds values that this version of the app left out. Replace it and lose them?"
+    )
+    question.reject()  # Cancel
+    assert _saved_choice(path) == "c"
+    view.file_menu.save.triggered.emit()
+    question.accept()  # Replace
+    assert _saved_choice(path) is None
+    assert view.notification.message == ""  # it told of the file as it was
+    view.note.text = "mine"
+    view.file_menu.save.triggered.emit()  # saved whole: Save asks no more
+    assert not question.is_visible
+    assert json.loads(path.read_text())["views"]["note"]["text"] == "mine"
+
+
+def test_save_still_asks_once_the_warning_is_closed_or_another_open_fails(
+    tmp_path: Path,
+) -> None:
+    view = _StudyMainView()
+    _add_reference_to_signals(view, None)  # what an application does: injects `main_view`
+    path = tmp_path / "mine.study"
+    _open_left_out(view, path)
+    view.notification.dismiss(view.notification.number)  # the user closes the warning
+    broken = tmp_path / "broken.study"
+    broken.write_text("not a study")
+    view.file_view.filepath = broken
+    view.file_menu.open_file.triggered.emit()  # fails: the study stays mine.study
+    assert view.notification.message.startswith("Can't open")
+
+    view.file_menu.save.triggered.emit()
+    assert view.replace_file.text.startswith("mine.study holds values")
+
+
+def test_save_as_into_the_file_typed_otherwise_clears_its_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    view = _StudyMainView()
+    _add_reference_to_signals(view, None)  # what an application does: injects `main_view`
+    monkeypatch.chdir(tmp_path)
+    _open_left_out(view, Path("mine.study"))  # as `-f mine.study` gives it
+
+    view.file_view.filepath = tmp_path / "mine.study"  # as a file dialog gives it
+    view.file_menu.save_as.triggered.emit()
+    assert view.notification.message == ""
+
+
+def test_save_asks_of_a_change_on_disk_first(tmp_path: Path) -> None:
+    view = _StudyMainView()
+    _add_reference_to_signals(view, None)  # what an application does: injects `main_view`
+    path = tmp_path / "mine.study"
+    _open_left_out(view, path)
+    _changed_on_disk(path)  # its values left out may be gone already
+
+    view.file_menu.save.triggered.emit()
+    assert view.replace_file.text == "mine.study changed on disk since it was opened. Replace it?"
+
+
+@pytest.mark.parametrize("then", ["save as", "new", "open"])
+def test_save_forgets_the_values_left_out_of_a_file_once_another_study_is_there(
+    tmp_path: Path, then: str
+) -> None:
+    view = _StudyMainView()
+    _add_reference_to_signals(view, None)  # what an application does: injects `main_view`
+    path = tmp_path / "mine.study"
+    _open_left_out(view, path)
+    if then == "save as":
+        view.file_menu.save_as.triggered.emit()  # into the same file, which the user picked
+    elif then == "new":
+        view.file_menu.new.triggered.emit()
+        view.state_filepath = path  # as the app could set it
+    else:
+        other = tmp_path / "other.study"
+        _StudyMainView().save_state(other)
+        view.file_view.filepath = other
+        view.file_menu.open_file.triggered.emit()
+        view.state_filepath = path  # as the app could set it
+    view.note.text = "mine"
+
+    view.file_menu.save.triggered.emit()
+    assert not view.replace_file.is_visible
+    assert json.loads(path.read_text())["views"]["note"]["text"] == "mine"
+
+
+@pytest.mark.parametrize("left_out_by", ["open", "reload"])
+def test_save_asks_after_a_reload_of_a_file_that_values_were_left_out_of(
+    tmp_path: Path, left_out_by: str
+) -> None:
+    previous = _StudyMainView()
+    _add_reference_to_signals(previous, None)  # what an application does: injects `main_view`
+    path = tmp_path / "mine.study"
+    session = tmp_path / "session"
+    session.mkdir()
+    if left_out_by == "open":
+        _open_left_out(previous, path)
+        save_reloaded_state(previous, None, session)
+        previous.file_menu.save.triggered.emit()
+        assert previous.replace_file.is_visible  # the scratch save is not the user's file
+    else:
+        previous.save_state(path)
+        save_reloaded_state(previous, None, session)
+        # as the changed code no longer offers it
+        _change_study(session / "study", lambda views: views["radio"].update(value="c"))
+
+    reloaded = _StudyMainView()
+    _add_reference_to_signals(reloaded, None)  # what an application does: injects `main_view`
+    load_reloaded_state(reloaded, None, session)
+    reloaded.file_menu.save.triggered.emit()
+    assert reloaded.replace_file.is_visible
+
+
 def test_save_into_a_folder_gone_says_why_in_a_notification(tmp_path: Path) -> None:
     view = _StudyMainView()
     view.status_bar.timeout = 0  # no timer left to clear its message

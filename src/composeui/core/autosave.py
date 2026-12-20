@@ -134,6 +134,8 @@ class _Record(NamedTuple):
     #: the study file's modification time as it was opened or saved (``st_mtime_ns``): Save
     #: asks before it writes over the file changed since; None if not known
     study_time: int | None = None
+    #: Open left values out of the study file: Save asks before it writes over it
+    study_left_out: bool = False
 
     @classmethod
     def read(cls, path: Path, *, needs_data: bool) -> _Record:
@@ -152,17 +154,20 @@ class _Record(NamedTuple):
         views, data, study, study_time = (
             content.get(key) for key in ("views", "data", "study", "study_time")
         )
+        # missing in a record written before
+        study_left_out = content.get("study_left_out", False)
         names = [name for name in (views, data) if name is not None]
         if (
             not isinstance(views, str)
             or not all(isinstance(n, str) and Path(n).name == n != "" for n in names)
             or not (study is None or isinstance(study, str))
             or not (study_time is None or type(study_time) is int)
+            or type(study_left_out) is not bool
             or (needs_data and data is None)
         ):
             msg = "its record isn't valid"
             raise InvalidStateError(msg)
-        return cls(views, data, study, study_time)
+        return cls(views, data, study, study_time, study_left_out)
 
 
 class _Snapshot(NamedTuple):
@@ -308,13 +313,21 @@ def _data_revision(model: Model | None) -> int:
     return 0 if model is None else model._data_revision()  # noqa: SLF001 (the model's data, which only autosave reads)
 
 
-def _study_file_of(main_view: MainView) -> tuple[str | None, int | None]:
-    """Get the study's file, and its time as opened or saved, if known, for a record."""
+def _study_file_of(main_view: MainView) -> tuple[str | None, int | None, bool]:
+    """Get the study's file, its time, and whether values were left out of it, for a record.
+
+    The time is the file's as it was opened or saved, if known. Values were left out when Open
+    left some out of the file (`MainView._is_left_out_file`).
+    """
     study = main_view.state_filepath
     if study is None:
-        return None, None
+        return None, None, False
     known = main_view._study_file  # noqa: SLF001 (the main view's study, which only the core and backends keep)
-    return str(study), known[1] if known is not None and known[0] == str(study) else None
+    return (
+        str(study),
+        known[1] if known is not None and known[0] == str(study) else None,
+        main_view._is_left_out_file(study),  # noqa: SLF001 (the main view's study, which only the core and backends keep)
+    )
 
 
 def _write_synced(path: Path, content: bytes) -> None:
@@ -463,6 +476,8 @@ class Autosave:
             if record.study is None or record.study_time is None
             else (record.study, record.study_time)
         )
+        if record.study_left_out:
+            main_view._left_out_file = record.study  # noqa: SLF001 (what Save asks about)
         try:
             with starting_study(main_view.jobs):
                 if model is not None:

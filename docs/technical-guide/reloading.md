@@ -43,9 +43,10 @@ On Qt, `--reload` works like this:
    the request in a dialog's nested event loop. The callback returns without reloading while
    that loop runs. Back in the main event loop, the app saves the study to the same directory
    (`save_reloaded_state`): the view state, the model's data, and in `session.json` the
-   study file's path, whether the study has unsaved changes, the language shown, the `SESSION`
-   fields (where the user is, and what the app shows), and the state and the `SESSION` fields of
-   a new main view of this code.
+   study file's path and its time as opened or saved, the file that Open left values out of,
+   whether the study has unsaved changes, the language shown, the `SESSION` fields (where the
+   user is, and what the app shows), and the state and the `SESSION` fields of a new main view
+   of this code.
    `load_reloaded_state` compares that state with a new main view of the changed code. A
    field that differs takes the value of the changed code (`_with_code_edits`), and so does a
    `SESSION` field of what the app shows (`_without_code_edits`). Both views

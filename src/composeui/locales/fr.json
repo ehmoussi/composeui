@@ -100,6 +100,7 @@
   "The app closed without saving. Restore the unsaved work of {time}?": "L'application s'est fermée sans enregistrer. Restaurer le travail non enregistré du {time} ?",
   "Restore": "Restaurer",
   "{name} changed on disk since it was opened. Replace it?": "{name} a changé sur le disque depuis son ouverture. Le remplacer ?",
+  "{name} holds values that this version of the app left out. Replace it and lose them?": "{name} contient des valeurs que cette version de l'application a laissées de côté. Le remplacer et les perdre ?",
   "Opened {name}, but 1 value no longer fits this version of the app and was left out.": "{name} est ouvert, mais 1 valeur ne convient plus à cette version de l'application et a été laissée de côté.",
   "Opened {name}, but {count} values no longer fit this version of the app and were left out.": "{name} est ouvert, mais {count} valeurs ne conviennent plus à cette version de l'application et ont été laissées de côté.",
   "Save under another name to keep the original file.": "Enregistrez sous un autre nom pour garder le fichier d'origine.",

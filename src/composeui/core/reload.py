@@ -289,12 +289,15 @@ def save_reloaded_state(
     state_filepath = main_view.state_filepath
     saved_study = main_view._saved_study  # noqa: SLF001 (kept across the scratch save)
     study_file = main_view._study_file  # noqa: SLF001 (the main view's study, which only the core and backends keep)
+    left_out_file = main_view._left_out_file  # noqa: SLF001 (the main view's study, which only the core and backends keep)
     unsaved = main_view.has_unsaved_changes()
     session: dict[str, Any] = {
         "state_filepath": None if state_filepath is None else str(state_filepath),
         "unsaved": unsaved,
         # what Save compares the user's file with: not changed by this scratch save
         "study_file": study_file,
+        # the user's file that Open left values out of, which Save asks before it replaces
+        "left_out_file": left_out_file,
         "language": main_view.language,
         # where the user is, e.g. the tab shown, and what the app shows, which a study
         # doesn't hold
@@ -377,7 +380,6 @@ def load_reloaded_state(
         _RELOADED_STATE.reset(token)
     state_filepath = session.get("state_filepath")
     main_view.state_filepath = Path(state_filepath) if isinstance(state_filepath, str) else None
-    main_view._tell_left_out_of_study()  # noqa: SLF001 (the user's file, now that it's back)
     study_file = session.get("study_file")
     main_view._study_file = (  # noqa: SLF001 (the study opened is the scratch save's)
         (study_file[0], study_file[1])
@@ -387,6 +389,10 @@ def load_reloaded_state(
         and isinstance(study_file[1], int)
         else None
     )
+    left_out_file = session.get("left_out_file")
+    main_view._left_out_file = left_out_file if isinstance(left_out_file, str) else None  # noqa: SLF001 (the study opened is the scratch save's)
+    # after the file of the previous run: what this reload left out of the user's file wins
+    main_view._tell_left_out_of_study()  # noqa: SLF001 (the user's file, now that it's back)
     load_session_data(main_view, views)
     if before_restored is not None:
         before_restored()
