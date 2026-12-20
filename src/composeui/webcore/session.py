@@ -38,7 +38,7 @@ from composeui.core.model import InvalidStateError
 from composeui.core.reactivity import batch, stop_reactions
 from composeui.core.registry import RendererType
 from composeui.core.reload import load_reloaded_state, save_reloaded_state
-from composeui.core.study import has_data, open_study, save_study
+from composeui.core.study import has_data, open_named_study, save_study
 from composeui.core.view import (
     ConsoleView,
     FilePathInputMixin,
@@ -1462,7 +1462,13 @@ class WebSession(RenderTarget):
             path = Path(directory, "study")
             path.write_bytes(content)
             try:
-                open_study(self.main_view, self.model, path, max_size=MAX_UNPACKED_SIZE)
+                open_named_study(
+                    self.main_view,
+                    self.model,
+                    path,
+                    Path(filename).name,
+                    max_size=MAX_UNPACKED_SIZE,
+                )
             except InvalidStateError as error:
                 self._refuse_upload(filename, str(error))
                 return

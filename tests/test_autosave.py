@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -39,7 +40,7 @@ from composeui.core.sqlitemodel import (
     table,
 )
 from composeui.core.study import save_study
-from composeui.core.view import InputView, MainView, define_view
+from composeui.core.view import InputView, MainView, RadioGroupView, define_view
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -272,6 +273,68 @@ def test_save_after_a_restore_asks_before_it_replaces_a_file_changed_on_disk(
 
     assert second.main_view.replace_file.is_visible is is_changed
     assert second.main_view.has_unsaved_changes() is is_changed  # else saved into its file
+
+
+@define_view
+class _KindView(RadioGroupView[str]):
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.values = {"a": "a", "b": "b"}
+
+
+@define_view
+class _KindNotesMainView(NotesMainView):
+    kind: _KindView = attrs.Factory(_KindView)
+
+
+@define_view
+class _NewerKindView(RadioGroupView[str]):
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.values = {"a": "a"}  # no longer "b"
+
+
+@define_view
+class _NewerKindNotesMainView(NotesMainView):
+    """The notes' main view of a newer version of the app."""
+
+    kind: _NewerKindView = attrs.Factory(_NewerKindView)
+
+
+@pytest.mark.parametrize("loaded_raises", [False, True])
+def test_a_restore_that_leaves_values_out_warns_of_them(
+    tmp_path: Path, *, loaded_raises: bool
+) -> None:
+    study = tmp_path / "mine.notes"
+    first = _AutosavingViewsApplication(build_main_view=_KindNotesMainView)
+    first.run()
+    assert isinstance(first.main_view, _KindNotesMainView)  # built from it
+    first.main_view.kind.value = "b"
+    first.main_view.save_state(study)
+    first.main_view.note.text = "draft"
+    _tick(first.main_view)
+    _crash(first)
+
+    second = _AutosavingViewsApplication(build_main_view=_NewerKindNotesMainView)
+    if loaded_raises:
+        view = second.main_view
+
+        def fail() -> None:
+            if view.note.text == "draft":  # the restore's, not the start's
+                raise RuntimeError
+
+        view.loaded.connect(fail)
+
+    with pytest.raises(RuntimeError) if loaded_raises else contextlib.nullcontext():
+        second.run()  # answers Restore
+
+    assert second.main_view.note.text == "draft"
+    assert second.main_view.notification.message == (
+        "Opened mine.notes, but 1 value no longer fits this version of the app and was left"
+        " out. Save under another name to keep the original file."
+    )
 
 
 def test_the_app_s_start_jobs_leave_the_restored_work_unsaved_and_autosaved() -> None:

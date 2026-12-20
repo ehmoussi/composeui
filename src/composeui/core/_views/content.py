@@ -185,7 +185,7 @@ class NotificationBar(View):
     A message replaces the one shown. An information goes after `timeout` seconds; a
     warning or an error stays until the user closes it (`closed`), or the app clears it.
     A study doesn't save it, and an Open keeps it. New keeps the main view's bar, and clears
-    another one.
+    another one. New and Open clear the main view's warning of the values that an Open left out.
     """
 
     _renderer_key = "notification_bar"

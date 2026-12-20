@@ -746,16 +746,20 @@ main_view.notify("Can't save to study.pipe: the disk is full.", LogType.ERROR)
   emits when the app clears the message.
 - **`notification.message` and `notification.kind`** hold the message shown, or `""`, and its
   kind.
-- **Not study data.** A study never saves the notification. New and Open keep it, and it
-  doesn't count as an [unsaved change](#unsaved-changes). A web session saved to disk while
-  idle, and a [reload](running-the-app.md#reloading-the-app-on-a-change) after a change of the
-  code, show none.
+- **Not study data.** A study never saves the notification. New and Open keep it, except the
+  warning of the values that Open left out (see [Versions of the state](#versions-of-the-state)),
+  which they clear. A notification doesn't count as an [unsaved change](#unsaved-changes). A web
+  session saved to disk while idle, and a
+  [reload](running-the-app.md#reloading-the-app-on-a-change) after a change of the code, show
+  none.
 
-ComposeUI shows its own failures this way, for example when a study fails to open, a table refuses
-an edit, or the model refuses a change (`refusing`). Qt shows a tinted line with an icon of its kind
-above the pages, Textual a bordered line above the content, outside its scrolling, and the web an
-alert above the page's views, kept in view below the header as the page scrolls. The web reads an
-error or a warning out at once to a screen reader, and an information when the reader is idle.
+ComposeUI shows its own failures and warnings this way, for example when a study fails to open or
+leaves values out, a table refuses an edit, or the model refuses a change (`refusing`). Open's
+warning comes after `loaded`, so it replaces a message that a callback of `loaded` shows. Qt shows a
+tinted line with an icon of its kind above the pages, Textual a bordered line above the content,
+outside its scrolling, and the web an alert above the page's views, kept in view below the header as
+the page scrolls. The web reads an error or a warning out at once to a screen reader, and an
+information when the reader is idle.
 [`src/examples/markdownviewer.py`](../../src/examples/markdownviewer.py) says in a notification why
 a file can't be read.
 
@@ -1005,8 +1009,9 @@ otherwise:
     a [metric](widgets.md#metric);
   - the `cell_widgets` and `cell_styles` of a [table](tables.md#a-table-of-records). A study
     saves a table's `selection_mode`, and for a `TableView` its `sortable_columns` and
-    `filterable_columns`: Open checks the study's selection, sort and filters against them. A
-    table of records takes these columns from its `columns`, not from the study.
+    `filterable_columns`: Open leaves out the selection, the sort and the filters that no
+    longer fit them (see [Versions of the state](#versions-of-the-state)). A table of records
+    takes these columns from its `columns`, not from the study.
 
   The `header_groups` and `row_headers` of a table are `UI_TEXT`: New sets them back.
 - **What the app shows now:** the `value` and `maximum` of a
@@ -1287,6 +1292,24 @@ the views, that field keeps its value. So most changes need no new version:
 - **A new version** for a renamed or moved field, or a field whose value changes its form.
   Without it, an older file loses the field's value with no message, or Open refuses the
   file.
+
+Open leaves out a saved value that the views no longer take, rather than refuse the study:
+
+- **A choice** that a view no longer offers.
+- **A sort or a filter** on a column that a table no longer sorts or filters, and a filter whose
+  text no longer fits its column.
+- **The selected rows** that a table no longer has, and those after the first in a table that
+  selects one row. A table's selection counts as one value.
+
+Open logs each value that it leaves out. After `loaded`, it shows a warning in the
+[notification bar](#notifications) with their count, such as "Opened study.pipe, but 1 value no
+longer fits this version of the app and was left out. Save under another name to keep the
+original file." On the web, where Save downloads the study, the warning ends after "left out".
+The warning stays until the user closes it, or until the next New or Open.
+
+A reload, a web session that wakes, and a restore of the
+[unsaved work](#autosave) leave values out in the same way. Their warning names the
+study's file. A study without a file tells of them in the log only.
 
 Raise `state_version` only for a change of the second kind. A raised version has two
 effects:

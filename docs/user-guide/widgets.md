@@ -539,7 +539,8 @@ assert filters.hours.selected == [9, 12, 19]
   `check_all_text` ("All") while all are chosen, `count_text` ("{count} selected") for several,
   and `empty_text` ("None") for none.
 - **In a study.** A study saves `selected` by the keys of the values, as it saves a choice of one.
-  A value that is gone when the study opens is left out, with a warning in the log.
+  Open leaves out a value that is gone, and warns of it (see
+  [Versions of the state](building-views.md#versions-of-the-state)).
 - **In a row.** A check list's choices are one above the other. With
   `orientation=Orientation.HORIZONTAL`, they are side by side (see
   [Choices in a row or a column](building-views.md#choices-in-a-row-or-a-column)).

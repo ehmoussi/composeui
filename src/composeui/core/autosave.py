@@ -463,10 +463,13 @@ class Autosave:
             if record.study is None or record.study_time is None
             else (record.study, record.study_time)
         )
-        with starting_study(main_view.jobs):
-            if model is not None:
-                model.loaded()
-            main_view.loaded.emit()
+        try:
+            with starting_study(main_view.jobs):
+                if model is not None:
+                    model.loaded()
+                main_view.loaded.emit()
+        finally:
+            main_view._tell_left_out_of_study()  # noqa: SLF001 (after `loaded`, as Open)
         main_view._mark_unsaved()  # noqa: SLF001 (never saved by the user)
         # the snapshot is this instance's now: kept until the next one, or a clean close
         folder = self._folder

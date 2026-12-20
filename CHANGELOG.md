@@ -68,6 +68,12 @@ backends' modules included, can change in any release without an entry here.
   immutable values, such as a catalogue of two Polars frames. Each session gets its own copy of
   the container, with each item shared by its own rule: a frame is a clone, an array a
   read-only view.
+- After `loaded`, Open shows a warning in the notification bar when it left out values that the
+  app no longer takes, with their count. Such a value is a choice no longer offered, a sort or a
+  filter on a column that a table no longer takes, or a table's selection. Before, the log alone
+  told of a choice, and nothing told of a sort or a filter. The warning stays until the user
+  closes it, or until the next New or Open. A reload, a web session that wakes, and a restore of
+  the unsaved work warn in the same way when the study has a file.
 
 ### Changed
 
@@ -193,6 +199,8 @@ backends' modules included, can change in any release without an entry here.
 - On Qt, an enlarged view goes back to its place once it, or a view around it, is disabled, for
   example by a job. Before, it stayed enlarged, and its disabled button and Escape could not put
   it back until it was enabled again.
+- Open leaves out a table's selected rows that the table no longer has or selects, rather than
+  refuse the whole study.
 - A field that a subclass declares again, such as a table's `row_menu` given a menu of the
   subclass, keeps the checks, hooks, tags, and place of the base's field. Before, the new
   declaration dropped them: the menu took a file action, could be replaced once the table was

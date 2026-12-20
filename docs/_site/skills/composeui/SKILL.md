@@ -295,11 +295,13 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   that a subclass declares again keeps the tags, checks and place of its base's field. A new or
   removed field needs no new version. To rename or move a field, raise the main view's
   `state_version`, and upgrade an older study in `migrate_state`. Older versions of the app then
-  refuse the new studies. A load sets the fields without emitting their signals: connect
-  `MainView.loaded`, emitted as the app starts and after New and Open, to give again what a study
-  does not hold, such as a large table's source. A reload and a woken web session set what the app
-  showed (`SESSION` with `UI_TEXT`) before `loaded`, and where the user is (`SESSION` with `OMIT`)
-  after it, then emit `MainView.session_restored`: give there what depends on the user's place. See
+  refuse the new studies. Open leaves out a saved value that the views no longer take, such as a
+  choice no longer offered, and warns the user in the notification bar. A load sets the fields
+  without emitting their signals: connect `MainView.loaded`, emitted as the app starts and after New
+  and Open, to give again what a study does not hold, such as a large table's source. A reload and a
+  woken web session set what the app showed (`SESSION` with `UI_TEXT`) before `loaded`, and where
+  the user is (`SESSION` with `OMIT`) after it, then emit `MainView.session_restored`: give there
+  what depends on the user's place. See
   https://ehmoussi.github.io/composeui/user-guide/building-views.html#saving-and-loading-state
 - **Override `MainView.build_initial_view` if the constructor needs arguments.** Return a
   new view of the same class with its starting values, without reusing live child views.

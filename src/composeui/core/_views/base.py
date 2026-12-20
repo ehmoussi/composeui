@@ -1168,6 +1168,26 @@ class EditRefusedError(Exception):
 #: whether a `cell_edited` callback is running, for `View.refusing` to refuse its edit
 _editing_cell: contextvars.ContextVar[bool] = contextvars.ContextVar("_editing_cell", default=False)
 
+#: while a study loads (`MainView.load_state_data`): the saved values that it leaves out,
+#: as messages for the log with their arguments, formatted only once logged. None outside a
+#: load
+_left_out: contextvars.ContextVar[Optional[list[tuple[str, tuple[object, ...]]]]] = (
+    contextvars.ContextVar("composeui_left_out", default=None)
+)
+
+
+def leave_out(message: str, *args: object) -> None:
+    """Tell of a saved value that the view no longer takes, `message` formatted with `args`.
+
+    A study's load counts it and logs it once the load is over; elsewhere, it goes to the
+    log at once.
+    """
+    left_out = _left_out.get()
+    if left_out is None:
+        LOGGER.warning(message, *args)
+    else:
+        left_out.append((message, args))
+
 
 def _check_value_format(view: View, _attribute: attrs.Attribute[Any], value_format: str) -> None:
     if value_format == "":
