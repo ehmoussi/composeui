@@ -29,7 +29,7 @@ from composeui.core.reactivity import reactive, start_reactions
 from composeui.core.reload import load_reloaded_state, save_reloaded_state
 from composeui.core.renderer import Renderer, RendererContainer
 from composeui.core.signal import Signal
-from composeui.core.study import new_study, open_study
+from composeui.core.study import new_study, open_study, save_study
 from composeui.core.translation import T
 from composeui.core.view import (
     CONVERTER,
@@ -2861,6 +2861,132 @@ def test_open_warns_of_the_study_that_a_callback_of_loaded_puts_in_its_place(
         else "Opened left-out.study, but 1 value no longer fits this version of the app and"
         " was left out. Save under another name to keep the original file."
     )
+
+
+def test_open_s_refusal_is_not_that_of_a_callback_of_loaded(tmp_path: Path) -> None:
+    path = tmp_path / "mine.study"
+    saved = _StudyMainView()
+    saved.note.text = "saved"  # not what the app starts with
+    saved.save_state(path)
+    view = _StudyMainView()
+    _add_reference_to_signals(view, None)  # what an application does: injects `main_view`
+    view._mark_saved()  # noqa: SLF001 (as the app's start does)
+
+    def refuse() -> None:
+        msg = "the results folder is missing"
+        raise InvalidStateError(msg)
+
+    view.loaded.connect(refuse)
+    view.file_view.filepath = path  # the answer a file dialog would give
+    with pytest.raises(RuntimeError) as raised:
+        view.file_menu.open_file.triggered.emit()
+
+    # open, not refused: the app's own error goes as any other callback's
+    assert isinstance(raised.value.__cause__, InvalidStateError)
+    assert view.state_filepath == path
+    assert view.notification.message == ""
+    assert not view.has_unsaved_changes()  # as opened
+
+
+def test_open_gives_a_callback_s_own_error_to_the_app(tmp_path: Path) -> None:
+    path = tmp_path / "mine.study"
+    _StudyMainView().save_state(path)
+    view = _StudyMainView()
+
+    def fail() -> None:
+        msg = "results"
+        raise KeyError(msg)
+
+    view.loaded.connect(fail)
+    with pytest.raises(KeyError):  # what an app or its test may catch around Open
+        open_study(view, None, path)
+    assert view.state_filepath == path
+
+
+class _NoRoomModel(Model):
+    """A model whose new data can't be written: its data stays the previous study's."""
+
+    @property
+    @override
+    def data_version(self) -> int:
+        return 3  # changed since the study was saved
+
+    @override
+    def new(self) -> None:
+        raise OSError(28, "No space left on device")
+
+
+def test_new_that_the_model_fails_keeps_the_previous_study_unsaved() -> None:
+    view = _StudyMainView()
+    model = _NoRoomModel()
+    _add_reference_to_signals(view, model)  # what an application does: the app's model
+    view._saved_study = (view._views_digest(), 0)  # noqa: SLF001 (saved before the data changed)
+    assert view.has_unsaved_changes()
+    with pytest.raises(OSError, match="No space"):
+        new_study(view, model)
+    assert view.has_unsaved_changes()  # the previous data, still not saved
+
+
+def test_new_with_a_loaded_callback_that_raises_is_a_new_study() -> None:
+    view = _StudyMainView()
+    view.note.text = "saved"
+    view._mark_saved()  # noqa: SLF001 (as Open does: a study that isn't a new one)
+
+    def fail() -> None:
+        raise RuntimeError
+
+    view.loaded.connect(fail)
+    with pytest.raises(RuntimeError):
+        new_study(view, None)
+
+    assert view.note.text == _StudyMainView().note.text
+    assert not view.has_unsaved_changes()
+
+
+@pytest.mark.parametrize("callback", ["raises", "refuses", "moves the study and raises"])
+def test_a_reload_whose_loaded_callback_raises_goes_on(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, callback: str
+) -> None:
+    previous = _StudyMainView()
+    save_study(previous, None, tmp_path / "mine.study")
+    previous.note.text = "draft"
+    assert previous.has_unsaved_changes()
+    session = tmp_path / "session"
+    session.mkdir()
+    save_reloaded_state(previous, None, session)
+    reloaded = _StudyMainView()
+
+    def fail() -> None:
+        if callback == "refuses":
+            msg = "the results folder is missing"
+            raise InvalidStateError(msg)
+        if callback == "moves the study and raises":
+            reloaded.state_filepath = None
+        raise RuntimeError
+
+    reloaded.loaded.connect(fail)
+    load_reloaded_state(reloaded, None, session)
+
+    # the user's study, file and unsaved work, not the reload's scratch copy
+    assert reloaded.note.text == "draft"
+    assert reloaded.state_filepath == tmp_path / "mine.study"
+    assert reloaded.has_unsaved_changes()
+    assert "`loaded` raised as the session opened again" in caplog.text
+
+
+@pytest.mark.parametrize("signal", ["loaded", "session_restored"])
+def test_a_reload_lets_an_exit_from_a_callback_through(tmp_path: Path, signal: str) -> None:
+    session = tmp_path / "session"
+    session.mkdir()
+    save_reloaded_state(_StudyMainView(), None, session)
+    reloaded = _StudyMainView()
+
+    def leave() -> None:
+        raise SystemExit
+
+    getattr(reloaded, signal).connect(leave)
+    with pytest.raises(SystemExit):  # the user's or the app's wish to stop, not an error
+        load_reloaded_state(reloaded, None, session)
 
 
 def _fits_and_left_out(tmp_path: Path) -> tuple[Path, Path]:

@@ -339,6 +339,31 @@ def test_a_restore_that_leaves_values_out_warns_of_them(
     assert second.main_view.replace_file.is_visible  # the file holds what was left out
 
 
+def test_a_restore_whose_loaded_callback_raises_goes_on_autosaving() -> None:
+    first = _AutosavingViewsApplication(build_main_view=NotesMainView)
+    first.run()
+    first.main_view.note.text = "draft"
+    _tick(first.main_view)
+    _crash(first)
+    second = _AutosavingViewsApplication(build_main_view=NotesMainView)
+    view = second.main_view
+
+    def fail() -> None:
+        if view.note.text == "draft":  # the restore's, not the start's
+            raise RuntimeError
+
+    view.loaded.connect(fail)
+    with pytest.raises(RuntimeError):
+        second.run()  # answers Restore
+
+    view.note.text = "an hour of work"
+    _tick(view)
+    _crash(second)
+    third = _AutosavingViewsApplication(build_main_view=NotesMainView)
+    third.run()
+    assert third.main_view.note.text == "an hour of work"
+
+
 def test_save_after_a_restore_asks_before_it_replaces_a_file_that_open_left_values_out_of(
     tmp_path: Path,
 ) -> None:

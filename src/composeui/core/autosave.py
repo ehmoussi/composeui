@@ -478,20 +478,23 @@ class Autosave:
         )
         if record.study_left_out:
             main_view._left_out_file = record.study  # noqa: SLF001 (what Save asks about)
+        # restored, also when a callback of `loaded` raises: else the autosave would stop
         try:
             with starting_study(main_view.jobs):
                 if model is not None:
                     model.loaded()
                 main_view.loaded.emit()
         finally:
-            main_view._tell_left_out_of_study()  # noqa: SLF001 (after `loaded`, as Open)
-        main_view._mark_unsaved()  # noqa: SLF001 (never saved by the user)
-        # the snapshot is this instance's now: kept until the next one, or a clean close
-        folder = self._folder
-        folder.record, folder.is_left = record, False
-        # what the snapshot holds
-        folder.mark = (*main_view._study_mark(), _data_revision(model))  # noqa: SLF001
-        LOGGER.info("Restored the unsaved work in %s", path)
+            # the snapshot is this instance's now: kept until the next one, or a clean close
+            folder = self._folder
+            folder.record, folder.is_left = record, False
+            try:
+                main_view._mark_unsaved()  # noqa: SLF001 (never saved by the user)
+                # what the snapshot holds
+                folder.mark = (*main_view._study_mark(), _data_revision(model))  # noqa: SLF001
+                LOGGER.info("Restored the unsaved work in %s", path)
+            finally:
+                main_view._tell_left_out_of_study()  # noqa: SLF001 (after `loaded`, as Open)
 
     def _discard(self) -> None:
         self._folder.clear()

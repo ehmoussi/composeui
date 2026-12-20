@@ -11,14 +11,18 @@ import json
 import tempfile
 import zipfile
 import zlib
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
-from typing import IO, TYPE_CHECKING
+from typing import IO, TYPE_CHECKING, Optional
 
 from composeui.core._files import partial_path, scratch_directory
 from composeui.core.jobs import starting_study
 from composeui.core.model import InvalidStateError
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from composeui.core.model import Model
     from composeui.core.view import MainView
 
@@ -37,6 +41,25 @@ _COMPRESSIONS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 _UNREADABLE_FLAGS = 0x1 | 0x20 | 0x40
 
 
+#: the paths of the studies opened in `noting_opened`, else None
+_OPENED: ContextVar[Optional[list[Path]]] = ContextVar("_OPENED", default=None)
+
+
+@contextmanager
+def noting_opened() -> Iterator[list[Path]]:
+    """Note each study that opens: open, also when `loaded` then raises.
+
+    A caller that goes on after an error of `loaded` reads from it that the study is open,
+    rather than guess it from what the callbacks may change.
+    """
+    opened: list[Path] = []
+    token = _OPENED.set(opened)
+    try:
+        yield opened
+    finally:
+        _OPENED.reset(token)
+
+
 def has_data(model: Model | None) -> bool:
     """Tell whether a study with this model is an archive, rather than the views' JSON."""
     return model is not None and model.data_name is not None
@@ -47,10 +70,14 @@ def new_study(main_view: MainView, model: Model | None) -> None:
     main_view.reset_state()
     with starting_study(main_view.jobs):
         if model is not None:
-            model.new()
-            model.loaded()
-        main_view.loaded.emit()
-    main_view._mark_saved()  # noqa: SLF001 (what `loaded`'s callbacks set too)
+            model.new()  # its data unchanged when it fails: the study isn't new
+        # new also when `loaded` raises: as Open
+        try:
+            if model is not None:
+                model.loaded()
+            main_view.loaded.emit()
+        finally:
+            main_view._mark_saved()  # noqa: SLF001 (what `loaded`'s callbacks set too)
 
 
 def save_study(main_view: MainView, model: Model | None, path: Path) -> None:
@@ -95,6 +122,9 @@ def open_study(
     views no longer take, such as a choice no longer offered, is left out: after `loaded`, a
     warning in the notification bar counts them. `max_size` caps the archive's unpacked
     size, in bytes, against a small file unpacking into a huge one.
+
+    A callback of `loaded`, or `Model.loaded`, that raises leaves the study open: its
+    `InvalidStateError` comes as the cause of a `RuntimeError`, as the file isn't refused.
     """
     open_named_study(main_view, model, path, path.name, max_size=max_size)
 
@@ -117,15 +147,7 @@ def open_named_study(  # noqa: PLR0913
     if model is None or model.data_name is None:
         main_view.load_state(path)
         main_view._remember_study_file(path)  # noqa: SLF001 (the main view's study, which only the core and backends keep)
-        # told also when a callback of `loaded` raises: the study is open all the same
-        try:
-            with starting_study(main_view.jobs):
-                if model is not None:
-                    model.loaded()
-                main_view.loaded.emit()
-            main_view._mark_saved()  # noqa: SLF001 (what `loaded`'s callbacks set too)
-        finally:
-            main_view._tell_left_out(path, name, saves_in_place=saves_in_place)  # noqa: SLF001 (after `loaded`, which may notify too)
+        _tell_opened(main_view, model, path, name, saves_in_place=saves_in_place)
         return
     invalid = f"it isn't a valid {main_view.extension} file"
     try:
@@ -171,10 +193,36 @@ def open_named_study(  # noqa: PLR0913
     main_view.load_state_data(data)
     main_view.state_filepath = path
     main_view._remember_study_file(path)  # noqa: SLF001 (the main view's study, which only the core and backends keep)
+    _tell_opened(main_view, model, path, name, saves_in_place=saves_in_place)
+
+
+def _tell_opened(
+    main_view: MainView,
+    model: Model | None,
+    path: Path,
+    name: str,
+    *,
+    saves_in_place: bool | None,
+) -> None:
+    """Emit `loaded` for the study opened from `path`, then warn of what it left out.
+
+    The study is open, also when `loaded` raises: it is marked saved and its warning comes
+    all the same, and an `InvalidStateError` isn't one of a file that can't open, which the
+    callers of `open_study` take for nothing changed.
+    """
+    opened = _OPENED.get()
+    if opened is not None:
+        opened.append(path)
     try:
         with starting_study(main_view.jobs):
-            model.loaded()
+            if model is not None:
+                model.loaded()
             main_view.loaded.emit()
-        main_view._mark_saved()  # noqa: SLF001 (the main view's study, which only the core and backends keep)
+    except InvalidStateError as error:
+        msg = "a callback of `loaded` raised, with the study open"
+        raise RuntimeError(msg) from error
     finally:
-        main_view._tell_left_out(path, name, saves_in_place=saves_in_place)  # noqa: SLF001 (after `loaded`, which may notify too)
+        try:
+            main_view._mark_saved()  # noqa: SLF001 (what `loaded`'s callbacks set too)
+        finally:
+            main_view._tell_left_out(path, name, saves_in_place=saves_in_place)  # noqa: SLF001 (after `loaded`, which may notify too)
