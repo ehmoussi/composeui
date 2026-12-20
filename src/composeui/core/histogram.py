@@ -126,9 +126,15 @@ def _exact_samples(samples: Iterable[float]) -> Iterable[float]:
     NumPy 2 compares a float32 with a Python float in float32, and a float64 or an integer
     past ``2**53`` with a large Python integer or a float in float64.
     """
-    np = sys.modules.get("numpy")  # an array needs NumPy loaded: don't import it for a list
+    if not hasattr(samples, "dtype"):
+        return samples  # a list: no NumPy to import
+    try:
+        # not `sys.modules`: an import waits for the end of another thread's import
+        import numpy as np  # noqa: PLC0415 (optional, and slow to import)
+    except ImportError:
+        return samples
     samples_type = type(samples)  # not narrowed: NumPy's stubs differ by version
-    if np is None or samples_type is not np.ndarray:
+    if samples_type is not np.ndarray:
         return samples
     array = cast("npt.NDArray[Any]", samples)
     kind = array.dtype.kind
@@ -177,7 +183,10 @@ def _exact_series(samples: object) -> Optional[nw.Series[Any]]:
     """
     import narwhals.stable.v2 as nw  # noqa: PLC0415 (slow to import, only for a series)
 
-    series = nw.from_native(samples, series_only=True, pass_through=True)
+    try:
+        series = nw.from_native(samples, series_only=True, pass_through=True)
+    except AttributeError:  # a library that another thread imports, without its names yet
+        return None
     if not isinstance(series, nw.Series):
         return None
     dtype = series.dtype

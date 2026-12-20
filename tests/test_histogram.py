@@ -3,6 +3,7 @@ from __future__ import annotations
 import decimal
 import math
 import sys
+import types
 from typing import TYPE_CHECKING
 
 import pytest
@@ -313,5 +314,30 @@ class _OtherColumn(list[float]):
     dtype = "float64"
 
 
-def test_histogram_of_a_column_that_narwhals_cannot_read_counts_one_at_a_time() -> None:
+@pytest.mark.parametrize("without_numpy", [False, True])
+def test_histogram_of_a_column_that_narwhals_cannot_read_counts_one_at_a_time(
+    without_numpy: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if without_numpy:
+        monkeypatch.setitem(sys.modules, "numpy", None)
+
+    assert histogram(_OtherColumn([0.5, 1.5, 2.0]), [0, 1, 2]) == (1, 2)
+
+
+def test_histogram_of_a_list_reads_no_numpy_that_another_thread_imports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # as another thread leaves NumPy while it imports it: without its names yet
+    monkeypatch.setitem(sys.modules, "numpy", types.ModuleType("numpy"))
+
+    assert histogram([0.5, 1.5], [0, 1, 2]) == (1, 1)
+
+
+def test_histogram_of_a_column_reads_no_library_that_another_thread_imports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # narwhals looks for pandas among the modules: another thread may still import it
+    monkeypatch.setitem(sys.modules, "pandas", types.ModuleType("pandas"))
+
     assert histogram(_OtherColumn([0.5, 1.5, 2.0]), [0, 1, 2]) == (1, 2)
