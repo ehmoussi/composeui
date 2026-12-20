@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.9"
-# dependencies = ["composeui[web]>=0.5", "typing-extensions>=4.12"]
+# dependencies = ["composeui[web]>=0.5", "typing-extensions>=4.12", "tzdata>=2025.2"]
 #
 # [tool.uv.sources.composeui]
 # git = "https://github.com/ehmoussi/composeui.git"
@@ -31,7 +31,7 @@ from array import array
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Optional
 from urllib.request import Request, urlopen
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import attrs
 from typing_extensions import assert_never, override
@@ -77,7 +77,11 @@ READ_EVERY = 60.0  # seconds between two reads of the feed, for every session
 WATCH_EVERY = 15.0  # seconds between two looks of a session at the service
 CRITICAL_AFTER = timedelta(minutes=15)  # an alarm older than this is critical
 HISTORY = 24 * 60  # readings kept: a day, as the feed changes every minute or two
-PARIS = ZoneInfo("Europe/Paris")
+try:
+    PARIS = ZoneInfo("Europe/Paris")
+except ZoneInfoNotFoundError:  # Windows has no time zones of its own: tzdata brings them
+    msg = "The app shows the time of Paris, and needs the time zones: run `pip install tzdata`."
+    raise SystemExit(msg) from None
 STATE_COLUMN, ACKNOWLEDGE_COLUMN = 3, 4  # in the alarms table
 
 

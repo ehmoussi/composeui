@@ -5,8 +5,10 @@ from __future__ import annotations
 import contextlib
 import gzip
 import json
+import runpy
 import threading
 import time
+import zoneinfo
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
@@ -117,6 +119,17 @@ def alarms(supervision: Supervision) -> list[tuple[str, AlarmKind, AlarmState, i
         )
         for alarm in supervision.situation.alarms
     ]
+
+
+def test_without_the_time_zones_the_app_says_what_to_install(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def missing(key: str) -> zoneinfo.ZoneInfo:
+        raise zoneinfo.ZoneInfoNotFoundError(key)
+
+    monkeypatch.setattr(zoneinfo, "ZoneInfo", missing)  # as on Windows without tzdata
+    with pytest.raises(SystemExit, match=r"pip install tzdata"):
+        runpy.run_path(velib.__file__)
 
 
 EMPTY, FULL = AlarmKind.EMPTY, AlarmKind.FULL

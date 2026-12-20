@@ -295,7 +295,7 @@ uv run --extra tui python -m examples.velib --backend textual
 
 From a directory with a copy of the script, run one of these commands. uv installs the
 dependencies declared in the script, and the ComposeUI revision that its metadata names. The
-script has 575 lines.
+script has 579 lines.
 
 ```bash
 uv run velib.py
@@ -304,8 +304,9 @@ uv run --with "composeui[tui]" velib.py --backend textual
 ```
 
 The app needs an internet connection: it reads the feed, and has no recorded data to run
-without it. To serve the app on the web alone, for example behind a reverse proxy, run this
-command:
+without it. It shows the time of Paris, which needs the time zones of the `tzdata` package on
+Windows. uv installs it; without uv, run `pip install tzdata`. To serve the app on the web
+alone, for example behind a reverse proxy, run this command:
 
 ```bash
 uv run --extra web uvicorn examples.velib:create_app --factory
