@@ -27,3 +27,5 @@ docs/_build/
 
 # hypothesis examples database
 .hypothesis/
+# the earthquakes application downloads it on its first start
+src/examples/earthquakes/earthquakes-catalogue.parquet

@@ -36,6 +36,7 @@ from composeui.core.dataframesource import points_of
 from composeui.core.histogram import histogram
 from composeui.core.reactivity import reactive
 from composeui.core.shared import shared_data
+from composeui.core.translation import T
 from composeui.core.view import (
     Axis,
     ChartView,
@@ -69,7 +70,14 @@ DEPTH = "Depth (km)"
 EVENT_TYPE = "Event type"
 # bins of half a magnitude, from 2.5 to 9.5
 MAGNITUDE_EDGES = [edge / 2 for edge in range(5, 20)]
-MAP_LIMIT = 5000
+MAP_LIMIT = 5000  # as the map's title says
+COLUMN_FORMATS = {
+    TIME: "%Y-%m-%d %H:%M:%S",
+    "Latitude": ".4f",
+    "Longitude": ".4f",
+    DEPTH: ".1f",
+    MAGNITUDE: ".1f",
+}
 
 
 @shared_data
@@ -81,62 +89,56 @@ def read_sample(_job: Job[pl.DataFrame]) -> pl.DataFrame:
 @define_view
 class Filters(SidebarView):
     magnitude: FormFloatRangeSliderView = column_filter(
-        FormFloatRangeSliderView, MAGNITUDE, label="Magnitude"
+        FormFloatRangeSliderView, MAGNITUDE, label=T("Magnitude")
     )
-    period: FormDateRangeInputView = column_filter(FormDateRangeInputView, TIME, label="Period")
+    period: FormDateRangeInputView = column_filter(FormDateRangeInputView, TIME, label=T("Period"))
     depth: FormFloatRangeSliderView = column_filter(
-        FormFloatRangeSliderView, DEPTH, label="Depth (km)"
+        FormFloatRangeSliderView, DEPTH, label=T("Depth (km)")
     )
     event_types: FormMultiComboBoxView[str] = column_filter(
-        FormMultiComboBoxView[str], EVENT_TYPE, label="Event types"
+        FormMultiComboBoxView[str], EVENT_TYPE, label=T("Event types")
     )
 
 
 @define_view
 class Metrics(HorizontalView):
-    count: MetricView = child(MetricView, label="Events")
-    strongest: MetricView = child(MetricView, label="Strongest magnitude")
-    median_depth: MetricView = child(MetricView, label="Median depth (km)")
+    count: MetricView = child(MetricView, label=T("Events"))
+    strongest: MetricView = child(MetricView, label=T("Strongest magnitude"))
+    median_depth: MetricView = child(MetricView, label=T("Median depth (km)"))
 
 
 @define_view
 class Charts(VerticalView):
     magnitudes: ChartView = child(
-        ChartView, title="Magnitudes", x=Axis(MAGNITUDE), y=Axis("Events"), height=200
+        ChartView, title=T("Magnitudes"), x=Axis(T("Magnitude")), y=Axis(T("Events")), height=200
     )
     daily: ChartView = child(
         ChartView,
-        title="Events per day",
-        x=Axis("Date (UTC)", scale=Scale.TIME),
-        y=Axis("Events"),
+        title=T("Events per day"),
+        x=Axis(T("Date (UTC)"), scale=Scale.TIME),
+        y=Axis(T("Events")),
         height=200,
     )
 
 
 @define_view
 class Overview(HorizontalView):
-    locations: MapView = child(MapView, title=f"The {MAP_LIMIT:,} strongest", height=460)
+    locations: MapView = child(MapView, title=T("The 5,000 strongest"), height=460)
     charts: Charts = child(Charts)
 
 
 @define_view
 class EarthquakesDashboard(DashboardView):
-    app_title = "World earthquakes"
+    app_title = T("World earthquakes")
 
-    filters: Filters = child(Filters, title="Filters")
+    filters: Filters = child(Filters, title=T("Filters"))
     status: LabelView = child(LabelView)
     metrics: Metrics = child(Metrics)
     overview: Overview = child(Overview)
     table: SourceTableView = child(
         SourceTableView,
         export_filename="earthquakes.csv",
-        column_formats={
-            TIME: "%Y-%m-%d %H:%M:%S",
-            "Latitude": ".4f",
-            "Longitude": ".4f",
-            DEPTH: ".1f",
-            MAGNITUDE: ".1f",
-        },
+        column_formats=COLUMN_FORMATS,
     )
 
     @override
@@ -155,21 +157,30 @@ class EarthquakesDashboard(DashboardView):
 
     @reactive
     def show_earthquakes(self) -> None:
-        if (earthquakes := self.loader.result) is None:
-            return
-        rows: pl.DataFrame = filtered(earthquakes, self.filters)
-        top, depth = rows.select(pl.col(MAGNITUDE).max(), pl.col(DEPTH).median()).row(0)
-        self.metrics.count.value = f"{rows.height:,}"
-        self.metrics.strongest.value = "—" if top is None else f"{top:.1f}"
-        self.metrics.median_depth.value = "—" if depth is None else f"{depth:.1f}"
-        strongest = rows.top_k(MAP_LIMIT, by=MAGNITUDE)
-        self.overview.locations.points = points_of(strongest, "Latitude", "Longitude")
-        charts = self.overview.charts
-        counts = histogram(rows[MAGNITUDE], MAGNITUDE_EDGES)
-        charts.magnitudes.series = [Series.histogram("Events", MAGNITUDE_EDGES, counts)]
-        daily = rows.group_by(pl.col(TIME).dt.date()).len().sort(TIME)
-        charts.daily.series = [Series.line("Events", daily[TIME], daily["len"])]
-        show_frame(self.table, rows)
+        if (earthquakes := self.loader.result) is not None:
+            show_earthquakes(
+                filtered(earthquakes, self.filters), self.metrics, self.overview, self.table
+            )
+
+
+def show_earthquakes(
+    rows: pl.DataFrame, metrics: Metrics, overview: Overview, table: SourceTableView
+) -> None:
+    """Show the earthquakes `rows` in the metrics, the map, the charts and the table."""
+    top, depth = rows.select(pl.col(MAGNITUDE).max(), pl.col(DEPTH).median()).row(0)
+    metrics.count.value = f"{rows.height:,}"
+    metrics.strongest.value = "—" if top is None else f"{top:.1f}"
+    metrics.median_depth.value = "—" if depth is None else f"{depth:.1f}"
+    strongest = rows.top_k(MAP_LIMIT, by=MAGNITUDE)
+    overview.locations.points = points_of(strongest, "Latitude", "Longitude")
+    counts = histogram(rows[MAGNITUDE], MAGNITUDE_EDGES)
+    charts = overview.charts
+    charts.magnitudes.series = [
+        Series.histogram(charts.magnitudes.tr("Events"), MAGNITUDE_EDGES, counts)
+    ]
+    daily = rows.group_by(pl.col(TIME).dt.date()).len().sort(TIME)
+    charts.daily.series = [Series.line(charts.daily.tr("Events"), daily[TIME], daily["len"])]
+    show_frame(table, rows)
 
 
 def main() -> None:
