@@ -344,8 +344,9 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
 - **Load the data every user reads once,** with `@shared_data` (`composeui.core.shared`) on a
   function that takes only its job, passed to `self.jobs.task`. Never load a user's private
   data with it, nor take the session's input. Return a Polars frame (each session gets a
-  clone), a pandas frame with copy-on-write on, a NumPy array, or immutable values: a list or
-  a dict is refused (`SharedDataError`). Tests that change the data call `forget()`.
+  clone), a pandas frame with copy-on-write on, a NumPy array, immutable values, or a tuple or
+  a frozen `attrs` class of them, such as one of two frames: a list or a dict is refused
+  (`SharedDataError`). Tests that change the data call `forget()`.
 - **Put the work that no session owns in a service** (`composeui.core.services`): a connection
   or a poller that the sessions share, or computations that go on after their browser is closed.
   `@service` decorates a generator function that takes a `ServiceContext` and yields one value;

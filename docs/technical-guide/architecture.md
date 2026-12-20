@@ -235,10 +235,27 @@ The state changes under one `threading.Condition`:
   detached, as `forget` detaches it. A detached run gives its outcome to its own waiters only: a
   canceled load's part, or a value forgotten, is never kept.
 - **Checked once.** `_sharer` checks the value as the load ends, and returns how each job gets
-  it: a clone, a shallow copy, a view, or the value itself. A NumPy array is never copied:
-  `_shared_array` makes it and each array it is a view of read-only, then refuses it if a view
-  can still be made writeable, as NumPy allows over memory that can be written. Narwhals tells the
-  frame types apart, so the core imports no frame library.
+  it: a clone, a shallow copy, a view, or the value itself. Narwhals tells the frame types
+  apart, so the core imports no frame library.
+- **Containers walked without recursion.** `_Walk` walks the items of tuples and frozen `attrs`
+  classes with a list of its own, as a value can nest deeper than Python's recursion limit. It
+  refuses a container that holds itself. It builds, once, a function per container that holds a
+  value to copy, which rebuilds the container for each job with its items' copies. A frozen
+  `attrs` class whose instances have a `__dict__` or a slot outside their fields (`_Layout`,
+  found once per class) is rebuilt even without one: a cached property fills such a slot, which
+  no check saw. Its copy comes from `object.__new__` and `object.__setattr__`, so the app's
+  validators and `__attrs_post_init__` run once, at the load. A class with a `__new__` of its own
+  is refused. A copy keeps one copy per item, by id, as a value can hold a container twice: a
+  copy without it would grow exponentially. A value to copy is at most 100 containers deep
+  (`_MAX_DEPTH`): the copy makes two calls per container. A `frozenset`, or a column of objects,
+  is checked by `_Walk.check_immutable` and shared as it is: a value that holds itself there is
+  checked once.
+- **Copied outside the lock.** Each job copies the value after it leaves the condition, as a
+  copy of a large container takes a while.
+- **Arrays read-only, then thawed on a refusal.** A NumPy array is never copied: `_Walk._freeze`
+  makes it and each array it is a view of read-only, then refuses it if a view can still be made
+  writeable, as NumPy allows over memory that can be written. A refused value gives each array
+  its earlier flag back, the arrays it is a view of first.
 - **No registry.** The value lives as long as its `SharedData`, a module's global. A reload runs
   the module again, and the old value goes with the sessions that hold it.
 
