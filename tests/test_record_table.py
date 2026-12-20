@@ -285,6 +285,23 @@ def test_a_column_s_widgets_edit_its_records_and_check_every_shown_row() -> None
     assert table.selected_rows == [0]
 
 
+def test_a_study_without_records_opens_with_those_of_a_new_study(tmp_path: Path) -> None:
+    main_view = RoomsMainView()
+    main_view.rooms.records = [Room("Attic", 12.5, 1)]
+    main_view.rooms.selected_rows = [0]
+    first, older = tmp_path / "first.rooms", tmp_path / "older.rooms"
+    main_view.save_state(first)
+    RoomsMainView().save_state(older)
+    data = json.loads(older.read_text())
+    del data["views"]["rooms"]["records"]  # saved before the app had the table
+    older.write_text(json.dumps(data))
+
+    opened = RoomsMainView()
+    opened.load_state(first)
+    opened.load_state(older)
+    assert (opened.rooms.records, opened.rooms.selected_rows) == (RoomsMainView().rooms.records, [])
+
+
 def test_a_study_saves_and_loads_the_records_by_their_type(tmp_path: Path) -> None:
     main_view = RoomsMainView()
     main_view.rooms.records = [Room("Attic", 12.5, 1)]

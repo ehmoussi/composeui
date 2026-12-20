@@ -2935,6 +2935,63 @@ def test_a_reload_that_leaves_values_out_names_the_user_s_file(
     assert len(caplog.records) == 1
 
 
+@define_view
+class _PartsView(View):
+    title: LabelView = child(LabelView, text="Parts")
+    count: SliderView = child(SliderView, value=3)
+    unit: _StrRadioGroupView = Factory(_StrRadioGroupView)
+    #: what the view works out itself
+    is_counted: bool = attrs.field(default=False, init=False)
+
+
+@define_view
+class _PartsMainView(MainView):
+    level: SliderView = child(SliderView, value=3)
+    kind: _StrRadioGroupView = Factory(_StrRadioGroupView)
+    parts: _PartsView = Factory(_PartsView)
+    #: a view that the app's code adds
+    detail: Optional[LabelView] = None
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.kind.value = "a"
+
+
+def test_a_field_that_a_study_lacks_takes_the_value_of_a_new_study(tmp_path: Path) -> None:
+    view = _PartsMainView()
+    view.level.value, view.kind.value = 9, "b"
+    view.parts.count.value, view.parts.unit.value = 8, "b"
+    first, older = tmp_path / "first.study", tmp_path / "older.study"
+    view.save_state(first)
+    _PartsMainView().save_state(older)
+    # saved before the app had these fields
+    _change_study(
+        older,
+        lambda views: (
+            views["level"].pop("value"),
+            views["kind"].pop("value"),
+            views.pop("parts"),
+            views.pop("detail"),
+        ),
+    )
+
+    opened = _PartsMainView()
+    opened.load_state(first)
+    opened.parts.title.text = "Parts of the first study"
+    opened.parts.is_counted = True
+    opened.detail = detail = LabelView(text="Details")
+    opened.kind.values = {"b": "b"}  # the app no longer offers "a", a new study's choice
+    open_study(opened, None, older)
+
+    assert (opened.level.value, opened.kind.value) == (3, None)
+    assert opened.notification.message == ""  # the file left out nothing
+    assert (opened.parts.count.value, opened.parts.unit.value) == (3, None)
+    assert opened.parts.title.text == "Parts of the first study"  # not study data: Open keeps it
+    assert opened.parts.is_counted  # the view's own to set, not a new study's
+    assert opened.detail is detail  # the live views stay, with their renderers
+
+
 @attrs.frozen
 class Reading:
     sensor: str
