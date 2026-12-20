@@ -251,7 +251,7 @@ table keeps its own `filterable_columns`. A lazy frame needs a `DataFrameSource`
 `path` of an [uploaded file](widgets.md#file-upload). `backend` is the library that reads it, such
 as `"polars"` or `"pandas"`. It gives a Narwhals frame: `to_native()` gives the library's own.
 
-![A file chooser, metrics, and the uploaded table share a page](../images/dataexplorer-web.png)
+![A drop area, metrics, and the uploaded file's rows on tabs](../images/dataexplorer-web.png)
 
 - **A file ending in `.parquet`** reads as Parquet. `read_frame` refuses a file that isn't Parquet,
   or whose description of its columns is damaged or larger than `MAX_PARQUET_METADATA_SIZE`

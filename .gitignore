@@ -27,5 +27,6 @@ docs/_build/
 
 # hypothesis examples database
 .hypothesis/
-# the earthquakes application downloads it on its first start
+# the earthquakes application and the data explorer download it on their first use
 src/examples/earthquakes/earthquakes-catalogue.parquet
+src/examples/earthquakes-catalogue.parquet

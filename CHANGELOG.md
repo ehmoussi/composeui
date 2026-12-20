@@ -160,6 +160,11 @@ backends' modules included, can change in any release without an entry here.
 - `histogram` counts a NumPy array, or a pandas or Polars series, with NumPy when it is
   installed, else with the series' library. A million samples take about 30 ms, where they took
   250 ms one at a time in Python.
+- The data explorer example now profiles a CSV or Parquet file that the user drops or chooses, or
+  the USGS earthquake catalogue: a summary of each column, the histogram of a column, a heatmap of
+  the correlations, and the rows in a table colored by a scale, filtered and exported as CSV.
+  Polars reads the files, or pandas with `--engine pandas`, and it runs with uv as a standalone
+  script.
 - **Breaking:** `DataFrameSource.ordered_ids` gives positions, and the ids of an integer
   `id_column` without nulls, in an `array` of 64-bit integers, as `SqliteSource.ordered_ids`
   does, and other ids in a list. With NumPy installed, a new frame of a million rows shows in a
