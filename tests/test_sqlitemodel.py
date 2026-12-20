@@ -192,6 +192,41 @@ def test_a_saved_study_opens_with_its_views_and_its_rows(app: App, tmp_path: Pat
     other.model.close()
 
 
+@pytest.mark.parametrize("loaded_raises", [False, True])
+def test_a_study_with_rows_warns_of_the_values_that_it_leaves_out(
+    app: App, tmp_path: Path, *, loaded_raises: bool
+) -> None:
+    app.model.study.runs.add(80.0)
+    path, edited = tmp_path / "saved.hello", tmp_path / "study.hello"
+    _save(app, path)
+    with zipfile.ZipFile(path) as saved, zipfile.ZipFile(edited, "w") as archive:
+        for member in saved.namelist():
+            content = saved.read(member)
+            if member.endswith(".json"):
+                data = json.loads(content)
+                # a colour that the app no longer offers
+                data["views"]["form"]["colour"]["value"] = "Mauve"
+                content = json.dumps(data).encode()
+            archive.writestr(member, content)
+    other = App(build_main_view=HelloMainView, build_model=RunsModel)
+    if loaded_raises:
+
+        def fail() -> None:
+            raise RuntimeError
+
+        other.main_view.loaded.connect(fail)
+
+    with pytest.raises(RuntimeError) if loaded_raises else contextlib.nullcontext():
+        open_study(other.main_view, other.model, edited)
+
+    assert other.model.study.runs.radii() == [80.0]
+    assert other.main_view.notification.message == (
+        "Opened study.hello, but 1 value no longer fits this version of the app and was left"
+        " out. Save under another name to keep the original file."
+    )
+    other.model.close()
+
+
 def test_a_dropped_worker_cannot_write_into_the_study_that_replaced_its_own() -> None:
     model = RunsModel()
     main_view = MainView()

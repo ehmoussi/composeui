@@ -59,7 +59,7 @@ from composeui.core.reactivity import start_reactions
 from composeui.core.registry import RendererType
 from composeui.core.reload import has_change_events
 from composeui.core.services import RunningServices
-from composeui.core.study import open_study
+from composeui.core.study import open_named_study
 from composeui.core.translation import CATALOGS_DIR, translator
 from composeui.core.view import View
 from composeui.webcore._renderers.navigation import INTERNAL_ROUTE, check_routes
@@ -862,7 +862,9 @@ class WebApplication(Application[MainViewT]):
                 # after the wiring, like Qt/Textual apps loading `-f` once everything is
                 # connected
                 if self._args is not None and self._args.f is not None:
-                    open_study(main_view, model, self._args.f)  # emits `loaded`
+                    path = self._args.f
+                    # not rendered yet: Save downloads the study, as it does once rendered
+                    open_named_study(main_view, model, path, path.name, saves_in_place=False)
                 else:
                     main_view.loaded.emit()  # the study the session starts with is in place
                 if self._args is not None:

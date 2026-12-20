@@ -91,17 +91,41 @@ def open_study(
     """Open the study saved in the file `path`, into the views and the model.
 
     Everything is checked before anything changes: raises `InvalidStateError`, leaving the
-    views and the model unchanged, for a file that doesn't fit them. `max_size` caps the
-    archive's unpacked size, in bytes, against a small file unpacking into a huge one.
+    views and the model unchanged, for a file that doesn't fit them. A saved value that the
+    views no longer take, such as a choice no longer offered, is left out: after `loaded`, a
+    warning in the notification bar counts them. `max_size` caps the archive's unpacked
+    size, in bytes, against a small file unpacking into a huge one.
+    """
+    open_named_study(main_view, model, path, path.name, max_size=max_size)
+
+
+# the web's upload and its `-f` name the user's file, and know that Save downloads it
+def open_named_study(  # noqa: PLR0913
+    main_view: MainView,
+    model: Model | None,
+    path: Path,
+    name: str,
+    *,
+    max_size: int | None = None,
+    saves_in_place: bool | None = None,
+) -> None:
+    """Open the study in `path` as `open_study` does, its warning naming the file `name`.
+
+    For a copy of the user's file, such as the web's upload. `saves_in_place` says whether
+    Save writes into the file, for a main view not rendered yet (`MainView._tell_left_out`).
     """
     if model is None or model.data_name is None:
         main_view.load_state(path)
         main_view._remember_study_file(path)  # noqa: SLF001 (the main view's study, which only the core and backends keep)
-        with starting_study(main_view.jobs):
-            if model is not None:
-                model.loaded()
-            main_view.loaded.emit()
-        main_view._mark_saved()  # noqa: SLF001 (what `loaded`'s callbacks set too)
+        # told also when a callback of `loaded` raises: the study is open all the same
+        try:
+            with starting_study(main_view.jobs):
+                if model is not None:
+                    model.loaded()
+                main_view.loaded.emit()
+            main_view._mark_saved()  # noqa: SLF001 (what `loaded`'s callbacks set too)
+        finally:
+            main_view._tell_left_out(name, saves_in_place=saves_in_place)  # noqa: SLF001 (after `loaded`, which may notify too)
         return
     invalid = f"it isn't a valid {main_view.extension} file"
     try:
@@ -147,7 +171,10 @@ def open_study(
     main_view.load_state_data(data)
     main_view.state_filepath = path
     main_view._remember_study_file(path)  # noqa: SLF001 (the main view's study, which only the core and backends keep)
-    with starting_study(main_view.jobs):
-        model.loaded()
-        main_view.loaded.emit()
-    main_view._mark_saved()  # noqa: SLF001 (the main view's study, which only the core and backends keep)
+    try:
+        with starting_study(main_view.jobs):
+            model.loaded()
+            main_view.loaded.emit()
+        main_view._mark_saved()  # noqa: SLF001 (the main view's study, which only the core and backends keep)
+    finally:
+        main_view._tell_left_out(name, saves_in_place=saves_in_place)  # noqa: SLF001 (after `loaded`, which may notify too)

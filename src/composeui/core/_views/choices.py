@@ -28,6 +28,7 @@ from composeui.core._views.base import (
     _check_height,
     _fixed,
     define_view,
+    leave_out,
     notify_renderer,
 )
 from composeui.core.reactivity import (
@@ -177,7 +178,7 @@ class ValuesGroupMixin(ChoicesMixin[TValue]):
             return None
         is_found, value = self._value_of(key)
         if not is_found:
-            LOGGER.warning(
+            leave_out(
                 "Cannot restore %s.value from saved state: %r is not among the current options %r.",
                 type(self).__name__,
                 key,
@@ -477,7 +478,7 @@ class MultiValuesMixin(ChoicesMixin[TValue]):
             if is_found:
                 found.append(cast("TValue", value))
             else:
-                LOGGER.warning(
+                leave_out(
                     "Cannot restore %r in %s.selected from saved state: not among the current "
                     "options %r.",
                     key,

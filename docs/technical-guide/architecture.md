@@ -351,6 +351,15 @@ be excluded:
 - Text that the app's code sets, not the user, takes the `UI_TEXT` metadata key, and so does
   what the app shows now, such as a progress bar's `value`. See
   [Saving and loading state](../user-guide/building-views.md#saving-and-loading-state).
+- **A value that no longer fits is left out.** A view that drops a saved value as it loads, such as
+  a table's selection beyond its rows (`TableMixin.loadable`) or a choice no longer offered, calls
+  `leave_out`, not the log. During a load (`MainView.load_state_data`), the context variable
+  `_left_out` collects these values: the check's pass on a new view drops them, and the load logs
+  them once it ends. `open_study` then warns of their count after `loaded`, also when a callback of
+  `loaded` raises, naming the user's file (`open_named_study` for the web's upload and `-f`, which
+  the web opens before the session renders). A reload, a web session's wake and a restore of the
+  unsaved work warn once the user's file is back (`MainView._tell_left_out_of_study`): within a
+  reload, the file opened is the scratch save. Elsewhere, `leave_out` logs at once.
 - **A study read only before it changes.** A callback that isn't the user's, such as that of a job
   started with the study, leaves a study without unsaved changes so (`Jobs._keep_saved`). To know
   that the study had none, `MainView._keeping_saved` reads it whole, which takes as long as the

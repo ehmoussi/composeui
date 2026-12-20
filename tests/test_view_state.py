@@ -29,6 +29,7 @@ from composeui.core.reactivity import reactive, start_reactions
 from composeui.core.reload import load_reloaded_state, save_reloaded_state
 from composeui.core.renderer import Renderer, RendererContainer
 from composeui.core.signal import Signal
+from composeui.core.study import new_study, open_study
 from composeui.core.translation import T
 from composeui.core.view import (
     CONVERTER,
@@ -2736,6 +2737,202 @@ def test_a_study_opens_the_selection_of_a_table_whose_subclass_sets_its_mode(
 
     assert loaded.table.selection_mode is SelectionMode.MULTIPLE
     assert loaded.table.selected_rows == [0, 2]
+
+
+def _change_study(path: Path, change: Callable[[dict[str, Any]], object]) -> None:
+    """Change the views' state in the study file `path`, to values that the app no longer takes."""
+    data = json.loads(path.read_text())
+    change(data["views"])
+    path.write_text(json.dumps(data))
+
+
+@pytest.mark.parametrize(
+    ("mode", "saved", "kept"),
+    [(SelectionMode.SINGLE, [2, 0], [2]), (SelectionMode.MULTIPLE, [0, 7, -1, 0], [0])],
+)
+def test_open_keeps_the_selected_rows_that_the_table_still_takes_and_warns_of_the_rest(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    mode: SelectionMode,
+    saved: list[int],
+    kept: list[int],
+) -> None:
+    view = _OneRowTableMainView()
+    view.table.rows = [["A"], ["B"], ["C"]]
+    view.table.selection_mode = mode
+    path = tmp_path / "rooms.study"
+    view.save_state(path)
+
+    def change(views: dict[str, Any]) -> None:
+        views["table"]["selected_rows"] = saved
+        if mode is SelectionMode.SINGLE:
+            # a file without the mode, such as one saved before the table saved it: the table
+            # takes the app's, which selects one row
+            del views["table"]["selection_mode"]
+
+    _change_study(path, change)
+
+    opened = _OneRowTableMainView()
+    with caplog.at_level(logging.WARNING, logger="COMPOSEUI_VIEW"):
+        open_study(opened, None, path)
+
+    assert opened.table.selected_rows == kept
+    assert (opened.notification.kind, opened.notification.message) == (
+        LogType.WARNING,
+        "Opened rooms.study, but 1 value no longer fits this version of the app and was left"
+        " out. Save under another name to keep the original file.",
+    )
+    assert [r.message for r in caplog.records] == [
+        "Cannot restore all of _OneRowTableView.selected_rows:"
+        f" {len(kept)} of the {len(saved)} saved are kept"
+    ]
+
+
+@define_view
+class _LeftOutMainView(MainView):
+    table: TableView = child(TableView, headers=["Room", "Floor"], rows=[["A", "1"]])
+    radio: _StrRadioGroupView = Factory(_StrRadioGroupView)
+    checks: CheckListView[str] = child(CheckListView[str], values={"a": "a", "b": "b"})
+
+
+def test_open_counts_each_value_that_it_leaves_out(tmp_path: Path) -> None:
+    path = tmp_path / "rooms.study"
+    _LeftOutMainView().save_state(path)
+    _change_study(
+        path,
+        lambda views: (
+            views["table"].update(sort_column=0, filters={"0": "A", "1": "1"}),
+            views.update(radio={**views["radio"], "value": "c"}),
+            views.update(checks={**views["checks"], "selected": ["a", "c", "d"]}),
+        ),
+    )
+
+    opened = _LeftOutMainView()
+    open_study(opened, None, path)
+
+    # a sort and two filters on columns that the table doesn't sort or filter, and choices
+    # that the views no longer offer
+    assert opened.notification.message.startswith("Opened rooms.study, but 6 values no longer")
+    assert opened.checks.selected == ["a"]
+
+
+def test_open_warns_also_when_a_callback_of_loaded_raises(tmp_path: Path) -> None:
+    path = tmp_path / "rooms.study"
+    _LeftOutMainView().save_state(path)
+    _change_study(path, lambda views: views["table"].update(sort_column=0))
+    view = _LeftOutMainView()
+
+    def fail() -> None:
+        raise RuntimeError
+
+    view.loaded.connect(fail)
+
+    with pytest.raises(RuntimeError):
+        open_study(view, None, path)
+    # open all the same: the warning tells of what it lacks
+    assert view.notification.message.startswith("Opened rooms.study, but 1 value")
+
+
+@pytest.mark.parametrize("then", ["open", "new"])
+def test_open_warns_of_the_study_that_a_callback_of_loaded_puts_in_its_place(
+    tmp_path: Path, then: str
+) -> None:
+    fits, left_out = tmp_path / "fits.study", tmp_path / "left-out.study"
+    _LeftOutMainView().save_state(fits)
+    _LeftOutMainView().save_state(left_out)
+    _change_study(left_out, lambda views: views["table"].update(sort_column=0))
+    view = _LeftOutMainView()
+    first, second = (fits, left_out) if then == "open" else (left_out, None)
+
+    def replace() -> None:
+        if view.state_filepath == first:  # once
+            if second is None:
+                new_study(view, None)
+            else:
+                open_study(view, None, second)
+
+    view.loaded.connect(replace)
+    open_study(view, None, first)
+
+    # the study open now, not the one that the callback replaced
+    assert view.notification.message == (
+        ""
+        if second is None
+        else "Opened left-out.study, but 1 value no longer fits this version of the app and"
+        " was left out. Save under another name to keep the original file."
+    )
+
+
+def _fits_and_left_out(tmp_path: Path) -> tuple[Path, Path]:
+    """Save a study that fits `_LeftOutMainView`, and one with a sort that it doesn't take."""
+    fits, left_out = tmp_path / "fits.study", tmp_path / "left-out.study"
+    _LeftOutMainView().save_state(fits)
+    _LeftOutMainView().save_state(left_out)
+    _change_study(left_out, lambda views: views["table"].update(sort_column=0))
+    return fits, left_out
+
+
+def test_open_s_warning_goes_at_the_next_new_or_open(tmp_path: Path) -> None:
+    fits, left_out = _fits_and_left_out(tmp_path)
+    view = _LeftOutMainView()
+
+    open_study(view, None, left_out)
+    assert view.notification.message.startswith("Opened left-out.study")
+    open_study(view, None, fits)
+    assert view.notification.message == ""
+    open_study(view, None, left_out)
+    new_study(view, None)
+    assert view.notification.message == ""
+
+
+def test_open_s_warning_leaves_the_app_s_own_notifications(tmp_path: Path) -> None:
+    fits, left_out = _fits_and_left_out(tmp_path)
+    view = _LeftOutMainView()
+    notes = ["Loaded"]
+
+    def notify_once() -> None:  # at the first `loaded` only
+        for note in notes:
+            view.notify(note, LogType.WARNING)
+        notes.clear()
+
+    view.loaded.connect(notify_once)
+
+    open_study(view, None, left_out)
+    assert view.notification.message.startswith("Opened left-out.study")  # after `loaded`'s
+    view.notify("The app's own", LogType.WARNING)  # in place of Open's
+    open_study(view, None, fits)
+    assert view.notification.message == "The app's own"
+    open_study(view, None, left_out)
+    view.notification.dismiss(view.notification.number)  # the user closes Open's
+    view.notify("The app's own", LogType.WARNING)
+    new_study(view, None)
+    assert view.notification.message == "The app's own"
+
+
+@pytest.mark.parametrize("has_file", [True, False])
+def test_a_reload_that_leaves_values_out_names_the_user_s_file(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, *, has_file: bool
+) -> None:
+    previous = _LeftOutMainView()
+    if has_file:
+        previous.save_state(tmp_path / "mine.study")
+    session = tmp_path / "session"
+    session.mkdir()
+    save_reloaded_state(previous, None, session)
+    # as the changed code no longer takes it
+    _change_study(session / "study", lambda views: views["table"].update(sort_column=0))
+
+    reloaded = _LeftOutMainView()
+    with caplog.at_level(logging.WARNING, logger="COMPOSEUI_VIEW"):
+        load_reloaded_state(reloaded, None, session)
+    assert reloaded.table.sort_column is None
+    assert reloaded.notification.message == (
+        "Opened mine.study, but 1 value no longer fits this version of the app and was left out."
+        " Save under another name to keep the original file."
+        if has_file
+        else ""  # no file holds the value: the log alone tells of it
+    )
+    assert len(caplog.records) == 1
 
 
 @attrs.frozen

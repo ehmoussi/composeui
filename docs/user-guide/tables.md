@@ -115,7 +115,10 @@ A `RecordTableView` sorts by the values of the fields, so numbers and dates sort
 and dates. A `TableView` sorts its text.
 
 The app sets the order and the filters too: `sort_column`, `sort_descending`, `search`,
-`filters`, or `sort_by(column)`, as a click does. The study saves them.
+`filters`, or `sort_by(column)`, as a click does. The study saves them. Open leaves out a
+sort or a filter on a column that the table no longer sorts or filters, and the selected rows
+that the table no longer has or selects, and warns of it (see
+[Versions of the state](building-views.md#versions-of-the-state)).
 
 `shown_rows` lists the rows shown, in order, as indexes into `rows`. `selected_rows`,
 `selection_changed`, and the edited row always use indexes into `rows`, whatever the

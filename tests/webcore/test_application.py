@@ -213,6 +213,50 @@ def test_a_saved_study_brings_its_database_to_another_browser() -> None:
         assert bob_view.summary.text == "Alice, Ada, Bob, Eve"
 
 
+def test_an_upload_that_leaves_values_out_names_the_user_s_file(app: _HelloApp) -> None:
+    study = HelloMainView().file_data()
+    study["views"]["form"]["colour"]["value"] = "Mauve"  # a colour that the app no longer offers
+    web = app.create_starlette_app()
+    with _Browser(web) as browser:
+        browser.get("/")
+        (view,) = app.session_views
+        open_file = {"trigger": _widget_id(view.file_menu.open_file.renderer)}
+        upload = json.dumps(study).encode()
+        browser.post("/_composeui/state", files={"file": ("mine.hello", upload)}, data=open_file)
+
+    # not the server's copy, and no advice to save under another name: Save downloads
+    assert view.notification.message == (
+        "Opened mine.hello, but 1 value no longer fits this version of the app and was left out."
+    )
+
+
+def test_a_state_file_that_leaves_values_out_warns_each_new_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    study = HelloMainView().file_data()
+    study["views"]["form"]["colour"]["value"] = "Mauve"  # a colour that the app no longer offers
+    state_file = tmp_path / "mine.hello"
+    state_file.write_text(json.dumps(study))
+    served: list[Starlette] = []
+    monkeypatch.setattr("sys.argv", ["webhello", "-f", str(state_file)])
+    # the server itself is out of scope: keep the app it would serve
+    monkeypatch.setattr(
+        "composeui.webcore.webapplication.uvicorn.run",
+        lambda app, **_: served.append(app),
+    )
+    app = _HelloApp()
+    app.run()
+
+    with _Browser(served[0]) as browser:
+        browser.get("/")
+
+    # opened before the session renders, without the advice all the same: Save downloads
+    (view,) = app.session_views
+    assert view.notification.message == (
+        "Opened mine.hello, but 1 value no longer fits this version of the app and was left out."
+    )
+
+
 def test_a_state_file_opens_in_every_new_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

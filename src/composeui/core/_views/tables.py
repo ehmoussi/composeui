@@ -64,6 +64,7 @@ from composeui.core._views.base import (
     _set_up_built,
     define_view,
     emit_if_made,
+    leave_out,
     main_view_of,
     notify_renderer,
 )
@@ -153,6 +154,11 @@ def _parse_bool(text: Any, _type: type) -> bool:
 #: ``bool("False")`` would make true
 #: the longest duration read: the frames' libraries refuse a longer one in a filter
 _MAX_DURATION = datetime.timedelta(microseconds=2**63 - 1)
+#: what the log says of a saved filter that a table no longer takes: no longer filtered, or
+#: its text no longer fits the column
+_FILTER_LEFT_OUT = "Cannot restore %s's filter on %r: the table doesn't take it"
+#: what the log says of saved selected rows or ids that a table no longer takes
+_SELECTION_LEFT_OUT = "Cannot restore all of %s.%s: %d of the %d saved are kept"
 _DURATION_TEXT = re.compile(
     r"(-?)(?:([0-9]+)d)?\s*(?:([0-9]+)h)?\s*(?:([0-9]+)m)?\s*(?:([0-9]+(?:\.[0-9]*)?)s)?"
 )
@@ -1678,16 +1684,35 @@ class TableMixin:
         return False
 
     def loadable(self, name: str, value: Any) -> Any:
-        """Get the part of a saved sort or filters (`name`) the table's columns still take."""
+        """Get the part of a saved field (`name`) that the table still takes.
+
+        A sort or a filter on a column that the table no longer sorts or filters is left out,
+        and so are a filter whose text no longer fits its column, and the selected rows that the
+        table no longer has or selects.
+        """
+        table = type(self).__name__
         if name == "sort_column":
-            return value if value is None or self._is_column(value, self.sortable_columns) else None
+            if value is None or self._is_column(value, self.sortable_columns):
+                return value
+            leave_out("Cannot restore %s.sort_column: the table doesn't sort %r", table, value)
+            return None
         if name == "filters":
-            return {
+            kept = {
                 column: text
                 for column, text in value.items()
                 if self._is_column(column, self.filterable_columns)
                 and self.filter_error(column, text) is None
             }
+            for column in (c for c in value if c not in kept):
+                leave_out(_FILTER_LEFT_OUT, table, column)
+            return kept
+        if name == "selected_rows":
+            rows = list(dict.fromkeys(row for row in value if 0 <= row < len(self.rows)))
+            if self.selection_mode is SelectionMode.SINGLE:
+                rows = rows[:1]
+            if rows != value:
+                leave_out(_SELECTION_LEFT_OUT, table, "selected_rows", len(rows), len(value))
+            return rows
         return value
 
     def _is_column(self, column: int, columns: list[int]) -> bool:
@@ -2802,15 +2827,31 @@ class SourceTableView(EnlargeMixin, View):
             parse_filter(text, self._source_column(column, "filter").type)
 
     def loadable(self, name: str, value: Any) -> Any:
-        """Get the part of the saved filters (`name`) that the source's columns still take."""
-        if name != "filters":
-            return value
-        names = None if self.source is None else {c.name for c in self.source.columns}
-        return {
-            column: text
-            for column, text in value.items()
-            if (names is None or column in names) and self.filter_error(column, text) is None
-        }
+        """Get the part of a saved field (`name`) that the table still takes.
+
+        A filter on a column that the source no longer has is left out, and so are a filter
+        whose text no longer fits its column, and the selected ids that the table no longer
+        selects.
+        """
+        table = type(self).__name__
+        if name == "filters":
+            names = None if self.source is None else {c.name for c in self.source.columns}
+            kept = {
+                column: text
+                for column, text in value.items()
+                if (names is None or column in names) and self.filter_error(column, text) is None
+            }
+            for column in (c for c in value if c not in kept):
+                leave_out(_FILTER_LEFT_OUT, table, column)
+            return kept
+        if name == "selected_ids":
+            ids = list(dict.fromkeys(value))
+            if self.selection_mode is SelectionMode.SINGLE:
+                ids = ids[:1]
+            if ids != value:
+                leave_out(_SELECTION_LEFT_OUT, table, "selected_ids", len(ids), len(value))
+            return ids
+        return value
 
     def _check_selected_ids(self, _attribute: attrs.Attribute[Any], ids: list[Any]) -> None:
         name = type(self).__name__

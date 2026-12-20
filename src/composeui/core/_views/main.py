@@ -44,6 +44,7 @@ from composeui.core._views.base import (
     LogType,
     View,
     _attach_jobs,
+    _left_out,
     _retranslate,
     define_view,
     view_fields,
@@ -95,6 +96,7 @@ from composeui.core.signal import SignalNoArgs
 from composeui.core.translation import (
     CATALOGS_DIR,
     T,
+    join_text,
     translator,
 )
 
@@ -256,6 +258,18 @@ _RECORD_TABLE_SETUP = (
 _RELOADED_STATE: contextvars.ContextVar[Callable[[Any], Any] | None] = contextvars.ContextVar(
     "composeui_reloaded_state", default=None
 )
+
+
+#: what Open shows when the study it opened held values that the app no longer takes, its
+#: ``{name}`` the file's, its ``{count}`` the values': for one value, and for several
+_LEFT_OUT_ONE = T(
+    "Opened {name}, but 1 value no longer fits this version of the app and was left out."
+)
+_LEFT_OUT_MANY = T(
+    "Opened {name}, but {count} values no longer fit this version of the app and were left out."
+)
+#: what it adds where Save writes into the file opened: not on the web, where Save downloads
+_KEEP_ORIGINAL = T("Save under another name to keep the original file.")
 
 
 def _choice_field(view: View) -> Optional[str]:
@@ -615,6 +629,14 @@ class MainView(View):
     _study_file: Optional[tuple[str, int]] = attrs.field(
         default=None, init=False, repr=False, eq=False, metadata={OMIT: True}
     )
+    #: how many saved values the study last loaded left out (`leave_out`)
+    _left_out_count: int = attrs.field(
+        default=0, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+    #: the `NotificationBar.number` of the warning that told of them; 0 if none
+    _left_out_notice: int = attrs.field(
+        default=0, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
     #: the app's autosave, which `_mark_saved` tells; None without one
     _autosave: Optional[Autosave] = attrs.field(
         default=None, init=False, repr=False, eq=False, metadata={OMIT: True}
@@ -798,7 +820,8 @@ class MainView(View):
         """Load state, as `state_data` gets it: a study file's from `state_data_from_file`.
 
         Raises `InvalidStateError`, leaving this view unchanged, when the data doesn't fit
-        it (see `check_state_data`).
+        it (see `check_state_data`). A saved value that the views no longer take, such as a
+        choice no longer offered, is left out, and goes to the log.
         """
         self.check_state_data(data)
         # after the check: a saved value that no longer fits drops the study, even if edited
@@ -806,11 +829,20 @@ class MainView(View):
         if adapt is not None:
             data = adapt(data)
         self.jobs.drop()  # working for the study replaced
-        # one batch: the reactive methods run once, on the new study, after the clear; one
-        # may show a message about it
-        with batch():
-            _clear_messages(self)
-            _apply_state(self, data)
+        left_out: list[tuple[str, tuple[object, ...]]] = []
+        token = _left_out.set(left_out)
+        try:
+            # one batch: the reactive methods run once, on the new study, after the clear;
+            # one may show a message about it
+            with batch():
+                _clear_messages(self)
+                self._clear_left_out()
+                _apply_state(self, data)
+        finally:
+            _left_out.reset(token)
+        for message, args in left_out:
+            base.LOGGER.warning(message, *args)
+        self._left_out_count = len(left_out)
         # the study saved the `is_enabled` of the views that the tasks own (`Task.disables`,
         # `cancel_with`) as it was, e.g. during a run: set it again. The method is private
         # because only an opened study needs it; public, it would be an API that apps have no
@@ -848,11 +880,14 @@ class MainView(View):
             msg = f"it isn't a valid {self.extension} file"
             raise InvalidStateError(msg)
         initial = self._initial_view()
+        token = _left_out.set([])  # the load tells of them, not its check
         try:
             _apply_state(initial, data)
         except _BAD_STATE_ERRORS as error:
             msg = "it doesn't match this application"
             raise InvalidStateError(msg) from error
+        finally:
+            _left_out.reset(token)
 
     def state_data(self) -> Any:
         """Get the state `save_state` writes, before it's turned into json."""
@@ -871,6 +906,7 @@ class MainView(View):
         # may show a message about it
         with batch():
             _clear_messages(self)
+            self._clear_left_out()
             _reset_state(self, initial)
         _show_checked(self)
         # the new view's text is as written in the code
@@ -901,6 +937,53 @@ class MainView(View):
     def _remember_study_file(self, path: Path) -> None:
         """Remember the study file `path`, as opened or saved now: its modification time."""
         self._study_file = (str(path), path.stat().st_mtime_ns)
+
+    def _tell_left_out(self, name: str, *, saves_in_place: Optional[bool] = None) -> None:
+        """Warn that the study file `name` opened without the values that it left out, if any.
+
+        Not within a reload, which opens a session saved in a file of its own, not the user's:
+        it tells once the user's file is back (`_tell_left_out_of_study`). `saves_in_place`
+        says whether Save writes into the file, for a main view not rendered yet; else its
+        renderer says.
+        """
+        count = self._left_out_count
+        if count == 0 or _RELOADED_STATE.get() is not None:
+            return
+        # told once: a study that a callback of `loaded` opened told of its own
+        self._left_out_count = 0
+        text = self.tr(_LEFT_OUT_ONE if count == 1 else _LEFT_OUT_MANY)
+        message: str = text.format(name=name, count=count)
+        if self._saves_in_place() if saves_in_place is None else saves_in_place:
+            message = join_text(" ", [message, self.tr(_KEEP_ORIGINAL)])
+        self.notify(message, LogType.WARNING)
+        self._left_out_notice = self.notification.number
+
+    def _tell_left_out_of_study(self) -> None:
+        """Warn of the values that a reload or a restore of the unsaved work left out.
+
+        The warning names the study's file. A study without a file tells of them in the log
+        only.
+        """
+        path = self.state_filepath
+        if path is not None:
+            self._tell_left_out(path.name)
+
+    def _clear_left_out(self) -> None:
+        """Clear the warning of the study opened before, if the bar still shows it.
+
+        Also what a load left out and didn't tell of yet: New in a callback of `loaded` drops
+        that study.
+        """
+        notice = self._left_out_notice
+        if notice != 0 and notice == self.notification.number and self.notification.message:
+            self.clear_notification()
+        self._left_out_notice = 0
+        self._left_out_count = 0
+
+    def _saves_in_place(self) -> bool:
+        """Tell whether Save writes into the study's file: not on the web, which downloads it."""
+        renderer = self.renderer
+        return not isinstance(renderer, MainRenderer) or renderer.saves_in_place
 
     def _is_study_file_changed(self, path: Path) -> bool:
         """Tell whether the study file `path` changed on disk since it was opened or saved.

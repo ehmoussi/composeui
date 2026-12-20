@@ -5,6 +5,7 @@ from __future__ import annotations
 import enum
 import gc
 import json
+import logging
 import threading
 import tracemalloc
 import weakref
@@ -620,6 +621,42 @@ def test_a_million_rows_keep_their_ids_alone_and_read_a_window() -> None:
 @define_view
 class SamplesMainView(MainView):
     samples: SourceTableView = child(SourceTableView, selection_mode=SelectionMode.MULTIPLE)
+
+
+@define_view
+class _OneSampleMainView(MainView):
+    """The samples' main view of an app whose table selects one row."""
+
+    samples: SourceTableView = child(SourceTableView, selection_mode=SelectionMode.SINGLE)
+
+
+def test_a_study_opens_without_the_filters_and_rows_that_the_table_no_longer_takes(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    main_view = SamplesMainView()
+    main_view.samples.source = CountingSource(_samples(20))
+    main_view.samples.selected_ids = [5, 2]
+    path = tmp_path / "samples.json"
+    main_view.save_state(path)
+    data = json.loads(path.read_text())
+    views = data["views"]["samples"]
+    views["selected_ids"] = [5, 5, 2]
+    views["filters"] = {"name": "s00", "gone": "x"}  # a column that the source no longer has
+    # a file without the mode, such as one saved before the table saved it: the table takes
+    # the app's, which now selects one row
+    del views["selection_mode"]
+    path.write_text(json.dumps(data))
+
+    reopened = _OneSampleMainView()
+    reopened.samples.source = CountingSource(_samples(20))
+    with caplog.at_level(logging.WARNING, logger="COMPOSEUI_VIEW"):
+        reopened.load_state(path)
+    assert reopened.samples.selected_ids == [5]
+    assert reopened.samples.filters == {"name": "s00"}
+    assert sorted(r.message for r in caplog.records) == [
+        "Cannot restore SourceTableView's filter on 'gone': the table doesn't take it",
+        "Cannot restore all of SourceTableView.selected_ids: 1 of the 3 saved are kept",
+    ]
 
 
 def test_a_study_opens_without_its_regular_expressions_when_they_are_turned_off(

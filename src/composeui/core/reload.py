@@ -377,6 +377,7 @@ def load_reloaded_state(
         _RELOADED_STATE.reset(token)
     state_filepath = session.get("state_filepath")
     main_view.state_filepath = Path(state_filepath) if isinstance(state_filepath, str) else None
+    main_view._tell_left_out_of_study()  # noqa: SLF001 (the user's file, now that it's back)
     study_file = session.get("study_file")
     main_view._study_file = (  # noqa: SLF001 (the study opened is the scratch save's)
         (study_file[0], study_file[1])
