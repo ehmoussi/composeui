@@ -224,6 +224,13 @@ the sum of the bin areas is 1 apart from floating-point rounding. A positive den
 the range of finite floats raises `ValueError`. With no samples inside the edges, all bin
 heights are zero.
 
+`histogram` counts a NumPy array, or a pandas or Polars series, without a Python loop: give it
+a column of a pandas or Polars frame as it is, not as a list. NumPy counts when it is
+installed, else the series' library does. The heights are those of the samples' exact values,
+also when float64 can't hold a sample exactly, such as an integer past `2**53`. A null in a
+series raises `TypeError`, as `None` in a list does: drop the nulls first. pandas keeps a
+missing float as NaN, which `histogram` skips.
+
 ## Axes
 
 The `x` and `y` of the chart are its axes. Each one is an `Axis`: a title, a `unit`, and a

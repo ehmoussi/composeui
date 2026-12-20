@@ -121,6 +121,9 @@ backends' modules included, can change in any release without an entry here.
   badge, sets it again in a callback of `loaded`. A reload and an idle web session keep the
   progress bars and the badges, and set them before `loaded`, whose callbacks show them anew.
   They don't keep a notification, which would come back without the timer that removes it.
+- `histogram` counts a NumPy array, or a pandas or Polars series, with NumPy when it is
+  installed, else with the series' library. A million samples take about 30 ms, where they took
+  250 ms one at a time in Python.
 
 ### Fixed
 
@@ -152,6 +155,10 @@ backends' modules included, can change in any release without an entry here.
   of its function. Before, a canceled job that did not look whether it was canceled, such as in
   a long command, went on after the function closed what the job used. The stop keeps its limit,
   and logs a service whose jobs still run.
+- `histogram` counts a NumPy array by its samples' exact values. Before, NumPy 2 compared a
+  float32 or float16 sample with an edge in float32 or float16, and a large integer or float with
+  an edge in float64: a sample just below an edge, such as 0.7 in float32, could fall in the next
+  bin. An integer edge past the range of floats no longer raises `OverflowError`.
 
 ## [0.5.0] - 2026-12-17
 
