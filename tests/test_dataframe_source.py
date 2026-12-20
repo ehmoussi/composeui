@@ -1495,6 +1495,7 @@ def test_a_column_s_range_is_the_range_a_list_source_finds(readings: list[Readin
 def test_a_frame_is_read_while_another_thread_imports_numpy() -> None:
     # in a new process: NumPy is already loaded in this one
     code = """
+import builtins
 import importlib.machinery
 import sys
 import threading
@@ -1530,20 +1531,27 @@ class HoldNumPy:
 def import_numpy():
     import numpy
 
-    half_imported.set()  # it was loaded before: nothing to hold
+
+def import_and_release(name, *args, **kwargs):
+    # on Python 3.9, ComposeUI waits for the thread's import before it reads: let it end then
+    if name == "numpy" and threading.current_thread() is not thread:
+        end_import.set()
+    return import_module(name, *args, **kwargs)
 
 
 sys.meta_path.insert(0, HoldNumPy())
 frame = pl.DataFrame({"id": ["a", "b"], "latitude": [48.0, 91.0], "longitude": [2.0, 3.0]})
 thread = threading.Thread(target=import_numpy)
+assert "numpy" not in sys.modules
 thread.start()
 try:
     assert half_imported.wait(60)
+    import_module, builtins.__import__ = builtins.__import__, import_and_release
     assert len(points_of(frame, "latitude", "longitude")) == 1
     order = Sort("latitude", descending=True)
     # ids in text: `ordered_ids` imports NumPy itself for integers, so waits for the thread
     assert DataFrameSource(frame, id_column="id").ordered_ids(order, "", {}) == ["b", "a"]
-    # half imported until here, but on Python 3.9, where ComposeUI imported it first
+    # half imported until here, but on Python 3.9, where ComposeUI waited for it
     assert hasattr(sys.modules["numpy"], "ndarray") == (sys.version_info < (3, 10))
 finally:
     end_import.set()

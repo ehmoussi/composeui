@@ -13,7 +13,6 @@ import math
 from typing import TYPE_CHECKING, Any, Callable, Optional, TypeVar, Union, cast
 
 import attrs
-import narwhals.stable.v2 as nw
 from typing_extensions import ParamSpec
 
 from composeui.core._views.base import view_fields
@@ -46,6 +45,7 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import BinaryIO
 
+    import narwhals.stable.v2 as nw
     from narwhals.stable.v2.typing import IntoFrame, IntoFrameT
     from narwhals.typing import EagerAllowed, IntoBackend
 
@@ -202,6 +202,8 @@ def fill_filters(view: View, frame: IntoFrame) -> None:
     the rows filtered. Filled again, a filter keeps what the user chose: a choice the values
     still there, a range its ends, an end at its limit moving to the new limit.
     """
+    from composeui.core._narwhals import nw
+
     native = nw.from_native(frame)
     schema = native.collect_schema()
     # the filters' fields are this method's outputs, not its inputs
@@ -224,6 +226,8 @@ def filtered(frame: IntoFrameT, view: View) -> IntoFrameT:
     limit (a range's first or last step, an empty date), keep every row, those without a
     value too. The frame comes back in its own library, lazy if it was.
     """
+    from composeui.core._narwhals import nw
+
     # narwhals' overloads take no type variable: the frame's own type comes back
     native = nw.from_native(cast("IntoFrame", frame))
     schema = native.collect_schema()
@@ -237,6 +241,8 @@ def filtered(frame: IntoFrameT, view: View) -> IntoFrameT:
 
 def _choice_texts(dtype: Any) -> Optional[Callable[[str], Any]]:
     """Get how a choice's text reads as a cell of a column of `dtype`; None if it can't."""
+    from composeui.core._narwhals import nw
+
     if dtype in (nw.String, nw.Categorical, nw.Enum):
         return str
     if dtype.is_integer():
@@ -268,6 +274,8 @@ def _fill_choices(view: MultiValuesMixin[Any], values: Any, column: str, dtype: 
 
 def _number_limits(values: Any, column: str, dtype: Any) -> tuple[Any, Any]:
     """Get the smallest and the largest finite value of a column; None for none."""
+    from composeui.core._narwhals import nw
+
     if not dtype.is_numeric():
         msg = f"The column {column!r} of {dtype} can't be a range of numbers"
         raise TypeError(msg)
@@ -340,6 +348,8 @@ def _set_range(
 
 
 def _fill_dates(view: DateRangeInputMixin, values: Any, column: str, dtype: Any) -> None:
+    from composeui.core._narwhals import nw
+
     if dtype not in (nw.Date, nw.Datetime):
         msg = f"The column {column!r} of {dtype} can't be a range of dates"
         raise TypeError(msg)
@@ -367,6 +377,8 @@ def _as_date(value: Union[datetime.date, datetime.datetime]) -> datetime.date:
 
 def _conditions(view: _Filter, column: str, dtype: Any) -> list[nw.Expr]:
     """Get what a filter asks of its column's cells: nothing while it keeps every row."""
+    from composeui.core._narwhals import nw
+
     cell = nw.col(column)
     if isinstance(view, MultiValuesMixin):
         if view.selected == list(view.values.values()):
@@ -398,6 +410,8 @@ def _conditions(view: _Filter, column: str, dtype: Any) -> list[nw.Expr]:
 def _date_conditions(
     days: tuple[Optional[datetime.date], Optional[datetime.date]], cell: nw.Expr, dtype: Any
 ) -> list[nw.Expr]:
+    from composeui.core._narwhals import nw
+
     start, end = days
     if dtype == nw.Date:
         return [
@@ -425,6 +439,8 @@ def counts_of(frame: IntoFrame, column: str, categories: Iterable[Any]) -> list[
     E.g. the bars of a chart by hour: ``counts_of(rows, "Hour", range(24))``. The counts keep
     the order of `categories`, so that the bars stay in place while the rows change.
     """
+    from composeui.core._narwhals import nw
+
     counted = _collected(nw.from_native(frame).group_by(column, drop_null_keys=True).agg(nw.len()))
     counts = {_python_value(value): count for value, count in counted.iter_rows()}
     return [int(counts.get(category, 0)) for category in categories]
@@ -439,6 +455,8 @@ def show_frame(table: SourceTableView, frame: IntoFrame, *, filterable: bool = T
     Without `filterable`, the table keeps its own `filterable_columns`. The table keeps its
     sort and its filters on the columns that the new frame still has.
     """
+    from composeui.core._narwhals import nw
+
     columns = nw.from_native(frame).collect_schema().names()
     table.source = DataFrameSource(frame)
     with untracked():  # the table's field is this function's output, not its input
@@ -461,6 +479,8 @@ def read_frame(
     `MAX_PARQUET_METADATA_SIZE`. A Parquet file's columns are compressed: it can still take
     much more memory than its size.
     """
+    from composeui.core._narwhals import nw
+
     if path.suffix.lower() == ".parquet":
         _check_parquet(path)
         return nw.read_parquet(str(path), backend=backend)
@@ -537,6 +557,8 @@ def frame_content(
     the spreadsheet reads as text. `escapes_formulas` False keeps the exact values, for a
     program that reads the file.
     """
+    from composeui.core._narwhals import nw
+
     native = nw.from_native(frame)
 
     def write(sink: BinaryIO) -> None:
@@ -557,6 +579,8 @@ def _texts(rows: nw.DataFrame[Any]) -> dict[str, nw.Expr]:
     pandas reads the texts of an object column alone, its other values as missing: a cast
     would make a number text, whose "-5" a formula's start, and None the text "None".
     """
+    from composeui.core._narwhals import nw
+
     texts: dict[str, nw.Expr] = {}
     for name, dtype in rows.schema.items():
         # pandas' categories can be numbers, or any object
@@ -577,6 +601,8 @@ def _formulas_escaped(rows: nw.DataFrame[Any]) -> nw.DataFrame[Any]:
 
     A formula starts the text, or follows a ``;`` or a carriage return (see `escaped_formula`).
     """
+    from composeui.core._narwhals import nw
+
     # each library's regex names a group its own way
     is_polars = rows.implementation is nw.Implementation.POLARS
     cut_escaped = "${1}'${2}" if is_polars else r"\1'\2"

@@ -312,6 +312,9 @@ keep-runtime-typing = true
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["PLR2004"]
+# the frame helpers import Narwhals in each function: at module level, it adds 85 ms to the
+# start of every app that loads them, also one that shows no frame
+"src/composeui/core/{dashboard,dataframesource}.py" = ["PLC0415"]
 # Sphinx loads the configuration and its extensions as scripts, not from a package
 "docs/**" = ["INP001"]
 # `make specs` runs its scripts, not from a package
