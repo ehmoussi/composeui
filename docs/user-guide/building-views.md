@@ -119,6 +119,9 @@ that freezes the field once the view is built:
   `OMIT`, set it to `False`: `metadata={OMIT: False}`.
 - **A check** (`validator`) that it gives runs after the base's. The base's check always runs.
 - **A hook** (`on_setattr`) or a converter that it gives replaces the base's.
+- **The field keeps its place** among the base's fields. A page shows a view field declared
+  again where the base shows it, and Open sets a table's `selection_mode` before the
+  `selected_rows` that it limits.
 
 ## Lay out views
 

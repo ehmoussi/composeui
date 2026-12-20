@@ -2709,6 +2709,35 @@ def test_load_state_restores_a_table_selection_with_its_rows(tmp_path: Path) -> 
     assert loaded.tables.wide.selected_rows == [0, 2]
 
 
+@define_view
+class _OneRowTableView(TableView):
+    """A table that declares its selection mode again."""
+
+    selection_mode: SelectionMode = SelectionMode.SINGLE
+
+
+@define_view
+class _OneRowTableMainView(MainView):
+    table: _OneRowTableView = Factory(_OneRowTableView)
+
+
+def test_a_study_opens_the_selection_of_a_table_whose_subclass_sets_its_mode(
+    tmp_path: Path,
+) -> None:
+    view = _OneRowTableMainView()
+    view.table.rows = [["A"], ["B"], ["C"]]
+    view.table.selection_mode = SelectionMode.MULTIPLE
+    view.table.selected_rows = [0, 2]
+    path = tmp_path / "state.study"
+    view.save_state(path)
+
+    loaded = _OneRowTableMainView()
+    loaded.load_state(path)  # the mode first, then the rows that it limits
+
+    assert loaded.table.selection_mode is SelectionMode.MULTIPLE
+    assert loaded.table.selected_rows == [0, 2]
+
+
 @attrs.frozen
 class Reading:
     sensor: str

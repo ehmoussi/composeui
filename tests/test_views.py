@@ -200,6 +200,25 @@ def test_a_field_declared_again_replaces_the_hooks_and_removes_the_tags_that_it_
     assert main_view.state_data()["settable"]["size"] == 8  # `OMIT` set to False
 
 
+@define_view
+class _NotesPage(View):
+    title: LabelView = child(LabelView, text="Notes")
+    body: LabelView = Factory(LabelView)
+    footer: LabelView = Factory(LabelView)
+
+
+@define_view
+class _DatedNotesPage(_NotesPage):
+    title: LabelView = child(LabelView, text="Diary")
+    body: LabelView = child(LabelView, text="Today")
+    date: LabelView = Factory(LabelView)
+
+
+def test_a_redeclared_view_field_keeps_its_place_among_the_views() -> None:
+    page = _DatedNotesPage()
+    assert page.children_views == [page.title, page.body, page.footer, page.date]
+
+
 def test_a_language_menu_has_no_action_for_a_language_it_doesn_t_offer() -> None:
     menu = LanguageMenu()
     menu.set_languages(["en", "fr"])

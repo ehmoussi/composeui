@@ -635,10 +635,13 @@ def _inherit_redeclared(cls: type, fields: list[Any]) -> list[Any]:
 
     A redeclaration only changes the default, as ``row_menu: Optional[Menu] = child(...)``
     does: `attrs` would otherwise drop the base's validator, hooks and tags, such as a
-    frozen field becoming settable, or `OMIT` data that a study saves.
+    frozen field becoming settable, or `OMIT` data that a study saves. The field also keeps
+    its base's place: Open sets the fields in their order, such as a table's `selection_mode`
+    before the `selected_rows` that it limits, and a page shows its views in it.
     """
     bases = _base_fields(cls)
     kept = []
+    redeclared: dict[str, Any] = {}
     for field in fields:
         base = None if field.inherited else bases.get(field.name)
         if base is not None:
@@ -654,7 +657,19 @@ def _inherit_redeclared(cls: type, fields: list[Any]) -> list[Any]:
                 on_setattr=base.on_setattr if field.on_setattr is None else field.on_setattr,
                 metadata={**metadata, **field.metadata},
             )
-        kept.append(field)
+            redeclared[field.name] = field
+        else:
+            kept.append(field)
+    if not redeclared:
+        return kept
+    # `attrs` puts the redeclared fields after the inherited ones: each goes back after the
+    # field that comes before it in its base, or first when none does
+    before: set[str] = set()
+    for name in bases:
+        if name in redeclared:
+            place = next((i + 1 for i in range(len(kept) - 1, -1, -1) if kept[i].name in before), 0)
+            kept.insert(place, redeclared[name])
+        before.add(name)
     return kept
 
 
@@ -696,7 +711,8 @@ def define_view(
 
     A field that a subclass declares again keeps the validator, converter, hooks and metadata
     of its base's field. Those that it gives replace them, except a validator, which runs
-    after the base's, and the metadata, which adds to the base's.
+    after the base's, and the metadata, which adds to the base's. The field keeps its
+    base's place among the fields.
 
     `renderer_key` names the renderer that shows the view, for a view that a package outside
     ComposeUI adds with its renderers (see `composeui.core.registry`).

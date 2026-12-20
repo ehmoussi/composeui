@@ -194,9 +194,11 @@ backends' modules included, can change in any release without an entry here.
   example by a job. Before, it stayed enlarged, and its disabled button and Escape could not put
   it back until it was enabled again.
 - A field that a subclass declares again, such as a table's `row_menu` given a menu of the
-  subclass, keeps the checks, hooks, and tags of the base's field. Before, the new declaration
-  dropped them: the menu took a file action, could be replaced once the table was built, and a
-  study saved it.
+  subclass, keeps the checks, hooks, tags, and place of the base's field. Before, the new
+  declaration dropped them: the menu took a file action, could be replaced once the table was
+  built, and a study saved it. The field also went after the others: a page showed the view
+  last, and Open refused a study of a table that redeclares `selection_mode` with several
+  rows selected.
 - `@shared_data` checks the Python objects in a field of a NumPy structured array, as it checks an
   array of objects, and refuses the array when a session could change one, such as a list. It
   refuses a NumPy void scalar, such as a structured one, whose fields a session could write. It
