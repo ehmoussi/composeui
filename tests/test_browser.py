@@ -43,6 +43,7 @@ from composeui.core._views.files import DOWNLOAD_CHUNK_SIZE
 from composeui.core._views.meshes import mesh_fit
 from composeui.core.application import WebSettings
 from composeui.core.chartcolors import series_color
+from composeui.core.client import ClientCapabilities
 from composeui.core.colorscale import ColorScale
 from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, shared, table
 from composeui.core.view import (
@@ -3840,8 +3841,8 @@ def test_files_chosen_together_are_uploaded_together_unless_too_large_together(
 class _DropAreasApp(WebApplication[DataFileMainView]):
     """The data files app, its dataset's upload too a drop area, which takes one file."""
 
-    def __init__(self) -> None:
-        super().__init__(build_main_view=DataFileMainView)
+    def __init__(self, settings: WebSettings | None = None) -> None:
+        super().__init__(build_main_view=DataFileMainView, settings=settings)
         self.session_views: list[DataFileMainView] = []
 
     @override
@@ -3949,6 +3950,41 @@ def test_a_folder_dropped_on_an_upload_s_area_gives_its_files_of_its_types_then_
             " together."
         )
         expect(shapes).to_contain_text("3 files")
+        context.close()
+
+
+def test_a_server_of_one_user_sends_a_choice_and_a_folder_of_any_size(
+    browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Over the limit of a served app, 5 MiB, which the page refuses (the tests above)."""
+    monkeypatch.setattr("composeui.core.client._Current.capabilities", None)  # restored after
+    large = [tmp_path / "large.shp", tmp_path / "large.dbf"]
+    for path in large:
+        path.write_bytes(b"#" * (3 * 1024 * 1024))
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    (folder / "roads.shp").write_bytes(b"#" * (6 * 1024 * 1024))
+    app = _DropAreasApp(WebSettings(client=ClientCapabilities.local()))
+    with _serve(app.create_starlette_app()) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+        shapes = page.get_by_role("group", name="Shapes")
+        (main_view,) = app.session_views
+
+        with _posted(page):
+            shapes.locator('input[type="file"]').set_input_files(large)
+        expect(shapes).to_contain_text("2 files")
+        assert [file.path.name for file in main_view.form.shapes.files] == [
+            "large.shp",
+            "large.dbf",
+        ]
+
+        with _posted(page):
+            _drop(shapes, [folder])
+        expect(shapes).not_to_contain_text("2 files")
+        assert [file.path.name for file in main_view.form.shapes.files] == ["roads.shp"]
+        expect(page.get_by_role("alert")).to_have_count(0)
         context.close()
 
 

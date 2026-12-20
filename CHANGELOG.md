@@ -81,6 +81,20 @@ backends' modules included, can change in any release without an entry here.
   given to `--host` is allowed too. A test that drives the app with Starlette's `TestClient`
   gives it an address of the computer, such as `base_url="http://127.0.0.1"`: the server
   refuses the client's own name, `testserver`.
+- **Breaking:** the web backend's new `--local` option says that the server serves its user
+  alone, on a computer that only they use. It sets
+  `WebSettings(client=ClientCapabilities.local())`. Such a server takes uploads of any size, as Qt
+  and Textual do: `max_upload_size` no longer applies to it. Open still takes a study of at most
+  5 MiB. The server refuses to start with a `--host` that other computers reach, such as
+  `0.0.0.0`. The app refuses a `user_header`, and host names in `allowed_hosts` or
+  `COMPOSEUI_ALLOWED_HOSTS`. An app that sets a local client and needs a limit sets
+  `multi_user=True`:
+  `ClientCapabilities(shares_files=True, can_open_on_desktop=True, multi_user=True)`. An app that
+  sets a local client with `--host 0.0.0.0`, a `user_header` or host names no longer starts: serve
+  it as `ClientCapabilities.served()`. An app that declares its own `--local` option gets an
+  argparse conflict on the web: remove the app's option, and read `main_view.client` instead. Qt
+  and Textual refuse `--local`. Never use `--local` behind a reverse proxy, an SSH tunnel or a
+  forwarded port, which the server can't always detect.
 - **Breaking:** each field has one form row, `Form...View`, such as `FormInputView` or
   `FormComboBoxView[str]`, in place of its `Row...View` and `LabelRow...View`, which are gone with
   `FormLabelRowView`. A row's `label` is `None` by default, for no label, a text, or a

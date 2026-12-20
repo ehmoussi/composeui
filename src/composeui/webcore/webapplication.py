@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import contextlib
 import functools
@@ -52,6 +53,7 @@ from composeui.core.application import (
     _add_reference_to_signals,
     take_allowed_hosts,
 )
+from composeui.core.client import ClientCapabilities
 from composeui.core.jobs import owned_by, starting_study, stop_running_processes
 from composeui.core.reactivity import start_reactions
 from composeui.core.registry import RendererType
@@ -62,7 +64,7 @@ from composeui.core.translation import CATALOGS_DIR, translator
 from composeui.core.view import View
 from composeui.webcore._renderers.navigation import INTERNAL_ROUTE, check_routes
 from composeui.webcore.headers import SecurityHeadersMiddleware
-from composeui.webcore.hosts import HostCheckMiddleware, is_ip_address
+from composeui.webcore.hosts import HostCheckMiddleware, is_ip_address, is_loopback
 from composeui.webcore.icons import icon_url
 from composeui.webcore.limits import BodySizeLimitMiddleware
 from composeui.webcore.order import DuplicatePostError
@@ -104,6 +106,7 @@ from composeui.webcore.stale import NoticeLook, StalePageMiddleware
 from composeui.webcore.staticfiles import CompressedStaticFiles
 from composeui.webcore.streaming import StreamPlaces
 from composeui.webcore.style import StyleFiles, style_file, theme
+from composeui.webcore.uploads import upload_limit
 from composeui.webcore.users import UserHeaderMiddleware, UserHeaders
 
 if TYPE_CHECKING:
@@ -114,7 +117,6 @@ if TYPE_CHECKING:
     from typing_extensions import TypeVarTuple, Unpack
 
     from composeui.core.application import _ConnectDecorator, _ConnectModelDecorator
-    from composeui.core.client import ClientCapabilities
     from composeui.core.model import Model
     from composeui.core.services import Service
     from composeui.core.signal import Signal
@@ -141,6 +143,13 @@ _SIGNING_VARIABLE = "COMPOSEUI_WEB_COOKIE_SIGNING"
 #: environment variable telling watchfiles whether to poll the files, rather than wait for
 #: the system to report their changes
 _FORCE_POLLING_VARIABLE = "WATCHFILES_FORCE_POLLING"
+#: the option that says that the server serves its user alone, on their own computer:
+#: nothing in a request can tell, nor the address the server listens on, behind a proxy
+LOCAL_OPTION = "--local"
+_LOCAL_HELP = (
+    "Serve only you, on a computer that only you use: the app works as on the desktop, and "
+    "takes files of any size. Never on a shared server, nor behind a proxy such as nginx."
+)
 #: set while `create_reloaded_starlette_app` runs the program: the apps it ran, unserved
 _RELOADED_APPS: ContextVar[list[WebApplication[Any]] | None] = ContextVar(
     "composeui_web_reloaded_apps", default=None
@@ -179,7 +188,7 @@ def _resolve(main_view: MainView, path: _AttributePath) -> object:
 def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
     sessions: SessionStore,
     *,
-    max_upload_size: int,
+    max_upload_size: int | None,
     cookie_ttl: float,
     secret_key: str | None = None,
     reloading: bool = False,
@@ -193,7 +202,7 @@ def create_starlette_app(  # noqa: PLR0913 (each sets a part of the server)
 ) -> Starlette:
     """Create the Starlette app serving one main view per browser session.
 
-    `max_upload_size` sets the largest body of the route of file uploads, and
+    `max_upload_size` sets the largest body of the route of file uploads (None: no limit), and
     `stream_places` the downloads written at once (`StreamContent`). The pages load
     `style`, checked here: `ValueError` if a stylesheet is missing or names what the page
     couldn't load. `secret_key`
@@ -505,6 +514,16 @@ def _has_watchfiles() -> bool:
     return importlib.util.find_spec("watchfiles") is not None
 
 
+def _asks_local(arguments: Sequence[str]) -> bool:
+    """Tell whether the command line `arguments` hold `LOCAL_OPTION`, written in full."""
+    # the program's name, as the app's own parser gives it, in an error such as ``--local=1``
+    parser = argparse.ArgumentParser(
+        prog=Path(sys.argv[0]).name, add_help=False, allow_abbrev=False
+    )
+    parser.add_argument(LOCAL_OPTION, action="store_true")
+    return bool(parser.parse_known_args(arguments)[0].local)
+
+
 def _entry_point() -> str:
     """Name the program that started this server, so another process can run it again."""
     main = sys.modules["__main__"]
@@ -605,11 +624,25 @@ class WebApplication(Application[MainViewT]):
     ) -> None:
         #: the server's limits: `filter_patterns` is read here, the others as it starts
         self.settings = WebSettings() if settings is None else settings
+        if _asks_local(sys.argv[1:]):
+            # now: the app builds its main view, which takes the client, before it parses
+            self.settings = attrs.evolve(self.settings, client=ClientCapabilities.local())
         #: the pages' look, checked as the server starts
         self.style = style
         self._build_main_view = build_main_view
         self._connections: list[_Connection] = []
-        take_allowed_hosts()  # a mistyped name stops the app here, not at a first request
+        # a mistyped name stops the app here, not at a first request
+        named_hosts = (*self.settings.allowed_hosts, *take_allowed_hosts())
+        if not self.settings.client.multi_user and (
+            named_hosts or self.settings.user_header is not None
+        ):
+            # here, not as it parses: an app may serve `create_starlette_app` without `run`
+            msg = (
+                f"a server of one user ({LOCAL_OPTION} or WebSettings.client) answers this"
+                " computer only: leave out user_header, allowed_hosts and"
+                " COMPOSEUI_ALLOWED_HOSTS, which serve other users"
+            )
+            raise ValueError(msg)
         if not self.settings.filter_patterns:
             # the only switch that the tables read, and a reloaded server process inherits it
             os.environ[FILTER_PATTERNS_VARIABLE] = "off"
@@ -628,6 +661,7 @@ class WebApplication(Application[MainViewT]):
             help="Restart the server when a Python file under the current directory changes.",
             action="store_true",
         )
+        self._parser.add_argument(LOCAL_OPTION, help=_LOCAL_HELP, action="store_true")
 
     @override
     def connect(
@@ -660,6 +694,21 @@ class WebApplication(Application[MainViewT]):
     @override
     def _client(self) -> ClientCapabilities:
         return self.settings.client
+
+    @override
+    def _parse_arguments(self) -> argparse.Namespace:
+        args = super()._parse_arguments()
+        settings = self.settings
+        if args.local and settings.client.multi_user:
+            # the parser takes ``--loc``, which `_asks_local` read too late
+            self._parser.error(f"write {LOCAL_OPTION} in full")
+        if not settings.client.multi_user and not is_loopback(args.host):
+            # the server of one user, who reaches it from their own computer
+            self._parser.error(
+                f"--host {args.host} serves other computers: a server of one user"
+                f" ({LOCAL_OPTION} or WebSettings.client) serves only this one"
+            )
+        return args
 
     def setup_session(self, main_view: MainViewT) -> None:
         """Wire a new session's main view; override to connect app-level behavior."""
@@ -696,7 +745,7 @@ class WebApplication(Application[MainViewT]):
         try:
             return create_starlette_app(
                 sessions,
-                max_upload_size=self.main_view.max_upload_size,
+                max_upload_size=upload_limit(self.main_view),
                 # the cookie holds both: a session would end with it, as at 14 days
                 # before, whatever `session_ttl` said
                 cookie_ttl=max(settings.browser_ttl, settings.session_ttl),

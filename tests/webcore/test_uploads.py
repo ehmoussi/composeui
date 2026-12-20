@@ -30,13 +30,15 @@ from hypothesis.stateful import (
 )
 from starlette.requests import Request
 
+from composeui.core.application import WebSettings
+from composeui.core.client import ClientCapabilities
 from composeui.core.view import (
     FilePathInputView,
     MainView,
     child,
     define_view,
 )
-from composeui.webcore.limits import MAX_BODY_SIZE, MAX_FORM_FIELDS, max_upload_body_size
+from composeui.webcore.limits import MAX_BODY_SIZE, MAX_FORM_FIELDS
 from composeui.webcore.session import SessionStore, WebSession
 from composeui.webcore.uploads import (
     MAX_FIELD_SIZE,
@@ -108,9 +110,10 @@ def test_a_main_view_sets_the_largest_file_a_user_can_upload(
             views.append(main_view)
 
     with _Browser(UploadApp(build_main_view=_UploadMainView).create_starlette_app()) as client:
-        client.get("/")
+        page = client.get("/").text
         (main_view,) = views
         url = f"/_composeui/widget/{_widget_id(main_view.field.renderer)}/file"
+        assert f'data-max-upload="{limit}"' in page  # the page refuses a larger file first
 
         client.post(url, files={"file": ("large.csv", b"#" * limit)})
         assert main_view.field.path is not None
@@ -121,6 +124,38 @@ def test_a_main_view_sets_the_largest_file_a_user_can_upload(
         status = _swapped(response.text, _widget_id(main_view.notification.renderer))
         assert "'over.csv': the file is larger than" in status.text
         assert main_view.field.path == accepted
+
+
+def test_a_server_of_one_user_takes_a_file_over_the_app_s_limit_through_each_layer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The body's middleware and the route take it, and the page sends it: no limit to name."""
+    monkeypatch.setattr("composeui.core.client._Current.capabilities", None)  # restored after
+    monkeypatch.setattr(_UploadMainView, "max_upload_size", 1024)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    views: list[_UploadMainView] = []
+
+    class UploadApp(WebApplication[_UploadMainView]):
+        @override
+        def setup_session(self, main_view: _UploadMainView) -> None:
+            views.append(main_view)
+
+    local = WebSettings(client=ClientCapabilities.local())
+    app = UploadApp(build_main_view=_UploadMainView, settings=local)
+    # past the middleware's limit of a served app too: the limit plus room for the form
+    size = 2 * 1024 * 1024
+    with _Browser(app.create_starlette_app()) as client:
+        page = client.get("/").text
+        (main_view,) = views
+        url = f"/_composeui/widget/{_widget_id(main_view.field.renderer)}/file"
+
+        response = client.post(url, files={"file": ("large.csv", b"#" * size)})
+
+        assert response.status_code == 200
+        assert "data-max-upload=" not in page
+        assert main_view.field.path is not None
+        # while the session lasts: its end removes the file
+        assert main_view.field.path.stat().st_size == size
 
 
 def _receive(body: Iterable[bytes]) -> Request:
@@ -295,9 +330,16 @@ def test_a_full_disk_says_so_and_never_hands_over_a_cut_file(
         assert _files_in(tmp_path) == []
 
 
+@pytest.mark.parametrize(
+    "capabilities",
+    [ClientCapabilities.served(), ClientCapabilities.local()],
+    ids=["served", "local"],
+)
 def test_a_file_that_would_fill_the_disk_is_refused_and_keeps_the_field_s_file(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, capabilities: ClientCapabilities
 ) -> None:
+    """Also on a server of one user, which takes files of any size."""
+    monkeypatch.setattr("composeui.core.client._Current.capabilities", None)  # restored after
     views: list[DataFileMainView] = []
 
     class DataApp(WebApplication[DataFileMainView]):
@@ -306,7 +348,8 @@ def test_a_file_that_would_fill_the_disk_is_refused_and_keeps_the_field_s_file(
             main_view.status_bar.timeout = 0
             views.append(main_view)
 
-    with _Browser(DataApp(build_main_view=DataFileMainView).create_starlette_app()) as client:
+    app = DataApp(build_main_view=DataFileMainView, settings=WebSettings(client=capabilities))
+    with _Browser(app.create_starlette_app()) as client:
         client.get("/")
         (main_view,) = views
         dataset = main_view.form.dataset
@@ -825,12 +868,18 @@ def test_a_text_may_hold_more_separators_than_a_form_has_fields(
 
 
 @pytest.mark.parametrize(
+    "capabilities",
+    [ClientCapabilities.served(), ClientCapabilities.local()],
+    ids=["served", "local"],
+)
+@pytest.mark.parametrize(
     "path", ["/_composeui/state", "/_composeui/widget/{}", "/_composeui/state/download"]
 )
 def test_the_app_s_upload_limit_reaches_no_other_route(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, path: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, path: str, capabilities: ClientCapabilities
 ) -> None:
-    """Their form parser would keep the body, under no limit of the disk."""
+    """Their form parser would keep the body, under no limit of the disk: none lifted either."""
+    monkeypatch.setattr("composeui.core.client._Current.capabilities", None)  # restored after
     monkeypatch.setattr(HelloMainView, "max_upload_size", 100 * 1024 * 1024)
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     views: list[HelloMainView] = []
@@ -840,9 +889,10 @@ def test_the_app_s_upload_limit_reaches_no_other_route(
         def setup_session(self, main_view: HelloMainView) -> None:
             views.append(main_view)
 
-    with _Browser(HelloApp(build_main_view=HelloMainView).create_starlette_app()) as client:
+    app = HelloApp(build_main_view=HelloMainView, settings=WebSettings(client=capabilities))
+    with _Browser(app.create_starlette_app()) as client:
         client.get("/")
         address = path.format(_widget_id(views[0].status_bar.renderer))
-        over = max_upload_body_size(1) + MAX_BODY_SIZE
+        over = MAX_BODY_SIZE + 1
         headers = {"Content-Type": "multipart/form-data; boundary=b"}
         assert client.post(address, content=b"x" * over, headers=headers).status_code == 413

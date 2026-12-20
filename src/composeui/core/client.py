@@ -39,8 +39,9 @@ class ClientCapabilities:
     Each backend sets it: Qt runs on the user's computer (`local`), and so does Textual,
     unless it runs over SSH or ``textual-serve``, where the app can't reach the user's
     desktop. The web serves users on other computers (`served`), unless
-    ``WebSettings(client=ClientCapabilities.local())`` says that the server runs on the
-    user's own computer, outside a container: nothing in a request can tell.
+    ``WebSettings(client=ClientCapabilities.local())``, or the ``--local`` option, says that
+    the server runs on the user's own computer, outside a container: nothing in a request
+    can tell.
     """
 
     #: Whether a path in the app is the same path for the user: on their computer, or in
@@ -50,7 +51,9 @@ class ClientCapabilities:
     #: file manager or the file's app.
     can_open_on_desktop: bool
     #: Whether several people may use this process at once, as on a web server. It says
-    #: how the app is deployed, not who the user is.
+    #: how the app is deployed, not who the user is. A web server of one user takes uploads of
+    #: any size (`MainView.max_upload_size`), and refuses to start with a ``--host`` that
+    #: other computers reach.
     multi_user: bool
 
     @classmethod

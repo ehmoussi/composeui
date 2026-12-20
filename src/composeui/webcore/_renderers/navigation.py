@@ -48,6 +48,7 @@ from composeui.webcore.rendertarget import (
     process_number,
 )
 from composeui.webcore.stale import reloaded_notice
+from composeui.webcore.uploads import upload_limit
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -773,7 +774,7 @@ class WebMainRenderer(MainRenderer[MainView, str]):
             ),
             self._view.language,
             pollers=jobs_poller(self._view.jobs) + reload_poller(reload_instance),
-            max_upload_size=self._view.max_upload_size,
+            max_upload_size=upload_limit(self._view),
             session_tag=session_tag,
             tab=None if target is None else target.tab,
             icon=self._app_icon_url(),

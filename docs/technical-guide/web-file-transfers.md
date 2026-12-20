@@ -33,6 +33,15 @@ the Open and Save actions transfer a study file. For request order and session l
   for a view in a cycle), unless another view shows its files. On a page built, the app can't
   replace the view: the assignment raises `MissingRefreshAttributeFunctionError`. A list's record
   that the list removed keeps its upload until the session ends, which the app may still read.
+- **No limit for one user.** `upload_limit` gives the limit of each layer: the body's
+  middleware, the route, and the page's `data-max-upload`. It is None on a server of one user
+  (`--local`, or a client whose `multi_user` is False), as Qt and Textual read files of any
+  size. `WebApplication` reads `--local` in its `__init__`, before it builds the template main
+  view, which reads the client, and leaves it in the command line: a `--reload` server's next
+  process builds the app again from that command line. `WebApplication` refuses such a client
+  with a `user_header` or allowed host names as it is built, so also when an app serves its
+  `create_starlette_app` without `run`, and `run` refuses a `--host` that isn't a loopback
+  address. A proxy that sends neither can't be detected.
 - **Several files at once.** The receiver writes each file part to its own scratch file. It
   keeps what a chunk brings by part, because one chunk can end a file and start the next one.
   `max_upload_size` counts the bytes of all the parts. `WebSession.pick_files` gives several

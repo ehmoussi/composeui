@@ -37,9 +37,12 @@ MAX_FORM_FIELDS = 1000
 _UPLOAD_ROUTE = re.compile(r"/_composeui/widget/[^/]+/file")
 
 
-def max_upload_body_size(max_upload_size: int) -> int:
-    """Get the largest request body that the route of file uploads accepts, in bytes."""
-    return max_upload_size + _FORM_ROOM
+def max_upload_body_size(max_upload_size: int | None) -> int | None:
+    """Get the largest request body that the route of file uploads accepts, in bytes.
+
+    None, for no limit, when `max_upload_size` is None (`upload_limit`).
+    """
+    return None if max_upload_size is None else max_upload_size + _FORM_ROOM
 
 
 async def read_fields(request: Request) -> dict[str, str]:
@@ -63,11 +66,13 @@ async def read_fields(request: Request) -> dict[str, str]:
 class BodySizeLimitMiddleware:
     """Answer 413 to a body over `MAX_BODY_SIZE`, or `max_upload_size` for the upload route.
 
+    A `max_upload_size` of None takes an upload of any size (`upload_limit`).
+
     The app's larger limit reaches no other route: their form parser would spool the body, or
     keep it in memory, under no limit of the disk.
     """
 
-    def __init__(self, app: ASGIApp, max_upload_size: int) -> None:
+    def __init__(self, app: ASGIApp, max_upload_size: int | None) -> None:
         self.app = app
         self.max_upload_body_size = max_upload_body_size(max_upload_size)
 
@@ -77,6 +82,10 @@ class BodySizeLimitMiddleware:
             return
         is_upload = _UPLOAD_ROUTE.fullmatch(scope["path"]) is not None
         max_size = self.max_upload_body_size if is_upload else MAX_BODY_SIZE
+        if max_size is None:
+            # a server of one user: the disk's check of the upload's route still applies
+            await self.app(scope, receive, send)
+            return
         length = Headers(scope=scope).get("content-length")
         if length is not None and length.isdigit() and int(length) > max_size:
             response = PlainTextResponse("Request body too large", status_code=413)

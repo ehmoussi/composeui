@@ -664,8 +664,10 @@ class WebSettings:
     #: What the app can do for its users (`MainView.client`). The default,
     #: `ClientCapabilities.served`, suits a server that users reach from their own
     #: computers. Set `ClientCapabilities.local` for a server on the user's own computer,
-    #: outside a container: `MainView.open_folder` then opens their file manager, and
-    #: `display_path` shows the whole path.
+    #: outside a container: `MainView.open_folder` then opens their file manager,
+    #: `display_path` shows the whole path, and uploads take files of any size. The server
+    #: then refuses to start with a ``--host`` that other computers reach, a `user_header`,
+    #: or host names in `allowed_hosts`. The web backend's ``--local`` option sets it.
     client: ClientCapabilities = attrs.field(factory=ClientCapabilities.served)
     #: The header that names the user, which a login proxy in front of the server sets on
     #: each request, such as ``"Remote-User"`` or ``"X-Forwarded-User"`` (`MainView.user`,

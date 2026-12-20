@@ -86,6 +86,19 @@ def is_ip_address(name: str) -> bool:
     return True
 
 
+def is_loopback(host: str) -> bool:
+    """Tell whether `host`, as ``--host`` gives it, serves this computer only.
+
+    ``localhost``, or an address such as ``127.0.0.1`` or ``::1``: no name is looked up.
+    """
+    if host.lower().removesuffix(".") == LOCAL_NAME:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 class HostCheckMiddleware:
     """Answer 400 to a request for a name other than ``localhost``, an IP address or one allowed."""
 

@@ -60,7 +60,7 @@ $style_links<script src="$page_url" data-uplot="$uplot_url" data-cally="$cally_u
 <script src="$tables_url"></script>
 </head>
 
-<body class="bg-base-100 min-h-screen" data-max-upload="$max_upload_size"
+<body class="bg-base-100 min-h-screen"$max_upload_attribute
   data-max-upload-files="$max_upload_files" data-max-drop-entries="$max_drop_entries"
   data-session="$session_tag"$tab_attribute
   data-version="$version">
@@ -359,7 +359,7 @@ def get_page(  # noqa: PLR0913 (each is a part of the page)
     language: str,
     *,
     pollers: Markup,
-    max_upload_size: int,
+    max_upload_size: int | None,
     session_tag: str = "",
     tab: str | None = None,
     icon: str | None = None,
@@ -371,8 +371,8 @@ def get_page(  # noqa: PLR0913 (each is a part of the page)
 
     `pollers` are the elements asking the server for news: `jobs_poller`'s, and
     `reload_poller`'s. The page's script sends no files larger than `max_upload_size`
-    together, nor more than `MAX_UPLOAD_FILES` at once, reads no more than `MAX_DROP_ENTRIES`
-    entries of a folder dropped, and sends `session_tag` with its requests
+    together (None: no limit), nor more than `MAX_UPLOAD_FILES` at once, reads no more than
+    `MAX_DROP_ENTRIES` entries of a folder dropped, and sends `session_tag` with its requests
     (`SESSION_TAG_HEADER`, or Save's `SESSION_TAG_FIELD`). With a session per tab, they
     name its `tab` too (`TAB_HEADER`, or Save's `TAB_QUERY` field).
     `downloads` names the files the page fetches (`downloads.downloads_marker`), and
@@ -390,7 +390,9 @@ def get_page(  # noqa: PLR0913 (each is a part of the page)
             "downloads": downloads,
             "style_links": style_links,
             "reloaded_notice": reloaded_notice,
-            "max_upload_size": max_upload_size,
+            "max_upload_attribute": Markup()
+            if max_upload_size is None
+            else Html(' data-max-upload="{}"').format(max_upload_size),
             "max_upload_files": MAX_UPLOAD_FILES,
             "max_drop_entries": MAX_DROP_ENTRIES,
             "session_tag": escape(session_tag),
