@@ -5,8 +5,8 @@ complete apps. This guide says what each example shows, and how to run it. Each 
 has a screenshot of the example on each backend that shows it. The
 [user guide](user-guide.md) explains each feature. The examples live in the repository.
 The [earthquakes dashboard](#world-earthquakes), its [application](#earthquake-sequences), the
-[Kelmarsh dashboard](#kelmarsh-wind-farm), its [study](#kelmarsh-wind-farm-study), and
-[Vélib' live](#vélib-live) also run as standalone scripts.
+[data explorer](#data-explorer), the [Kelmarsh dashboard](#kelmarsh-wind-farm), its
+[study](#kelmarsh-wind-farm-study), and [Vélib' live](#vélib-live) also run as standalone scripts.
 
 ## Contents
 
@@ -15,6 +15,7 @@ The [earthquakes dashboard](#world-earthquakes), its [application](#earthquake-s
 - [Where to start](#where-to-start)
 - [World earthquakes](#world-earthquakes)
 - [Earthquake sequences](#earthquake-sequences)
+- [Data explorer](#data-explorer)
 - [Kelmarsh wind farm](#kelmarsh-wind-farm)
 - [Kelmarsh wind farm study](#kelmarsh-wind-farm-study)
 - [Vélib' live](#vélib-live)
@@ -29,7 +30,6 @@ The [earthquakes dashboard](#world-earthquakes), its [application](#earthquake-s
 - [First dashboard](#first-dashboard)
 - [Uber pickups](#uber-pickups)
 - [Uber pickups on a dataframe](#uber-pickups-on-a-dataframe)
-- [Data explorer](#data-explorer)
 - [Figure viewer](#figure-viewer)
 - [Batman](#batman)
 - [Cantilever beam](#cantilever-beam)
@@ -56,6 +56,7 @@ options, such as `--language` and `-f FILE`.
 | --- | --- | --- |
 | [`earthquakes/dashboard.py`](../src/examples/earthquakes/dashboard.py) | web | The world's earthquakes of a year: dashboard filters, metrics, a map colored by depth, a histogram, a line chart, and a large table exported as CSV |
 | [`earthquakes/application.py`](../src/examples/earthquakes/application.py) | web | The earthquakes dashboard grown into an application: pages, the aftershock sequences of a catalogue of a million events, a tree beside a record table with a menu and details on each row, a form dialog, a confirm dialog, a SQLite study, a notification, a French translation |
+| [`dataexplorer.py`](../src/examples/dataexplorer.py) | web | A profile of a CSV or Parquet file, or of the earthquake catalogue: a drop area, a reusable task, a summary of each column, a histogram, a heatmap of correlations, a large table colored by a scale and exported, pandas or Polars through Narwhals |
 | [`kelmarsh.py`](../src/examples/kelmarsh.py) | web | Wind and power measurements, dashboard filters, metrics, three charts, a turbine map, a table, and a CSV download |
 | [`kelmarsh_study.py`](../src/examples/kelmarsh_study.py) | web | Dashboard pages, anomaly review, a record table with details and actions, a form dialog, SQLite studies, and a French translation |
 | [`velib.py`](../src/examples/velib.py) | web | Paris's bike-sharing stations live: a service that reads a feed for every session, a repeating task, metrics and their trend, a map and a chart updated at each reading, alarms in a table with cell states and a button, a history the app keeps |
@@ -70,7 +71,6 @@ options, such as `--language` and `-f FILE`.
 | [`uberdashboard.py`](../src/examples/uberdashboard.py) | web | A first dashboard from a CSV: filters of a frame's columns in a sidebar, a multi-combobox, a date range, a range slider, metrics, a bar chart, a map, a large table, and a download of the rows shown |
 | [`uberpickups.py`](../src/examples/uberpickups.py) | web | A CSV URL loaded once into a SQLite database that the sessions share, reactive methods, a slider in a sidebar that filters a large table and a street map and marks a bar chart |
 | [`uberpickupsframe.py`](../src/examples/uberpickupsframe.py) | web | The Uber pickups app on a Polars frame instead of SQLite: a large table of a dataframe |
-| [`dataexplorer.py`](../src/examples/dataexplorer.py) | web | A user's CSV or Parquet file: an upload, a summary, a large table of any columns, and the rows shown exported |
 | [`figureviewer.py`](../src/examples/figureviewer.py) | web | An image from a file, and a Matplotlib figure that a slider redraws in a task |
 | [`batman.py`](../src/examples/batman.py) | qt | Series colors, fills, and clicks on a chart |
 | [`beam.py`](../src/examples/beam.py) | qt | A 3D mesh in VTK or vtk.js: its groups in color, the other cells transparent, its edges, a new mesh, its fields with a legend, its deformation, and the user's camera |
@@ -108,9 +108,10 @@ The other examples each show one topic:
   a chart, a map, a table, and a download. It follows
   [Dashboards from a dataframe](user-guide/dashboards.md) of the user guide.
 - [Uber pickups](#uber-pickups): a CSV download in a loading task, a bar chart, and a map.
-- [Data explorer](#data-explorer): a user's own file, uploaded, filtered, and exported.
 - [Uber pickups on a dataframe](#uber-pickups-on-a-dataframe): the same app on a
   dataframe, in a large table.
+- [Data explorer](#data-explorer): a profile of a user's own file, with a summary of each
+  column, a histogram, correlations, and its rows filtered and exported.
 - [Figure viewer](#figure-viewer): an analysis's own Matplotlib figure, redrawn by a slider.
 - [Batman](#batman): the look of a chart, and clicks on it.
 - [Cantilever beam](#cantilever-beam): a 3D mesh, its groups, its fields, its deformation, and
@@ -260,6 +261,76 @@ The dashboard grows into the application in these steps:
 The [application's tests](../tests/test_earthquakes_application.py) find the sequences of a
 small catalogue, review a sample's sequences, and open the saved study again, without a
 browser.
+
+## Data explorer
+
+[`dataexplorer.py`](../src/examples/dataexplorer.py) profiles a CSV or Parquet file that the user
+drops or chooses, or the USGS catalogue of [Earthquake sequences](#earthquake-sequences). The
+script has 290 lines.
+
+From the repository root, select the extra for the backend you want to run.
+
+```bash
+uv run --extra web python -m examples.dataexplorer
+uv run --extra pyside6 python -m examples.dataexplorer --backend qt
+uv run --extra tui python -m examples.dataexplorer --backend textual
+```
+
+From a copy of the script, run one of these commands beside it. Add `--local` on the web when you
+run the app on your own computer: it then takes files of any size (see
+[Open folders, files and pages](user-guide/running-the-app.md#open-folders-files-and-pages-for-the-user)).
+
+```bash
+uv run dataexplorer.py
+uv run --with "composeui[pyside6]" dataexplorer.py --backend qt
+uv run --with "composeui[tui]" dataexplorer.py --backend textual
+```
+
+Polars reads the files. With `--engine pandas`, pandas reads them instead:
+`uv run --with pandas --with pyarrow dataexplorer.py --engine pandas`. The script calls
+[Narwhals](https://narwhals-dev.github.io/narwhals/), which runs the same code on both.
+[`read_frame`](user-guide/dashboards.md#a-file-from-a-user) finds a CSV file's separator (a comma,
+a semicolon, a tab, or a bar) from the file's first line. It refuses a compressed CSV file, and one
+of more than 1000 columns.
+
+**Open the earthquake catalogue** downloads the catalogue of a million events beside the script
+the first time (21 MB), then opens it. The screenshots show the
+[sample](../src/examples/earthquakes/earthquakes-sample.parquet) of
+[World earthquakes](#world-earthquakes).
+
+Above the tabs, the metrics show the file's rows, columns, and size. The tabs show:
+
+- **Rows:** the file's rows in a large table. A numeric column's cells take their color from
+  their value, from its lowest to its highest. The user sorts, searches, and filters the rows, and
+  exports those shown as CSV.
+- **Summary:** a row for each column, with its type, its missing values, and its lowest,
+  highest, and mean numbers. A NaN or an infinite number counts as missing.
+- **Histogram:** the numbers of the numeric column chosen, in 25 bins from its lowest to its
+  highest.
+- **Correlations:** the Pearson correlation of each pair of numeric columns, on the rows where
+  both have a number, for the first 20 numeric columns.
+
+Each session reads its whole file into memory: the catalogue takes about 86 MB with Polars. On the
+web, the app refuses a file of more than 50 MiB (`max_upload_size`), unless it runs with `--local`.
+A Parquet file is compressed, so it can take much more memory than its size. Before you give this
+app to the public, set `max_upload_size` for your server's memory, or read the file in a process
+with a memory limit.
+
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![Data explorer on the web](images/dataexplorer-web.png) | ![Data explorer on Qt](images/dataexplorer-qt.png) | ![Data explorer on Textual](images/dataexplorer-textual.png) |
+
+It shows a [drop area](user-guide/widgets.md#file-upload), a
+[reusable task](user-guide/threads.md#reusable-loading-tasks) that a new file replaces,
+[metrics](user-guide/widgets.md#metric), [tabs](user-guide/organizing-the-window.md#tabs),
+[a frame in a table](user-guide/dashboards.md#a-frame-in-a-table) with its
+[colored columns](user-guide/tables.md#colored-columns) and
+[Export CSV](user-guide/tables.md#cells-selection-copy-and-export), a
+[histogram](user-guide/charts.md#histograms), a [heatmap](user-guide/charts.md#heatmaps), and
+[an option of its own](user-guide/building-views.md#command-line-options-of-your-own).
+
+The [explorer's tests](../tests/test_dataexplorer.py) read a file with a missing value and a NaN
+with Polars and with pandas, open the catalogue, and export the rows shown, without a browser.
 
 ## Kelmarsh wind farm
 
@@ -917,47 +988,6 @@ It shows:
   The chart's series comes from [`Series.bars`](user-guide/charts.md#kinds-of-chart), and
   the map's points from the frame, with
   [`points_of`](user-guide/maps.md#coordinates-points-and-viewport).
-
-## Data explorer
-
-[`dataexplorer.py`](../src/examples/dataexplorer.py) explores a CSV or Parquet file that the user
-gives.
-
-```bash
-uv run python -m examples.dataexplorer   # web; or --backend qt, or textual
-```
-
-It needs Polars, which reads both formats.
-[`read_frame`](user-guide/dashboards.md#a-file-from-a-user) finds a CSV file's separator (a
-comma, a semicolon, a tab, or a bar) from the file's first line. It refuses a compressed CSV file,
-and one of more than 1000 columns. These screenshots use made-up rows.
-
-Each session reads its whole file into memory. A Parquet file is compressed, so it can take much
-more memory than its size. Before you give this app to the public, set `max_upload_size` for your
-server's memory, or read the file in a process with a memory limit.
-
-On Qt:
-
-![Data explorer on Qt](images/dataexplorer-qt.png)
-
-On Textual:
-
-![Data explorer on Textual](images/dataexplorer-textual.png)
-
-On the web:
-
-![Data explorer on the web](images/dataexplorer-web.png)
-
-It shows:
-
-- a [file upload](user-guide/widgets.md#file-upload), with a larger `max_upload_size` than the
-  default. On the web, each session keeps its own copy of the file.
-- a [reusable task](user-guide/threads.md#reusable-loading-tasks) that reads the file. A new file
-  replaces the one being read, and a file that cannot be read says why.
-- [metrics](user-guide/widgets.md#metric) that summarize the file.
-- a [large table](user-guide/tables.md#a-large-table) on a `DataFrameSource`, which shows the
-  file's own columns, with [`show_frame`](user-guide/dashboards.md#a-frame-in-a-table). The user
-  filters its rows, and exports those shown as CSV.
 
 ## Figure viewer
 

@@ -4057,7 +4057,9 @@ def test_a_user_uploads_a_file_filters_its_rows_and_downloads_those_shown(
         page = context.new_page()
         _intercept_file_choosers(page)
         page.goto("/")
-        expect(page.get_by_text("Choose a CSV or Parquet file to explore.")).to_be_visible()
+        expect(
+            page.get_by_text("Choose a CSV or Parquet file, or open the earthquake catalogue.")
+        ).to_be_visible()
         export = page.get_by_role("link", name="Export CSV")
         expect(export).to_be_hidden()
 
@@ -4068,6 +4070,10 @@ def test_a_user_uploads_a_file_filters_its_rows_and_downloads_those_shown(
         expect(page.get_by_role("cell", name="B02512")).to_be_visible()
         expect(page.get_by_role("cell", name="B02764")).to_have_count(2)
         expect(page.get_by_text("Filter the rows, then export those shown as CSV.")).to_be_visible()
+        # a tab that the poller's answer filled while hidden shows its rows once clicked
+        page.get_by_role("tab", name="Summary").click()
+        expect(page.get_by_role("cell", name="Int64")).to_be_visible()  # the type of count
+        page.get_by_role("tab", name="Rows").click()
         search = page.get_by_role("searchbox", name="Search")
         search.press_sequentially("B02764")
         expect(page.get_by_role("cell", name="B02512")).to_have_count(0)

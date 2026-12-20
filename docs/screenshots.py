@@ -349,12 +349,8 @@ def _uberpickups(main_view: Any, _model: Optional[Model]) -> None:
 
 
 def _dataexplorer(main_view: Any, _model: Optional[Model]) -> None:
-    lines = ["Base,Trips,Active vehicles"] + [
-        f"B02{500 + index},{1200 + index * 37},{80 + index}" for index in range(40)
-    ]
-    path = Path(tempfile.mkdtemp()) / "trips.csv"
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    main_view.upload.take_file(UploadedFile.of_path(path))
+    sample = Path(dataexplorer.__file__).parent / "earthquakes" / "earthquakes-sample.parquet"
+    main_view.upload.take_file(UploadedFile.of_path(sample))
     main_view.jobs.wait()
 
 
