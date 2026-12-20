@@ -1285,7 +1285,8 @@ file format, and the app's `state_version`, 1 by default.
 
 A file opens in any version of the app while the views can read its fields. When it has a
 field that the views do not have, the views skip that field. When it does not have a field of
-the views, that field keeps its value. So most changes need no new version:
+the views, that field takes its value in a new study, as New gives it, not the value of the
+study open before. So most changes need no new version:
 
 - **No new version** for a new field, or a field that you remove. Older and newer versions
   of the app open each other's files.

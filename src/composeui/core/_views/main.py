@@ -278,8 +278,11 @@ def _choice_field(view: View) -> Optional[str]:
 
 
 @batch()
-def _apply_state(view: View, data: dict[str, Any]) -> None:
+def _apply_state(view: View, data: dict[str, Any], initial: Optional[View] = None) -> None:
     """Update a live view tree in place from previously saved state.
+
+    With `initial`, the same tree as a new study has it, a study field that `data` lacks takes
+    the value of `initial`'s, rather than keep the value of the study opened before.
 
     A fresh ``CONVERTER.structure(data, type(view))`` would build new nested
     view instances, losing their bound renderers and connected signals. Setting
@@ -296,37 +299,88 @@ def _apply_state(view: View, data: dict[str, Any]) -> None:
     ``RecordTableView.records`` is restored first, by `RecordTableView.record_type`: its
     rows, before the selection checked against them.
     """
-    states = deque([(view, data)])
+    states: deque[tuple[View, dict[str, Any], Optional[View]]] = deque([(view, data, initial)])
     while len(states) > 0:
-        current_view, new_data = states.popleft()
+        current_view, new_data, new_view = states.popleft()
         current_cls = cast("type[AttrsInstance]", type(current_view))
         attrs.resolve_types(current_cls)
         choice = _choice_field(current_view)
-        if isinstance(current_view, ChoicesMixin) and choice in new_data:
-            current_view.load_choice(new_data[choice])
-        if isinstance(current_view, RecordTableView) and "records" in new_data:
-            current_view.records = current_view.structure_records(new_data["records"])
-        if isinstance(current_view, ChartView):
-            new_data = ChartView.loadable_state(new_data)
+        new_data = _apply_first(current_view, new_data, new_view)
+        names = _state_names(current_cls)
         for f in attrs.fields(current_cls):
             if (
-                f.name not in new_data
-                or not _is_state_field(f)
+                f.name not in names
                 or f.on_setattr is attrs.setters.frozen
                 or (choice is not None and f.name in ("values", choice))
                 or (f.name in _RECORD_TABLE_SETUP and isinstance(current_view, RecordTableView))
             ):
                 continue
-            new_value = new_data[f.name]
             current_field = getattr(current_view, f.name, None)
-            if isinstance(current_field, View) and isinstance(new_value, dict):
-                states.append((current_field, new_value))
-                continue
-            value = CONVERTER.structure(new_value, f.type)
-            if isinstance(current_view, (TableMixin, SourceTableView)):
-                # a sort or a filter on a column the table no longer sorts or filters
-                value = current_view.loadable(f.name, value)
-            setattr(current_view, f.name, value)
+            new_value = new_data.get(f.name, _MISSING)
+            if new_value is _MISSING:
+                if new_view is not None and f.init:
+                    _apply_new(states, current_view, f.name, current_field, new_view)
+            elif isinstance(current_field, View) and isinstance(new_value, dict):
+                child_view = None if new_view is None else getattr(new_view, f.name, None)
+                if type(child_view) is not type(current_field):
+                    child_view = None
+                states.append((current_field, new_value, child_view))
+            else:
+                value = CONVERTER.structure(new_value, f.type)
+                if isinstance(current_view, (TableMixin, SourceTableView)):
+                    # a sort or a filter on a column the table no longer sorts or filters
+                    value = current_view.loadable(f.name, value)
+                setattr(current_view, f.name, value)
+
+
+#: a field that a study's data lacks
+_MISSING = object()
+
+
+def _apply_first(view: View, data: dict[str, Any], new_view: Optional[View]) -> dict[str, Any]:
+    """Load what `view` sets in its own way, before its fields: get the data of its fields.
+
+    A choice loads by its key, and a table of records loads its records, before the selection
+    checked against them. Without them in `data`, they take those of `new_view`, a view of
+    the same class in a new study, if any. A chart's data saved in an older form is upgraded.
+    """
+    if isinstance(view, ChoicesMixin):
+        if view.choice_field in data:
+            view.load_choice(data[view.choice_field])
+        elif new_view is not None:
+            # a new study's choice, not the file's: what the view no longer offers isn't left
+            # out of the file
+            token = _left_out.set([])
+            try:
+                view.load_choice(cast("ChoicesMixin[Any]", new_view).saved_choice())
+            finally:
+                _left_out.reset(token)
+    if isinstance(view, RecordTableView):
+        if "records" in data:
+            view.records = view.structure_records(data["records"])
+        elif new_view is not None:
+            view.records = cast("RecordTableView[Any]", new_view).records
+    return ChartView.loadable_state(data) if isinstance(view, ChartView) else data
+
+
+def _apply_new(
+    states: deque[tuple[View, dict[str, Any], Optional[View]]],
+    view: View,
+    name: str,
+    value: Any,
+    new_view: View,
+) -> None:
+    """Set the field `name` of `view`, which a study lacks, as `new_view`, a new study, has it.
+
+    A view field goes on `states` with no data, to set its own study fields: the live view
+    stays, with its renderer and connections.
+    """
+    new_value = getattr(new_view, name)
+    if isinstance(value, View) or isinstance(new_value, View):
+        if type(value) is type(new_value):
+            states.append((value, {}, new_value))
+        return
+    setattr(view, name, new_value)
 
 
 def _clear_messages(view: View) -> None:
@@ -821,9 +875,11 @@ class MainView(View):
 
         Raises `InvalidStateError`, leaving this view unchanged, when the data doesn't fit
         it (see `check_state_data`). A saved value that the views no longer take, such as a
-        choice no longer offered, is left out, and goes to the log.
+        choice no longer offered, is left out, and goes to the log. A field that the data
+        lacks takes its value in a new study (`build_initial_view`).
         """
-        self.check_state_data(data)
+        # the check's new study gives the fields that the data lacks
+        initial = self._checked_initial(data)
         # after the check: a saved value that no longer fits drops the study, even if edited
         adapt = _RELOADED_STATE.get()
         if adapt is not None:
@@ -837,7 +893,7 @@ class MainView(View):
             with batch():
                 _clear_messages(self)
                 self._clear_left_out()
-                _apply_state(self, data)
+                _apply_state(self, data, initial)
         finally:
             _left_out.reset(token)
         for message, args in left_out:
@@ -876,6 +932,10 @@ class MainView(View):
         after other fields have loaded, this view stays unchanged. Errors from building
         the new view propagate as they are.
         """
+        self._checked_initial(data)
+
+    def _checked_initial(self, data: Any) -> MainView:
+        """Check the data as `check_state_data` does: get the new study that it applied it to."""
         if not isinstance(data, dict):
             msg = f"it isn't a valid {self.extension} file"
             raise InvalidStateError(msg)
@@ -888,6 +948,7 @@ class MainView(View):
             raise InvalidStateError(msg) from error
         finally:
             _left_out.reset(token)
+        return initial
 
     def state_data(self) -> Any:
         """Get the state `save_state` writes, before it's turned into json."""

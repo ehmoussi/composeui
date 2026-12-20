@@ -199,6 +199,9 @@ backends' modules included, can change in any release without an entry here.
 - On Qt, an enlarged view goes back to its place once it, or a view around it, is disabled, for
   example by a job. Before, it stayed enlarged, and its disabled button and Escape could not put
   it back until it was enabled again.
+- When a study file lacks a field, such as one added to the app after the file was saved, Open
+  sets the field to its value in a new study. Before, the field kept the value of the study open
+  before, so that one study showed values of another.
 - Open leaves out a table's selected rows that the table no longer has or selects, rather than
   refuse the whole study.
 - A field that a subclass declares again, such as a table's `row_menu` given a menu of the

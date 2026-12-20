@@ -351,6 +351,12 @@ be excluded:
 - Text that the app's code sets, not the user, takes the `UI_TEXT` metadata key, and so does
   what the app shows now, such as a progress bar's `value`. See
   [Saving and loading state](../user-guide/building-views.md#saving-and-loading-state).
+- **A field that a study lacks takes a new study's value.** `check_state_data` applies the
+  data to a new view from `build_initial_view`. The load keeps that view (`_checked_initial`) and
+  gives `_apply_state` its values for the study fields that the data lacks, in the fields' order:
+  a choice and a table of records' records first, then the other fields. A view field stays the
+  live view, with its renderer, and only its own fields change. A field that the view sets itself
+  (`init=False`) keeps its value.
 - **A value that no longer fits is left out.** A view that drops a saved value as it loads, such as
   a table's selection beyond its rows (`TableMixin.loadable`) or a choice no longer offered, calls
   `leave_out`, not the log. During a load (`MainView.load_state_data`), the context variable
