@@ -487,7 +487,7 @@ It shows:
   [slider](user-guide/widgets.md#slider).
 - a [progress bar](user-guide/widgets.md#progress-bar) of the tasks done.
 - [metrics](user-guide/widgets.md#metric) that count the tasks. Once a run is over, they show how
-  each count changed since the last run.
+  each count changed since the last run. More failed tasks shows red.
 - a [step chart](user-guide/charts.md#colors-fill-steps-and-height) of the tasks running over the
   time of the run.
 - an [expander](user-guide/widgets.md#expander) with the table of the tasks, which collapses to

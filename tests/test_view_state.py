@@ -35,6 +35,7 @@ from composeui.core.view import (
     AnySeries,
     Axis,
     BarMode,
+    Better,
     ButtonVariant,
     ButtonView,
     ChartKind,
@@ -382,23 +383,28 @@ class _StylesMainView(MainView):
     dismiss: DialogButtonView = child(DialogButtonView, text="Dismiss")
     count: SliderView = child(SliderView, is_filled=False)
     ratio: FloatSliderView = child(FloatSliderView)
+    failed: MetricView = child(MetricView, label="Failed", better=Better.LOWER)
 
 
 _BUTTONS = ("run", "export", "more", "dismiss")
 _SLIDERS = ("count", "ratio")
 
 
-def test_a_study_neither_saves_nor_loads_a_button_s_style_or_a_slider_s_fill() -> None:
+def test_a_study_neither_saves_nor_loads_a_button_s_style_a_slider_s_fill_or_a_metric_s_way() -> (
+    None
+):
     view = _StylesMainView()
     data = view.state_data()
     assert [name for name in _BUTTONS if "variant" in data[name]] == []
     assert [name for name in _SLIDERS if "is_filled" in data[name]] == []
+    assert "better" not in data["failed"]
 
     # a study of a version that saved them: the app's styles stay
     for name in _BUTTONS:
         data[name]["variant"] = CONVERTER.unstructure(ButtonVariant.PRIMARY)
     for name in _SLIDERS:
         data[name]["is_filled"] = not getattr(view, name).is_filled
+    data["failed"]["better"] = CONVERTER.unstructure(Better.HIGHER)
     view.load_state_data(data)
     assert [getattr(view, name).variant for name in _BUTTONS] == [
         ButtonVariant.DANGER,
@@ -407,6 +413,7 @@ def test_a_study_neither_saves_nor_loads_a_button_s_style_or_a_slider_s_fill() -
         ButtonVariant.SECONDARY,
     ]
     assert (view.count.is_filled, view.ratio.is_filled) == (False, True)
+    assert view.failed.better is Better.LOWER
 
 
 def test_radio_group_rejects_a_value_not_in_values() -> None:
@@ -1381,6 +1388,17 @@ def test_a_metric_badge_points_the_way_its_figure_changed() -> None:
     # a float's own noise and a large count read as written
     assert MetricView.badge(0.1 + 0.2, "") == "↑ 0.3"
     assert MetricView.badge(1_000_000.0, "") == "↑ 1000000"
+
+
+@pytest.mark.parametrize(
+    ("better", "signs"),
+    [(Better.HIGHER, (1, -1, 0)), (Better.LOWER, (-1, 1, 0)), (Better.NEITHER, (0, 0, 0))],
+)
+def test_a_metric_colors_a_change_by_the_way_its_figure_is_better(
+    better: Better, signs: tuple[int, int, int]
+) -> None:
+    # a rise, a fall, no change: 1 is green, -1 red, 0 gray
+    assert tuple(MetricView.badge_sign(delta, better) for delta in (2, -0.5, 0)) == signs
 
 
 @pytest.mark.parametrize(

@@ -56,6 +56,7 @@ from composeui.qtcore.widgets.qtextrole import role_color, role_font, role_palet
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from composeui.core.view import Better
     from composeui.qtcore.widgets.qenlarger import QEnlarger
 
 
@@ -379,6 +380,7 @@ class MetricViewLike(ViewLike, Protocol):
     delta: float | None
     delta_text: str
     delta_format: str
+    better: Better
 
 
 class QtMetricRenderer(QtWidgetRenderer[MetricViewLike, QMetric]):
@@ -391,6 +393,7 @@ class QtMetricRenderer(QtWidgetRenderer[MetricViewLike, QMetric]):
                 "delta": self._refresh_delta,
                 "delta_text": self._refresh_delta_text,
                 "delta_format": self._refresh_delta_format,
+                "better": self._refresh_better,
             }
         )
 
@@ -410,25 +413,43 @@ class QtMetricRenderer(QtWidgetRenderer[MetricViewLike, QMetric]):
 
     @staticmethod
     def _refresh_delta(view: MetricViewLike, rendered_object: QMetric, value: float | None) -> None:
-        QtMetricRenderer._show_badge(rendered_object, value, view.delta_text, view.delta_format)
+        QtMetricRenderer._show_badge(
+            rendered_object, value, view.delta_text, view.delta_format, view.better
+        )
 
     @staticmethod
     def _refresh_delta_text(view: MetricViewLike, rendered_object: QMetric, value: str) -> None:
-        QtMetricRenderer._show_badge(rendered_object, view.delta, value, view.delta_format)
+        QtMetricRenderer._show_badge(
+            rendered_object, view.delta, value, view.delta_format, view.better
+        )
 
     @staticmethod
     def _refresh_delta_format(view: MetricViewLike, rendered_object: QMetric, value: str) -> None:
-        QtMetricRenderer._show_badge(rendered_object, view.delta, view.delta_text, value)
+        QtMetricRenderer._show_badge(
+            rendered_object, view.delta, view.delta_text, value, view.better
+        )
+
+    @staticmethod
+    def _refresh_better(view: MetricViewLike, rendered_object: QMetric, value: Better) -> None:
+        QtMetricRenderer._show_badge(
+            rendered_object, view.delta, view.delta_text, view.delta_format, value
+        )
 
     @staticmethod
     def _show_badge(
-        rendered_object: QMetric, delta: float | None, delta_text: str, delta_format: str
+        rendered_object: QMetric,
+        delta: float | None,
+        delta_text: str,
+        delta_format: str,
+        better: Better,
     ) -> None:
         if delta is None:
             rendered_object.set_delta("", 0)
         else:
-            sign = int(delta > 0) - int(delta < 0)
-            rendered_object.set_delta(MetricView.badge(delta, delta_text, delta_format), sign)
+            rendered_object.set_delta(
+                MetricView.badge(delta, delta_text, delta_format),
+                MetricView.badge_sign(delta, better),
+            )
 
 
 class LogViewLike(ViewLike, Protocol):

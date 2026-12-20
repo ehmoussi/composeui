@@ -20,6 +20,7 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    Better,
     ButtonView,
     ImageView,
     LabelView,
@@ -648,7 +649,7 @@ def _badge(stat: _Element) -> tuple[str, ...] | None:
     return None
 
 
-def test_a_metric_is_a_stat_with_its_change_as_a_badge_colored_by_sign(
+def test_a_metric_is_a_stat_with_its_change_as_a_badge_colored_by_its_better_way(
     jobs: tuple[TestClient, JobsMainView],
 ) -> None:
     client, view = jobs
@@ -686,6 +687,18 @@ def test_a_metric_is_a_stat_with_its_change_as_a_badge_colored_by_sign(
     running.delta_text = ""
     stat = _element(client.get(f"/_composeui/widget/{running_id}").text, running_id)
     assert "↓ 0.3" in stat.text
+
+    # fewer jobs running is better: the fall turns green
+    with collect_dirty() as dirty:
+        running.better = Better.LOWER
+        badge = _badge(_swapped(render_dirty(dirty), running_id))
+    assert badge is not None
+    assert "badge-success" in badge
+    running.better = Better.NEITHER
+    badge = _badge(_element(client.get(f"/_composeui/widget/{running_id}").text, running_id))
+    assert badge is not None
+    assert "badge-success" not in badge
+    assert "badge-error" not in badge
 
 
 @define_view

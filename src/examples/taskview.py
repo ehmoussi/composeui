@@ -29,6 +29,7 @@ from composeui.core.view import (
     OMIT,
     Align,
     Axis,
+    Better,
     ButtonVariant,
     ButtonView,
     CellWidget,
@@ -149,8 +150,13 @@ class TaskMetrics(HorizontalView):
     succeeded: MetricView = child(
         MetricView, label=T("Tasks succeeded"), value="0", delta_text=T("since the last run")
     )
+    # fewer failures is better: a rise shows red
     failed: MetricView = child(
-        MetricView, label=T("Tasks failed"), value="0", delta_text=T("since the last run")
+        MetricView,
+        label=T("Tasks failed"),
+        value="0",
+        delta_text=T("since the last run"),
+        better=Better.LOWER,
     )
     canceled: MetricView = child(
         MetricView, label=T("Tasks canceled"), value="0", delta_text=T("since the last run")

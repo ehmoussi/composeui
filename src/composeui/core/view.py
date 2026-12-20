@@ -101,6 +101,7 @@ from composeui.core._views.containers import (
     grid_cell,
 )
 from composeui.core._views.content import (
+    Better,
     ConsoleView,
     ImageView,
     LabelMixin,
@@ -296,6 +297,7 @@ __all__ = [
     "Axis",
     "BarMode",
     "BarSeries",
+    "Better",
     "BreadcrumbView",
     "ButtonVariant",
     "ButtonView",
