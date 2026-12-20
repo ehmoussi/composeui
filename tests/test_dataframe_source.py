@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import array
 import contextlib
 import datetime
 import decimal
@@ -176,7 +177,7 @@ def test_a_dataframe_source_orders_its_rows_as_a_list_source_does(
     expected = reference.ordered_ids(sort, search, reference_filters)
 
     # the ids are the rows' positions, or the lazy frame's key holding them
-    assert source.ordered_ids(sort, search, filters) == expected
+    assert list(source.ordered_ids(sort, search, filters)) == expected
 
 
 # Generated readings, from few values so that cells are often equal, or equal but for
@@ -292,7 +293,7 @@ def test_any_query_orders_a_dataframe_s_rows_as_a_list_source_does(query: _Query
         types = {column.name: column.type for column in frame_source.columns}
         frame_filters = {name: parse_filter(query.texts[name], types[name]) for name in filters}
         found = frame_source.ordered_ids(query.sort, query.search, frame_filters)
-        assert found == expected, library
+        assert list(found) == expected, library
 
 
 def test_cells_give_python_values_by_id_and_leave_out_the_ids_gone(
@@ -390,8 +391,57 @@ def _duration_frame(library: str) -> Any:
 def test_a_duration_column_sorts_by_length_and_a_search_passes_over_it(library: str) -> None:
     source = DataFrameSource(_duration_frame(library))
 
-    assert source.ordered_ids(Sort("elapsed", descending=False), "", {}) == [3, 2, 0, 1]
-    assert source.ordered_ids(None, "x", {}) == [1]
+    assert list(source.ordered_ids(Sort("elapsed", descending=False), "", {})) == [3, 2, 0, 1]
+    assert list(source.ordered_ids(None, "x", {})) == [1]
+
+
+@pytest.mark.parametrize(
+    ("library", "without_numpy"),
+    # pandas needs NumPy
+    [("polars", False), ("pandas", False), ("pyarrow", False), ("polars", True), ("pyarrow", True)],
+)
+def test_integer_ids_come_in_an_array_in_their_order(
+    library: str,
+    without_numpy: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frame = _duration_frame(library)
+    keys = [7, 5, 9, 2]
+    if library == "pandas":
+        keyed = frame.assign(key=keys)
+    elif library == "pyarrow":
+        keyed = frame.append_column("key", pl.Series(keys).to_arrow())
+    else:
+        keyed = frame.with_columns(key=pl.Series(keys))
+    if without_numpy:
+        monkeypatch.setitem(sys.modules, "numpy", None)
+
+    positions = DataFrameSource(frame).ordered_ids(Sort("elapsed"), "", {})
+    ids = DataFrameSource(keyed, id_column="key").ordered_ids(Sort("elapsed"), "", {})
+
+    assert isinstance(positions, array.array)
+    assert positions.typecode == "q"
+    assert positions.tolist() == [3, 2, 0, 1]
+    assert isinstance(ids, array.array)
+    assert ids.tolist() == [2, 9, 7, 5]
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        pl.Series(["k1", "k2"]),
+        pl.Series([1, None]),
+        pl.Series([2**64 - 1, 1], dtype=pl.UInt64),
+        pl.Series([-(2**100), 1], dtype=pl.Int128),
+    ],
+    ids=["text", "null", "past int64", "below int64"],
+)
+def test_ids_that_an_integer_array_cannot_hold_come_in_a_list(keys: pl.Series) -> None:
+    source = DataFrameSource(pl.DataFrame({"key": keys, "n": [2, 1]}), id_column="key")
+
+    ids = source.ordered_ids(Sort("n"), "", {})
+
+    assert ids == keys.to_list()[::-1]  # a list: an array never equals one
 
 
 @pytest.mark.parametrize("library", ["polars", "pandas", "pyarrow"])
@@ -413,7 +463,7 @@ def test_a_duration_column_filters_in_seconds(library: str, text: str, expected:
     source = DataFrameSource(_duration_frame(library))
     row_filter = parse_filter(text, datetime.timedelta)
 
-    assert source.ordered_ids(None, "", {"elapsed": row_filter}) == expected
+    assert list(source.ordered_ids(None, "", {"elapsed": row_filter})) == expected
 
 
 @pytest.mark.parametrize("library", ["polars", "pandas", "pyarrow"])
@@ -431,7 +481,7 @@ def test_a_duration_filter_near_the_longest_is_compared(library: str) -> None:
     source = DataFrameSource(_duration_frame(library))
     row_filter = parse_filter(">9223372036854", datetime.timedelta)
 
-    assert source.ordered_ids(None, "", {"elapsed": row_filter}) == []
+    assert list(source.ordered_ids(None, "", {"elapsed": row_filter})) == []
 
 
 @given(
@@ -520,7 +570,7 @@ def test_a_date_filter_on_a_column_with_a_time_zone(
     source = DataFrameSource(_paris_frame(library))
     row_filter = parse_filter(text, datetime.datetime)
 
-    assert source.ordered_ids(None, "", {"time": row_filter}) == expected
+    assert list(source.ordered_ids(None, "", {"time": row_filter})) == expected
 
 
 @pytest.mark.parametrize("library", ["polars", "pandas", "pyarrow"])
@@ -532,7 +582,7 @@ def test_a_date_with_a_zone_filters_a_column_without_one_by_its_clock(library: s
     source = DataFrameSource(frame)
     row_filter = parse_filter(">2024-01-02T00:00:00+05:00", datetime.datetime)
 
-    assert source.ordered_ids(None, "", {"time": row_filter}) == [0]
+    assert list(source.ordered_ids(None, "", {"time": row_filter})) == [0]
 
 
 @pytest.mark.parametrize("text", [">0001-01-01T00:00:00+05:00", ">9999-12-31T23:59:59-05:00"])
@@ -562,7 +612,7 @@ def test_an_empty_pandas_cell_has_no_text_to_find(
     source = DataFrameSource(pd.DataFrame({"name": column}))
     filters = {} if row_filter is None else {"name": parse_filter(row_filter)}
 
-    assert source.ordered_ids(None, search, filters) == []
+    assert list(source.ordered_ids(None, search, filters)) == []
 
 
 @pytest.mark.parametrize(
@@ -586,7 +636,7 @@ def test_a_text_copied_from_a_cell_finds_it_whatever_its_case_rules(
     search = text if prefix is None else ""
     filters = {} if prefix is None else {"street": parse_filter(prefix + text)}
 
-    assert source.ordered_ids(None, search, filters) == [row_id]
+    assert list(source.ordered_ids(None, search, filters)) == [row_id]
 
 
 @pytest.mark.parametrize("descending", [False, True])
@@ -595,7 +645,7 @@ def test_empty_pandas_cells_sort_together_in_the_frame_s_order(*, descending: bo
 
     ids = DataFrameSource(frame).ordered_ids(Sort("name", descending=descending), "", {})
 
-    assert ids == [3, 0, 1, 2]
+    assert list(ids) == [3, 0, 1, 2]
 
 
 _DECIMALS = [decimal.Decimal("1.10"), decimal.Decimal("2.25"), None]
@@ -616,15 +666,15 @@ def test_a_decimal_column_filters_as_numbers(library: str, text: str, expected: 
     source = DataFrameSource(_decimal_frame(library))
     row_filter = parse_filter(text, source.columns[0].type)
 
-    assert source.ordered_ids(None, "", {"amount": row_filter}) == expected
+    assert list(source.ordered_ids(None, "", {"amount": row_filter})) == expected
 
 
 @pytest.mark.parametrize("library", ["polars", "pandas", "pyarrow"])
 def test_a_decimal_column_sorts_as_numbers_and_a_search_passes_over_it(library: str) -> None:
     source = DataFrameSource(_decimal_frame(library))
 
-    assert source.ordered_ids(Sort("amount", descending=True), "", {}) == [1, 0, 2]
-    assert source.ordered_ids(None, "1", {}) == []
+    assert list(source.ordered_ids(Sort("amount", descending=True), "", {})) == [1, 0, 2]
+    assert list(source.ordered_ids(None, "1", {})) == []
     assert source.cells([0], ["amount"]) == {0: [decimal.Decimal("1.10")]}
 
 
@@ -708,7 +758,7 @@ _LIST_FRAMES = [
 def test_a_search_passes_over_a_column_of_lists(library: str, dtype: Any) -> None:
     source = DataFrameSource(_list_frame(library, dtype))
 
-    assert source.ordered_ids(None, "b", {}) == [1]
+    assert list(source.ordered_ids(None, "b", {})) == [1]
 
 
 @pytest.mark.parametrize(("library", "dtype"), _LIST_FRAMES)
@@ -716,10 +766,8 @@ def test_a_filter_and_a_sort_on_a_column_of_lists_do_nothing(library: str, dtype
     source = DataFrameSource(_list_frame(library, dtype))
     row_filter = parse_filter("=nothing")
 
-    assert source.ordered_ids(Sort("values", descending=True), "", {"values": row_filter}) == [
-        0,
-        1,
-    ]
+    ids = source.ordered_ids(Sort("values", descending=True), "", {"values": row_filter})
+    assert list(ids) == [0, 1]
 
 
 def test_a_new_frame_changes_the_rows_and_emits_changed() -> None:
@@ -814,7 +862,7 @@ def test_equal_cells_keep_the_frame_s_order_whatever_their_ids(
     columns = {"id": [3, 1, 2], "score": [5, 5, 5]}
     frame = pl.DataFrame(columns) if library == "polars" else pd.DataFrame(columns)
     source = DataFrameSource(frame, id_column="id")
-    assert source.ordered_ids(Sort("score", descending), "", {}) == [3, 1, 2]
+    assert list(source.ordered_ids(Sort("score", descending), "", {})) == [3, 1, 2]
 
 
 def test_a_lazy_frame_needs_an_id_column() -> None:

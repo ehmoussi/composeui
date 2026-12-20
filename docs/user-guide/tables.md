@@ -1172,6 +1172,9 @@ main_view.readings.source = DataFrameSource(
 - **A row's id is its position in the frame,** or the value of its `id_column` when the
   source has one. A lazy frame, such as a Polars `LazyFrame`, needs an `id_column`: its
   rows have no position of their own. The source then reads only the columns it needs.
+  `ordered_ids` gives positions, and the ids of an integer `id_column` without nulls, in an
+  `array` of 64-bit integers, and other ids in a list. With NumPy installed, it reads them in
+  one block.
 - **Set a new `frame` to change the rows.** The source emits `changed`, and the table
   reads the rows again. If a job builds the frame, set it in the job's `finished` callback,
   not in the job function. The new frame must hold the columns of the source, else the
