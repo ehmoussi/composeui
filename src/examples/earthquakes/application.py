@@ -421,8 +421,8 @@ class EarthquakesApplication(DashboardView):
             dashboard.show_earthquakes(rows, page.metrics, page.overview, page.table)
 
     @reactive
-    def take_sequences(self) -> None:
-        if (found := self.finder.result) is None:
+    def take_sequences(self) -> None:  # after the loader, which fills the filters: else twice
+        if self.loader.result is None or (found := self.finder.result) is None:
             return
         sequences = []
         deleted = 0

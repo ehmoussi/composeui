@@ -33,12 +33,16 @@ if TYPE_CHECKING:
 START = datetime(2025, 7, 29, 23, 24, 50, tzinfo=timezone.utc)
 
 
-def _app() -> ModelApplication[EarthquakesApplication, EarthquakesModel]:
-    app = ModelApplication(
+def _unloaded_app() -> ModelApplication[EarthquakesApplication, EarthquakesModel]:
+    return ModelApplication(
         build_main_view=EarthquakesApplication,
         build_model=EarthquakesModel,
         setup_model=EarthquakesApplication.connect_model,
     )
+
+
+def _app() -> ModelApplication[EarthquakesApplication, EarthquakesModel]:
+    app = _unloaded_app()
     app.main_view.loaded.emit()  # as the app's start does
     app.main_view.jobs.wait()
     return app
@@ -148,6 +152,24 @@ def test_a_menu_closed_by_new_rows_opens_no_dialog() -> None:
     table.menu.delete.triggered.emit()
     assert not view.annotation.is_visible
     assert not view.confirmation.is_visible
+
+
+def test_the_sequences_found_before_the_loader_ends_wait_for_its_filters() -> None:
+    """In a second session, the finder can end first: its sequences wait for the filters."""
+    view = _unloaded_app().main_view
+    totals = view.pages.report.totals
+    view.finder.start()
+    view.jobs.wait()
+    assert view.finder.result is not None
+    assert view.loader.result is None
+    # not taken before the loader's result fills the filters
+    assert totals.unreviewed.value == ""
+
+    view.loader.start()
+    view.jobs.wait()
+
+    assert totals.unreviewed.value == "16"
+    assert len(view.pages.sequences.browser.table.records) == 16
 
 
 def test_a_review_is_saved_in_a_study_and_opened_again(tmp_path: Path) -> None:
