@@ -201,6 +201,8 @@ declare global {
     zoom: number | null;
     span: [number, number];
     points: [number, number][];
+    /* each point's color, as #rrggbb; null: all in the color of a map without values */
+    colors: string[] | null;
     tiles: boolean;
     enabled: boolean;
   }

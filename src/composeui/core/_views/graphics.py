@@ -22,14 +22,16 @@ from composeui.core._views.base import (
     ItemList,
     View,
     _check_height,
+    _check_value_format,
     define_view,
 )
 from composeui.core._views.charts import LineStyle
 from composeui.core._views.content import TextRole
+from composeui.core.colorscale import ColorScale
 from composeui.core.signal import Signal, SignalNoArgs
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Sequence
 
 
 #: the latitude of a Web Mercator map's edges, north and south, in degrees
@@ -55,6 +57,71 @@ class MapPoint:
     )
 
 
+def _to_map_value(value: Optional[float]) -> Optional[float]:
+    """Get a point's value as a float, or None for None and NaN: a dataframe's missing value."""
+    if value is None:
+        return None
+    number = float(value)
+    return None if math.isnan(number) else number
+
+
+def _check_map_value(
+    _point: MapMarker, _attribute: attrs.Attribute[Any], value: Optional[float]
+) -> None:
+    if value is not None and not math.isfinite(value):
+        msg = f"Cannot color a MapMarker of value {value}: give a finite value, or None."
+        raise ValueError(msg)
+
+
+@attrs.frozen(kw_only=True)
+class MapMarker(MapPoint):
+    """A map's point that carries data: a value that the map's `color_scale` colors.
+
+    All arguments are keyword-only. A `value` of None or NaN takes no color of the scale.
+    """
+
+    #: the number that the map's color scale colors; None, or NaN: none
+    value: Optional[float] = attrs.field(
+        default=None, converter=_to_map_value, validator=_check_map_value
+    )
+
+
+#: the color of a map's points when none has a value
+MAP_POINT_COLOR = "#2563eb"
+#: the color of a point without a value on a map whose other points have one
+MAP_NO_VALUE_COLOR = "#9ca3af"
+
+
+@attrs.frozen
+class MapMarks:
+    """What a backend draws of a map's points: the color of each point, and the legend."""
+
+    #: each point's color, as #rrggbb, in the order of the points
+    colors: list[str]
+    #: the range of the colors' legend; None: no point has a value, and the map shows none
+    legend: Optional[tuple[float, float]]
+
+
+def map_marks(points: Sequence[MapPoint], scale: ColorScale) -> MapMarks:
+    """Get the colors of a map's points, by their values on `scale`, once for all the points.
+
+    A scale without its own `low` or `high` takes the lowest or the highest value.
+    """
+    values = [point.value if isinstance(point, MapMarker) else None for point in points]
+    known = [value for value in values if value is not None]
+    if not known:
+        return MapMarks([MAP_POINT_COLOR] * len(values), None)
+    low, high = scale.range(min(known), max(known))
+    try:
+        import numpy as np  # noqa: PLC0415 (optional: an array colors 10 times faster)
+    except ImportError:  # pragma: no cover (NumPy is in every test environment)
+        colors = scale.colors_of(values, low=low, high=high)
+    else:
+        array = np.array([math.nan if value is None else value for value in values], dtype=float)
+        colors = scale.colors_of(array, low=low, high=high)
+    return MapMarks([color or MAP_NO_VALUE_COLOR for color in colors], (low, high))
+
+
 @define_view
 class MapView(EnlargeMixin, View):
     """An interactive street map with geographic points drawn over its tiles.
@@ -64,6 +131,10 @@ class MapView(EnlargeMixin, View):
     and widget sizes. Each explicit value overrides its automatic value. A user pan or
     zoom sets both values; new points then keep that viewport. Reset both to None to fit
     again. The study saves these settings, but not the points or tile settings.
+
+    A `MapMarker` carries a value: `color_scale` gives it its color, and a legend under the map
+    shows the scale, with `legend_title` over it and its values in `value_format`. A map whose
+    points have no value shows them in blue, without a legend.
     """
 
     _renderer_key = "map"
@@ -80,7 +151,16 @@ class MapView(EnlargeMixin, View):
             attrs.validators.and_(attrs.validators.ge(0), attrs.validators.le(MAX_ZOOM))
         ),
     )
+    #: the points, of which each `MapMarker` carries data
     points: list[MapPoint] = attrs.field(factory=list[MapPoint], metadata={OMIT: True})
+    #: the colors of the points' values; without its own range, from the lowest to the highest
+    color_scale: ColorScale = attrs.field(factory=ColorScale.sequential, metadata={OMIT: True})
+    #: what the values tell, e.g. "Depth (km)", over the legend
+    legend_title: str = attrs.field(default="", metadata={UI_TEXT: True})
+    #: how the legend writes the values, e.g. "{:.0f}"; "": the digits that tell them apart
+    value_format: str = attrs.field(
+        default="", validator=[_check_value_format], metadata={OMIT: True}
+    )
     height: int = attrs.field(default=400, validator=attrs.validators.ge(1), metadata={OMIT: True})
     #: False draws only the points, without any network requests for tiles
     tiles: bool = attrs.field(default=True, metadata={OMIT: True})

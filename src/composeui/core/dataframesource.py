@@ -20,7 +20,7 @@ from composeui.core._views.graphics import MAP_LATITUDE_LIMIT
 from composeui.core._views.tables import ColumnKind, column_kind, has_range
 from composeui.core.model import RefusedError
 from composeui.core.signal import SignalNoArgs
-from composeui.core.view import FilterOperator, MapPoint, Series, SourceColumn
+from composeui.core.view import FilterOperator, MapMarker, MapPoint, Series, SourceColumn
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Hashable, Iterator, Mapping, Sequence
@@ -338,21 +338,31 @@ def series_of(frame: IntoFrame, x: str, y: str, *, name: Optional[str] = None) -
     )
 
 
-def points_of(frame: IntoFrame, latitude: str, longitude: str) -> list[MapPoint]:
+def points_of(
+    frame: IntoFrame, latitude: str, longitude: str, *, value: Optional[str] = None
+) -> list[MapPoint]:
     """Get a map's points of a frame's columns `latitude` and `longitude`, in degrees.
 
-    The rows missing either value, or out of a Web Mercator map (see `MapPoint`), are left out.
+    The rows missing either coordinate, or out of a Web Mercator map (see `MapPoint`), are
+    left out. With `value`, the name of a column of numbers, each point is a `MapMarker` of
+    its row's value, which the map colors; a missing value takes no color of the scale.
     """
+    columns = [latitude, longitude] if value is None else [latitude, longitude, value]
     rows = _collected(
         nw.from_native(frame)
-        .select(latitude, longitude)
-        .drop_nulls()
+        .select(columns)
+        .drop_nulls(subset=[latitude, longitude])
         .filter(
             nw.col(latitude).is_between(-MAP_LATITUDE_LIMIT, MAP_LATITUDE_LIMIT),
             nw.col(longitude).is_between(-180, 180),
         )
     )
-    return [MapPoint(latitude=lat, longitude=lon) for lat, lon in rows.iter_rows()]
+    if value is None:
+        return [MapPoint(latitude=lat, longitude=lon) for lat, lon in rows.iter_rows()]
+    return [
+        MapMarker(latitude=lat, longitude=lon, value=number)
+        for lat, lon, number in rows.iter_rows()
+    ]
 
 
 def _lowered(frame: Union[nw.DataFrame[Any], nw.LazyFrame[Any]], name: str, text: str) -> str:

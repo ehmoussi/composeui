@@ -25,6 +25,8 @@ from composeui.core.view import (
     CameraSide,
     CellType,
     FieldLocation,
+    MapMarker,
+    MapPoint,
     Mesh,
     MeshCamera,
     MeshField,
@@ -82,6 +84,42 @@ def test_map_http_updates_events_and_tile_attribution() -> None:
         response = client.get("/")
         assert "© OpenStreetMap contributors" in response.text
         assert 'href="https://www.openstreetmap.org/copyright"' in response.text
+
+
+def _map_spec(text: str, widget: str) -> dict[str, Any]:
+    figure = _element(text, widget)
+    attributes = next(attrs for _tag, attrs in figure.descendants if "data-map" in attrs)
+    data_map = attributes["data-map"]
+    assert data_map is not None
+    spec: dict[str, Any] = json.loads(data_map)
+    return spec
+
+
+def test_map_colors_its_points_by_value_and_shows_the_legend_of_the_scale() -> None:
+    view = MapMainView()
+    view.map.points = [
+        MapMarker(latitude=40.73, longitude=-73.98, value=10),
+        MapMarker(latitude=40.74, longitude=-73.99, value=30),
+    ]
+    view.map.color_scale = ColorScale(("#000000", "#ffffff"))
+    view.map.legend_title = "Depth (km)"
+    view.map.value_format = "{:.0f} km"
+    app = WebApplication(build_main_view=lambda: view)
+    with _Browser(app.create_starlette_app()) as client:
+        response = client.get("/")
+        widget = _widget_id(view.map.renderer)
+        assert _map_spec(response.text, widget)["colors"] == ["#000000", "#ffffff"]
+        figure = _element(response.text, widget)
+        assert any("data-map-legend" in attrs for _tag, attrs in figure.descendants)
+        assert "Depth (km)" in figure.text
+        assert "10 km" in figure.text
+        assert "30 km" in figure.text
+        view.map.points = [MapPoint(latitude=40.73, longitude=-73.98)]
+        response = client.get("/")
+        figure = _element(response.text, widget)
+        assert _map_spec(response.text, widget)["colors"] is None
+        assert not any("data-map-legend" in attrs for _tag, attrs in figure.descendants)
+        assert "Depth (km)" not in figure.text
 
 
 @pytest.mark.parametrize(

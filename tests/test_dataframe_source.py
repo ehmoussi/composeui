@@ -46,6 +46,7 @@ from composeui.core.view import (
     FilterError,
     ListSource,
     MainView,
+    MapMarker,
     MapPoint,
     Sort,
     SourceTableView,
@@ -918,6 +919,23 @@ def test_map_points_leave_out_the_rows_missing_a_value_or_off_the_map(library: s
     }
 
     assert points_of(frames[library](), "lat", "lon") == [MapPoint(latitude=40.7, longitude=-73.9)]
+
+
+@pytest.mark.parametrize("library", ["polars", "pandas", "lazy", "pyarrow"])
+def test_map_markers_keep_the_rows_missing_only_their_value(library: str) -> None:
+    columns = {"lat": [40.7, 40.8, None], "lon": [-73.9, -73.8, -73.7], "depth": [12.5, None, 3.0]}
+    frames: dict[str, Callable[[], IntoFrame]] = {
+        "polars": lambda: pl.DataFrame(columns),
+        "pandas": lambda: pd.DataFrame(columns),
+        "lazy": lambda: pl.LazyFrame(columns),
+        "pyarrow": lambda: pl.DataFrame(columns).to_arrow(),
+    }
+
+    # pandas holds the missing depth as NaN, which the marker takes as None
+    assert points_of(frames[library](), "lat", "lon", value="depth") == [
+        MapMarker(latitude=40.7, longitude=-73.9, value=12.5),
+        MapMarker(latitude=40.8, longitude=-73.8),
+    ]
 
 
 @define_csv_row

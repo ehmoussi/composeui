@@ -154,7 +154,7 @@ from tests.horizontal import (
 from tests.leftpages import LeftPagesMainView
 from tests.links import LinksMainView
 from tests.listview import PIPES, PipesMainView
-from tests.maps import AutoMapMainView, MapMainView
+from tests.maps import AutoMapMainView, ColoredMapMainView, MapMainView
 from tests.markdown import CAPPED_HELP_HEIGHT, HelpMainView, LongHelpMainView
 from tests.menubutton import MenuButtonMainView
 from tests.meshlight import iso_shares
@@ -960,6 +960,21 @@ def test_map_draws_and_keeps_the_viewport_after_swaps(browser: Browser) -> None:
         assert errors == []
         assert all(request.startswith(url) for request in requests)
         assert sum("/_composeui/static/deckgl.min.js" in request for request in requests) == 1
+
+
+def test_map_colors_its_points_by_value_under_its_legend(browser: Browser) -> None:
+    image = pytest.importorskip("PIL.Image")
+    app = WebApplication(build_main_view=ColoredMapMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        region = page.get_by_role("region", name="Depths")
+        expect(region).to_have_attribute("aria-busy", "false")
+        expect(page.get_by_text("Depth (km)")).to_be_visible()
+        pixels = image.open(io.BytesIO(region.locator("canvas").screenshot())).convert("RGB")
+        red, green, blue = pixels.getpixel((pixels.width // 2, pixels.height // 2))
+        assert red > green + 50
+        assert red > blue + 50
 
 
 def test_map_fits_loaded_points_and_resizes_without_pinning_the_viewport(browser: Browser) -> None:

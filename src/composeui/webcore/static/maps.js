@@ -70,10 +70,19 @@
         }
       }));
     }
+    /* each point's color once, not at each call of the accessor */
+    var fills = spec.colors && spec.colors.map(function (color) {
+      return [parseInt(color.slice(1, 3), 16), parseInt(color.slice(3, 5), 16),
+        parseInt(color.slice(5, 7), 16), 140];
+    });
     layers.push(new deck.ScatterplotLayer({
       id: "pickups", data: spec.points,
       getPosition: function (/** @type {[number, number]} */ point) { return point; },
-      getRadius: 3, radiusUnits: "pixels", getFillColor: [37, 99, 235, 140]
+      getRadius: 3, radiusUnits: "pixels",
+      getFillColor: fills ? function (/** @type {[number, number]} */ _point,
+        /** @type {{index: number}} */ info) {
+        return /** @type {number[][]} */ (fills)[info.index];
+      } : [37, 99, 235, 140]
     }));
     /** @type {number | undefined} */
     var timer;

@@ -11,6 +11,7 @@ from qtpy.QtQuickWidgets import QQuickWidget
 from qtpy.QtWidgets import QLabel, QVBoxLayout, QWidget
 from typing_extensions import override
 
+from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from composeui.qtcore.widgets.qplaintext import plain_label
 
 if TYPE_CHECKING:
@@ -28,7 +29,10 @@ class _MapCanvas(QQuickWidget):
 
 
 class QMap(QWidget):
-    """A title above a Qt Location map with a single canvas for its points."""
+    """A title above a Qt Location map with a single canvas for its points, a legend under it.
+
+    The legend shows the colors of the points' values, and hides when they have none.
+    """
 
     viewport_moved = QtSignal(float, float, float)
     point_clicked = QtSignal(float, float)
@@ -43,6 +47,9 @@ class QMap(QWidget):
         self.map.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.map.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
         layout.addWidget(self.map)
+        self.legend = QColorLegend()
+        self.legend.setVisible(False)
+        layout.addWidget(self.legend)
         self._settings: tuple[str, bool] | None = None
         self.configure(user_agent, tiles=tiles)
 
