@@ -54,7 +54,7 @@ options, such as `--language` and `-f FILE`.
 
 | Example | Default backend | Shows |
 | --- | --- | --- |
-| [`earthquakes/dashboard.py`](../src/examples/earthquakes/dashboard.py) | web | The world's earthquakes of a year: dashboard filters, metrics, a map, a histogram, a line chart, and a large table exported as CSV |
+| [`earthquakes/dashboard.py`](../src/examples/earthquakes/dashboard.py) | web | The world's earthquakes of a year: dashboard filters, metrics, a map colored by depth, a histogram, a line chart, and a large table exported as CSV |
 | [`earthquakes/application.py`](../src/examples/earthquakes/application.py) | web | The earthquakes dashboard grown into an application: pages, the aftershock sequences of a catalogue of a million events, a tree beside a record table with a menu and details on each row, a form dialog, a confirm dialog, a SQLite study, a notification, a French translation |
 | [`kelmarsh.py`](../src/examples/kelmarsh.py) | web | Wind and power measurements, dashboard filters, metrics, three charts, a turbine map, a table, and a CSV download |
 | [`kelmarsh_study.py`](../src/examples/kelmarsh_study.py) | web | Dashboard pages, anomaly review, a record table with details and actions, a form dialog, SQLite studies, and a French translation |
@@ -124,7 +124,7 @@ The other examples each show one topic:
 
 [`earthquakes/dashboard.py`](../src/examples/earthquakes/dashboard.py) shows the earthquakes of
 magnitude 2.5 or more recorded worldwide in 2025. Select a magnitude range, a period, a depth
-range, and the event types in the sidebar. The script has 206 lines.
+range, and the event types in the sidebar. The script has 214 lines.
 
 From the repository root, select the extra for the backend you want to run.
 
@@ -155,8 +155,9 @@ public domain.
 The metrics show the number of events, the strongest magnitude, and the median depth. The map
 shows the 5,000 strongest events of the selection at most. So each change of a filter sends the
 map a limited number of points. The map colors each event by its depth, from 0 to 300 km, and a
-deeper event has the color of 300 km. A stronger event is a larger point. The histogram counts
-the magnitudes in bins of 0.5. A line chart counts the events of each day.
+deeper event has the color of 300 km. A stronger event is a larger point. The pointer over an
+event shows its magnitude, depth, and place. The histogram counts the magnitudes in bins of 0.5.
+A line chart counts the events of each day.
 
 The table holds the rows that match the sidebar filters. It shows each time to the second, and
 each number with a fixed count of decimals. A click on a column's header sorts the rows, and a
@@ -184,7 +185,7 @@ It shows [filters of a frame's columns](user-guide/dashboards.md#filters-of-a-fr
 [`earthquakes/application.py`](../src/examples/earthquakes/application.py) grows the
 [earthquakes dashboard](#world-earthquakes) into an application, to review the aftershock
 sequences of the world's great earthquakes since 1970. The script has 527 lines, beside the
-206 lines of the dashboard that it imports.
+214 lines of the dashboard that it imports.
 
 From the repository root, select the extra for the backend you want to run.
 

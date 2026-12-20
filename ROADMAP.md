@@ -220,8 +220,6 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
 Not on Textual. On the web, the deck.gl file that the page already loads has the layers that
 these items need.
 
-- **Points that carry data** (Now). A color taken from a value, with a `ColorScale` and its
-  legend, a size, and a text shown on hover. For example, wind turbines colored by availability.
 - **Dense points** (Next). Points that overlap get darker where they are dense, on Qt too, and
   the app sets their opacity. Today Qt fills every point as one shape, so thousands
   of earthquakes along a fault show as a solid line.

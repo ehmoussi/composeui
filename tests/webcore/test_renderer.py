@@ -38,6 +38,7 @@ from composeui.core.view import (
     FormRowView,
     InputView,
     MainView,
+    MapMarker,
     MarkdownView,
     MeshView,
     RangeSliderView,
@@ -198,6 +199,17 @@ def test_with_a_session_per_tab_every_address_a_page_asks_without_headers_names_
     assert refused == []
 
 
+def _hostile_list(value: list[Any]) -> list[Any] | None:
+    """Get a list of the texts of `value` all set to `_HOSTILE`; None for a list of no texts."""
+    if all(isinstance(item, str) for item in value):
+        return [_HOSTILE] * len(value)  # e.g. headers, choices
+    if all(isinstance(item, MapMarker) for item in value):
+        return [attrs.evolve(item, text=_HOSTILE) for item in value]  # a map's points
+    if all(isinstance(row, list) and all(isinstance(x, str) for x in row) for row in value):
+        return [[_HOSTILE] * len(row) for row in value]  # e.g. rows
+    return None
+
+
 def _poison(main_view: MainView) -> None:
     """Set every text of every view under `main_view` to `_HOSTILE`."""
     for view in _views(main_view):
@@ -214,14 +226,10 @@ def _poison(main_view: MainView) -> None:
                 hostile = _HOSTILE
             elif not value or not isinstance(value, list):
                 continue
-            elif all(isinstance(item, str) for item in value):
-                hostile = [_HOSTILE] * len(value)  # e.g. headers, choices
-            elif all(
-                isinstance(row, list) and all(isinstance(x, str) for x in row) for row in value
-            ):
-                hostile = [[_HOSTILE] * len(row) for row in value]  # e.g. rows
             else:
-                continue
+                hostile = _hostile_list(value)
+                if hostile is None:
+                    continue
             if isinstance(view, MarkdownView) and field.name == "text":
                 # Markdown reads `&amp;` as an entity: one more to show it
                 hostile = _HOSTILE.replace("&amp;", "&amp;amp;")

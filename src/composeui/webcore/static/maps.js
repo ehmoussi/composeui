@@ -82,7 +82,7 @@
         /** @type {{index: number}} */ info) {
         return /** @type {number[]} */ (spec.radii)[info.index];
       } : 3,
-      radiusUnits: "pixels",
+      radiusUnits: "pixels", pickable: spec.texts !== null,
       getFillColor: fills ? function (/** @type {[number, number]} */ _point,
         /** @type {{index: number}} */ info) {
         return /** @type {number[][]} */ (fills)[info.index];
@@ -95,6 +95,12 @@
       initialViewState: Object.assign({minZoom: -1, maxZoom: 18}, state),
       controller: spec.enabled ? {dragRotate: false, touchRotate: false, keyboard: false} : false,
       layers: layers,
+      /* the hovered point's text, which deck.gl writes as text, never as HTML */
+      /** @param {{index: number, layer: any}} info */
+      getTooltip: function (info) {
+        var text = spec.texts && info.layer && info.index >= 0 ? spec.texts[info.index] : "";
+        return text ? {text: text} : null;
+      },
       onAfterRender: function () {
         if (!spec.tiles) element.setAttribute("aria-busy", "false");
       },

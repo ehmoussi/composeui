@@ -46,14 +46,16 @@ backends' modules included, can change in any release without an entry here.
   service whose setup still fails, or whose function failed after its `yield`.
   Once a block ends, the threads of the services' jobs are over, unless the log warns that they
   still run.
-- `MapMarker` is a map's point with a `value` and a `radius` in pixels, on Qt and the web.
-  `MapView.color_scale` gives each value its color, and a legend under the map shows the scale,
-  with `legend_title` and `value_format`. A point without a value is gray, or blue on a map whose
-  points have none. `points_of(..., value=..., radius=...)` reads them from a dataframe's columns.
+- `MapMarker` is a map's point with a `value`, a `radius` in pixels, and a `text`, on Qt and the
+  web. `MapView.color_scale` gives each value its color, and a legend under the map shows the
+  scale, with `legend_title` and `value_format`. When no point has a value, the points are blue,
+  and the map shows no legend. Else a point without a value is gray. The text shows while the
+  pointer is over the point, as plain text.
+  `points_of(..., value=..., radius=..., text=...)` reads them from a dataframe's columns.
 - The world earthquakes example filters a year of USGS events by magnitude, period, depth, and
-  type, and shows metrics, a map colored by depth and sized by magnitude, a histogram, a daily
-  chart, and a table exported as CSV. It includes a Parquet sample, so that it needs no download,
-  and runs with uv as a standalone script.
+  type, and shows metrics, a map colored by depth and sized by magnitude, with each event's place
+  on hover, a histogram, a daily chart, and a table exported as CSV. It includes a Parquet
+  sample, so that it needs no download, and runs with uv as a standalone script.
 - The earthquake sequences example grows the earthquakes dashboard into an application. It
   reviews the aftershock sequences of the USGS catalogue since 1970, a million events: a tree of
   the regions and their sequences beside a table of the sequences, annotations checked in a form

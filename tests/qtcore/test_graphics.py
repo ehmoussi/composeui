@@ -4,8 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import attrs
 import pytest
-from qtpy.QtCore import Qt, QUrl
+from qtpy.QtCore import QEvent, QObject, QPoint, QPointF, Qt, QUrl
+from qtpy.QtGui import QMouseEvent
+from qtpy.QtQml import QQmlExpression
+from qtpy.QtWidgets import QApplication
 
 from composeui.core.colorscale import ColorScale
 from composeui.core.registry import RendererType
@@ -75,31 +79,17 @@ def test_map_renders_points_and_syncs_the_viewport_and_clicks(qtbot: QtBot) -> N
     assert widget.root.property("zoom") == 12
 
 
-def _center_channel(widget: QMap, offset: int = 0) -> int | None:
-    """Get the channel, 0 for red to 2 for blue, that leads at the map's center, if any.
-
-    `offset` moves the pixel read to the right of the center, in pixels.
-    """
+def _channel(widget: QMap, x: int) -> int | None:
+    """Get the channel, 0 for red to 2 for blue, that leads at `x` on the middle row, if any."""
     image = widget.map.grabFramebuffer()
-    color = image.pixelColor(image.width() // 2 + offset, image.height() // 2)
+    color = image.pixelColor(x, image.height() // 2)
     channels = [color.red(), color.green(), color.blue()]
     first = max(range(3), key=channels.__getitem__)
     others = [value for index, value in enumerate(channels) if index != first]
     return first if channels[first] - max(others) > 50 else None
 
 
-def test_map_colors_and_sizes_its_points_and_shows_the_legend_of_the_scale(qtbot: QtBot) -> None:
-    view = MapView(
-        tiles=False,
-        zoom=12,
-        center=MapPoint(latitude=48.86, longitude=2.35),
-        points=[
-            MapMarker(latitude=48.86, longitude=2.35, value=0, radius=16),
-            MapMarker(latitude=48.87, longitude=2.36, value=1),
-        ],
-        color_scale=ColorScale(("#ff0000", "#00ff00")),
-        legend_title="Depth (km)",
-    )
+def _shown_map(qtbot: QtBot, view: MapView) -> QMap:
     view.render(RendererType.QT)
     assert isinstance(view.renderer, QtWidgetRenderer)
     widget = view.renderer.qt_object
@@ -107,17 +97,98 @@ def test_map_colors_and_sizes_its_points_and_shows_the_legend_of_the_scale(qtbot
     qtbot.addWidget(widget)
     widget.resize(640, 440)
     widget.show()
-    # the point's red over the white background, not the other point's green
-    qtbot.waitUntil(lambda: _center_channel(widget) == 0)
-    # inside the point of radius 16, outside one of 3
-    assert _center_channel(widget, offset=12) == 0
+    return widget
+
+
+#: the longitude of a point 10 pixels left of a 640-pixel map at zoom 12 around 2.35
+_LEFT_OF_MAP = 2.35 - 330 / (256 * 2**12) * 360
+
+
+def test_map_draws_its_points_in_order_by_value_and_radius_under_their_text(
+    qtbot: QtBot,
+) -> None:
+    view = MapView(
+        tiles=False,
+        zoom=12,
+        center=MapPoint(latitude=48.86, longitude=2.35),
+        points=[
+            MapMarker(latitude=48.86, longitude=2.35, value=0, radius=16, text="Below"),
+            MapMarker(latitude=48.86, longitude=2.35, value=10, radius=8, text="<b>On top</b>"),
+            # off the map, but its radius reaches into it
+            MapMarker(latitude=48.86, longitude=_LEFT_OF_MAP, value=0, radius=16),
+        ],
+        color_scale=ColorScale(("#ff0000", "#00ff00")),
+        legend_title="Depth (km)",
+        value_format="{:.0f} km",
+    )
+    widget = _shown_map(qtbot, view)
+    middle = widget.map.width() // 2
+    # the last point on top, in green; the first one's red around it
+    qtbot.waitUntil(lambda: _channel(widget, middle) == 1)
+    assert _channel(widget, middle + 12) == 0
+    assert _channel(widget, 3) == 0
     assert widget.legend.isVisible()
     assert widget.legend.title.text() == "Depth (km)"
+    assert [text for _position, text in widget.legend.bar.marks][::5] == ["0 km", "10 km"]
 
-    view.color_scale = ColorScale(("#0000ff", "#00ff00"))
-    qtbot.waitUntil(lambda: _center_channel(widget) == 2)
+    center = widget.map.rect().center()
+    qtbot.mouseMove(widget.map, center + QPoint(2, 0))
+    qtbot.waitUntil(lambda: widget.root.property("hoveredText") == "<b>On top</b>")
+    label = widget.root.findChild(QObject, "hoverLabel")
+    assert label is not None
+    text_format = QQmlExpression(widget.map.rootContext(), label, "textFormat + 0")
+    assert text_format.evaluate()[0] == 0  # Text.PlainText: never as rich text
+    qtbot.mouseMove(widget.map, center + QPoint(12, 0))
+    qtbot.waitUntil(lambda: widget.root.property("hoveredText") == "Below")
+    # out of the map; an event of its own, as a button that another test left down keeps the
+    # pointer's moves in the widget that it pressed
+    QApplication.sendEvent(widget.map, QEvent(QEvent.Type.Leave))
+    qtbot.waitUntil(lambda: widget.root.property("hoveredText") == "")
+
+    view.color_scale = ColorScale(("#00ff00", "#0000ff"))
+    qtbot.waitUntil(lambda: _channel(widget, middle) == 2)
+    view.legend_title = "Depth"
+    view.value_format = "{:.1f}"
+    assert widget.legend.title.text() == "Depth"
+    assert [text for _position, text in widget.legend.bar.marks][::5] == ["0.0", "10.0"]
     view.points = [MapPoint(latitude=48.86, longitude=2.35)]
     assert not widget.legend.isVisible()
+    view.value_format = "{:.2f}"
+    assert not widget.legend.isVisible()
+
+
+def test_map_shows_the_text_of_points_that_change_under_the_pointer(qtbot: QtBot) -> None:
+    point = MapMarker(latitude=48.86, longitude=2.35, radius=16)
+    view = MapView(
+        tiles=False, zoom=12, center=MapPoint(latitude=48.86, longitude=2.35), points=[point]
+    )
+    widget = _shown_map(qtbot, view)
+    middle = widget.map.width() // 2
+    qtbot.waitUntil(lambda: _channel(widget, middle) == 2)  # blue: no value
+    assert widget.root.property("texts") == []  # no search under the pointer
+    qtbot.mouseMove(widget.map, widget.map.rect().center() + QPoint(2, 0))
+
+    # the same point, drawn the same: only its text is new. A move that draws nothing: on Windows,
+    # the first move can be to where the last test left the pointer, which sends no event.
+    view.points = [attrs.evolve(point, text="Paris")]
+    qtbot.mouseMove(widget.map, widget.map.rect().center() + QPoint(4, 0))
+    qtbot.waitUntil(lambda: widget.root.property("hoveredText") == "Paris")
+    # a move before the next paint, sent at once, with no event between: the text of the point
+    # drawn there, not of the new one
+    view.points = [attrs.evolve(point, longitude=2.40, text="Lyon")]
+    position = QPointF(widget.map.rect().center() + QPoint(3, 0))
+    move = QMouseEvent(
+        QEvent.Type.MouseMove,
+        position,
+        QPointF(widget.map.mapToGlobal(position)),
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    QApplication.sendEvent(widget.map, move)
+    assert widget.root.property("hoveredText") == "Paris"
+    view.points = [attrs.evolve(point, longitude=2.40, text="Paris")]
+    qtbot.waitUntil(lambda: widget.root.property("hoveredText") == "")
 
 
 def test_map_fits_late_points_and_resizes_until_the_user_chooses_a_viewport(qtbot: QtBot) -> None:

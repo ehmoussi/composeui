@@ -404,6 +404,11 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   `HeatmapGrid.cell_at` does. A swap keeps the region: the core clears it as the cells' edges
   change (`_fit_new_cells`). A click
   posts its point in the axes' values, and the server finds the cell.
+- **A map's points.** The server computes each point's color (`map_marks`), as it does a
+  heatmap's cells, and sends `null` in place of the colors, the radii or the texts when all the
+  points share the default: a map without data sends only the coordinates. deck.gl writes the
+  hovered point's text as its tooltip's `text`, never as HTML. The legend is HTML under the
+  canvas, as a `ColorLegendView` is.
 - **A text editor's Copy all and Save.** `page.js` copies the `<textarea>`'s value, and saves
   it as a file made in the page (a `Blob` URL with the `download` name of `export_filename`),
   not by a route of the server. The field posts an edit after a pause, or as it loses the

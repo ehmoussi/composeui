@@ -85,9 +85,10 @@ MAP_POINT_RADIUS = 3.0
 
 @attrs.frozen(kw_only=True)
 class MapMarker(MapPoint):
-    """A map's point that carries data: a value that the map's `color_scale` colors, a radius.
+    """A map's point that carries data: a value that the map colors, a radius, a text on hover.
 
-    All arguments are keyword-only. A `value` of None or NaN takes no color of the scale.
+    All arguments are keyword-only. A `value` of None or NaN takes no color of the map's
+    `color_scale`.
     """
 
     #: the number that the map's color scale colors; None, or NaN: none
@@ -98,6 +99,8 @@ class MapMarker(MapPoint):
     radius: float = attrs.field(
         default=MAP_POINT_RADIUS, converter=float, validator=_check_map_radius
     )
+    #: the plain text shown while the pointer is over the point; "": none
+    text: str = ""
 
 
 #: the color of a map's points when none has a value
@@ -108,42 +111,47 @@ MAP_NO_VALUE_COLOR = "#9ca3af"
 
 @attrs.frozen
 class MapMarks:
-    """What a backend draws of a map's points: the color and radius of each, and the legend."""
+    """What a backend draws of a map's points: the color, radius and text of each, the legend."""
 
     #: each point's color, as #rrggbb, in the order of the points
     colors: list[str]
     #: each point's radius, in pixels, in the order of the points
     radii: list[float]
+    #: each point's text on hover, "" for none, in the order of the points
+    texts: list[str]
     #: the range of the colors' legend; None: no point has a value, and the map shows none
     legend: Optional[tuple[float, float]]
 
 
 def map_marks(points: Sequence[MapPoint], scale: ColorScale) -> MapMarks:
-    """Get the colors of a map's points, by their values on `scale`, and their radii.
+    """Get the colors of a map's points, by their values on `scale`, their radii and texts.
 
     A scale without its own `low` or `high` takes the lowest or the highest value.
     """
     values: list[Optional[float]] = []
     radii: list[float] = []
+    texts: list[str] = []
     for point in points:
         if isinstance(point, MapMarker):
             values.append(point.value)
             radii.append(point.radius)
+            texts.append(point.text)
         else:
             values.append(None)
             radii.append(MAP_POINT_RADIUS)
+            texts.append("")
     known = [value for value in values if value is not None]
     if not known:
-        return MapMarks([MAP_POINT_COLOR] * len(values), radii, None)
+        return MapMarks([MAP_POINT_COLOR] * len(values), radii, texts, None)
     low, high = scale.range(min(known), max(known))
     try:
-        import numpy as np  # noqa: PLC0415 (optional: an array colors 10 times faster)
+        import numpy as np  # noqa: PLC0415 (optional: an array colors 3 to 5 times faster)
     except ImportError:  # pragma: no cover (NumPy is in every test environment)
         colors = scale.colors_of(values, low=low, high=high)
     else:
         array = np.array([math.nan if value is None else value for value in values], dtype=float)
         colors = scale.colors_of(array, low=low, high=high)
-    return MapMarks([color or MAP_NO_VALUE_COLOR for color in colors], radii, (low, high))
+    return MapMarks([color or MAP_NO_VALUE_COLOR for color in colors], radii, texts, (low, high))
 
 
 @define_view
@@ -158,7 +166,8 @@ class MapView(EnlargeMixin, View):
 
     A `MapMarker` carries a value: `color_scale` gives it its color, and a legend under the map
     shows the scale, with `legend_title` over it and its values in `value_format`. A map whose
-    points have no value shows them in blue, without a legend. A marker also sets its radius.
+    points have no value shows them in blue, without a legend. A marker also sets its radius,
+    and a text that shows while the pointer is over it.
     """
 
     _renderer_key = "map"

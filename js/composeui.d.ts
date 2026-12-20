@@ -205,6 +205,8 @@ declare global {
     colors: string[] | null;
     /* each point's radius, in pixels; null: all of 3 pixels */
     radii: number[] | null;
+    /* each point's plain text on hover, "" for none; null: no point has one */
+    texts: string[] | null;
     tiles: boolean;
     enabled: boolean;
   }

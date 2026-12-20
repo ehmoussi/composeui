@@ -95,11 +95,12 @@ def _map_spec(text: str, widget: str) -> dict[str, Any]:
     return spec
 
 
-def test_map_colors_and_sizes_its_points_and_shows_the_legend_of_the_scale() -> None:
+def test_map_sends_its_points_colors_radii_and_texts_and_shows_the_legend() -> None:
     view = MapMainView()
     view.map.points = [
-        MapMarker(latitude=40.73, longitude=-73.98, value=10, radius=8),
+        MapMarker(latitude=40.73, longitude=-73.98, value=10, radius=8, text="Deep"),
         MapMarker(latitude=40.74, longitude=-73.99, value=30),
+        MapMarker(latitude=40.75, longitude=-73.97),
     ]
     view.map.color_scale = ColorScale(("#000000", "#ffffff"))
     view.map.legend_title = "Depth (km)"
@@ -109,19 +110,25 @@ def test_map_colors_and_sizes_its_points_and_shows_the_legend_of_the_scale() -> 
         response = client.get("/")
         widget = _widget_id(view.map.renderer)
         spec = _map_spec(response.text, widget)
-        assert spec["colors"] == ["#000000", "#ffffff"]
-        assert spec["radii"] == [8, 3]
+        # gray: a point without a value among others with one
+        assert spec["colors"] == ["#000000", "#ffffff", "#9ca3af"]
+        assert spec["radii"] == [8, 3, 3]
+        assert spec["texts"] == ["Deep", "", ""]
         figure = _element(response.text, widget)
         assert any("data-map-legend" in attrs for _tag, attrs in figure.descendants)
         assert "Depth (km)" in figure.text
         assert "10 km" in figure.text
         assert "30 km" in figure.text
+        view.map.points = [MapMarker(latitude=40.73, longitude=-73.98, value=1)]
+        spec = _map_spec(client.get("/").text, widget)
+        assert (spec["colors"], spec["radii"], spec["texts"]) == (["#808080"], None, None)
         view.map.points = [MapPoint(latitude=40.73, longitude=-73.98)]
         response = client.get("/")
         figure = _element(response.text, widget)
         spec = _map_spec(response.text, widget)
         assert spec["colors"] is None
         assert spec["radii"] is None
+        assert spec["texts"] is None
         assert not any("data-map-legend" in attrs for _tag, attrs in figure.descendants)
         assert "Depth (km)" not in figure.text
 
