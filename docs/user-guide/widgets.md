@@ -1437,8 +1437,8 @@ Qt shows a `QProgressBar`, Textual a `ProgressBar`, and the web a `<progress>` b
 A `MetricView` shows a figure to read at a glance, for example the number of jobs running.
 It shows its `label` and its `value` in large type. A badge shows the change since some
 point: `delta` is the change, and `delta_text` says the point, for example "since
-yesterday". The sign of the change sets the color of the badge. To show a row of metrics,
-put them in a `HorizontalView`.
+yesterday". A rise shows green and a fall red, by default. To show a row of metrics, put
+them in a `HorizontalView`.
 
 ![Completed tasks shows 42 with a change since yesterday](../images/guide/metric-web.png)
 
@@ -1459,12 +1459,28 @@ metric = MetricView(
 The badge shows `↑ 0.3 since yesterday`. Use `",.2f"` for thousands separators and two
 decimal places, or `".1%"` to show `0.125` as `12.5%`. The default, `".15g"`, keeps up to
 15 significant digits. The format applies to the change's magnitude; its original sign
-still sets the arrow and color, even if rounding shows zero. The app supplies `value`
-and `delta`; the view does not calculate the change. Set `delta=None` to hide the badge.
-An invalid format raises `ValueError` when the view is created or the format is assigned.
-The format can have at most 64 characters, with width and precision at most 1,000.
-These limits prevent excessive memory use when a study restores the format. A study saves
-`value`, `delta`, and `delta_format`, not the texts.
+still sets the arrow, and the color with `better`, even if rounding shows zero. The app
+supplies `value` and `delta`; the view does not calculate the change. Set `delta=None` to
+hide the badge. An invalid format raises `ValueError` when the view is created or the
+format is assigned. The format can have at most 64 characters, with width and precision at
+most 1,000. These limits prevent excessive memory use when a study restores the format.
+
+Set `better` to say which way the figure is better. The default, `Better.HIGHER`, means
+that a higher figure is better: a rise is green and a fall is red. Set `better=Better.LOWER`
+for a figure that is better when lower, such as the number of failed tasks:
+
+```python
+from composeui.core.view import Better, MetricView
+
+failed = MetricView(label="Failed tasks", value="3", delta=2, better=Better.LOWER)
+```
+
+The badge shows `↑ 2` in red. `Better.NEITHER` keeps the badge gray, for a figure such as a
+temperature. [`src/examples/taskview.py`](../../src/examples/taskview.py) shows its failed tasks
+this way.
+
+A study saves `value`, `delta`, and `delta_format`. It does not save the texts or `better`:
+they are part of the app's code, not of the user's data.
 
 Qt and Textual show the value in bold, and the web as a daisyUI stat.
 

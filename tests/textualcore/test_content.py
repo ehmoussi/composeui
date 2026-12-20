@@ -34,6 +34,7 @@ from textual_fspicker import FileSave
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     FILL,
+    Better,
     ButtonView,
     ImageView,
     LabelView,
@@ -190,7 +191,7 @@ async def test_a_system_notification_sent_before_the_app_runs_shows_once_it_runs
 
 
 @pytest.mark.asyncio
-async def test_a_metric_shows_its_change_as_a_badge_colored_by_sign() -> None:
+async def test_a_metric_shows_its_change_as_a_badge_colored_by_its_better_way() -> None:
     view = JobsMainView()
     view.summary.running.delta_format = ".1f"
     view.render(RendererType.TEXTUAL)
@@ -230,10 +231,25 @@ async def test_a_metric_shows_its_change_as_a_badge_colored_by_sign() -> None:
         assert str(running_metric.badge.render()) == "↓ 2.00"
         assert not failed_metric.badge.display
 
+        fall = running_metric.badge.styles.color
         rise_from_pandas: Any = np.float64(1.5)  # numpy 2.0's stubs don't make it a float
         view.summary.running.delta = rise_from_pandas
         await pilot.pause()
         assert str(running_metric.badge.render()) == "↑ 1.50"
+
+        # more jobs running is worse: the rise turns red, the color of a fall
+        view.summary.running.better = Better.LOWER
+        await pilot.pause()
+        assert running_metric.badge.styles.color == fall
+        # its next changes keep the way: a fall turns green
+        view.summary.running.delta = -2
+        view.summary.running.delta_text = "today"
+        await pilot.pause()
+        assert str(running_metric.badge.render()) == "↓ 2.00 today"
+        assert running_metric.badge.styles.color == rise
+        view.summary.running.better = Better.NEITHER
+        await pilot.pause()
+        assert running_metric.badge.styles.color not in (rise, fall)
 
 
 def _shown_blocks(markdown: Markdown) -> list[tuple[str, str]]:

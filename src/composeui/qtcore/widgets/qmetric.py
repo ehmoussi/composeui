@@ -36,7 +36,7 @@ class QMetric(QWidget):
         layout.addStretch()
 
     def set_delta(self, badge: str, sign: int) -> None:
-        """Show `badge`, colored by the `sign` of its change; an empty one hides it."""
+        """Show `badge`, green for a `sign` of 1, red for -1, gray for 0; an empty one hides it."""
         self.badge.setText(badge)
         self.badge.setVisible(badge != "")
         set_theme_style(self.badge, lambda: _badge_style(sign))

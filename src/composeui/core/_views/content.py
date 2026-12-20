@@ -20,7 +20,7 @@ from typing import (
 )
 
 import attrs
-from typing_extensions import override
+from typing_extensions import assert_never, override
 
 from composeui.core._views.base import (
     CONVERTER,
@@ -1011,6 +1011,17 @@ def _check_delta_format(_view: MetricView, _attribute: attrs.Attribute[Any], val
     format(0.0, value)
 
 
+class Better(enum.Enum):
+    """The way a metric's figure is better: it gives the color of the badge of its change."""
+
+    #: a higher figure is better, e.g. completed tasks: a rise is green, a fall is red
+    HIGHER = enum.auto()
+    #: a lower figure is better, e.g. failed jobs: a fall is green, a rise is red
+    LOWER = enum.auto()
+    #: neither is better, e.g. a temperature: the badge is always gray
+    NEITHER = enum.auto()
+
+
 @define_view
 class MetricView(View):
     """A figure read at a glance, e.g. the jobs running, and how much it changed.
@@ -1024,12 +1035,28 @@ class MetricView(View):
     label: str = attrs.field(default="", metadata={UI_TEXT: True})
     #: the figure as shown, formatted by the app, e.g. "3" or "12.5 GB"
     value: str = attrs.field(default="")
-    #: how much the figure changed; None shows no badge, else its sign colors the badge
+    #: how much the figure changed; None shows no badge; its sign and `better` give its color
     delta: Optional[float] = attrs.field(default=None)
     #: after the change in its badge, e.g. "since yesterday"
     delta_text: str = attrs.field(default="", metadata={UI_TEXT: True})
     #: Python number format for the change's magnitude, e.g. ".1f" or ".1%"
     delta_format: str = attrs.field(default=".15g", validator=[_check_delta_format])
+    #: which way the figure is better: a change that way is green; left out of a study
+    better: Better = attrs.field(default=Better.HIGHER, metadata={OMIT: True})
+
+    @staticmethod
+    def badge_sign(delta: float, better: Better) -> int:
+        """Get 1 for a change the way `better` says, -1 for the other way, 0 for no color.
+
+        Take the values separately, as a renderer refreshes one before the view holds it.
+        """
+        if better is Better.HIGHER:
+            return int(delta > 0) - int(delta < 0)
+        if better is Better.LOWER:
+            return int(delta < 0) - int(delta > 0)
+        if better is Better.NEITHER:
+            return 0
+        assert_never(better)
 
     @staticmethod
     def badge(delta: float, delta_text: str, delta_format: str = ".15g") -> str:

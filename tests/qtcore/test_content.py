@@ -35,6 +35,7 @@ from composeui.core.reactivity import start_reactions
 from composeui.core.registry import RendererType
 from composeui.core.reload import load_reloaded_state, save_reloaded_state
 from composeui.core.view import (
+    Better,
     ImageView,
     LabelView,
     LogType,
@@ -693,7 +694,7 @@ def test_a_system_notification_goes_to_the_desktop_only_while_the_app_is_behind(
     assert not tray.isVisible()
 
 
-def test_a_metric_shows_its_value_large_and_its_change_as_a_badge_colored_by_sign(
+def test_a_metric_shows_its_value_large_and_its_change_as_a_badge_colored_by_its_better_way(
     qtbot: QtBot,
 ) -> None:
     view = JobsMainView()
@@ -728,6 +729,21 @@ def test_a_metric_shows_its_value_large_and_its_change_as_a_badge_colored_by_sig
     fall_from_pandas: Any = np.float64(-1.5)  # numpy 2.0's stubs don't make it a float
     view.summary.failed.delta = fall_from_pandas
     assert failed.badge.text() == "↓ 1.5"
+
+    # fewer jobs running is better: the fall turns green, the color of a rise
+    view.summary.running.better = Better.LOWER
+    running.badge.ensurePolished()
+    assert running.badge.palette().color(running.badge.foregroundRole()) == rise
+    # its next changes keep the way: a rise turns red
+    view.summary.running.delta = 2
+    view.summary.running.delta_text = "today"
+    view.summary.running.delta_format = ".1f"
+    running.badge.ensurePolished()
+    assert running.badge.text() == "↑ 2.0 today"
+    assert running.badge.palette().color(running.badge.foregroundRole()) == fall
+    view.summary.running.better = Better.NEITHER
+    running.badge.ensurePolished()
+    assert running.badge.palette().color(running.badge.foregroundRole()) not in (rise, fall)
 
 
 def _png(size: tuple[int, int], color: str = "red") -> bytes:

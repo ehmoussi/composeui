@@ -30,11 +30,11 @@ class ComposeMetric(Vertical):
     ComposeMetric > .metric--badge {
         padding: 0 1;
         background: $surface-lighten-1;
-        &.-rise {
+        &.-good {
             color: $text-success;
             background: $success-muted;
         }
-        &.-fall {
+        &.-bad {
             color: $text-error;
             background: $error-muted;
         }
@@ -55,8 +55,8 @@ class ComposeMetric(Vertical):
         yield self.badge
 
     def set_delta(self, badge: str, sign: int) -> None:
-        """Show `badge`, colored by the `sign` of its change; an empty one hides it."""
+        """Show `badge`, green for a `sign` of 1, red for -1, gray for 0; an empty one hides it."""
         self.badge.update(badge)
         self.badge.display = badge != ""
-        self.badge.set_class(sign > 0, "-rise")
-        self.badge.set_class(sign < 0, "-fall")
+        self.badge.set_class(sign > 0, "-good")
+        self.badge.set_class(sign < 0, "-bad")

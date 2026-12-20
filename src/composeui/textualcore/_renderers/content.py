@@ -40,6 +40,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from composeui.core.view import Better
+
 
 class LabelViewLike(ViewLike, Protocol):
     text: str
@@ -315,6 +317,7 @@ class MetricViewLike(ViewLike, Protocol):
     delta: float | None
     delta_text: str
     delta_format: str
+    better: Better
 
 
 class TextualMetricRenderer(TextualWidgetRenderer[MetricViewLike, ComposeMetric]):
@@ -327,6 +330,7 @@ class TextualMetricRenderer(TextualWidgetRenderer[MetricViewLike, ComposeMetric]
                 "delta": self._refresh_delta,
                 "delta_text": self._refresh_delta_text,
                 "delta_format": self._refresh_delta_format,
+                "better": self._refresh_better,
             }
         )
 
@@ -348,30 +352,48 @@ class TextualMetricRenderer(TextualWidgetRenderer[MetricViewLike, ComposeMetric]
         view: MetricViewLike, rendered_object: ComposeMetric, value: float | None
     ) -> None:
         TextualMetricRenderer._show_badge(
-            rendered_object, value, view.delta_text, view.delta_format
+            rendered_object, value, view.delta_text, view.delta_format, view.better
         )
 
     @staticmethod
     def _refresh_delta_text(
         view: MetricViewLike, rendered_object: ComposeMetric, value: str
     ) -> None:
-        TextualMetricRenderer._show_badge(rendered_object, view.delta, value, view.delta_format)
+        TextualMetricRenderer._show_badge(
+            rendered_object, view.delta, value, view.delta_format, view.better
+        )
 
     @staticmethod
     def _refresh_delta_format(
         view: MetricViewLike, rendered_object: ComposeMetric, value: str
     ) -> None:
-        TextualMetricRenderer._show_badge(rendered_object, view.delta, view.delta_text, value)
+        TextualMetricRenderer._show_badge(
+            rendered_object, view.delta, view.delta_text, value, view.better
+        )
+
+    @staticmethod
+    def _refresh_better(
+        view: MetricViewLike, rendered_object: ComposeMetric, value: Better
+    ) -> None:
+        TextualMetricRenderer._show_badge(
+            rendered_object, view.delta, view.delta_text, view.delta_format, value
+        )
 
     @staticmethod
     def _show_badge(
-        rendered_object: ComposeMetric, delta: float | None, delta_text: str, delta_format: str
+        rendered_object: ComposeMetric,
+        delta: float | None,
+        delta_text: str,
+        delta_format: str,
+        better: Better,
     ) -> None:
         if delta is None:
             rendered_object.set_delta("", 0)
         else:
-            sign = int(delta > 0) - int(delta < 0)
-            rendered_object.set_delta(MetricView.badge(delta, delta_text, delta_format), sign)
+            rendered_object.set_delta(
+                MetricView.badge(delta, delta_text, delta_format),
+                MetricView.badge_sign(delta, better),
+            )
 
 
 class LogViewLike(ViewLike, Protocol):

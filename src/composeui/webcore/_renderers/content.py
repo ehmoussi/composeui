@@ -49,6 +49,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from composeui.core.translation import TranslatedText
+    from composeui.core.view import Better
 
 
 class MetricViewLike(ViewLike, Protocol):
@@ -57,10 +58,11 @@ class MetricViewLike(ViewLike, Protocol):
     delta: float | None
     delta_text: str
     delta_format: str
+    better: Better
 
 
 class WebMetricRenderer(WebRenderer[MetricViewLike]):
-    """A daisyUI stat: its label, its value, and its change as a badge colored by its sign."""
+    """A daisyUI stat: its label, its value, and its change as a badge colored by `better`."""
 
     _role = "metric"
 
@@ -73,6 +75,7 @@ class WebMetricRenderer(WebRenderer[MetricViewLike]):
                 "delta": self._mark_dirty,
                 "delta_text": self._mark_dirty,
                 "delta_format": self._mark_dirty,
+                "better": self._mark_dirty,
             }
         )
 
@@ -81,7 +84,8 @@ class WebMetricRenderer(WebRenderer[MetricViewLike]):
         delta = self._view.delta
         badge = ""
         if delta is not None:
-            color = "badge-success" if delta > 0 else "badge-error" if delta < 0 else "badge-ghost"
+            sign = MetricView.badge_sign(delta, self._view.better)
+            color = "badge-success" if sign > 0 else "badge-error" if sign < 0 else "badge-ghost"
             text = MetricView.badge(delta, self._view.delta_text, self._view.delta_format)
             badge = Html(
                 '<div class="stat-desc"><span class="badge badge-soft {}">{}</span></div>'
