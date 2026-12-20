@@ -31,7 +31,8 @@ from composeui.core.view import (
 )
 
 if TYPE_CHECKING:
-    from decimal import Decimal
+    # for typing only: `_OddView` needs a type that its field can't read at run time
+    from decimal import Decimal  # noqa: TC004
 
     import pytest
 

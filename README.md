@@ -80,28 +80,31 @@ A minimal window with a text input. As you type your name, the status bar greets
 ```python
 from attrs import Factory
 
-from composeui.core.view import InputView, MainView, define_view
+import composeui as cui
 
 
-@define_view
-class GreetingInputView(InputView):
+@cui.define_view
+class GreetingInputView(cui.InputView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.placeholder = "Type your name..."
         self.text_edited.connect(self._on_name_changed)
 
     # `main_view` is injected automatically because it's a requested parameter.
-    def _on_name_changed(self, text: str, *, main_view: MainView) -> None:
+    def _on_name_changed(self, text: str, *, main_view: cui.MainView) -> None:
         main_view.status_bar.show_message(f"Hello, {text}!" if text else "")
 
 
-@define_view
-class HelloMainView(MainView):
+@cui.define_view
+class HelloMainView(cui.MainView):
     app_title = "Hello ComposeUI"
     extension = ".hello"  # the file type of its studies, which the File menu saves
 
     greeting: GreetingInputView = Factory(GreetingInputView)
 ```
+
+`import composeui as cui` gives every name that an app uses, such as `cui.InputView` and
+`cui.run`.
 
 Save it as `hello.py`, and run it with one of the backends. Each backend needs its extra:
 

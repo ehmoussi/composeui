@@ -261,7 +261,9 @@ docs/            # user guide, examples guide, technical guide; Sphinx site (con
 - The public API is the `__all__` of each `composeui.core` module: the API reference shows
   only it, and `tests/test_docs.py` checks that the docs and examples import nothing else.
   Add a name that apps use to it. The other names, also those the backends import, can
-  change in any release.
+  change in any release. `composeui/__init__.py` gives the names of the modules that apps
+  use, for `import composeui as cui`: a new such module goes there too
+  (`tests/test_package.py`). The user guide writes `cui.<name>`.
 - Match the existing comment density: brief docstrings, comments explain *why*.
 
 ## Plan before you change the code
@@ -416,7 +418,7 @@ document owns what, and the checks.
   the user guide's "Core concepts" and "Building views", then "Where to start" in the
   examples guide. Introduce a name before an example uses it, or link to its section. When
   the quickstart changes, run `make screenshots EXAMPLES=quickstart`.
-- **Run every code example that you change.** Check each name against `composeui.core`, and
+- **Run every code example that you change.** Check each name against `composeui.__all__`, and
   run the example with `uv run python` in a scratch directory. `tests/test_docs.py` checks
   the imports of every example, and runs each example that defines every name it uses (one
   that defines `test_` functions, under pytest).

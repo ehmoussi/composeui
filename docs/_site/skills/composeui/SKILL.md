@@ -45,23 +45,22 @@ and download it again each time that the app moves to a new commit.
 ```python
 from attrs import Factory
 
-from composeui.core.application import run
-from composeui.core.view import InputView, MainView, define_view
+import composeui as cui
 
 
-@define_view
-class GreetingInputView(InputView):
+@cui.define_view
+class GreetingInputView(cui.InputView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.placeholder = "Type your name..."
         self.text_edited.connect(self._on_name_changed)
 
-    def _on_name_changed(self, text: str, *, main_view: MainView) -> None:
+    def _on_name_changed(self, text: str, *, main_view: cui.MainView) -> None:
         main_view.status_bar.show_message(f"Hello, {text}!" if text else "")
 
 
-@define_view
-class HelloMainView(MainView):
+@cui.define_view
+class HelloMainView(cui.MainView):
     app_title = "Hello ComposeUI"
     extension = ".hello"
 
@@ -69,7 +68,7 @@ class HelloMainView(MainView):
 
 
 if __name__ == "__main__":
-    run(HelloMainView)
+    cui.run(HelloMainView)
 ```
 
 Run it with `composeui run app.py`, which reloads on a change, or with `python app.py`. The web
@@ -98,8 +97,9 @@ feature. An app often builds by hand what a view already does, such as a navigat
 
 1. **Know the version.** Check the installed version, or the commit that the app pins (see
    above). Answer for that version.
-2. **Search the public names.** The public API is the `__all__` of each `composeui.core`
-   module: `python -c "import composeui.core.view as m; print(m.__all__)"`. Read the
+2. **Search the public names.** The public API is the `__all__` of each module of
+   `composeui.core`. `composeui` holds the names of the modules that apps use:
+   `python -c "import composeui; print(composeui.__all__)"`. Read the
    docstring and the signature of a candidate with `help(...)`. A name outside `__all__`
    can change in any release.
 3. **Read the documentation of the need.** The widget catalog lists each view and its
@@ -149,11 +149,14 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
 
 ## Rules
 
-- **Import views, signals, and `run` from `composeui.core`.** Never import `PySide6`,
-  Textual, or Starlette in the app's views: the same views must run on every backend.
-  Use `qtpy` if the app needs Qt itself. To adapt a view to the backend, ask
-  `renders(MapView)`, or `current_backend()`, from `composeui.core.application` as the
-  views are built.
+- **Import the API once, with `import composeui as cui`,** and write `cui.FormView`,
+  `cui.run`, `@cui.define_view`. Each name is also in its module of `composeui.core`, as the
+  API reference shows. The example apps import the names from those modules: the objects
+  are the same.
+- **Never import `PySide6`, Textual, or Starlette in the app's views:** the same views must
+  run on every backend. Use `qtpy` if the app needs Qt itself. To adapt a view to the
+  backend, ask `cui.renders(cui.MapView)`, or `cui.current_backend()`, as the views are
+  built.
 - **Decorate every view class with `@define_view`,** and give it typed fields. Fields are
   keyword-only. A class variable such as `app_title`, `extension`, `align`, or `width`
   configures the class and is not state.
@@ -469,7 +472,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   again from the model after a load. Qt and the web draw it, Textual doesn't.
   See https://ehmoussi.github.io/composeui/user-guide/meshes.html
 - **Mark user-visible text for translation** with `T("...")` or `self.tr("...")`
-  (`T` is in `composeui.core.view`). Join translated text with `join_text(separator, parts)`,
+  (`cui.T`). Join translated text with `join_text(separator, parts)`,
   not `str.join`, whose result stays in its language.
   See https://ehmoussi.github.io/composeui/user-guide/translation.html
 - **Show a failure with `main_view.notify(message, LogType.ERROR)`**, not the status bar,
@@ -519,7 +522,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   https://ehmoussi.github.io/composeui/user-guide.html
 - Complete apps to copy from: the examples guide,
   https://ehmoussi.github.io/composeui/examples-guide.html
-- Public names: the `__all__` of each `composeui.core` module (see
+- Public names: the `__all__` of each `composeui.core` module, and of `composeui` for the
+  modules that apps use (see
   "Find what ComposeUI already has")
 - Exact signatures: the API reference, https://ehmoussi.github.io/composeui/api/index.html
 - What changed in each release: the changelog,

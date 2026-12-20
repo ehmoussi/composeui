@@ -113,6 +113,10 @@ Ask of each piece of code: how many times does it run, and on how much data?
 - **Import heavy modules when they are used.** `composeui.core` imports no backend, and a
   backend loads a renderer's toolkit only when a view needs it, as `maprenderer.py` does. A
   module-level import of NumPy, pandas, VTK or a toolkit adds to every app's start.
+  `import composeui` loads each module of `composeui.core` that apps use: a module-level
+  import in one of them adds to the start of every app. The frame helpers import Narwhals
+  (about 85 ms) in their functions, and `open_csv_url` imports `urllib.request` (about 10 ms):
+  `tests/test_package.py` checks both.
 - **Do no work at import.** Reading a file or building a large table at module level runs
   before the window shows.
 

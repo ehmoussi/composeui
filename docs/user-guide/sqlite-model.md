@@ -9,13 +9,7 @@ a copy of their own, which the study saves and opens.
 ```python
 import attrs
 
-from composeui.core.sqlitemodel import (
-    DatabaseModel,
-    SqliteDatabase,
-    SqliteTable,
-    per_session,
-    table,
-)
+import composeui as cui
 
 
 @attrs.define
@@ -24,7 +18,7 @@ class Run:
     radius: float
 
 
-class Runs(SqliteTable):
+class Runs(cui.SqliteTable):
     create = "CREATE TABLE run(id INTEGER PRIMARY KEY, radius REAL NOT NULL);"
 
     def add(self, radius: float) -> None:
@@ -35,12 +29,12 @@ class Runs(SqliteTable):
         return self.fetch(Run, "SELECT * FROM run WHERE radius > ?", (radius,))
 
 
-class PipeDatabase(SqliteDatabase):
-    runs = table(Runs)
+class PipeDatabase(cui.SqliteDatabase):
+    runs = cui.table(Runs)
 
 
-class PipeModel(DatabaseModel):
-    study = per_session(PipeDatabase)
+class PipeModel(cui.DatabaseModel):
+    study = cui.per_session(PipeDatabase)
 ```
 
 Give the model to the app:
@@ -146,7 +140,7 @@ tables through the database (`model.study.runs.add(...)`).
   writes, so a canceled job never writes into the next study:
 
   ```python
-  def sweep(job: Job[int], model: PipeModel, radii: list[float]) -> int:  # in its thread
+  def sweep(job: cui.Job[int], model: PipeModel, radii: list[float]) -> int:  # in its thread
       for count, radius in enumerate(radii):
           with model.study.runs.connection():
               if job.is_canceled:
@@ -182,17 +176,10 @@ every user reads and writes, such as the customers of a CRM, goes in a database 
 ```python
 from pathlib import Path
 
-from composeui.core.sqlitemodel import (
-    DatabaseModel,
-    SqliteDatabase,
-    SqliteTable,
-    per_session,
-    shared,
-    table,
-)
+import composeui as cui
 
 
-class Customers(SqliteTable):
+class Customers(cui.SqliteTable):
     create = "CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL);"
 
     def add(self, name: str) -> None:
@@ -203,21 +190,21 @@ class Customers(SqliteTable):
         return self.fetch_column("SELECT name FROM customer ORDER BY id")
 
 
-class Notes(SqliteTable):
+class Notes(cui.SqliteTable):
     create = "CREATE TABLE note(text TEXT NOT NULL);"
 
 
-class Study(SqliteDatabase):
-    notes = table(Notes)
+class Study(cui.SqliteDatabase):
+    notes = cui.table(Notes)
 
 
-class Crm(SqliteDatabase):
-    customers = table(Customers)
+class Crm(cui.SqliteDatabase):
+    customers = cui.table(Customers)
 
 
-class CrmModel(DatabaseModel):
-    study = per_session(Study)  # each user's own, saved in the study
-    crm = shared(Crm, location=Path("crm.sqlite"))  # one for every user, kept in a file
+class CrmModel(cui.DatabaseModel):
+    study = cui.per_session(Study)  # each user's own, saved in the study
+    crm = cui.shared(Crm, location=Path("crm.sqlite"))  # one for every user, kept in a file
 
 
 alice, bob = CrmModel(), CrmModel()  # two sessions' models
@@ -282,24 +269,24 @@ its rows in `fill`. With `read_only=True`, the sessions only read it:
 ```python
 import contextlib
 
-from composeui.core.jobs import Job
+import composeui as cui
 
 DATA_URL = "https://example.org/pickups.csv.gz"
 
 
-class Pickups(SqliteDatabase):
-    rows = table(PickupsTable)  # a CSVSqliteTable
+class Pickups(cui.SqliteDatabase):
+    rows = cui.table(PickupsTable)  # a CSVSqliteTable
 
-    def fill(self, job: Job[None, int]) -> None:  # once, in a thread of its own
+    def fill(self, job: cui.Job[None, int]) -> None:  # once, in a thread of its own
         with contextlib.closing(self.rows.fill_from_url(DATA_URL)) as batches:
             for count in batches:
                 job.report_progress(count)
 
 
-class PickupsModel(DatabaseModel):
-    pickups = shared(Pickups, read_only=True)
+class PickupsModel(cui.DatabaseModel):
+    pickups = cui.shared(Pickups, read_only=True)
 
-    def load(self, job: Job[list[int], int]) -> list[int]:  # a task's function
+    def load(self, job: cui.Job[list[int], int]) -> list[int]:  # a task's function
         self.pickups.ready(job)  # the first session fills it, the others wait
         return self.pickups.rows.by_hour()
 ```
@@ -338,25 +325,16 @@ in the database:
 ```python
 from pathlib import Path
 
-from composeui.core.application import WebSettings, run
-from composeui.core.client import User
-from composeui.core.sqlitemodel import (
-    DatabaseModel,
-    SqliteDatabase,
-    SqliteTable,
-    shared,
-    table,
-)
-from composeui.core.view import MainView, define_view
+import composeui as cui
 
 
-class Users(SqliteTable):
+class Users(cui.SqliteTable):
     create = (
         "CREATE TABLE app_user(id TEXT PRIMARY KEY, name TEXT, email TEXT,"
         " last_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);"
     )
 
-    def record(self, user: User) -> None:
+    def record(self, user: cui.User) -> None:
         """Add the user, or update their name, their email and the time of their last session."""
         with self.connection() as db:
             db.execute(
@@ -367,16 +345,16 @@ class Users(SqliteTable):
             )
 
 
-class AppData(SqliteDatabase):
-    users = table(Users)
+class AppData(cui.SqliteDatabase):
+    users = cui.table(Users)
 
 
-class AppModel(DatabaseModel):
-    data = shared(AppData, location=Path("app.sqlite"))
+class AppModel(cui.DatabaseModel):
+    data = cui.shared(AppData, location=Path("app.sqlite"))
 
 
-@define_view
-class AppView(MainView):
+@cui.define_view
+class AppView(cui.MainView):
     pass
 
 
@@ -386,11 +364,11 @@ def setup_model(main_view: AppView, model: AppModel) -> None:
 
 
 if __name__ == "__main__":
-    run(
+    cui.run(
         AppView,
         build_model=AppModel,
         setup_model=setup_model,
-        web_settings=WebSettings(
+        web_settings=cui.WebSettings(
             user_header="Remote-User",
             user_name_header="Remote-Name",
             user_email_header="Remote-Email",

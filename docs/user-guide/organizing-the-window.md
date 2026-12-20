@@ -21,25 +21,25 @@ The view fields of a page are its content, laid out in a column:
 ```python
 from attrs import Factory
 
-from composeui.core.view import MainView, PageView, Router, TableView, child, define_view
+import composeui as cui
 
 
-@define_view
-class ResultsPage(PageView):
+@cui.define_view
+class ResultsPage(cui.PageView):
     route = "results"
     page_title = "Results"
 
-    summary: TableView = child(TableView, headers=["Pipe", "Radius"])
+    summary: cui.TableView = cui.child(cui.TableView, headers=["Pipe", "Radius"])
 
 
-@define_view
-class Pages(Router):
+@cui.define_view
+class Pages(cui.Router):
     form: FormPage = Factory(FormPage)  # another PageView; the first one shows at first
     results: ResultsPage = Factory(ResultsPage)
 
 
-@define_view
-class AppMainView(MainView):
+@cui.define_view
+class AppMainView(cui.MainView):
     pages: Pages = Factory(Pages)
 ```
 
@@ -101,23 +101,23 @@ A `LinkView` is a link to a page, with its `text`, its `route`, and its `query`.
 the page, then emits `clicked`. A link without a route only emits `clicked`, as a button does.
 
 ```python
-from composeui.core.view import LabelView, LinkView, PageView, child, define_view
+import composeui as cui
 
 
-@define_view
-class RunsPage(PageView):
+@cui.define_view
+class RunsPage(cui.PageView):
     route = "runs"
     page_title = "Runs"
 
-    latest: LinkView = child(LinkView, text="Run 42", route="run", query={"run": "42"})
+    latest: cui.LinkView = cui.child(cui.LinkView, text="Run 42", route="run", query={"run": "42"})
 
 
-@define_view
-class RunPage(PageView):
+@cui.define_view
+class RunPage(cui.PageView):
     route = "run"
     page_title = "Run"
 
-    shown: LabelView = child(LabelView)
+    shown: cui.LabelView = cui.child(cui.LabelView)
 
 
 def show_run(main_view: AppMainView) -> None:  # connected to `pages.route_changed`
@@ -150,9 +150,9 @@ Each crumb but the last is a link: a click shows its page, then `crumb_clicked` 
 crumb's index. The last crumb is the page shown, and is never a link.
 
 ```python
-from composeui.core.view import BreadcrumbView, Crumb
+import composeui as cui
 
-trail.crumbs = (Crumb("Runs", route="runs"), Crumb("Run 42"))  # `trail` is a BreadcrumbView
+trail.crumbs = (cui.Crumb("Runs", route="runs"), cui.Crumb("Run 42"))  # `trail` is a BreadcrumbView
 ```
 
 Qt shows the crumbs in a `QLabel`, Textual in a row, and the web in a `<nav>` that a screen reader
@@ -172,24 +172,24 @@ On the web, the page shown sets how wide the content grows. A subclass sets its 
 | ![A narrow page leaves space on both sides of its views](../images/guide/narrow-page-web.png) | ![A wide page gives its views more room](../images/guide/wide-page-web.png) | ![A full-width page extends its views to the sides of the window](../images/guide/full-page-web.png) |
 
 ```python
-from composeui.core.view import PageWidth
+import composeui as cui
 
 
-@define_view
-class ResultsPage(PageView):
+@cui.define_view
+class ResultsPage(cui.PageView):
     route = "results"
-    width = PageWidth.WIDE
+    width = cui.PageWidth.WIDE
 ```
 
 An app without pages sets `width` on its `MainView` subclass:
 
 ```python
-from composeui.core.view import MainView, PageWidth, define_view
+import composeui as cui
 
 
-@define_view
-class WideMainView(MainView):
-    width = PageWidth.WIDE
+@cui.define_view
+class WideMainView(cui.MainView):
+    width = cui.PageWidth.WIDE
 ```
 
 The `width` of the main view is the default of its pages, `NARROW` unless it sets one. A
@@ -206,26 +206,26 @@ content. A page whose sections are cards of their own, such as a home page, sets
 with `Frame(card=True)` is a card (see [Frame a layout](building-views.md#frame-a-layout)):
 
 ```python
-from composeui.core.view import Frame, PageView, VerticalView, child, define_view
+import composeui as cui
 
 
-@define_view
-class NewStudyView(VerticalView):
+@cui.define_view
+class NewStudyView(cui.VerticalView):
     pass
 
 
-@define_view
-class StudiesView(VerticalView):
+@cui.define_view
+class StudiesView(cui.VerticalView):
     pass
 
 
-@define_view
-class HomePage(PageView):
+@cui.define_view
+class HomePage(cui.PageView):
     route = "home"
     has_card = False
 
-    new_study: NewStudyView = child(NewStudyView, frame=Frame(title="New study", card=True))
-    studies: StudiesView = child(StudiesView, frame=Frame(title="My studies", card=True))
+    new_study: NewStudyView = cui.child(NewStudyView, frame=cui.Frame(title="New study", card=True))
+    studies: StudiesView = cui.child(StudiesView, frame=cui.Frame(title="My studies", card=True))
 ```
 
 The card comes back when the user goes to a page that has one. An app without pages sets
@@ -260,18 +260,18 @@ example the details of a record and its history. Its `TabPage` fields are the ta
 order. Each tab shows its `title` and has its view fields as its content, in a column:
 
 ```python
-from composeui.core.view import LabelView, TabPage, TabView, child, define_view
+import composeui as cui
 
 
-@define_view
-class DetailsTab(TabPage):
-    length: LabelView = child(LabelView, text="Length: 12 m")
+@cui.define_view
+class DetailsTab(cui.TabPage):
+    length: cui.LabelView = cui.child(cui.LabelView, text="Length: 12 m")
 
 
-@define_view
-class PipeTabs(TabView):
-    details: DetailsTab = child(DetailsTab, title="Details")
-    history: HistoryTab = child(HistoryTab, title="History")  # another TabPage
+@cui.define_view
+class PipeTabs(cui.TabView):
+    details: DetailsTab = cui.child(DetailsTab, title="Details")
+    history: HistoryTab = cui.child(HistoryTab, title="History")  # another TabPage
 ```
 
 | Qt | Textual | Web |
@@ -312,13 +312,13 @@ a `HorizontalView`:
 ```python
 import attrs
 
-from composeui.core.view import STRETCH, SplitterView, define_view
+import composeui as cui
 
 
-@define_view
-class StudySplitter(SplitterView):
+@cui.define_view
+class StudySplitter(cui.SplitterView):
     study: StudyTree = attrs.Factory(StudyTree)  # a TreeView
-    result: ResultTabs = attrs.field(factory=ResultTabs, metadata={STRETCH: 3})
+    result: ResultTabs = attrs.field(factory=ResultTabs, metadata={cui.STRETCH: 3})
 ```
 
 | Qt | Desktop web | Narrow web |
@@ -349,14 +349,14 @@ A subclass that sets `orientation` to `Orientation.VERTICAL` lays out its panes 
 the other instead. The panes then share its height, for example a chart above its table:
 
 ```python
-from composeui.core.view import Orientation
+import composeui as cui
 
 
-@define_view
-class ResultSplitter(SplitterView):
-    orientation = Orientation.VERTICAL
+@cui.define_view
+class ResultSplitter(cui.SplitterView):
+    orientation = cui.Orientation.VERTICAL
 
-    chart: CurveChart = attrs.field(factory=CurveChart, metadata={STRETCH: 2})  # a ChartView
+    chart: CurveChart = attrs.field(factory=CurveChart, metadata={cui.STRETCH: 2})  # a ChartView
     measurements: Measurements = attrs.Factory(Measurements)  # a TableView
 ```
 
@@ -379,17 +379,17 @@ builds the view of a record. Set `items` to the records, for example the model's
 them:
 
 ```python
-from composeui.core.view import ExpanderView, LabelView, ListView, View, child, define_view
+import composeui as cui
 
 
-@define_view
-class PipeExpander(ExpanderView):
-    length: LabelView = child(LabelView)
+@cui.define_view
+class PipeExpander(cui.ExpanderView):
+    length: cui.LabelView = cui.child(cui.LabelView)
 
 
-@define_view
-class PipeList(ListView[Pipe]):  # Pipe: an attrs record
-    def build_item(self, item: Pipe) -> View:
+@cui.define_view
+class PipeList(cui.ListView[Pipe]):  # Pipe: an attrs record
+    def build_item(self, item: Pipe) -> cui.View:
         view = PipeExpander(title=item.name)
         self.update_item(view, item)
         return view
@@ -397,7 +397,7 @@ class PipeList(ListView[Pipe]):  # Pipe: an attrs record
     def item_key(self, item: Pipe) -> str:
         return item.name
 
-    def update_item(self, view: View, item: Pipe) -> bool:
+    def update_item(self, view: cui.View, item: Pipe) -> bool:
         view.length.text = f"Length: {item.length:g} m"
         return True
 ```
@@ -438,12 +438,12 @@ Make the menu a field of the main view:
 ```python
 from attrs import Factory
 
-from composeui.core.view import ActionView, MainView, Menu, define_view
+import composeui as cui
 
 
-@define_view
-class PipeMenu(Menu):
-    reset_dimensions: ActionView = Factory(ActionView)
+@cui.define_view
+class PipeMenu(cui.Menu):
+    reset_dimensions: cui.ActionView = Factory(cui.ActionView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -452,8 +452,8 @@ class PipeMenu(Menu):
         self.reset_dimensions.shortcut = "Ctrl+r"
 
 
-@define_view
-class AppMainView(MainView):
+@cui.define_view
+class AppMainView(cui.MainView):
     pipe_menu: PipeMenu = Factory(PipeMenu)
 
     def __attrs_post_init__(self) -> None:
@@ -495,21 +495,14 @@ as a `ButtonView`:
 ```python
 from attrs import Factory
 
-from composeui.core.view import (
-    ActionView,
-    ButtonView,
-    HorizontalView,
-    MenuButtonView,
-    SeparatorAction,
-    define_view,
-)
+import composeui as cui
 
 
-@define_view
-class MoreButton(MenuButtonView):
-    reload: ActionView = Factory(ActionView)
-    separator: SeparatorAction = Factory(SeparatorAction)
-    profiles: ActionView = Factory(ActionView)
+@cui.define_view
+class MoreButton(cui.MenuButtonView):
+    reload: cui.ActionView = Factory(cui.ActionView)
+    separator: cui.SeparatorAction = Factory(cui.SeparatorAction)
+    profiles: cui.ActionView = Factory(cui.ActionView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -518,9 +511,9 @@ class MoreButton(MenuButtonView):
         self.profiles.text = "Save or load profiles"
 
 
-@define_view
-class StudyActions(HorizontalView):
-    export: ButtonView = Factory(ButtonView)
+@cui.define_view
+class StudyActions(cui.HorizontalView):
+    export: cui.ButtonView = Factory(cui.ButtonView)
     more: MoreButton = Factory(MoreButton)
 ```
 
@@ -548,12 +541,12 @@ field of the main view:
 ```python
 from attrs import Factory
 
-from composeui.core.view import ActionView, MainView, ToolBar, define_view
+import composeui as cui
 
 
-@define_view
-class RunToolBar(ToolBar):
-    run: ActionView = Factory(ActionView)
+@cui.define_view
+class RunToolBar(cui.ToolBar):
+    run: cui.ActionView = Factory(cui.ActionView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -562,8 +555,8 @@ class RunToolBar(ToolBar):
         self.run.shortcut = "Ctrl+r"
 
 
-@define_view
-class AppMainView(MainView):
+@cui.define_view
+class AppMainView(cui.MainView):
     toolbar: RunToolBar = Factory(RunToolBar)
 ```
 
@@ -593,20 +586,13 @@ group's `ActionView` fields are its buttons. Make the ribbon a field of the main
 ```python
 from attrs import Factory
 
-from composeui.core.view import (
-    ActionView,
-    MainView,
-    Ribbon,
-    RibbonGroup,
-    RibbonTab,
-    define_view,
-)
+import composeui as cui
 
 
-@define_view
-class StudyGroup(RibbonGroup):
-    new_study: ActionView = Factory(ActionView)
-    check: ActionView = Factory(ActionView)
+@cui.define_view
+class StudyGroup(cui.RibbonGroup):
+    new_study: cui.ActionView = Factory(cui.ActionView)
+    check: cui.ActionView = Factory(cui.ActionView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -617,9 +603,9 @@ class StudyGroup(RibbonGroup):
         self.check.icon = "icons/check.svg"
 
 
-@define_view
-class GeometryGroup(RibbonGroup):
-    mesh: ActionView = Factory(ActionView)
+@cui.define_view
+class GeometryGroup(cui.RibbonGroup):
+    mesh: cui.ActionView = Factory(cui.ActionView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -628,8 +614,8 @@ class GeometryGroup(RibbonGroup):
         self.mesh.icon = "icons/mesh.svg"
 
 
-@define_view
-class ProjectTab(RibbonTab):
+@cui.define_view
+class ProjectTab(cui.RibbonTab):
     study: StudyGroup = Factory(StudyGroup)
     geometry: GeometryGroup = Factory(GeometryGroup)
 
@@ -638,9 +624,9 @@ class ProjectTab(RibbonTab):
         self.title = "Project"
 
 
-@define_view
-class RunGroup(RibbonGroup):
-    run: ActionView = Factory(ActionView)
+@cui.define_view
+class RunGroup(cui.RibbonGroup):
+    run: cui.ActionView = Factory(cui.ActionView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -650,8 +636,8 @@ class RunGroup(RibbonGroup):
         self.run.shortcut = "Ctrl+r"
 
 
-@define_view
-class ComputeTab(RibbonTab):
+@cui.define_view
+class ComputeTab(cui.RibbonTab):
     run: RunGroup = Factory(RunGroup)
 
     def __attrs_post_init__(self) -> None:
@@ -659,14 +645,14 @@ class ComputeTab(RibbonTab):
         self.title = "Compute"
 
 
-@define_view
-class AppRibbon(Ribbon):
+@cui.define_view
+class AppRibbon(cui.Ribbon):
     project: ProjectTab = Factory(ProjectTab)
     compute: ComputeTab = Factory(ComputeTab)
 
 
-@define_view
-class AppMainView(MainView):
+@cui.define_view
+class AppMainView(cui.MainView):
     ribbon: AppRibbon = Factory(AppRibbon)
 
     def __attrs_post_init__(self) -> None:
@@ -716,18 +702,18 @@ field of the main view, not of its router:
 ```python
 from attrs import Factory
 
-from composeui.core.view import ButtonView, MainView, SidebarView, child, define_view
+import composeui as cui
 
 
-@define_view
-class NewRecordSidebar(SidebarView):
+@cui.define_view
+class NewRecordSidebar(cui.SidebarView):
     form: NewRecordForm = Factory(NewRecordForm)  # a FormView
-    create: ButtonView = child(ButtonView, text="Create")
+    create: cui.ButtonView = cui.child(cui.ButtonView, text="Create")
 
 
-@define_view
-class AppMainView(MainView):
-    sidebar: NewRecordSidebar = child(NewRecordSidebar, title="New record")
+@cui.define_view
+class AppMainView(cui.MainView):
+    sidebar: NewRecordSidebar = cui.child(NewRecordSidebar, title="New record")
     pages: Pages = Factory(Pages)
 ```
 
@@ -766,53 +752,44 @@ toolbar. Set its `navigation` to `PageNavigation.SIDE_LIST`, and give each page 
 ```python
 from attrs import Factory
 
-from composeui.core.view import (
-    MainView,
-    PageNavigation,
-    PageView,
-    Router,
-    SidebarView,
-    TableView,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
-@define_view
-class InputsPage(PageView):
+@cui.define_view
+class InputsPage(cui.PageView):
     route = "inputs"
     page_title = "Inputs"
     page_section = "Study"
 
 
-@define_view
-class ResultsPage(PageView):
+@cui.define_view
+class ResultsPage(cui.PageView):
     route = "results"
     page_title = "Results"
     page_section = "Analysis"
 
-    summary: TableView = child(TableView, headers=["Pipe", "Radius"])
+    summary: cui.TableView = cui.child(cui.TableView, headers=["Pipe", "Radius"])
 
 
-@define_view
-class ChartsPage(PageView):
+@cui.define_view
+class ChartsPage(cui.PageView):
     route = "charts"
     page_title = "Charts"
     page_section = "Analysis"
 
 
-@define_view
-class Pages(Router):
-    navigation = PageNavigation.SIDE_LIST
+@cui.define_view
+class Pages(cui.Router):
+    navigation = cui.PageNavigation.SIDE_LIST
 
     inputs: InputsPage = Factory(InputsPage)
     results: ResultsPage = Factory(ResultsPage)
     charts: ChartsPage = Factory(ChartsPage)
 
 
-@define_view
-class AppMainView(MainView):
-    sidebar: SidebarView = Factory(SidebarView)  # the list needs one
+@cui.define_view
+class AppMainView(cui.MainView):
+    sidebar: cui.SidebarView = Factory(cui.SidebarView)  # the list needs one
     pages: Pages = Factory(Pages)
 ```
 
@@ -852,22 +829,22 @@ Nothing waits for the answer, because a web request cannot wait. Connect to `acc
 ```python
 from attrs import Factory
 
-from composeui.core.view import DialogKind, DialogView, MainView, define_view
+import composeui as cui
 
 
-@define_view
-class ClearDialog(DialogView):
+@cui.define_view
+class ClearDialog(cui.DialogView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.kind = DialogKind.CONFIRM
+        self.kind = cui.DialogKind.CONFIRM
         self.title = "Clear the form"
         self.text = "Every field will be emptied."
         self.accept_text = "Clear"  # "OK" otherwise; the other button is `reject_text`
         self.is_destructive = True  # Enter rejects it
 
 
-@define_view
-class AppMainView(MainView):
+@cui.define_view
+class AppMainView(cui.MainView):
     confirm_clear: ClearDialog = Factory(ClearDialog)
 
     def __attrs_post_init__(self) -> None:
@@ -914,18 +891,16 @@ by default. For a form of your own, subclass `TypedFormDialogView[PipeForm]`:
 ```python
 from attrs import Factory
 
-from composeui.core.view import (
-    FormView, FormInputView, TypedFormDialogView, child, define_view,
-)
+import composeui as cui
 
 
-@define_view
-class PipeForm(FormView):
-    name: FormInputView = child(FormInputView, label="Name")
+@cui.define_view
+class PipeForm(cui.FormView):
+    name: cui.FormInputView = cui.child(cui.FormInputView, label="Name")
 
 
-@define_view
-class EditPipeDialog(TypedFormDialogView[PipeForm]):
+@cui.define_view
+class EditPipeDialog(cui.TypedFormDialogView[PipeForm]):
     form: PipeForm = Factory(PipeForm)
 
 
@@ -973,19 +948,17 @@ from. Use it when the dialog shows something other than a form. Subclass
 ```python
 from attrs import Factory
 
-from composeui.core.view import (
-    ButtonView, ContentDialogView, TableView, VerticalView, child, define_view,
-)
+import composeui as cui
 
 
-@define_view
-class FolderView(VerticalView):
-    up: ButtonView = child(ButtonView, text="Parent folder")
-    entries: TableView = child(TableView, headers=["Name"])
+@cui.define_view
+class FolderView(cui.VerticalView):
+    up: cui.ButtonView = cui.child(cui.ButtonView, text="Parent folder")
+    entries: cui.TableView = cui.child(cui.TableView, headers=["Name"])
 
 
-@define_view
-class OpenStudyDialog(ContentDialogView[FolderView]):
+@cui.define_view
+class OpenStudyDialog(cui.ContentDialogView[FolderView]):
     content: FolderView = Factory(FolderView)
 
     def __attrs_post_init__(self) -> None:
@@ -1041,20 +1014,18 @@ from typing import Optional
 
 from attrs import Factory
 
-from composeui.core.view import (
-    ContentDialogView, DialogButtonView, InputView, VerticalView, child, define_view,
-)
+import composeui as cui
 
 
-@define_view
-class SettingsPanel(VerticalView):
-    folder: InputView = child(InputView, text="results")
+@cui.define_view
+class SettingsPanel(cui.VerticalView):
+    folder: cui.InputView = cui.child(cui.InputView, text="results")
 
 
-@define_view
-class SettingsDialog(ContentDialogView[SettingsPanel]):
+@cui.define_view
+class SettingsDialog(cui.ContentDialogView[SettingsPanel]):
     content: SettingsPanel = Factory(SettingsPanel)
-    apply: DialogButtonView = child(DialogButtonView, text="Apply")
+    apply: cui.DialogButtonView = cui.child(cui.DialogButtonView, text="Apply")
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -1134,17 +1105,17 @@ the main view's `write_file`, which asks first:
 import functools
 from pathlib import Path
 
-from composeui.core.view import ButtonView, MainView, SavePathInputView, child, define_view
+import composeui as cui
 
 
 def write_report(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-@define_view
-class ReportMainView(MainView):
-    report: SavePathInputView = child(SavePathInputView, extensions={"Text": (".txt",)})
-    save: ButtonView = child(ButtonView, text="Save")
+@cui.define_view
+class ReportMainView(cui.MainView):
+    report: cui.SavePathInputView = cui.child(cui.SavePathInputView, extensions={"Text": (".txt",)})
+    save: cui.ButtonView = cui.child(cui.ButtonView, text="Save")
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()

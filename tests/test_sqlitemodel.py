@@ -123,16 +123,6 @@ def _save(app: ModelApplication[HelloMainView, Any], path: Path) -> None:
     app.main_view.file_menu.save.triggered.emit()
 
 
-def test_the_sqlite_model_does_not_import_narwhals() -> None:
-    """Narwhals takes about 80 ms to import: an app with a database but no frame doesn't pay."""
-    code = (
-        "import sys\n"
-        "import composeui.core.sqlitemodel\n"
-        "assert 'narwhals' not in sys.modules, 'the SQLite model imported narwhals'\n"
-    )
-    subprocess.run([sys.executable, "-c", code], check=True)  # noqa: S603 (a command the code builds, no user input)
-
-
 def test_a_committed_write_of_the_model_is_an_unsaved_change(app: App, tmp_path: Path) -> None:
     main_view = app.main_view
     main_view._mark_saved()  # noqa: SLF001 (as the app's start does)

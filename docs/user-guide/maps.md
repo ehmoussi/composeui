@@ -8,20 +8,20 @@ These sections cover the coordinates and the viewport, the points that carry dat
 what each backend draws.
 
 ```python
-from composeui.core.view import MainView, MapPoint, MapView, child, define_view
+import composeui as cui
 
 
-@define_view
-class PickupsMainView(MainView):
+@cui.define_view
+class PickupsMainView(cui.MainView):
     app_title = "Pickup locations"
     extension = ".pickups"
 
-    pickups: MapView = child(
-        MapView,
+    pickups: cui.MapView = cui.child(
+        cui.MapView,
         title="Pickup locations",
         points=[
-            MapPoint(latitude=40.74, longitude=-73.99),
-            MapPoint(latitude=40.72, longitude=-73.97),
+            cui.MapPoint(latitude=40.74, longitude=-73.99),
+            cui.MapPoint(latitude=40.72, longitude=-73.97),
         ],
     )
 ```
@@ -69,27 +69,26 @@ pointer is over the point. For example, color earthquakes by their depth, size t
 magnitude, and name their place, or color wind turbines by their availability.
 
 ```python
-from composeui.core.colorscale import ColorScale
-from composeui.core.view import MainView, MapMarker, MapView, child, define_view
+import composeui as cui
 
 
-@define_view
-class TurbinesMainView(MainView):
+@cui.define_view
+class TurbinesMainView(cui.MainView):
     app_title = "Wind farm"
     extension = ".farm"
 
-    turbines: MapView = child(
-        MapView,
+    turbines: cui.MapView = cui.child(
+        cui.MapView,
         title="Turbines",
         points=[
-            MapMarker(
+            cui.MapMarker(
                 latitude=52.4006, longitude=-0.9471, value=0.97, radius=6, text="Turbine 1: 97%"
             ),
-            MapMarker(
+            cui.MapMarker(
                 latitude=52.4026, longitude=-0.9495, value=0.91, radius=6, text="Turbine 2: 91%"
             ),
         ],
-        color_scale=ColorScale.sequential(low=0.9, high=1),
+        color_scale=cui.ColorScale.sequential(low=0.9, high=1),
         legend_title="Availability",
         value_format="{:.0%}",
     )

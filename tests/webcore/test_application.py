@@ -66,12 +66,12 @@ from tests.webcore.support import (
 )
 
 
-def test_the_web_application_imports_neither_narwhals_nor_the_sqlite_model() -> None:
-    """Narwhals and the SQLite model take about 100 ms to import: an app that uses them pays."""
+def test_the_web_application_imports_neither_narwhals_nor_urllib_request() -> None:
+    """Narwhals and urllib.request take about 95 ms to import: an app that uses them pays."""
     code = (
         "import sys\n"
         "import composeui.webcore.webapplication\n"
-        "loaded = [m for m in ('narwhals', 'composeui.core.sqlitemodel') if m in sys.modules]\n"
+        "loaded = [m for m in ('narwhals', 'urllib.request') if m in sys.modules]\n"
         "assert not loaded, f'the web application imported {loaded}'\n"
     )
     subprocess.run([sys.executable, "-c", code], check=True)  # noqa: S603 (a command the code builds, no user input)

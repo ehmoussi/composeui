@@ -46,7 +46,6 @@ from typing import (
     overload,
 )
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, build_opener, urlopen
 
 import attrs
 from typing_extensions import dataclass_transform, override
@@ -63,7 +62,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
     from http.client import HTTPMessage
     from typing import IO, NoReturn
-    from urllib.request import Request
+    from urllib.request import BaseHandler, Request
 
     from attrs import AttrsInstance
     from typing_extensions import TypeAlias, Unpack
@@ -472,27 +471,29 @@ class AllowedUrls:
             raise RefusedError(msg)
 
 
-class _CheckedRedirects(HTTPRedirectHandler):
-    """Check each redirect's address before its request is sent."""
+def _checked_redirects(allowed: AllowedUrls) -> BaseHandler:
+    """Give a handler that checks each redirect's address before its request is sent."""
+    # imported here: with ssl and http.client, it adds about 10 ms to an app's start
+    from urllib.request import HTTPRedirectHandler  # noqa: PLC0415
 
-    def __init__(self, allowed: AllowedUrls) -> None:
-        self._allowed = allowed
+    class CheckedRedirects(HTTPRedirectHandler):
+        @override
+        def redirect_request(
+            self,
+            req: Request,
+            fp: IO[bytes],
+            code: int,
+            msg: str,
+            headers: HTTPMessage,
+            newurl: str,
+        ) -> Request | None:
+            if not allowed.follows_redirects:
+                refusal = f"This address redirects to another: {newurl!r}"
+                raise RefusedError(refusal)
+            allowed.check(newurl)
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
 
-    @override
-    def redirect_request(
-        self,
-        req: Request,
-        fp: IO[bytes],
-        code: int,
-        msg: str,
-        headers: HTTPMessage,
-        newurl: str,
-    ) -> Request | None:
-        if not self._allowed.follows_redirects:
-            refusal = f"This address redirects to another: {newurl!r}"
-            raise RefusedError(refusal)
-        self._allowed.check(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+    return CheckedRedirects()
 
 
 @contextlib.contextmanager
@@ -519,10 +520,13 @@ def open_csv_url(
     if urlsplit(url).scheme not in {"http", "https", "file"}:
         msg = "CSV URLs must use http, https or file"
         raise ValueError(msg)
+    # imported here, as in `_checked_redirects`
+    from urllib.request import build_opener, urlopen  # noqa: PLC0415
+
     if allowed is None:
         opened = urlopen(url, timeout=timeout)  # noqa: S310 (schemes checked above; trusted URLs only)
     else:
-        opened = build_opener(_CheckedRedirects(allowed)).open(url, timeout=timeout)
+        opened = build_opener(_checked_redirects(allowed)).open(url, timeout=timeout)
     with opened as response, _csv_text(response, encoding=encoding) as text:
         yield text
 

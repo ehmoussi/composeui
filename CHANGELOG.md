@@ -78,6 +78,13 @@ backends' modules included, can change in any release without an entry here.
   such as a choice that the app no longer offers: the file would lose them. After New, Open, or
   a Save into that file, Save no longer asks, and a Save into that file clears the warning of the
   values left out. A reload and a restore of the unsaved work keep the question.
+- `import composeui as cui` gives the API that apps use in one name: `cui.FormView`,
+  `cui.run`, `@cui.define_view`. `composeui` holds the public names of the modules of
+  `composeui.core` that apps use, which keep them too, and type checkers see each with its type.
+  The user guide uses this form. An app that uses Ruff's `TC` rules adds `composeui.define_view`
+  and `composeui.define_csv_row` to `runtime-evaluated-decorators`. An app now loads these
+  modules at its start, about 20 ms more, the SQLite model included: Narwhals and
+  `urllib.request` still load only when the app uses them.
 
 ### Changed
 

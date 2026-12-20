@@ -24,11 +24,10 @@ log. Update the view in the callback, not in the export function.
 ```python
 import csv
 
-from composeui.core.jobs import Job
-from composeui.core.view import ConsoleView, MainView, child, define_view
+import composeui as cui
 
 
-def export_rows(job: Job[str], path: str, rows: tuple[tuple[str, ...], ...]) -> str:
+def export_rows(job: cui.Job[str], path: str, rows: tuple[tuple[str, ...], ...]) -> str:
     with open(path, "w", encoding="utf-8", newline="") as file:
         writer = csv.writer(file)
         for row in rows:
@@ -37,9 +36,9 @@ def export_rows(job: Job[str], path: str, rows: tuple[tuple[str, ...], ...]) -> 
     return path
 
 
-@define_view
-class ExportView(MainView):
-    log: ConsoleView = child(ConsoleView)
+@cui.define_view
+class ExportView(cui.MainView):
+    log: cui.ConsoleView = cui.child(cui.ConsoleView)
 
     def export(self, path: str, rows: tuple[tuple[str, ...], ...]) -> None:
         job = self.jobs.start(export_rows, path, rows)
@@ -100,11 +99,10 @@ them.
 To report rows processed, connect a callback right after starting the job:
 
 ```python
-from composeui.core.jobs import Job
-from composeui.core.view import MainView
+import composeui as cui
 
 
-def process(job: Job[int, int], count: int) -> int:
+def process(job: cui.Job[int, int], count: int) -> int:
     for completed in range(1, count + 1):
         if job.is_canceled:
             return completed - 1
@@ -113,11 +111,11 @@ def process(job: Job[int, int], count: int) -> int:
     return count
 
 
-def show_progress(completed: int, *, main_view: MainView) -> None:
+def show_progress(completed: int, *, main_view: cui.MainView) -> None:
     main_view.status_bar.show_message(f"Processed {completed} rows")
 
 
-main_view = MainView()
+main_view = cui.MainView()
 job = main_view.jobs.start(process, 3)
 job.progress.connect(show_progress)
 main_view.jobs.wait()  # Only for a main view with no toolkit; apps use their event loop.
@@ -133,19 +131,18 @@ each value to a [`ConsoleView`](widgets.md#console):
 ```python
 import sys
 
-from composeui.core.jobs import Job
-from composeui.core.view import ConsoleView, MainView, child, define_view
+import composeui as cui
 
 SOLVER = "print('Step 1'); print('Done')"
 
 
-def run_solver(job: Job[int, str], command: list[str]) -> int:  # in its thread
+def run_solver(job: cui.Job[int, str], command: list[str]) -> int:  # in its thread
     return job.run_process(command, on_output=job.report_progress)
 
 
-@define_view
-class SolverView(MainView):
-    output: ConsoleView = child(ConsoleView)
+@cui.define_view
+class SolverView(cui.MainView):
+    output: cui.ConsoleView = cui.child(cui.ConsoleView)
 
     def run(self) -> None:
         job = self.jobs.start(run_solver, [sys.executable, "-c", SOLVER])
@@ -211,11 +208,10 @@ shows the outcome.
 ```python
 import csv
 
-from composeui.core.jobs import Job
-from composeui.core.view import LabelView, MainView, child, define_view
+import composeui as cui
 
 
-def read_rows(job: Job[list[list[str]], int], path: str) -> list[list[str]]:
+def read_rows(job: cui.Job[list[list[str]], int], path: str) -> list[list[str]]:
     rows = []
     with open(path, encoding="utf-8", newline="") as file:
         for row in csv.reader(file):
@@ -225,9 +221,9 @@ def read_rows(job: Job[list[list[str]], int], path: str) -> list[list[str]]:
     return rows
 
 
-@define_view
-class ImportView(MainView):
-    status: LabelView = child(LabelView, text="Ready")
+@cui.define_view
+class ImportView(cui.MainView):
+    status: cui.LabelView = cui.child(cui.LabelView, text="Ready")
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -303,18 +299,17 @@ of a `ListView`. The jobs of the main view that holds the view run it. Build it 
 `__attrs_post_init__`, as a main view does. A main view can call `self.build_task(work)` too.
 
 ```python
-from composeui.core.jobs import Job
-from composeui.core.view import LabelView, MainView, View, child, define_view
+import composeui as cui
 
 
-def read_rows(_job: Job[int], count: int) -> int:
+def read_rows(_job: cui.Job[int], count: int) -> int:
     return count
 
 
-@define_view
-class RowsPanel(View):
-    status: LabelView = child(LabelView)
-    rows: LabelView = child(LabelView)
+@cui.define_view
+class RowsPanel(cui.View):
+    status: cui.LabelView = cui.child(cui.LabelView)
+    rows: cui.LabelView = cui.child(cui.LabelView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -326,9 +321,9 @@ class RowsPanel(View):
         self.rows.text = f"{count} rows"
 
 
-@define_view
-class PanelView(MainView):
-    panel: RowsPanel = child(RowsPanel)
+@cui.define_view
+class PanelView(cui.MainView):
+    panel: RowsPanel = cui.child(RowsPanel)
 
 
 main_view = PanelView()
@@ -355,11 +350,10 @@ running search. If the user types `cats` while the search for `cat` is still run
 the result for `cat` no longer reaches the view.
 
 ```python
-from composeui.core.jobs import Job
-from composeui.core.view import InputView, LabelView, MainView, child, define_view
+import composeui as cui
 
 
-def search_titles(job: Job[list[str]], query: str) -> list[str]:
+def search_titles(job: cui.Job[list[str]], query: str) -> list[str]:
     matches = []
     for title in ("Cat care", "Big cats", "Bird watching"):
         job.raise_if_canceled()
@@ -368,10 +362,10 @@ def search_titles(job: Job[list[str]], query: str) -> list[str]:
     return matches
 
 
-@define_view
-class SearchView(MainView):
-    query: InputView = child(InputView)
-    results: LabelView = child(LabelView)
+@cui.define_view
+class SearchView(cui.MainView):
+    query: cui.InputView = cui.child(cui.InputView)
+    results: cui.LabelView = cui.child(cui.LabelView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -414,18 +408,17 @@ assert main_view.results.text == "Big cats"
 callback that shows the loading and the error:
 
 ```python
-from composeui.core.jobs import Job
-from composeui.core.view import ChartView, LabelView, MainView, child, define_view
+import composeui as cui
 
 
-def read_rows(_job: Job[int], count: int) -> int:
+def read_rows(_job: cui.Job[int], count: int) -> int:
     return count
 
 
-@define_view
-class RowsView(MainView):
-    status: LabelView = child(LabelView)
-    chart: ChartView = child(ChartView)
+@cui.define_view
+class RowsView(cui.MainView):
+    status: cui.LabelView = cui.child(cui.LabelView)
+    chart: cui.ChartView = cui.child(cui.ChartView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -473,33 +466,25 @@ clicked: a `ButtonView`, or an `ActionView` of a menu or a toolbar, such as Stop
 the callbacks that enable and disable the controls at each start and outcome:
 
 ```python
-from composeui.core.jobs import Job
-from composeui.core.view import (
-    ButtonView,
-    FormView,
-    FormInputView,
-    MainView,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
-def solve(job: Job[str], study: str) -> str:
+def solve(job: cui.Job[str], study: str) -> str:
     while job.sleep(0.01):  # Solve the study here, a step at a time.
         pass
     return f"{study}: stopped"
 
 
-@define_view
-class SolverForm(FormView):
-    study: FormInputView = child(FormInputView, label="Study", text="beam.comm")
+@cui.define_view
+class SolverForm(cui.FormView):
+    study: cui.FormInputView = cui.child(cui.FormInputView, label="Study", text="beam.comm")
 
 
-@define_view
-class SolverView(MainView):
-    form: SolverForm = child(SolverForm)
-    run: ButtonView = child(ButtonView, text="Run")
-    stop: ButtonView = child(ButtonView, text="Stop")
+@cui.define_view
+class SolverView(cui.MainView):
+    form: SolverForm = cui.child(SolverForm)
+    run: cui.ButtonView = cui.child(cui.ButtonView, text="Run")
+    stop: cui.ButtonView = cui.child(cui.ButtonView, text="Stop")
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -548,20 +533,19 @@ poll a server, a folder, or the jobs of a cluster:
 ```python
 from pathlib import Path
 
-from composeui.core.jobs import Job
-from composeui.core.view import ButtonView, LabelView, MainView, child, define_view
+import composeui as cui
 
 RESULTS = Path("results")
 
 
-def count_results(_job: Job[int], folder: Path) -> int:  # in its thread
+def count_results(_job: cui.Job[int], folder: Path) -> int:  # in its thread
     return len(list(folder.glob("*.rmed")))
 
 
-@define_view
-class MonitorView(MainView):
-    status: LabelView = child(LabelView, text="Not checked yet")
-    stop: ButtonView = child(ButtonView, text="Stop")
+@cui.define_view
+class MonitorView(cui.MainView):
+    status: cui.LabelView = cui.child(cui.LabelView, text="Not checked yet")
+    stop: cui.ButtonView = cui.child(cui.ButtonView, text="Stop")
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -638,22 +622,19 @@ any function of a job:
 ```python
 import polars as pl
 
-from composeui.core.dashboard import DashboardView
-from composeui.core.jobs import Job
-from composeui.core.shared import shared_data
-from composeui.core.view import LabelView, child, define_view
+import composeui as cui
 
 DATA_URL = "https://s3-us-west-2.amazonaws.com/streamlit-demo-data/uber-raw-data-sep14.csv.gz"
 
 
-@shared_data
-def read_pickups(_job: Job[pl.DataFrame]) -> pl.DataFrame:
+@cui.shared_data
+def read_pickups(_job: cui.Job[pl.DataFrame]) -> pl.DataFrame:
     return pl.read_csv(DATA_URL)
 
 
-@define_view
-class PickupsView(DashboardView):
-    status: LabelView = child(LabelView)
+@cui.define_view
+class PickupsView(cui.DashboardView):
+    status: cui.LabelView = cui.child(cui.LabelView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -718,8 +699,7 @@ a catalogue and the sequences computed from it:
 import attrs
 import polars as pl
 
-from composeui.core.jobs import Job
-from composeui.core.shared import shared_data
+import composeui as cui
 
 
 @attrs.frozen(eq=False)  # == on a frame doesn't give a bool
@@ -728,8 +708,8 @@ class Catalogue:
     sequences: pl.DataFrame
 
 
-@shared_data
-def read_catalogue(_job: Job[Catalogue]) -> Catalogue:
+@cui.shared_data
+def read_catalogue(_job: cui.Job[Catalogue]) -> Catalogue:
     earthquakes = pl.DataFrame({"magnitude": [5.1, 6.3]})
     return Catalogue(earthquakes, earthquakes.filter(pl.col("magnitude") > 6))
 ```
@@ -772,13 +752,10 @@ and what comes after closes it. Pass it to `run` as `services=[...]`:
 ```python
 from collections.abc import Iterator
 
-from composeui.core.application import run
-from composeui.core.jobs import Job, Jobs
-from composeui.core.services import ServiceContext, service
-from composeui.core.view import ButtonView, LabelView, MainView, child, define_view
+import composeui as cui
 
 
-def compute(job: Job[str, int]) -> str:
+def compute(job: cui.Job[str, int]) -> str:
     for step in range(1, 6):
         job.sleep(1.0)
         job.raise_if_canceled()
@@ -789,26 +766,26 @@ def compute(job: Job[str, int]) -> str:
 class Computations:
     """The computations of every session."""
 
-    def __init__(self, jobs: Jobs) -> None:
+    def __init__(self, jobs: cui.Jobs) -> None:
         self._jobs = jobs
 
-    def start(self) -> Job[str, int]:
+    def start(self) -> cui.Job[str, int]:
         return self._jobs.start(compute)
 
 
-@service
-def computations(context: ServiceContext) -> Iterator[Computations]:
+@cui.service
+def computations(context: cui.ServiceContext) -> Iterator[Computations]:
     yield Computations(context.jobs)
 
 
-def ask(job: Job[str, int]) -> str:
+def ask(job: cui.Job[str, int]) -> str:
     return computations.relay(job, Computations.start)
 
 
-@define_view
-class ComputeView(MainView):
-    start: ButtonView = child(ButtonView, text="Compute")
-    status: LabelView = child(LabelView)
+@cui.define_view
+class ComputeView(cui.MainView):
+    start: cui.ButtonView = cui.child(cui.ButtonView, text="Compute")
+    status: cui.LabelView = cui.child(cui.LabelView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -819,7 +796,7 @@ class ComputeView(MainView):
 
 
 if __name__ == "__main__":
-    run(ComputeView, services=[computations])
+    cui.run(ComputeView, services=[computations])
 ```
 
 A session's job reaches the value that the service yields with two methods. Each takes the job and
@@ -908,14 +885,13 @@ function of a job, run the heavy work in `slot(job)`:
 ```python
 import sys
 
-from composeui.core.jobs import Job, JobSlots
-from composeui.core.view import ConsoleView, MainView, child, define_view
+import composeui as cui
 
 SOLVER = "print('Done')"
-SOLVER_RUNS = JobSlots(4)  # At most 4 solvers at once, for every session.
+SOLVER_RUNS = cui.JobSlots(4)  # At most 4 solvers at once, for every session.
 
 
-def run_solver(job: Job[int, str], command: list[str]) -> int:  # in its thread
+def run_solver(job: cui.Job[int, str], command: list[str]) -> int:  # in its thread
     def show_place(place: int) -> None:
         job.report_progress(f"Waiting for a solver: place {place} in the line\n")
 
@@ -923,9 +899,9 @@ def run_solver(job: Job[int, str], command: list[str]) -> int:  # in its thread
         return job.run_process(command, on_output=job.report_progress)
 
 
-@define_view
-class SolverView(MainView):
-    output: ConsoleView = child(ConsoleView)
+@cui.define_view
+class SolverView(cui.MainView):
+    output: cui.ConsoleView = cui.child(cui.ConsoleView)
 
     def run(self) -> None:
         job = self.jobs.start(run_solver, [sys.executable, "-c", SOLVER])

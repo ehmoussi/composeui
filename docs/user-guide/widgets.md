@@ -18,9 +18,9 @@ path, breaks where the line ends.
 ![The read-only label says No pipe yet](../images/guide/label-web.png)
 
 ```python
-from composeui.core.view import LabelView, child
+import composeui as cui
 
-summary: LabelView = child(LabelView, text="No pipe yet")
+summary: cui.LabelView = cui.child(cui.LabelView, text="No pipe yet")
 ```
 
 Its `role` (`TextRole`) says what the text is, and each backend shows the role in its own way:
@@ -31,9 +31,9 @@ Its `role` (`TextRole`) says what the text is, and each backend shows the role i
 - **`ERROR`,** **`WARNING`**, and **`SUCCESS`** report a result.
 
 ```python
-from composeui.core.view import LabelView, TextRole, child
+import composeui as cui
 
-heading: LabelView = child(LabelView, text="Results", role=TextRole.TITLE)
+heading: cui.LabelView = cui.child(cui.LabelView, text="Results", role=cui.TextRole.TITLE)
 ```
 
 Qt shows a `QLabel`, Textual a `Label`, and the web a line of text. On the web, a title is an
@@ -70,14 +70,16 @@ still names the button: the tooltip shows it, unless the button has a `tooltip`,
 reader reads it. So give such a button a text too.
 
 ```python
-from composeui.core.view import ButtonVariant, ButtonView, MainView, child, define_view
+import composeui as cui
 
 
-@define_view
-class RowsView(MainView):
-    add: ButtonView = child(ButtonView, text="Add a row", icon="icons/plus.svg", icon_only=True)
-    remove: ButtonView = child(
-        ButtonView, text="Remove", icon="icons/trash.svg", variant=ButtonVariant.DANGER
+@cui.define_view
+class RowsView(cui.MainView):
+    add: cui.ButtonView = cui.child(
+        cui.ButtonView, text="Add a row", icon="icons/plus.svg", icon_only=True
+    )
+    remove: cui.ButtonView = cui.child(
+        cui.ButtonView, text="Remove", icon="icons/trash.svg", variant=cui.ButtonVariant.DANGER
     )
 ```
 
@@ -101,22 +103,20 @@ for an option that the app reads later, for example when the user submits a form
 ```python
 from attrs import field
 
-from composeui.core.application import Application
-from composeui.core.reactivity import reactive
-from composeui.core.view import OMIT, LabelView, MainView, SwitchView, child, define_view
+import composeui as cui
 
 
-@define_view
-class MonitorView(MainView):
-    live: SwitchView = child(SwitchView, text="Live updates")
-    status: LabelView = field(factory=LabelView, metadata={OMIT: True})
+@cui.define_view
+class MonitorView(cui.MainView):
+    live: cui.SwitchView = cui.child(cui.SwitchView, text="Live updates")
+    status: cui.LabelView = field(factory=cui.LabelView, metadata={cui.OMIT: True})
 
-    @reactive
+    @cui.reactive
     def show_status(self) -> None:
         self.status.text = "Live" if self.live.is_checked else "Paused"
 
 
-app = Application(build_main_view=MonitorView)
+app = cui.Application(build_main_view=MonitorView)
 main_view = app.main_view
 assert main_view.status.text == "Paused"
 main_view.live.is_checked = True
@@ -138,13 +138,13 @@ A "?" button beside the label shows it. A click, a tap, or the keyboard opens it
 shows the help as a hint under the label.
 
 ```python
-from composeui.core.view import FormInputView, FormLabel, FormView, child, define_view
+import composeui as cui
 
 
-@define_view
-class RoomForm(FormView):
-    name: FormInputView = child(
-        FormInputView, label=FormLabel("Room name", help="Use the name on the room's door.")
+@cui.define_view
+class RoomForm(cui.FormView):
+    name: cui.FormInputView = cui.child(
+        cui.FormInputView, label=cui.FormLabel("Room name", help="Use the name on the room's door.")
     )
 ```
 
@@ -179,26 +179,21 @@ it again. To edit a file, read it into `text`. To give the file to a program, wr
 ```python
 from pathlib import Path
 
-from composeui.core.view import (
-    FileUploadView,
-    MainView,
-    TextEditorView,
-    UploadedFile,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
-@define_view
-class StudyView(MainView):
-    upload: FileUploadView = child(FileUploadView, extensions={"Command file": (".comm",)})
-    commands: TextEditorView = child(TextEditorView, export_filename="study.comm")
+@cui.define_view
+class StudyView(cui.MainView):
+    upload: cui.FileUploadView = cui.child(
+        cui.FileUploadView, extensions={"Command file": (".comm",)}
+    )
+    commands: cui.TextEditorView = cui.child(cui.TextEditorView, export_filename="study.comm")
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.upload.uploaded.connect(self._edit_file)
 
-    def _edit_file(self, file: UploadedFile) -> None:
+    def _edit_file(self, file: cui.UploadedFile) -> None:
         self.commands.text = file.path.read_text(encoding="utf-8")
         self.commands.export_filename = file.name
 
@@ -258,7 +253,7 @@ class StudyView(MainView):
   from pygments.lexer import RegexLexer
   from pygments.token import Keyword, Number, Text
 
-  from composeui.core.view import TextEditorView
+  import composeui as cui
 
 
   class ExportLexer(RegexLexer):
@@ -272,7 +267,9 @@ class StudyView(MainView):
       }
 
 
-  export = TextEditorView(text="P ncpus 2", export_filename="study.export", language=ExportLexer())
+  export = cui.TextEditorView(
+      text="P ncpus 2", export_filename="study.export", language=ExportLexer()
+  )
   ```
 
 What each backend shows:
@@ -320,7 +317,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from composeui.core.view import FormView, FormParsedInputView, child, define_view
+import composeui as cui
 
 
 def memory_mb(text: str) -> int:
@@ -336,10 +333,10 @@ def memory_text(value: int) -> str:
     return f"{value // 1000} GB" if value % 1000 == 0 else f"{value} MB"
 
 
-@define_view
-class LimitsForm(FormView):
-    memory: FormParsedInputView[int] = child(
-        FormParsedInputView, label="Memory", parse=memory_mb, format=memory_text, value=4096
+@cui.define_view
+class LimitsForm(cui.FormView):
+    memory: cui.FormParsedInputView[int] = cui.child(
+        cui.FormParsedInputView, label="Memory", parse=memory_mb, format=memory_text, value=4096
     )
 
     def __attrs_post_init__(self) -> None:
@@ -406,16 +403,16 @@ side. It shows two date fields, each typed or picked as a [date input](#date-inp
 ```python
 import datetime
 
-from composeui.core.view import DateRangeInputView
+import composeui as cui
 
-days = DateRangeInputView(
+days = cui.DateRangeInputView(
     minimum=datetime.date(2014, 9, 1),
     maximum=datetime.date(2014, 9, 30),
     value=(datetime.date(2014, 9, 1), None),
 )
 # an end set before the start: the start moves to it
 first = datetime.date(2014, 8, 31)
-assert DateRangeInputView.with_end(days.value, 1, first) == (first, first)
+assert cui.DateRangeInputView.with_end(days.value, 1, first) == (first, first)
 ```
 
 - **An end set past the other.** When the user types or picks a date past the other end, the
@@ -436,13 +433,13 @@ text of the search, in any case.
 ![The Mesh group search for 0012 shows matching group names](../images/guide/searchable-choice-web.png)
 
 ```python
-from composeui.core.view import FormView, FormComboBoxView, child, define_view
+import composeui as cui
 
 
-@define_view
-class GroupForm(FormView):
-    group: FormComboBoxView[str] = child(
-        FormComboBoxView,
+@cui.define_view
+class GroupForm(cui.FormView):
+    group: cui.FormComboBoxView[str] = cui.child(
+        cui.FormComboBoxView,
         label="Mesh group",
         values={f"GROUP_{index:05}": f"GROUP_{index:05}" for index in range(5000)},
         has_search=True,
@@ -494,25 +491,19 @@ same list in a drop-down list, for a long list or a narrow sidebar.
 ![The Bases field shows Unter above the selected Morning, Noon, and Evening choices](../images/guide/multiple-choices-web.png)
 
 ```python
-from composeui.core.view import (
-    CheckListView,
-    FormView,
-    FormMultiComboBoxView,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
-@define_view
-class Filters(FormView):
-    bases: FormMultiComboBoxView[str] = child(
-        FormMultiComboBoxView,
+@cui.define_view
+class Filters(cui.FormView):
+    bases: cui.FormMultiComboBoxView[str] = cui.child(
+        cui.FormMultiComboBoxView,
         label="Bases",
         values={"Unter": "B02512", "Hinter": "B02598", "Weiter": "B02617"},
         selected=["B02512"],
     )
-    hours: CheckListView[int] = child(
-        CheckListView, values={"Morning": 9, "Noon": 12, "Evening": 19}, has_search=True
+    hours: cui.CheckListView[int] = cui.child(
+        cui.CheckListView, values={"Morning": 9, "Noon": 12, "Evening": 19}, has_search=True
     )
 
 
@@ -566,13 +557,13 @@ the field.
 | ![The Measurements field has a browse button and a reload button](../images/guide/file-path-qt.png) | ![The Measurements field offers browsing and reloading](../images/guide/file-path-web.png) |
 
 ```python
-from composeui.core.view import FormView, FormFilePathInputView, child, define_view
+import composeui as cui
 
 
-@define_view
-class DataForm(FormView):
-    measurements: FormFilePathInputView = child(
-        FormFilePathInputView,
+@cui.define_view
+class DataForm(cui.FormView):
+    measurements: cui.FormFilePathInputView = cui.child(
+        cui.FormFilePathInputView,
         label="Measurements",
         extensions={"CSV": (".csv",)},
         has_reload=True,
@@ -625,15 +616,15 @@ already. Give the field `server_roots`, the folders whose files the web lists:
 ```python
 from pathlib import Path
 
-from composeui.core.view import FormView, FormFilePathInputView, child, define_view
+import composeui as cui
 
 STUDIES = Path.home() / "studies"
 
 
-@define_view
-class StudyForm(FormView):
-    study: FormFilePathInputView = child(
-        FormFilePathInputView,
+@cui.define_view
+class StudyForm(cui.FormView):
+    study: cui.FormFilePathInputView = cui.child(
+        cui.FormFilePathInputView,
         label="Study",
         extensions={"Code_Aster": (".export",)},
         server_roots=(STUDIES,),
@@ -685,15 +676,15 @@ the field `base_folder`, the folder that a relative path starts from:
 ```python
 from pathlib import Path
 
-from composeui.core.view import FormView, FormFilePathInputView, child, define_view
+import composeui as cui
 
 STUDIES = Path.home() / "studies"
 
 
-@define_view
-class MeshForm(FormView):
-    mesh: FormFilePathInputView = child(
-        FormFilePathInputView,
+@cui.define_view
+class MeshForm(cui.FormView):
+    mesh: cui.FormFilePathInputView = cui.child(
+        cui.FormFilePathInputView,
         label="Mesh",
         extensions={"MED": (".med",)},
         server_roots=(STUDIES,),
@@ -726,7 +717,7 @@ it. For example, an app under WSL reads a Windows path as the path of its Linux 
 ```python
 from pathlib import PureWindowsPath
 
-from composeui.core.view import FormView, FormFilePathInputView, child, define_view
+import composeui as cui
 
 
 def linux_mount_text(text: str) -> str:
@@ -737,10 +728,10 @@ def linux_mount_text(text: str) -> str:
     return "/".join(["/mnt", windows.drive[0].lower(), *windows.parts[1:]])
 
 
-@define_view
-class StudyForm(FormView):
-    study: FormFilePathInputView = child(
-        FormFilePathInputView, label="Study", normalize_text=linux_mount_text
+@cui.define_view
+class StudyForm(cui.FormView):
+    study: cui.FormFilePathInputView = cui.child(
+        cui.FormFilePathInputView, label="Study", normalize_text=linux_mount_text
     )
 ```
 
@@ -760,26 +751,19 @@ user names a file that stays where it is.
 | ![The terminal offers a CSV chooser](../images/guide/file-upload-textual.png) | ![The browser offers a CSV chooser](../images/guide/file-upload-web.png) |
 
 ```python
-from composeui.core.view import (
-    FileUploadView,
-    LabelView,
-    MainView,
-    UploadedFile,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
-@define_view
-class ExplorerView(MainView):
-    upload: FileUploadView = child(FileUploadView, extensions={"CSV": (".csv",)})
-    summary: LabelView = child(LabelView)
+@cui.define_view
+class ExplorerView(cui.MainView):
+    upload: cui.FileUploadView = cui.child(cui.FileUploadView, extensions={"CSV": (".csv",)})
+    summary: cui.LabelView = cui.child(cui.LabelView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.upload.uploaded.connect(self._show_file)
 
-    def _show_file(self, file: UploadedFile) -> None:
+    def _show_file(self, file: cui.UploadedFile) -> None:
         self.summary.text = f"{file.name}: {file.size:,} bytes"
 ```
 
@@ -819,28 +803,21 @@ together, such as the `.shp`, `.shx`, and `.dbf` files of a shapefile, or for ma
 in one go.
 
 ```python
-from composeui.core.view import (
-    FileUploadView,
-    LabelView,
-    MainView,
-    UploadedFile,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
-@define_view
-class ShapesView(MainView):
-    shapes: FileUploadView = child(
-        FileUploadView, extensions={"Shapefile": (".shp", ".shx", ".dbf")}, multiple=True
+@cui.define_view
+class ShapesView(cui.MainView):
+    shapes: cui.FileUploadView = cui.child(
+        cui.FileUploadView, extensions={"Shapefile": (".shp", ".shx", ".dbf")}, multiple=True
     )
-    summary: LabelView = child(LabelView)
+    summary: cui.LabelView = cui.child(cui.LabelView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.shapes.files_uploaded.connect(self._show_files)
 
-    def _show_files(self, files: tuple[UploadedFile, ...]) -> None:
+    def _show_files(self, files: tuple[cui.UploadedFile, ...]) -> None:
         self.summary.text = ", ".join(file.name for file in files)
 ```
 
@@ -883,20 +860,13 @@ to drop, so it shows no `empty_text`, only the files' names once it holds some.
 ![An outlined upload area contains a Choose files button](../images/guide/file-drop-area-web.png)
 
 ```python
-from composeui.core.view import (
-    FileUploadView,
-    LabelView,
-    MainView,
-    UploadedFile,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
-@define_view
-class NewStudyView(MainView):
-    files: FileUploadView = child(
-        FileUploadView,
+@cui.define_view
+class NewStudyView(cui.MainView):
+    files: cui.FileUploadView = cui.child(
+        cui.FileUploadView,
         extensions={"Study": (".comm", ".med", ".zip")},
         multiple=True,
         drop_area=True,
@@ -904,13 +874,13 @@ class NewStudyView(MainView):
         drop_hint_text=".comm and .med files, their folder, or a .zip",
         browse_text="Choose files",
     )
-    summary: LabelView = child(LabelView)
+    summary: cui.LabelView = cui.child(cui.LabelView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.files.files_uploaded.connect(self._show_files)
 
-    def _show_files(self, files: tuple[UploadedFile, ...]) -> None:
+    def _show_files(self, files: tuple[cui.UploadedFile, ...]) -> None:
         self.summary.text = ", ".join(file.name for file in files)
 ```
 
@@ -977,13 +947,13 @@ results. The user types the path, or picks the folder with the "…" button besi
 ```python
 from pathlib import Path
 
-from composeui.core.view import FormView, FormFolderPathInputView, child, define_view
+import composeui as cui
 
 
-@define_view
-class OutputForm(FormView):
-    results: FormFolderPathInputView = child(
-        FormFolderPathInputView,
+@cui.define_view
+class OutputForm(cui.FormView):
+    results: cui.FormFolderPathInputView = cui.child(
+        cui.FormFolderPathInputView,
         label="Results folder",
         server_roots=(Path.home() / "studies",),
     )
@@ -1022,13 +992,13 @@ button beside the field.
 ```python
 from pathlib import Path
 
-from composeui.core.view import FormView, FormSavePathInputView, child, define_view
+import composeui as cui
 
 
-@define_view
-class ReportForm(FormView):
-    report: FormSavePathInputView = child(
-        FormSavePathInputView,
+@cui.define_view
+class ReportForm(cui.FormView):
+    report: cui.FormSavePathInputView = cui.child(
+        cui.FormSavePathInputView,
         label="Report",
         extensions={"PDF": (".pdf",)},
         server_roots=(Path.home() / "studies",),
@@ -1077,13 +1047,13 @@ file holds what the app shows at that moment: rows that the user added after the
 in it. Set `content` to the function, not to its result:
 
 ```python
-from composeui.core.view import DownloadView, LabelView, VerticalView, child, define_view
+import composeui as cui
 
 
-@define_view
-class ResultsView(VerticalView):
-    summary: LabelView = child(LabelView, text="2 pipes")
-    export: DownloadView = child(DownloadView, text="Export CSV", filename="pipes.csv")
+@cui.define_view
+class ResultsView(cui.VerticalView):
+    summary: cui.LabelView = cui.child(cui.LabelView, text="2 pipes")
+    export: cui.DownloadView = cui.child(cui.DownloadView, text="Export CSV", filename="pipes.csv")
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -1112,27 +1082,20 @@ To name the file at the click, for example after the run that the page shows, `c
 a `DownloadedFile` instead. Its name and its media type replace `filename` and `media_type`:
 
 ```python
-from composeui.core.view import (
-    DownloadedFile,
-    DownloadView,
-    LabelView,
-    VerticalView,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
-@define_view
-class RunView(VerticalView):
-    run: LabelView = child(LabelView, text="run-1")
-    log: DownloadView = child(DownloadView, text="Download the log")
+@cui.define_view
+class RunView(cui.VerticalView):
+    run: cui.LabelView = cui.child(cui.LabelView, text="run-1")
+    log: cui.DownloadView = cui.child(cui.DownloadView, text="Download the log")
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.log.content = self.run_log
 
-    def run_log(self) -> DownloadedFile:
-        return DownloadedFile(f"{self.run.text}.log", b"Run ended.\n", "text/plain")
+    def run_log(self) -> cui.DownloadedFile:
+        return cui.DownloadedFile(f"{self.run.text}.log", b"Run ended.\n", "text/plain")
 ```
 
 In a job, `content` can't read the views, as the user can change them meanwhile. Set `prepare`
@@ -1142,20 +1105,13 @@ ComposeUI passes to `content` as its arguments. To refuse the click, `prepare` r
 made. Set `enabled_if` to the condition that the button needs, such as a selected row:
 
 ```python
-from composeui.core.view import (
-    DownloadedFile,
-    DownloadView,
-    TableView,
-    VerticalView,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
-@define_view
-class HistoryView(VerticalView):
-    runs: TableView = child(TableView, headers=["Run"], rows=[["run-1"], ["run-2"]])
-    archive: DownloadView = child(DownloadView, text="Download the run", in_job=True)
+@cui.define_view
+class HistoryView(cui.VerticalView):
+    runs: cui.TableView = cui.child(cui.TableView, headers=["Run"], rows=[["run-1"], ["run-2"]])
+    archive: cui.DownloadView = cui.child(cui.DownloadView, text="Download the run", in_job=True)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -1168,9 +1124,9 @@ class HistoryView(VerticalView):
             raise ValueError("Select a run")
         return (self.runs.rows[self.runs.selected_rows[0]][0],)
 
-    def run_archive(self, run: str) -> DownloadedFile:
+    def run_archive(self, run: str) -> cui.DownloadedFile:
         # in the job: it reads no view
-        return DownloadedFile(f"{run}.zip", run.encode(), "application/zip")
+        return cui.DownloadedFile(f"{run}.zip", run.encode(), "application/zip")
 ```
 
 The button is then enabled only while the condition is true and no file is being made.
@@ -1211,17 +1167,17 @@ import csv
 import tempfile
 from pathlib import Path
 
-from composeui.core.view import DownloadView, TableView, VerticalView, child, define_view
+import composeui as cui
 
 #: where the app writes its exports
 EXPORTS = Path("exports")
 
 
-@define_view
-class RunsView(VerticalView):
-    runs: TableView = child(TableView, headers=["Run", "Result"])
-    export: DownloadView = child(
-        DownloadView, text="Export CSV", filename="runs.csv", in_job=True
+@cui.define_view
+class RunsView(cui.VerticalView):
+    runs: cui.TableView = cui.child(cui.TableView, headers=["Run", "Result"])
+    export: cui.DownloadView = cui.child(
+        cui.DownloadView, text="Export CSV", filename="runs.csv", in_job=True
     )
 
     def __attrs_post_init__(self) -> None:
@@ -1262,29 +1218,22 @@ import io
 from pathlib import Path
 from typing import BinaryIO
 
-from composeui.core.view import (
-    DownloadView,
-    InputView,
-    StreamContent,
-    VerticalView,
-    child,
-    define_view,
-)
+import composeui as cui
 
 #: a large file of measures: sensor, time, value
 MEASURES = Path("measures.csv")
 
 
-@define_view
-class MeasuresView(VerticalView):
-    sensor: InputView = child(InputView, placeholder="Sensor")
-    export: DownloadView = child(DownloadView, text="Export CSV", filename="sensor.csv")
+@cui.define_view
+class MeasuresView(cui.VerticalView):
+    sensor: cui.InputView = cui.child(cui.InputView, placeholder="Sensor")
+    export: cui.DownloadView = cui.child(cui.DownloadView, text="Export CSV", filename="sensor.csv")
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.export.content = self.sensor_csv
 
-    def sensor_csv(self) -> StreamContent:
+    def sensor_csv(self) -> cui.StreamContent:
         sensor = self.sensor.text  # read at the click: `write` runs later
 
         def write(sink: BinaryIO) -> None:
@@ -1294,7 +1243,7 @@ class MeasuresView(VerticalView):
                 writer.writerows(row for row in csv.reader(measures) if row[0] == sensor)
             text.detach()  # the file stays open: ComposeUI closes it
 
-        return StreamContent(write)
+        return cui.StreamContent(write)
 ```
 
 `write` gets a file that accepts `write` and nothing that seeks. PyArrow's
@@ -1373,10 +1322,10 @@ the same fields and signal as a `SliderView`, as `float` values.
 ![The opacity slider shows 0.5](../images/guide/decimal-slider-web.png)
 
 ```python
-from composeui.core.view import FloatSliderView
+import composeui as cui
 
-opacity = FloatSliderView(minimum=0.0, maximum=1.0, step=0.1, value=0.5)
-assert FloatSliderView.value_at(3, opacity.minimum, opacity.step) == 0.3
+opacity = cui.FloatSliderView(minimum=0.0, maximum=1.0, step=0.1, value=0.5)
+assert cui.FloatSliderView.value_at(3, opacity.minimum, opacity.step) == 0.3
 ```
 
 The steps are exact: three steps of `0.1` give `0.3`, not `0.30000000000000004`. Every value shows
@@ -1395,10 +1344,10 @@ to show. Its `value` is a pair, the low and the high end, from `minimum` to `max
 | ![The range covers hour 8 to hour 18](../images/guide/integer-range-web.png) | ![The distance ranges from 2.5 to 12.0](../images/guide/decimal-range-web.png) |
 
 ```python
-from composeui.core.view import FloatRangeSliderView, RangeSliderView
+import composeui as cui
 
-hours = RangeSliderView(minimum=0, maximum=23, value=(8, 18))
-distance = FloatRangeSliderView(minimum=0.0, maximum=30.0, step=0.5, value=(2.5, 12.0))
+hours = cui.RangeSliderView(minimum=0, maximum=23, value=(8, 18))
+distance = cui.FloatRangeSliderView(minimum=0.0, maximum=30.0, step=0.5, value=(2.5, 12.0))
 assert distance.value == (2.5, 12.0)
 ```
 
@@ -1451,9 +1400,9 @@ them in a `HorizontalView`.
 Set `delta_format` to a Python number format, such as `".1f"` for one decimal place:
 
 ```python
-from composeui.core.view import MetricView
+import composeui as cui
 
-metric = MetricView(
+metric = cui.MetricView(
     label="Completed tasks",
     value="42",
     delta=1 / 3,
@@ -1476,9 +1425,9 @@ that a higher figure is better: a rise is green and a fall is red. Set `better=B
 for a figure that is better when lower, such as the number of failed tasks:
 
 ```python
-from composeui.core.view import Better, MetricView
+import composeui as cui
 
-failed = MetricView(label="Failed tasks", value="3", delta=2, better=Better.LOWER)
+failed = cui.MetricView(label="Failed tasks", value="3", delta=2, better=cui.Better.LOWER)
 ```
 
 The badge shows `↑ 2` in red. `Better.NEITHER` keeps the badge gray, for a figure such as a
@@ -1497,10 +1446,10 @@ Set its `log_message`, and its `log_type` (`LogType`: `ERROR`, the default, `WAR
 `INFO`):
 
 ```python
-from composeui.core.view import LogType
+import composeui as cui
 
 main_view.import_log.log_message = "The file has no column named radius."
-main_view.import_log.log_type = LogType.WARNING
+main_view.import_log.log_type = cui.LogType.WARNING
 ```
 
 ![The warning says the file has no column named radius](../images/guide/log-message-web.png)
@@ -1518,13 +1467,13 @@ views:
 ```python
 import attrs
 
-from composeui.core.view import UI_TEXT, LogType, LogView, define_view
+import composeui as cui
 
 
-@define_view
-class StatusView(LogView):
-    log_message: str = attrs.field(default="", metadata={UI_TEXT: True})
-    log_type: LogType = attrs.field(default=LogType.INFO, metadata={UI_TEXT: True})
+@cui.define_view
+class StatusView(cui.LogView):
+    log_message: str = attrs.field(default="", metadata={cui.UI_TEXT: True})
+    log_type: cui.LogType = attrs.field(default=cui.LogType.INFO, metadata={cui.UI_TEXT: True})
 ```
 
 Qt shows a `QLabel`, Textual a `Label`, and the web a paragraph that screen readers read
@@ -1566,11 +1515,14 @@ and selected paths that are still in them.
 A node can also show the kind and the state of what it stands for, as a study tree does:
 
 ```python
-from composeui.core.view import NodeMark, TreeNode
+import composeui as cui
 
-TreeNode(
+cui.TreeNode(
     "Study 1",
-    [TreeNode("Monte Carlo", mark=NodeMark.DONE), TreeNode("Sobol", mark=NodeMark.ERROR)],
+    [
+        cui.TreeNode("Monte Carlo", mark=cui.NodeMark.DONE),
+        cui.TreeNode("Sobol", mark=cui.NodeMark.ERROR),
+    ],
     icon="icons/study.svg",
     is_bold=True,
 )
@@ -1614,12 +1566,12 @@ the parts of an assembly. The tree then shows only the nodes whose label holds t
 search, in any case, with the nodes under them and the nodes above them:
 
 ```python
-from composeui.core.view import TreeNode, TreeView
+import composeui as cui
 
-site = TreeView(
+site = cui.TreeView(
     nodes=[
-        TreeNode("Building A", [TreeNode("Floor 1", [TreeNode("Room 101")])]),
-        TreeNode("Building B", [TreeNode("Lobby")]),
+        cui.TreeNode("Building A", [cui.TreeNode("Floor 1", [cui.TreeNode("Room 101")])]),
+        cui.TreeNode("Building B", [cui.TreeNode("Lobby")]),
     ],
     has_search=True,
 )
@@ -1680,13 +1632,15 @@ from pathlib import Path
 
 from matplotlib.figure import Figure
 
-from composeui.core.view import ImageView, MainView, child, define_view
+import composeui as cui
 
 
-@define_view
-class ReportMainView(MainView):
-    logo: ImageView = child(ImageView, image=Path("logo.png"), description="The lab's logo")
-    curve: ImageView = child(ImageView, description="Pressure over time")
+@cui.define_view
+class ReportMainView(cui.MainView):
+    logo: cui.ImageView = cui.child(
+        cui.ImageView, image=Path("logo.png"), description="The lab's logo"
+    )
+    curve: cui.ImageView = cui.child(cui.ImageView, description="Pressure over time")
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -1740,33 +1694,23 @@ new `shapes` list. Each backend draws the shapes itself, without an image.
 | ![A beam has a point load labeled F = 25 kN](../images/guide/drawing-qt.png) | ![Terminal characters draw the beam and its load](../images/guide/drawing-textual.png) | ![The web draws the same beam and load](../images/guide/drawing-web.png) |
 
 ```python
-from composeui.core.view import (
-    ArrowShape,
-    DrawingView,
-    LineShape,
-    MainView,
-    PolygonShape,
-    TextAnchor,
-    TextShape,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
-@define_view
-class BeamMainView(MainView):
+@cui.define_view
+class BeamMainView(cui.MainView):
     app_title = "Beam"
     extension = ".beam"
 
-    beam: DrawingView = child(
-        DrawingView,
+    beam: cui.DrawingView = cui.child(
+        cui.DrawingView,
         bounds=(-1, -1, 11, 3),
         description="A beam with a point load",
         shapes=[
-            LineShape((0, 0), (10, 0)),
-            PolygonShape([(0, 0), (-0.3, -0.5), (0.3, -0.5)], fill=True),
-            ArrowShape((4, 2), (4, 0), color="#dc2626"),
-            TextShape((4, 2.4), "F = 25 kN", anchor=TextAnchor.MIDDLE),
+            cui.LineShape((0, 0), (10, 0)),
+            cui.PolygonShape([(0, 0), (-0.3, -0.5), (0.3, -0.5)], fill=True),
+            cui.ArrowShape((4, 2), (4, 0), color="#dc2626"),
+            cui.TextShape((4, 2.4), "F = 25 kN", anchor=cui.TextAnchor.MIDDLE),
         ],
     )
 ```
@@ -1856,19 +1800,18 @@ progress (see [Run an external program](threads.md#run-an-external-program)):
 ```python
 import sys
 
-from composeui.core.jobs import Job
-from composeui.core.view import ConsoleView, MainView, child, define_view
+import composeui as cui
 
 SOLVER = "print('Step 1'); print('50%', end='\\r'); print('Done')"
 
 
-def run_solver(job: Job[int, str], command: list[str]) -> int:
+def run_solver(job: cui.Job[int, str], command: list[str]) -> int:
     return job.run_process(command, on_output=job.report_progress)
 
 
-@define_view
-class SolverView(MainView):
-    output: ConsoleView = child(ConsoleView, max_lines=5_000)
+@cui.define_view
+class SolverView(cui.MainView):
+    output: cui.ConsoleView = cui.child(cui.ConsoleView, max_lines=5_000)
 
     def run(self) -> None:
         self.output.clear()
@@ -1908,13 +1851,13 @@ assert main_view.output.text == "Step 1\nDone\n"
   such as "Go to the error":
 
   ```python
-  from composeui.core.view import ConsoleView, LogType, find_in_lines
+  import composeui as cui
 
-  output = ConsoleView()
+  output = cui.ConsoleView()
   output.append("Step 1\nERROR: no convergence\nStep 2\n")
-  (line, _start, _end), *_others = find_in_lines(output.lines, "error")
-  output.show_line(output.first_line + line, LogType.ERROR)
-  assert output.mark == (1, LogType.ERROR)
+  (line, _start, _end), *_others = cui.find_in_lines(output.lines, "error")
+  output.show_line(output.first_line + line, cui.LogType.ERROR)
+  assert output.mark == (1, cui.LogType.ERROR)
   ```
 
   - `number` counts the lines as `line_count` does. It goes from `first_line`, the oldest line
@@ -1930,14 +1873,14 @@ assert main_view.output.text == "Step 1\nDone\n"
   lines:
 
   ```python
-  from composeui.core.view import ConsoleView
+  import composeui as cui
 
 
   def is_error(line: str) -> bool:
       return line.startswith("ERROR")
 
 
-  output = ConsoleView(line_filter=is_error)
+  output = cui.ConsoleView(line_filter=is_error)
   output.append("Step 1\nERROR: no convergence\nStep 2\n")
   assert [output.lines[number - output.first_line] for number in output.shown_numbers] == [
       "ERROR: no convergence"
@@ -1976,12 +1919,12 @@ assert main_view.output.text == "Step 1\nDone\n"
   `last_line_styles` give each line's styled parts, as `TextStyle`s.
 
   ```python
-  from composeui.core.view import ConsoleView, TextStyle
+  import composeui as cui
 
-  output = ConsoleView(ansi_colors=True)
+  output = cui.ConsoleView(ansi_colors=True)
   output.append("\x1b[1;31mFAILED\x1b[0m test_beam\n")
   assert output.text == "FAILED test_beam\n"  # the codes are gone from the text
-  assert output.line_styles[0] == ((0, 6, TextStyle(foreground="#cd3131", is_bold=True)),)
+  assert output.line_styles[0] == ((0, 6, cui.TextStyle(foreground="#cd3131", is_bold=True)),)
   ```
 
 The user selects and copies the text on each backend. What each backend shows:

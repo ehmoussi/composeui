@@ -42,12 +42,12 @@ The `composeui run` command starts an app from a Python file, and reloads the ap
 file needs no `run` call:
 
 ```python
-from composeui.core.view import LabelView, MainView, child, define_view
+import composeui as cui
 
 
-@define_view
-class HelloMainView(MainView):
-    label: LabelView = child(LabelView, text="Hello")
+@cui.define_view
+class HelloMainView(cui.MainView):
+    label: cui.LabelView = cui.child(cui.LabelView, text="Hello")
 ```
 
 ```bash
@@ -93,22 +93,20 @@ the actions of
 [Open folders, files and pages for the user](#open-folders-files-and-pages-for-the-user).
 
 ```python
-from composeui.core.application import current_backend, renders
-from composeui.core.registry import RendererType
-from composeui.core.view import LabelView, MainView, MapView, TableView, child, define_view
+import composeui as cui
 
 
-@define_view
-class PickupsView(MainView):
-    hint: LabelView = child(LabelView)
-    map: MapView = child(MapView)
-    table: TableView = child(TableView, headers=["Latitude", "Longitude"])
+@cui.define_view
+class PickupsView(cui.MainView):
+    hint: cui.LabelView = cui.child(cui.LabelView)
+    map: cui.MapView = cui.child(cui.MapView)
+    table: cui.TableView = cui.child(cui.TableView, headers=["Latitude", "Longitude"])
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         # a backend that draws no map shows a table of the points instead
-        self.table.is_visible = not renders(MapView)
-        if current_backend() is RendererType.TEXTUAL:
+        self.table.is_visible = not cui.renders(cui.MapView)
+        if cui.current_backend() is cui.RendererType.TEXTUAL:
             self.hint.text = "Select a row, then press Enter to open it."
         else:
             self.hint.text = "Double-click a row to open it."
@@ -127,22 +125,20 @@ Give a `Theme` to `run` as `theme` to show the app in your colors on each backen
 holds the colors of the light theme or of the dark theme.
 
 ```python
-from composeui.core.application import run
-from composeui.core.theme import Palette, Theme
-from composeui.core.view import MainView, define_view
+import composeui as cui
 
 
-@define_view
-class StudioMainView(MainView):
+@cui.define_view
+class StudioMainView(cui.MainView):
     pass
 
 
 if __name__ == "__main__":
-    run(
+    cui.run(
         StudioMainView,
-        theme=Theme(
-            light=Palette(primary="#0b5cad", primary_content="#ffffff", error="#b42318"),
-            dark=Palette(primary="#6ea8ff", primary_content="#0a1a2f"),
+        theme=cui.Theme(
+            light=cui.Palette(primary="#0b5cad", primary_content="#ffffff", error="#b42318"),
+            dark=cui.Palette(primary="#6ea8ff", primary_content="#0a1a2f"),
             font='"Inter", sans-serif',
         ),
     )
@@ -199,17 +195,16 @@ in the system's scheme. Its entries are Light, Dark and System, the one shown ch
 ```python
 from attrs import Factory
 
-from composeui.core.application import run
-from composeui.core.view import MainView, ThemeMenu, define_view
+import composeui as cui
 
 
-@define_view
-class StudioMainView(MainView):
-    theme_menu: ThemeMenu = Factory(ThemeMenu)
+@cui.define_view
+class StudioMainView(cui.MainView):
+    theme_menu: cui.ThemeMenu = Factory(cui.ThemeMenu)
 
 
 if __name__ == "__main__":
-    run(StudioMainView)
+    cui.run(StudioMainView)
 ```
 
 - **The choice.** `scheme` holds it, a `ColorScheme` of `composeui.core.view`: `LIGHT`, `DARK`,
@@ -245,22 +240,19 @@ stay in the `theme` (see [Give the app its own colors](#give-the-app-its-own-col
 ```python
 from pathlib import Path
 
-from composeui.core.application import run
-from composeui.core.qtstyle import QtStyle
-from composeui.core.theme import Theme
-from composeui.core.view import MainView, define_view
+import composeui as cui
 
 
-@define_view
-class StudioMainView(MainView):
+@cui.define_view
+class StudioMainView(cui.MainView):
     pass
 
 
 if __name__ == "__main__":
-    run(
+    cui.run(
         StudioMainView,
-        theme=Theme(radius_field="0.25rem", font='"Inter", sans-serif'),
-        qt_style=QtStyle(folder=Path("style"), stylesheets=("studio.qss",)),
+        theme=cui.Theme(radius_field="0.25rem", font='"Inter", sans-serif'),
+        qt_style=cui.QtStyle(folder=Path("style"), stylesheets=("studio.qss",)),
     )
 ```
 
@@ -323,15 +315,15 @@ Call the actions on the main thread, for example from a button's `clicked` or a 
 ```python
 from pathlib import Path
 
-from composeui.core.view import ButtonView, LabelView, MainView, child, define_view
+import composeui as cui
 
 RUNS = Path("runs")
 
 
-@define_view
-class RunView(MainView):
-    folder: LabelView = child(LabelView)
-    open_button: ButtonView = child(ButtonView, text="Open folder")
+@cui.define_view
+class RunView(cui.MainView):
+    folder: cui.LabelView = cui.child(cui.LabelView)
+    open_button: cui.ButtonView = cui.child(cui.ButtonView, text="Open folder")
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -403,15 +395,15 @@ app keeps for all its users, such as the studies that each browser opened, to sh
 browser its own work first.
 
 ```python
-from composeui.core.view import LabelView, MainView, child, define_view
+import composeui as cui
 
 #: the studies that each browser opened, by its id: a shared database in a real app
 STUDIES = {"Ann's browser": ["beam.comm"]}
 
 
-@define_view
-class StudiesView(MainView):
-    own: LabelView = child(LabelView)
+@cui.define_view
+class StudiesView(cui.MainView):
+    own: cui.LabelView = cui.child(cui.LabelView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -451,15 +443,15 @@ zone, and give `time_zone` to `astimezone` as you show it:
 ```python
 from datetime import datetime, timezone
 
-from composeui.core.view import LabelView, MainView, child, define_view
+import composeui as cui
 
 #: when the last run started: a time of a database in a real app
 STARTED = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)
 
 
-@define_view
-class RunView(MainView):
-    started: LabelView = child(LabelView)
+@cui.define_view
+class RunView(cui.MainView):
+    started: cui.LabelView = cui.child(cui.LabelView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -548,9 +540,9 @@ ComposeUI writes its log messages to the standard output, with the date and time
 with a name to write the messages of your app in the same way:
 
 ```python
-from composeui.core.application import get_logger
+import composeui as cui
 
-LOGGER = get_logger("myapp")
+LOGGER = cui.get_logger("myapp")
 
 
 def save_results() -> None:
@@ -749,11 +741,11 @@ Read this section before other people use the app, on a network or behind a reve
   click:
 
   ```python
-  from composeui.core.view import MainView, define_view
+  import composeui as cui
 
 
-  @define_view
-  class BoardMainView(MainView):
+  @cui.define_view
+  class BoardMainView(cui.MainView):
       def keeps_live(self) -> bool:
           return True  # the users watch the board without a click
   ```
@@ -843,20 +835,19 @@ Give the limits of the web server to `run` as a `WebSettings`. Each field that y
 keeps its default. Qt and Textual ignore the settings, so the same app runs on every backend.
 
 ```python
-from composeui.core.application import WebSettings, run
-from composeui.core.view import MainView, define_view
+import composeui as cui
 
 
-@define_view
-class HelloMainView(MainView):
+@cui.define_view
+class HelloMainView(cui.MainView):
     pass
 
 
 if __name__ == "__main__":
-    run(
+    cui.run(
         HelloMainView,
         # for users who keep the page open all day: their sessions wait on disk while idle
-        web_settings=WebSettings(session_ttl=8 * 3600.0, session_idle=300.0),
+        web_settings=cui.WebSettings(session_ttl=8 * 3600.0, session_idle=300.0),
     )
 ```
 
@@ -870,17 +861,16 @@ other tabs show at their next request. Set `session_per_tab` to give each tab a 
 own, for users who work on two studies side by side.
 
 ```python
-from composeui.core.application import WebSettings, run
-from composeui.core.view import MainView, define_view
+import composeui as cui
 
 
-@define_view
-class HelloMainView(MainView):
+@cui.define_view
+class HelloMainView(cui.MainView):
     pass
 
 
 if __name__ == "__main__":
-    run(HelloMainView, web_settings=WebSettings(session_per_tab=True))
+    cui.run(HelloMainView, web_settings=cui.WebSettings(session_per_tab=True))
 ```
 
 - **The tab's address names its session.** The address ends with `tab=` and the session's id,
@@ -924,28 +914,25 @@ the `WebStyle`.
 ```python
 from pathlib import Path
 
-from composeui.core.application import run
-from composeui.core.theme import Palette, Theme
-from composeui.core.view import MainView, define_view
-from composeui.core.webstyle import WebStyle
+import composeui as cui
 
 
-@define_view
-class StudioMainView(MainView):
+@cui.define_view
+class StudioMainView(cui.MainView):
     pass
 
 
 if __name__ == "__main__":
-    run(
+    cui.run(
         StudioMainView,
-        theme=Theme(
-            light=Palette(primary="#0b5cad", primary_content="#ffffff"),
-            dark=Palette(primary="#6ea8ff", primary_content="#0a1a2f"),
+        theme=cui.Theme(
+            light=cui.Palette(primary="#0b5cad", primary_content="#ffffff"),
+            dark=cui.Palette(primary="#6ea8ff", primary_content="#0a1a2f"),
             radius_field="0.125rem",
             radius_box="0.25rem",
             font='"Inter", sans-serif',
         ),
-        web_style=WebStyle(folder=Path("style"), stylesheets=("studio.css",)),
+        web_style=cui.WebStyle(folder=Path("style"), stylesheets=("studio.css",)),
     )
 ```
 
@@ -1085,13 +1072,12 @@ a `User`, for example to label the records that each user writes with `user.id`,
 them by their name:
 
 ```python
-from composeui.core.application import WebSettings, run
-from composeui.core.view import LabelView, MainView, child, define_view
+import composeui as cui
 
 
-@define_view
-class GreetingView(MainView):
-    hello: LabelView = child(LabelView)
+@cui.define_view
+class GreetingView(cui.MainView):
+    hello: cui.LabelView = cui.child(cui.LabelView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -1102,9 +1088,9 @@ class GreetingView(MainView):
 
 
 if __name__ == "__main__":
-    run(
+    cui.run(
         GreetingView,
-        web_settings=WebSettings(
+        web_settings=cui.WebSettings(
             user_header="Remote-User",
             user_name_header="Remote-Name",
             user_email_header="Remote-Email",
@@ -1212,19 +1198,18 @@ of its header: a menu, named by the user's name or else their id, with their ema
 out:
 
 ```python
-from composeui.core.application import WebSettings, run
-from composeui.core.view import LabelView, MainView, child, define_view
+import composeui as cui
 
 
-@define_view
-class GreetingView(MainView):
-    hello: LabelView = child(LabelView, text="Hello")
+@cui.define_view
+class GreetingView(cui.MainView):
+    hello: cui.LabelView = cui.child(cui.LabelView, text="Hello")
 
 
 if __name__ == "__main__":
-    run(
+    cui.run(
         GreetingView,
-        web_settings=WebSettings(
+        web_settings=cui.WebSettings(
             user_header="Remote-User",
             user_email_header="Remote-Email",
             logout_url="/oauth2/sign_out",
@@ -1254,13 +1239,13 @@ URL. It needs `user_header`. Log out works as follows:
 For example, this main view asks before Log out, and ends the session once the user agrees:
 
 ```python
-from composeui.core.view import DialogKind, DialogView, MainView, child, define_view
+import composeui as cui
 
 
-@define_view
-class AppView(MainView):
-    confirm_log_out: DialogView = child(
-        DialogView, title="Log out?", text="Your work here ends.", kind=DialogKind.CONFIRM
+@cui.define_view
+class AppView(cui.MainView):
+    confirm_log_out: cui.DialogView = cui.child(
+        cui.DialogView, title="Log out?", text="Your work here ends.", kind=cui.DialogKind.CONFIRM
     )
 
     def on_log_out(self) -> None:

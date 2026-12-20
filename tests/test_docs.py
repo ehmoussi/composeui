@@ -183,14 +183,50 @@ def _is_public(module_name: str, name: str) -> bool:
     return hasattr(module, name) if public is None else name in public
 
 
+def _package_names(code: str, tree: ast.Module) -> set[str]:
+    """Give the names that the code binds to the package: ``import composeui as cui``.
+
+    A fragment that reads ``cui`` without importing it means the package too.
+    """
+    imported = {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+        if alias.name == "composeui"
+    }
+    return imported | ({"cui"} & _undefined_names(code))
+
+
+def _is_in_package(name: str) -> bool:
+    """Tell whether ``composeui.<name>`` is a public name, a subpackage, or a module's own."""
+    return (
+        name in composeui.__all__
+        or (name.startswith("__") and hasattr(composeui, name))  # such as `__file__`
+        or importlib.util.find_spec(f"composeui.{name}") is not None
+    )
+
+
 @pytest.mark.parametrize("code", IMPORTING_EXAMPLES)
 def test_each_name_that_an_example_imports_from_composeui_is_public(code: str) -> None:
+    tree = ast.parse(code)
+    packages = _package_names(code, tree)
     hidden = [
-        f"{node.module}.{alias.name}"
-        for node in ast.walk(ast.parse(code))
-        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("composeui")
-        for alias in node.names
-        if not _is_public(node.module or "", alias.name)
+        *(
+            f"{node.module}.{alias.name}"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("composeui")
+            for alias in node.names
+            if not _is_public(node.module or "", alias.name)
+        ),
+        *(
+            f"composeui.{node.attr}"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in packages
+            and not _is_in_package(node.attr)
+        ),
     ]
     assert not hidden
 

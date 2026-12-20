@@ -368,7 +368,9 @@ files, and delete `js/vendor/`.
 - The `__all__` of each module of `composeui.core` is its public API. The API reference
   shows only these names, and `tests/test_docs.py` checks that the docs and the examples
   import no other name. Add a name that apps use to `__all__`. The other names, also those
-  that the backends import, can change in any release.
+  that the backends import, can change in any release. `composeui/__init__.py` gives the
+  names of the modules that apps use, for `import composeui as cui`: add a new such module
+  there too (`tests/test_package.py`). The user guide writes `cui.<name>`.
 - Match the comment density of the code around: brief docstrings, and comments that explain
   why.
 

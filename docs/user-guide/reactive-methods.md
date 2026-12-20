@@ -7,7 +7,7 @@ the order.
 **After the first run, ComposeUI reruns the method when an input from its last run
 changes.** Each run records the inputs again.
 
-Import `reactive` from `composeui.core.reactivity`. The method takes only `self`.
+Decorate the method with `@cui.reactive`. The method takes only `self`.
 
 In this example, the total starts with the cost of the items. It adds a delivery charge
 only when the **Include delivery** box is checked. Use `Application` without a toolkit
@@ -16,27 +16,17 @@ to try the example by setting fields in Python:
 ```python
 from attrs import field
 
-from composeui.core.application import Application
-from composeui.core.reactivity import reactive
-from composeui.core.view import (
-    OMIT,
-    CheckBoxView,
-    LabelView,
-    MainView,
-    SliderView,
-    child,
-    define_view,
-)
+import composeui as cui
 
 
-@define_view
-class OrderView(MainView):
-    quantity: SliderView = child(SliderView, value=2, maximum=10)
-    include_delivery: CheckBoxView = child(CheckBoxView, text="Include delivery")
+@cui.define_view
+class OrderView(cui.MainView):
+    quantity: cui.SliderView = cui.child(cui.SliderView, value=2, maximum=10)
+    include_delivery: cui.CheckBoxView = cui.child(cui.CheckBoxView, text="Include delivery")
     delivery_prices: dict[str, int] = field(factory=lambda: {"standard": 5})
-    total: LabelView = field(factory=LabelView, metadata={OMIT: True})
+    total: cui.LabelView = field(factory=cui.LabelView, metadata={cui.OMIT: True})
 
-    @reactive
+    @cui.reactive
     def show_total(self) -> None:
         price = self.quantity.value * 15
         if self.include_delivery.is_checked:
@@ -44,7 +34,7 @@ class OrderView(MainView):
         self.total.text = f"Total: {price} EUR"
 
 
-app = Application(build_main_view=OrderView)
+app = cui.Application(build_main_view=OrderView)
 main_view = app.main_view
 assert main_view.total.text == "Total: 30 EUR"
 main_view.quantity.value = 3
@@ -161,14 +151,13 @@ the callback raises `high.value` to match `low.value`. The callback can read and
 slider value in code does not emit its signal.
 
 ```python
-from composeui.core.application import Application
-from composeui.core.view import MainView, SliderView, child, define_view
+import composeui as cui
 
 
-@define_view
-class RangeView(MainView):
-    low: SliderView = child(SliderView, value=10, maximum=100)
-    high: SliderView = child(SliderView, value=50, maximum=100)
+@cui.define_view
+class RangeView(cui.MainView):
+    low: cui.SliderView = cui.child(cui.SliderView, value=10, maximum=100)
+    high: cui.SliderView = cui.child(cui.SliderView, value=50, maximum=100)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -179,7 +168,7 @@ class RangeView(MainView):
             self.high.value = low
 
 
-app = Application(build_main_view=RangeView)
+app = cui.Application(build_main_view=RangeView)
 app.main_view.low.value = 60
 app.main_view.low.value_changed.emit(60)
 assert app.main_view.high.value == 60
@@ -211,30 +200,27 @@ In this example, a slider selects the hour for a count of taxi pickups. Use two 
 2. `show_count` reads the task's state and updates the label. It does not start the task.
 
 ```python
-from composeui.core.application import Application
-from composeui.core.jobs import Job
-from composeui.core.reactivity import reactive
-from composeui.core.view import LabelView, MainView, SliderView, child, define_view
+import composeui as cui
 
 
-def count_pickups(_job: Job[int], hour: int) -> int:
+def count_pickups(_job: cui.Job[int], hour: int) -> int:
     return hour * 100  # Query the pickups of the hour here.
 
 
-@define_view
-class PickupsView(MainView):
-    hour: SliderView = child(SliderView, value=11, maximum=23)
-    count: LabelView = child(LabelView, text="No count yet")
+@cui.define_view
+class PickupsView(cui.MainView):
+    hour: cui.SliderView = cui.child(cui.SliderView, value=11, maximum=23)
+    count: cui.LabelView = cui.child(cui.LabelView, text="No count yet")
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.counter = self.jobs.task(count_pickups)
 
-    @reactive
+    @cui.reactive
     def load_count(self) -> None:
         self.counter.start_latest(self.hour.value)
 
-    @reactive
+    @cui.reactive
     def show_count(self) -> None:
         if self.counter.is_running:
             self.count.text = "Loading…"
@@ -246,7 +232,7 @@ class PickupsView(MainView):
             self.count.text = "No count yet"
 
 
-app = Application(build_main_view=PickupsView)
+app = cui.Application(build_main_view=PickupsView)
 main_view = app.main_view
 main_view.hour.value = 12
 main_view.hour.value = 13
@@ -285,9 +271,9 @@ cannot find a path to a task, it shows the name of the task's function.
 After running the order example with **Include delivery** checked:
 
 ```python
-from composeui.core.reactivity import reactive_inputs
+import composeui as cui
 
-print(reactive_inputs(main_view))
+print(cui.reactive_inputs(main_view))
 # {'show_total': ['quantity.value', 'include_delivery.is_checked', 'delivery_prices']}
 ```
 
