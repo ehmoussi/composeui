@@ -63,9 +63,9 @@ class PickupsMainView(MainView):
 
 ## Points that carry data
 
-A `MapMarker` is a `MapPoint` with a `value`. The map's `color_scale` gives each value its
-color, and a legend under the map shows the scale. For example, color earthquakes by their
-depth, or wind turbines by their availability.
+A `MapMarker` is a `MapPoint` with a `value` and a `radius`. The map's `color_scale` gives
+each value its color, and a legend under the map shows the scale. For example, color earthquakes
+by their depth and size them by their magnitude, or color wind turbines by their availability.
 
 ```python
 from composeui.core.colorscale import ColorScale
@@ -81,8 +81,8 @@ class TurbinesMainView(MainView):
         MapView,
         title="Turbines",
         points=[
-            MapMarker(latitude=52.4006, longitude=-0.9471, value=0.97),
-            MapMarker(latitude=52.4026, longitude=-0.9495, value=0.91),
+            MapMarker(latitude=52.4006, longitude=-0.9471, value=0.97, radius=6),
+            MapMarker(latitude=52.4026, longitude=-0.9495, value=0.91, radius=6),
         ],
         color_scale=ColorScale.sequential(low=0.9, high=1),
         legend_title="Availability",
@@ -90,18 +90,22 @@ class TurbinesMainView(MainView):
     )
 ```
 
-- **Values.** `value` is a finite number, or None. NaN, a dataframe's missing value, gives
-  None.
+- **Values.** `value` is a finite number, or `None`. NaN, a dataframe's missing value, gives
+  `None`. Infinity raises `ValueError`.
 - **Colors.** `color_scale` is a [`ColorScale`](tables.md#color-scales), viridis by default. A
   scale without its own `low` or `high` takes the lowest or the highest value of the points.
+- **Radius.** `radius` is in pixels, 3 by default, as a `MapPoint`'s. It stays the same at
+  every zoom. Compute it from your data, such as a magnitude. It is a positive, finite number:
+  zero, a negative number or infinity raises `ValueError`.
 - **Points without a value.** When no point has a value, the points are blue, and the map
   shows no legend. When other points have a value, a point without one is gray.
 - **Legend.** It shows the colors of the scale, with round values under them, in
   `value_format`, such as `"{:.0f}"`. By default, the values have the digits that tell them
   apart. `legend_title` names what the values tell, over the colors.
-- **Points of a dataframe.** `points_of(frame, latitude, longitude, value="Depth")` gives a
-  `MapMarker` for each row, with the value of the column `Depth`. A row without a value keeps
-  its point, without a value.
+- **Points of a dataframe.** `points_of(frame, latitude, longitude, value="Depth",
+  radius="Radius")` gives a `MapMarker` for each row, with the value of the column `Depth` and
+  the radius of the column `Radius`. Both are optional. A row without a value keeps its point,
+  gray when other rows have a value. A row without a radius takes the radius of 3 pixels.
 - **State.** The study does not save `color_scale`, `legend_title`, or `value_format`.
 
 ## Tiles and network access
@@ -130,7 +134,8 @@ ComposeUI has no offline street map yet, and no other tile server.
 
 - **Qt** shows the Qt Location QML plugin in a `QQuickWidget`. PySide6 includes the
   plugin: no other mapping package, browser engine, or QWebEngine is needed. One canvas
-  draws all the points, not a QML item per point: one shape for the points of each color.
+  draws all the points, not a QML item per point: one shape for the points of each color and
+  radius.
   A `QColorLegend` under the map shows the colors of the values. When you package the app as an
   executable, include `map.qml`, the Qt Location and Qt Positioning QML modules, and the
   location plugins.
@@ -148,4 +153,5 @@ ComposeUI has no offline street map yet, and no other tile server.
 The [Uber pickups example](../../src/examples/uberpickups.py) shows up to 10,000 pickups
 for the hour that a slider picks (`uv run python -m examples.uberpickups --backend qt`, or
 `web`). The [world earthquakes example](../../src/examples/earthquakes/dashboard.py) shows the
-5,000 strongest of the events that its filters select, colored by their depth.
+5,000 strongest of the events that its filters select, colored by their depth and sized by their
+magnitude.

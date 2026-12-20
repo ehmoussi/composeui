@@ -75,23 +75,26 @@ def test_map_renders_points_and_syncs_the_viewport_and_clicks(qtbot: QtBot) -> N
     assert widget.root.property("zoom") == 12
 
 
-def _center_channel(widget: QMap) -> int | None:
-    """Get the channel, 0 for red to 2 for blue, that leads at the map's center, if any."""
+def _center_channel(widget: QMap, offset: int = 0) -> int | None:
+    """Get the channel, 0 for red to 2 for blue, that leads at the map's center, if any.
+
+    `offset` moves the pixel read to the right of the center, in pixels.
+    """
     image = widget.map.grabFramebuffer()
-    color = image.pixelColor(image.width() // 2, image.height() // 2)
+    color = image.pixelColor(image.width() // 2 + offset, image.height() // 2)
     channels = [color.red(), color.green(), color.blue()]
     first = max(range(3), key=channels.__getitem__)
     others = [value for index, value in enumerate(channels) if index != first]
     return first if channels[first] - max(others) > 50 else None
 
 
-def test_map_colors_its_points_by_value_and_shows_the_legend_of_the_scale(qtbot: QtBot) -> None:
+def test_map_colors_and_sizes_its_points_and_shows_the_legend_of_the_scale(qtbot: QtBot) -> None:
     view = MapView(
         tiles=False,
         zoom=12,
         center=MapPoint(latitude=48.86, longitude=2.35),
         points=[
-            MapMarker(latitude=48.86, longitude=2.35, value=0),
+            MapMarker(latitude=48.86, longitude=2.35, value=0, radius=16),
             MapMarker(latitude=48.87, longitude=2.36, value=1),
         ],
         color_scale=ColorScale(("#ff0000", "#00ff00")),
@@ -106,6 +109,8 @@ def test_map_colors_its_points_by_value_and_shows_the_legend_of_the_scale(qtbot:
     widget.show()
     # the point's red over the white background, not the other point's green
     qtbot.waitUntil(lambda: _center_channel(widget) == 0)
+    # inside the point of radius 16, outside one of 3
+    assert _center_channel(widget, offset=12) == 0
     assert widget.legend.isVisible()
     assert widget.legend.title.text() == "Depth (km)"
 

@@ -203,6 +203,8 @@ declare global {
     points: [number, number][];
     /* each point's color, as #rrggbb; null: all in the color of a map without values */
     colors: string[] | null;
+    /* each point's radius, in pixels; null: all of 3 pixels */
+    radii: number[] | null;
     tiles: boolean;
     enabled: boolean;
   }

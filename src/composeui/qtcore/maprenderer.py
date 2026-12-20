@@ -92,17 +92,19 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
 
     @staticmethod
     def _draw(widget: QMap, points: list[MapPoint], scale: ColorScale, value_format: str) -> None:
-        """Give the canvas the points in runs of one color, and show the legend if any.
+        """Give the canvas the points in runs of one color and radius, and show the legend if any.
 
         The canvas fills each run as one shape: a change of color per point would cost a fill
         per point.
         """
         marks = map_marks(points, scale)
-        runs: dict[str, list[list[float]]] = {}
-        for point, color in zip(points, marks.colors):
-            runs.setdefault(color, []).append([point.latitude, point.longitude])
+        runs: dict[tuple[str, float], list[list[float]]] = {}
+        for point, color, radius in zip(points, marks.colors, marks.radii):
+            runs.setdefault((color, radius), []).append([point.latitude, point.longitude])
         widget.root.setProperty("points", [point for run in runs.values() for point in run])
-        widget.root.setProperty("runs", [[color, len(run)] for color, run in runs.items()])
+        widget.root.setProperty(
+            "runs", [[color, radius, len(run)] for (color, radius), run in runs.items()]
+        )
         widget.legend.setVisible(marks.legend is not None)
         if marks.legend is not None:
             widget.legend.show_scale(scale, *marks.legend, value_format)

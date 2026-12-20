@@ -78,7 +78,11 @@
     layers.push(new deck.ScatterplotLayer({
       id: "pickups", data: spec.points,
       getPosition: function (/** @type {[number, number]} */ point) { return point; },
-      getRadius: 3, radiusUnits: "pixels",
+      getRadius: spec.radii ? function (/** @type {[number, number]} */ _point,
+        /** @type {{index: number}} */ info) {
+        return /** @type {number[]} */ (spec.radii)[info.index];
+      } : 3,
+      radiusUnits: "pixels",
       getFillColor: fills ? function (/** @type {[number, number]} */ _point,
         /** @type {{index: number}} */ info) {
         return /** @type {number[][]} */ (fills)[info.index];
