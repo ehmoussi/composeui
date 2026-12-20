@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from typing_extensions import Protocol, override
 
-from composeui.core._views.graphics import map_marks
+from composeui.core._views.graphics import MAP_POINT_COLOR, MAP_POINT_RADIUS, map_marks
 from composeui.core.renderer import ViewLike
 from composeui.core.view import MapPoint, MapView
 from composeui.qtcore.qtrenderer import _QWIDGETSIZE_MAX, QtWidgetRenderer
@@ -35,6 +35,11 @@ class MapViewLike(ViewLike, Protocol):
 class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
     def __init__(self, view: MapViewLike) -> None:
         super().__init__(view)
+        #: the points and the scale that the canvas shows, None before any: kept, not their ids,
+        #: which a new object can take once the view lets go of them
+        self._drawn: tuple[list[MapPoint], ColorScale] | None = None
+        #: the range of the legend shown, None when no point has a value
+        self._legend: tuple[float, float] | None = None
         self._refresh_dispatcher.update(
             {
                 "title": self._refresh_title,
@@ -73,45 +78,42 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
     def _refresh_zoom(view: MapViewLike, widget: QMap, value: float | None) -> None:
         QtMapRenderer._fit(widget, view.points, view.center, value)
 
-    @staticmethod
-    def _refresh_points(view: MapViewLike, widget: QMap, value: list[MapPoint]) -> None:
-        QtMapRenderer._draw(widget, value, view.color_scale, view.value_format)
+    def _refresh_points(self, view: MapViewLike, widget: QMap, value: list[MapPoint]) -> None:
+        self._draw(widget, value, view.color_scale)
         QtMapRenderer._fit(widget, value, view.center, view.zoom)
 
-    @staticmethod
-    def _refresh_color_scale(view: MapViewLike, widget: QMap, value: ColorScale) -> None:
-        QtMapRenderer._draw(widget, view.points, value, view.value_format)
+    def _refresh_color_scale(self, view: MapViewLike, widget: QMap, value: ColorScale) -> None:
+        self._draw(widget, view.points, value)
 
     @staticmethod
     def _refresh_legend_title(_view: MapViewLike, widget: QMap, value: str) -> None:
         widget.legend.set_title(value)
 
-    @staticmethod
-    def _refresh_value_format(view: MapViewLike, widget: QMap, value: str) -> None:
-        QtMapRenderer._draw(widget, view.points, view.color_scale, value)
+    def _refresh_value_format(self, view: MapViewLike, widget: QMap, value: str) -> None:
+        # only the legend's ticks change, not the points
+        if self._legend is not None:
+            widget.legend.show_scale(view.color_scale, *self._legend, value)
 
-    @staticmethod
-    def _draw(widget: QMap, points: list[MapPoint], scale: ColorScale, value_format: str) -> None:
-        """Give the canvas the points in runs of one color and radius, and show the legend if any.
+    def _draw(self, widget: QMap, points: list[MapPoint], scale: ColorScale) -> None:
+        """Give the canvas each point's color, radius and text, and show the legend if any.
 
-        The canvas fills each run as one shape: a change of color per point would cost a fill
-        per point. The points' texts follow the same order.
+        A single color or radius stands for all the points. The points and the scale drawn
+        last are kept: a render's refresh of each field draws them once.
         """
+        if self._drawn is not None and self._drawn[0] is points and self._drawn[1] is scale:
+            return
+        self._drawn = (points, scale)
         marks = map_marks(points, scale)
-        runs: dict[tuple[str, float], list[int]] = {}
-        for index, (color, radius) in enumerate(zip(marks.colors, marks.radii)):
-            runs.setdefault((color, radius), []).append(index)
-        order = [index for run in runs.values() for index in run]
         root = widget.root
-        # the texts first: the points' change draws them again, and finds the one hovered
-        root.setProperty("texts", [marks.texts[i] for i in order] if any(marks.texts) else [])
-        root.setProperty("points", [[points[i].latitude, points[i].longitude] for i in order])
-        root.setProperty(
-            "runs", [[color, radius, len(run)] for (color, radius), run in runs.items()]
-        )
+        root.setProperty("texts", marks.texts if any(marks.texts) else [])
+        root.setProperty("colors", [MAP_POINT_COLOR] if marks.legend is None else marks.colors)
+        uniform = all(radius == MAP_POINT_RADIUS for radius in marks.radii)
+        root.setProperty("radii", [MAP_POINT_RADIUS] if uniform else marks.radii)
+        root.setProperty("points", [[point.latitude, point.longitude] for point in points])
+        self._legend = marks.legend
         widget.legend.setVisible(marks.legend is not None)
         if marks.legend is not None:
-            widget.legend.show_scale(scale, *marks.legend, value_format)
+            widget.legend.show_scale(scale, *marks.legend, self._view.value_format)
 
     @staticmethod
     def _fit(
@@ -147,7 +149,9 @@ class QtMapRenderer(QtWidgetRenderer[MapViewLike, QMap]):
             self._refresh_height(self._view, widget, self._view.height)
 
     def _configure(self, view: MapViewLike, widget: QMap, user_agent: str, *, tiles: bool) -> None:
-        widget.configure(user_agent, tiles=tiles)
+        if not widget.configure(user_agent, tiles=tiles):
+            return
+        self._drawn = None  # a new component, without the points
         self._refresh_center(view, widget, view.center)
         self._refresh_zoom(view, widget, view.zoom)
         self._refresh_points(view, widget, view.points)
