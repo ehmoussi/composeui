@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import enum
 import functools
 import inspect
 import sys
 import threading
+import types
 from datetime import date, time, timedelta
 from decimal import Decimal
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any, Callable, Generic, NoReturn
+from typing import TYPE_CHECKING, Any, Callable, Generic, NoReturn, Optional, cast
 
 import attrs
-from typing_extensions import TypeVar, override
+from typing_extensions import TypeIs, TypeVar, override
 
 from composeui.core import jobs
 from composeui.core.jobs import CalledInJobError, Job, JobCanceledError
@@ -81,7 +83,8 @@ class SharedData(Generic[R, ProgressT]):
                     run = self._run = _Run(self)
                     run.start()
                 run.waiters += 1
-                return self._wait(job, run)
+                value, share = self._wait(job, run)
+        # outside the lock: a copy can take a while, and the other jobs wait for the lock
         return share(value)  # type: ignore[arg-type]  # None only while it isn't loaded
 
     def forget(self) -> None:
@@ -96,8 +99,13 @@ class SharedData(Generic[R, ProgressT]):
             self._value = None
             self._share = _as_is
 
-    def _wait(self, job: Job[R, ProgressT], run: _Run[R, ProgressT]) -> R:
-        """Wait for `run`'s outcome, under the condition, reporting its progress to `job`."""
+    def _wait(
+        self, job: Job[R, ProgressT], run: _Run[R, ProgressT]
+    ) -> tuple[R | None, Callable[[R], R]]:
+        """Wait for `run`'s value, under the condition, reporting its progress to `job`.
+
+        Give the value and how this job gets its own copy of it.
+        """
         reported = 0
         # its last progress too: the load may end while the job reports the one before
         while not run.is_over or reported != run.reports:
@@ -124,7 +132,7 @@ class SharedData(Generic[R, ProgressT]):
             raise JobCanceledError(msg)
         if run.error is not None:
             raise own_copy(run.error)
-        return run.share(run.value)  # type: ignore[arg-type]  # set when it didn't fail
+        return run.value, run.share
 
     def _shared(self, value: R) -> tuple[R, Callable[[R], R]]:
         """Get the value to keep, and how each session gets it; refuse one it could change."""
@@ -156,8 +164,11 @@ def shared_data(load: Callable[[Job[R, ProgressT]], R]) -> SharedData[R, Progres
     - a NumPy array: read-only, with the arrays it's a view of, but not one over memory that
       can be written, e.g. a ``bytearray``;
     - a Polars lazy frame, a PyArrow table or chunked array: as it is;
-    - an immutable value: a number, a string, a date, None, an enum member, or a tuple,
-      frozenset or frozen attrs class of them.
+    - an immutable value: a number, a string, a date, None, an enum member, or a tuple or
+      frozenset of them;
+    - a tuple, a named tuple or a frozen attrs class of these values: a copy per session
+      when a session could change it, whose items are each shared by their own rule. A frozen
+      attrs class's copy runs none of its code, and holds its fields only.
     """
     return SharedData(load)
 
@@ -240,54 +251,349 @@ def _as_is(value: R) -> R:
 
 def _sharer(value: R, name: str) -> tuple[R, Callable[[R], R]]:
     """Get the value to keep, and how each session gets it; refuse one it could change."""
-    # narwhals takes about 80 ms to import: only a shared value needs it
-    from narwhals.stable.v2 import dependencies  # noqa: PLC0415
-
-    if dependencies.is_polars_dataframe(value) or dependencies.is_polars_series(value):
-        import polars as pl  # noqa: PLC0415 (only when the value is one)
-
-        dtypes = value.dtypes if dependencies.is_polars_dataframe(value) else [value.dtype]
-        if any(dtype == pl.Object for dtype in dtypes):
-            _refuse(name, "a Polars frame with a column of Python objects")
-        return value, _clone  # shares the columns: a session's change stays in its clone
-    if (
-        dependencies.is_polars_lazyframe(value)
-        or dependencies.is_pyarrow_table(value)
-        or dependencies.is_pyarrow_chunked_array(value)
-    ):
+    walk = _Walk(name)
+    try:
+        copier = walk.copy_of(value)
+    except BaseException:
+        walk.thaw()  # a refused value leaves the app's arrays as they were
+        raise
+    if copier is None:
         return value, _as_is
-    if dependencies.is_numpy_array(value):
-        return _shared_array(value, name), _view
-    if dependencies.is_pandas_dataframe(value) or dependencies.is_pandas_series(value):
-        _check_pandas(value, name)
-        return value, _shallow_copy
-    _check_immutable([value], name)
-    return value, _as_is
+    # a value held twice is copied once: the copy keeps which items are the same
+    return value, lambda held: copier(held, {})
 
 
-def _shared_array(array: Any, name: str) -> Any:
-    """Make `array` read-only, to give each session a view of it, which can't be made writeable.
+#: how a session gets its own copy of a value, given the copies made so far for it, by id
+_Copy = Callable[[Any, dict[int, Any]], Any]
 
-    Not a copy: the arrays it is a view of are made read-only too, the app's own included,
-    and a memory-mapped file stays in its file.
-    """
-    # narwhals takes about 80 ms to import: only a shared value needs it
-    from narwhals.stable.v2 import dependencies  # noqa: PLC0415
+#: the most containers that a session's copy makes one inside another: each is a call
+_MAX_DEPTH = 100
 
-    if array.dtype.kind == "O":
-        _check_immutable(array.ravel().tolist(), name)
-    numpy = dependencies.get_numpy()
-    base = array
-    while isinstance(base, numpy.ndarray):
-        base.flags.writeable = False
-        base = base.base
-    if _can_be_made_writeable(array):
-        _refuse(
-            name,
-            "a NumPy array over memory that can be written, e.g. a bytearray or a file opened"
-            " with mmap_mode='r+': return a copy, or a file opened with mmap_mode='r'",
-        )
-    return array
+#: the slot or the attribute of a frozen attrs class with `cache_hash=True`, which `hash()` fills
+_CACHED_HASH = "_attrs_cached_hash"
+
+
+@attrs.frozen
+class _Layout:
+    """What the instances of a tuple's or a frozen attrs class's class hold besides their items."""
+
+    #: the names of its attrs fields, none for a tuple
+    fields: tuple[str, ...]
+    #: whether its instances have a __dict__, where a session could set an attribute
+    has_dict: bool
+    #: its slots outside its fields, such as a cached property's
+    slots: tuple[types.MemberDescriptorType, ...]
+
+    @property
+    def has_room(self) -> bool:
+        """Tell whether a session could keep a value in an instance, outside its items."""
+        return self.has_dict or bool(self.slots)
+
+
+class _Walk:
+    """A check of a shared value, which finds how each session gets its own copy of it."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        #: the arrays made read-only, by id, with whether each was writeable before
+        self.frozen: dict[int, tuple[Any, bool]] = {}
+        #: the layout of each class met, found once
+        self.layouts: dict[type, _Layout] = {}
+
+    def copy_of(self, value: object) -> Optional[_Copy]:
+        """Get how a session gets its own copy of `value`, None for the value itself."""
+        # without recursion: a value can nest deeper than Python's recursion limit
+        #: by id: how a session gets a copy of each value walked, and how deep the copy is
+        copies: dict[int, tuple[Optional[_Copy], int]] = {}
+        #: the containers whose items are being walked: one met again holds itself
+        walking: set[int] = set()
+        # a container with its items comes back once they are walked
+        pending: list[tuple[object, Optional[list[object]]]] = [(value, None)]
+        while pending:
+            held, items = pending.pop()
+            if items is not None:
+                walking.discard(id(held))
+                copies[id(held)] = self._container_copy(held, items, copies)
+            elif id(held) not in copies:
+                if id(held) in walking:
+                    _refuse(self.name, f"a {type(held).__name__} that holds itself")
+                items = self._items(held)
+                if items is None:
+                    copies[id(held)] = (self._leaf_copy(held), 0)
+                else:
+                    held_items = [item for item in items if not _is_scalar(item)]
+                    if held_items:
+                        walking.add(id(held))
+                        pending.append((held, items))
+                        pending.extend((item, None) for item in held_items)
+                    else:  # scalars only: no item to walk first
+                        copies[id(held)] = self._container_copy(held, [], copies)
+        return copies[id(value)][0]
+
+    def _items(self, value: object) -> Optional[list[object]]:
+        """Get what a container holds, each a value to share; None for a value that isn't one."""
+        cls = type(value)
+        if isinstance(value, tuple):
+            if cls is not tuple and self.layout(cls).has_room:
+                # shared as it is, or a named tuple made again from its items only
+                _refuse(self.name, f"a {cls.__name__} that can hold attributes besides its items")
+            return list(value)
+        if _is_frozen_attrs(cls):
+            layout = self.layout(cls)
+            self._refuse_state(value, layout)
+            try:
+                return [getattr(value, field) for field in layout.fields]
+            except AttributeError:
+                _refuse(self.name, f"a {cls.__name__} with a field that isn't set")
+        return None
+
+    def _leaf_copy(self, value: object) -> Optional[_Copy]:
+        """Get how a session gets its own copy of a value that isn't a container."""
+        if _is_scalar(value):
+            return None
+        if isinstance(value, frozenset):
+            self.check_immutable([value])
+            return None
+        # narwhals takes about 80 ms to import: only a shared value needs it
+        from narwhals.stable.v2 import dependencies  # noqa: PLC0415
+
+        if dependencies.is_polars_dataframe(value) or dependencies.is_polars_series(value):
+            import polars as pl  # noqa: PLC0415 (only when the value is one)
+
+            dtypes = value.dtypes if dependencies.is_polars_dataframe(value) else [value.dtype]
+            if any(dtype == pl.Object for dtype in dtypes):
+                _refuse(self.name, "a Polars frame with a column of Python objects")
+            return _clone  # shares the columns: a session's change stays in its clone
+        if (
+            dependencies.is_polars_lazyframe(value)
+            or dependencies.is_pyarrow_table(value)
+            or dependencies.is_pyarrow_chunked_array(value)
+        ):
+            return None
+        if dependencies.is_numpy_array(value):
+            self._freeze(value)
+            return _view
+        if not (dependencies.is_pandas_dataframe(value) or dependencies.is_pandas_series(value)):
+            _refuse(self.name, f"a {type(value).__name__}")
+        self._check_pandas(value)
+        return _shallow_copy
+
+    def _container_copy(
+        self, container: object, items: list[object], copies: dict[int, tuple[Optional[_Copy], int]]
+    ) -> tuple[Optional[_Copy], int]:
+        """Get how a session gets its own copy of a container, from those of its items."""
+        #: the position and the copy of each item that a session gets a copy of
+        copied: list[tuple[int, _Copy]] = []
+        depth = 0
+        for position, item in enumerate(items):
+            # none for a scalar: alive in the container, no value walked has its id
+            copier, item_depth = copies.get(id(item), (None, 0))
+            if copier is not None:
+                copied.append((position, copier))
+                depth = max(depth, item_depth)
+        if depth >= _MAX_DEPTH:
+            msg = (
+                f"shared_data {self.name} returned a frame or an array inside more than"
+                f" {_MAX_DEPTH} nested containers, too deep to copy for each session"
+            )
+            raise SharedDataError(msg)
+        cls = type(container)
+        if isinstance(container, tuple):
+            if not copied:
+                return None, 0
+            return _tuple_copy(container, copied, self.name), depth + 1
+        # `_items` gives the items of a tuple or a frozen attrs class only
+        layout = self.layout(cls)
+        if not copied and not layout.has_room:
+            return None, 0
+        # a session could keep a value in its slot or its __dict__, such as a cached property
+        return _attrs_copy(cast("type[attrs.AttrsInstance]", cls), layout, copied), depth + 1
+
+    def layout(self, cls: type) -> _Layout:
+        """Get what the instances of `cls`, a tuple's or a frozen attrs class's, hold."""
+        layout = self.layouts.get(cls)
+        if layout is None:
+            fields = tuple(field.name for field in attrs.fields(cls)) if attrs.has(cls) else ()
+            if attrs.has(cls) and cls.__new__ is not object.__new__:
+                # its own __new__ may need arguments, or give an instance already made
+                _refuse(self.name, f"a {cls.__name__} with a __new__ of its own")
+            layout = self.layouts[cls] = _Layout(
+                fields=fields,
+                has_dict=any("__dict__" in vars(klass) for klass in cls.__mro__),
+                slots=tuple(
+                    descriptor
+                    for klass in cls.__mro__
+                    for slot, descriptor in vars(klass).items()
+                    if isinstance(descriptor, types.MemberDescriptorType)
+                    and slot not in fields
+                    and slot != _CACHED_HASH
+                ),
+            )
+        return layout
+
+    def _refuse_state(self, value: object, layout: _Layout) -> None:
+        """Refuse an instance holding values outside its fields, which no check sees."""
+        # e.g. a cached property read while loading, or an attribute set in __attrs_post_init__
+        cls = type(value)
+        extra = set(getattr(value, "__dict__", {})).difference(layout.fields, {_CACHED_HASH})
+        for descriptor in layout.slots:
+            with contextlib.suppress(AttributeError):  # not set
+                descriptor.__get__(value, cls)
+                extra.add(descriptor.__name__)
+        if extra:
+            _refuse(
+                self.name, f"a {cls.__name__} holding {', '.join(sorted(extra))} outside its fields"
+            )
+
+    def check_immutable(self, values: Iterable[object]) -> None:
+        """Raise `SharedDataError` unless every value, and all it holds, is immutable.
+
+        For the values shared as they are, inside a frozenset or a column of Python objects: a
+        frozen attrs class there must have slots, and none outside its fields, which a session
+        could fill.
+        """
+        pending = list(values)
+        # a value held twice is checked once, and one holding itself doesn't loop
+        seen: set[int] = set()
+        while pending:
+            value = pending.pop()
+            if _is_scalar(value) or id(value) in seen:
+                continue
+            seen.add(id(value))
+            cls = type(value)
+            if isinstance(value, (tuple, frozenset)):
+                if cls not in {tuple, frozenset} and self.layout(cls).has_room:
+                    _refuse(self.name, f"a {cls.__name__} that can hold attributes")
+                pending.extend(value)
+            elif _is_frozen_attrs(cls):
+                layout = self.layout(cls)
+                if layout.has_room:
+                    _refuse(self.name, f"a {cls.__name__} with a slot outside its fields, or none")
+                try:
+                    pending.extend([getattr(value, field) for field in layout.fields])
+                except AttributeError:
+                    _refuse(self.name, f"a {cls.__name__} with a field that isn't set")
+            else:
+                _refuse(self.name, f"a {cls.__name__}")
+
+    def _check_pandas(self, value: Any) -> None:
+        """Refuse a pandas value that a session's shallow copy could change."""
+        # narwhals takes about 80 ms to import: only a shared value needs it
+        from narwhals.stable.v2 import dependencies  # noqa: PLC0415
+
+        # not on pandas 3, which always copies on write: the tests of Python 3.11+ install it
+        if not _copies_on_write():  # pragma: no cover
+            _refuse(
+                self.name,
+                "a pandas frame without copy-on-write: turn it on"
+                " (pd.options.mode.copy_on_write = True), or return a Polars or PyArrow frame",
+            )
+        frame = value.to_frame() if dependencies.is_pandas_series(value) else value
+        # by position: a name can be that of several columns
+        for position, dtype in enumerate(frame.dtypes):
+            if dtype.kind == "O":
+                # copy-on-write copies a column, not the objects in its cells
+                self.check_immutable(frame.iloc[:, position].tolist())
+
+    def _freeze(self, array: Any) -> None:
+        """Make `array` read-only: each session gets a view of it, which can't be made writeable.
+
+        Not a copy: the arrays it is a view of are made read-only too, the app's own included,
+        and a memory-mapped file stays in its file.
+        """
+        # narwhals takes about 80 ms to import: only a shared value needs it
+        from narwhals.stable.v2 import dependencies  # noqa: PLC0415
+
+        # a structured array's fields too
+        if array.dtype.hasobject:
+            self.check_immutable(array.ravel().tolist())
+        numpy = dependencies.get_numpy()
+        base = array
+        while isinstance(base, numpy.ndarray):
+            self.frozen.setdefault(id(base), (base, base.flags.writeable))
+            base.flags.writeable = False
+            base = base.base
+        if _can_be_made_writeable(array):
+            _refuse(
+                self.name,
+                "a NumPy array over memory that can be written, e.g. a bytearray or a file"
+                " opened with mmap_mode='r+': return a copy, or a file opened with"
+                " mmap_mode='r'",
+            )
+
+    def thaw(self) -> None:
+        """Make the arrays made read-only writeable again, as they were."""
+        # narwhals takes about 80 ms to import: only a shared value needs it
+        from narwhals.stable.v2 import dependencies  # noqa: PLC0415
+
+        numpy = dependencies.get_numpy()
+        for array, _ in self.frozen.values():
+            # an array can be writeable only once the arrays it is a view of are
+            chain = []
+            base = array
+            while isinstance(base, numpy.ndarray):
+                chain.append(base)
+                base = base.base
+            for frozen in reversed(chain):
+                # not one over memory that NumPy doesn't own: the refusal goes on
+                if self.frozen[id(frozen)][1]:
+                    with contextlib.suppress(ValueError):
+                        frozen.flags.writeable = True
+
+
+def _copy_item(item: Any, copier: _Copy, copies: dict[int, Any]) -> Any:
+    """Get the session's copy of `item`, made once however many times the value holds it."""
+    copied = copies.get(id(item), copies)  # the dict itself for none yet: no item is it
+    if copied is copies:
+        copied = copies[id(item)] = copier(item, copies)
+    return copied
+
+
+def _tuple_copy(value: tuple[Any, ...], copied: list[tuple[int, _Copy]], name: str) -> _Copy:
+    """Get how a session gets its own copy of a tuple holding the `copied` items."""
+    cls = type(value)
+    if cls is tuple:
+        make: Callable[[list[Any]], Any] = tuple
+    elif hasattr(cls, "_fields") and hasattr(cls, "_make"):  # a named tuple
+        make = cls._make
+    else:
+        # its constructor may take other arguments than its items
+        _refuse(name, f"a value to copy in a {cls.__name__}, a tuple other than a named tuple")
+
+    def copier(held: tuple[Any, ...], copies: dict[int, Any]) -> Any:
+        items = list(held)
+        for position, item_copier in copied:
+            items[position] = _copy_item(items[position], item_copier, copies)
+        return make(items)
+
+    return copier
+
+
+def _attrs_copy(
+    cls: type[attrs.AttrsInstance], layout: _Layout, copied: list[tuple[int, _Copy]]
+) -> _Copy:
+    """Get how a session gets its own instance of a frozen attrs class `cls`."""
+    copiers: list[Optional[_Copy]] = [None] * len(layout.fields)
+    for position, item_copier in copied:
+        copiers[position] = item_copier
+
+    def copier(held: Any, copies: dict[int, Any]) -> Any:
+        # not its __init__, nor attrs.evolve: its validators and post-init would run again
+        # in each session, and a field outside __init__ couldn't be given; `layout` refuses a
+        # class with a __new__ of its own
+        own = object.__new__(cls)
+        for field, field_copier in zip(layout.fields, copiers):
+            field_value = getattr(held, field)
+            if field_copier is not None:
+                field_value = _copy_item(field_value, field_copier, copies)
+            # as attrs' __init__ sets a frozen class's fields
+            object.__setattr__(own, field, field_value)
+        if hasattr(held, _CACHED_HASH):
+            # as attrs' __init__ does: the copy's first hash fills it
+            object.__setattr__(own, _CACHED_HASH, None)
+        return own
+
+    return copier
 
 
 def _can_be_made_writeable(array: Any) -> bool:
@@ -299,35 +605,15 @@ def _can_be_made_writeable(array: Any) -> bool:
     return True
 
 
-def _check_pandas(value: Any, name: str) -> None:
-    """Refuse a pandas value that a session's shallow copy could change."""
-    # narwhals takes about 80 ms to import: only a shared value needs it
-    from narwhals.stable.v2 import dependencies  # noqa: PLC0415
-
-    # not on pandas 3, which always copies on write: the tests of Python 3.11+ install it
-    if not _copies_on_write():  # pragma: no cover
-        _refuse(
-            name,
-            "a pandas frame without copy-on-write: turn it on"
-            " (pd.options.mode.copy_on_write = True), or return a Polars or PyArrow frame",
-        )
-    frame = value.to_frame() if dependencies.is_pandas_series(value) else value
-    # by position: a name can be that of several columns
-    for position, dtype in enumerate(frame.dtypes):
-        if dtype.kind == "O":
-            # copy-on-write copies a column, not the objects in its cells
-            _check_immutable(frame.iloc[:, position].tolist(), name)
-
-
-def _clone(value: Any) -> Any:
+def _clone(value: Any, _copies: dict[int, Any]) -> Any:
     return value.clone()
 
 
-def _view(value: Any) -> Any:
+def _view(value: Any, _copies: dict[int, Any]) -> Any:
     return value.view()
 
 
-def _shallow_copy(value: Any) -> Any:
+def _shallow_copy(value: Any, _copies: dict[int, Any]) -> Any:
     return value.copy(deep=False)
 
 
@@ -370,31 +656,25 @@ _IMMUTABLE = (
 )
 
 
-def _check_immutable(values: Iterable[object], name: str) -> None:
-    """Raise `SharedDataError` unless every value, and all it holds, is immutable."""
-    pending = list(values)
-    while pending:
-        value = pending.pop()
-        if isinstance(value, _IMMUTABLE) or _is_numpy_scalar(value):
-            continue
-        if isinstance(value, (tuple, frozenset)):
-            pending.extend(value)
-        elif attrs.has(cls := type(value)) and cls.__setattr__ is _Frozen.__setattr__:
-            pending.extend(getattr(value, field.name) for field in attrs.fields(cls))
-        else:
-            _refuse(name, f"a {type(value).__name__}")
+def _is_frozen_attrs(cls: type) -> TypeIs[type[attrs.AttrsInstance]]:
+    return attrs.has(cls) and cls.__setattr__ is _Frozen.__setattr__
 
 
-def _is_numpy_scalar(value: object) -> bool:
+def _is_scalar(value: object) -> bool:
+    if isinstance(value, _IMMUTABLE):
+        return True
     # as narwhals' `get_numpy`, without an import for each value
     numpy = sys.modules.get("numpy")
-    return numpy is not None and isinstance(value, numpy.generic)
+    # not a structured scalar, whose fields can be written
+    return (
+        numpy is not None and isinstance(value, numpy.generic) and not isinstance(value, numpy.void)
+    )
 
 
 def _refuse(name: str, what: str) -> NoReturn:
     msg = (
         f"shared_data {name} returned {what}, which a session could change: return a"
-        " Polars or PyArrow frame, a NumPy array, or immutable values (a tuple or a frozen"
-        " attrs class of them)"
+        " Polars or PyArrow frame, a NumPy array, immutable values, or a tuple, a named tuple"
+        " or a frozen attrs class of them"
     )
     raise SharedDataError(msg)

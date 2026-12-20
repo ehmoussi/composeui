@@ -281,6 +281,8 @@ def test_a_view_s_field_is_set_where_watch_writes_hears_it() -> None:
         "composeui/core/reactivity.py": 1,  # the reader of a field that a method reads
         "composeui/core/_views/base.py": 1,  # `View.__attrs_post_init__`, as the view is made
         "composeui/webcore/rendertarget.py": 1,  # the widget's number, no field
+        # a session's copy of a frozen attrs class of shared data, not a view, and its hash
+        "composeui/core/shared.py": 2,
     }
     found = {
         path.relative_to(SOURCE).as_posix(): count

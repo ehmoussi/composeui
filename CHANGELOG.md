@@ -58,6 +58,10 @@ backends' modules included, can change in any release without an entry here.
   the map on Textual). A service reads the feed every minute for every session. The app shows the
   bikes available, the empty and full stations with their trend, a map, alarms that the user
   acknowledges, and a history that the app keeps in memory.
+- `@shared_data` shares a tuple, a named tuple or a frozen `attrs` class of frames, arrays and
+  immutable values, such as a catalogue of two Polars frames. Each session gets its own copy of
+  the container, with each item shared by its own rule: a frame is a clone, an array a
+  read-only view.
 
 ### Changed
 
@@ -103,6 +107,15 @@ backends' modules included, can change in any release without an entry here.
   build, such as a `MainView()` made in a callback, gets a `ServiceError`: start the job from the
   app's main view. On the web and in a test, a call made before the app runs waits for its start,
   where it raised a `ServiceError`.
+- **Breaking:** `@shared_data` refuses a frozen `attrs` instance that holds an attribute outside
+  its fields when the load ends, such as a cached property read during the load. It refuses a
+  frozen `attrs` class with a `__new__` of its own, an exception class included. In a
+  `frozenset`, or an array or a column of Python objects, it refuses a frozen `attrs` class
+  without slots or with a cached property. It refuses a subclass of `tuple` or `frozenset` whose
+  instances can hold attributes, and a subclass of `tuple` other than a named tuple that holds a
+  value to copy. A session could change these values for all the others. Read a cached property
+  in the session's job, not in the load, and give these classes `__slots__`. A frozen `attrs`
+  class without slots, or with a cached property, is now copied for each session.
 - **Breaking:** a study no longer saves the app's setup, which the app's code sets. For a button:
   the `variant` of a button, a download button, a menu button, or a dialog button, and whether a
   dialog's button closes or checks. For the window: its minimum size, the status bar's
@@ -148,6 +161,11 @@ backends' modules included, can change in any release without an entry here.
   subclass, keeps the checks, hooks, and tags of the base's field. Before, the new declaration
   dropped them: the menu took a file action, could be replaced once the table was built, and a
   study saved it.
+- `@shared_data` checks the Python objects in a field of a NumPy structured array, as it checks an
+  array of objects, and refuses the array when a session could change one, such as a list. It
+  refuses a NumPy void scalar, such as a structured one, whose fields a session could write. It
+  refuses a tuple or a frozen `attrs` class that holds itself through its items, on which the
+  check never ended. A refused value leaves the app's NumPy arrays as they were before the load.
 - When an app stops a service, the service waits for the threads of its jobs, then runs the end
   of its function. Before, a canceled job that did not look whether it was canceled, such as in
   a long command, went on after the function closed what the job used. The stop keeps its limit,

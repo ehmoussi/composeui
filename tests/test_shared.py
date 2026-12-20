@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import importlib.metadata
 import threading
 import traceback
-from typing import TYPE_CHECKING, Any, Callable, Optional, cast
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, NamedTuple, Optional, cast
 
 import attrs
 import pytest
-from typing_extensions import override
+from typing_extensions import Self, override
 
 from composeui.core.jobs import CalledInJobError, Job, JobCanceledError
 from composeui.core.shared import SharedData, SharedDataError, shared_data
@@ -332,6 +333,105 @@ def _pandas_without_copy_on_write() -> object:
     return pd.DataFrame({"a": [1]})
 
 
+def _numpy_structured_lists() -> object:
+    numpy = pytest.importorskip("numpy")
+    return numpy.array([(1, [1])], dtype=[("a", "int64"), ("b", object)])
+
+
+@attrs.frozen(eq=False)
+class _Holder:
+    value: Any
+
+
+class _Frames(NamedTuple):
+    earthquakes: Any
+    size: int
+
+
+class _TaggedFrames(_Frames):
+    """A subclass of a named tuple: its instances have a __dict__."""
+
+
+class _Pair(tuple[Any, ...]):
+    """A subclass of tuple whose constructor ComposeUI can't know."""
+
+    __slots__ = ()
+
+
+class _OpenTuple(tuple[Any, ...]):  # noqa: SLOT001 (one that has a __dict__)
+    """A subclass of tuple whose instances have a __dict__, where a session could set values."""
+
+
+@attrs.frozen(eq=False)
+class _HoldsItself:
+    itself: Any = attrs.field(init=False)
+
+    def __attrs_post_init__(self) -> None:
+        object.__setattr__(self, "itself", self)
+
+
+@attrs.frozen
+class _Cached:
+    count: int
+
+    @functools.cached_property
+    def items(self) -> list[int]:
+        return []
+
+
+@attrs.frozen(slots=False)
+class _Unslotted:
+    count: int
+
+
+@attrs.frozen
+class _Interned:
+    """A frozen class whose __new__ gives an instance already made."""
+
+    count: int
+
+    def __new__(cls, *_args: object, **_kwargs: object) -> Self:
+        return super().__new__(cls)
+
+
+@attrs.frozen(eq=False)
+class _Unset:
+    frame: Any = attrs.field(init=False)
+
+
+@attrs.frozen(slots=False)
+class _UnslottedCached:
+    count: int
+
+    @functools.cached_property
+    def items(self) -> list[int]:
+        return []
+
+
+def _unslotted_cached_read() -> object:
+    cached = _UnslottedCached(1)
+    _ = cached.items  # kept in its __dict__, outside its fields
+    return cached
+
+
+def _numpy_void() -> object:
+    numpy = pytest.importorskip("numpy")
+    return numpy.zeros(1, dtype=[("a", "int64")])[0]  # its field can be written
+
+
+def _cached_read() -> object:
+    cached = _Cached(1)
+    _ = cached.items  # kept in the instance, outside its fields
+    return cached
+
+
+def _frame_deep_inside() -> object:
+    value: object = pl.DataFrame({"a": [1]})
+    for _ in range(101):
+        value = (value,)
+    return value
+
+
 @pytest.mark.parametrize(
     "value",
     [
@@ -339,23 +439,57 @@ def _pandas_without_copy_on_write() -> object:
         lambda: {"a": 1},
         lambda: (1, [2]),
         lambda: _Mutable(1),
+        lambda: _Holder([1]),
         _polars_objects,
+        lambda: _Holder(_polars_objects()),
         _numpy_lists,
+        _numpy_structured_lists,
         _numpy_over_a_bytearray,
         pytest.param(
             _pandas_without_copy_on_write,
             marks=pytest.mark.skipif(_ALWAYS_COPIES_ON_WRITE, reason="pandas 3 always copies"),
         ),
+        lambda: _Pair((pl.DataFrame({"a": [1]}),)),
+        lambda: _TaggedFrames(pl.DataFrame({"a": [1]}), 1),
+        lambda: frozenset({_OpenTuple((1,))}),
+        lambda: _Interned(1),
+        _Unset,
+        lambda: frozenset({_Unset()}),
+        _unslotted_cached_read,
+        _numpy_void,
+        lambda: frozenset({_Holder(pl.DataFrame({"a": [1]}))}),
+        lambda: frozenset({_Unslotted(1)}),
+        lambda: frozenset({_Cached(1)}),
+        _HoldsItself,
+        _cached_read,
+        _frame_deep_inside,
     ],
     ids=[
         "list",
         "dict",
         "tuple-of-list",
         "mutable-attrs",
+        "list-in-a-field",
         "polars-objects",
+        "polars-objects-in-a-field",
         "numpy-lists",
+        "numpy-structured-lists",
         "numpy-bytearray",
         "pandas",
+        "frame-in-a-tuple-subclass",
+        "named-tuple-with-a-dict",
+        "tuple-with-a-dict-in-a-frozenset",
+        "own-new",
+        "unset-field",
+        "unset-field-in-a-frozenset",
+        "unslotted-cached-property-read",
+        "numpy-void",
+        "frame-in-a-frozenset",
+        "unslotted-in-a-frozenset",
+        "cached-property-in-a-frozenset",
+        "holds-itself",
+        "cached-property-read",
+        "frame-deep-inside",
     ],
 )
 def test_a_value_a_session_could_change_is_refused(value: Callable[[], object]) -> None:
@@ -363,6 +497,11 @@ def test_a_value_a_session_could_change_is_refused(value: Callable[[], object]) 
     shared = shared_data(lambda _job: made)
 
     assert isinstance(_Session(shared).result(), SharedDataError)
+
+
+@attrs.frozen(cache_hash=True)
+class _Key:
+    count: int
 
 
 def _numpy_scalars() -> object:
@@ -379,17 +518,210 @@ def _pyarrow_table() -> object:
     "value",
     [
         lambda: (None, "a", b"b", 1.5, frozenset({MapPoint(latitude=1, longitude=2)})),
+        lambda: (MapPoint(latitude=1, longitude=2), _Frames(_Key(1), 2)),
+        lambda: frozenset({_HoldsItself()}),
         lambda: pl.LazyFrame({"a": [1]}),
         _numpy_scalars,
         _pyarrow_table,
     ],
-    ids=["immutable", "polars-lazy", "numpy-scalars", "pyarrow"],
+    ids=[
+        "immutable",
+        "frozen-attrs",
+        "holds-itself-in-a-frozenset",
+        "polars-lazy",
+        "numpy-scalars",
+        "pyarrow",
+    ],
 )
 def test_values_no_session_can_change_are_shared_as_they_are(value: Callable[[], object]) -> None:
     made = value()
     shared = shared_data(lambda _job: made)
 
     assert _Session(shared).result() is _Session(shared).result()
+
+
+def test_values_nested_deeper_than_python_s_recursion_limit_are_shared() -> None:
+    value: object = 1
+    for _ in range(10_000):
+        value = (value,)
+    shared = shared_data(lambda _job: value)
+
+    assert _Session(shared).result() is value
+
+
+def _nested(value: object, depth: int) -> object:
+    for _ in range(depth):
+        value = (value,)
+    return value
+
+
+def _nested_frame(value: Any, depth: int) -> Any:
+    for _ in range(depth):
+        value = value[0]
+    return value
+
+
+@attrs.frozen(eq=False, slots=False)
+class _UnslottedCatalogue:
+    earthquakes: Any
+
+
+@attrs.frozen(eq=False)
+class _Catalogue:
+    earthquakes: Any
+    sequences: Any
+
+
+@pytest.mark.parametrize(
+    ("make", "frame_of"),
+    [
+        (lambda frame: _Catalogue(frame, frame.head(1)), lambda value: value.earthquakes),
+        (lambda frame: (frame, 1), lambda value: value[0]),
+        (lambda frame: _Frames(frame, 1), lambda value: value.earthquakes),
+        (lambda frame: ((_Catalogue(frame, 1),), 2), lambda value: value[0][0].earthquakes),
+        (_UnslottedCatalogue, lambda value: value.earthquakes),
+        (lambda frame: _nested(frame, 100), lambda value: _nested_frame(value, 100)),
+    ],
+    ids=["frozen-attrs", "tuple", "named-tuple", "nested", "unslotted", "100-deep"],
+)
+def test_frames_in_a_container_are_each_session_s_own(
+    make: Callable[[Any], object], frame_of: Callable[[Any], Any]
+) -> None:
+    made = make(pl.DataFrame({"a": [1, 2]}))
+    shared = shared_data(lambda _job: made)
+    first = _Session(shared).result()
+    frame_of(first).insert_column(1, pl.Series("b", [0, 0]))
+    frame_of(first)[0, "a"] = 9
+
+    second = _Session(shared).result()
+
+    assert type(second) is type(made)
+    assert frame_of(second).to_dict(as_series=False) == {"a": [1, 2]}
+    assert frame_of(made).to_dict(as_series=False) == {"a": [1, 2]}
+
+
+def test_each_field_of_a_frozen_class_is_shared_by_its_own_rule() -> None:
+    numpy = pytest.importorskip("numpy")
+    owner = numpy.arange(3)
+    lazy = pl.LazyFrame({"a": [1]})
+    shared = shared_data(lambda _job: _Catalogue(pl.Series("a", [1, 2]), (owner, lazy, "x")))
+    first = _Session(shared).result()
+    first.earthquakes[0] = 9
+
+    second = _Session(shared).result()
+
+    assert second.earthquakes.to_list() == [1, 2]
+    array, its_lazy, text = second.sequences
+    with pytest.raises(ValueError, match="WRITEABLE"):
+        array.flags.writeable = True
+    with pytest.raises(ValueError, match="read-only"):
+        owner[0] = 9  # shared without a copy, as when the array is the value
+    assert its_lazy is lazy
+    assert text == "x"
+
+
+@attrs.frozen(eq=False)
+class _Derived:
+    #: what ran: a validator or a post-init that ran again in each session would show here
+    runs: ClassVar[list[str]] = []
+
+    frame: Any = attrs.field(validator=lambda *_: _Derived.runs.append("validator"))
+    total: Any = attrs.field(init=False)
+
+    def __attrs_post_init__(self) -> None:
+        self.runs.append("post-init")
+        object.__setattr__(self, "total", self.frame.sum())
+
+
+def test_a_session_s_copy_of_a_frozen_class_runs_none_of_its_code() -> None:
+    shared = shared_data(lambda _job: _Derived(pl.DataFrame({"a": [1, 2]})))
+    first = _Session(shared).result()
+    runs = len(_Derived.runs)
+    first.total[0, "a"] = 9  # a field outside __init__: each session's own clone too
+
+    second = _Session(shared).result()
+
+    assert len(_Derived.runs) == runs
+    assert second.total.to_dict(as_series=False) == {"a": [3]}
+
+
+def test_a_frame_held_twice_is_one_clone_in_a_session_s_copy() -> None:
+    frame = pl.DataFrame({"a": [1]})
+    shared = shared_data(lambda _job: _Catalogue(frame, (frame,)))
+
+    copy = _Session(shared).result()
+
+    assert copy.earthquakes is copy.sequences[0]
+    assert copy.earthquakes is not frame
+
+
+@attrs.frozen(cache_hash=True, slots=False)
+class _UnslottedKey:
+    count: int
+
+
+def test_a_session_s_copy_of_a_frozen_class_caching_its_hash_hashes() -> None:
+    shared = shared_data(lambda _job: _UnslottedKey(1))
+    _ = hash(_Session(shared).result())  # fills the cache of the first session's copy
+
+    assert hash(_Session(shared).result()) == hash(_UnslottedKey(1))
+
+
+def test_a_cached_property_of_a_frozen_class_is_each_session_s_own() -> None:
+    shared = shared_data(lambda _job: _Cached(1))
+    _Session(shared).result().items.append(1)
+
+    assert _Session(shared).result().items == []
+
+
+def test_a_session_s_slow_copy_holds_back_no_other_session() -> None:
+    numpy = pytest.importorskip("numpy")
+    copying, release = threading.Event(), threading.Event()
+    #: the thread whose copy waits for `release`
+    slow: list[threading.Thread] = []
+
+    ndarray: Any = numpy.ndarray
+
+    class _SlowViews(ndarray):  # type: ignore[misc, no-any-unimported]  # NumPy, importorskip
+        """An array whose view, a session's copy, waits in the slow session's thread."""
+
+        def view(self, *args: Any, **kwargs: Any) -> Any:
+            if threading.current_thread() in slow:
+                copying.set()
+                assert release.wait(_TIMEOUT)
+            return super().view(*args, **kwargs)
+
+    load = _Gated(lambda: numpy.arange(3).view(_SlowViews))
+    shared = shared_data(load)
+    first = _Session(shared)
+    slow.append(first._thread)  # noqa: SLF001 (the thread to hold)
+    _joined(first)  # it waits for the load: it copies the value as the load ends
+    load.gate.set()
+    assert copying.wait(_TIMEOUT)
+
+    # before, the first session copied under the lock that every session takes
+    assert _Session(shared).result().tolist() == [0, 1, 2]
+    release.set()
+    assert first.result().tolist() == [0, 1, 2]
+
+
+def test_a_refused_value_leaves_the_app_s_arrays_writeable() -> None:
+    numpy = pytest.importorskip("numpy")
+    owner = numpy.arange(3)
+    over_bytes = numpy.frombuffer(bytearray(8), dtype="int64")
+    read_only = numpy.arange(2)
+    read_only.flags.writeable = False
+    views = (owner[1:], owner[:2])  # each made read-only with its owner
+    # the last items are checked first, and made read-only, before the refusal
+    shared = shared_data(lambda _job: (over_bytes, *views, read_only))
+
+    assert isinstance(_Session(shared).result(), SharedDataError)
+    owner[1] = 9
+    over_bytes[0] = 9
+    views[0][0] = 8
+    views[1][0] = 7
+    assert owner.tolist() == [7, 8, 2]
+    assert not read_only.flags.writeable
 
 
 @pytest.mark.parametrize("shape", [(6,), (2, 3)], ids=["its-own-data", "a-view-of-another"])

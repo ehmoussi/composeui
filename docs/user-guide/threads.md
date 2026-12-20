@@ -667,12 +667,15 @@ class PickupsView(DashboardView):
     is refused.
   - a lazy Polars frame, a PyArrow table or a chunked array: the value itself.
   - an immutable value, such as a number, a string, a date, `None`, an enum member, or a
-    `tuple`, a `frozenset` or a frozen `attrs` class of them: the value itself. Each value
-    that they hold is checked, at any depth. A frame in a tuple is refused.
+    `tuple` or a `frozenset` of them: the value itself.
+  - a `tuple`, a named tuple or a frozen `attrs` class of the values above: a copy of the
+    container, whose items are each shared by their own rule. See
+    [Several frames in one value](#several-frames-in-one-value).
 
   Any other value fails the jobs with `SharedDataError`, with the reason: for example a list,
   a dict, a pandas frame without copy-on-write, or a column of Python objects that a session
-  could change, such as lists.
+  could change, such as lists. A refused value leaves the app's arrays as they were before the
+  load.
 - **Canceled.** A job canceled stops waiting and raises `JobCanceledError`. When no job waits
   for the load any longer, its own job is canceled: the load reads `job.is_canceled` to stop
   early. Its value isn't kept, and the next job loads again.
@@ -693,6 +696,56 @@ The [Uber pickups example](../../src/examples/uberpickupsframe.py) and the
 Data that the sessions query in SQL, or write, goes in a
 [database shared by every session](sqlite-model.md#a-database-shared-by-every-session) instead.
 Its `fill` runs once in the same way.
+
+### Several frames in one value
+
+A load can return several frames in a frozen `attrs` class, a `tuple` or a named tuple, such as
+a catalogue and the sequences computed from it:
+
+```python
+import attrs
+import polars as pl
+
+from composeui.core.jobs import Job
+from composeui.core.shared import shared_data
+
+
+@attrs.frozen(eq=False)  # == on a frame doesn't give a bool
+class Catalogue:
+    earthquakes: pl.DataFrame
+    sequences: pl.DataFrame
+
+
+@shared_data
+def read_catalogue(_job: Job[Catalogue]) -> Catalogue:
+    earthquakes = pl.DataFrame({"magnitude": [5.1, 6.3]})
+    return Catalogue(earthquakes, earthquakes.filter(pl.col("magnitude") > 6))
+```
+
+Each session gets its own copy of the container, and each item in it is shared by its own rule:
+a frame is a clone, an array a read-only view, and an immutable value the value itself.
+Containers can hold containers, up to 100 deep around a frame or an array.
+
+- **A copy only where a session could change something.** A container of immutable values only
+  is the value itself, such as a tuple of numbers or a frozen `attrs` class of strings. A frozen
+  `attrs` class without slots, or with a `functools.cached_property`, is copied for each
+  session, even without a frame: a session could keep a value in it.
+- **The copy runs none of the class's code.** Its fields are set as they are in the loaded
+  instance: its `__init__`, its validators and its `__attrs_post_init__` don't run again. A
+  cached property keeps its value in each session's instance.
+- **Only the fields are shared.** An instance that holds an attribute outside its fields when
+  the load ends is refused, such as a cached property read during the load. Read it in the
+  session's job instead. A class with a `__new__` of its own is refused too.
+- **Each item is copied once.** A frame held in two fields is one clone in each session's copy.
+  A container that holds a frame is copied for each session with all its items: put a large
+  tuple of numbers in a field of its own, not in the tuple of a frame.
+- **Other tuples are refused.** A subclass of `tuple` other than a named tuple can't be copied:
+  it is refused when it holds a value to copy, such as a frame, an array, or a frozen `attrs`
+  class without slots. A subclass of `tuple` or `frozenset` whose instances can hold attributes,
+  such as one without `__slots__`, is refused too.
+- **Shared as they are in a `frozenset`.** A `frozenset`, or an array or a column of Python
+  objects, holds immutable values only: a frozen `attrs` class there needs slots (the default of
+  `attrs.frozen`) and no cached property.
 
 ## Services of the app
 
