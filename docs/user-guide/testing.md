@@ -294,9 +294,13 @@ def test_the_station_gives_a_temperature() -> None:
 - **One block at a time.** Two blocks of `running_services` can't run the same service at once:
   the second raises `RuntimeError`, as a job of no app couldn't choose between them. An app's
   `with` block can't start its services twice either.
-- **The end of the block.** The services stop as they do when the app stops: their function goes
-  on after its `yield`. The block waits about 5 seconds for them. It logs a service that doesn't
-  end in time, and that service's thread goes on.
+- **The end of the block.** The services stop as they do when the app stops: the threads of
+  their jobs end, then their function goes on after its `yield`. After the block, no job of a
+  service still runs, unless the log says so. For example, a job in a command that the test
+  replaces with a fake has ended before the test removes the fake. The block waits about 5
+  seconds for the services, then stops the programs that jobs still run, and waits 1 second
+  more. It logs a service that doesn't end in time, or whose jobs still run: its thread and
+  theirs go on.
 - **A service that failed.** At its end, the block raises one `ServiceError` that names each
   service whose setup still fails, or whose function failed after its `yield`. When the test then
   fails too, such as on the `TimeoutError` of `jobs.wait()`, it ends on the `ServiceError`: Python

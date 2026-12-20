@@ -33,7 +33,7 @@ from composeui.core.sqlitemodel import (
 from composeui.core.view import MainView
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator
+    from collections.abc import Generator, Iterator, Sequence
 
     from composeui.core.jobs import Jobs
     from composeui.core.model import Model
@@ -587,6 +587,219 @@ def test_a_block_stops_a_stuck_service_once(
 
     assert str(error) == "The service _jobs_of has stopped"
     assert caplog.text.count("The service _jobs_of doesn't stop") == 1
+
+
+def test_a_block_waits_for_the_threads_of_the_service_s_jobs_then_ends_its_function() -> None:
+    events: list[str] = []
+    events_lock = threading.Lock()
+    started, canceled = threading.Event(), threading.Event()
+    release, ended = threading.Event(), threading.Event()
+
+    def check(job: Job[None]) -> None:
+        started.set()
+        assert not job.sleep(_TIMEOUT)
+        canceled.set()
+        assert release.wait(_TIMEOUT)  # as a command that goes on after the cancel
+        with events_lock:
+            events.append("job over")
+
+    @service
+    def checks(context: ServiceContext) -> Iterator[None]:
+        context.jobs.start(check)
+        yield None
+        with events_lock:
+            events.append("function ends")
+        ended.set()
+
+    def release_late() -> None:
+        assert canceled.wait(_TIMEOUT)
+        # the job holds the function's end, unless the stop doesn't wait for it
+        ended.wait(0.5)
+        release.set()
+
+    releasing = threading.Thread(target=release_late)
+    releasing.start()
+    try:
+        with running_services(checks):
+            assert started.wait(_TIMEOUT)
+        with events_lock:
+            left = list(events)
+    finally:
+        release.set()
+        releasing.join(_TIMEOUT)
+
+    assert left == ["job over", "function ends"]
+
+
+def test_a_block_leaves_a_service_s_job_that_doesn_t_end_and_says_so(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(services_module, "_STOP_SECONDS", 0.1)
+    monkeypatch.setattr(services_module, "_LAST_STOP_SECONDS", 0.1)
+    join = services_module._join  # noqa: SLF001 (the stop's wait)
+
+    def join_once_waiting(runs: Sequence[services_module._Run[Any]], seconds: float) -> None:
+        # the stop's limit counts from the service's wait for its jobs, however late it comes
+        deadline = time.monotonic() + _TIMEOUT
+        while not runs[0].waits_for_jobs and time.monotonic() < deadline:
+            time.sleep(0.01)
+        join(runs, seconds)
+
+    monkeypatch.setattr(services_module, "_join", join_once_waiting)
+    started, release, ended = threading.Event(), threading.Event(), threading.Event()
+    threads: list[threading.Thread] = []
+
+    def check(job: Job[None]) -> None:
+        threads.append(threading.current_thread())
+        started.set()
+        assert not job.sleep(_TIMEOUT)
+        assert release.wait(_TIMEOUT)  # as a command that ignores the stop
+
+    @service
+    def checks(context: ServiceContext) -> Iterator[None]:
+        context.jobs.start(check)
+        yield None
+        ended.set()
+
+    with caplog.at_level(logging.WARNING, logger="COMPOSEUI"):
+        try:
+            with running_services(checks):
+                assert started.wait(_TIMEOUT)
+            is_ended = ended.is_set()
+        finally:
+            release.set()
+        assert ended.wait(_TIMEOUT)  # once the job is over
+        threads[0].join(_TIMEOUT)
+        for thread in threading.enumerate():
+            if thread.name == "composeui-service-checks":
+                thread.join(_TIMEOUT)
+
+    assert not is_ended  # its value stays open for the job
+    text = "The jobs of the service checks still run after the stop: the app goes on without them"
+    assert caplog.text.count(text) == 1
+    assert "doesn't stop" not in caplog.text
+
+
+def test_a_setup_that_fails_tries_again_at_once_and_the_block_waits_for_its_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(services_module, "_FIRST_RETRY", 0.01)
+    events: list[str] = []
+    events_lock = threading.Lock()
+    tries: list[int] = []
+    retried, release, block_over = threading.Event(), threading.Event(), threading.Event()
+
+    def check(_job: Job[None]) -> None:
+        assert release.wait(_TIMEOUT)  # as a command that goes on after the cancel
+        with events_lock:
+            events.append("job over")
+
+    @service
+    def checks(context: ServiceContext) -> Iterator[None]:
+        tries.append(len(tries))
+        if len(tries) == 1:
+            context.jobs.start(check)
+        else:  # the job of the first try still runs
+            retried.set()
+        msg = "no route to the machine"
+        raise OSError(msg)
+        yield None
+
+    def release_late() -> None:
+        assert retried.wait(_TIMEOUT)
+        # the job holds the block's end, unless the block doesn't wait for it
+        block_over.wait(0.5)
+        release.set()
+
+    releasing = threading.Thread(target=release_late)
+    releasing.start()
+    try:
+        with pytest.raises(ServiceError, match="can't start"), running_services(checks):
+            assert retried.wait(_TIMEOUT)
+        with events_lock:
+            events.append("block over")
+        block_over.set()
+    finally:
+        release.set()
+        releasing.join(_TIMEOUT)
+
+    assert events == ["job over", "block over"]
+
+
+def test_the_job_of_a_setup_that_failed_doesn_t_hold_the_end_of_the_next_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(services_module, "_FIRST_RETRY", 0.01)
+    events: list[str] = []
+    events_lock = threading.Lock()
+    tries: list[int] = []
+    ready, release, ended = threading.Event(), threading.Event(), threading.Event()
+
+    def check(_job: Job[None]) -> None:
+        assert release.wait(_TIMEOUT)  # as a read on a connection that the setup lost
+        with events_lock:
+            events.append("job over")
+
+    @service
+    def checks(context: ServiceContext) -> Iterator[None]:
+        tries.append(len(tries))
+        if len(tries) == 1:
+            context.jobs.start(check)
+            msg = "the connection is lost"
+            raise OSError(msg)
+        ready.set()
+        yield None
+        with events_lock:
+            events.append("function ends")
+        ended.set()
+
+    def release_late() -> None:
+        # the job holds the function's end, if the service waits for it there
+        ended.wait(_TIMEOUT)
+        release.set()
+
+    releasing = threading.Thread(target=release_late)
+    releasing.start()
+    try:
+        with running_services(checks):
+            assert ready.wait(_TIMEOUT)
+        with events_lock:
+            events.append("block over")
+    finally:
+        release.set()
+        releasing.join(_TIMEOUT)
+
+    assert events == ["function ends", "job over", "block over"]
+
+
+def test_the_stop_cancels_a_job_that_a_callback_of_the_drop_starts() -> None:
+    started = threading.Event()
+    seen: list[str] = []
+
+    def first(job: Job[None]) -> None:
+        started.set()
+        assert not job.sleep(_TIMEOUT)
+
+    def late(job: Job[None]) -> None:
+        is_canceled = not job.sleep(_TIMEOUT)
+        # dropped: its writes to a database are refused
+        seen.append(f"canceled: {is_canceled}, dropped: {job.is_dropped}")
+
+    @service
+    def checks(context: ServiceContext) -> Iterator[None]:
+        def start_again(running: bool) -> None:
+            if not running:  # each time: none emits after the function's end
+                seen.append("started")
+                context.jobs.start(late)
+
+        context.jobs.running_changed.connect(start_again)
+        context.jobs.start(first)
+        yield None
+
+    with running_services(checks):
+        assert started.wait(_TIMEOUT)
+
+    assert seen == ["started", "canceled: True, dropped: True"]
 
 
 def test_the_stop_ends_the_service_s_jobs_then_its_function_and_wakes_who_waits() -> None:

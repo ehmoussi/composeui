@@ -801,14 +801,20 @@ The rules of a service:
 - **A setup that fails.** The app logs the error, and tries again after 1 second, then after a
   wait that doubles, up to 1 minute. Meanwhile, the jobs that ask get a `ServiceError`.
 - **The stop.** On the web, the service stops after the sessions. The app cancels the service's
-  jobs, and drops their results. Then the function goes on after its `yield`. The services have 5
-  seconds to end. A service that takes longer is logged, and the app ends without it. The app logs
-  an error that the function raises after its `yield`. A long setup can read
-  `context.is_stopping`, and raise to leave early.
+  jobs, and drops their results. A canceled job goes on until it next looks whether it was
+  canceled: `run_process` stops its program at once, but a command run in another way goes on
+  to its end. The service waits for the threads of its jobs. Then the function goes on after
+  its `yield`, so that it closes nothing that a job still uses. The services have 5 seconds to
+  end. Then the app stops the programs that jobs still run with `run_process`, those of the
+  sessions' jobs included, which can take their `grace`, and waits 1 second more. The app logs a
+  service that takes longer, or whose jobs still run, and ends without it. The app logs an error
+  that the function raises after its `yield`. A long setup can read `context.is_stopping`, and
+  raise to leave early.
 - **An end that does not come.** After a crash, or when the system kills the app, nothing after
   the `yield` runs. It is the same for a Qt app that Ctrl+C stops, and for a Qt or Textual app
-  that receives SIGTERM. At its start, the service must find what the previous run left, such as
-  the computations that still run on another computer.
+  that receives SIGTERM, and for a service whose job doesn't end in time. At its start, the
+  service must find what the previous run left, such as the computations that still run on
+  another computer.
 - **One per app.** Each app runs its own services, and its sessions share them. Serve the app with
   one process, as `run` does: each process would run its own.
 - **In a test.** A test has no `run`: start the services in a `with` block, as in

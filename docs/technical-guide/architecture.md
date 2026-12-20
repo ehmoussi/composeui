@@ -274,7 +274,16 @@ rule: the service's thread is the main thread of its jobs, as a toolkit's is for
   transaction is refused, rather than wait for a thread that waits for the turn.
 - **The order of the end.** The web stops the services after it closes the sessions, also when a
   session fails to close. Qt and Textual ask them to stop first, then close the autosave and the
-  model, and wait for the services last.
+  model, and wait for the services last. A service's thread drops its jobs (`_Run._end_jobs`), and
+  drops without a signal those that a callback of the drop started. Then it waits for their
+  threads (`_Run._wait_for`) before the function's end, which closes what they use. Jobs that the
+  function's end starts are dropped without a signal, as their callbacks would start others. A
+  setup that fails doesn't wait, so that its next try comes on time: the service's thread waits
+  for those jobs, and the jobs that the function's end started, as it ends. The thread waits
+  without a limit. The limit is in `_stop`: it gives the runs 5 seconds, stops the programs that
+  jobs still run, then gives 1 second more. For a thread still alive, `_stop` logs one of two
+  warnings: the service's jobs still run (`_Run.waits_for_jobs`), or the service doesn't stop. It
+  leaves the thread, a daemon.
 - **Before the app runs.** The runs exist from the app's build, in `_Starting`: a job that the
   main view starts as it is built waits for `start`. A test starts them with the app's `with`
   block. A job that waits for a service that no one started sets `Job._waits_for`, which the
