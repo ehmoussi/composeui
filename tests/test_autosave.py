@@ -39,7 +39,7 @@ from composeui.core.sqlitemodel import (
     per_session,
     table,
 )
-from composeui.core.study import save_study
+from composeui.core.study import open_study, save_study
 from composeui.core.view import InputView, MainView, RadioGroupView, define_view
 
 if TYPE_CHECKING:
@@ -335,6 +335,51 @@ def test_a_restore_that_leaves_values_out_warns_of_them(
         "Opened mine.notes, but 1 value no longer fits this version of the app and was left"
         " out. Save under another name to keep the original file."
     )
+    second.main_view.file_menu.save.triggered.emit()
+    assert second.main_view.replace_file.is_visible  # the file holds what was left out
+
+
+def test_save_after_a_restore_asks_before_it_replaces_a_file_that_open_left_values_out_of(
+    tmp_path: Path,
+) -> None:
+    study = tmp_path / "mine.notes"
+    _KindNotesMainView().save_state(study)
+    data = json.loads(study.read_text())
+    data["views"]["kind"]["value"] = "c"  # a choice that the app no longer offers
+    study.write_text(json.dumps(data))
+    first = _AutosavingViewsApplication(build_main_view=_KindNotesMainView)
+    first.run()
+    open_study(first.main_view, None, study)
+    first.main_view.note.text = "draft"
+    _tick(first.main_view)
+    _crash(first)
+    second = _AutosavingViewsApplication(build_main_view=_KindNotesMainView)
+    second.run()
+
+    second.main_view.file_menu.save.triggered.emit()
+
+    assert second.main_view.replace_file.is_visible
+    assert second.main_view.replace_file.text.startswith("mine.notes holds values")
+
+
+def test_a_record_written_before_values_were_left_out_of_files_restores(
+    apps: Callable[[], _AutosavingApplication], tmp_path: Path
+) -> None:
+    first = apps()
+    study = tmp_path / "mine.notes"
+    save_study(first.main_view, first.model, study)
+    first.main_view.note.text = "draft"
+    _tick(first.main_view)
+    record = _folder_of(first.main_view) / "record.json"
+    _crash(first)
+    content = json.loads(record.read_text())
+    del content["study_left_out"]  # as an older version of ComposeUI writes it
+    record.write_text(json.dumps(content))
+    second = apps()
+
+    assert second.main_view.note.text == "draft"
+    second.main_view.file_menu.save.triggered.emit()
+    assert not second.main_view.replace_file.is_visible  # saved into its file
 
 
 def test_the_app_s_start_jobs_leave_the_restored_work_unsaved_and_autosaved() -> None:
@@ -811,6 +856,10 @@ def test_of_several_folders_left_the_newest_opens_and_the_next_start_opens_the_o
         ("record.json", json.dumps({"views": "../views.json", "data": "DATA", "study": None})),
         # without the model's data
         ("record.json", json.dumps({"views": "views.json", "data": None, "study": None})),
+        (
+            "record.json",
+            json.dumps({"views": "VIEWS", "data": "DATA", "study": None, "study_left_out": 1}),
+        ),
     ],
 )
 def test_work_that_doesn_t_open_is_moved_aside_and_the_app_starts_a_new_study(
@@ -825,7 +874,7 @@ def test_work_that_doesn_t_open_is_moved_aside_and_the_app_starts_a_new_study(
     (data,) = folder.glob("data-*")
     (folder.parent / "views.json").write_bytes(views.read_bytes())
     path = views if file_name == "views" else folder / file_name
-    path.write_text(content.replace("DATA", data.name))
+    path.write_text(content.replace("DATA", data.name).replace("VIEWS", views.name))
     second = apps()
 
     assert second.main_view.note.text == ""

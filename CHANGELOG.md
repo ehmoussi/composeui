@@ -74,6 +74,10 @@ backends' modules included, can change in any release without an entry here.
   told of a choice, and nothing told of a sort or a filter. The warning stays until the user
   closes it, or until the next New or Open. A reload, a web session that wakes, and a restore of
   the unsaved work warn in the same way when the study has a file.
+- On Qt and Textual, Save asks before it replaces a study file that values were left out of,
+  such as a choice that the app no longer offers: the file would lose them. After New, Open, or
+  a Save into that file, Save no longer asks, and a Save into that file clears the warning of the
+  values left out. A reload and a restore of the unsaved work keep the question.
 
 ### Changed
 

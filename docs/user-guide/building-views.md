@@ -746,12 +746,12 @@ main_view.notify("Can't save to study.pipe: the disk is full.", LogType.ERROR)
   emits when the app clears the message.
 - **`notification.message` and `notification.kind`** hold the message shown, or `""`, and its
   kind.
-- **Not study data.** A study never saves the notification. New and Open keep it, except the
-  warning of the values that Open left out (see [Versions of the state](#versions-of-the-state)),
-  which they clear. A notification doesn't count as an [unsaved change](#unsaved-changes). A web
-  session saved to disk while idle, and a
-  [reload](running-the-app.md#reloading-the-app-on-a-change) after a change of the code, show
-  none.
+- **Not study data.** A study never saves the notification. New and Open keep it, except the warning
+  of the values that Open left out (see [Versions of the state](#versions-of-the-state)), which they
+  clear, and so does a Save into the file that Open left them out of. A notification doesn't count
+  as an [unsaved change](#unsaved-changes). A web session saved to disk while idle, and a
+  [reload](running-the-app.md#reloading-the-app-on-a-change) after a change of the code, show none,
+  except a warning of the values that they leave out.
 
 ComposeUI shows its own failures and warnings this way, for example when a study fails to open or
 leaves values out, a table refuses an edit, or the model refuses a change (`refusing`). Open's
@@ -964,10 +964,11 @@ To test a component alone, see [Test a component](testing.md#test-a-component).
 Save and Open in the File menu save and open the study, in a file with the `extension` of the main
 view. On Qt and Textual, Save writes into the file that the study was opened from or saved to, and
 asks for a file only the first time. When another app changed that file since, Save asks before it
-replaces it. Save As always asks for a file. On the web, Save downloads the study instead,
-and the File menu has no Save As. `-f FILE` on the command line opens a study at the start.
-Without a model, the study holds the state of the views. A model can add its data to the
-study (see [A SQLite model](sqlite-model.md)).
+replaces it. Save also asks before it replaces a file that Open left values out of (see
+[Versions of the state](#versions-of-the-state)). Save As always asks for a file. On the web, Save
+downloads the study instead, and the File menu has no Save As. `-f FILE` on the command line
+opens a study at the start. Without a model, the study holds the state of the views. A model can
+add its data to the study (see [A SQLite model](sqlite-model.md)).
 
 `MainView.save_state(path)` writes the state of the whole view tree as JSON, with `cattrs`,
 and `MainView.load_state(path)` reads it back. They skip the `Signal` and `Renderer` fields.
@@ -1254,8 +1255,9 @@ class PipeMainView(MainView):
   study, the app starts with a new study and asks: "The app closed without saving. Restore the
   unsaved work of", the time, with Restore and Discard.
   - **Restore** opens the work. The study has unsaved changes, so New, Open, and Exit ask.
-    Save writes into the study file that was open, if any, and asks first when that file
-    changed since it was opened.
+    Save writes into the study file that was open, if any. It asks first when that file
+    changed since it was opened, or when values were left out of it (see
+    [Versions of the state](#versions-of-the-state)).
   - **Discard** deletes the work.
   - **Closing the question,** such as with Escape, keeps the work for the next start.
 
@@ -1307,6 +1309,10 @@ Open logs each value that it leaves out. After `loaded`, it shows a warning in t
 longer fits this version of the app and was left out. Save under another name to keep the
 original file." On the web, where Save downloads the study, the warning ends after "left out".
 The warning stays until the user closes it, or until the next New or Open.
+
+On Qt and Textual, Save then asks before it replaces the file, which would lose these values.
+After New, Open, or a Save into that file, Save no longer asks, and a Save into that file clears
+the warning. A reload and a restore of the unsaved work keep the question.
 
 A reload, a web session that wakes, and a restore of the
 [unsaved work](#autosave) leave values out in the same way. Their warning names the
