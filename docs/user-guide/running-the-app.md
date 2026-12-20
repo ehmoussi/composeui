@@ -359,6 +359,7 @@ It is set before the app builds its main view. Each backend sets it:
 | Textual, in a local terminal | yes | yes | no |
 | Textual over SSH or `textual-serve` | yes | no | no |
 | The web (`ClientCapabilities.served()`) | no | no | yes |
+| The web with `--local` (`ClientCapabilities.local()`) | yes | yes | no |
 
 On the web, `open_url` opens a new tab, whatever `client` says. A browser can refuse a tab
 that no click opened, for example after a job: the page then shows the URL as a link, which
@@ -367,11 +368,33 @@ SSH, Textual shows the URL above the page, for the user to open.
 
 Nothing in a request tells that a web server runs on the user's own computer: a container on
 `localhost` has its own files, and behind a reverse proxy every request comes from
-`127.0.0.1`. So the deployment says it. For a server on the user's computer, outside a
-container, set `WebSettings(client=ClientCapabilities.local())` (see
-[Change the server's limits](#change-the-servers-limits)). `open_folder` then opens their file
-manager, and `display_path` shows the whole path. A main view that no app runs, for example
-in a test, takes `ClientCapabilities.local()`.
+`127.0.0.1`. So the person who starts the server says it. To serve only yourself, on a
+computer that only you use, outside a container, add the `--local` option. Only the web backend
+takes it: Qt and Textual refuse it.
+
+```bash
+uv run python app.py --backend web --local
+```
+
+An app can set it in its code instead, with
+`WebSettings(client=ClientCapabilities.local())` (see
+[Change the server's limits](#change-the-servers-limits)). `--local` replaces the app's
+`client` setting. A web server of one user then works as on the desktop:
+
+- `open_folder` opens the user's file manager, and `display_path` shows the whole path.
+- Uploads take files of any size (see
+  [How the web differs from a window](#how-the-web-differs-from-a-window)). Open still takes a
+  study of at most 5 MiB, and one choice still takes at most 100 files.
+- The server refuses to start with a `--host` that other computers reach, such as `0.0.0.0`.
+  The app refuses the settings of a server behind a proxy: a login proxy's `user_header`, and
+  host names in `allowed_hosts` or `COMPOSEUI_ALLOWED_HOSTS`.
+
+Never use `--local` on a shared server, nor behind a reverse proxy such as nginx, an SSH tunnel
+or a forwarded port: the server can't always detect them, and anyone who reaches it could upload
+files of any size. On a
+computer that other people use too, such as the login node of a cluster, they can reach
+`127.0.0.1` too. A main view that no app runs, for example in a test, takes
+`ClientCapabilities.local()`.
 
 ### Show a browser its own work
 
@@ -563,7 +586,9 @@ change a handler that your app adds: a handler that writes to the terminal draws
 
 The web backend serves the views as a web page instead of a window.
 `run(HelloMainView)` serves http://127.0.0.1:8000. Use `--host` and `--port` to change
-the address. `WebApplication(build_main_view=HelloMainView).run()` does the same.
+the address, and `--local` to serve only yourself (see
+[Open folders, files and pages for the user](#open-folders-files-and-pages-for-the-user)).
+`WebApplication(build_main_view=HelloMainView).run()` does the same.
 
 The server renders the pages and updates them with [htmx](https://htmx.org/). When the user
 edits a field, the page posts it. The response swaps in every part of the page that changed,
@@ -611,6 +636,9 @@ For a fuller example, see [`src/examples/webhello.py`](../../src/examples/webhel
   main view
   sets another limit in `max_upload_size`, in bytes, such as `max_upload_size = 200 * 1024 *
   1024`. A notification says when a file is too large, and the page does not send that file.
+  A server of one user (`--local`, see
+  [Open folders, files and pages for the user](#open-folders-files-and-pages-for-the-user))
+  takes files of any size, as Qt and Textual do.
   While an upload arrives, the server writes it to a file in the system's temporary folder, and
   then moves this file without another copy. The `TMPDIR` environment variable sets this folder
   on Linux and macOS. Raise the proxy's limit too (see
@@ -771,7 +799,8 @@ Read this section before other people use the app, on a network or behind a reve
   keep it at `None`. The [benchmarks](../../benchmarks/README.md#the-long-running-benchmark) give
   the measures.
 - **Requests have a size limit.** The server refuses a request body larger than 6 MiB (413) before
-  it reads it. A file upload's request can be `max_upload_size` plus 1 MiB.
+  it reads it. A file upload's request can be `max_upload_size` plus 1 MiB, of any size on a
+  server of one user (`--local`).
 - **A crafted regular expression can stop the server for a long time.** A table's filter accepts
   regular expressions, and Python can take minutes or more on a crafted one. All the sessions
   wait until it ends. To refuse them, set `WebSettings(filter_patterns=False)`, or set the
@@ -1020,6 +1049,7 @@ Each line keeps a part of the app working:
 - **`client_max_body_size 6m`** lets a study or a file of up to 5 MiB through. nginx's own
   limit is 1 MiB: above it, nginx refuses Open and the file inputs (413) before the app
   sees the request. With a larger `max_upload_size`, set this limit to that size plus 1 MiB.
+  Never start an app behind nginx with `--local`, which removes the app's own limit.
 - **`Strict-Transport-Security`** makes the browser use HTTPS for the site from then on. The
   session cookie has no `Secure` flag, so serve the app over HTTPS only. Redirect plain
   HTTP to HTTPS in a `server` block of its own.

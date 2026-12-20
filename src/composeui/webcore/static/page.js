@@ -23,6 +23,12 @@
   /* what the page's other scripts share: `dispatch`, `fetch` and `saveFile` from here, then
      `charts`, `maps` and `meshes`, which their scripts add once loaded */
   window.ComposeUI = {dispatch: dispatch, fetch: fetchOwn, saveFile: saveFile};
+  /* the most bytes of files that the page sends together: no limit without the attribute,
+     on a server of one user (`upload_limit`) */
+  function maxUpload() {
+    var limit = document.body.dataset.maxUpload;
+    return limit === undefined ? Infinity : Number(limit);
+  }
   /* a file that the page made itself, such as a chart's image, downloaded as `name` */
   /** @param {Blob} blob @param {string} name */
   function saveFile(blob, name) {
@@ -348,7 +354,7 @@
         : files.length === 0 && folder !== undefined ? "no_file"
         : files.length > 1 && !element.multiple ? "one_file"
         : files.length > Number(document.body.dataset.maxUploadFiles) ? "too_many"
-        : size > Number(document.body.dataset.maxUpload) ? "too_large" : null;
+        : size > maxUpload() ? "too_large" : null;
       var first = files.length > 0 ? /** @type {File} */ (files[0]).name : folder;
       if (first !== undefined && refusal !== null) {
         delete parameters.file;
@@ -1095,7 +1101,7 @@
             read.files.push(kept);
             read.size += kept.size;
             read.stop = read.files.length > Number(body.maxUploadFiles) ? "folder_too_many"
-              : read.size > Number(body.maxUpload) ? "folder_too_large" : null;
+              : read.size > maxUpload() ? "folder_too_large" : null;
           });
         });
       }, Promise.resolve());

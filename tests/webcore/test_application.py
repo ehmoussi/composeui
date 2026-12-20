@@ -19,6 +19,7 @@ pytest.importorskip("starlette")
 pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 from composeui.core.application import ModelApplication, WebSettings
+from composeui.core.client import ClientCapabilities
 from composeui.core.model import Model
 from composeui.core.services import ServiceContext, service
 from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, per_session
@@ -535,6 +536,83 @@ def test_a_web_app_refuses_regular_expressions_when_it_or_its_operator_says_so(
     ).main_view.rooms
     assert rooms.filter_takes_pattern(0) is is_taken
     assert (rooms.filter_error(0, "/^k/") is None) is is_taken
+
+
+@pytest.mark.parametrize(
+    ("options", "settings", "error"),
+    [
+        (["--local", "--host", "10.0.0.7"], WebSettings(), "--host 10.0.0.7 serves other"),
+        # a name isn't looked up: it may lead to another computer's address
+        (["--local", "--host", "mypc.lan"], WebSettings(), "--host mypc.lan serves other"),
+        (
+            ["--host", "192.168.1.5"],
+            WebSettings(client=ClientCapabilities.local()),
+            "--host 192.168.1.5 serves other",
+        ),
+        # the parser takes it, but too late for the main view already built
+        (["--loc"], WebSettings(), "write --local in full"),
+    ],
+    ids=["local-option", "name", "local-settings", "abbreviated"],
+)
+def test_a_server_of_one_user_refuses_what_would_serve_others(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    options: list[str],
+    settings: WebSettings,
+    error: str,
+) -> None:
+    """Other computers would reach a server that opens paths and takes files of any size."""
+    monkeypatch.setattr("composeui.core.client._Current.capabilities", None)  # restored after
+    monkeypatch.setattr("sys.argv", ["webhello", *options])
+    served: list[object] = []
+    monkeypatch.setattr(
+        "composeui.webcore.webapplication.uvicorn.run", lambda *args, **_: served.append(args)
+    )
+
+    with pytest.raises(SystemExit):
+        WebApplication(build_main_view=HelloMainView, settings=settings).run()
+
+    assert error in capsys.readouterr().err
+    assert served == []
+
+
+@pytest.mark.parametrize(
+    ("settings", "variable"),
+    [
+        (WebSettings(user_header="Remote-User"), ""),
+        (WebSettings(allowed_hosts=("app.example.org",)), ""),
+        (WebSettings(), "app.example.org"),
+    ],
+    ids=["login-proxy", "allowed-hosts", "allowed-hosts-variable"],
+)
+def test_a_server_of_one_user_refuses_the_settings_of_a_server_behind_a_proxy(
+    monkeypatch: pytest.MonkeyPatch, settings: WebSettings, variable: str
+) -> None:
+    """Refused as the app is built: it may be served without `run`, by its Starlette app."""
+    monkeypatch.setattr("composeui.core.client._Current.capabilities", None)  # restored after
+    monkeypatch.setattr("sys.argv", ["webhello", "--local"])
+    monkeypatch.setenv("COMPOSEUI_ALLOWED_HOSTS", variable)
+
+    with pytest.raises(ValueError, match="a server of one user"):
+        WebApplication(build_main_view=HelloMainView, settings=settings)
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "127.0.0.2", "::1", "localhost", "LOCALHOST."])
+def test_a_server_of_one_user_serves_this_computer(
+    monkeypatch: pytest.MonkeyPatch, host: str
+) -> None:
+    monkeypatch.setattr("composeui.core.client._Current.capabilities", None)  # restored after
+    monkeypatch.setattr("sys.argv", ["webhello", "--local", "--host", host])
+    hosts: list[str] = []
+
+    def serve(_: object, **server: str) -> None:
+        hosts.append(server["host"])
+
+    monkeypatch.setattr("composeui.webcore.webapplication.uvicorn.run", serve)
+
+    WebApplication(build_main_view=HelloMainView).run()
+
+    assert hosts == [host]
 
 
 def test_a_web_app_refuses_a_subclass_that_sets_a_setting_as_a_class_variable() -> None:

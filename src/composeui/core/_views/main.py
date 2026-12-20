@@ -544,7 +544,9 @@ class MainView(View):
     state_version: ClassVar[int] = 1
     #: the largest file, in bytes, that a user can upload to the web app, 5 MiB by default, or
     #: the files of one choice together; not a study (Open has its own limit). A subclass sets it:
-    #: ``max_upload_size = 200 * 1024 * 1024``
+    #: ``max_upload_size = 200 * 1024 * 1024``. A server of one user (``--local``, or a
+    #: `ClientCapabilities` whose `multi_user` is False) takes files of any size, as Qt and
+    #: Textual do
     max_upload_size: ClassVar[int] = 5 * 1024 * 1024
     #: the bytes that an upload to the web app leaves free on the disk, 1 GiB by default: the
     #: app refuses a file that goes below it. 0 refuses only when the disk is full.

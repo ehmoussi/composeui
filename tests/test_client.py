@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from composeui.core import client as client_module
-from composeui.core.application import Application, WebSettings
+from composeui.core.application import Application, WebSettings, run
 from composeui.core.client import ClientCapabilities
 from composeui.core.jobs import CalledInJobError, Job
 from composeui.core.model import Model
@@ -263,6 +263,31 @@ def test_a_web_app_serves_other_computers_unless_its_settings_say_it_s_local() -
     assert served == [ClientCapabilities.served()]
     assert served[0].multi_user
     assert local == [ClientCapabilities.local()]
+
+
+@pytest.mark.parametrize(
+    ("options", "client"),
+    [([], ClientCapabilities.served()), (["--local"], ClientCapabilities.local())],
+    ids=["served", "local"],
+)
+def test_local_says_that_the_web_server_runs_on_its_user_s_computer_as_the_app_builds(
+    monkeypatch: pytest.MonkeyPatch, options: list[str], client: ClientCapabilities
+) -> None:
+    """The main view reads its client as it is built, before `run` parses the options."""
+    pytest.importorskip("starlette")
+    monkeypatch.setattr("sys.argv", ["app", "--backend", "web", *options])
+    monkeypatch.setattr("composeui.webcore.webapplication.uvicorn.run", lambda *_, **__: None)
+    monkeypatch.delenv("COMPOSEUI_BACKEND", raising=False)
+    seen: list[ClientCapabilities] = []
+
+    def build() -> MainView:
+        view = OpeningMainView()
+        seen.append(view.client)
+        return view
+
+    run(build)
+
+    assert seen == [client]
 
 
 def test_a_qt_app_runs_on_its_user_s_computer() -> None:

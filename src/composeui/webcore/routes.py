@@ -51,7 +51,7 @@ from composeui.webcore.timezone import (
     ask_time_zone,
     browser_time_zone,
 )
-from composeui.webcore.uploads import UploadRefusal, receive_upload
+from composeui.webcore.uploads import UploadRefusal, receive_upload, upload_limit
 from composeui.webcore.webrenderer import UnsupportedEventError
 
 if TYPE_CHECKING:
@@ -554,7 +554,7 @@ async def widget_file(request: Request) -> Response:
 async def _receive_file(request: Request, session: WebSession) -> Response:
     widget_id = request.path_params["widget_id"]
     main_view = session.main_view
-    async with receive_upload(request, main_view.max_upload_size, main_view.min_free_disk) as (
+    async with receive_upload(request, upload_limit(main_view), main_view.min_free_disk) as (
         upload,
         fields,
     ):

@@ -205,6 +205,33 @@ def test_reload_serves_the_app_a_script_builds_again(
     assert 'id="cui-reload"' in page
 
 
+def test_a_reload_server_s_next_process_serves_one_user_as_local_says(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The next process builds the app again from the command line, `--local` with it."""
+    monkeypatch.setattr("composeui.core.client._Current.capabilities", None)  # restored after
+    script = tmp_path / "hello.py"
+    script.write_text(_HELLO_SCRIPT)
+    program = types.ModuleType("__main__")
+    program.__file__ = str(script)
+    monkeypatch.setitem(sys.modules, "__main__", program)
+    monkeypatch.setattr("sys.argv", ["hello", "--reload", "--local"])
+    _restore_reload_variables(monkeypatch)
+    pages: list[str] = []
+
+    def serve(app: str, **_: Any) -> None:
+        with _Browser(import_from_string(app)()) as client:
+            pages.append(client.get("/").text)
+
+    monkeypatch.setattr("composeui.webcore.webapplication.uvicorn.run", serve)
+
+    WebApplication(build_main_view=HelloMainView).run()
+
+    (page,) = pages
+    assert 'id="cui-reload"' in page  # the app's page, served by the next process
+    assert "data-max-upload=" not in page  # a server of one user: files of any size
+
+
 def test_a_program_that_a_reloaded_app_starts_doesn_t_get_the_cookie_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

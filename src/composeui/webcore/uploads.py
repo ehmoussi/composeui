@@ -28,6 +28,8 @@ if TYPE_CHECKING:
 
     from starlette.requests import Request
 
+    from composeui.core.view import MainView
+
 #: the most text fields a form may hold, and the largest one, in bytes: the body's limit
 #: leaves room for a whole file, which a field would keep in memory
 MAX_FIELDS = 100
@@ -39,6 +41,15 @@ MAX_PART_HEADERS_SIZE = 16 * 1024
 #: the bytes written between two checks of the disk's free space: uploads that arrive at once
 #: each passed a check at their start
 DISK_CHECK_BYTES = 1024 * 1024
+
+
+def upload_limit(main_view: MainView) -> int | None:
+    """Get the most bytes that a user uploads to `main_view` at once: None for no limit.
+
+    `MainView.max_upload_size`, unless the server serves one user (`multi_user` False, as with
+    ``--local``): the files are theirs, and Qt and Textual read files of any size too.
+    """
+    return None if not main_view.client.multi_user else main_view.max_upload_size
 
 
 class UploadRefusal(enum.Enum):
@@ -81,10 +92,10 @@ class _Receiver:
     """Keep a form's text fields, and write each of its file parts to a file of `directory`."""
 
     def __init__(
-        self, directory: Path, max_size: int, min_free_disk: int, *, has_room: bool
+        self, directory: Path, max_size: int | None, min_free_disk: int, *, has_room: bool
     ) -> None:
         self._directory = directory
-        #: the most bytes of all the files together
+        #: the most bytes of all the files together, or None for no limit
         self._max_size = max_size
         self._min_free_disk = min_free_disk
         #: the files of the parts, by part, open until their part ended and was written
@@ -179,10 +190,13 @@ class _Receiver:
             self._value += data[start:end]
             return
         self._size += end - start
-        if self._has_no_room or self._size > self._max_size:
+        if self._has_no_room or self._is_too_large():
             self._pending.clear()  # refused: nothing more goes to the disk
             return
         self._pending.append((index, data[start:end]))
+
+    def _is_too_large(self) -> bool:
+        return self._max_size is not None and self._size > self._max_size
 
     def on_part_end(self) -> None:
         if self._file_index is None:
@@ -200,7 +214,7 @@ class _Receiver:
         if not self._received or self._nb_whole_files < len(self._received):
             return None
         refusal = None
-        if self._size > self._max_size:
+        if self._is_too_large():
             refusal = UploadRefusal.TOO_LARGE
         elif self._has_no_room:
             refusal = UploadRefusal.NO_ROOM
@@ -259,7 +273,7 @@ async def _feed(
 
 
 async def _receive_multipart(
-    request: Request, directory: Path | None, max_size: int, min_free_disk: int
+    request: Request, directory: Path | None, max_size: int | None, min_free_disk: int
 ) -> tuple[ReceivedUpload | None, dict[str, str]]:
     _, options = parse_options_header(request.headers.get("content-type", ""))
     if b"boundary" not in options:
@@ -291,11 +305,11 @@ async def _receive_multipart(
 
 @contextlib.asynccontextmanager
 async def receive_upload(
-    request: Request, max_size: int, min_free_disk: int = 0
+    request: Request, max_size: int | None, min_free_disk: int = 0
 ) -> AsyncIterator[tuple[ReceivedUpload | None, dict[str, str]]]:
     """Get a form's files and text fields; their scratch files are gone on leaving, unless moved.
 
-    Files of more than `max_size` bytes together, or that would leave less than
+    Files of more than `max_size` bytes together (None: no limit), or that would leave less than
     `min_free_disk` bytes free, stop going to the disk there, and are marked refused. A
     malformed form raises `HTTPException`. A body that isn't a multipart form isn't read: the
     page sends no other.
