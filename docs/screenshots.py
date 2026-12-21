@@ -51,6 +51,7 @@ from composeui.core.services import Service
 from composeui.core.view import MainView, UploadedFile, View
 from composeui.qtcore.qtapplication import QtApplication, QtModelApplication
 from composeui.textualcore.textualapplication import TextualApplication, TextualModelApplication
+from composeui.textualcore.widgets.composeconsole import ComposeConsole
 from composeui.webcore.webapplication import WebApplication, WebModelApplication
 from examples import (
     batman,
@@ -754,9 +755,10 @@ def textual_svg(example: Example) -> str:
         async with textual_app.run_test(size=example.terminal) as pilot:
             textual_app.theme = "textual-light"
             await pilot.pause(0.5)
-            # the focus may have scrolled the screen: show it from the top, as it opens
+            # the focus may have scrolled the screen: show it from the top, as it opens, and a
+            # console from its end
             for widget in textual_app.screen.query("*"):
-                if widget.is_scrollable:
+                if widget.is_scrollable and not isinstance(widget, ComposeConsole):
                     widget.scroll_home(animate=False)
             await pilot.pause(0.2)
             if "textual" in example.fits_height:
@@ -870,6 +872,13 @@ def web_screenshot(browser: Browser, example: Example, path: Path) -> None:
             height = page.evaluate("document.documentElement.scrollHeight")
             page.set_viewport_size({"width": width, "height": height})
             page.wait_for_timeout(500)
+        elif example.full_page and not example.web_target:
+            # a page taller than the window: the status bar, stuck to the window's bottom, would
+            # cover the middle of the image
+            height = page.evaluate("document.documentElement.scrollHeight")
+            if height > page.evaluate("window.innerHeight"):
+                page.set_viewport_size({"width": width, "height": height})
+                page.wait_for_timeout(500)
         if example.web_target:
             page.locator(example.web_target).screenshot(path=str(path))
         else:
