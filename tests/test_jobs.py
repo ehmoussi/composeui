@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 import weakref
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, ClassVar, Union, cast
 
 import attrs
 import pytest
@@ -19,9 +19,9 @@ from typing_extensions import override
 from composeui.core.application import Application, ModelApplication
 from composeui.core.jobs import CalledInJobError, JobCanceledError, repeat_wait, starting_study
 from composeui.core.model import Model, RefusedError
-from composeui.core.reactivity import reactive, start_reactions
+from composeui.core.reactivity import batch, reactive, start_reactions
 from composeui.core.registry import RendererType
-from composeui.core.study import new_study, save_study
+from composeui.core.study import new_study, open_study, save_study
 from composeui.core.view import (
     OMIT,
     ActionView,
@@ -113,6 +113,23 @@ class _Row(View):
 class _LoaderMainView(MainView):
     status: LabelView = child(LabelView)
     rows: LabelView = child(LabelView)
+
+
+@define_view
+class _LoadedMainView(_LoaderMainView):
+    #: the result of the run, or its failure
+    outcome: ClassVar[Union[str, Exception]] = "rows"
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.loader = self.jobs.task(self._load)
+        self.loader.show_state(self.status, views=[self.rows])
+
+    def _load(self, _job: Job[str]) -> str:
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        return self.outcome
 
 
 @define_view
@@ -1439,6 +1456,69 @@ def test_a_failed_run_shows_its_error_and_the_next_one_never_the_result_before_i
     main_view.jobs.wait()
     assert task.result == "last"
     assert rows.is_visible
+
+
+def test_an_opened_study_shows_its_result_as_saved_until_the_next_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = Application(build_main_view=_LoadedMainView)
+    view = app.main_view
+    start_reactions(view)
+
+    def shown() -> tuple[bool, str, bool]:
+        status = view.status.text if view.status.is_visible else ""
+        return view.rows.is_visible, status, view.has_unsaved_changes()
+
+    view._mark_saved()  # noqa: SLF001 (as the app's start does)
+    view.loader.start()
+    view.jobs.wait()
+    assert shown() == (True, "", False)
+    study = tmp_path / "study.json"
+    save_study(view, None, study)
+
+    view.file_menu.new.triggered.emit()  # as the user's click: in the signal's batch
+    assert shown() == (False, "Loading...", False)
+
+    with batch():  # as after the question about unsaved changes: in its signal's batch
+        open_study(view, None, study)
+    assert not view.loader.has_result
+    assert shown() == (True, "", False)
+
+    monkeypatch.setattr(_LoadedMainView, "outcome", ValueError("no rows"))
+    view.loader.start()
+    view.jobs.wait()
+    assert shown() == (False, "Failed: no rows", False)
+
+
+def test_a_run_started_as_the_study_opens_shows_its_result(tmp_path: Path) -> None:
+    view = Application(build_main_view=_LoadedMainView).main_view
+    study = tmp_path / "study.json"
+    save_study(view, None, study)  # without a result
+    view.loader.start()
+    view.jobs.wait()
+
+    def restart() -> None:
+        if not view.loader.has_result and not view.loader.is_running:
+            view.loader.start()
+
+    view.loader.changed.connect(restart)  # Open clears the result, before it loads the study
+    open_study(view, None, study)
+    assert view.loader.is_running
+    view.jobs.wait()
+
+    assert (view.rows.is_visible, view.status.is_visible) == (True, False)
+
+
+def test_views_given_to_a_task_after_an_open_follow_it(tmp_path: Path) -> None:
+    view = Application(build_main_view=_LoaderMainView).main_view
+    task = view.jobs.task(lambda _job: "rows")
+    study = tmp_path / "study.json"
+    save_study(view, None, study)
+    open_study(view, None, study)
+
+    task.show_state(view.status, views=[view.rows])  # e.g. as its page is first shown
+
+    assert (view.rows.is_visible, view.status.is_visible) == (False, True)
 
 
 def test_a_repeating_task_shows_its_failure_after_a_success_during_the_next_run() -> None:

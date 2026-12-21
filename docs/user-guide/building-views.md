@@ -991,7 +991,8 @@ otherwise:
   [`Task.disables` and `Task.cancel_with`](threads.md#disable-views-while-a-task-runs) are
   enabled. A [`DownloadView`](widgets.md#download) with `in_job` or `enabled_if` is such a
   view. New and Open end the run, and the task sets them again. A study saves the `is_enabled` of
-  the other views.
+  the other views. Whether the views of [`Task.show_state`](threads.md#show-a-tasks-state) are
+  visible is saved, but a change of it is no unsaved change.
 - **The `icon` of a [tree node](widgets.md#tree):** a study holds the nodes, but not their
   icons. Open replaces the nodes, so they show no icon. Set the icons again in a callback of
   `loaded`. New sets the nodes back, with their icons.

@@ -531,8 +531,7 @@ class Autosave:
         if failure is not None:
             message = main_view.tr("Can't autosave the unsaved work: {error}.")
             main_view.notify(message.format(error=failure), LogType.ERROR)
-        file_data = main_view.file_data()
-        study_mark = main_view._study_mark(file_data["views"])  # noqa: SLF001 (Save's own)
+        study_mark = main_view._study_mark()  # noqa: SLF001 (Save's own)
         # and every change of the data, the start's jobs' included, which a snapshot copies
         mark = (*study_mark, _data_revision(model))
         saved = main_view._saved_study  # noqa: SLF001 (the main view's study, which only the core and backends keep)
@@ -576,7 +575,7 @@ class Autosave:
         snapshot = _Snapshot(
             folder.generation,
             mark,
-            file_data,
+            main_view.file_data(),
             _Record(views, data, *_study_file_of(main_view)),
             pinned,
             tuple(written),

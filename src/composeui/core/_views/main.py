@@ -198,6 +198,23 @@ def _omit_renderer_and_signals(
         del _HOOKS_IN_GENERATION.hooks
 
 
+def _undo_tasks(view: View, data: dict[str, Any]) -> None:
+    """Set in `data`, the study data of `view`, the fields that a task owns to those before it.
+
+    Not left out: a view given to a task during the study, such as a `DownloadView` at its
+    first click, would else change the study.
+    """
+    if view._task_fields is None:  # noqa: SLF001 (what a study holds of a view)
+        return
+    is_digesting = _IS_DIGESTING.get()
+    data.update(
+        (name, value)
+        for name, value in view._task_fields.items()  # noqa: SLF001 (same)
+        # saved as it is: the study may hold the result that the view shows
+        if is_digesting or name != "is_visible"
+    )
+
+
 def _unstructure_hook_of(cls: type[AttrsInstance]) -> Callable[[Any], dict[str, Any]]:
     """Make the hook that unstructures the views of `cls`: their study data only."""
     # a generic view's class, e.g. a field's `RecordTableView[Room]`
@@ -226,11 +243,7 @@ def _unstructure_hook_of(cls: type[AttrsInstance]) -> Callable[[Any], dict[str, 
 
     def unstructure(obj: AttrsInstance) -> dict[str, Any]:
         data = unstructure_fields(obj)
-        task_fields = cast("View", obj)._task_fields  # noqa: SLF001 (what a study holds of a view)
-        if task_fields is not None:
-            # their values from before the task, not left out: a view given to a task during the
-            # study, such as a `DownloadView` at its first click, would else change the study
-            data.update(task_fields)
+        _undo_tasks(cast("View", obj), data)
         return data
 
     if issubclass(view_cls, RecordTableView):
@@ -263,6 +276,12 @@ _RECORD_TABLE_SETUP = (
     "editable_columns",
     "sortable_columns",
     "filterable_columns",
+)
+
+
+#: set while the study is read for its digest (`MainView._views_digest`), not to be saved
+_IS_DIGESTING: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "composeui_is_digesting", default=False
 )
 
 
@@ -916,11 +935,12 @@ class MainView(View):
         for message, args in left_out:
             base.LOGGER.warning(message, *args)
         self._left_out_count = len(left_out)
+        self.jobs._show_as_saved()  # noqa: SLF001 (the study may hold what a result shows)
         # the study holds the `is_enabled` of the views that the tasks own (`Task.disables`,
         # `cancel_with`) from before the task, or as an older file has it: set it again. The method
         # is private because only an opened study needs it; public, it would be an API that
         # apps have no use for
-        self.jobs._set_enabled()  # noqa: SLF001
+        self.jobs._set_views()  # noqa: SLF001
         _show_checked(self)
 
     def build_initial_view(self) -> MainView:
@@ -989,10 +1009,11 @@ class MainView(View):
         _show_checked(self)
         # the new view's text is as written in the code
         _retranslate(self, self._tr)
-        # the reset copied the `is_enabled` of the tasks' views from the new view, whose
+        # the reset copied what the tasks set, e.g. `is_enabled`, from the new view, whose
         # fields may differ from this one's: a condition of `Task.disables` may read a field
-        # that New keeps, as the study doesn't hold it (see `load_state_data`)
-        self.jobs._set_enabled()  # noqa: SLF001
+        # that New keeps, as the study doesn't hold it (see `load_state_data`). New's action
+        # runs in a batch, before the new view's `show_state` has set its views
+        self.jobs._set_views()  # noqa: SLF001
 
     def save_state(self, filepath: Path) -> None:
         """Save the current state into a json file, with its versions (`file_data`)."""
@@ -1151,13 +1172,17 @@ class MainView(View):
         """Take the study as changed, whatever it holds: e.g. a reload restoring it unsaved."""
         self._saved_study = _UNSAVED_STUDY
 
-    def _study_mark(self, state: Any = None) -> tuple[str, int]:
-        """Get the study's mark, of the views' `state` (`state_data`) if given, else now's."""
-        return self._views_digest(state), self._data_version()
+    def _study_mark(self) -> tuple[str, int]:
+        """Get the study's mark: its views' digest and its data's version."""
+        return self._views_digest(), self._data_version()
 
-    def _views_digest(self, state: Any = None) -> str:
-        """Get the digest of the views' `state` (`state_data`) if given, else now's."""
-        views = dict(self.state_data() if state is None else state)
+    def _views_digest(self) -> str:
+        """Get the digest of the views' state, without what a task made of them."""
+        token = _IS_DIGESTING.set(True)
+        try:
+            views = dict(self.state_data())
+        finally:
+            _IS_DIGESTING.reset(token)
         # the name of the user's file, which the web's Save keeps apart from what it writes
         views.pop("state_filepath", None)
         return hashlib.blake2b(json.dumps(views).encode(), digest_size=16).hexdigest()

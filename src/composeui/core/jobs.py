@@ -383,9 +383,12 @@ class Task(Generic[R, P, ProgressT]):
         self._progress: ProgressT | None = None
         self._result: R | None = None
         self._error: Exception | None = None
-        # set the `is_enabled` of the views of `disables` and `cancel_with`: an opened study
-        # loads it from before the task (`View._leave_to_task`): `Jobs._set_enabled` sets it again
-        self._enablers: list[Callable[[], None]] = []
+        # set the views of `disables`, `cancel_with` and `show_state`: New and Open set the
+        # fields to the study's (`View._leave_to_task`), then `Jobs._set_views` calls these
+        self._setters: list[Callable[[], None]] = []
+        # whether the views of `show_state` are visible as the study opened saved them, until
+        # the next run: the study may hold the result that they show
+        self._is_shown_as_saved = False
         self._reset()
 
     @property
@@ -499,6 +502,7 @@ class Task(Generic[R, P, ProgressT]):
             # repeat as it was, its next run included
             self._job, self._progress, self._error = old, progress, error
             raise
+        self._is_shown_as_saved = False
         if old is not None:
             jobs._forget(old)  # noqa: SLF001 (shared job lifecycle)
         if self.every is not None:
@@ -555,7 +559,7 @@ class Task(Generic[R, P, ProgressT]):
             for view in views:
                 update(view)
 
-        self._enablers.append(update_all)
+        self._setters.append(update_all)
         self.changed.connect(update_all, now=True)
         if enabled_if is not None:
             for view in views:
@@ -579,7 +583,7 @@ class Task(Generic[R, P, ProgressT]):
             control._leave_to_task("is_enabled")  # noqa: SLF001 (what a study holds of a view)
             signal = control.triggered if isinstance(control, ActionView) else control.clicked
             signal.connect(self.cancel)
-        self._enablers.append(update)
+        self._setters.append(update)
         self.changed.connect(update, now=True)
 
     def show_state(
@@ -595,15 +599,22 @@ class Task(Generic[R, P, ProgressT]):
 
         `status` shows while there is no result: `loading_text`, `progress_text` once the run
         reports progress, or `failed_text` after a failure. A failure, New and Open clear the
-        result: the views hide again, until the next run's. A run that is canceled and raises
-        `JobCanceledError` leaves the result of the run before, and the views, as they were.
+        result. After a failure and New, the views hide again, until the next run's. A run that is
+        canceled and raises `JobCanceledError` leaves the result of the run before, and the views,
+        as they were. A study saves whether `status` and the views are visible: Open leaves them as
+        saved until the next run, although the task has no result then. To show or hide them is no
+        unsaved change.
         """
         views = list(views)
+        for view in (status, *views):
+            view._leave_to_task("is_visible")  # noqa: SLF001 (what a study holds of a view)
 
         def show_state() -> None:
-            status.is_visible = not self.has_result
-            for view in views:
-                view.is_visible = self.has_result
+            has_result = self.has_result  # read first: the input that runs this again
+            if not self._is_shown_as_saved:
+                status.is_visible = not has_result
+                for view in views:
+                    view.is_visible = has_result
             if self.error is not None:
                 status.text = status.tr(failed_text).format(error=self.error)
             elif self.progress is not None:
@@ -611,13 +622,15 @@ class Task(Generic[R, P, ProgressT]):
             else:
                 status.text = status.tr(loading_text)
 
+        self._is_shown_as_saved = False  # a study opened before knows nothing of these views
+        self._setters.append(show_state)
         # as a reactive method of `status`: the task's state is its input
         follow(status, "show_state", show_state)
 
-    def _set_enabled(self) -> None:
-        """Enable or disable the views of `disables` and `cancel_with` for this task's state."""
-        for enable in self._enablers:
-            enable()
+    def _set_views(self) -> None:
+        """Set the views of `disables`, `cancel_with` and `show_state` for this task's state."""
+        for set_views in self._setters:
+            set_views()
 
     def _reset(self) -> None:
         self._job = None
@@ -625,6 +638,7 @@ class Task(Generic[R, P, ProgressT]):
         self._result = None
         self._error = None
         self._has_result = False
+        self._is_shown_as_saved = False
         self._stop_repeat()
 
     def _run(
@@ -1594,11 +1608,21 @@ class Jobs:
             LOGGER.warning("Jobs still run after they were canceled: the app ends without them")
 
     @batch()
-    def _set_enabled(self) -> None:
-        """Enable or disable the views that the tasks own, e.g. once a study is loaded."""
+    def _show_as_saved(self) -> None:
+        """Leave the views of `Task.show_state` as the study just opened has them.
+
+        Until each task's next run: a task that a callback started during the load shows its own.
+        """
+        for task in self._live_tasks():
+            is_idle = task._job is None and not task._has_result  # noqa: SLF001 (shared task lifecycle)
+            task._is_shown_as_saved = is_idle  # noqa: SLF001 (same)
+
+    @batch()
+    def _set_views(self) -> None:
+        """Set the views as the tasks' state says, e.g. enabled, once a study is loaded."""
         for task in self._live_tasks():
             # a method of `Task` that only its jobs call: not for apps
-            task._set_enabled()  # noqa: SLF001
+            task._set_views()  # noqa: SLF001
 
     def wait(self, timeout: float = 10.0, *, until: Callable[[], bool] | None = None) -> None:
         """Wait for every job to be over, and emit the results here: for a main view not rendered.

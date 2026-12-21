@@ -480,9 +480,17 @@ assert main_view.chart.is_visible
 - **Translated.** The label translates the texts into the main view's language. ComposeUI's
   catalogs hold the default texts, and the app's catalogs hold the texts that it gives.
 - **From now on.** It shows the state at once, also before the first run: `status` shows
-  `loading_text`, and `views` are hidden. A failure, New, Open, and `jobs.drop()` clear the
+  `loading_text`, and `views` are hidden. A failure, New, and `jobs.drop()` clear the
   result: `views` hide again until the next run has a result. A canceled run that raises
   `JobCanceledError` leaves the result of the run before, and `views`, as they were.
+- **An opened study.** Open clears the result, but leaves `status` and `views` visible or hidden as
+  they were saved, until the next run starts. A chart saved with its series is thus shown again,
+  although `has_result` is false. A study saved without a result shows `loading_text`. When it does
+  not hold what a view shows, such as the rows of a query, start the task in a callback of
+  `loaded`.
+- **No unsaved change.** To show or hide `status` and `views` is no
+  [unsaved change](building-views.md#unsaved-changes). A result that the study holds, such as the
+  series of a chart, is one.
 - **As a reactive method.** It follows the state of the task as a
   [reactive method](reactive-methods.md#helpers-that-follow-their-inputs) of `status` does:
   after the event that changed the state, with the other methods.
