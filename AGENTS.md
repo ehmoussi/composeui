@@ -273,9 +273,12 @@ docs/            # user guide, examples guide, technical guide; Sphinx site (con
   the change needs and the behavior each one protects, and which documentation pages and
   `CHANGELOG.md` line it changes. For a bug fix, the plan is the cause that you found, the fix,
   and its test.
-- Write the plan so that the user can judge it without the code or the documentation in mind:
-  start in plain words with what changes for them, what can go wrong, and what can't be checked
-  before the merge. Compare it with the simplest option, which can be to change nothing.
+- Write the plan so that the user can judge it without the code or the documentation in mind.
+  Start with the problem as a short story: what a user of the app does, step by step, what the
+  screen shows, and why it is wrong or what is missing. Then give the solution on the same
+  example. Say in plain words what changes for them, what can go wrong, and what can't be
+  checked before the merge. Compare it with the simplest option, which can be to change nothing.
+  Put rare cases, rejected designs, and tests at the end of the plan.
 - Before the plan uses the name of a function, a class, a file or a rule, say in one line what
   it does. Give an example for each change that the user must judge: a few lines of an app's
   code, what the screen shows, or the same case before and after the change.
