@@ -150,8 +150,7 @@ A feature section in the user guide usually has this content, in this order:
 5. A link to an example app in `src/examples/` that uses the feature. From
    `docs/user-guide/`, the link is relative, such as `../../src/examples/pipecatalogue.py`.
 
-Use only names of `composeui.__all__`. A comment such as `# a TreeView` can
-stand for an application view that the example does not define.
+Use only names of `composeui.__all__`.
 
 When the feature is a new widget, the widget catalog lists it from its class docstring.
 Delete its item in `ROADMAP.md`, which keeps only the work that is left. Keep the list of
@@ -167,6 +166,10 @@ it starts no backend in the test. A block that defines `test_` functions runs un
 - **Make each example run.** Prefer a complete example to a fragment. A fragment reads names
   that the page defines elsewhere: a test checks its imports, but no test runs it. Before you
   commit a fragment, run it in the scratchpad with the code that it needs.
+- **Define every name in an example that defines a view.** A reader copies it whole, so define its
+  child views and its records too, in a few lines (`tests/test_docs.py` checks it). In a short
+  example that changes a view, say what a name stands for when the text doesn't, such as
+  "Here, `table` is a `TableView`".
 - **Run what the text says, not only the definitions.** An example that only defines views
   checks only that they build: no callback runs. When the text says what a click or a callback
   does, run it. Build the main view with `Application(build_main_view=...)`, emit the signal,

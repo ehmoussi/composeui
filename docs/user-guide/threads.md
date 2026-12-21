@@ -343,7 +343,7 @@ def read_rows(_job: cui.Job[int], count: int) -> int:
 
 
 @cui.define_view
-class RowsPanel(cui.View):
+class RowsPanel(cui.VerticalView):
     status: cui.LabelView = cui.child(cui.LabelView)
     rows: cui.LabelView = cui.child(cui.LabelView)
 
@@ -554,6 +554,7 @@ assert main_view.solver.result == "beam.comm: stopped"
   and the condition is true:
 
   ```python
+  # in the `__attrs_post_init__` of a main view with a `form` and a `run` button
   self.solver.disables(self.run, enabled_if=lambda: self.form.study.text != "")
   ```
 
@@ -960,6 +961,7 @@ assert main_view.output.text == "Done\n"
   never those of other users:
 
   ```python
+  # `session_runs` holds the jobs that this session started
   SOLVER_RUNS.move_ahead(job, can_pass=lambda other: other in session_runs)
   ```
 

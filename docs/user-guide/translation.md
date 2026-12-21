@@ -19,9 +19,7 @@ import composeui as cui
 
 @cui.define_view
 class PipeDimensionView(cui.GroupFormView):
-    radius: DimensionInputView = cui.child(  # a FormFloatInputView
-        DimensionInputView, label=cui.T("Radius")
-    )
+    radius: cui.FormFloatInputView = cui.child(cui.FormFloatInputView, label=cui.T("Radius"))
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -32,6 +30,8 @@ class PipeDimensionView(cui.GroupFormView):
 class PipeMainView(cui.MainView):
     app_title = cui.T("Pipe Form")
     translations_dir = Path(__file__).parent / "locales"
+
+    dimension: PipeDimensionView = cui.child(PipeDimensionView)
 ```
 
 `tr` returns the translation as a `str` that remembers the text as written. `T` is the

@@ -23,16 +23,28 @@ import composeui as cui
 
 
 @cui.define_view
+class FormPage(cui.PageView):
+    route = "form"
+    page_title = "Form"
+
+    pipe_name: cui.InputView = cui.child(cui.InputView, placeholder="Name of the pipe")
+
+
+@cui.define_view
 class ResultsPage(cui.PageView):
     route = "results"
     page_title = "Results"
 
-    summary: cui.TableView = cui.child(cui.TableView, headers=["Pipe", "Radius"])
+    summary: cui.TableView = cui.child(
+        cui.TableView,
+        headers=["Pipe", "Radius"],
+        rows=[["Main pipe", "50"], ["Branch pipe", "25"]],
+    )
 
 
 @cui.define_view
 class Pages(cui.Router):
-    form: FormPage = cui.child(FormPage)  # another PageView; the first one shows at first
+    form: FormPage = cui.child(FormPage)  # the first page shows at first
     results: ResultsPage = cui.child(ResultsPage)
 
 
@@ -119,9 +131,23 @@ class RunPage(cui.PageView):
     shown: cui.LabelView = cui.child(cui.LabelView)
 
 
-def show_run(main_view: AppMainView) -> None:  # connected to `pages.route_changed`
-    run = main_view.pages.current_query.get("run", "")
-    main_view.pages.run.shown.text = f"Run {run}"
+@cui.define_view
+class Pages(cui.Router):
+    runs: RunsPage = cui.child(RunsPage)
+    run: RunPage = cui.child(RunPage)
+
+
+@cui.define_view
+class AppMainView(cui.MainView):
+    pages: Pages = cui.child(Pages)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.pages.route_changed.connect(self.show_run)
+
+    def show_run(self) -> None:
+        run = self.pages.current_query.get("run", "")
+        self.pages.run.shown.text = f"Run {run}"
 ```
 
 A route of a link must be a route that a page can have. A query holds text only, and never the
@@ -236,7 +262,7 @@ On Qt and Textual, a page has no card, and `has_card` changes nothing.
 ### A badge on a page's entry
 
 A page's `badge` shows after its title, in its entry, for example the number of runs left to
-review:
+review in a page `anomalies`:
 
 ```python
 main_view.pages.anomalies.badge = "3"  # an empty text shows no badge
@@ -268,9 +294,19 @@ class DetailsTab(cui.TabPage):
 
 
 @cui.define_view
+class HistoryTab(cui.TabPage):
+    last_change: cui.LabelView = cui.child(cui.LabelView, text="Installed in 2019")
+
+
+@cui.define_view
 class PipeTabs(cui.TabView):
     details: DetailsTab = cui.child(DetailsTab, title="Details")
-    history: HistoryTab = cui.child(HistoryTab, title="History")  # another TabPage
+    history: HistoryTab = cui.child(HistoryTab, title="History")
+
+
+@cui.define_view
+class PipeMainView(cui.MainView):
+    tabs: PipeTabs = cui.child(PipeTabs)
 ```
 
 | Qt | Textual | Web |
@@ -316,8 +352,20 @@ import composeui as cui
 
 @cui.define_view
 class StudySplitter(cui.SplitterView):
-    study: StudyTree = cui.child(StudyTree)  # a TreeView
-    result: ResultTabs = attrs.field(default=cui.child(ResultTabs), metadata={cui.STRETCH: 3})
+    study: cui.TreeView = cui.child(
+        cui.TreeView,
+        nodes=[cui.TreeNode("Study 1", [cui.TreeNode("Monte Carlo"), cui.TreeNode("Sobol")])],
+        expanded=[("Study 1",)],
+    )
+    result: cui.TableView = attrs.field(
+        default=cui.child(cui.TableView, headers=["Input", "Index"], rows=[["Radius", "0.82"]]),
+        metadata={cui.STRETCH: 3},
+    )
+
+
+@cui.define_view
+class StudyMainView(cui.MainView):
+    panes: StudySplitter = cui.child(StudySplitter)
 ```
 
 | Qt | Desktop web | Narrow web |
@@ -357,9 +405,30 @@ import composeui as cui
 class ResultSplitter(cui.SplitterView):
     orientation = cui.Orientation.VERTICAL
 
-    # a ChartView
-    chart: CurveChart = attrs.field(default=cui.child(CurveChart), metadata={cui.STRETCH: 2})
-    measurements: Measurements = cui.child(Measurements)  # a TableView
+    chart: cui.ChartView = attrs.field(
+        default=cui.child(
+            cui.ChartView,
+            title="Pressure Drop",
+            x=cui.Axis("Flow rate", unit="L/s"),
+            y=cui.Axis("Pressure drop", unit="kPa"),
+            height=235,
+            series=[
+                cui.Series.line("Computed", [1, 2, 3, 4], [4, 9, 15, 23]),
+                cui.Series.scatter("Measured", [1, 2, 3, 4], [4.2, 8.9, 14.8, 23.6]),
+            ],
+        ),
+        metadata={cui.STRETCH: 2},
+    )
+    measurements: cui.TableView = cui.child(
+        cui.TableView,
+        headers=["Flow rate (L/s)", "Measured (kPa)", "Computed (kPa)"],
+        rows=[["1", "4.2", "4"], ["2", "8.9", "9"], ["3", "14.8", "15"], ["4", "23.6", "23"]],
+    )
+
+
+@cui.define_view
+class ResultMainView(cui.MainView):
+    panes: ResultSplitter = cui.child(ResultSplitter)
 ```
 
 Its `sizes` are then shares of its height. The user drags a horizontal border, or moves it
@@ -381,7 +450,15 @@ builds the view of a record. Set `items` to the records, for example the model's
 them:
 
 ```python
+import attrs
+
 import composeui as cui
+
+
+@attrs.frozen
+class Pipe:
+    name: str
+    length: float
 
 
 @cui.define_view
@@ -390,7 +467,7 @@ class PipeExpander(cui.ExpanderView):
 
 
 @cui.define_view
-class PipeList(cui.ListView[Pipe]):  # Pipe: an attrs record
+class PipeList(cui.ListView[Pipe]):
     def build_item(self, item: Pipe) -> cui.View:
         view = PipeExpander(title=item.name)
         self.update_item(view, item)
@@ -402,6 +479,15 @@ class PipeList(cui.ListView[Pipe]):  # Pipe: an attrs record
     def update_item(self, view: cui.View, item: Pipe) -> bool:
         view.length.text = f"Length: {item.length:g} m"
         return True
+
+
+@cui.define_view
+class PipesMainView(cui.MainView):
+    pipes: PipeList = cui.child(PipeList)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.pipes.items = [Pipe("Feed", 12), Pipe("Drain", 8)]
 ```
 
 ![The Feed expander shows its length above the Drain expander](../images/guide/pipe-list-web.png)
@@ -698,9 +784,27 @@ import composeui as cui
 
 
 @cui.define_view
+class NewRecordForm(cui.FormView):
+    name: cui.FormInputView = cui.child(cui.FormInputView, label="Name")
+
+
+@cui.define_view
 class NewRecordSidebar(cui.SidebarView):
-    form: NewRecordForm = cui.child(NewRecordForm)  # a FormView
+    form: NewRecordForm = cui.child(NewRecordForm)
     create: cui.ButtonView = cui.child(cui.ButtonView, text="Create")
+
+
+@cui.define_view
+class RecordsPage(cui.PageView):
+    route = "records"
+    page_title = "Records"
+
+    records: cui.TableView = cui.child(cui.TableView, headers=["Name"], rows=[["Main pipe"]])
+
+
+@cui.define_view
+class Pages(cui.Router):
+    records: RecordsPage = cui.child(RecordsPage)
 
 
 @cui.define_view
@@ -1045,7 +1149,7 @@ dialog.accepted.connect(lambda: print("Saved"))
 
 The model can still refuse what the checks let through, for example a value that only the
 database checks. Do the work in the dialog's `refusing`, rather than in the view's, and
-connect it to `accepting` for OK:
+connect it to `accepting` for OK. With the `dialog` of the example above:
 
 ```python
 # `save_settings` is the app's own work: it raises `RefusedError` (`composeui.core.model`) to

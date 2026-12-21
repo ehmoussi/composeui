@@ -13,15 +13,25 @@ images.
 ```python
 import composeui as cui
 
-chart: cui.ChartView = cui.child(
-    cui.ChartView,
-    title="Pressure Drop",
-    x=cui.Axis("Flow Rate", unit="L/s"),
-    y=cui.Axis(unit="kPa"),
-)
+FLOWS = [1.0, 2.0, 3.0, 4.0]
+DROPS = [0.9, 3.4, 7.2, 12.4]
 
-chart.series = [*chart.series, cui.Series.line("D = 50 mm", flows, drops)]
+
+@cui.define_view
+class PipeMainView(cui.MainView):
+    chart: cui.ChartView = cui.child(
+        cui.ChartView,
+        title="Pressure Drop",
+        x=cui.Axis("Flow Rate", unit="L/s"),
+        y=cui.Axis(unit="kPa"),
+    )
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.chart.series = [cui.Series.line("D = 50 mm", FLOWS, DROPS)]
 ```
+
+In the short examples of this page, `chart` is a chart of your app, such as `self.chart` here.
 
 As for the rows of a table, set a new `series` list to draw the chart again. A job that adds
 points does the same. The [study](core-concepts.md#studies), which the File menu saves and opens,
@@ -367,7 +377,7 @@ import composeui as cui
 
 chart.reference_lines = [
     cui.ReferenceLine(40, "Max: 40", style=cui.LineStyle.SOLID),
-    cui.ReferenceLine(now, "Now", vertical=True),
+    cui.ReferenceLine(now, "Now", vertical=True),  # `now` is an x, such as a `datetime`
 ]
 ```
 
@@ -455,11 +465,21 @@ chart.region = None  # all the data again
 chart:
 
 ```python
+import composeui as cui
+
+pressure = cui.ChartView(series=[cui.Series.line("Pressure", [0, 10, 20], [1.0, 1.4, 1.2])])
+temperature = cui.ChartView(series=[cui.Series.line("Temperature", [0, 10, 20], [20, 35, 31])])
+
+
 def follow_pressure() -> None:
     temperature.region = pressure.region
 
 
 pressure.region_changed.connect(follow_pressure)
+
+pressure.region = cui.ChartRegion(x=(5.0, 15.0))
+pressure.region_changed.emit()  # as when the user zooms
+print(temperature.region.x)  # (5.0, 15.0)
 ```
 
 - **The values of the axes.** Each range goes from its lower value to its higher one, and else

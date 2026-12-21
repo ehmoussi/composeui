@@ -10,12 +10,27 @@ records, with a column per field, such as the records that the `fetch` of a
 [SQLite database](sqlite-model.md) returns:
 
 ```python
+import attrs
+
 import composeui as cui
 
-runs: cui.RecordTableView[Run] = cui.child(
-    cui.RecordTableView[Run],
-    columns=[cui.Column("id", cui.T("Run")), cui.Column("radius", cui.T("Radius"), editable=True)],
-)
+
+@attrs.frozen
+class Run:
+    id: str
+    radius: float
+
+
+@cui.define_view
+class RunsMainView(cui.MainView):
+    runs: cui.RecordTableView[Run] = cui.child(
+        cui.RecordTableView[Run],
+        columns=[
+            cui.Column("id", cui.T("Run")),
+            cui.Column("radius", cui.T("Radius"), editable=True),
+        ],
+        records=[Run("A", 12.5), Run("B", 8.0)],
+    )
 ```
 
 | Qt | Textual | Web |
@@ -171,26 +186,55 @@ A column can show a widget in each of its cells, such as a check box to keep a v
 a combobox to pick its role. Set the column's `widget` to a `CellWidget`:
 
 ```python
+import enum
+
+import attrs
+
 import composeui as cui
 
-variables: cui.RecordTableView[Variable] = cui.child(
-    cui.RecordTableView[Variable],
-    columns=[
-        cui.Column(
-            "is_kept", cui.T("Keep"), editable=True, widget=cui.CellWidget.check_box(check_all=True)
-        ),
-        cui.Column("name", cui.T("Variable")),
-        cui.Column("role", cui.T("Role"), editable=True, widget=cui.CellWidget.combobox()),
-        cui.Column("distribution", cui.T("Distribution"), widget=cui.CellWidget.button()),
-        cui.Column("doc", cui.T("Help"), widget=cui.CellWidget.link()),
-        cui.Column(
-            "data",
-            cui.T("Data"),
-            editable=True,
-            widget=cui.CellWidget.file_path({"CSV": (".csv",)}),
-        ),
-    ],
-)
+
+class Role(enum.Enum):
+    INPUT = "Input"
+    OUTPUT = "Output"
+
+
+@attrs.frozen
+class Variable:
+    is_kept: bool
+    name: str
+    role: Role
+    distribution: str
+    doc: str
+    data: str
+
+
+@cui.define_view
+class VariablesMainView(cui.MainView):
+    variables: cui.RecordTableView[Variable] = cui.child(
+        cui.RecordTableView[Variable],
+        columns=[
+            cui.Column(
+                "is_kept",
+                cui.T("Keep"),
+                editable=True,
+                widget=cui.CellWidget.check_box(check_all=True),
+            ),
+            cui.Column("name", cui.T("Variable")),
+            cui.Column("role", cui.T("Role"), editable=True, widget=cui.CellWidget.combobox()),
+            cui.Column("distribution", cui.T("Distribution"), widget=cui.CellWidget.button()),
+            cui.Column("doc", cui.T("Help"), widget=cui.CellWidget.link()),
+            cui.Column(
+                "data",
+                cui.T("Data"),
+                editable=True,
+                widget=cui.CellWidget.file_path({"CSV": (".csv",)}),
+            ),
+        ],
+        records=[
+            Variable(True, "Radius", Role.INPUT, "Normal", "Units", "radius.csv"),
+            Variable(False, "Mass", Role.OUTPUT, "Fixed", "Units", "mass.csv"),
+        ],
+    )
 ```
 
 ![The table shows editable check boxes and choices inside its cells](../images/guide/table-cell-widgets-web.png)
@@ -690,7 +734,7 @@ readers is `menu_text`.
 
 A cell can have a background color, such as red for NaN or orange for a warning. It can be
 disabled, show a mark, or span the rows under it. Set `cell_styles`, a `CellStyle` per cell
-by its index in `rows` and its column:
+by its index in `rows` and its column. Here, `table` is a `TableView`:
 
 ```python
 import composeui as cui
@@ -776,7 +820,7 @@ looks.
 
 A cell can show the state of a job, such as a computation: `NodeMark.RUNNING` while it runs,
 `NodeMark.QUEUED` while it waits its turn, then `DONE` or `ERROR`. Put the details in the
-cell's text, such as the start time or the position in the queue:
+cell's text, such as the start time or the position in the queue. Here, `runs` is a `TableView`:
 
 ```python
 import composeui as cui
@@ -815,18 +859,33 @@ never reads all the rows. It reads only the rows that it shows, a window at a ti
 ![The source table shows sensor readings formatted to two decimal places](../images/guide/source-readings-web.png)
 
 ```python
+import attrs
+
 import composeui as cui
 
-readings: cui.SourceTableView = cui.child(
-    cui.SourceTableView,
-    column_formats={"temperature": ".2f"},
-    filterable_columns=["sensor", "temperature"],
-)
 
-# once the app has the records
-main_view.readings.source = cui.ListSource(
-    Reading, {"sensor": cui.T("Sensor"), "temperature": cui.T("Temperature")}, records
-)
+@attrs.frozen
+class Reading:
+    sensor: str
+    temperature: float
+
+
+RECORDS = [Reading("A12", 21.3), Reading("B04", 19.65), Reading("C33", 23.45)]
+
+
+@cui.define_view
+class ReadingsMainView(cui.MainView):
+    readings: cui.SourceTableView = cui.child(
+        cui.SourceTableView,
+        column_formats={"temperature": ".2f"},
+        filterable_columns=["sensor", "temperature"],
+    )
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.readings.source = cui.ListSource(
+            Reading, {"sensor": cui.T("Sensor"), "temperature": cui.T("Temperature")}, RECORDS
+        )
 ```
 
 The source is a `TableSource`. Three sources come with ComposeUI:
@@ -1242,7 +1301,7 @@ tell that these values are 0. Give the scale its own `low` and `high` there.
 
 A `TableView` colors its cells through `cell_styles` (see
 [How cells and headers look](#how-cells-and-headers-look)). The text on each cell is black or
-white, whichever reads better:
+white, whichever reads better. Here, `scale` is the scale of the example above:
 
 ```python
 import composeui as cui
@@ -1353,7 +1412,8 @@ A colored table fills the legend of a column with its scale and the range it use
 fills it again when the range changes:
 
 ```python
-results.table.fill_legend("temperature", results.legend)  # a column's field, or its name
+# in a view with a `table` and a `legend`
+self.table.fill_legend("temperature", self.legend)  # a column's field, or its name
 ```
 
 The study does not save `scale`, `low`, `high`, or `value_format`: the app sets them.
