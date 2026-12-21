@@ -4,7 +4,7 @@
 #
 # [tool.uv.sources.composeui]
 # git = "https://github.com/ehmoussi/composeui.git"
-# rev = "5a94d315fab9fed6c8be63badd6294fb2900c56c"
+# rev = "4e389447c1207f938dcfd62661ee19f14ca99d90"
 # ///
 """Watch the Vélib' bike-sharing stations of Paris live: bikes, empty and full stations.
 
@@ -36,41 +36,12 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import attrs
 from typing_extensions import assert_never, override
 
-from composeui.core.application import run
-from composeui.core.dashboard import DashboardView
-from composeui.core.services import ServiceContext, service
-from composeui.core.view import (
-    AnySeries,
-    Axis,
-    Better,
-    CellStyle,
-    CellWidget,
-    ChartView,
-    Column,
-    HorizontalView,
-    LabelView,
-    ListSource,
-    MapPoint,
-    MapView,
-    MetricView,
-    RecordTableView,
-    Scale,
-    SelectionMode,
-    Series,
-    SourceTableView,
-    TabPage,
-    TabView,
-    Tone,
-    child,
-    define_view,
-)
+import composeui as cui
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
     from starlette.applications import Starlette
-
-    from composeui.core.jobs import Job
 
 FEED = "https://velib-metropole-opendata.smovengo.cloud/opendata/Velib_Metropole/"
 READ_EVERY = 60.0  # seconds between two reads of the feed, for every session
@@ -118,7 +89,7 @@ def read_json(name: str) -> Any:
     return json.loads(body)
 
 
-def read_feed(job: Job[Reading]) -> Reading:  # in its thread
+def read_feed(job: cui.Job[Reading]) -> Reading:  # in its thread
     job.raise_if_canceled()  # the app stopped before the thread started: no request
     # The places change rarely, but reading them again keeps this short: 60 kB a minute.
     places = {
@@ -342,8 +313,8 @@ def _alarm_order(alarm: Alarm) -> tuple[bool, int, datetime]:
     return alarm.acknowledged, order.index(alarm.state), alarm.since
 
 
-@service
-def velib(context: ServiceContext) -> Iterator[Supervision]:
+@cui.service
+def velib(context: cui.ServiceContext) -> Iterator[Supervision]:
     supervision = Supervision()
     reader = context.jobs.task(read_feed, every=READ_EVERY)
     reader.finished.connect(supervision.add)
@@ -352,19 +323,19 @@ def velib(context: ServiceContext) -> Iterator[Supervision]:
     yield supervision
 
 
-def watch(job: Job[Situation]) -> Situation:  # in its thread
+def watch(job: cui.Job[Situation]) -> Situation:  # in its thread
     return velib.call(job, Supervision.latest)
 
 
-def acknowledge(job: Job[Situation], code: str, since: datetime) -> Situation:
+def acknowledge(job: cui.Job[Situation], code: str, since: datetime) -> Situation:
     return velib.call(job, lambda supervision: supervision.acknowledge(code, since))
 
 
-def follow(job: Job[list[AnySeries]], codes: Sequence[str]) -> list[AnySeries]:
+def follow(job: cui.Job[list[cui.AnySeries]], codes: Sequence[str]) -> list[cui.AnySeries]:
     history = velib.call(job, lambda supervision: supervision.history_of(codes))
     times = [_as_shown(time) for time in history.times]
     return [
-        Series.line(name, times, [math.nan if count < 0 else count for count in counts])
+        cui.Series.line(name, times, [math.nan if count < 0 else count for count in counts])
         for name, counts in history.bikes
     ]
 
@@ -374,12 +345,14 @@ def _as_shown(time: datetime) -> datetime:
     return time.astimezone(PARIS).replace(tzinfo=None)
 
 
-@define_view
-class Metrics(HorizontalView):
-    bikes: MetricView = child(MetricView, label="Bikes available")
+@cui.define_view
+class Metrics(cui.HorizontalView):
+    bikes: cui.MetricView = cui.child(cui.MetricView, label="Bikes available")
     # fewer empty or full stations is better: a rise shows red
-    empty: MetricView = child(MetricView, label="Empty stations", better=Better.LOWER)
-    full: MetricView = child(MetricView, label="Full stations", better=Better.LOWER)
+    empty: cui.MetricView = cui.child(
+        cui.MetricView, label="Empty stations", better=cui.Better.LOWER
+    )
+    full: cui.MetricView = cui.child(cui.MetricView, label="Full stations", better=cui.Better.LOWER)
 
 
 def _time_text(time: datetime) -> str:
@@ -390,83 +363,83 @@ def _acknowledged_text(acknowledged: bool) -> str:
     return "Acknowledged" if acknowledged else ""
 
 
-@define_view
-class Overview(HorizontalView):
-    places: MapView = child(MapView, title="Empty and full stations", height=240)
-    city: ChartView = child(
-        ChartView,
+@cui.define_view
+class Overview(cui.HorizontalView):
+    places: cui.MapView = cui.child(cui.MapView, title="Empty and full stations", height=240)
+    city: cui.ChartView = cui.child(
+        cui.ChartView,
         title="Bikes available in Paris",
-        x=Axis("Time (Paris)", scale=Scale.TIME),
-        y=Axis("Bikes"),
+        x=cui.Axis("Time (Paris)", scale=cui.Scale.TIME),
+        y=cui.Axis("Bikes"),
         height=240,
     )
 
 
-@define_view
-class AlarmsTab(TabPage):
+@cui.define_view
+class AlarmsTab(cui.TabPage):
     # a long list of alarms scrolls in its table, not the page
-    table: RecordTableView[Alarm] = child(
-        RecordTableView[Alarm],
+    table: cui.RecordTableView[Alarm] = cui.child(
+        cui.RecordTableView[Alarm],
         max_height=400,
         columns=[
-            Column("station", "Station"),
-            Column("kind", "Alarm"),
-            Column("since", "Since", text=_time_text),
-            Column("state", "State"),
-            Column(
+            cui.Column("station", "Station"),
+            cui.Column("kind", "Alarm"),
+            cui.Column("since", "Since", text=_time_text),
+            cui.Column("state", "State"),
+            cui.Column(
                 "acknowledged",
                 "",
                 text=_acknowledged_text,
-                widget=CellWidget.button("Acknowledge"),
+                widget=cui.CellWidget.button("Acknowledge"),
             ),
         ],
     )
 
 
-@define_view
-class Stations(HorizontalView):
+@cui.define_view
+class Stations(cui.HorizontalView):
     # about 1,500 stations: they scroll in the table, beside the chart of those selected
-    table: SourceTableView = child(
-        SourceTableView, selection_mode=SelectionMode.MULTIPLE, max_height=400
+    table: cui.SourceTableView = cui.child(
+        cui.SourceTableView, selection_mode=cui.SelectionMode.MULTIPLE, max_height=400
     )
-    followed: ChartView = child(
-        ChartView,
+    followed: cui.ChartView = cui.child(
+        cui.ChartView,
         title="Bikes at the stations selected",
-        x=Axis("Time (Paris)", scale=Scale.TIME),
-        y=Axis("Bikes"),
+        x=cui.Axis("Time (Paris)", scale=cui.Scale.TIME),
+        y=cui.Axis("Bikes"),
         height=240,
     )
 
 
-@define_view
-class StationsTab(TabPage):
+@cui.define_view
+class StationsTab(cui.TabPage):
     # side by side: the window's height left under the overview is too short for both
-    row: Stations = child(Stations)
+    row: Stations = cui.child(Stations)
 
 
-@define_view
-class Tabs(TabView):
-    alarms: AlarmsTab = child(AlarmsTab, title="Alarms")
-    stations: StationsTab = child(StationsTab, title="Stations")
+@cui.define_view
+class Tabs(cui.TabView):
+    alarms: AlarmsTab = cui.child(AlarmsTab, title="Alarms")
+    stations: StationsTab = cui.child(StationsTab, title="Stations")
 
 
-@define_view
-class VelibView(DashboardView):
+@cui.define_view
+class VelibView(cui.DashboardView):
     app_title = "Vélib' live"
 
-    status: LabelView = child(LabelView, text="Waiting for the first reading...")
-    metrics: Metrics = child(Metrics)
-    overview: Overview = child(Overview)
-    tabs: Tabs = child(Tabs)
-    credit: LabelView = child(
-        LabelView, text="Data: Vélib' Métropole, under the Open Database License (ODbL)"
+    status: cui.LabelView = cui.child(cui.LabelView, text="Waiting for the first reading...")
+    metrics: Metrics = cui.child(Metrics)
+    overview: Overview = cui.child(Overview)
+    tabs: Tabs = cui.child(Tabs)
+    credit: cui.LabelView = cui.child(
+        cui.LabelView, text="Data: Vélib' Métropole, under the Open Database License (ODbL)"
     )
 
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self._version = -1
-        self._source = ListSource(
+        self._source = cui.ListSource(
             Station,
             {
                 "name": "Station",
@@ -504,7 +477,9 @@ class VelibView(DashboardView):
         self._show_totals(situation.totals)
         places = {station.code: station for station in reading.stations}
         self.overview.places.points = [
-            MapPoint(latitude=places[alarm.code].latitude, longitude=places[alarm.code].longitude)
+            cui.MapPoint(
+                latitude=places[alarm.code].latitude, longitude=places[alarm.code].longitude
+            )
             for alarm in situation.alarms
             if alarm.state is not AlarmState.NORMAL
         ]
@@ -516,8 +491,8 @@ class VelibView(DashboardView):
             cell: style
             for row, alarm in enumerate(situation.alarms)
             for cell, style in [
-                ((row, STATE_COLUMN), CellStyle(badge=_tone(alarm.state))),
-                ((row, ACKNOWLEDGE_COLUMN), CellStyle(is_enabled=waits_for_user(alarm))),
+                ((row, STATE_COLUMN), cui.CellStyle(badge=_tone(alarm.state))),
+                ((row, ACKNOWLEDGE_COLUMN), cui.CellStyle(is_enabled=waits_for_user(alarm))),
             ]
         }
         self._source.records = reading.stations
@@ -535,7 +510,9 @@ class VelibView(DashboardView):
             metric.delta = None if before is None else now - then
             metric.delta_text = "" if before is None else f"since {_time_text(before.time)}"
         times = [_as_shown(total.time) for total in totals]
-        self.overview.city.series = [Series.line("Bikes", times, [total.bikes for total in totals])]
+        self.overview.city.series = [
+            cui.Series.line("Bikes", times, [total.bikes for total in totals])
+        ]
 
     def _acknowledge(self, row: int, column: int) -> None:
         # the only column with a button
@@ -546,17 +523,17 @@ class VelibView(DashboardView):
     def _follow(self, _codes: object = None) -> None:
         self.follower.start_latest(list(self.tabs.stations.row.table.selected_ids))
 
-    def _show_followed(self, series: list[AnySeries]) -> None:
+    def _show_followed(self, series: list[cui.AnySeries]) -> None:
         self.tabs.stations.row.followed.series = series
 
 
-def _tone(state: AlarmState) -> Tone:
+def _tone(state: AlarmState) -> cui.Tone:
     if state is AlarmState.CRITICAL:
-        return Tone.ERROR
+        return cui.Tone.ERROR
     if state is AlarmState.WARNING:
-        return Tone.WARNING
+        return cui.Tone.WARNING
     if state is AlarmState.NORMAL:
-        return Tone.SUCCESS
+        return cui.Tone.SUCCESS
     assert_never(state)
 
 
@@ -572,7 +549,7 @@ def create_app() -> Starlette:
 
 
 def main() -> None:
-    run(VelibView, services=[velib])
+    cui.run(VelibView, services=[velib])
 
 
 if __name__ == "__main__":

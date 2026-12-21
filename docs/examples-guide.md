@@ -125,7 +125,7 @@ The other examples each show one topic:
 
 [`earthquakes/dashboard.py`](../src/examples/earthquakes/dashboard.py) shows the earthquakes of
 magnitude 2.5 or more recorded worldwide in 2025. Select a magnitude range, a period, a depth
-range, and the event types in the sidebar. The script has 214 lines.
+range, and the event types in the sidebar. The script has 185 lines.
 
 From the repository root, select the extra for the backend you want to run.
 
@@ -185,8 +185,8 @@ It shows [filters of a frame's columns](user-guide/dashboards.md#filters-of-a-fr
 
 [`earthquakes/application.py`](../src/examples/earthquakes/application.py) grows the
 [earthquakes dashboard](#world-earthquakes) into an application, to review the aftershock
-sequences of the world's great earthquakes since 1970. The script has 527 lines, beside the
-214 lines of the dashboard that it imports.
+sequences of the world's great earthquakes since 1970. The script has 491 lines, beside the
+185 lines of the dashboard that it imports.
 
 From the repository root, select the extra for the backend you want to run.
 
@@ -266,7 +266,7 @@ browser.
 
 [`dataexplorer.py`](../src/examples/dataexplorer.py) profiles a CSV or Parquet file that the user
 drops or chooses, or the USGS catalogue of [Earthquake sequences](#earthquake-sequences). The
-script has 290 lines.
+script has 266 lines.
 
 From the repository root, select the extra for the backend you want to run.
 
@@ -455,7 +455,7 @@ uv run --extra tui python -m examples.velib --backend textual
 
 From a directory with a copy of the script, run one of these commands. uv installs the
 dependencies declared in the script, and the ComposeUI revision that its metadata names. The
-script has 579 lines.
+script has 556 lines.
 
 ```bash
 uv run velib.py

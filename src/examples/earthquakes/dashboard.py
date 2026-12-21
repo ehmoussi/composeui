@@ -4,7 +4,7 @@
 #
 # [tool.uv.sources.composeui]
 # git = "https://github.com/ehmoussi/composeui.git"
-# rev = "a2bb4139558c479287059ca5780039496b1a43eb"
+# rev = "4e389447c1207f938dcfd62661ee19f14ca99d90"
 # ///
 """Explore the world's earthquakes of 2025, filtered by magnitude, period, depth and type.
 
@@ -19,46 +19,11 @@ Data from the U.S. Geological Survey's earthquake catalogue, in the public domai
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import polars as pl
 from typing_extensions import override
 
-from composeui.core.application import run
-from composeui.core.colorscale import ColorScale
-from composeui.core.dashboard import (
-    DashboardView,
-    column_filter,
-    fill_filters,
-    filtered,
-    show_frame,
-)
-from composeui.core.dataframesource import points_of
-from composeui.core.histogram import histogram
-from composeui.core.reactivity import reactive
-from composeui.core.shared import shared_data
-from composeui.core.translation import T
-from composeui.core.view import (
-    Axis,
-    ChartView,
-    FormDateRangeInputView,
-    FormFloatRangeSliderView,
-    FormMultiComboBoxView,
-    HorizontalView,
-    LabelView,
-    MapView,
-    MetricView,
-    Scale,
-    Series,
-    SidebarView,
-    SourceTableView,
-    VerticalView,
-    child,
-    define_view,
-)
-
-if TYPE_CHECKING:
-    from composeui.core.jobs import Job
+import composeui as cui
 
 SAMPLE = Path(__file__).with_name("earthquakes-sample.parquet")
 SAMPLE_URL = (
@@ -85,71 +50,77 @@ COLUMN_FORMATS = {
 }
 
 
-@shared_data
-def read_sample(_job: Job[pl.DataFrame]) -> pl.DataFrame:
+@cui.shared_data
+def read_sample(_job: cui.Job[pl.DataFrame]) -> pl.DataFrame:
     """Read the earthquakes once, for every session."""
     return pl.read_parquet(SAMPLE if SAMPLE.is_file() else SAMPLE_URL)
 
 
-@define_view
-class Filters(SidebarView):
-    magnitude: FormFloatRangeSliderView = column_filter(
-        FormFloatRangeSliderView, MAGNITUDE, label=T("Magnitude")
+@cui.define_view
+class Filters(cui.SidebarView):
+    magnitude: cui.FormFloatRangeSliderView = cui.column_filter(
+        cui.FormFloatRangeSliderView, MAGNITUDE, label=cui.T("Magnitude")
     )
-    period: FormDateRangeInputView = column_filter(FormDateRangeInputView, TIME, label=T("Period"))
-    depth: FormFloatRangeSliderView = column_filter(
-        FormFloatRangeSliderView, DEPTH, label=T("Depth (km)")
+    period: cui.FormDateRangeInputView = cui.column_filter(
+        cui.FormDateRangeInputView, TIME, label=cui.T("Period")
     )
-    event_types: FormMultiComboBoxView[str] = column_filter(
-        FormMultiComboBoxView[str], EVENT_TYPE, label=T("Event types")
+    depth: cui.FormFloatRangeSliderView = cui.column_filter(
+        cui.FormFloatRangeSliderView, DEPTH, label=cui.T("Depth (km)")
+    )
+    event_types: cui.FormMultiComboBoxView[str] = cui.column_filter(
+        cui.FormMultiComboBoxView[str], EVENT_TYPE, label=cui.T("Event types")
     )
 
 
-@define_view
-class Metrics(HorizontalView):
-    count: MetricView = child(MetricView, label=T("Events"))
-    strongest: MetricView = child(MetricView, label=T("Strongest magnitude"))
-    median_depth: MetricView = child(MetricView, label=T("Median depth (km)"))
+@cui.define_view
+class Metrics(cui.HorizontalView):
+    count: cui.MetricView = cui.child(cui.MetricView, label=cui.T("Events"))
+    strongest: cui.MetricView = cui.child(cui.MetricView, label=cui.T("Strongest magnitude"))
+    median_depth: cui.MetricView = cui.child(cui.MetricView, label=cui.T("Median depth (km)"))
 
 
-@define_view
-class Charts(VerticalView):
-    magnitudes: ChartView = child(
-        ChartView, title=T("Magnitudes"), x=Axis(T("Magnitude")), y=Axis(T("Events")), height=200
+@cui.define_view
+class Charts(cui.VerticalView):
+    magnitudes: cui.ChartView = cui.child(
+        cui.ChartView,
+        title=cui.T("Magnitudes"),
+        x=cui.Axis(cui.T("Magnitude")),
+        y=cui.Axis(cui.T("Events")),
+        height=200,
     )
-    daily: ChartView = child(
-        ChartView,
-        title=T("Events per day"),
-        x=Axis(T("Date (UTC)"), scale=Scale.TIME),
-        y=Axis(T("Events")),
+    daily: cui.ChartView = cui.child(
+        cui.ChartView,
+        title=cui.T("Events per day"),
+        x=cui.Axis(cui.T("Date (UTC)"), scale=cui.Scale.TIME),
+        y=cui.Axis(cui.T("Events")),
         height=200,
     )
 
 
-@define_view
-class Overview(HorizontalView):
-    locations: MapView = child(
-        MapView,
-        title=T("The 5,000 strongest"),
+@cui.define_view
+class Overview(cui.HorizontalView):
+    locations: cui.MapView = cui.child(
+        cui.MapView,
+        title=cui.T("The 5,000 strongest"),
         height=460,
         # most events are shallow: the deep ones share the last color
-        color_scale=ColorScale.sequential(low=0, high=300),
-        legend_title=T("Depth (km)"),
+        color_scale=cui.ColorScale.sequential(low=0, high=300),
+        legend_title=cui.T("Depth (km)"),
         value_format="{:.0f}",
     )
-    charts: Charts = child(Charts)
+    charts: Charts = cui.child(Charts)
 
 
-@define_view
-class EarthquakesDashboard(DashboardView):
-    app_title = T("World earthquakes")
+@cui.define_view
+class EarthquakesDashboard(cui.DashboardView):
+    app_title = cui.T("World earthquakes")
 
-    filters: Filters = child(Filters, title=T("Filters"))
-    status: LabelView = child(LabelView)
-    metrics: Metrics = child(Metrics)
-    overview: Overview = child(Overview)
-    table: SourceTableView = child(
-        SourceTableView,
+    filters: Filters = cui.child(Filters, title=cui.T("Filters"))
+    status: cui.LabelView = cui.child(cui.LabelView)
+    metrics: Metrics = cui.child(Metrics)
+    overview: Overview = cui.child(Overview)
+    table: cui.SourceTableView = cui.child(
+        cui.SourceTableView,
         export_filename="earthquakes.csv",
         column_formats=COLUMN_FORMATS,
     )
@@ -163,21 +134,21 @@ class EarthquakesDashboard(DashboardView):
         )
         self.loader.start()
 
-    @reactive
+    @cui.reactive
     def fill(self) -> None:
         if (earthquakes := self.loader.result) is not None:
-            fill_filters(self.filters, earthquakes)
+            cui.fill_filters(self.filters, earthquakes)
 
-    @reactive
+    @cui.reactive
     def show_earthquakes(self) -> None:
         if (earthquakes := self.loader.result) is not None:
             show_earthquakes(
-                filtered(earthquakes, self.filters), self.metrics, self.overview, self.table
+                cui.filtered(earthquakes, self.filters), self.metrics, self.overview, self.table
             )
 
 
 def show_earthquakes(
-    rows: pl.DataFrame, metrics: Metrics, overview: Overview, table: SourceTableView
+    rows: pl.DataFrame, metrics: Metrics, overview: Overview, table: cui.SourceTableView
 ) -> None:
     """Show the earthquakes `rows` in the metrics, the map, the charts and the table."""
     top, depth = rows.select(pl.col(MAGNITUDE).max(), pl.col(DEPTH).median()).row(0)
@@ -193,21 +164,21 @@ def show_earthquakes(
             pl.col("Place"),
         ).alias(SUMMARY),
     )
-    overview.locations.points = points_of(
+    overview.locations.points = cui.points_of(
         strongest, "Latitude", "Longitude", value=DEPTH, radius=RADIUS, text=SUMMARY
     )
-    counts = histogram(rows[MAGNITUDE], MAGNITUDE_EDGES)
+    counts = cui.histogram(rows[MAGNITUDE], MAGNITUDE_EDGES)
     charts = overview.charts
     charts.magnitudes.series = [
-        Series.histogram(charts.magnitudes.tr("Events"), MAGNITUDE_EDGES, counts)
+        cui.Series.histogram(charts.magnitudes.tr("Events"), MAGNITUDE_EDGES, counts)
     ]
     daily = rows.group_by(pl.col(TIME).dt.date()).len().sort(TIME)
-    charts.daily.series = [Series.line(charts.daily.tr("Events"), daily[TIME], daily["len"])]
-    show_frame(table, rows)
+    charts.daily.series = [cui.Series.line(charts.daily.tr("Events"), daily[TIME], daily["len"])]
+    cui.show_frame(table, rows)
 
 
 def main() -> None:
-    run(EarthquakesDashboard)
+    cui.run(EarthquakesDashboard)
 
 
 if __name__ == "__main__":
