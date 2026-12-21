@@ -264,6 +264,10 @@ docs/            # user guide, examples guide, technical guide; Sphinx site (con
   change in any release. `composeui/__init__.py` gives the names of the modules that apps
   use, for `import composeui as cui`: a new such module goes there too
   (`tests/test_package.py`). The user guide writes `cui.<name>`.
+- The docs and new example apps declare a child view with `child(PipeForm)`, or
+  `attrs.field(default=child(PipeForm), metadata=...)`, never with `Factory` or `factory=`, so
+  that a reader learns one way. Keep `Factory` for a field that is not a view, such as a signal or
+  a list. `tests/test_docs.py` checks the docs.
 - Match the existing comment density: brief docstrings, comments explain *why*.
 
 ## Plan before you change the code

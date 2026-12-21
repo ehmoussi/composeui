@@ -279,6 +279,14 @@ def _anchor(heading: str) -> str:
     return re.sub(r"[^\w\- ]", "", heading.replace("`", "").lower()).replace(" ", "-")
 
 
+@pytest.mark.parametrize("page", PAGES, ids=lambda page: page.relative_to(ROOT).as_posix())
+def test_the_docs_declare_each_child_view_with_child(page: Path) -> None:
+    # `Factory(PipeForm)` or `field(factory=PipeForm)`. A class that is not a signal is a view
+    # here: `Factory(list)` names a built-in type. Name another class that is no view with them.
+    declared = r"\b(?:Factory\(|factory=)(?:\w+\.)*(?!Signal(?:NoArgs)?\b)[A-Z]\w*"
+    assert re.findall(declared, page.read_text(encoding="utf-8")) == []
+
+
 def test_the_user_guide_names_each_public_view() -> None:
     guide = "".join(page.read_text(encoding="utf-8") for page in (DOCS / "user-guide").glob("*.md"))
     views = [

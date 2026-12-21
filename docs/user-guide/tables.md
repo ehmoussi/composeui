@@ -1040,7 +1040,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from attrs import Factory, field, setters
+from attrs import field, setters
 
 import composeui as cui
 
@@ -1073,7 +1073,7 @@ class DeliveryForm(cui.FormView):
 
 @cui.define_view
 class DeliveryDialog(cui.TypedFormDialogView[DeliveryForm]):
-    form: DeliveryForm = Factory(DeliveryForm)
+    form: DeliveryForm = cui.child(DeliveryForm)
     order_id: Optional[int] = field(
         default=None, init=False, on_setattr=setters.NO_OP, metadata={cui.OMIT: True},
     )
@@ -1082,7 +1082,7 @@ class DeliveryDialog(cui.TypedFormDialogView[DeliveryForm]):
 @cui.define_view
 class OrderMainView(cui.MainView):
     app_title = "Orders"
-    orders: cui.SourceTableView = Factory(cui.SourceTableView)
+    orders: cui.SourceTableView = cui.child(cui.SourceTableView)
     edit: DeliveryDialog = cui.child(DeliveryDialog, title="Edit order", accept_text="Save")
 
 

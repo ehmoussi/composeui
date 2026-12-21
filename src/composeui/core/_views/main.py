@@ -752,7 +752,7 @@ class MainView(View):
                 msg = (
                     f"{type(view).__name__} lists its pages in the sidebar"
                     " (PageNavigation.SIDE_LIST), but the main view has no SidebarView: add"
-                    " one, e.g. sidebar: SidebarView = Factory(SidebarView)."
+                    " one, e.g. sidebar: SidebarView = child(SidebarView)."
                 )
                 raise ValueError(msg)
 

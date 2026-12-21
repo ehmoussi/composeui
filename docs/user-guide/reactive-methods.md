@@ -24,7 +24,7 @@ class OrderView(cui.MainView):
     quantity: cui.SliderView = cui.child(cui.SliderView, value=2, maximum=10)
     include_delivery: cui.CheckBoxView = cui.child(cui.CheckBoxView, text="Include delivery")
     delivery_prices: dict[str, int] = field(factory=lambda: {"standard": 5})
-    total: cui.LabelView = field(factory=cui.LabelView, metadata={cui.OMIT: True})
+    total: cui.LabelView = field(default=cui.child(cui.LabelView), metadata={cui.OMIT: True})
 
     @cui.reactive
     def show_total(self) -> None:

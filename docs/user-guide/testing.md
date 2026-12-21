@@ -20,8 +20,6 @@ Build the app with `cui.Application`, the application of `composeui.core`, which
 widget. Then do what the user does, and check the fields:
 
 ```python
-from attrs import Factory
-
 import composeui as cui
 
 
@@ -40,7 +38,7 @@ class HelloMainView(cui.MainView):
     app_title = "Hello ComposeUI"
     extension = ".hello"
 
-    greeting: GreetingInputView = Factory(GreetingInputView)
+    greeting: GreetingInputView = cui.child(GreetingInputView)
 
 
 def test_the_status_bar_greets_the_name_typed() -> None:
@@ -74,14 +72,12 @@ Test a [component](building-views.md#structure-an-app) in a main view that holds
 Then test the app that connects the components:
 
 ```python
-from attrs import Factory
-
 import composeui as cui
 
 
 @cui.define_view
 class SearchBarHost(cui.MainView):
-    search_bar: SearchBar = Factory(SearchBar)  # the component of "Structure an app"
+    search_bar: SearchBar = cui.child(SearchBar)  # the component of "Structure an app"
 
 
 def test_the_search_bar_says_what_to_search() -> None:
@@ -167,8 +163,6 @@ No event loop runs in a test, so the results of the [jobs](threads.md) wait.
 `main_view.jobs.wait()` waits for the jobs, then emits their signals on the test's thread:
 
 ```python
-from attrs import Factory
-
 import composeui as cui
 
 
@@ -179,7 +173,7 @@ def count_rows(job: cui.Job[int], count: int) -> int:  # in its thread
 @cui.define_view
 class CountMainView(cui.MainView):
     count: cui.ButtonView = cui.child(cui.ButtonView, text="Count")
-    result: cui.LabelView = Factory(cui.LabelView)
+    result: cui.LabelView = cui.child(cui.LabelView)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -369,7 +363,6 @@ from pathlib import Path
 
 import attrs
 import pytest
-from attrs import Factory
 
 import composeui as cui
 

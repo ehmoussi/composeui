@@ -13,7 +13,7 @@ These pages and sections have a complete app: [Building views](user-guide/buildi
 [Meshes](user-guide/meshes.md). Save the app in a file, and run it with `composeui run file.py`,
 or `uv run composeui run file.py` in a uv project. The other examples show only the part of an app
 that a feature needs. A class name with a comment, such as
-`study: StudyTree = attrs.Factory(StudyTree)  # a TreeView`, stands for a view of your app of that
+`study: StudyTree = cui.child(StudyTree)  # a TreeView`, stands for a view of your app of that
 kind. A record type, such as `Run` or `Pipe`, stands for an `attrs` class of your app.
 
 A command such as `uv run python -m examples.pipeform` runs an example app. The examples are
@@ -30,7 +30,7 @@ not in the package: run them from a clone of the repository (see
   - [Studies](user-guide/core-concepts.md#studies)
 - [Building views](user-guide/building-views.md)
   - [Define a view](user-guide/building-views.md#define-a-view)
-  - [`child` or `Factory`](user-guide/building-views.md#child-or-factory)
+  - [Child views](user-guide/building-views.md#child-views)
   - [Lay out views](user-guide/building-views.md#lay-out-views)
     - [Frame a layout](user-guide/building-views.md#frame-a-layout)
     - [Fill the window's height](user-guide/building-views.md#fill-the-windows-height)

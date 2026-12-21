@@ -7,8 +7,6 @@ its state. The first example is a small form, with its layout and its checks:
 import enum
 from typing import Optional
 
-from attrs import Factory
-
 import composeui as cui
 
 
@@ -53,8 +51,8 @@ class PipeMainView(cui.MainView):
     app_title = "Pipes"
     extension = ".pipe"
 
-    form: PipeForm = Factory(PipeForm)
-    buttons: FormButtons = Factory(FormButtons)
+    form: PipeForm = cui.child(PipeForm)
+    buttons: FormButtons = cui.child(FormButtons)
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -94,21 +92,27 @@ With the extra of another [backend](running-the-app.md#backends), add `--backend
   app has catalogs, the text shows as written. See
   [Translating the app](translation.md).
 
-## `child` or `Factory`
+## Child views
 
-Each view needs its own child views, so a view field takes a function that builds them:
+`child` declares a view inside another view. Each view builds its own child views:
 
-- `Factory(PipeForm)` builds the view with its defaults.
-- `child(FormInputView, label="Name")` builds it with these fields. Each view gets
+- `cui.child(PipeForm)` builds the view with its defaults.
+- `cui.child(cui.FormInputView, label="Name")` builds it with these fields. Each view gets
   its own copy of the arguments, so a list among them is never shared.
 
-Use `child` to set a few fields where the view is declared. Use a subclass with an
-`__attrs_post_init__`, as `NameRow` does, when the view also needs code: signals, checks,
+Use the arguments of `child` to set a few fields where the view is declared. Use a subclass with
+an `__attrs_post_init__`, as `NameRow` does, when the view also needs code: signals, checks,
 or text built from other fields.
+
+To give the field metadata too, such as its share of a [row](#lay-out-views), pass `child` to the
+`field` of `attrs`: `attrs.field(default=cui.child(PipeForm), metadata={cui.STRETCH: 3})`.
+
+A field that is not a view, such as a signal of your own or a list, takes `Factory` from `attrs`:
+`names: list[str] = Factory(list)`. [Structure an app](#structure-an-app) shows one for a signal.
 
 A subclass gives a field of its base another default by declaring the field again, such as
 a table's [`row_menu`](tables.md#a-menu-on-each-row):
-`row_menu: Optional[Menu] = child(StudyMenu)`. The field keeps the checks, hooks, converter,
+`row_menu: Optional[cui.Menu] = cui.child(StudyMenu)`. The field keeps the checks, hooks, converter,
 and tags of the base's field, such as the [`OMIT`](#saving-and-loading-state) tag, or a hook
 that freezes the field once the view is built:
 
@@ -124,13 +128,13 @@ that freezes the field once the view is built:
 
 - **A main view, a page, and a form put their view fields one above the other,** in the
   order of the fields.
-- **A `HorizontalView` puts its view fields side by side.** Each field takes a share of the
-  width, from its `STRETCH` metadata:
-  `attrs.field(factory=TableView, metadata={STRETCH: 3})`. A button keeps the width of its
-  text (`default_stretch = 0`). When no view takes a share, `align` packs them at the
-  start, the middle (`Align.CENTER`), or the end of the row, and the views that don't fit
-  the row go on the next line, for example a row of buttons on a phone. When a view takes a
-  share, a row narrower than 42rem stacks its views on the web.
+- **A `HorizontalView` puts its view fields side by side.** Each field takes a share of the width,
+  from its `STRETCH` metadata:
+  `attrs.field(default=cui.child(cui.TableView), metadata={cui.STRETCH: 3})`. A button keeps the
+  width of its text (`default_stretch = 0`). When no view takes a share, `align` packs them at the
+  start, the middle (`Align.CENTER`), or the end of the row, and the views that don't fit the row
+  go on the next line, for example a row of buttons on a phone. When a view takes a share, a row
+  narrower than 42rem stacks its views on the web.
 - **A view shorter than its row sits at the row's top.** Set
   `vertical_align = Align.CENTER` to put it in the middle of the row's height, for example a
   line of text beside a button, or `Align.END` to put it at the bottom. On the web, the
@@ -238,7 +242,9 @@ import composeui as cui
 @cui.define_view
 class RunView(cui.MainView):
     run: cui.ButtonView = cui.child(cui.ButtonView, text="Run")
-    log: cui.ConsoleView = attrs.field(factory=cui.ConsoleView, metadata={cui.FILL: True})
+    log: cui.ConsoleView = attrs.field(
+        default=cui.child(cui.ConsoleView), metadata={cui.FILL: True}
+    )
 ```
 
 - **Where.** `FILL` applies to a field of a main view, a page, a tab, or a `VerticalView`, at
@@ -282,18 +288,20 @@ import composeui as cui
 @cui.define_view
 class ChosenRun(cui.VerticalView):
     outcome: cui.LabelView = cui.child(cui.LabelView, text="Finished")
-    log: cui.ConsoleView = attrs.field(factory=cui.ConsoleView, metadata={cui.FILL: True})
+    log: cui.ConsoleView = attrs.field(
+        default=cui.child(cui.ConsoleView), metadata={cui.FILL: True}
+    )
 
 
 @cui.define_view
 class RunsRow(cui.HorizontalView):
     runs: cui.TableView = cui.child(cui.TableView, headers=["Run"])
-    run: ChosenRun = attrs.field(factory=ChosenRun, metadata={cui.FILL: True})
+    run: ChosenRun = attrs.field(default=cui.child(ChosenRun), metadata={cui.FILL: True})
 
 
 @cui.define_view
 class RunsView(cui.MainView):
-    row: RunsRow = attrs.field(factory=RunsRow, metadata={cui.FILL: True})
+    row: RunsRow = attrs.field(default=cui.child(RunsRow), metadata={cui.FILL: True})
 ```
 
 ### Enlarge a view
@@ -879,7 +887,7 @@ class SearchMainView(cui.MainView):
     app_title = "Search"
     has_file_menu = False
 
-    search_bar: SearchBar = Factory(SearchBar)
+    search_bar: SearchBar = cui.child(SearchBar)
     last_search: LastSearch = cui.child(LastSearch, text="No search yet")
 
     def __attrs_post_init__(self) -> None:
@@ -1287,8 +1295,6 @@ effects:
 ```python
 from typing import Any
 
-from attrs import Factory
-
 import composeui as cui
 
 
@@ -1297,7 +1303,7 @@ class PipeMainView(cui.MainView):
     extension = ".pipe"
     state_version = 2  # version 1 named this field `name`
 
-    label: cui.InputView = Factory(cui.InputView)
+    label: cui.InputView = cui.child(cui.InputView)
 
     def migrate_state(self, data: Any, version: int) -> Any:
         if version < 2:
