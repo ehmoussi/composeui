@@ -6,7 +6,7 @@
 #
 # [tool.uv.sources.composeui]
 # git = "https://github.com/ehmoussi/composeui.git"
-# rev = "e55f70842eef67ee8725a2b3c971f4fe44316de9"
+# rev = "85dff4a6dda14c309653044e55fd63f1c0ad14fd"
 # ///
 """Profile a CSV or Parquet file: a summary of each column, a histogram, correlations, its rows.
 
@@ -234,7 +234,7 @@ class DataExplorerMainView(DashboardView):
 
     @reactive
     def show_state(self) -> None:
-        has_table = self.loader.has_result and self.loader.error is None
+        has_table = self.loader.has_result
         self.metrics.is_visible = self.results.is_visible = has_table
         if self.loader.is_running:
             self.status.text = "Reading the file..."
