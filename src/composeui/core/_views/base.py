@@ -19,6 +19,7 @@ from typing import (
     TYPE_CHECKING,
     Any,
     ClassVar,
+    Literal,
     NamedTuple,
     NoReturn,
     Optional,
@@ -824,6 +825,12 @@ class View:
         default=None, init=False, repr=False, eq=False, metadata={OMIT: True}
     )
 
+    #: the fields that a task sets as it runs (`Task.disables`), each with its value before the
+    #: task took it: a study holds that one, not what the run made of it (`_leave_to_task`)
+    _task_fields: Optional[dict[str, bool]] = attrs.field(
+        default=None, init=False, repr=False, eq=False, metadata={OMIT: True}
+    )
+
     def __attrs_post_init__(self) -> None:
         for f in view_fields(type(self)):
             value = getattr(self, f.name, None)
@@ -860,6 +867,10 @@ class View:
             self._own_tasks = []
         self._own_tasks.append(task)
         return task
+
+    def _leave_to_task(self, name: Literal["is_enabled"]) -> None:
+        """Leave the field `name` to a task from now on: what it sets is no study data."""
+        self._task_fields = {name: getattr(self, name), **(self._task_fields or {})}
 
     def tr(self, text: str) -> TranslatedText:
         """Translate `text`, as written in the code, into the main view's language.

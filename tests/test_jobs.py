@@ -16,16 +16,17 @@ import attrs
 import pytest
 from typing_extensions import override
 
-from composeui.core.application import ModelApplication
+from composeui.core.application import Application, ModelApplication
 from composeui.core.jobs import CalledInJobError, JobCanceledError, repeat_wait, starting_study
 from composeui.core.model import Model, RefusedError
 from composeui.core.reactivity import reactive, start_reactions
 from composeui.core.registry import RendererType
-from composeui.core.study import new_study
+from composeui.core.study import new_study, save_study
 from composeui.core.view import (
     OMIT,
     ActionView,
     ButtonView,
+    DownloadView,
     FormInputView,
     InputView,
     LabelView,
@@ -150,6 +151,11 @@ class _SolverView(MainView):
 
     def _solve(self, _job: Job[None]) -> None:
         assert self.release.wait(5)
+
+
+@define_view
+class _ExportView(MainView):
+    export: DownloadView = child(DownloadView, text="Export", in_job=True)
 
 
 def test_a_job_s_result_is_emitted_with_what_its_callbacks_ask_for(
@@ -1097,23 +1103,64 @@ def test_a_view_that_a_task_disables_keeps_its_own_condition_after_the_run() -> 
     assert states == [False, True, False, False, False, True]
 
 
-def test_opening_a_study_saved_during_a_run_enables_the_task_s_views_as_no_run_goes_on(
+def test_opening_a_study_an_older_version_saved_during_a_run_enables_the_task_s_views(
     tmp_path: Path,
 ) -> None:
     view = _SolverView()
-    view.solver.start()
-    try:
-        view.save_state(tmp_path / "study.json")
-    finally:
-        view.release.set()
-        view.jobs.wait()
-    view.load_state(tmp_path / "study.json")
+    # as ComposeUI 0.4 saved it: it wrote what the run made of the views
+    study = tmp_path / "study.json"
+    study.write_text(
+        '{"study": {"is_enabled": false}, "open_button": {"is_enabled": false},'
+        ' "stop": {"is_enabled": true}}'
+    )
+    view.load_state(study)
     assert not view.solver.is_running
     assert (view.study.is_enabled, view.open_button.is_enabled, view.stop.is_enabled) == (
         True,
         True,
         False,
     )
+
+
+@pytest.mark.parametrize("saves", [False, True])
+def test_a_run_is_no_unsaved_change_even_when_the_study_is_saved_during_it(
+    tmp_path: Path, *, saves: bool
+) -> None:
+    view = _SolverView()
+    view._mark_saved()  # noqa: SLF001 (as the app's start does)
+    view.solver.start()
+    try:
+        assert not view.has_unsaved_changes()
+        if saves:
+            save_study(view, None, tmp_path / "study.json")
+        view.study.text = "beam"  # the user's, during the run
+        assert view.has_unsaved_changes()
+        view.study.text = ""
+    finally:
+        view.release.set()
+        view.jobs.wait()
+    assert not view.has_unsaved_changes()
+
+
+def test_the_first_file_that_a_download_view_makes_in_a_job_is_no_unsaved_change() -> None:
+    """The button is the task's from its first click, so after the study's start."""
+    view = Application(build_main_view=_ExportView).main_view
+    view._mark_saved()  # noqa: SLF001 (as the app's start does)
+    release = threading.Event()
+
+    def make() -> bytes:
+        assert release.wait(5)
+        return b""
+
+    view.export.content = make
+    view.export.clicked.emit()
+    try:
+        assert not view.export.is_enabled
+        assert not view.has_unsaved_changes()
+    finally:
+        release.set()
+        view.jobs.wait()
+    assert not view.has_unsaved_changes()
 
 
 def test_new_keeps_the_condition_of_a_view_on_a_field_that_the_study_doesn_t_hold() -> None:

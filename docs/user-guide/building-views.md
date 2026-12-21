@@ -1008,6 +1008,11 @@ otherwise:
   or of a [page](organizing-the-window.md#pages), and a `NotificationBar` that the app adds to a
   view of its own. They are `UI_TEXT`: Open keeps them, and New sets them back, except a page's
   badge, which New keeps. For the main view's notification, see [Notifications](#notifications).
+- **What a task sets:** whether the views of
+  [`Task.disables` and `Task.cancel_with`](threads.md#disable-views-while-a-task-runs) are
+  enabled. A [`DownloadView`](widgets.md#download) with `in_job` or `enabled_if` is such a
+  view. New and Open end the run, and the task sets them again. A study saves the `is_enabled` of
+  the other views.
 - **The `icon` of a [tree node](widgets.md#tree):** a study holds the nodes, but not their
   icons. Open replaces the nodes, so they show no icon. Set the icons again in a callback of
   `loaded`. New sets the nodes back, with their icons.
