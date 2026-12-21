@@ -34,11 +34,12 @@ Look for these signs in the code that the change touches:
   that a `cell_edited` callback replaces.
 - **Code that stops a toolkit's change events,** such as Textual's `prevent` or Qt's
   `blockSignals`: the events that remain can arrive in another order.
-- **A view field that code sets from other state, and that the study also saves,** such as
+- **A view field that code sets from other state, and that the study also holds,** such as
   the `is_enabled` that `Task.disables` sets. Each path that loads the fields in place is an
   event: New (`reset_state`), Open (`load_state_data`), an autosave restored, a web session
-  woken from hibernation, and `--reload`. Each one writes the saved value after the code set
-  its own.
+  woken from hibernation, and `--reload`. Each one writes the study's value after the code set
+  its own. For a field that a task owns, the study holds the value from before the task
+  (`View._leave_to_task`), and the task sets the field again after each load.
 
 ## Write the table
 

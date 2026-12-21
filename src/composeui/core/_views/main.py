@@ -208,7 +208,7 @@ def _unstructure_hook_of(cls: type[AttrsInstance]) -> Callable[[Any], dict[str, 
         for f in attrs.fields(view_cls)
         if not _is_state_field(f)
     }
-    unstructure = make_dict_unstructure_fn(
+    unstructure_fields = make_dict_unstructure_fn(
         cls,
         CONVERTER,
         # every field, even one equal to its attrs default: views set their starting
@@ -221,6 +221,18 @@ def _unstructure_hook_of(cls: type[AttrsInstance]) -> Callable[[Any], dict[str, 
         _cattrs_include_init_false=False,
         **overrides,
     )
+    if not issubclass(view_cls, View):
+        return unstructure_fields
+
+    def unstructure(obj: AttrsInstance) -> dict[str, Any]:
+        data = unstructure_fields(obj)
+        task_fields = cast("View", obj)._task_fields  # noqa: SLF001 (what a study holds of a view)
+        if task_fields is not None:
+            # their values from before the task, not left out: a view given to a task during the
+            # study, such as a `DownloadView` at its first click, would else change the study
+            data.update(task_fields)
+        return data
+
     if issubclass(view_cls, RecordTableView):
 
         def unstructure_record_table(obj: RecordTableView[Any]) -> dict[str, Any]:
@@ -904,10 +916,10 @@ class MainView(View):
         for message, args in left_out:
             base.LOGGER.warning(message, *args)
         self._left_out_count = len(left_out)
-        # the study saved the `is_enabled` of the views that the tasks own (`Task.disables`,
-        # `cancel_with`) as it was, e.g. during a run: set it again. The method is private
-        # because only an opened study needs it; public, it would be an API that apps have no
-        # use for
+        # the study holds the `is_enabled` of the views that the tasks own (`Task.disables`,
+        # `cancel_with`) from before the task, or as an older file has it: set it again. The method
+        # is private because only an opened study needs it; public, it would be an API that
+        # apps have no use for
         self.jobs._set_enabled()  # noqa: SLF001
         _show_checked(self)
 

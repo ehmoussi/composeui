@@ -384,7 +384,7 @@ class Task(Generic[R, P, ProgressT]):
         self._result: R | None = None
         self._error: Exception | None = None
         # set the `is_enabled` of the views of `disables` and `cancel_with`: an opened study
-        # loads it as it saved it, e.g. during a run, so `Jobs._set_enabled` sets it again
+        # loads it from before the task (`View._leave_to_task`): `Jobs._set_enabled` sets it again
         self._enablers: list[Callable[[], None]] = []
         self._reset()
 
@@ -543,7 +543,10 @@ class Task(Generic[R, P, ProgressT]):
         view with a condition of its own, e.g. a field to fill first, give `enabled_if`.
         The views are then enabled only while the task isn't running and it returns True,
         checked again each time a view field or a task's state that it read changes.
+        A study doesn't save whether they are enabled: a run is no unsaved change.
         """
+        for view in views:
+            view._leave_to_task("is_enabled")  # noqa: SLF001 (what a study holds of a view)
 
         def update(view: View) -> None:
             view.is_enabled = not self.is_running and (enabled_if is None or enabled_if())
@@ -563,7 +566,8 @@ class Task(Generic[R, P, ProgressT]):
         """Cancel the run when one of `controls` is clicked or triggered, from now on.
 
         A button, or a menu's or a toolbar's action, e.g. Stop. Each is enabled only while
-        a run goes on, or the task repeats, until it is asked to stop.
+        a run goes on, or the task repeats, until it is asked to stop. A study doesn't save
+        whether they are enabled.
         """
         from composeui.core.view import ActionView  # noqa: PLC0415 (it imports this module)
 
@@ -572,6 +576,7 @@ class Task(Generic[R, P, ProgressT]):
                 control.is_enabled = (self.is_running or self.is_repeating) and not self.is_canceled
 
         for control in controls:
+            control._leave_to_task("is_enabled")  # noqa: SLF001 (what a study holds of a view)
             signal = control.triggered if isinstance(control, ActionView) else control.clicked
             signal.connect(self.cancel)
         self._enablers.append(update)

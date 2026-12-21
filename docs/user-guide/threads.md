@@ -560,6 +560,9 @@ assert main_view.solver.result == "beam.comm: stopped"
   The task checks the condition again each time a view field or a task's state that it reads
   changes, as a [reactive method](reactive-methods.md) does. An empty study then disables Run,
   also after a run.
+- **No unsaved change.** A study does not save whether the task's views are enabled. A run is
+  thus no [unsaved change](building-views.md#unsaved-changes) by itself. What the user edits
+  during a run still is.
 
 ### Repeat a task
 

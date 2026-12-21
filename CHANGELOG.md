@@ -225,6 +225,10 @@ backends' modules included, can change in any release without an entry here.
 - When a study file lacks a field, such as one added to the app after the file was saved, Open
   sets the field to its value in a new study. Before, the field kept the value of the study open
   before, so that one study showed values of another.
+- A run of a task that has `Task.disables` or `Task.cancel_with` is no longer an unsaved change of
+  the study, nor is a file that a `DownloadView` makes in a job. A study no longer saves whether
+  the task's views are enabled. Before, New, Open and Exit asked during a run about changes that
+  the user didn't make, and a study saved during a run had an unsaved change once the run was over.
 - Open leaves out a table's selected rows that the table no longer has or selects, rather than
   refuse the whole study.
 - A callback of `loaded`, or the model's `loaded`, that raises leaves the study open, as before,

@@ -362,6 +362,11 @@ be excluded:
 - Text that the app's code sets, not the user, takes the `UI_TEXT` metadata key, and so does
   what the app shows now, such as a progress bar's `value`. See
   [Saving and loading state](../user-guide/building-views.md#saving-and-loading-state).
+- **A study holds nothing of a run.** `Task.disables` and `cancel_with` take the `is_enabled` of
+  their views (`View._leave_to_task`). A study then holds its value from before the task, so that a
+  run is no unsaved change. The value isn't left out: a `DownloadView` gives itself to a task at its
+  first click, and a field gone from the study would be a change too. After New and Open,
+  `Jobs._set_enabled` sets the field again.
 - **A field that a study lacks takes a new study's value.** `check_state_data` applies the
   data to a new view from `build_initial_view`. The load keeps that view (`_checked_initial`) and
   gives `_apply_state` its values for the study fields that the data lacks, in the fields' order:
