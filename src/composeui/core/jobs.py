@@ -323,10 +323,10 @@ class Task(Generic[R, P, ProgressT]):
 
     With `every`, a started task repeats: each run starts `every` seconds after the one
     before ends, with the same arguments, until `cancel`, `Jobs.cancel`, New, Open or closing
-    the app. A run keeps the last result until its own outcome. After a failure, the wait
-    grows by `backoff` times at each failure in a row, up to `max_wait` seconds (ten times
-    `every` if None), and a success sets it back to `every`. The three are fixed as the task
-    is built.
+    the app. A run keeps the last result until its own outcome. A failure clears it. A
+    canceled run that raises `JobCanceledError` leaves it. After a failure, the wait grows by
+    `backoff` times at each failure in a row, up to `max_wait` seconds (ten times `every` if
+    None), and a success sets it back to `every`. The three are fixed as the task is built.
     """
 
     def __init__(  # noqa: PLR0913 (the options of a task, each by its name)
@@ -429,7 +429,10 @@ class Task(Generic[R, P, ProgressT]):
 
     @property
     def result(self) -> R | None:
-        """Get the successful result, or None before success; see `has_result`."""
+        """Get the last result, or None before success or after a failure; see `has_result`.
+
+        A canceled run that raises `JobCanceledError` leaves it.
+        """
         self._source.read()
         return self._result
 
@@ -441,7 +444,7 @@ class Task(Generic[R, P, ProgressT]):
 
     @property
     def has_result(self) -> bool:
-        """Get whether the last run succeeded, including a result of None."""
+        """Get whether `result` holds the result of a run that succeeded, including None."""
         self._source.read()
         return self._has_result
 
@@ -474,8 +477,8 @@ class Task(Generic[R, P, ProgressT]):
         For inputs that change quickly, e.g. a slider's value: the run waits `debounce`
         seconds before it calls the work, and a newer call cancels it and drops its outcome.
         So an obsolete result never replaces the latest. The last result stays until the
-        new run's outcome. A task with `every` then repeats the run with these arguments,
-        whether it repeated before or not.
+        new run's outcome, and a failure clears it. A task with `every` then repeats the run
+        with these arguments, whether it repeated before or not.
         """
         _check_main_thread("Task.start_latest")
         check_change(self._source, f"starts the task {self._name}")
@@ -585,8 +588,9 @@ class Task(Generic[R, P, ProgressT]):
         """Show this task's state in `status`, and `views` only once it has a result, from now on.
 
         `status` shows while there is no result: `loading_text`, `progress_text` once the run
-        reports progress, or `failed_text` after a failure. New and Open drop the result: the
-        views hide again, until the next run's.
+        reports progress, or `failed_text` after a failure. A failure, New and Open clear the
+        result: the views hide again, until the next run's. A run that is canceled and raises
+        `JobCanceledError` leaves the result of the run before, and the views, as they were.
         """
         views = list(views)
 
@@ -700,7 +704,14 @@ class Task(Generic[R, P, ProgressT]):
         self.finished.emit(result)
 
     def _fail(self, error: Exception) -> None:
-        self._job = None
+        # a run that the user stopped is no failure of the data shown: it stays. Another job's
+        # cancel can reach a run too, e.g. a service's: a failure, as this one wasn't canceled
+        job, self._job = self._job, None
+        was_stopped = job is not None and job.is_canceled and isinstance(error, JobCanceledError)
+        if not was_stopped:
+            # else the next start, which clears the error, would show the result from before it
+            self._result = None
+            self._has_result = False
         self._error = error
         self._schedule_next(failed=True)
         self.changed.emit()

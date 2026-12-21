@@ -260,6 +260,13 @@ Use `main_view.jobs.task(work)` in the main view, or
     that failed. `progress`, `result`, and `error` are `None` while they have no value.
   - `has_result` tells a run that succeeded with a result of `None` from an idle task or a
     task that failed.
+  - A run of [`start_latest`](#run-the-latest-call-only) or of a
+    [repeating task](#repeat-a-task) keeps the result of the run before until its own outcome. A
+    failure then clears `result` and `has_result`. To keep a result after a failure, copy it in a
+    `finished` callback.
+  - When such a run is canceled and raises `JobCanceledError`, as `job.raise_if_canceled()` does,
+    the task keeps the result of the run before. `error` then holds the `JobCanceledError`, and
+    `failed` emits.
 - **Start again.** `start` clears `progress`, `result`, and `error`, emits `changed` with
   `is_running` true, and returns `True`. While the task runs, another `start` returns
   `False`: it changes nothing and starts no function. Other tasks and jobs can run at the
@@ -391,8 +398,9 @@ assert main_view.results.text == "Big cats"
   check `job.is_canceled` or call `job.raise_if_canceled()` to stop early. Replacing a
   run does not undo effects such as writes to a file.
 - **Its state.** `start_latest` clears `progress` and `error`, and emits `changed` with
-  `is_running` true. `result` keeps the last result until the outcome of the new run. It
-  returns nothing. While its run is in progress, `start` returns `False`, as for a run of `start`.
+  `is_running` true. `result` keeps the last result until the outcome of the new run, and a
+  failure clears it. It returns nothing. While its run is in progress, `start` returns `False`,
+  as for a run of `start`.
 - **Where to start.** As with `start`, call it from app setup or a callback. From the
   function of a job, it raises `CalledInJobError`.
 - **From a reactive method.** A [reactive method](reactive-methods.md#slow-work-in-a-task) can
@@ -442,8 +450,9 @@ assert main_view.chart.is_visible
 - **Translated.** The label translates the texts into the main view's language. ComposeUI's
   catalogs hold the default texts, and the app's catalogs hold the texts that it gives.
 - **From now on.** It shows the state at once, also before the first run: `status` shows
-  `loading_text`, and `views` are hidden. New, Open, and `jobs.drop()` clear the result:
-  `views` hide again until the next run has a result.
+  `loading_text`, and `views` are hidden. A failure, New, Open, and `jobs.drop()` clear the
+  result: `views` hide again until the next run has a result. A canceled run that raises
+  `JobCanceledError` leaves the result of the run before, and `views`, as they were.
 - **As a reactive method.** It follows the state of the task as a
   [reactive method](reactive-methods.md#helpers-that-follow-their-inputs) of `status` does:
   after the event that changed the state, with the other methods.
@@ -586,15 +595,17 @@ main_view.checker.cancel()
 - **Its state between runs.** `is_running` is true only during a run, and `is_repeating` from
   the start until the task stops. A run keeps `result` and `has_result` of the run before until
   its own outcome: [`show_state`](#show-a-tasks-state) does not show "Loading..." again at each
-  run. `error` holds the last failure until a run succeeds. `finished`, `failed`,
+  run. A failure clears the result, and `error` holds the failure until a run succeeds. Until
+  that run, `show_state` hides its `views` and shows the error. `finished`, `failed`,
   `progress_reported`, and `changed` emit for each run.
 - **After a failure.** The next run waits `backoff` times longer (2 by default) at each failure in
   a row, up to `max_wait` seconds: ten times `every` by default. The first run that succeeds
   sets the wait back to `every`.
-- **Stop.** `task.cancel()` stops the repeat: no run follows, and a run in progress still gives
-  its outcome. `cancel_with`'s controls are enabled while the task repeats, also between two
-  runs. `jobs.cancel()` stops every task that repeats, during a run or between two. A
-  programming error stops it too.
+- **Stop.** `task.cancel()` stops the repeat: no run follows, and a run in progress still gives its
+  outcome. If that run raises `JobCanceledError`, the task keeps the result of the run before, and
+  `show_state` keeps its `views` visible. `cancel_with`'s controls are enabled while the task
+  repeats, also between two runs. `jobs.cancel()` stops every task that repeats, during a run or
+  between two. A programming error stops it too.
 - **New and Open.** New, Open, and closing the app stop every repeat, as they drop the other
   jobs. Start it again in a `loaded` callback, as above, for the study that opens. The runs of
   a task started there, or by the app's start, are not a change of the user's: they give what

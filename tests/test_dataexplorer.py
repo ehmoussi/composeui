@@ -347,7 +347,7 @@ def test_a_file_s_size_reads_in_a_unit_that_fits_it(size: int, text: str) -> Non
     assert size_text(size) == text
 
 
-def test_a_file_that_can_t_be_read_says_why_and_shows_no_old_rows(
+def test_a_file_that_can_t_be_read_says_why_and_old_rows_stay_hidden(
     main_view: DataExplorerMainView, tmp_path: Path
 ) -> None:
     good = tmp_path / "good.csv"
@@ -361,6 +361,14 @@ def test_a_file_that_can_t_be_read_says_why_and_shows_no_old_rows(
     assert main_view.status.text.startswith("Can't read the file: ")
     assert not main_view.results.is_visible
     assert not main_view.metrics.is_visible
+
+    main_view.upload.take_file(UploadedFile.of_path(good))
+    # only `wait` emits the outcome: the file is still read
+    assert main_view.status.text == "Reading the file..."
+    assert not main_view.results.is_visible
+    assert not main_view.metrics.is_visible
+    main_view.jobs.wait()
+    assert main_view.results.is_visible
 
 
 def test_a_user_uploads_a_dataset_filters_it_and_exports_the_rows_shown() -> None:

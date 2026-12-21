@@ -917,7 +917,8 @@ It shows:
 - [reactive methods](user-guide/reactive-methods.md) that give the table, the chart, and the
   map their data, with no callback. One shows the task's result in the chart. One follows the
   slider: it gives the table the rows of the hour, marks the hour on the chart, and starts the
-  query of the map's points. One shows the points in the map.
+  query of the map's points. One shows the points in the map. If the query fails, the map is
+  empty, and a line above it shows the error.
 - a [bar chart](user-guide/charts.md#kinds-of-chart) of the pickups per hour, which counts
   all the rows. `bar_chart`, from `composeui.core.dashboard`, sets its hours. A
   vertical [reference line](user-guide/charts.md#reference-lines) marks the slider's hour.
