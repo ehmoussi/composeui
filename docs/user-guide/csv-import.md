@@ -256,7 +256,7 @@ delimiter, with `csv.Sniffer`.
 
 `fill_from_frame`, from `composeui.core.dataframesource`, imports the rows of a dataframe into a
 `CSVSqliteTable`. The app reads a Parquet file with its own library, such as Polars or pandas, so
-ComposeUI needs no Parquet reader:
+ComposeUI needs no Parquet reader. The example uses Polars (`pip install polars`):
 
 ```python
 import contextlib

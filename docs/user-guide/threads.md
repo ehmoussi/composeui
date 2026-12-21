@@ -1,7 +1,12 @@
 # Running work in threads
 
 A slow operation can freeze the app if it runs on the main thread. Use a `Job` or a `Task`
-to run the function in a worker thread instead.
+to run the function in a worker thread instead. For example, a simulation app runs its solver in
+a thread, and the user can still read the previous results.
+
+Each main view has its jobs in `main_view.jobs`. `main_view.jobs.start(solve, case)` calls
+`solve(job, case)` in a thread: the function always gets its `Job` first, then your arguments. It
+uses the `job` to report its progress and to stop when the user cancels.
 
 ## Job or task: which should you use?
 
@@ -123,37 +128,68 @@ main_view.jobs.wait()  # Only for a main view with no toolkit; apps use their ev
 
 ## Run an external program
 
-In the function of a job, `job.run_process(command)` runs a program, such as a solver, and
-waits for it to exit. It returns the exit code of the program. Canceling the job stops the
-program. To show the output of the program, pass `on_output=job.report_progress`, and append
-each value to a [`ConsoleView`](widgets.md#console):
+In the [function of a job](#running-work-in-threads), `job.run_process(command)` runs a program,
+such as a solver, and waits for it to exit. It returns the exit code of the program. Canceling the
+job stops the program. To show the output of the program, pass `on_output=job.report_progress`,
+and append each value to a [`ConsoleView`](widgets.md#console).
+
+This app runs a small solver, a Python script that prints its residuals. For your program, replace
+the list that `run_process` gets with its command, such as `["my_solver", "case.inp"]`:
 
 ```python
 import sys
 
 import composeui as cui
 
-SOLVER = "print('Step 1'); print('Done')"
+SOLVER = """
+import time
+
+for step in range(1, 11):
+    print(f"Step {step}: residual {0.5 ** step:.1e}", flush=True)
+    time.sleep(0.5)
+"""
 
 
-def run_solver(job: cui.Job[int, str], command: list[str]) -> int:  # in its thread
-    return job.run_process(command, on_output=job.report_progress)
+def run_solver(job: cui.Job[int, str]) -> int:  # in its thread
+    return job.run_process([sys.executable, "-c", SOLVER], on_output=job.report_progress)
 
 
 @cui.define_view
 class SolverView(cui.MainView):
+    app_title = "Solver"
+    has_file_menu = False  # nothing to save
+
+    start: cui.ButtonView = cui.child(cui.ButtonView, text="Run")
+    stop: cui.ButtonView = cui.child(cui.ButtonView, text="Stop")
     output: cui.ConsoleView = cui.child(cui.ConsoleView)
 
-    def run(self) -> None:
-        job = self.jobs.start(run_solver, [sys.executable, "-c", SOLVER])
-        job.progress.connect(self.output.append)
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.solver = self.jobs.task(run_solver)
+        self.solver.disables(self.start)  # while the solver runs
+        self.solver.cancel_with(self.stop)
+        self.solver.progress_reported.connect(self.output.append)
+        self.solver.finished.connect(self._show_exit_code)
+        self.solver.failed.connect(self._show_error)
+        self.start.clicked.connect(self.solver.start)
+
+    def _show_exit_code(self, exit_code: int) -> None:
+        self.output.append(f"The solver ended with the code {exit_code}\n")
+
+    def _show_error(self, error: Exception) -> None:
+        self.output.append(f"The solver stopped: {error}\n")
 
 
-main_view = SolverView()
-main_view.run()
-main_view.jobs.wait()  # Only for a main view with no toolkit.
-assert main_view.output.text == "Step 1\nDone\n"
+if __name__ == "__main__":
+    cui.run(SolverView)
 ```
+
+Save it as `solver.py`, and run it with `composeui run solver.py`. Then open http://127.0.0.1:8000
+in a browser, or add `--backend qt` for a window or `--backend textual` for a terminal. The app
+keeps one [task](#reusable-loading-tasks), so a second click can't start the solver twice. A
+program that the user stops, or that cannot start, emits `failed`, not `finished`.
+[Disable views while a task runs](#disable-views-while-a-task-runs) explains `disables` and
+`cancel_with`.
 
 - **Output.** `on_output` gets the output and the errors of the program as text, in the
   thread of the job, in the order that the program sends them. Without `on_output`, the output
@@ -615,6 +651,7 @@ repeating task.
 `@shared_data`, from `composeui.core.shared`, loads data once per process, for every session
 that asks for it. Use it for data that every user reads, such as a large CSV file of a
 dashboard. On the web, 4 sessions then read the file once and keep one copy of its columns.
+The examples of this section read their data with Polars (`pip install polars`).
 
 Give it a function that takes only its job. Then pass the decorated function to `jobs.task`, as
 any function of a job:

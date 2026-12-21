@@ -1135,7 +1135,8 @@ the rows again. "Cancel" closes the dialog and leaves the stored city unchanged.
 A `DataFrameSource` gives a large table the rows of a dataframe. The frame's library sorts and
 filters the rows with its own expressions, never row by row in Python. It reads them through
 [narwhals](https://narwhals-dev.github.io/narwhals/), which ComposeUI installs. Narwhals reads the
-frames of pandas, Polars, PyArrow, and other libraries through one API.
+frames of pandas, Polars, PyArrow, and other libraries through one API. The example uses Polars
+(`pip install polars`):
 
 ```python
 import polars as pl

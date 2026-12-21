@@ -5,6 +5,15 @@ app, acts as the user does on the views, and checks their fields. The tests run 
 [pytest](https://docs.pytest.org/), and without a window, a terminal, or a browser. These sections
 cover views, components, forms, jobs, services, downloads, models, and the backends.
 
+Install pytest, then run it in the folder of your tests:
+
+```bash
+pip install pytest
+pytest
+```
+
+[Tests on a backend](#test-on-a-backend) need more packages.
+
 ## Test the views
 
 Build the app with `cui.Application`, the application of `composeui.core`, which shows no
@@ -462,14 +471,15 @@ Test on a backend only what the backend does: the widget that it shows, a key th
 user presses, a page that the server sends. The tests of ComposeUI do this, and show how:
 
 - **Qt:** [pytest-qt](https://pytest-qt.readthedocs.io/)'s `qtbot`, in
-  [`tests/qtcore/`](../../tests/qtcore/). Set `QT_QPA_PLATFORM=offscreen` to run them
-  without a display.
+  [`tests/qtcore/`](../../tests/qtcore/). Install it with `pip install pytest-qt`. Set
+  `QT_QPA_PLATFORM=offscreen` to run them without a display.
 - **Textual:** `App.run_test()` and its pilot, in
-  [`tests/textualcore/`](../../tests/textualcore/).
+  [`tests/textualcore/`](../../tests/textualcore/). These tests are `async`: install
+  `pytest-asyncio` with `pip install pytest-asyncio`.
 - **The web:** Starlette's `TestClient`, in [`tests/webcore/`](../../tests/webcore/). It needs
-  `httpx2`, or `httpx` before Python 3.11. Build the app with `WebApplication`, which serves
-  the main view, and give the client an address of the computer. The server refuses the
-  client's own name, `testserver`, unless the app allows it (see
+  `httpx2` (`pip install httpx2`), or `httpx` before Python 3.11. Build the app with
+  `WebApplication`, which serves the main view, and give the client an address of the computer.
+  The server refuses the client's own name, `testserver`, unless the app allows it (see
   [Serve the app to other users](running-the-app.md#serve-the-app-to-other-users)).
 
   ```python
