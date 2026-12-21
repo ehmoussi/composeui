@@ -13,6 +13,7 @@ from typing_extensions import override
 
 from composeui.core.application import ModelApplication
 from composeui.core.jobs import Job, JobCanceledError
+from composeui.core.model import RefusedError
 from composeui.core.registry import RendererType
 from composeui.core.reload import load_reloaded_state, save_reloaded_state
 from composeui.core.renderer import RendererContainer
@@ -97,6 +98,32 @@ def test_pickups_load_progress_table_and_hourly_chart(app: App) -> None:
     ]
     assert page.pickups_chart.is_visible
     assert page.pickups_map.is_visible
+
+
+def test_an_hour_whose_points_can_t_be_read_says_why_over_an_empty_map(
+    app: App, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = app.main_view
+    page.jobs.wait()
+    read_points = uberpickups.UberPickupsTable.pickup_points
+
+    def pickup_points(table: uberpickups.UberPickupsTable, at_hour: int) -> list[MapPoint]:
+        if at_hour == 12:
+            msg = "the database is locked"
+            raise RefusedError(msg)
+        return read_points(table, at_hour)
+
+    monkeypatch.setattr(uberpickups.UberPickupsTable, "pickup_points", pickup_points)
+    page.filters.hour.value = 12
+    page.jobs.wait()
+    assert page.map_status.is_visible
+    assert page.map_status.text == "Failed to read the points: the database is locked"
+    assert page.pickups_map.points == []  # not the points of 11:00
+
+    page.filters.hour.value = 13
+    page.jobs.wait()
+    assert not page.map_status.is_visible
+    assert page.pickups_map.points == [MapPoint(latitude=40.8, longitude=-73.8)]
 
 
 WidgetT = TypeVar("WidgetT")

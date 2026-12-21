@@ -109,6 +109,12 @@ class _Row(View):
 
 
 @define_view
+class _LoaderMainView(MainView):
+    status: LabelView = child(LabelView)
+    rows: LabelView = child(LabelView)
+
+
+@define_view
 class _Rows(ListView[int]):
     @override
     def build_item(self, item: int) -> View:
@@ -1348,6 +1354,105 @@ def test_a_failed_run_waits_longer_and_a_run_that_succeeds_waits_every_again() -
     # the success set the count of failures back: the next failure waits 0.5 s again
     main_view.jobs.wait(until=lambda: len(times) == 4 and not task.is_running)
     task.cancel()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [RefusedError, JobCanceledError],  # the second: another job's cancel, such as a service's
+)
+def test_a_failed_run_shows_its_error_and_the_next_one_never_the_result_before_it(
+    error: type[Exception],
+) -> None:
+    main_view = _LoaderMainView()
+
+    def read(_job: Job[str], name: str) -> str:
+        if name == "damaged":
+            msg = "not a data file"
+            raise error(msg)
+        return name
+
+    task = main_view.jobs.task(read, debounce=0.0)
+    status, rows = main_view.status, main_view.rows
+    task.show_state(status, views=[rows])
+    start_reactions(main_view)
+    task.start_latest("first")
+    main_view.jobs.wait()
+    assert rows.is_visible
+
+    task.start_latest("damaged")
+    assert rows.is_visible  # the first file's, until the outcome, which only `wait` emits
+    main_view.jobs.wait()
+    assert (task.result, task.has_result) == (None, False)
+    assert (status.is_visible, status.text) == (True, "Failed: not a data file")
+    assert not rows.is_visible
+
+    task.start_latest("last")
+    assert (status.is_visible, status.text) == (True, "Loading...")
+    assert not rows.is_visible  # not the first file's again
+    main_view.jobs.wait()
+    assert task.result == "last"
+    assert rows.is_visible
+
+
+def test_a_repeating_task_shows_its_failure_after_a_success_during_the_next_run() -> None:
+    main_view = _LoaderMainView()
+    runs: list[int] = []
+    third_run, release = threading.Event(), threading.Event()
+
+    def work(_job: Job[int]) -> int:
+        runs.append(1)  # one run at a time
+        if len(runs) == 2:
+            msg = "the server didn't answer"
+            raise RefusedError(msg)
+        if len(runs) == 3:
+            third_run.set()
+            assert release.wait(10)
+        return len(runs)
+
+    task = main_view.jobs.task(work, every=0.01, backoff=1.0)
+    status, rows = main_view.status, main_view.rows
+    task.show_state(status, views=[rows])
+    start_reactions(main_view)
+    try:
+        task.start()
+        main_view.jobs.wait(until=third_run.is_set)
+
+        assert (status.is_visible, status.text) == (True, "Failed: the server didn't answer")
+        assert not rows.is_visible  # not the first run's again
+    finally:
+        task.cancel()
+        release.set()
+        main_view.jobs.wait()
+
+
+def test_a_run_stopped_by_the_user_leaves_the_result_before_it_shown() -> None:
+    main_view = _LoaderMainView()
+    runs: list[int] = []
+    second_run = threading.Event()
+
+    def work(job: Job[int]) -> int:
+        runs.append(1)  # one run at a time
+        if len(runs) == 2:
+            second_run.set()
+            job.sleep(10)  # until the cancel
+            job.raise_if_canceled()
+        return len(runs)
+
+    task = main_view.jobs.task(work, every=0.01)
+    status, rows = main_view.status, main_view.rows
+    task.show_state(status, views=[rows])
+    start_reactions(main_view)
+    try:
+        task.start()
+        main_view.jobs.wait(until=second_run.is_set)
+    finally:
+        task.cancel()
+        main_view.jobs.wait()
+
+    assert isinstance(task.error, JobCanceledError)  # the run gave its outcome
+    assert (task.result, task.has_result) == (1, True)
+    assert rows.is_visible
+    assert not status.is_visible
 
 
 def test_start_latest_repeats_a_task_with_its_new_arguments() -> None:

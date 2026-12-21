@@ -149,6 +149,12 @@ backends' modules included, can change in any release without an entry here.
   value to copy. A session could change these values for all the others. Read a cached property
   in the session's job, not in the load, and give these classes `__slots__`. A frozen `attrs`
   class without slots, or with a cached property, is now copied for each session.
+- **Breaking:** when a run of `Task.start_latest` or of a repeating task fails, the task clears
+  `result` and `has_result`. To keep a result to show after a failure, an app copies it in a
+  `finished` callback. Before, the task kept the result of the run before. `Task.show_state` then
+  showed the old data and no error, and data that an app hid after a failure came back during the
+  next run. When such a run is canceled and raises `JobCanceledError`, the task still keeps the
+  result of the run before.
 - **Breaking:** a study no longer saves the app's setup, which the app's code sets. For a button:
   the `variant` of a button, a download button, a menu button, or a dialog button, and whether a
   dialog's button closes or checks. For the window: its minimum size, the status bar's

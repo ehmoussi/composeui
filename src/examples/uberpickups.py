@@ -28,6 +28,7 @@ from composeui.core.sqlitemodel import (
     table,
 )
 from composeui.core.view import (
+    OMIT,
     Axis,
     ChartView,
     CheckBoxView,
@@ -176,6 +177,8 @@ class UberPickupsMainView(DashboardView):
         y=Axis("Number of pickups"),
         height=400,
     )
+    # why the map is empty, after a failure: not for a study to keep
+    map_status: LabelView = attrs.field(factory=LabelView, metadata={OMIT: True})
     pickups_map: MapView = child(MapView, title="Pickup locations (up to 10,000 sampled pickups)")
 
     def connect_model(self, model: UberPickupsModel) -> None:
@@ -215,6 +218,9 @@ class UberPickupsMainView(DashboardView):
     @reactive
     def show_points(self) -> None:
         self.pickups_map.points = self.points.result or []
+        error = self.points.error
+        self.map_status.is_visible = error is not None
+        self.map_status.text = "" if error is None else f"Failed to read the points: {error}"
 
 
 def main() -> None:
