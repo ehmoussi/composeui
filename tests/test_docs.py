@@ -348,6 +348,26 @@ def test_each_link_of_the_readme_to_the_project_has_a_target() -> None:
     assert missing == []
 
 
+def _guide_pages_by_item(section: str) -> list[list[str]]:
+    """Give the pages of the user guide that each item of the section's lists links to."""
+    items = re.split(r"^ *(?:\d+\.|-) ", section, flags=re.MULTILINE)
+    links = [re.findall(r"\]\(user-guide/([\w-]+\.md(?:#[\w-]+)?)\)", item) for item in items]
+    # the README has a section of its own for the coding agents
+    pages = [[page for page in item if page != "coding-agents.md"] for item in links]
+    return [item for item in pages if item]
+
+
+def test_the_readme_and_the_home_page_lead_a_new_user_through_the_same_pages() -> None:
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    next_steps = readme.partition("\n### Next steps\n")[2].partition("\n##")[0]
+    home = (DOCS / "index.md").read_text(encoding="utf-8")
+    start = home.partition("\n## Start here\n")[2].partition("\n## ")[0]
+
+    in_readme = _guide_pages_by_item(next_steps.replace(SITE_URL, "").replace(".html", ".md"))
+    assert in_readme != []
+    assert in_readme == _guide_pages_by_item(start)
+
+
 def _described_versions(version: str) -> set[str]:
     """Give the minor versions that the skill may describe, for the package's `version`."""
     package = Version(version)

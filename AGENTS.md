@@ -417,10 +417,12 @@ document owns what, and the checks.
   isn't obvious. In `ROADMAP.md`, delete its item. A new example gets its section, overview
   row, contents entry and screenshots in the examples guide. When a name is renamed or changes,
   search `README.md`, `docs/` and the docstrings for it, and fix every place.
-- **Keep the path of a new user working:** the README's installation and quickstart, then
-  the user guide's "Core concepts" and "Building views", then "Where to start" in the
-  examples guide. Introduce a name before an example uses it, or link to its section. When
-  the quickstart changes, run `make screenshots EXAMPLES=quickstart`.
+- **Keep the path of a new user working:** the README's installation and quickstart, then the user
+  guide's "Core concepts" and "Building views", then the pages for the reader's work, data or
+  simulation, then "Where to start" in the examples guide. The README and `docs/index.md` give the
+  same pages of the user guide in the same order (`tests/test_docs.py`). Introduce a name before
+  an example uses it, or link to its section. When the quickstart changes, run
+  `make screenshots EXAMPLES=quickstart`.
 - **Run every code example that you change.** Check each name against `composeui.__all__`, and
   run the example with `uv run python` in a scratch directory. `tests/test_docs.py` checks
   the imports of every example, and runs each example that defines every name it uses (one
