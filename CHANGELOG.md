@@ -74,6 +74,10 @@ backends' modules included, can change in any release without an entry here.
   points computed, and Continue computes the others, also in a saved study opened again. The app
   shows curves, a heatmap, a histogram, and the probability of exceeding 90 °C, and downloads a
   report with its figure.
+- The heat sink results example shows the temperature of a heat sink in 3D, on Qt and the web, from
+  two results or a user's own VTU file. The user colors the part by its groups or by a field, shows
+  one fin among the others with the curve of its temperature, magnifies the deformation, and picks
+  a preset view.
 - `@shared_data` shares a tuple, a named tuple or a frozen `attrs` class of frames, arrays and
   immutable values, such as a catalogue of two Polars frames. Each session gets its own copy of
   the container, with each item shared by its own rule: a frame is a clone, an array a

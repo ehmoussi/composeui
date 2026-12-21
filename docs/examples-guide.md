@@ -6,8 +6,9 @@ has a screenshot of the example on each backend that shows it. The
 [user guide](user-guide.md) explains each feature. The examples live in the repository.
 The [earthquakes dashboard](#world-earthquakes), its [application](#earthquake-sequences), the
 [data explorer](#data-explorer), the [Kelmarsh dashboard](#kelmarsh-wind-farm), its
-[study](#kelmarsh-wind-farm-study), [Vélib' live](#vélib-live), and the
-[heat sink study](#heat-sink-study) also run as standalone scripts.
+[study](#kelmarsh-wind-farm-study), [Vélib' live](#vélib-live), the
+[heat sink study](#heat-sink-study), and the [heat sink results](#heat-sink-results) also run as
+standalone scripts.
 
 ## Contents
 
@@ -21,6 +22,7 @@ The [earthquakes dashboard](#world-earthquakes), its [application](#earthquake-s
 - [Kelmarsh wind farm study](#kelmarsh-wind-farm-study)
 - [Vélib' live](#vélib-live)
 - [Heat sink study](#heat-sink-study)
+- [Heat sink results](#heat-sink-results)
 - [Pipe form](#pipe-form)
 - [Markdown viewer](#markdown-viewer)
 - [Study inputs](#study-inputs)
@@ -63,6 +65,7 @@ options, such as `--language` and `-f FILE`.
 | [`kelmarsh_study.py`](../src/examples/kelmarsh_study.py) | web | Dashboard pages, anomaly review, a record table with details and actions, a form dialog, SQLite studies, and a French translation |
 | [`velib.py`](../src/examples/velib.py) | web | Paris's bike-sharing stations live: a service that reads a feed for every session, a repeating task, metrics and their trend, a map and a chart updated at each reading, alarms in a table with cell states and a button, a history the app keeps |
 | [`heatsink/study.py`](../src/examples/heatsink/study.py) | web | A design study of a heat sink: a checked form and its drawing, a sweep, a grid, or a Monte-Carlo draw set in a table, a job stopped and continued, points in a SQLite study, curves with a limit, a heatmap, a histogram, a report with its figure |
+| [`heatsink/results.py`](../src/examples/heatsink/results.py) | qt | The results of a computation in 3D: VTU files read with VTK, a mesh colored by its groups or by a field with its legend, a group among the other cells, a deformation, preset views, an image, and a curve along a fin's height |
 | [`pipeform.py`](../src/examples/pipeform.py) | web | Forms and their checks, pages, a menu, a confirm dialog, Markdown help, a French translation |
 | [`markdownviewer.py`](../src/examples/markdownviewer.py) | web | A Markdown view, a file path input, a notification, an option of the app's own, no File menu |
 | [`studyinputs.py`](../src/examples/studyinputs.py) | web | A table of a study's files: paths picked by each row's kind, relative to the study's folder; a summary saved after asking before replacing a file |
@@ -125,6 +128,8 @@ The other examples each show one topic:
   that the user acknowledges.
 - [Heat sink study](#heat-sink-study): a design study with your own model, whose points a job
   computes, stops, and continues.
+- [Heat sink results](#heat-sink-results): the temperature and the deformation of a part in 3D, read
+  from result files.
 
 ## World earthquakes
 
@@ -591,6 +596,69 @@ The [model tests](../tests/test_heatsink_thermal.py) compare the model with the 
 fin, with a finer mesh, and with the power that the air takes. The
 [study tests](../tests/test_heatsink_study.py) stop a study, save it, and continue it in another
 app, without a window.
+
+## Heat sink results
+
+[`heatsink/results.py`](../src/examples/heatsink/results.py) shows the temperature of a heat sink
+in 3D, and how the heat deforms it. It needs the `vtk` extra on every backend: VTK reads the files,
+and draws the mesh on Qt.
+
+```bash
+uv run python -m examples.heatsink.results   # qt; or --backend web, or textual: without the 3D view
+```
+
+Textual shows the sidebar, the camera buttons, which do nothing there, and the curve of a group.
+
+For standalone use, copy `results.py` alone. uv installs the packages of the script's metadata, and
+the script downloads the results that are not beside it:
+
+```bash
+uv run results.py   # qt; or --backend web
+```
+
+| Qt | Web |
+| --- | --- |
+| ![The temperature of the whole heat sink on Qt](images/heatsink_results-qt.png) | ![A fin of the heat sink and the temperature along its height on the web](images/heatsink_results-web.png) |
+
+"Result" opens the heat sink of 12 fins or of 24 fins. "Open a VTU file" opens one of yours:
+VTU is VTK's format for unstructured meshes, which ParaView reads and writes. Then:
+
+- **Color by** colors the part by its groups, or by a field: the temperature, or the displacement,
+  its magnitude or one of its components.
+- **Group** shows one group in color, such as "Fin 6", among the other cells. When the field has its
+  values on the points, a curve shows its mean at each height of the group. The heat source is in
+  the middle of the base, so the fins in the middle are the hottest.
+- **Other cells** shows the cells outside the group transparent, in grey, or hidden. **Cell edges**
+  draws the edges.
+- **Deformation scale** magnifies the displacement. Each point moves by less than 0.06 mm, and the
+  part grows almost evenly. At a scale of 200 or more, the base bends a little, and the outer fins
+  lean toward the middle.
+- **Front**, **Top** and **Iso** set the camera. **Save Image** saves what the view shows.
+
+[`scripts/heat_sink_results.py`](../scripts/heat_sink_results.py) wrote the two results. The
+temperature comes from the [heat sink study](#heat-sink-study)'s model, which is in 2D: the script
+repeats the section along the depth, so the temperature doesn't change along the depth. The script
+computes the displacement of a section that expands freely, with finite elements.
+
+The app shows how to:
+
+1. Read a file in a [task](user-guide/threads.md#reusable-loading-tasks), and make a `Mesh` of it
+   with [`Mesh.from_vtk`](user-guide/meshes.md#meshes-from-other-libraries). A VTU file has no
+   groups of cells: the app takes each array of integers on the cells that holds 0s and 1s as a
+   group.
+2. Color the mesh by a [field](user-guide/meshes.md#fields), with its legend and its
+   [color scale](user-guide/tables.md#color-scales).
+3. Show a [group](user-guide/meshes.md#camera-groups-and-edges) in color, and the other cells
+   transparent, in grey or hidden, with a [reactive method](user-guide/reactive-methods.md) that
+   reads the sidebar.
+4. Magnify the [deformation](user-guide/meshes.md#deformation) with a slider.
+5. Set the camera to a [preset view](user-guide/meshes.md#camera-groups-and-edges) with buttons, and
+   save the [image of the view](user-guide/meshes.md#the-image-of-the-view).
+6. Take the user's own file with a [file upload](user-guide/widgets.md#file-upload), and show in
+   place of the mesh why a file can't be read, with the task's `show_state`.
+
+The [tests](../tests/test_heatsink_results.py) compare a fin's curve with the model, and its growth
+with the expansion of its temperature. They also open a user's file, and files that can't be read.
 
 ## Pipe form
 
