@@ -4,7 +4,7 @@
 #
 # [tool.uv.sources.composeui]
 # git = "https://github.com/ehmoussi/composeui.git"
-# rev = "a2bb4139558c479287059ca5780039496b1a43eb"
+# rev = "4e389447c1207f938dcfd62661ee19f14ca99d90"
 # ///
 """Review the aftershock sequences of the world's great earthquakes since 1970.
 
@@ -34,51 +34,7 @@ import attrs
 import polars as pl
 from typing_extensions import override
 
-from composeui.core.application import run
-from composeui.core.dashboard import DashboardView, fill_filters, filtered
-from composeui.core.reactivity import reactive
-from composeui.core.shared import shared_data
-from composeui.core.sqlitemodel import (
-    DatabaseModel,
-    SqliteDatabase,
-    SqliteTable,
-    as_parameters,
-    per_session,
-    table,
-)
-from composeui.core.translation import T
-from composeui.core.view import (
-    OMIT,
-    STRETCH,
-    ActionView,
-    Column,
-    DialogKind,
-    DialogView,
-    FormComboBoxView,
-    FormInputView,
-    FormTextAreaView,
-    FormView,
-    HorizontalView,
-    LabelView,
-    LanguageMenu,
-    Menu,
-    MetricView,
-    PageNavigation,
-    PageView,
-    PageWidth,
-    RecordTableView,
-    Router,
-    SourceTableView,
-    SplitterView,
-    TreeNode,
-    TreeView,
-    TypedFormDialogView,
-    child,
-    define_view,
-)
-
-if TYPE_CHECKING:
-    from composeui.core.jobs import Job
+import composeui as cui
 
 if TYPE_CHECKING or __package__:
     from examples.earthquakes import dashboard
@@ -94,14 +50,14 @@ GREAT = 7.0  # the magnitude from which an earthquake starts a sequence
 DAYS = 30  # how long a sequence lasts
 TIME, MAGNITUDE, PLACE = dashboard.TIME, dashboard.MAGNITUDE, "Place"
 MECHANISMS: dict[str, str] = {
-    T("Thrust"): "thrust",
-    T("Normal"): "normal",
-    T("Strike-slip"): "strike-slip",
+    cui.T("Thrust"): "thrust",
+    cui.T("Normal"): "normal",
+    cui.T("Strike-slip"): "strike-slip",
 }
 
 
-@shared_data
-def read_earthquakes(_job: Job[pl.DataFrame]) -> pl.DataFrame:
+@cui.shared_data
+def read_earthquakes(_job: cui.Job[pl.DataFrame]) -> pl.DataFrame:
     """Read the earthquakes once, for every session, the latest first."""
     if not CATALOGUE.is_file():  # once; a failed download leaves no catalogue
         part = CATALOGUE.with_suffix(".part")
@@ -110,8 +66,8 @@ def read_earthquakes(_job: Job[pl.DataFrame]) -> pl.DataFrame:
     return pl.read_parquet(CATALOGUE).reverse()  # once: a reverse per session would copy it
 
 
-@shared_data
-def read_sequences(job: Job[pl.DataFrame]) -> pl.DataFrame:
+@cui.shared_data
+def read_sequences(job: cui.Job[pl.DataFrame]) -> pl.DataFrame:
     """Find the sequences once, for every session."""
     return find_sequences(read_earthquakes(job))
 
@@ -159,7 +115,7 @@ class Annotation:
     deleted: bool = False
 
 
-class Annotations(SqliteTable):
+class Annotations(cui.SqliteTable):
     create = """
         CREATE TABLE annotation (
             sequence TEXT PRIMARY KEY NOT NULL,
@@ -180,16 +136,16 @@ class Annotations(SqliteTable):
             db.execute(
                 "INSERT OR REPLACE INTO annotation"
                 " VALUES (:sequence, :region, :mechanism, :comment, :deleted)",
-                as_parameters(annotation),
+                cui.as_parameters(annotation),
             )
 
 
-class StudyDatabase(SqliteDatabase):
-    annotations = table(Annotations)
+class StudyDatabase(cui.SqliteDatabase):
+    annotations = cui.table(Annotations)
 
 
-class EarthquakesModel(DatabaseModel):
-    study = per_session(StudyDatabase, data_name="annotations.sqlite")
+class EarthquakesModel(cui.DatabaseModel):
+    study = cui.per_session(StudyDatabase, data_name="annotations.sqlite")
 
 
 def region_of(place: str) -> str:
@@ -211,30 +167,30 @@ class AftershockSequence:
     status: str = ""  # in the user's language
 
 
-@define_view
-class OverviewPage(PageView):
+@cui.define_view
+class OverviewPage(cui.PageView):
     route = "overview"
-    page_title = T("Overview")
-    width = PageWidth.WIDE
+    page_title = cui.T("Overview")
+    width = cui.PageWidth.WIDE
 
-    metrics: dashboard.Metrics = child(dashboard.Metrics)
-    overview: dashboard.Overview = child(dashboard.Overview)
-    table: SourceTableView = child(
-        SourceTableView,
+    metrics: dashboard.Metrics = cui.child(dashboard.Metrics)
+    overview: dashboard.Overview = cui.child(dashboard.Overview)
+    table: cui.SourceTableView = cui.child(
+        cui.SourceTableView,
         export_filename="earthquakes.csv",
         column_formats=dashboard.COLUMN_FORMATS,
     )
 
 
-@define_view
-class SequenceMenu(Menu):
-    annotate: ActionView = child(ActionView, text=T("Annotate"))
-    delete: ActionView = child(ActionView, text=T("Delete"))
+@cui.define_view
+class SequenceMenu(cui.Menu):
+    annotate: cui.ActionView = cui.child(cui.ActionView, text=cui.T("Annotate"))
+    delete: cui.ActionView = cui.child(cui.ActionView, text=cui.T("Delete"))
 
 
-@define_view
-class SequenceTable(RecordTableView[AftershockSequence]):
-    row_menu: Optional[Menu] = child(SequenceMenu)
+@cui.define_view
+class SequenceTable(cui.RecordTableView[AftershockSequence]):
+    row_menu: Optional[cui.Menu] = cui.child(SequenceMenu)
 
     @override
     def __attrs_post_init__(self) -> None:
@@ -259,7 +215,7 @@ class SequenceTable(RecordTableView[AftershockSequence]):
         return record.key
 
     @override
-    def build_detail(self, record: AftershockSequence) -> LabelView:
+    def build_detail(self, record: AftershockSequence) -> cui.LabelView:
         text: str = self.tr("{count} aftershocks within {radius:.0f} km and 30 days").format(
             count=record.aftershocks, radius=record.radius
         )
@@ -269,80 +225,84 @@ class SequenceTable(RecordTableView[AftershockSequence]):
             )
         if (note := record.note) is not None and note.comment:
             text += f". {note.comment}"
-        return LabelView(text=text)
+        return cui.LabelView(text=text)
 
 
 def _time_text(time: datetime) -> str:
     return f"{time:%Y-%m-%d %H:%M}"
 
 
-@define_view
-class SequenceBrowser(SplitterView):
-    regions: TreeView = attrs.field(factory=TreeView, metadata={STRETCH: 1})
+@cui.define_view
+class SequenceBrowser(cui.SplitterView):
+    regions: cui.TreeView = attrs.field(default=cui.child(cui.TreeView), metadata={cui.STRETCH: 1})
     table: SequenceTable = attrs.field(
-        factory=lambda: SequenceTable(
+        default=cui.child(
+            SequenceTable,
             columns=[
-                Column("time", T("Time (UTC)"), sortable=True, text=_time_text),
-                Column("magnitude", T("Magnitude"), sortable=True),
-                Column("place", T("Place")),
-                Column("aftershocks", T("Aftershocks"), sortable=True),
-                Column("status", T("Status"), filterable=True),
-            ]
+                cui.Column("time", cui.T("Time (UTC)"), sortable=True, text=_time_text),
+                cui.Column("magnitude", cui.T("Magnitude"), sortable=True),
+                cui.Column("place", cui.T("Place")),
+                cui.Column("aftershocks", cui.T("Aftershocks"), sortable=True),
+                cui.Column("status", cui.T("Status"), filterable=True),
+            ],
         ),
-        metadata={STRETCH: 3},
+        metadata={cui.STRETCH: 3},
     )
 
 
-@define_view
-class SequencesPage(PageView):
+@cui.define_view
+class SequencesPage(cui.PageView):
     route = "sequences"
-    page_title = T("Sequences")
-    width = PageWidth.WIDE
+    page_title = cui.T("Sequences")
+    width = cui.PageWidth.WIDE
 
-    help: LabelView = child(
-        LabelView, text=T("Pick a region in the tree. Annotate or delete a sequence by its menu.")
+    help: cui.LabelView = cui.child(
+        cui.LabelView,
+        text=cui.T("Pick a region in the tree. Annotate or delete a sequence by its menu."),
     )
-    browser: SequenceBrowser = child(SequenceBrowser)
+    browser: SequenceBrowser = cui.child(SequenceBrowser)
 
 
-@define_view
-class Totals(HorizontalView):
-    unreviewed: MetricView = child(MetricView, label=T("To review"))
-    annotated: MetricView = child(MetricView, label=T("Annotated"))
-    deleted: MetricView = child(MetricView, label=T("Deleted"))
+@cui.define_view
+class Totals(cui.HorizontalView):
+    unreviewed: cui.MetricView = cui.child(cui.MetricView, label=cui.T("To review"))
+    annotated: cui.MetricView = cui.child(cui.MetricView, label=cui.T("Annotated"))
+    deleted: cui.MetricView = cui.child(cui.MetricView, label=cui.T("Deleted"))
 
 
-@define_view
-class ReportPage(PageView):
+@cui.define_view
+class ReportPage(cui.PageView):
     route = "report"
-    page_title = T("Report")
+    page_title = cui.T("Report")
 
-    scope: LabelView = child(LabelView, text=T("Sequences of the earthquakes filtered."))
-    totals: Totals = child(Totals)
-
-
-@define_view
-class Pages(Router):
-    navigation = PageNavigation.SIDE_LIST
-    overview: OverviewPage = child(OverviewPage)
-    sequences: SequencesPage = child(SequencesPage)
-    report: ReportPage = child(ReportPage)
-
-
-@define_view
-class AnnotationForm(FormView):
-    region: FormInputView = child(FormInputView, label=T("Region"))
-    mechanism: FormComboBoxView[str] = child(
-        FormComboBoxView[str], label=T("Mechanism"), values=MECHANISMS
+    scope: cui.LabelView = cui.child(
+        cui.LabelView, text=cui.T("Sequences of the earthquakes filtered.")
     )
-    comment: FormTextAreaView = child(FormTextAreaView, label=T("Comment"))
+    totals: Totals = cui.child(Totals)
 
 
-@define_view
-class AnnotationDialog(TypedFormDialogView[AnnotationForm]):
-    form: AnnotationForm = child(AnnotationForm)
-    title: str = T("Annotate the sequence")
-    accept_text: str = T("Save")
+@cui.define_view
+class Pages(cui.Router):
+    navigation = cui.PageNavigation.SIDE_LIST
+    overview: OverviewPage = cui.child(OverviewPage)
+    sequences: SequencesPage = cui.child(SequencesPage)
+    report: ReportPage = cui.child(ReportPage)
+
+
+@cui.define_view
+class AnnotationForm(cui.FormView):
+    region: cui.FormInputView = cui.child(cui.FormInputView, label=cui.T("Region"))
+    mechanism: cui.FormComboBoxView[str] = cui.child(
+        cui.FormComboBoxView[str], label=cui.T("Mechanism"), values=MECHANISMS
+    )
+    comment: cui.FormTextAreaView = cui.child(cui.FormTextAreaView, label=cui.T("Comment"))
+
+
+@cui.define_view
+class AnnotationDialog(cui.TypedFormDialogView[AnnotationForm]):
+    form: AnnotationForm = cui.child(AnnotationForm)
+    title: str = cui.T("Annotate the sequence")
+    accept_text: str = cui.T("Save")
 
     @override
     def __attrs_post_init__(self) -> None:
@@ -353,35 +313,39 @@ class AnnotationDialog(TypedFormDialogView[AnnotationForm]):
         return None if self.form.region.text.strip() else self.tr("Enter a region.")
 
 
-@define_view
-class DeleteDialog(DialogView):
-    kind: DialogKind = DialogKind.CONFIRM
-    title: str = T("Delete the sequence")
-    text: str = T("Remove this sequence from the review?")
-    accept_text: str = T("Delete")
+@cui.define_view
+class DeleteDialog(cui.DialogView):
+    kind: cui.DialogKind = cui.DialogKind.CONFIRM
+    title: str = cui.T("Delete the sequence")
+    text: str = cui.T("Remove this sequence from the review?")
+    accept_text: str = cui.T("Delete")
     is_destructive: bool = True
 
 
-@define_view
-class EarthquakesApplication(DashboardView):
-    app_title = T("Earthquake sequences")
+@cui.define_view
+class EarthquakesApplication(cui.DashboardView):
+    app_title = cui.T("Earthquake sequences")
     extension = ".earthquakes"
     has_file_menu = True
     autosave = True
     translations_dir = Path(__file__).with_name("locales")
 
-    language_menu: LanguageMenu = child(LanguageMenu)
-    filters: dashboard.Filters = child(dashboard.Filters, title=T("Filters"))
-    status: LabelView = attrs.field(factory=LabelView, metadata={OMIT: True})
-    pages: Pages = attrs.field(factory=Pages, metadata={OMIT: True})
-    annotation: AnnotationDialog = attrs.field(factory=AnnotationDialog, metadata={OMIT: True})
-    confirmation: DeleteDialog = attrs.field(factory=DeleteDialog, metadata={OMIT: True})
+    language_menu: cui.LanguageMenu = cui.child(cui.LanguageMenu)
+    filters: dashboard.Filters = cui.child(dashboard.Filters, title=cui.T("Filters"))
+    status: cui.LabelView = attrs.field(default=cui.child(cui.LabelView), metadata={cui.OMIT: True})
+    pages: Pages = attrs.field(default=cui.child(Pages), metadata={cui.OMIT: True})
+    annotation: AnnotationDialog = attrs.field(
+        default=cui.child(AnnotationDialog), metadata={cui.OMIT: True}
+    )
+    confirmation: DeleteDialog = attrs.field(
+        default=cui.child(DeleteDialog), metadata={cui.OMIT: True}
+    )
     # App state can trigger reactions without asking the main renderer to display it.
     annotations: dict[str, Annotation] = attrs.field(
-        factory=dict, init=False, on_setattr=attrs.setters.NO_OP, metadata={OMIT: True}
+        factory=dict, init=False, on_setattr=attrs.setters.NO_OP, metadata={cui.OMIT: True}
     )
     sequences: list[AftershockSequence] = attrs.field(
-        factory=list, init=False, on_setattr=attrs.setters.NO_OP, metadata={OMIT: True}
+        factory=list, init=False, on_setattr=attrs.setters.NO_OP, metadata={cui.OMIT: True}
     )
 
     @override
@@ -391,7 +355,7 @@ class EarthquakesApplication(DashboardView):
         self.loader = self.jobs.task(read_earthquakes)
         self.finder = self.jobs.task(read_sequences)
         self.loader.show_state(
-            self.status, views=[self.pages], loading_text=T("Loading the catalogue…")
+            self.status, views=[self.pages], loading_text=cui.T("Loading the catalogue…")
         )
         self.annotation.accepting.connect(self._save_annotation)
         self.confirmation.accepted.connect(self._delete_sequence)
@@ -408,26 +372,26 @@ class EarthquakesApplication(DashboardView):
         self.loader.start()
         self.finder.start()
 
-    @reactive
+    @cui.reactive
     def fill(self) -> None:
         if (earthquakes := self.loader.result) is not None:
-            fill_filters(self.filters, earthquakes)
+            cui.fill_filters(self.filters, earthquakes)
 
-    @reactive
+    @cui.reactive
     def show_overview(self) -> None:
         if (earthquakes := self.loader.result) is not None:
             page = self.pages.overview
-            rows = filtered(earthquakes, self.filters)
+            rows = cui.filtered(earthquakes, self.filters)
             dashboard.show_earthquakes(rows, page.metrics, page.overview, page.table)
 
-    @reactive
+    @cui.reactive
     def take_sequences(self) -> None:  # after the loader, which fills the filters: else twice
         if self.loader.result is None or (found := self.finder.result) is None:
             return
         sequences = []
         deleted = 0
         # a sequence passes the filters as its great earthquake does
-        for row in filtered(found, self.filters).iter_rows(named=True):
+        for row in cui.filtered(found, self.filters).iter_rows(named=True):
             note = self.annotations.get(row["key"])
             if note is not None and note.deleted:
                 deleted += 1
@@ -448,10 +412,10 @@ class EarthquakesApplication(DashboardView):
             )
         self.sequences = sequences
         self.pages.sequences.browser.regions.nodes = [
-            TreeNode(
+            cui.TreeNode(
                 region,
                 [
-                    TreeNode(f"M{s.magnitude:.1f} {s.time:%Y-%m-%d}", key=s.key)
+                    cui.TreeNode(f"M{s.magnitude:.1f} {s.time:%Y-%m-%d}", key=s.key)
                     for s in sequences
                     if s.region == region
                 ],
@@ -465,7 +429,7 @@ class EarthquakesApplication(DashboardView):
         totals.deleted.value = str(deleted)
         self.pages.sequences.badge = str(unreviewed) if unreviewed > 0 else ""
 
-    @reactive
+    @cui.reactive
     def show_region(self) -> None:
         browser = self.pages.sequences.browser
         selected = browser.regions.selected
@@ -516,7 +480,7 @@ class EarthquakesApplication(DashboardView):
 
 
 def main() -> None:
-    run(
+    cui.run(
         EarthquakesApplication,
         build_model=EarthquakesModel,
         setup_model=EarthquakesApplication.connect_model,

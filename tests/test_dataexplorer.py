@@ -319,7 +319,7 @@ def test_the_tabs_keep_to_the_rows_shown_during_a_new_read(
         return real_summarize(frame)
 
     real_summarize = dataexplorer.summarize
-    monkeypatch.setattr(dataexplorer, "read_frame", wait_then_read)
+    monkeypatch.setattr("composeui.read_frame", wait_then_read)
     monkeypatch.setattr(dataexplorer, "summarize", summarize)
     try:
         main_view.upload.take_file(UploadedFile.of_path(second))
