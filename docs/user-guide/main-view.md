@@ -5,7 +5,7 @@ A subclass of `MainView` is the app. Its class variables configure it:
 - **`app_title`** is the name of the app, in the title of the window.
 - **`extension`** is the file type of its studies, for example `".pipe"`.
 - **`has_file_menu = False`** leaves out the File menu, for an app without studies (see
-  [The File menu and picking a file](widgets.md#the-file-menu-and-picking-a-file)).
+  [The File menu and picking a file](#the-file-menu-and-picking-a-file)).
 - **`app_icon`** is the icon of the app (see [The app's icon](#the-apps-icon)).
 - **`width`** sets the default width of the web content, also in an app without pages
   (see [Page width](organizing-the-window.md#page-width)). Qt and Textual ignore it.
@@ -252,3 +252,29 @@ class MarkdownMainView(cui.MainView):
 ```
 
 [`src/examples/markdownviewer.py`](../../src/examples/markdownviewer.py) adds `--markdown`.
+
+## The File menu and picking a file
+
+The standard File menu (`FileMenu`) provides study commands:
+
+- **Qt and Textual:** New, Open, Save, Save As, and Exit. Save writes into the study's file.
+  Save As asks for a file.
+- **The web:** New, Open, and Save in the page header. Open uploads a study. Save downloads
+  it instead of writing into the original file. There is no Save As or Exit.
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![The File menu lists New, Open, Save, Save As, and Exit](../images/widgets/FileMenu-qt.png) | ![The footer lists the File menu keyboard shortcuts](../images/widgets/FileMenu-textual.png) | ![The page header holds New, Open, and Save buttons](../images/widgets/FileMenu-web.png) |
+
+See [Saving and loading state](saving-and-loading-state.md) and
+[Unsaved changes](saving-and-loading-state.md#unsaved-changes). To leave out the File menu, set
+`has_file_menu = False` on the `MainView`.
+
+A `PickFileAction` is a menu or toolbar action that picks a file for the app to read (not a
+study). `extensions` names the types that it offers, for example
+`{"Markdown": (".md",)}`. `file_picked` emits the path of the file. On the web, the browser
+uploads the file. The path is then a copy, which is deleted once the callbacks have run.
+
+[`src/examples/markdownviewer.py`](../../src/examples/markdownviewer.py) has no File menu. It
+opens Markdown files with a [file path input](file-and-folder-paths.md#file-path-input) instead of a
+`PickFileAction`.

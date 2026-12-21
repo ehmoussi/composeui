@@ -2,7 +2,7 @@
 
 A `MeshView` shows a 3D mesh that the user rotates, pans and zooms, for example the mesh of a
 part before a simulation, with the groups where it is fixed and where a load applies. For a
-diagram in the plane, use a [`DrawingView`](widgets.md#drawing).
+diagram in the plane, use a [`DrawingView`](showing-results.md#drawing).
 
 These sections cover the mesh and its groups, the view's camera, the fields that color the mesh,
 and what each backend draws.

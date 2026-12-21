@@ -168,18 +168,18 @@ def _documented_examples(card: str) -> list[Example]:
     direct = {
         "form-feedback": ("building-views", "Building views", "PipeMainView"),
         "label": ("widgets", "Label", "summary"),
-        "file-drop-area": ("widgets", "Files dropped on an area", "NewStudyView"),
-        "download": ("widgets", "Download", "ResultsView"),
-        "parsed-input": ("widgets", "Text read by the app", "LimitsForm"),
-        "date-range": ("widgets", "Date range", "days"),
-        "multiple-choices": ("widgets", "Choices of several values", "filters"),
-        "file-path": ("widgets", "File path input", "DataForm"),
-        "folder-path": ("widgets", "Folder path input", "OutputForm"),
-        "save-path": ("widgets", "Save path input", "ReportForm"),
-        "decimal-slider": ("widgets", "Decimal slider", "opacity"),
-        "integer-range": ("widgets", "Range slider", "hours"),
-        "decimal-range": ("widgets", "Range slider", "distance"),
-        "metric": ("widgets", "Metric", "metric"),
+        "file-drop-area": ("file-upload", "Files dropped on an area", "NewStudyView"),
+        "download": ("download", "Download", "ResultsView"),
+        "parsed-input": ("text-number-and-date-fields", "Text read by the app", "LimitsForm"),
+        "date-range": ("text-number-and-date-fields", "Date range", "days"),
+        "multiple-choices": ("choices", "Choices of several values", "filters"),
+        "file-path": ("file-and-folder-paths", "File path input", "DataForm"),
+        "folder-path": ("file-and-folder-paths", "Folder path input", "OutputForm"),
+        "save-path": ("file-and-folder-paths", "Save path input", "ReportForm"),
+        "decimal-slider": ("text-number-and-date-fields", "Decimal slider", "opacity"),
+        "integer-range": ("text-number-and-date-fields", "Range slider", "hours"),
+        "decimal-range": ("text-number-and-date-fields", "Range slider", "distance"),
+        "metric": ("showing-results", "Metric", "metric"),
         "grouped-bars": ("charts", "Kinds of chart", "orders"),
         "stacked-bars": ("charts", "Stacked bars", "energy"),
         "horizontal-bars": ("charts", "Horizontal bars", "languages"),
@@ -193,9 +193,9 @@ def _documented_examples(card: str) -> list[Example]:
         "pie": ("charts", "Pie charts", "expenses"),
         "heatmap": ("charts", "Heatmaps", "pickups"),
         "toolbar": ("organizing-the-window", "Toolbars", "AppMainView"),
-        "drawing": ("widgets", "Drawing", "BeamMainView"),
-        "console": ("widgets", "Console", "main_view"),
-        "image": ("widgets", "Image", "ReportMainView"),
+        "drawing": ("showing-results", "Drawing", "BeamMainView"),
+        "console": ("text-editor-and-console", "Console", "main_view"),
+        "image": ("showing-results", "Image", "ReportMainView"),
         "color-legend": ("tables", "A color legend", "ResultsView"),
     }
     dialog_target = "dialog[open] .modal-box"
@@ -252,7 +252,7 @@ def _documented_examples(card: str) -> list[Example]:
         Example("log-message", guide.log_message, backends=("web",), web_target=card),
         Example(
             "switch",
-            partial(guide.sample, "widgets", "Switch", "main_view"),
+            partial(guide.sample, "choices", "Switch", "main_view"),
             backends=("web",),
             web_target=card,
         ),
@@ -279,7 +279,11 @@ def _documented_examples(card: str) -> list[Example]:
         Example(
             "text-editor",
             partial(
-                guide.sample, "widgets", "Text editor", "StudyView", setup=guide.editor_contents
+                guide.sample,
+                "text-editor-and-console",
+                "Text editor",
+                "StudyView",
+                setup=guide.editor_contents,
             ),
             backends=("qt", "web"),
             window=(700, 580),
@@ -288,7 +292,11 @@ def _documented_examples(card: str) -> list[Example]:
         Example(
             "relative-path",
             partial(
-                guide.sample, "widgets", "Relative paths", "MeshForm", setup=guide.relative_path
+                guide.sample,
+                "file-and-folder-paths",
+                "Relative paths",
+                "MeshForm",
+                setup=guide.relative_path,
             ),
             backends=("web",),
             web_target=card,
@@ -313,7 +321,7 @@ def _documented_examples(card: str) -> list[Example]:
         ),
         Example(
             "file-upload",
-            partial(guide.sample, "widgets", "File upload", "ExplorerView"),
+            partial(guide.sample, "file-upload", "File upload", "ExplorerView"),
             backends=("textual", "web"),
             terminal=(52, 8),
             web_target=card,
@@ -485,7 +493,7 @@ def _examples() -> list[Example]:
         ),
         Example(
             "searchable-choice",
-            partial(guide.sample, "widgets", "Drop-down list with a search", "GroupForm"),
+            partial(guide.sample, "choices", "Drop-down list with a search", "GroupForm"),
             backends=("web",),
             window=(650, 400),
             web_action=_open_choices,

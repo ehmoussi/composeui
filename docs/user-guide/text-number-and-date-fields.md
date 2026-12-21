@@ -1,0 +1,239 @@
+# Text, number, and date fields
+
+These fields take what a one-line text field can't: a long text, a number, a value in the app's own
+format, a date, or a number picked with a handle. [Forms](forms.md#forms-and-their-fields) lists
+every field.
+
+## Text area
+
+A `TextAreaView` takes several lines of text, for example a comment. Its `text` holds the
+lines, separated by `"\n"`. In a form, use `FormTextAreaView`.
+
+![A labeled text area holds two lines about a room](../images/widgets/FormTextAreaView-web.png)
+
+- **Enter** starts a new line. The field emits `editing_finished` when it loses the focus after
+  a change.
+- **Tab** goes to the next field, and does not go into the text.
+
+Qt shows a `QPlainTextEdit`, Textual a `TextArea`, and the web a `<textarea>`. Each one
+is four lines high.
+
+The comment of [`src/examples/pipeform.py`](../../src/examples/pipeform.py) is a text area.
+
+## Integer input
+
+An `IntInputView` takes a whole number between its `minimum` and `maximum`, for example
+an hour of the day. Its [`unit`](forms.md#a-numbers-unit) shows at its right, such as
+"h".
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![The number 12 has spin buttons beside it](../images/widgets/IntInputView-qt.png) | ![The number 12 appears in a terminal text field](../images/widgets/IntInputView-textual.png) | ![The number 12 appears in a browser field](../images/widgets/IntInputView-web.png) |
+
+- **Qt** shows a spin box, which keeps the number in range.
+- **The other backends** show a text field for digits. They do not refuse a number out of
+  range (Textual marks it), so validate the number.
+
+## Text read by the app
+
+A `ParsedInputView` takes a value that the user types in the app's own format, for example a
+memory typed as "4 GB" or "4096 MB". The app gives two functions:
+
+- **`parse`** reads a text into a value. It raises `ValueError` for a text that it can't read.
+- **`format`** writes a value as text. `parse` must read that text back.
+
+![The input displays a numeric value with its GB unit](../images/guide/parsed-input-web.png)
+
+```python
+from __future__ import annotations
+
+from typing import Optional
+
+import composeui as cui
+
+
+def memory_mb(text: str) -> int:
+    number, factor = text.strip().upper(), 1
+    if number.endswith("GB"):
+        number, factor = number[:-2], 1000
+    elif number.endswith("MB"):
+        number = number[:-2]
+    return int(number) * factor  # int() raises ValueError, e.g. for "4 XB"
+
+
+def memory_text(value: int) -> str:
+    return f"{value // 1000} GB" if value % 1000 == 0 else f"{value} MB"
+
+
+@cui.define_view
+class LimitsForm(cui.FormView):
+    memory: cui.FormParsedInputView[int] = cui.child(
+        cui.FormParsedInputView, label="Memory", parse=memory_mb, format=memory_text, value=4096
+    )
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.memory.set_validator(self._check_memory, self.memory.editing_finished)
+
+    def _check_memory(self) -> Optional[str]:
+        if self.memory.value is None:
+            return "Type a memory, e.g. 4 GB" if self.memory.text.strip() else "Required"
+        return None if self.memory.value >= 128 else "At least 128 MB"
+```
+
+The view keeps the `text` as the user types it. `value` is what `parse` reads from the text:
+`None` while the field is empty, or while `parse` can't read the text. Each read of `value`
+runs `parse` again, so keep `parse` quick. Set `value`, or give it when the view is built, and
+the field shows the text that `format` writes.
+
+When the user finishes editing, the field writes the value again with `format`: "4gb" becomes
+"4 GB". A text that `parse` can't read stays in the field, so the user sees what to fix. Check
+`value` with [a row's own check](forms.md#check-a-form), and `text` to tell an empty
+field from a text that the app can't read. The view has no `minimum` or `maximum`: check the
+range too.
+
+A study saves the `text`, not `value`, and reads `value` from it when it loads. Give `parse`
+and `format` when the view is built: they can't change after.
+
+Every backend shows a text field: a `QLineEdit` on Qt, an `Input` on Textual, and a text field
+on the web.
+
+## Date input
+
+A `DateInputView` takes a `datetime.date`, for example the first day of a booking, or no
+date (`None`).
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![A date field has a calendar button](../images/widgets/DateInputView-qt.png) | ![The date is typed in a terminal field](../images/widgets/DateInputView-textual.png) | ![A calendar icon sits at the end of the field](../images/widgets/DateInputView-web.png) |
+
+The user types the date in the format that `date_format` gives (`dd`, `MM`, `yyyy`).
+ISO 8601 is always understood. The catalogs translate `date_format` as text, so the format
+follows the main view's language: "MM/dd/yyyy" in English, "dd/MM/yyyy" in French.
+
+The user can also pick the date from a calendar beside the field:
+
+- **Qt** shows its own calendar. It names the months and days in the system's language.
+- **The web** shows [Cally](https://wicky.nillia.ms/cally/), in the colors of the theme and in
+  the page's language.
+- **Textual** shows ComposeUI's own calendar. It names the months and days with the view's
+  `month_names` and `day_names`.
+
+The calendar offers only the dates from `minimum` to `maximum`. But not every backend
+refuses a typed date out of range, so validate the date. `value_changed` reports the dates
+that the user enters.
+
+### Date range
+
+A `DateRangeInputView` takes a range of dates, for example the days of the trips to show. Its
+`value` is a pair: the first and the last day. Either can be `None`, for a range open on that
+side. It shows two date fields, each typed or picked as a [date input](#date-input)'s, named by
+`start_text` ("Start") and `end_text` ("End").
+
+![The first date is September 1, 2014, and the end date is empty](../images/guide/date-range-web.png)
+
+```python
+import datetime
+
+import composeui as cui
+
+days = cui.DateRangeInputView(
+    minimum=datetime.date(2014, 9, 1),
+    maximum=datetime.date(2014, 9, 30),
+    value=(datetime.date(2014, 9, 1), None),
+)
+# an end set before the start: the start moves to it
+first = datetime.date(2014, 8, 31)
+assert cui.DateRangeInputView.with_end(days.value, 1, first) == (first, first)
+```
+
+- **An end set past the other.** When the user types or picks a date past the other end, the
+  other end moves to it, as the user means the date set (`with_end`).
+- **In code.** A `value` that ends before it starts raises `ValueError`. `value_changed`
+  reports the user's changes only, with both ends.
+- **The limits.** As for a date input, the calendars offer only the dates from `minimum` to
+  `maximum`, but not every backend refuses a date typed out of them: validate the range.
+
+Qt shows two of its date fields, with a dash between them, as Textual does with its own. The
+web shows two daisyUI fields, each with its Cally calendar.
+
+## Slider
+
+A `SliderView` picks a whole number when the user drags a handle, for example a number of
+workers. The number goes from `minimum` to `maximum` by `step`. The handle stops only on a
+step. The value shows beside the track, so the row is no taller than the other rows.
+`value_changed` reports the user's moves. A drag reports its value once the handle rests for
+150 ms (`DRAG_REPORT_DELAY_MS`), and on release: the app's work on each step, such as a dashboard
+drawn again, would make the handle lag. A key or a click reports at once.
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![A track and a handle set 40 on Qt](../images/widgets/SliderView-qt.png) | ![A terminal slider displays the selected whole number](../images/widgets/SliderView-textual.png) | ![A filled track and a handle set 40 on the web](../images/widgets/SliderView-web.png) |
+
+Qt shows a horizontal `QSlider`, Textual ComposeUI's own slider, which the arrow keys
+move, and the web a range input.
+
+A slider takes at most 2,147,483,647 steps from `minimum` to `maximum`, as many as Qt's sliders
+count. A range of more steps raises `ValueError`. To widen a range that way, set a larger `step`
+first, then the new `maximum`. This applies to every slider, the range sliders too.
+
+The track is filled up to the handle. Set `is_filled` to `False` when the value is
+a position and not an amount, for example a balance from -1 to 1. The track then shows the same
+on both sides of the handle. On Qt, a style that never fills the track, such as `Windows`, looks
+the same with both values.
+
+A study saves `value`, `minimum`, `maximum`, and `step`, not `is_filled`. So a study opens with
+the range that it was saved with, even when the app sets the range from its data.
+
+### Decimal slider
+
+A `FloatSliderView` is a slider for a decimal number, for example an opacity from 0 to 1. It has
+the same fields and signal as a `SliderView`, as `float` values.
+
+![The opacity slider shows 0.5](../images/guide/decimal-slider-web.png)
+
+```python
+import composeui as cui
+
+opacity = cui.FloatSliderView(minimum=0.0, maximum=1.0, step=0.1, value=0.5)
+assert cui.FloatSliderView.value_at(3, opacity.minimum, opacity.step) == 0.3
+```
+
+The steps are exact: three steps of `0.1` give `0.3`, not `0.30000000000000004`. Every value shows
+with the same number of decimals: the larger of those of `step` and `minimum`. A `value` that is not
+on a step shows at its nearest step. A `nan` or infinite number raises `ValueError`.
+
+### Range slider
+
+A `RangeSliderView` picks a range of whole numbers with two handles, for example the hours
+to show. Its `value` is a pair, the low and the high end, from `minimum` to `maximum` by
+`step`. A `FloatRangeSliderView` does the same with decimal numbers, with the exact steps of a
+[decimal slider](#decimal-slider).
+
+| Whole number | Decimal |
+| --- | --- |
+| ![The range covers hour 8 to hour 18](../images/guide/integer-range-web.png) | ![The distance ranges from 2.5 to 12.0](../images/guide/decimal-range-web.png) |
+
+```python
+import composeui as cui
+
+hours = cui.RangeSliderView(minimum=0, maximum=23, value=(8, 18))
+distance = cui.FloatRangeSliderView(minimum=0.0, maximum=30.0, step=0.5, value=(2.5, 12.0))
+assert distance.value == (2.5, 12.0)
+```
+
+- **The handles.** A handle stops on the other: the two never cross. On one another, a press on
+  them takes the one that can move away from the end that they are near: the low one in the
+  upper half of the track. The ends show beside the track, as a slider's value does.
+  `value_changed` reports the user's moves, with both ends: a drag's once the handle rests, as a
+  [slider](#slider) does.
+- **In code.** A `value` whose low end is above its high end raises `ValueError`, as does a
+  decimal end that is not finite. Each end shows at its nearest step.
+- **The keys.** On Qt and Textual, a click moves the nearest handle, and the arrow keys move
+  the last one pressed, the low one at first. Home moves the low one to the start, and End the
+  high one to the end. On the web, each handle is a range input of its own, which the Tab key
+  reaches: its keys move it, End as far as the other handle.
+
+Qt paints the two handles on the style's groove, and Textual draws them on ComposeUI's own
+slider. The web stacks two range inputs on one track, named by `low_text` ("From") and
+`high_text` ("To").

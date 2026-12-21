@@ -244,7 +244,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   file too large to make first, it returns a `StreamContent(write)`: read the views in `content`,
   and give `write` only those values, as it runs later on its own thread. A test without a
   backend reads the files given in `main_view.downloads`.
-  See https://ehmoussi.github.io/composeui/user-guide/widgets.html#download
+  See https://ehmoussi.github.io/composeui/user-guide/download.html
 - **Pick a file on the server with `server_roots`** when the app needs the file where it is,
   not a copy: on the web, a file path input otherwise uploads a copy. The web lists only
   the files in those folders, and `path` is `None` for a path typed outside them: read
@@ -260,10 +260,10 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   copying the session's copy before it goes: give it to the file path input, or to
   `CellWidget.file_path(...)`. The web then saves the upload there, under a free name, and never
   deletes it.
-  See https://ehmoussi.github.io/composeui/user-guide/widgets.html#files-on-the-server
+  See https://ehmoussi.github.io/composeui/user-guide/file-and-folder-paths.html#files-on-the-server
 - **Read a relative path from the study's folder with `base_folder`**, not the process's
   working folder: `path` reads the text from it, and a path picked inside it stays relative.
-  See https://ehmoussi.github.io/composeui/user-guide/widgets.html#relative-paths
+  See https://ehmoussi.github.io/composeui/user-guide/file-and-folder-paths.html#relative-paths
 - **Pick a path by the row's kind with `CellWidget.path_by(kind_column, editors)`**, when
   one column holds files to read, folders, and files to write: `editors` maps the kind
   column's text to `CellWidget.file_path`, `folder_path`, or `save_path`, and the cell's
@@ -442,7 +442,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `shapes` list of `LineShape`, `PolylineShape`, `PolygonShape`, `CircleShape`, `ArrowShape`,
   `DimensionShape`, and `TextShape` to redraw it. Its y axis goes up. Set `bounds` when a shape
   moves, so that the scale stays the same.
-  See https://ehmoussi.github.io/composeui/user-guide/widgets.html#drawing
+  See https://ehmoussi.github.io/composeui/user-guide/showing-results.html#drawing
 - **Use `MapView` for geographic points**, not `ChartView`: `MapPoint(latitude=...,
   longitude=...)`, or `MapMarker(..., value=..., radius=..., text=...)`. `color_scale` colors
   each `value`, and a legend shows the scale. `radius` is in pixels. `text` shows on hover, as

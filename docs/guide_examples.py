@@ -94,7 +94,7 @@ def log_message() -> views.MainView:
     """Show the warning from the log message example."""
     log = views.LogView()
     return sample(
-        "widgets",
+        "showing-results",
         "Log message",
         "log",
         context={"main_view": types.SimpleNamespace(import_log=log), "log": log},

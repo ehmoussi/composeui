@@ -131,7 +131,7 @@ main_view.jobs.wait()  # Only for a main view with no toolkit; apps use their ev
 In the [function of a job](#running-work-in-threads), `job.run_process(command)` runs a program,
 such as a solver, and waits for it to exit. It returns the exit code of the program. Canceling the
 job stops the program. To show the output of the program, pass `on_output=job.report_progress`,
-and append each value to a [`ConsoleView`](widgets.md#console).
+and append each value to a [`ConsoleView`](text-editor-and-console.md#console).
 
 This app runs a small solver, a Python script that prints its residuals. For your program, replace
 the list that `run_process` gets with its command, such as `["my_solver", "case.inp"]`:

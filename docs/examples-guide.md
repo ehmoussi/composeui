@@ -335,9 +335,9 @@ with a memory limit.
 | --- | --- | --- |
 | ![Data explorer on the web](images/dataexplorer-web.png) | ![Data explorer on Qt](images/dataexplorer-qt.png) | ![Data explorer on Textual](images/dataexplorer-textual.png) |
 
-It shows a [drop area](user-guide/widgets.md#file-upload), a
+It shows a [drop area](user-guide/file-upload.md), a
 [reusable task](user-guide/threads.md#reusable-loading-tasks) that a new file replaces,
-[metrics](user-guide/widgets.md#metric), [tabs](user-guide/organizing-the-window.md#tabs),
+[metrics](user-guide/showing-results.md#metric), [tabs](user-guide/organizing-the-window.md#tabs),
 [a frame in a table](user-guide/dashboards.md#a-frame-in-a-table) with its
 [colored columns](user-guide/tables.md#colored-columns) and
 [Export CSV](user-guide/tables.md#cells-selection-copy-and-export), a
@@ -497,8 +497,8 @@ It shows:
   session, with a [repeating task](user-guide/threads.md#repeat-a-task). Each session asks the
   service for the last reading every 15 seconds. The session changes its views only when the
   reading, the alarms or a read error change.
-- [metrics](user-guide/widgets.md#metric) with their change since the previous reading. Fewer
-  empty or full stations is better: their rise shows red.
+- [metrics](user-guide/showing-results.md#metric) with their change since the previous reading.
+  Fewer empty or full stations is better: their rise shows red.
 - a [map](user-guide/maps.md) of the stations in alarm, drawn again at each reading, beside a
   chart of the bikes available. Textual has no map: it leaves it out.
 - two [tabs](user-guide/organizing-the-window.md#tabs). The "Alarms" tab shows in its badge
@@ -581,7 +581,7 @@ sets the first values of both tabs and keeps the results.
    [`add_validator`](user-guide/forms.md#check-a-form): the fins must fit on the base. The
    app refuses to start a study with `refusing`, which shows the reason in a
    [notification](user-guide/main-view.md#notifications).
-2. Draw the section with a [drawing](user-guide/widgets.md#drawing), which a
+2. Draw the section with a [drawing](user-guide/showing-results.md#drawing), which a
    [reactive method](user-guide/reactive-methods.md) makes again when the form changes.
 3. Set what varies in a record table, with
    [check boxes and comboboxes in its cells](user-guide/tables.md#widgets-in-cells). Another
@@ -594,7 +594,7 @@ sets the first values of both tabs and keeps the results.
 5. Draw the curves with a [reference line](user-guide/charts.md#reference-lines), the grid as a
    [heatmap](user-guide/charts.md#heatmaps), and the draws as a
    [histogram](user-guide/charts.md#histograms).
-6. Build the report's [download](user-guide/widgets.md#download) in a job, with the chart as an
+6. Build the report's [download](user-guide/download.md) in a job, with the chart as an
    [image](user-guide/charts.md#report-images).
 
 The [model tests](../tests/test_heatsink_thermal.py) compare the model with the formula of a thin
@@ -656,7 +656,7 @@ computation of many hours, use a tool that runs programs apart from the app, suc
 The app shows how to:
 
 1. [Run an external program](user-guide/threads.md#run-an-external-program) in a task, with its
-   output in a [console](user-guide/widgets.md#console).
+   output in a [console](user-guide/text-editor-and-console.md#console).
 2. Read the residuals in the output, whose text can end in the middle of a line, and draw them on a
    [log axis](user-guide/charts.md#axes).
 3. [Disable the form](user-guide/threads.md#disable-views-while-a-task-runs) during a run, stop the
@@ -729,7 +729,7 @@ The app shows how to:
 4. Magnify the [deformation](user-guide/meshes.md#deformation) with a slider.
 5. Set the camera to a [preset view](user-guide/meshes.md#camera-groups-and-edges) with buttons, and
    save the [image of the view](user-guide/meshes.md#the-image-of-the-view).
-6. Take the user's own file with a [file upload](user-guide/widgets.md#file-upload), and show in
+6. Take the user's own file with a [file upload](user-guide/file-upload.md), and show in
    place of the mesh why a file can't be read, with the task's `show_state`.
 
 The [tests](../tests/test_heatsink_results.py) compare a fin's curve with the model, and its growth
@@ -763,7 +763,7 @@ It shows:
 - checks on a row, such as the name, and across rows, such as a main pipe that must
   fit the incident pipe.
 - three [pages](user-guide/organizing-the-window.md#pages): Inputs, Results (a read-only table of
-  the dimensions), and Help (a [Markdown](user-guide/widgets.md#markdown) page).
+  the dimensions), and Help (a [Markdown](user-guide/showing-results.md#markdown) page).
 - a Pipe menu, whose Reset Dimensions asks for a
   [confirmation](user-guide/organizing-the-window.md#dialogs) first.
 - the File menu, which saves and loads the study as a `.pipe` file.
@@ -792,12 +792,12 @@ On the web:
 
 It shows:
 
-- a [Markdown view](user-guide/widgets.md#markdown).
+- a [Markdown view](user-guide/showing-results.md#markdown).
 - an [option of the app's own](user-guide/main-view.md#command-line-options-of-your-own):
   `--markdown`, beside the options of the backend.
-- a [file path input](user-guide/widgets.md#file-path-input) at the top: the user types the path of
-  a file, or picks the file with the "…" button. On the web, the browser uploads it. The
-  reload button reads the file again, for example after the user edits it.
+- a [file path input](user-guide/file-and-folder-paths.md#file-path-input) at the top: the user
+  types the path of a file, or picks the file with the "…" button. On the web, the browser uploads
+  it. The reload button reads the file again, for example after the user edits it.
 - a [notification](user-guide/main-view.md#notifications) that says why a file can't be read.
 - an app without studies: `has_file_menu = False` leaves out the File menu.
 
@@ -830,12 +830,12 @@ It shows:
   row's path picks a file, a folder, or a file to write, as its kind says. When the user
   changes the kind, the button follows. An output file may not exist yet, and picking one
   that exists asks first.
-- [relative paths](user-guide/widgets.md#relative-paths): the paths start from the study's
-  folder, `--study`, whatever folder the app started in. The line under the table shows
+- [relative paths](user-guide/file-and-folder-paths.md#relative-paths): the paths start from the
+  study's folder, `--study`, whatever folder the app started in. The line under the table shows
   where the selected row's path leads (`cell_widgets[PATH].for_row(cells).path(text)`).
 - on the web, the "…" button lists the study's folder: its `server_roots`.
 - "Save summary" writes the table's rows to the text file of the
-  [save path input](user-guide/widgets.md#save-path-input) beside it. Over a file that
+  [save path input](user-guide/file-and-folder-paths.md#save-path-input) beside it. Over a file that
   exists, [`write_file`](user-guide/organizing-the-window.md#replacing-a-file) asks first,
   unless the user already agreed in the field's "…" picker. A
   [notification](user-guide/main-view.md#notifications) says why the file can't be written.
@@ -865,12 +865,13 @@ It shows:
 - [jobs](user-guide/threads.md): each task is a function that
   runs in a thread and never touches a view. Its job emits the status of the task on the main
   thread, where the views show it. A button cancels the jobs.
-- a configuration form with an [integer input](user-guide/widgets.md#integer-input) and a
-  [slider](user-guide/widgets.md#slider).
+- a configuration form with an
+  [integer input](user-guide/text-number-and-date-fields.md#integer-input) and a
+  [slider](user-guide/text-number-and-date-fields.md#slider).
 - a [progress bar](user-guide/widgets.md#progress-bar) of the tasks done. A study doesn't save
   the bar: a callback of `loaded` counts it again from the metrics, which a study saves.
-- [metrics](user-guide/widgets.md#metric) that count the tasks. Once a run is over, they show how
-  each count changed since the last run. More failed tasks shows red.
+- [metrics](user-guide/showing-results.md#metric) that count the tasks. Once a run is over, they
+  show how each count changed since the last run. More failed tasks shows red.
 - a [step chart](user-guide/charts.md#colors-fill-steps-and-height) of the tasks running over the
   time of the run.
 - an [expander](user-guide/widgets.md#expander) with the table of the tasks, which collapses to
@@ -964,7 +965,8 @@ It shows:
   [Apply button](user-guide/organizing-the-window.md#buttons-and-checks-of-a-dialog) saves the
   pipe, says so in the dialog, and leaves the dialog open. The dialog checks that no other pipe has
   the name, and shows why the database refuses a pipe.
-- a [date input](user-guide/widgets.md#date-input) for the installation date of a pipe.
+- a [date input](user-guide/text-number-and-date-fields.md#date-input) for the installation date of
+  a pipe.
 - studies saved as a `.pipes` file with the views and the database. A study saved before
   pipes had an installation date gets the column, empty, when it opens, through a
   migration (`CatalogueDatabase.migrations`).
@@ -1082,22 +1084,24 @@ It shows:
 
 - a [sidebar](user-guide/organizing-the-window.md#sidebar) of
   [filters of the frame's columns](user-guide/dashboards.md#filters-of-a-frames-columns): a
-  [multi-combobox](user-guide/widgets.md#choices-of-several-values) of the bases, a
-  [date range](user-guide/widgets.md#date-range) of the days, and a
-  [range slider](user-guide/widgets.md#range-slider) of the hours. `fill_filters` gives them
-  their values from the whole frame, and `filtered` gives the rows that they keep.
+  [multi-combobox](user-guide/choices.md#choices-of-several-values) of the bases, a
+  [date range](user-guide/text-number-and-date-fields.md#date-range) of the days, and a
+  [range slider](user-guide/text-number-and-date-fields.md#range-slider) of the hours.
+  `fill_filters` gives them their values from the whole frame, and `filtered` gives the rows that
+  they keep.
 - a [loading task](user-guide/threads.md#reusable-loading-tasks) that reads the CSV file once
   for every session ([shared data](user-guide/threads.md#data-shared-by-the-sessions)), and
   two [reactive methods](user-guide/reactive-methods.md) that read its result: one fills the
   filters, the other shows the rows that they keep.
-- a row of [metrics](user-guide/widgets.md#metric): the pickups, the bases, and the busiest hour.
+- a row of [metrics](user-guide/showing-results.md#metric): the pickups, the bases, and the busiest
+  hour.
 - a [bar chart](user-guide/charts.md#kinds-of-chart) of the pickups by hour, which
   [`counts_of`](user-guide/dashboards.md#counts-for-a-bar-chart) counts.
 - a [map](user-guide/maps.md) of at most 10,000 of the pickups, on Qt and the web.
 - a [large table](user-guide/tables.md#a-large-table) of the rows, which
   [`show_frame`](user-guide/dashboards.md#a-frame-in-a-table) shows. Its filter bar offers every
   column.
-- a [download](user-guide/widgets.md#download) of the rows as CSV, which
+- a [download](user-guide/download.md) of the rows as CSV, which
   [`frame_content`](user-guide/dashboards.md#download-a-frame) writes as the user receives it.
 
 ## Uber pickups
@@ -1144,9 +1148,9 @@ It shows:
   vertical [reference line](user-guide/charts.md#reference-lines) marks the slider's hour.
   The counts do not change with the slider.
 - a [sidebar](user-guide/organizing-the-window.md#sidebar) of filters: a check box, and a
-  [slider](user-guide/widgets.md#slider) of the hour, 11 at the start. The slider is a
-  [form row](user-guide/forms.md#forms-and-their-fields) with its label, straight
-  in the sidebar, without a form around it.
+  [slider](user-guide/text-number-and-date-fields.md#slider) of the hour, 11 at the start. The
+  slider is a [form row](user-guide/forms.md#forms-and-their-fields) with its label, straight in the
+  sidebar, without a form around it.
 - a [map](user-guide/maps.md) of the pickups of the slider's hour, on Qt and the web. The
   map shows at most 10,000 of them, sampled in the order of the rows. A move of the slider
   queries the saved rows again for the map only, in a task that
@@ -1236,11 +1240,11 @@ On the web:
 
 It shows:
 
-- an [image](user-guide/widgets.md#image) from a file: a logo, with a `height`.
-- an [image](user-guide/widgets.md#image) of a Matplotlib figure, with `show_figure`. Textual
-  shows each image's description, unless it can
-  [draw the image in pixels](user-guide/widgets.md#image).
-- a [slider](user-guide/widgets.md#slider) that starts a
+- an [image](user-guide/showing-results.md#image) from a file: a logo, with a `height`.
+- an [image](user-guide/showing-results.md#image) of a Matplotlib figure, with `show_figure`.
+  Textual shows each image's description, unless it can
+  [draw the image in pixels](user-guide/showing-results.md#image).
+- a [slider](user-guide/text-number-and-date-fields.md#slider) that starts a
   [task](user-guide/threads.md#reusable-loading-tasks) with `start_latest`, so only the latest
   value shows.
 - `MainView.loaded`, which draws the figure again after a study opens, as a study does not save

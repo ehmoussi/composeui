@@ -27,7 +27,7 @@ A row's `label` is one of these:
 - **A text, such as `"Name"`.** The label shows before the field. An empty text `""` keeps the
   label's place: on Qt, the field lines up with the fields of the other rows.
 - **A `FormLabel`, for a label with help.** `FormLabel("Name", help="As on the door")` shows
-  a "?" button beside the label (see [Help on a form row](widgets.md#help-on-a-form-row)). Help
+  a "?" button beside the label (see [Help on a form row](#help-on-a-form-row)). Help
   needs a label to show beside: a row without a label has no help.
 
 Code can change `label` at any time, for example from `None` to a text.
@@ -37,26 +37,26 @@ The fields:
 | Field | Its value | What the user does |
 | --- | --- | --- |
 | `InputView` | `text` | Types a line of text |
-| `TextAreaView` | `text`, with its lines (see [Text area](widgets.md#text-area)) | Types several lines of text |
+| `TextAreaView` | `text`, with its lines (see [Text area](text-number-and-date-fields.md#text-area)) | Types several lines of text |
 | `FloatInputView` | `value`, a `float` or `None`, from `minimum` to `maximum`, with `decimals` and a [`unit`](#a-numbers-unit) | Types a decimal number |
-| `IntInputView` | `value`, an `int` or `None`, with a [`unit`](#a-numbers-unit) (see [Integer input](widgets.md#integer-input)) | Types a whole number |
-| `ParsedInputView` | `value`, read from `text` by the app's `parse` (see [Text read by the app](widgets.md#text-read-by-the-app)) | Types a value in the app's format, such as "4 GB" |
-| `DateInputView` | `value`, a `datetime.date` or `None` (see [Date input](widgets.md#date-input)) | Types or picks a date |
-| `DateRangeInputView` | `value`, a pair of dates, either `None` (see [Date range](widgets.md#date-range)) | Types or picks the first and the last day |
-| `FilePathInputView` | `text`, and `path` (see [File path input](widgets.md#file-path-input)) | Types or picks a file |
-| `FolderPathInputView` | `text`, and `path` (see [Folder path input](widgets.md#folder-path-input)) | Types or picks a folder |
-| `SavePathInputView` | `text`, and `path` (see [Save path input](widgets.md#save-path-input)) | Types or picks a file to save |
+| `IntInputView` | `value`, an `int` or `None`, with a [`unit`](#a-numbers-unit) (see [Integer input](text-number-and-date-fields.md#integer-input)) | Types a whole number |
+| `ParsedInputView` | `value`, read from `text` by the app's `parse` (see [Text read by the app](text-number-and-date-fields.md#text-read-by-the-app)) | Types a value in the app's format, such as "4 GB" |
+| `DateInputView` | `value`, a `datetime.date` or `None` (see [Date input](text-number-and-date-fields.md#date-input)) | Types or picks a date |
+| `DateRangeInputView` | `value`, a pair of dates, either `None` (see [Date range](text-number-and-date-fields.md#date-range)) | Types or picks the first and the last day |
+| `FilePathInputView` | `text`, and `path` (see [File path input](file-and-folder-paths.md#file-path-input)) | Types or picks a file |
+| `FolderPathInputView` | `text`, and `path` (see [Folder path input](file-and-folder-paths.md#folder-path-input)) | Types or picks a folder |
+| `SavePathInputView` | `text`, and `path` (see [Save path input](file-and-folder-paths.md#save-path-input)) | Types or picks a file to save |
 | `CheckBoxView` | `is_checked`, with its `text` beside the box | Checks or unchecks the box (`toggled`) |
-| `SwitchView` | `is_checked`, with its `text` beside the switch (see [Switch](widgets.md#switch)) | Turns the switch on or off (`toggled`) |
+| `SwitchView` | `is_checked`, with its `text` beside the switch (see [Switch](choices.md#switch)) | Turns the switch on or off (`toggled`) |
 | `RadioGroupView` | `value`, one of `values` (see [Choices in a row or a column](#choices-in-a-row-or-a-column)) | Picks one of a few choices |
-| `ComboBoxView` | `value`, one of `values` (see [Drop-down list with a search](widgets.md#drop-down-list-with-a-search)) | Picks one choice in a drop-down list |
-| `CheckListView` | `selected`, some of `values` (see [Choices of several values](widgets.md#choices-of-several-values)) | Checks several choices in a list |
+| `ComboBoxView` | `value`, one of `values` (see [Drop-down list with a search](choices.md#drop-down-list-with-a-search)) | Picks one choice in a drop-down list |
+| `CheckListView` | `selected`, some of `values` (see [Choices of several values](choices.md#choices-of-several-values)) | Checks several choices in a list |
 | `MultiComboBoxView` | `selected`, some of `values` | Checks several choices in a drop-down list |
-| `SliderView` | `value`, from `minimum` to `maximum` by `step` (see [Slider](widgets.md#slider)) | Drags a handle |
-| `FloatSliderView` | `value`, a decimal number from `minimum` to `maximum` by `step` (see [Decimal slider](widgets.md#decimal-slider)) | Drags a handle |
-| `RangeSliderView` | `value`, a pair of ends from `minimum` to `maximum` by `step` (see [Range slider](widgets.md#range-slider)) | Drags two handles |
+| `SliderView` | `value`, from `minimum` to `maximum` by `step` (see [Slider](text-number-and-date-fields.md#slider)) | Drags a handle |
+| `FloatSliderView` | `value`, a decimal number from `minimum` to `maximum` by `step` (see [Decimal slider](text-number-and-date-fields.md#decimal-slider)) | Drags a handle |
+| `RangeSliderView` | `value`, a pair of ends from `minimum` to `maximum` by `step` (see [Range slider](text-number-and-date-fields.md#range-slider)) | Drags two handles |
 | `FloatRangeSliderView` | `value`, a pair of decimal ends | Drags two handles |
-| `FileUploadView` | `files`, which the study does not save (see [File upload](widgets.md#file-upload)) | Gives the app a file (`uploaded`) |
+| `FileUploadView` | `files`, which the study does not save (see [File upload](file-upload.md)) | Gives the app a file (`uploaded`) |
 
 Each field has its row view, for example `FormFloatInputView`, or `FormDateInputView` for a
 date. The [widget catalog](../widgets.md#form-rows) lists every row view.
@@ -98,6 +98,29 @@ rows only.
   example the result of a form. A [notification](main-view.md#notifications) shows an error above
   the page until the user closes it.
 
+### Help on a form row
+
+The help of a row says what to enter. Give the row a `FormLabel` with its `help` as `label`.
+A "?" button beside the label shows it. A click, a tap, or the keyboard opens it. Textual
+shows the help as a hint under the label.
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class RoomForm(cui.FormView):
+    name: cui.FormInputView = cui.child(
+        cui.FormInputView, label=cui.FormLabel("Room name", help="Use the name on the room's door.")
+    )
+```
+
+The "?" button's name for screen readers is `help_button_text`, "Help" by default. A
+`FormLabel` doesn't change: to change the help, give the row a new one. A row without help
+takes its label as a text, such as `label="Room name"`.
+
+![The help button reveals a hint beside the room name field](../images/guide/form-help-web.png)
+
 ### A number's unit
 
 A `FloatInputView` or an `IntInputView` shows its `unit` in the field, at its right, such as
@@ -132,7 +155,7 @@ class AntennaForm(cui.FormView):
   until the field is wider.
 
 To read a value with its unit, such as "4 GB" or "4096 MB", use a
-[`ParsedInputView`](widgets.md#text-read-by-the-app).
+[`ParsedInputView`](text-number-and-date-fields.md#text-read-by-the-app).
 
 ### Choices in a row or a column
 

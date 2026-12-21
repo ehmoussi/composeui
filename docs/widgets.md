@@ -2,7 +2,7 @@
 
 This catalog lists each view that a backend renders, grouped by family.
 Each name links to its [API reference](api/view.md). The
-[user guide](user-guide/widgets.md) shows how to use them. Select a screenshot to see it at
+[user guide](user-guide.md) shows how to use them. Select a screenshot to see it at
 full size. A check mark (✓) means the backend supports the view and a screenshot is pending.
 A dash (—) means the backend has no renderer for the view.
 Textual shows window menu shortcuts in the footer.
