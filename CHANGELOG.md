@@ -38,6 +38,10 @@ backends' modules included, can change in any release without an entry here.
 - `TextEditorView.height` sets the height of a text editor's text, in pixels, on every backend,
   as `ConsoleView.height` does for a console. An editor that fills the window or is enlarged
   takes the room it gets.
+- New, Open and Exit can ask before they stop a long calculation: build its task with
+  `asks_before_close=True`, on `Jobs.task` or `View.build_task`. The main view's `stop_run` dialog
+  asks "A calculation is running. Stop it?", also when the user closes a Qt or Textual app without a
+  File menu. When the study has unsaved changes too, one question asks about both.
 - `Application` starts the app's services in a `with` block, for a test, which has no `run`:
   `with Application(..., services=[...]) as app:`. `running_services(...)`, from
   `composeui.core.services`, starts services for the jobs of a main view that no app built, such

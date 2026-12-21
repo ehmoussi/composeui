@@ -57,6 +57,8 @@ if TYPE_CHECKING:
     from textual.pilot import Pilot
     from textual.widget import Widget
 
+    from composeui.core.jobs import Job
+
 #: seconds before a test gives up waiting for a job's thread
 _TIMEOUT = 10.0
 
@@ -857,6 +859,38 @@ async def test_ctrl_q_quits_through_the_exit_action() -> None:
 
     assert exits == [None]
     assert app.return_code == 0
+
+
+@pytest.mark.asyncio
+async def test_ctrl_q_asks_before_it_stops_a_calculation_without_a_file_menu() -> None:
+    view = HelpViewerMainView()
+    release = threading.Event()
+
+    def solve(_job: Job[None]) -> None:
+        assert release.wait(_TIMEOUT)
+
+    solver = view.jobs.task(solve, asks_before_close=True)
+    view.render(RendererType.TEXTUAL)
+    app = _app_of(view)
+    try:
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            solver.start()
+            await pilot.press("ctrl+q")
+            await _wait_until(pilot, lambda: isinstance(app.screen, ComposeDialog))
+            assert app.is_running
+            assert solver.is_running
+            screen = app.screen
+            assert isinstance(screen, ComposeDialog)
+            over = threading.Event()
+            view.jobs.after_workers(over.set)
+            await _click_laid_out(pilot, screen.accept_button)
+            await _wait_until(pilot, lambda: app.return_code is not None)  # exited
+            assert not solver.is_running
+            release.set()
+            assert await asyncio.to_thread(over.wait, _TIMEOUT)  # the thread that the exit left
+    finally:
+        release.set()
 
 
 @pytest.mark.asyncio

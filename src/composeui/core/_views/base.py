@@ -839,7 +839,7 @@ class View:
                 object.__setattr__(self, f.name, _fixed(value, f"{type(self).__name__}.{f.name}"))
         self.retranslate()
 
-    def build_task(
+    def build_task(  # noqa: PLR0913 (the options of a task, each by its name)
         self,
         work: Callable[Concatenate[Job[R, ProgressT], P], R],
         *,
@@ -847,6 +847,7 @@ class View:
         every: float | None = None,
         backoff: float = 2.0,
         max_wait: float | None = None,
+        asks_before_close: bool = False,
     ) -> Task[R, P, ProgressT]:
         """Build a reusable task for `work`, run by the jobs of this view's main view.
 
@@ -854,12 +855,19 @@ class View:
         main view holds this view: once the main view is built, or a list builds the row.
         `debounce` is the seconds `Task.start_latest` waits for a newer call. With `every`,
         the task repeats its runs, `every` seconds apart, with `backoff` and `max_wait` after
-        failures (see `Task`).
+        failures (see `Task`). With `asks_before_close`, New, Open and Exit ask before they
+        stop a run.
         """
         _check_main_thread("View.build_task")
         jobs = None if self._task_jobs is None else self._task_jobs()
         task: Task[R, P, ProgressT] = Task(
-            None, work, debounce=debounce, every=every, backoff=backoff, max_wait=max_wait
+            None,
+            work,
+            debounce=debounce,
+            every=every,
+            backoff=backoff,
+            max_wait=max_wait,
+            asks_before_close=asks_before_close,
         )
         if jobs is not None:
             jobs._adopt(task)  # noqa: SLF001 (shared task lifecycle)

@@ -64,6 +64,7 @@ from composeui.core._views.dialogs import (
     DiscardChangesDialogView,
     ReplaceFileDialogView,
     RestoreWorkDialogView,
+    StopRunDialogView,
 )
 from composeui.core._views.files import (
     DownloadedFile,
@@ -85,7 +86,7 @@ from composeui.core.client import (
     current_user,
     launch,
 )
-from composeui.core.jobs import Jobs, _check_main_thread
+from composeui.core.jobs import Job, Jobs, Task, _check_main_thread
 from composeui.core.model import InvalidStateError, Model
 from composeui.core.reactivity import (
     batch,
@@ -694,6 +695,8 @@ class MainView(View):
     replace_file: ReplaceFileDialogView = attrs.Factory(ReplaceFileDialogView)
     #: the question before New, Open or Exit loses unsaved changes (`ask_discard_changes`)
     discard_changes: DiscardChangesDialogView = attrs.Factory(DiscardChangesDialogView)
+    #: the question before New, Open or Exit stops a run of a task that `asks_before_close`
+    stop_run: StopRunDialogView = attrs.Factory(StopRunDialogView)
     #: the question as the app starts after a crash, about the work its autosave kept
     restore_work: RestoreWorkDialogView = attrs.Factory(RestoreWorkDialogView)
     #: the study as last saved, opened or started (`_mark_saved`): its views' digest and the
@@ -1394,17 +1397,62 @@ class MainView(View):
             self.notify(failed.format(name=name, error=error), LogType.ERROR)
 
     def ask_discard_changes(self, proceed: Callable[[], object]) -> None:
-        """Call `proceed()` now if the study has no unsaved changes, else once the user agrees.
+        """Call `proceed()` now if it loses nothing, else once the user agrees.
 
-        New, Open and Exit ask through the `discard_changes` dialog; Cancel leaves the study
-        as it is. An app asks too before it replaces the study its own way. Without a File
-        menu (`has_file_menu`), the user can't save, so it never asks.
+        New, Open and Exit ask before they discard the study's unsaved changes, and before
+        they stop a run of a task built with `asks_before_close`; Cancel leaves the study and
+        the run as they are. An app asks too before it replaces the study its own way.
+        Without a File menu (`has_file_menu`), the user can't save, so it asks about a run only.
         """
-        if not self.has_file_menu or not self.has_unsaved_changes():
-            self.discard_changes.forget()  # a question still open is about other changes
+        self._ask_before_loss(proceed)
+
+    def _loses_changes(self) -> bool:
+        """Tell whether New, Open or Exit now would lose changes that the user can save."""
+        return self.has_file_menu and self.has_unsaved_changes()
+
+    def _loses_work(self) -> bool:
+        """Tell whether `ask_discard_changes` would ask now."""
+        return bool(self.jobs._runs_to_ask_about()) or self._loses_changes()  # noqa: SLF001 (only the main view's questions ask)
+
+    def _ask_before_loss(
+        self,
+        proceed: Callable[[], object],
+        *,
+        stopped: tuple[Task[Any, ..., Any], ...] = (),
+        asked: tuple[Job[Any, Any], ...] = (),
+        discarded: tuple[str, int] | None = None,
+    ) -> None:
+        """Call `proceed()` if it loses only what the user agreed to lose, else ask.
+
+        The user agreed to stop the runs of `stopped`, and to discard the study's changes at its
+        mark `discarded`. What changed since the last question is read again at its answer: a
+        run that it was about (`asked`) can have ended, and its result be in the study.
+        """
+        running = self.jobs._runs_to_ask_about()  # noqa: SLF001 (only the main view's questions ask)
+        loses_run = any(task not in stopped for task in running)
+        loses_changes = self._loses_changes()
+        if loses_changes and discarded is not None:
+            has_ended = any(job not in running.values() for job in asked)
+            loses_changes = has_ended and self._study_mark() != discarded
+        # one question at a time: one still open is about other work
+        if not loses_run:
+            self.stop_run.forget()
+        if loses_run or not loses_changes:
+            self.discard_changes.forget()
+        if not loses_run and not loses_changes:
             proceed()
             return
-        self.discard_changes.ask(proceed)
+        ask_again = functools.partial(
+            self._ask_before_loss,
+            proceed,
+            stopped=(*stopped, *running),
+            asked=tuple(running.values()) if loses_run else (),
+            discarded=self._study_mark() if loses_changes else discarded,
+        )
+        if loses_run:
+            self.stop_run.ask_stop(ask_again, loses_changes=loses_changes)
+        else:
+            self.discard_changes.ask(ask_again)
 
     def can_hibernate(self) -> bool:
         """Tell whether the web may save this session to disk while it's idle, and free it.

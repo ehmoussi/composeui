@@ -1422,7 +1422,7 @@ class WebSession(RenderTarget):
         `content` is the file's bytes, or why they weren't kept: too large, or a full disk.
         Returns what `handle_event` does: the views that the study and the action changed,
         without a reload of the page. On failure, a notification says why. A study with
-        unsaved changes is loaded once the user agrees to discard them
+        unsaved changes, or a run that asks, is replaced once the user agrees
         (`MainView.ask_discard_changes`): the fragments show the question, and its answer, a
         post of its own, loads the file. The file is uploaded first, as the browser's picker
         sends it at once; one of another type, or too large, is refused before the question.
@@ -1449,12 +1449,10 @@ class WebSession(RenderTarget):
             self._refuse_upload(filename, self._no_room(1))
         elif isinstance(content, UploadRefusal):
             self._refuse_upload(filename, main_view.tr("the file is too large"))
-        elif main_view.has_file_menu and main_view.has_unsaved_changes():
-            # kept until the answer, at most `MAX_STATE_SIZE` bytes; a session asking
-            # doesn't hibernate (`can_hibernate`), so it never needs saving
-            main_view.discard_changes.ask(functools.partial(self._open_upload, filename, content))
         else:
-            self._open_upload(filename, content)
+            # if it asks, kept until the answer, at most `MAX_STATE_SIZE` bytes; a session
+            # asking doesn't hibernate (`can_hibernate`), so it never needs saving
+            main_view.ask_discard_changes(functools.partial(self._open_upload, filename, content))
 
     def _open_upload(self, filename: str, content: bytes) -> None:
         """Open an uploaded study, or say in a notification why it can't."""

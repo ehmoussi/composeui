@@ -38,7 +38,7 @@ from composeui.core.view import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from pytestqt.qtbot import QtBot
@@ -1180,6 +1180,196 @@ def test_the_first_file_that_a_download_view_makes_in_a_job_is_no_unsaved_change
     assert not view.has_unsaved_changes()
 
 
+@define_view
+class _CalculationView(MainView):
+    """A main view with a long calculation, which New, Open and Exit ask about."""
+
+    note: InputView = child(InputView)
+    result: InputView = child(InputView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.release = threading.Event()
+        self.solver = self.jobs.task(self._solve, asks_before_close=True)
+        self.solver.finished.connect(self._show)
+
+    def _solve(self, _job: Job[str]) -> str:
+        assert self.release.wait(5)
+        return "12 MPa"
+
+    def _show(self, result: str) -> None:
+        self.result.text = result
+
+
+@pytest.fixture
+def calculation() -> Iterator[_CalculationView]:
+    """Start the study of a main view, then its calculation; it's over at the end."""
+    view = Application(build_main_view=_CalculationView).main_view
+    view._mark_saved()  # noqa: SLF001 (as the app's start does)
+    view.solver.start()
+    yield view
+    view.release.set()
+    view.jobs.wait()
+
+
+@pytest.mark.parametrize(
+    ("note", "question"),
+    [
+        ("", "A calculation is running. Stop it?"),
+        (
+            "edited",
+            "A calculation is running, and the study has unsaved changes."
+            " Stop the calculation and discard the changes?",
+        ),
+    ],
+)
+def test_new_asks_once_before_it_stops_a_calculation(
+    calculation: _CalculationView, note: str, question: str
+) -> None:
+    calculation.note.text = note
+
+    calculation.file_menu.new.triggered.emit()
+    assert (calculation.stop_run.is_visible, calculation.stop_run.text) == (True, question)
+    calculation.stop_run.reject()
+    assert calculation.solver.is_running  # Cancel leaves it, and the study
+    assert calculation.note.text == note
+
+    calculation.file_menu.new.triggered.emit()
+    calculation.stop_run.accept()
+    assert not calculation.solver.is_running
+    assert calculation.note.text == ""
+    assert not calculation.discard_changes.is_visible
+
+
+def test_a_calculation_asked_to_stop_is_not_asked_about(calculation: _CalculationView) -> None:
+    calculation.solver.cancel()
+
+    calculation.file_menu.new.triggered.emit()
+
+    assert not calculation.stop_run.is_visible
+    assert not calculation.solver.is_running
+
+
+def test_a_repeating_task_is_not_asked_about_while_it_waits_for_its_next_run() -> None:
+    view = Application(build_main_view=_CalculationView).main_view
+    task = view.jobs.task(lambda _job: "read", every=60, asks_before_close=True)
+    task.start()
+    view.jobs.wait(until=lambda: task.has_result)
+    assert (task.is_repeating, task.is_running) == (True, False)
+
+    view.file_menu.new.triggered.emit()
+
+    assert not view.stop_run.is_visible
+    assert not task.is_repeating
+
+
+def test_a_task_without_the_option_is_stopped_without_asking(calculation: _CalculationView) -> None:
+    calculation.solver.asks_before_close = False
+
+    calculation.file_menu.new.triggered.emit()
+
+    assert not calculation.stop_run.is_visible
+    assert not calculation.solver.is_running
+
+
+@pytest.mark.parametrize("note", ["", "edited"])
+def test_a_result_that_comes_during_the_question_is_not_lost_without_asking(
+    calculation: _CalculationView, note: str
+) -> None:
+    calculation.note.text = note
+    calculation.file_menu.new.triggered.emit()
+    assert calculation.stop_run.is_visible
+    calculation.release.set()
+    calculation.jobs.wait()
+
+    calculation.stop_run.accept()  # agreed to stop the calculation, not to lose its result
+    assert calculation.result.text == "12 MPa"
+    assert calculation.discard_changes.is_visible
+
+    calculation.discard_changes.accept()
+    assert calculation.result.text == ""
+    assert not calculation.has_unsaved_changes()
+
+
+def test_a_result_is_not_lost_when_its_task_runs_again_during_the_question(
+    calculation: _CalculationView,
+) -> None:
+    calculation.note.text = "edited"
+    calculation.file_menu.new.triggered.emit()
+    calculation.release.set()
+    calculation.jobs.wait()
+    calculation.release.clear()
+    calculation.solver.start()  # e.g. the next step of the calculation
+
+    calculation.stop_run.accept()
+    assert calculation.result.text == "12 MPa"
+    assert calculation.discard_changes.is_visible
+
+    calculation.discard_changes.accept()
+    assert calculation.result.text == ""
+    assert not calculation.solver.is_running
+
+
+def test_a_calculation_started_during_the_question_about_changes_is_asked_about(
+    calculation: _CalculationView,
+) -> None:
+    calculation.file_menu.new.triggered.emit()
+    calculation.release.set()
+    calculation.jobs.wait()
+    calculation.stop_run.accept()
+    assert calculation.discard_changes.is_visible
+    release = threading.Event()
+    other = calculation.jobs.task(lambda _job: release.wait(5), asks_before_close=True)
+    other.start()  # e.g. by a timer of the app
+    try:
+        calculation.discard_changes.accept()
+        assert other.is_running
+        assert calculation.result.text == "12 MPa"
+        assert calculation.stop_run.is_visible
+        assert calculation.stop_run.text == "A calculation is running. Stop it?"  # nothing else
+
+        calculation.stop_run.accept()
+        assert not other.is_running
+        assert calculation.result.text == ""
+    finally:
+        release.set()
+
+
+def test_new_again_closes_the_question_about_a_calculation_that_ended(
+    calculation: _CalculationView,
+) -> None:
+    calculation.file_menu.new.triggered.emit()
+    assert calculation.stop_run.is_visible
+    calculation.release.set()
+    calculation.jobs.wait()
+
+    calculation.file_menu.new.triggered.emit()
+    assert (calculation.stop_run.is_visible, calculation.discard_changes.is_visible) == (
+        False,
+        True,
+    )
+
+    calculation.result.text = ""  # the change undone: nothing is lost
+    calculation.file_menu.new.triggered.emit()
+    assert not calculation.discard_changes.is_visible
+
+
+def test_the_question_about_changes_gives_way_to_the_one_about_a_calculation() -> None:
+    view = Application(build_main_view=_CalculationView).main_view
+    view._mark_saved()  # noqa: SLF001 (as the app's start does)
+    view.note.text = "edited"
+    view.file_menu.new.triggered.emit()
+    assert view.discard_changes.is_visible
+    view.solver.start()  # e.g. by a timer of the app
+    try:
+        view.file_menu.new.triggered.emit()
+        assert (view.discard_changes.is_visible, view.stop_run.is_visible) == (False, True)
+    finally:
+        view.release.set()
+        view.jobs.wait()
+
+
 def test_new_keeps_the_condition_of_a_view_on_a_field_that_the_study_doesn_t_hold() -> None:
     view = _SolverView()
     view.path.text = ""
@@ -1377,18 +1567,18 @@ def test_a_repeating_task_waits_longer_after_each_failure_in_a_row(
 
 
 @pytest.mark.parametrize(
-    ("options", "message"),
+    ("every", "backoff", "max_wait", "message"),
     [
-        ({"every": 0.0}, "every must be more than 0 seconds"),
-        ({"every": 1.0, "backoff": 0.5}, "backoff must be 1 or more"),
-        ({"every": 2.0, "max_wait": 1.0}, "must be every"),
+        (0.0, 2.0, None, "every must be more than 0 seconds"),
+        (1.0, 0.5, None, "backoff must be 1 or more"),
+        (2.0, 2.0, 1.0, "must be every"),
     ],
 )
 def test_a_task_refuses_a_wait_that_can_t_repeat_it(
-    options: dict[str, float], message: str
+    every: float, backoff: float, max_wait: float | None, message: str
 ) -> None:
     with pytest.raises(ValueError, match=message):
-        MainView().jobs.task(_read, **options)
+        MainView().jobs.task(_read, every=every, backoff=backoff, max_wait=max_wait)
 
 
 def test_a_failed_run_waits_longer_and_a_run_that_succeeds_waits_every_again() -> None:

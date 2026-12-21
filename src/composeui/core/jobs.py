@@ -327,6 +327,9 @@ class Task(Generic[R, P, ProgressT]):
     canceled run that raises `JobCanceledError` leaves it. After a failure, the wait grows by
     `backoff` times at each failure in a row, up to `max_wait` seconds (ten times `every` if
     None), and a success sets it back to `every`. The three are fixed as the task is built.
+
+    With `asks_before_close`, e.g. for a long calculation, New, Open and Exit ask the user
+    before they stop a run (`MainView.ask_discard_changes`), unless it was asked to stop.
     """
 
     def __init__(  # noqa: PLR0913 (the options of a task, each by its name)
@@ -338,6 +341,7 @@ class Task(Generic[R, P, ProgressT]):
         every: float | None = None,
         backoff: float = 2.0,
         max_wait: float | None = None,
+        asks_before_close: bool = False,
     ) -> None:
         if every is not None and every <= 0:
             msg = f"every must be more than 0 seconds, not {every}"
@@ -353,6 +357,8 @@ class Task(Generic[R, P, ProgressT]):
         self._work = work
         #: seconds `start_latest` waits for a newer call before it runs the work
         self.debounce = debounce
+        #: whether New, Open and Exit ask the user before they stop a run
+        self.asks_before_close = asks_before_close
         # read-only: a repeat in progress counts on them, checked here
         self._every = every
         self._backoff = backoff
@@ -1354,7 +1360,7 @@ class Jobs:
             for task_signal in (task.changed, task.progress_reported, task.finished, task.failed):
                 task_signal.set_model(model)
 
-    def task(
+    def task(  # noqa: PLR0913 (the options of a task, each by its name)
         self,
         work: Callable[Concatenate[Job[R, ProgressT], P], R],
         *,
@@ -1362,15 +1368,25 @@ class Jobs:
         every: float | None = None,
         backoff: float = 2.0,
         max_wait: float | None = None,
+        asks_before_close: bool = False,
     ) -> Task[R, P, ProgressT]:
         """Build a reusable task for `work`, without starting it; call on the main thread.
 
         `debounce` is the seconds `Task.start_latest` waits for a newer call. With `every`,
         the task repeats its runs, `every` seconds apart, with `backoff` and `max_wait` after
-        failures (see `Task`).
+        failures (see `Task`). With `asks_before_close`, New, Open and Exit ask before they
+        stop a run.
         """
         _check_main_thread("Jobs.task")
-        task = Task(self, work, debounce=debounce, every=every, backoff=backoff, max_wait=max_wait)
+        task = Task(
+            self,
+            work,
+            debounce=debounce,
+            every=every,
+            backoff=backoff,
+            max_wait=max_wait,
+            asks_before_close=asks_before_close,
+        )
         self._adopt(task)
         return task
 
@@ -1401,6 +1417,11 @@ class Jobs:
     def _live_tasks(self) -> list[Task[Any, Any, Any]]:
         """Get the tasks still held, by their views or the app, in the order they came."""
         return list(self._tasks.values())
+
+    def _runs_to_ask_about(self) -> dict[Task[Any, ..., Any], Job[Any, Any]]:
+        """Get the runs, by their task that `asks_before_close`, that weren't asked to stop."""
+        jobs = {task: task._job for task in self._live_tasks() if task.asks_before_close}  # noqa: SLF001 (shared task lifecycle)
+        return {task: job for task, job in jobs.items() if job is not None and not job.is_canceled}
 
     @property
     def repeat_every(self) -> float | None:

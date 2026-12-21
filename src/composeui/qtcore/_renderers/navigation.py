@@ -308,7 +308,7 @@ class QtBreadcrumbRenderer(QtWidgetRenderer[BreadcrumbView, QLabel]):
 
 
 class QtMainWindow(QMainWindow):
-    """The main view's window, which asks before a close loses the study's unsaved changes."""
+    """The main view's window, which asks before a close loses unsaved changes or stops a run."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -440,10 +440,10 @@ class QtMainRenderer(
     def _may_close(self) -> bool:
         """Tell whether the window's close goes on; else ask the user, who may close it."""
         view = self._view
-        if self._is_closing or not view.has_file_menu or not view.has_unsaved_changes():
+        if self._is_closing or not view._loses_work():  # noqa: SLF001 (the main view's own questions)
             return True
         # `MainView.close`, as Exit, which drops the jobs too
-        view.discard_changes.ask(view.close)
+        view.ask_discard_changes(view.close)
         return False
 
     def _build_filepath(self, filepath_str: str, selected_filter: str) -> Path | None:

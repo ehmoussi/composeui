@@ -548,7 +548,7 @@ class _ComposeUIApp(SharedKeysApp):
         if self._view.has_file_menu:
             self.trigger(self._view.file_menu.exit_app)  # what the app connected to it too
         else:
-            self._view.close()  # its jobs canceled, as by Exit
+            self._view.ask_discard_changes(self._view.close)  # its jobs canceled, as by Exit
 
     def bind_history(self, history: NavigationHistory) -> None:
         """Bind Back and Forward to the router's `history`, unlisted, as a browser's.

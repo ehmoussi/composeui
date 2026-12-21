@@ -85,11 +85,11 @@ request order and session lifetime, see [Order and sessions](web-backend.md#orde
 - **Open** applies an upload to a scratch instance first (core's `load_state_data`), so a bad
   file never half-loads. Responses send `Cache-Control: no-store` and controls set
   `autocomplete="off"`, so a reload always shows the server's state.
-- **Open over unsaved changes.** The browser's picker sends the file at once, so the question
-  comes after the upload: `WebSession.load_state` keeps the file's bytes in the dialog's pending
-  call (at most `MAX_STATE_SIZE`) until the answer, a post of its own. A second upload replaces
-  them. A session that asks doesn't hibernate (an open dialog), so the bytes never need saving.
-  A file of another type, or too large, is refused before the question.
+- **Open over unsaved changes or a calculation.** The browser's picker sends the file at once, so
+  the question comes after the upload: `WebSession.load_state` keeps the file's bytes in the
+  dialog's pending call (at most `MAX_STATE_SIZE`) until the answer, a post of its own. A second
+  upload replaces them. A session that asks doesn't hibernate (an open dialog), so the bytes never
+  need saving. A file of another type, or too large, is refused before the question.
 - **The action's own `triggered`.** Open and Save fire it first, as the other backends do.
   Their post names the action (`trigger`), which must be an Open or a Save action that the
   page lets act. Otherwise, Open answers 400 and loads nothing. Save answers 204 without the
