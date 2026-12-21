@@ -8099,6 +8099,7 @@ def test_a_time_axis_shows_dates_in_utc_whatever_the_browser_s_zone(
         visits.locator(".u-over").hover(position={"x": x, "y": 10})
 
         expect(visits.locator(".u-legend")).to_contain_text("2026-11-04")
+        assert _axis_texts(page, "Visits")[0][-1] == "11/7"
         # uPlot draws the ticks' labels: each at a midnight in UTC (its `_splits`)
         splits = plot.evaluate("element => ComposeUI.charts.drawn.get(element).axes[0]._splits")
         assert len(splits) > 1
@@ -8239,6 +8240,168 @@ def test_a_log_axis_draws_on_a_log_scale(chart_pages_page: Page) -> None:
     _drag_x(decay, 4, 30)
     expect(decay.locator("canvas")).to_have_count(1)
     assert _x_range_of(decay) == pytest.approx([4, 30], rel=0.05)
+
+
+@define_view
+class _AxisNumbersMainView(MainView):
+    """Charts and a heatmap whose axes show numbers that need many digits."""
+
+    residual: ChartView = child(
+        ChartView,
+        title="Residual",
+        x=Axis(scale=Scale.LOG),
+        y=Axis("Residual", scale=Scale.LOG),
+        y2=Axis("Step"),
+        series=[
+            Series.line("Residual", [1e-6, 1], [1, 1e-8]),
+            Series.line("Step", [1e-6, 1], [0, 2e-5], on_y2=True),
+        ],
+    )
+    offset: ChartView = child(
+        ChartView,
+        title="Offset",
+        x=Axis(minimum=0, maximum=0.002),
+        series=[Series.line("Offset", [0, 0.002], [1000, 1000.0008])],
+    )
+    cycles: ChartView = child(
+        ChartView,
+        title="Cycles",
+        y=Axis("Cycles", scale=Scale.LOG),
+        y2=Axis("Limit", scale=Scale.LOG),
+        series=[
+            Series.line("Cycles", [1, 2], [1000, 1e11]),
+            Series.line("Limit", [1, 2], [1000, 1e11], on_y2=True),
+        ],
+    )
+    cells: HeatmapView = child(
+        HeatmapView,
+        title="Cells",
+        grid=HeatmapGrid([[1.0, 2.0], [3.0, 4.0]], columns=[1e-6, 2e-6], rows=[10, 20]),
+    )
+    bounded: ChartView = child(
+        ChartView,
+        title="Bounded",
+        x=Axis(minimum=72228.07, maximum=72228.078),
+        y=Axis("Huge", scale=Scale.LOG),
+        series=[Series.line("Huge", [72228.07, 72228.078], [1, 1e30])],
+    )
+    show_low: ButtonView = child(ButtonView, text="Show low")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.show_low.clicked.connect(self._show_low)
+
+    def _show_low(self) -> None:
+        self.cycles.region = ChartRegion(y=(1000, 5000))
+        self.bounded.region = ChartRegion(x=(72228.071, 72228.079))
+
+
+def _chart_figure(page: Page, title: str) -> Locator:
+    """Get the element of the chart or the heatmap under `title`, once it is drawn."""
+    figure = page.locator("figure").filter(has=page.get_by_text(title, exact=True))
+    expect(figure.locator("canvas")).to_have_count(1)
+    return figure.locator("[data-chart]")
+
+
+def _axis_texts(page: Page, title: str) -> list[list[str]]:
+    """Get the texts that each axis of a chart shows at its ticks, those without room left out."""
+    texts: list[list[str]] = _chart_figure(page, title).evaluate(
+        "element => ComposeUI.charts.drawn.get(element).axes.map("
+        "axis => axis._values.filter(text => text !== ''))"
+    )
+    return texts
+
+
+def _axis_rooms(page: Page, title: str) -> list[list[float]]:
+    """Get the room of each vertical axis of a chart, and the width of its longest number."""
+    rooms: list[list[float]] = _chart_figure(page, title).evaluate(
+        "element => { const chart = ComposeUI.charts.drawn.get(element);"
+        " return chart.axes.slice(1).map(axis => {"
+        " chart.ctx.font = axis.font[0];"
+        " const widths = axis._values.map(text => chart.ctx.measureText(text).width);"
+        " return [axis._size, Math.max(...widths) / devicePixelRatio]; }); }"
+    )
+    return rooms
+
+
+def test_an_axis_writes_each_number_apart_from_the_others(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_AxisNumbersMainView).create_starlette_app()
+    with _serve(app) as url:
+        with browser.new_context(base_url=url, locale="en-US") as context:
+            page = context.new_page()
+            page.goto("/")
+
+            # a log axis: a power of 10 for each small number alone
+            x, y, y2 = _axis_texts(page, "Residual")
+            assert x == ["1e-6", "1e-5", "1e-4", "0.001", "0.01", "0.1", "1"]
+            assert y == ["1e-8", "1e-6", "1e-4", "0.01", "1"]
+            # a linear axis: for all its numbers, or none
+            assert y2 == ["0", "5e-6", "1e-5", "1.5e-5", "2e-5"]
+            x, y = _axis_texts(page, "Offset")
+            assert x[:3] == ["0", "0.0002", "0.0004"]
+            assert y == ["1,000", "1,000.0002", "1,000.0004", "1,000.0006", "1,000.0008"]
+            columns, _rows = _axis_texts(page, "Cells")
+            assert columns == [
+                "6e-7",
+                "8e-7",
+                "1e-6",
+                "1.2e-6",
+                "1.4e-6",
+                "1.6e-6",
+                "1.8e-6",
+                "2e-6",
+                "2.2e-6",
+                "2.4e-6",
+            ]
+            # numbers too long to all fit side by side at the bottom: one in 2, without the
+            # last, 72,228.078, which the edge would cut
+            x, y = _axis_texts(page, "Bounded")
+            assert x == ["72,228.07", "72,228.072", "72,228.074", "72,228.076"]
+            assert y[-1] == "1e30"
+
+            # a vertical axis has room for its long numbers, beside its label
+            _x, *vertical = _axis_texts(page, "Cycles")
+            assert [texts[-1] for texts in vertical] == ["100,000,000,000"] * 2
+            rooms = _axis_rooms(page, "Cycles")
+            assert all(room > width for room, width in rooms), rooms
+            # and keeps it once they go: the plot doesn't shift under a drag
+            page.get_by_role("button", name="Show low").click()
+            page.wait_for_function(
+                "() => [...ComposeUI.charts.drawn.values()]"
+                ".some(chart => chart.scales.y.max === 5000)"
+            )
+            assert _axis_texts(page, "Cycles")[1][-1] == "5,000"
+            assert [room for room, _width in _axis_rooms(page, "Cycles")] == [
+                room for room, _width in rooms
+            ]
+            # a move keeps the numbers that it leaves in range
+            assert _axis_texts(page, "Bounded")[0] == [
+                "72,228.072",
+                "72,228.074",
+                "72,228.076",
+                "72,228.078",
+            ]
+            # a window made narrower takes that room back for the plot
+            page.set_viewport_size({"width": 360, "height": 800})
+            page.wait_for_function(
+                "() => [...ComposeUI.charts.drawn.values()].every(chart => {"
+                " const share = chart.over.clientWidth / chart.width;"
+                " return chart.width < 300 && share > 0.1 && share < 1; })"
+            )
+        # on a phone, long numbers get a power of 10
+        with browser.new_context(
+            base_url=url, locale="en-US", viewport={"width": 360, "height": 800}
+        ) as context:
+            page = context.new_page()
+            page.goto("/")
+            assert [texts[-1] for texts in _axis_texts(page, "Cycles")[1:]] == ["1e11", "1e11"]
+            assert all(room > width for room, width in _axis_rooms(page, "Cycles"))
+        # in the user's own way to write numbers
+        with browser.new_context(base_url=url, locale="fr-FR") as context:
+            page = context.new_page()
+            page.goto("/")
+            assert _axis_texts(page, "Residual")[2] == ["0", "5e-6", "1e-5", "1,5e-5", "2e-5"]
 
 
 def _is_near(pixel: str, color: tuple[int, int, int]) -> bool:
