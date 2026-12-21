@@ -70,6 +70,16 @@ if __name__ == "__main__":
     cui.run(PipeMainView)
 ```
 
+Save it as `pipes.py`, and run it:
+
+```bash
+composeui run pipes.py
+```
+
+Then open http://127.0.0.1:8000 in a browser. The app reloads each time that you save the file.
+With the extra of another [backend](running-the-app.md#backends), add `--backend qt` or
+`--backend textual`.
+
 ## Define a view
 
 - **`@define_view` makes an `attrs` class of a view.** A field set with a view is a child

@@ -1625,7 +1625,7 @@ A study does not save `max_height`.
 
 An `ImageView` shows an image, for example a logo or a figure that an analysis made. Its `image`
 is a file's `Path` or a file's content as `bytes`. `show_figure` shows a Matplotlib figure, as a
-PNG image at the figure's own size:
+PNG image at the figure's own size. It needs Matplotlib, which the `report` extra installs:
 
 ```python
 from pathlib import Path

@@ -6,6 +6,12 @@ tutorial, then describes each helper of `composeui.core.dashboard`. The helpers 
 Polars frame. They fill ordinary views, or give plain values. The views keep the state, as in any
 other app.
 
+ComposeUI does not install your frame library. The examples of this page use Polars, on the web:
+
+```bash
+pip install "composeui[web]" polars
+```
+
 ## A dashboard's main view
 
 `DashboardView`, from `composeui.core.dashboard`, is a `MainView` for a dashboard. Its
@@ -151,10 +157,11 @@ if __name__ == "__main__":
     cui.run(PickupsDashboard)
 ```
 
-Put the three blocks in a file, such as `app.py`, and run it with `python app.py`, or with
-`--backend qt` or `--backend textual`. Fill the filters
-from the whole frame, in a method of their own: filled from the rows filtered, a filter would
-offer only the values that the other filters keep.
+Put the three blocks in a file, such as `app.py`, and run it with `composeui run app.py`. Then open
+http://127.0.0.1:8000 in a browser, or add `--backend qt` or `--backend textual`.
+
+Fill the filters from the whole frame, in a method of their own: filled from the rows filtered, a
+filter would offer only the values that the other filters keep.
 
 ### Move a panel into its own view class
 

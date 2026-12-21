@@ -7,8 +7,12 @@ and what each backend shows. To install ComposeUI and write a first window, read
 [widget catalog](widgets.md). To change ComposeUI itself, read the
 [technical guide](technical-guide.md).
 
-[Building views](user-guide/building-views.md) is a complete app. The other examples show only the
-part of an app that a feature needs. A class name with a comment, such as
+These pages and sections have a complete app: [Building views](user-guide/building-views.md),
+[Dashboards from a dataframe](user-guide/dashboards.md#a-first-dashboard),
+[Run an external program](user-guide/threads.md#run-an-external-program), and
+[Meshes](user-guide/meshes.md). Save the app in a file, and run it with `composeui run file.py`,
+or `uv run composeui run file.py` in a uv project. The other examples show only the part of an app
+that a feature needs. A class name with a comment, such as
 `study: StudyTree = attrs.Factory(StudyTree)  # a TreeView`, stands for a view of your app of that
 kind. A record type, such as `Run` or `Pipe`, stands for an `attrs` class of your app.
 

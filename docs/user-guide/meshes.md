@@ -34,6 +34,7 @@ def beam(length: int) -> cui.Mesh:
 @cui.define_view
 class BeamMainView(cui.MainView):
     app_title = "Beam"
+    has_file_menu = False  # nothing to save
 
     beam: cui.MeshView = cui.child(
         cui.MeshView,
@@ -44,6 +45,14 @@ class BeamMainView(cui.MainView):
         other_cells=cui.OtherCells.TRANSPARENT,
     )
 ```
+
+Save it as `beam.py`, and run it:
+
+```bash
+composeui run beam.py
+```
+
+Then open http://127.0.0.1:8000 in a browser. For a Qt window, add `--backend qt` to the command.
 
 ## The mesh and its groups
 
