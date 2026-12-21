@@ -110,7 +110,7 @@ The methods of a table read and write its rows in SQL, on a connection of the da
   constraint, from `refusals`, else the message of SQLite. `refusals` maps a part of the
   SQLite message to a message, for example
   `{"thin_wall": "its wall must be thinner than its radius"}`.
-  A view shows the refusal in a [notification](building-views.md#notifications) with
+  A view shows the refusal in a [notification](main-view.md#notifications) with
   `with self.refusing(self.tr("Can't add the pipe: {error}")):`. The message is translated
   too: the catalog check finds the `refusals` of a table in the module of a view. In a
   `cell_edited` or `record_edited` callback, the edit is refused as well.
@@ -232,7 +232,7 @@ bob.close()
   then, once. Each model's attribute is the session's handle on it, of the database's class.
   A session that ends lets it go: the shared database never keeps a session.
 - **Not in the study.** Save and Open leave it out, and New leaves it alone. Its writes are not
-  [unsaved changes](building-views.md#unsaved-changes).
+  [unsaved changes](saving-and-loading-state.md#unsaved-changes).
 - **A file, or a temporary one.** With `location`, the database is kept in that file across the
   runs of the app. SQLite then waits for the disk at each commit (`synchronous = NORMAL`). A
   file of a newer version is refused, with `InvalidStateError`. The process closes the file
@@ -251,14 +251,14 @@ bob.close()
   the same however many sessions are open. Each other session emits the `changed` of the tables that
   changed within 2 seconds, on its own thread. It emits each table's `changed` once, however many
   writes were made since. What its callbacks change isn't an
-  [unsaved change](building-views.md#unsaved-changes) of its user's. On Qt and Textual, the app has
-  one session, which follows the writes of other threads made through another model, in the same
-  way. On the web, the session emits them at its next request, such as a click, and the page asks
-  for them every 2 seconds. These asks don't keep the session: after `session_idle` or `session_ttl`
-  without the user's own request, the page stops asking and says so. It shows the changes at the
-  user's next request. To keep the session while its page is open, see `MainView.keeps_live` in
-  [Keep sessions on disk](running-the-app.md#keep-sessions-on-disk). A model that no
-  app shows, such as in a test, emits them at `Jobs.wait`.
+  [unsaved change](saving-and-loading-state.md#unsaved-changes) of its user's. On Qt and Textual,
+  the app has one session, which follows the writes of other threads made through another model, in
+  the same way. On the web, the session emits them at its next request, such as a click, and the
+  page asks for them every 2 seconds. These asks don't keep the session: after `session_idle` or
+  `session_ttl` without the user's own request, the page stops asking and says so. It shows the
+  changes at the user's next request. To keep the session while its page is open, see
+  `MainView.keeps_live` in [Keep sessions on disk](running-the-app.md#keep-sessions-on-disk). A
+  model that no app shows, such as in a test, emits them at `Jobs.wait`.
 - **Not a sync of users' edits.** `changed` says that a table changed: the session reads it
   again. Two users can edit the same row: the last write wins, unless a constraint refuses it
   (`RefusedError`). To refuse a write based on rows that changed since the user read them,

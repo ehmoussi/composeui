@@ -361,7 +361,7 @@ be excluded:
   lose.
 - Text that the app's code sets, not the user, takes the `UI_TEXT` metadata key, and so does
   what the app shows now, such as a progress bar's `value`. See
-  [Saving and loading state](../user-guide/building-views.md#saving-and-loading-state).
+  [Saving and loading state](../user-guide/saving-and-loading-state.md).
 - **A run is no unsaved change.** `Task.disables` and `Task.cancel_with` record the `is_enabled` of
   their views from before the task (`View._leave_to_task`). A study holds that value, not the one
   that the task sets. The value isn't left out: a `DownloadView` gives itself to a task at its first

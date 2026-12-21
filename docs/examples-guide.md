@@ -97,7 +97,8 @@ dashboard, and the
 Read the examples in this order. Each one adds a few features to the ones before it:
 
 1. [Pipe form](#pipe-form): forms and their checks, pages, menus, and a translation. It
-   follows [Building views](user-guide/building-views.md) of the user guide.
+   follows [Building views](user-guide/building-views.md) and [Forms](user-guide/forms.md) of the
+   user guide.
 2. [Markdown viewer](#markdown-viewer): a small app without studies, with a command-line
    option of its own.
 3. [Task view](#task-view): jobs in threads, with their progress.
@@ -262,11 +263,11 @@ The dashboard grows into the application in these steps:
    and ask before a deletion in a [confirm dialog](user-guide/organizing-the-window.md#dialogs).
    Keep the annotations in a per-session [SQLite model](user-guide/sqlite-model.md), whose change
    signal updates the pages, and save them with the filters in
-   [study files](user-guide/building-views.md#saving-and-loading-state).
+   [study files](user-guide/saving-and-loading-state.md).
 4. Show the sequences left to review in the
    [badge](user-guide/organizing-the-window.md#a-badge-on-a-pages-entry) of the Sequences page,
    and [translate](user-guide/translation.md) the app into French. A
-   [notification](user-guide/building-views.md#notifications) confirms each annotation.
+   [notification](user-guide/main-view.md#notifications) confirms each annotation.
 
 The [application's tests](../tests/test_earthquakes_application.py) find the sequences of a
 small catalogue, review a sample's sequences, and open the saved study again, without a
@@ -337,7 +338,7 @@ It shows a [drop area](user-guide/widgets.md#file-upload), a
 [colored columns](user-guide/tables.md#colored-columns) and
 [Export CSV](user-guide/tables.md#cells-selection-copy-and-export), a
 [histogram](user-guide/charts.md#histograms), a [heatmap](user-guide/charts.md#heatmaps), and
-[an option of its own](user-guide/building-views.md#command-line-options-of-your-own).
+[an option of its own](user-guide/main-view.md#command-line-options-of-your-own).
 
 The [explorer's tests](../tests/test_dataexplorer.py) read a file with a missing value and a NaN
 with Polars and with pandas, open the catalogue, and export the rows shown, without a browser.
@@ -441,7 +442,7 @@ expanded details below the table and shows the overview without a map.
    [row menu](user-guide/tables.md#a-menu-on-each-row). Use a
    [form dialog](user-guide/organizing-the-window.md#form-dialogs) to check annotation input.
 3. Use a per-session SQLite model for annotations. Let the model's change signal update the
-   review list and report. Use [study files](user-guide/building-views.md#saving-and-loading-state)
+   review list and report. Use [study files](user-guide/saving-and-loading-state.md)
    to save and open the model and filters together.
 4. Show the number of periods left to review in the
    [badge](user-guide/organizing-the-window.md#a-badge-on-a-pages-entry) of the Anomalies page.
@@ -573,9 +574,9 @@ sets the first values of both tabs and keeps the results.
 | ![The heat sink study on the web](images/heatsink_study-web.png) | ![The heat sink study on Qt](images/heatsink_study-qt.png) | ![The heat sink study on Textual](images/heatsink_study-textual.png) |
 
 1. Check the form's rows together with
-   [`add_validator`](user-guide/building-views.md#check-a-form): the fins must fit on the base. The
+   [`add_validator`](user-guide/forms.md#check-a-form): the fins must fit on the base. The
    app refuses to start a study with `refusing`, which shows the reason in a
-   [notification](user-guide/building-views.md#notifications).
+   [notification](user-guide/main-view.md#notifications).
 2. Draw the section with a [drawing](user-guide/widgets.md#drawing), which a
    [reactive method](user-guide/reactive-methods.md) makes again when the form changes.
 3. Set what varies in a record table, with
@@ -683,7 +684,7 @@ On the web:
 
 It shows:
 
-- [forms](user-guide/building-views.md#forms-and-their-fields) with labeled rows: text, float
+- [forms](user-guide/forms.md#forms-and-their-fields) with labeled rows: text, float
   inputs, a check box, a radio group, a combobox, and a comment of several lines.
 - checks on a row, such as the name, and across rows, such as a main pipe that must
   fit the incident pipe.
@@ -718,12 +719,12 @@ On the web:
 It shows:
 
 - a [Markdown view](user-guide/widgets.md#markdown).
-- an [option of the app's own](user-guide/building-views.md#command-line-options-of-your-own):
+- an [option of the app's own](user-guide/main-view.md#command-line-options-of-your-own):
   `--markdown`, beside the options of the backend.
 - a [file path input](user-guide/widgets.md#file-path-input) at the top: the user types the path of
   a file, or picks the file with the "…" button. On the web, the browser uploads it. The
   reload button reads the file again, for example after the user edits it.
-- a [notification](user-guide/building-views.md#notifications) that says why a file can't be read.
+- a [notification](user-guide/main-view.md#notifications) that says why a file can't be read.
 - an app without studies: `has_file_menu = False` leaves out the File menu.
 
 ## Study inputs
@@ -763,7 +764,7 @@ It shows:
   [save path input](user-guide/widgets.md#save-path-input) beside it. Over a file that
   exists, [`write_file`](user-guide/organizing-the-window.md#replacing-a-file) asks first,
   unless the user already agreed in the field's "…" picker. A
-  [notification](user-guide/building-views.md#notifications) says why the file can't be written.
+  [notification](user-guide/main-view.md#notifications) says why the file can't be written.
 
 ## Task view
 
@@ -973,7 +974,7 @@ It shows:
   spreadsheet.
 - an export of the rows shown to a CSV file: a job writes it on Qt and Textual, and the
   status bar says when it's done; the web downloads it.
-- an [option of the app's own](user-guide/building-views.md#command-line-options-of-your-own):
+- an [option of the app's own](user-guide/main-view.md#command-line-options-of-your-own):
   `--rows`, the readings to make up (1,000,000 by default).
 - a study that saves the readings with the model, and the table's settings with the views.
   Opened with `-f`, it shows its own readings: none are made up.
@@ -1070,7 +1071,7 @@ It shows:
   The counts do not change with the slider.
 - a [sidebar](user-guide/organizing-the-window.md#sidebar) of filters: a check box, and a
   [slider](user-guide/widgets.md#slider) of the hour, 11 at the start. The slider is a
-  [form row](user-guide/building-views.md#forms-and-their-fields) with its label, straight
+  [form row](user-guide/forms.md#forms-and-their-fields) with its label, straight
   in the sidebar, without a form around it.
 - a [map](user-guide/maps.md) of the pickups of the slider's hour, on Qt and the web. The
   map shows at most 10,000 of them, sampled in the order of the rows. A move of the slider

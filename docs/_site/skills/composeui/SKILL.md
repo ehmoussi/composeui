@@ -305,7 +305,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   woken web session set what the app showed (`SESSION` with `UI_TEXT`) before `loaded`, and where
   the user is (`SESSION` with `OMIT`) after it, then emit `MainView.session_restored`: give there
   what depends on the user's place. See
-  https://ehmoussi.github.io/composeui/user-guide/building-views.html#saving-and-loading-state
+  https://ehmoussi.github.io/composeui/user-guide/saving-and-loading-state.html
 - **Override `MainView.build_initial_view` if the constructor needs arguments.** Return a
   new view of the same class with its starting values, without reusing live child views.
   ComposeUI uses it for Open, New, `--reload`, and web session restore.
@@ -314,13 +314,13 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `main_view.ask_discard_changes(proceed)`, which calls `proceed()` at once when nothing is
   lost. What the app does on its own as the study starts (setup, `loaded`, `session_restored`,
   and the jobs they start) is not a change; a job the user starts is.
-  See https://ehmoussi.github.io/composeui/user-guide/building-views.html#unsaved-changes
+  See https://ehmoussi.github.io/composeui/user-guide/saving-and-loading-state.html#unsaved-changes
 - **Autosave on the desktop** with `autosave = True` on the main view: Qt and
   Textual save the unsaved work every `autosave_interval` seconds, and offer to restore it
   after a crash.
   `app_id` gives its folder a fixed name; without it, the folder is named after the main
   view's class (and a script's file).
-  See https://ehmoussi.github.io/composeui/user-guide/building-views.html#autosave
+  See https://ehmoussi.github.io/composeui/user-guide/saving-and-loading-state.html#autosave
 - **Run slow work in jobs** (`main_view.jobs.start(work, *args)`), not in a callback: a
   callback blocks the UI. The function of a job never touches a view. Connect `finished`,
   `failed`, and `progress` (`job.report_progress(value)`), which emit on the main thread.
@@ -483,7 +483,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   another window, such as the end of a long run, use `main_view.notify_system(message, kind)`:
   the system shows it too while the app isn't in front (on the web, once a click's callback
   called `ask_system_notifications`). See
-  https://ehmoussi.github.io/composeui/user-guide/building-views.html#notifications
+  https://ehmoussi.github.io/composeui/user-guide/main-view.html#notifications
 - **Ask a confirmation with `dialog.ask(on_accept, on_reject=None)`**, not a field that
   keeps what the dialog is about: it opens the dialog and calls one function once the user
   answers. `dialog.forget()` closes it without calling either.

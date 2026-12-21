@@ -1,0 +1,410 @@
+# Saving and loading state
+
+Save and Open in the File menu save and open the study, in a file with the `extension` of the main
+view. On Qt and Textual, Save writes into the file that the study was opened from or saved to, and
+asks for a file only the first time. When another app changed that file since, Save asks before it
+replaces it. Save also asks before it replaces a file that Open left values out of (see
+[Versions of the state](#versions-of-the-state)). Save As always asks for a file. On the web, Save
+downloads the study instead, and the File menu has no Save As. `-f FILE` on the command line
+opens a study at the start. Without a model, the study holds the state of the views. A model can
+add its data to the study (see [A SQLite model](sqlite-model.md)).
+
+`MainView.save_state(path)` writes the state of the whole view tree as JSON, with `cattrs`,
+and `MainView.load_state(path)` reads it back. They skip the `Signal` and `Renderer` fields.
+A load changes the views in place, so the renderers and the signal connections stay.
+
+The `CONVERTER` of the views writes a `datetime.date` or a `datetime.datetime` as ISO 8601
+text. A datetime keeps its UTC offset and its microseconds. A field of these types needs no
+hook of its own.
+
+## What a study leaves out
+
+A study doesn't hold all that the views show.
+
+The text that the user reads rather than enters (labels, titles, headers, button and menu
+text) is tagged `UI_TEXT`, and is not saved. This text comes from the app's code, in its
+language, not from a study. Open keeps this text as it is. New sets it back to the text of
+the view that `build_initial_view` gives. Tag a text field of your own views the same way:
+`attrs.field(default="", metadata={UI_TEXT: True})`.
+
+A study holds what the user enters and what the app computes from it: the values of the
+fields, the rows and records of a table with its sort and its filters, and the series of a
+chart. Save does not write the rest, and Open and New keep it, except where this list says
+otherwise:
+
+- **Navigation:** the [page](organizing-the-window.md#pages) and the
+  [tab](organizing-the-window.md#tabs) shown, and an open
+  [dialog](organizing-the-window.md#dialogs).
+- **Layout:** the sizes of [resizable panes](organizing-the-window.md#resizable-panes), whether
+  the [sidebar](organizing-the-window.md#sidebar) is retracted, and whether an
+  [expander](widgets.md#expander) is open.
+- **The app's setup:** class variables, and what the app's code gives the views:
+  - the minimum size of the window (`minimum_width`, `minimum_height`), and the `timeout` of
+    the status bar's messages;
+  - the `icon`, `shortcut`, `is_checkable` and `data` of an
+    [action](organizing-the-window.md#toolbars). A study saves whether it is checked;
+  - the `variant` of a [button](widgets.md#buttons), and whether a
+    [dialog's button](organizing-the-window.md#buttons-and-checks-of-a-dialog) closes the
+    dialog or checks it first;
+  - the `is_filled` of a [slider](widgets.md#slider), the `decimals` of a decimal number field
+    (`FloatInputView`), the `extensions` and `has_reload` of a
+    [file path input](widgets.md#file-path-input), the `route` and `query` of a
+    [link](organizing-the-window.md#links-between-pages), and the `delta_format` and `better` of
+    a [metric](widgets.md#metric);
+  - the `cell_widgets` and `cell_styles` of a [table](tables.md#a-table-of-records). A study
+    saves a table's `selection_mode`, and for a `TableView` its `sortable_columns` and
+    `filterable_columns`: Open leaves out the selection, the sort and the filters that no
+    longer fit them (see [Versions of the state](#versions-of-the-state)). A table of records
+    takes these columns from its `columns`, not from the study.
+
+  The `header_groups` and `row_headers` of a table are `UI_TEXT`: New sets them back.
+- **What the app shows now:** the `value` and `maximum` of a
+  [progress bar](widgets.md#progress-bar), the `badge` of a [tab](organizing-the-window.md#tabs)
+  or of a [page](organizing-the-window.md#pages), and a `NotificationBar` that the app adds to a
+  view of its own. They are `UI_TEXT`: Open keeps them, and New sets them back, except a page's
+  badge, which New keeps. For the main view's notification, see
+  [Notifications](main-view.md#notifications).
+- **What a task sets:** whether the views of
+  [`Task.disables` and `Task.cancel_with`](threads.md#disable-views-while-a-task-runs) are
+  enabled. A [`DownloadView`](widgets.md#download) with `in_job` or `enabled_if` is such a
+  view. New and Open end the run, and the task sets them again. A study saves the `is_enabled` of
+  the other views. Whether the views of [`Task.show_state`](threads.md#show-a-tasks-state) are
+  visible is saved, but a change of it is no unsaved change.
+- **The `icon` of a [tree node](widgets.md#tree):** a study holds the nodes, but not their
+  icons. Open replaces the nodes, so they show no icon. Set the icons again in a callback of
+  `loaded`. New sets the nodes back, with their icons.
+- **What the app gives again:** the source and the rows of a
+  [large table](tables.md#a-large-table), and the views of a
+  [list of views](organizing-the-window.md#a-list-of-views), which belong to the model.
+- **The language** shown, which the main view or `--language` sets.
+- **The message of the [status bar](main-view.md#the-status-bar),** a passing message: New and Open
+  clear it.
+- **The [zones](main-view.md#status-bar-zones) of the status bar,** which show what the app does
+  now: New and Open leave them as they are.
+
+## What a session keeps
+
+A session keeps some of what a study leaves out, as it's saved and opened again: on a
+[reload](running-the-app.md#reloading-the-app-on-a-change), and on the web while it's idle
+(`session_idle`, see
+[Keep sessions on disk](running-the-app.md#keep-sessions-on-disk)):
+
+- **Where the user is:** the tab shown, the sizes of the panes, whether the sidebar is retracted
+  and an expander open, the text typed in the search of a check list or a multi-combobox, a
+  chart's `region` and `drag_mode`, and the files of an [upload view](widgets.md#file-upload).
+  These fields are tagged `SESSION`, with `OMIT`. The session sets them after `loaded`: the
+  user's place wins over what a callback of `loaded` sets.
+- **What the app shows now:** the progress bars, and the badges of tabs and pages. These fields
+  are tagged `SESSION`, with `UI_TEXT`. The session sets them before `loaded`: a callback of
+  `loaded` that shows them again from the data, which may have changed meanwhile, wins.
+- **The text of a [console](widgets.md#console),** with its colors.
+
+It keeps no notification, which would come back without the timer that removes it, and none of
+the app's setup, which the app's code gives again: a change of the code shows at the next
+reload. It keeps nothing in the views of a
+[list of views](organizing-the-window.md#a-list-of-views). Tag a field of your own views for
+where the user is rather than their data:
+`attrs.field(default=0, metadata={OMIT: True, SESSION: True})`. For what the app shows now, such
+as a count of its own: `attrs.field(default=0, metadata={UI_TEXT: True, SESSION: True})`.
+
+## React to New, Open and a restore
+
+Two signals of the main view say that the state is in place: `loaded` and `session_restored`.
+
+The main view emits `loaded` once the views and the model's data are in place: once as the
+app starts, after its setup, with the study that `-f FILE` opens or with a new one, then
+after each New and Open. On the web, each session emits it as it starts. Connect `loaded` to
+give again what a study does not hold, from the fields that it does hold, such as a filter:
+
+```python
+from attrs import frozen
+
+import composeui as cui
+
+
+@frozen
+class Reading:
+    sensor: str
+    value: int
+
+
+class ReadingsModel(cui.Model):
+    def __init__(self) -> None:
+        self.readings = [Reading("A", 3), Reading("B", 8)]
+
+
+@cui.define_view
+class ReadingsMainView(cui.MainView):
+    extension = ".readings"
+
+    threshold: cui.SliderView = cui.child(cui.SliderView, maximum=10)
+    above: cui.SourceTableView = cui.child(cui.SourceTableView)  # the readings above the threshold
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.loaded.connect(self._show_above)
+
+    def _show_above(self, *, model: ReadingsModel) -> None:
+        records = [r for r in model.readings if r.value > self.threshold.value]
+        self.above.source = cui.ListSource(Reading, {"sensor": "Sensor"}, records)
+
+
+if __name__ == "__main__":
+    cui.run(ReadingsMainView, build_model=ReadingsModel)
+```
+
+A load sets the fields without emitting their signals, such as the slider's `value_changed`,
+so a callback connected only to those does not run. On New and Open, a model reacts in
+`Model.loaded`, which runs first, so a callback of `loaded` reads the data of the study.
+The app's own command-line options apply after `loaded` (see
+[Command-line options of your own](main-view.md#command-line-options-of-your-own)).
+
+A callback of `loaded`, or the model's `loaded`, that raises leaves the study open, after New,
+Open, and a restore of the [unsaved work](#autosave). Its error goes where a callback's error
+goes, such as `sys.excepthook` on Qt. Open never shows it as a file that can't open: an error of
+a study that doesn't fit (`InvalidStateError`) from the callback comes as the cause of a
+`RuntimeError`. A [reload](running-the-app.md#reloading-the-app-on-a-change) and a web session
+that wakes log the error and go on, also one of `session_restored`.
+
+When a session opens again where the user left it, the session first sets what the app showed,
+such as the progress bars and the badges. Then the main view emits `loaded`. Then the session
+sets where the user is, and the main view emits `session_restored`. This happens on a
+[reload](running-the-app.md#reloading-the-app-on-a-change), and when a web session comes back
+from disk: after `session_idle`, or after a restart with `session_folder`.
+`state_filepath` is set again before `session_restored` too. Connect `session_restored` to give
+again what depends on where the user was, such as a file that the user had opened, kept in a
+`SESSION` field. The main view never emits it after New or Open, nor when the saved session no
+longer fits the app and is dropped.
+
+## A main view with arguments
+
+A main view can take its configuration from the code that starts the app.
+
+If your main view's constructor needs arguments, pass `run` a function that supplies them.
+ComposeUI calls that function at startup on Qt and Textual, and for each new session on the web.
+
+For New, Open, and session restore, also override `MainView.build_initial_view`. Use the
+current instance's configuration to return a separate view of the same class with its
+starting values. ComposeUI uses this view to check saved state without changing the running
+view, to start a new study, and to compare starting values across a reload. Do not reuse
+child views from the running app. In the example, `OMIT` keeps `owner` out of the saved state.
+
+```python
+from __future__ import annotations
+
+from attrs import field
+
+import composeui as cui
+
+
+@cui.define_view
+class OwnedMainView(cui.MainView):
+    owner: str = field(metadata={cui.OMIT: True})
+    number: cui.FormIntInputView = cui.child(cui.FormIntInputView)
+
+    def build_initial_view(self) -> OwnedMainView:
+        return OwnedMainView(owner=self.owner)
+
+
+if __name__ == "__main__":
+    cui.run(lambda: OwnedMainView(owner="Ann"))
+```
+
+## Unsaved changes
+
+New, Open and Exit ask before they lose the changes of the study: "The study has unsaved
+changes. Discard them?", with Discard and Cancel. Cancel leaves the study as it is. The changes
+are those since the study was last saved, opened, or started. An app without a File menu
+(`has_file_menu = False`) never asks about changes, as the user can't save.
+
+A change is what Save would write differently: a field of the study, or the model's data. A
+field changed back to its saved value is no change. UI text, a dialog, a notification, and the tab
+shown are not changes (see the list above). The status bar's message and zones are not changes
+either.
+
+A model tells its changes with `Model.data_version`. `DatabaseModel` counts its committed writes,
+but not those of the jobs that the study's start started (see below). It does not compare the
+data: a write that puts a value back is a change too. A model of your own with data changes
+`data_version` as its data changes.
+
+What the app does on its own as the study starts is not a change: its setup, the callbacks of
+`loaded` and `session_restored`, its command-line options, and the jobs they start, such as a
+download of the data a chart shows. The next start gives the same again. A session restored
+with changes not saved still has them. A job's result is the user's change when the user started
+the job, such as with a button, or when the user changed the study before the result arrived.
+A callback of such a job must set the fields of the views, on the main thread. ComposeUI doesn't
+see an object changed in place, such as a record: the study can then have unsaved changes.
+
+- **`has_unsaved_changes()`** tells whether the study has changes.
+- **`ask_discard_changes(proceed)`** calls `proceed()` at once when nothing is lost, else once the
+  user agrees. Call it before an action of your own replaces the study. It asks about unsaved
+  changes, and about a run of a task built with `asks_before_close` (see
+  [Ask before a calculation is stopped](threads.md#ask-before-a-calculation-is-stopped)).
+
+```python
+from pathlib import Path
+
+import composeui as cui
+
+EXAMPLE = Path("example.pipe")
+
+
+@cui.define_view
+class ExamplesMenu(cui.Menu):
+    open_example: cui.ActionView = cui.child(cui.ActionView, text="Open the example")
+
+
+@cui.define_view
+class PipeMainView(cui.MainView):
+    extension = ".pipe"
+
+    examples: ExamplesMenu = cui.child(ExamplesMenu, title="Examples")
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.examples.open_example.triggered.connect(self._open_example)
+
+    def _open_example(self) -> None:
+        # Cancel opens nothing
+        self.ask_discard_changes(lambda: cui.open_study(self, None, EXAMPLE))
+```
+
+Each backend asks in its own way:
+
+- **Qt** asks also when the user closes the window. A
+  [reload](running-the-app.md#reloading-the-app-on-a-change) restarts without a question, and
+  keeps the changes unsaved.
+- **Textual** asks on Ctrl+Q, as on Exit.
+- **The web** asks on New and Open. The browser sends the file to open first: a file of
+  another type, or a file that is too large, is refused before the question. A closed tab does
+  not close the session, so nothing asks. An idle session that the server saves keeps its
+  changes unsaved.
+
+## Autosave
+
+On Qt and Textual, a main view with `autosave = True` saves the unsaved work to a folder of
+the app's own. When the app ends without a clean close, such as a crash, the next start
+offers to restore that work. The app's code calls nothing:
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class PipeMainView(cui.MainView):
+    extension = ".pipe"
+    autosave = True
+```
+
+- **When it saves.** Every `autosave_interval` seconds, 60 by default, while the study has
+  [unsaved changes](#unsaved-changes) that the last autosave does not hold. An idle app writes
+  nothing. The log says "Autosaved the unsaved work in" and the folder at each autosave. A
+  thread writes the views' state, and copies the data of a `DatabaseModel`, so the window does
+  not wait. The first autosave copies the data. A later one copies the data of a
+  `DatabaseModel` only after a committed write, also a write of a job that the study's start
+  started, which `data_version` does not count. The data of a model of your own is copied by
+  its `save_data`, on the main thread: at each autosave, unless the model changes its
+  `data_version`.
+- **What it is not.** An autosave is not the user's save: the study keeps its unsaved
+  changes, and its file name. Save, New, and Open delete the autosave, and a clean close
+  deletes the folder. A clean close is Exit, or the window closed, after the user saved or
+  discarded the changes.
+- **When it opens.** At the next start after an unclean end, unless `-f FILE` names a
+  study, the app starts with a new study and asks: "The app closed without saving. Restore the
+  unsaved work of", the time, with Restore and Discard.
+  - **Restore** opens the work. The study has unsaved changes, so New, Open, and Exit ask.
+    Save writes into the study file that was open, if any. It asks first when that file
+    changed since it was opened, or when values were left out of it (see
+    [Versions of the state](#versions-of-the-state)).
+  - **Discard** deletes the work.
+  - **Closing the question,** such as with Escape, keeps the work for the next start.
+
+  Work that no longer opens, such as one of a newer version of the app, is moved aside in its
+  folder, and a notification says why.
+- **Where it is.** In a folder of the app's own, in a `composeui` folder of the user's data
+  directory: `~/.local/share/composeui` on Linux (`$XDG_DATA_HOME`),
+  `~/Library/Application Support/composeui` on macOS, and `%LOCALAPPDATA%\composeui` on
+  Windows. The environment variable `COMPOSEUI_AUTOSAVE_DIR` names another directory. Each
+  running app has a folder of its own in it, so two windows of the same app do not write over
+  each other.
+- **The app's folder** is named after the main view's module and class. For an app that runs
+  as a script (`python app.py`, `composeui run app.py`), it is named after the class and the
+  path of the script's file: a script moved after a crash does not find its work. Set
+  `app_id = "pipes"` on the main view to give the folder a fixed name. A script without a
+  file, such as `python -c`, does not autosave unless it sets `app_id`.
+
+Autosave is off by default: a form that must start empty must not open old values. The web
+does not autosave, and neither does an app under `--reload`, which saves the study itself
+between two runs of the code. `composeui run app.py` reloads by default: run
+`composeui run --no-reload app.py`, or `python app.py`, to autosave.
+
+## Versions of the state
+
+A study file holds the state of the views, and two versions: the version of ComposeUI's
+file format, and the app's `state_version`, 1 by default.
+
+A file opens in any version of the app while the views can read its fields. When it has a
+field that the views do not have, the views skip that field. When it does not have a field of
+the views, that field takes its value in a new study, as New gives it, not the value of the
+study open before. So most changes need no new version:
+
+- **No new version** for a new field, or a field that you remove. Older and newer versions
+  of the app open each other's files.
+- **A new version** for a renamed or moved field, or a field whose value changes its form.
+  Without it, an older file loses the field's value with no message, or Open refuses the
+  file.
+
+Open leaves out a saved value that the views no longer take, rather than refuse the study:
+
+- **A choice** that a view no longer offers.
+- **A sort or a filter** on a column that a table no longer sorts or filters, and a filter whose
+  text no longer fits its column.
+- **The selected rows** that a table no longer has, and those after the first in a table that
+  selects one row. A table's selection counts as one value.
+
+Open logs each value that it leaves out. After `loaded`, it shows a warning in the
+[notification bar](main-view.md#notifications) with their count, such as "Opened study.pipe, but 1
+value no longer fits this version of the app and was left out. Save under another name to keep the
+original file." On the web, where Save downloads the study, the warning ends after "left out". The
+warning stays until the user closes it, or until the next New or Open.
+
+On Qt and Textual, Save then asks before it replaces the file, which would lose these values.
+After New, Open, or a Save into that file, Save no longer asks, and a Save into that file clears
+the warning. A reload and a restore of the unsaved work keep the question.
+
+A reload, a web session that wakes, and a restore of the
+[unsaved work](#autosave) leave values out in the same way. Their warning names the
+study's file. A study without a file tells of them in the log only.
+
+Raise `state_version` only for a change of the second kind. A raised version has two
+effects:
+
+- **Older versions of the app refuse the new files,** and a notification says why. An older
+  version cannot read the changed field. It would show the study without that value, and a
+  Save would then lose the value for good. Open also refuses a file of a newer ComposeUI
+  file format.
+- **The new version upgrades the older files** in `MainView.migrate_state`, which you
+  override. It gets the state of an older file, as a `dict`, and the version that saved it.
+  It returns the state as the views save it now:
+
+```python
+from typing import Any
+
+import composeui as cui
+
+
+@cui.define_view
+class PipeMainView(cui.MainView):
+    extension = ".pipe"
+    state_version = 2  # version 1 named this field `name`
+
+    label: cui.InputView = cui.child(cui.InputView)
+
+    def migrate_state(self, data: Any, version: int) -> Any:
+        if version < 2:
+            data["label"] = data.pop("name")
+        return data
+```
+
+When the upgrade fails, for example on a key that the file does not have, Open refuses the
+file. A file saved before ComposeUI wrote the versions opens as version 1.

@@ -189,7 +189,7 @@ def _documented_examples(card: str) -> list[Example]:
         "widget-per-row": ("tables", "A widget per row", "StudyInputsMainView"),
     }
     compared = {
-        "frame": ("building-views", "Frame a layout", "ReportView"),
+        "frame": ("laying-out-views", "Frame a layout", "ReportView"),
         "pie": ("charts", "Pie charts", "expenses"),
         "heatmap": ("charts", "Heatmaps", "pickups"),
         "toolbar": ("organizing-the-window", "Toolbars", "AppMainView"),

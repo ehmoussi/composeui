@@ -1,0 +1,202 @@
+# Forms
+
+This page covers the fields of a form, and the checks of what the user enters. The
+[first example](building-views.md) of "Building views" is a form with a check.
+
+## Forms and their fields
+
+A `FormView` shows its rows one above the other, with their labels aligned. A
+`GroupFormView` is a form in a box with a `title`. It can be a row of another form, as the
+main pipe and the incident pipe are in `pipeform.py`.
+
+| Form | Group form |
+| --- | --- |
+| ![The pipe form has Name, Radius, Material, and Insulated fields](../images/guide/form-feedback-web.png) | ![The pipe form example groups the main and incident pipe dimensions](../images/pipeform-web.png) |
+
+Each field has two views:
+
+| View | Shows | Example | On the web |
+| --- | --- | --- | --- |
+| `InputView` | Only the field, anywhere | A search field in a toolbar | ![A standalone text field](../images/widgets/InputView-web.png) |
+| `FormInputView` | A row of a form: its `label`, if any, its field, and the message of its check | Most form fields | ![A text field with a Room details label](../images/widgets/FormInputView-web.png) |
+
+A row's `label` is one of these:
+
+- **`None`, the default.** The row has no label. On Qt, its field takes the whole width of the
+  form, for example a text area under a heading.
+- **A text, such as `"Name"`.** The label shows before the field. An empty text `""` keeps the
+  label's place: on Qt, the field lines up with the fields of the other rows.
+- **A `FormLabel`, for a label with help.** `FormLabel("Name", help="As on the door")` shows
+  a "?" button beside the label (see [Help on a form row](widgets.md#help-on-a-form-row)). Help
+  needs a label to show beside: a row without a label has no help.
+
+Code can change `label` at any time, for example from `None` to a text.
+
+The fields:
+
+| Field | Its value | What the user does |
+| --- | --- | --- |
+| `InputView` | `text` | Types a line of text |
+| `TextAreaView` | `text`, with its lines (see [Text area](widgets.md#text-area)) | Types several lines of text |
+| `FloatInputView` | `value`, a `float` or `None`, from `minimum` to `maximum`, with `decimals` and a [`unit`](#a-numbers-unit) | Types a decimal number |
+| `IntInputView` | `value`, an `int` or `None`, with a [`unit`](#a-numbers-unit) (see [Integer input](widgets.md#integer-input)) | Types a whole number |
+| `ParsedInputView` | `value`, read from `text` by the app's `parse` (see [Text read by the app](widgets.md#text-read-by-the-app)) | Types a value in the app's format, such as "4 GB" |
+| `DateInputView` | `value`, a `datetime.date` or `None` (see [Date input](widgets.md#date-input)) | Types or picks a date |
+| `DateRangeInputView` | `value`, a pair of dates, either `None` (see [Date range](widgets.md#date-range)) | Types or picks the first and the last day |
+| `FilePathInputView` | `text`, and `path` (see [File path input](widgets.md#file-path-input)) | Types or picks a file |
+| `FolderPathInputView` | `text`, and `path` (see [Folder path input](widgets.md#folder-path-input)) | Types or picks a folder |
+| `SavePathInputView` | `text`, and `path` (see [Save path input](widgets.md#save-path-input)) | Types or picks a file to save |
+| `CheckBoxView` | `is_checked`, with its `text` beside the box | Checks or unchecks the box (`toggled`) |
+| `SwitchView` | `is_checked`, with its `text` beside the switch (see [Switch](widgets.md#switch)) | Turns the switch on or off (`toggled`) |
+| `RadioGroupView` | `value`, one of `values` (see [Choices in a row or a column](#choices-in-a-row-or-a-column)) | Picks one of a few choices |
+| `ComboBoxView` | `value`, one of `values` (see [Drop-down list with a search](widgets.md#drop-down-list-with-a-search)) | Picks one choice in a drop-down list |
+| `CheckListView` | `selected`, some of `values` (see [Choices of several values](widgets.md#choices-of-several-values)) | Checks several choices in a list |
+| `MultiComboBoxView` | `selected`, some of `values` | Checks several choices in a drop-down list |
+| `SliderView` | `value`, from `minimum` to `maximum` by `step` (see [Slider](widgets.md#slider)) | Drags a handle |
+| `FloatSliderView` | `value`, a decimal number from `minimum` to `maximum` by `step` (see [Decimal slider](widgets.md#decimal-slider)) | Drags a handle |
+| `RangeSliderView` | `value`, a pair of ends from `minimum` to `maximum` by `step` (see [Range slider](widgets.md#range-slider)) | Drags two handles |
+| `FloatRangeSliderView` | `value`, a pair of decimal ends | Drags two handles |
+| `FileUploadView` | `files`, which the study does not save (see [File upload](widgets.md#file-upload)) | Gives the app a file (`uploaded`) |
+
+Each field has its row view, for example `FormFloatInputView`, or `FormDateInputView` for a
+date. The [widget catalog](../widgets.md#form-rows) lists every row view.
+
+A row shows in any view, such as a `SidebarView` or a `VerticalView`, as a form shows it:
+its label, its field, and its message. A `FormView` adds what concerns its rows together:
+on Qt, it lines up their labels, and its [checks](#check-a-form) compare their values.
+
+A form shows its other views too, such as a table or a `HorizontalView` of buttons. Each one
+shows in its place between the rows, as wide as the form. The checks of the form run on its
+rows only.
+
+- **The text fields** emit `text_edited` on each change that the user types, and
+  `editing_finished` when the user is done with the field, for example on Enter, or as a
+  text area loses the focus. `text_changed` also reports a path or a date that the user
+  picks. Text or a value that code sets emits neither signal. A typed change also emits
+  `text_changed`, and each callback gets the text typed. On Qt, an `IntInputView` emits
+  `text_changed` only for text that it takes: a lone `-` emits `text_edited` only. A date
+  field's `value` can still hold the last valid date, as the text typed may not be a date
+  yet. The order of the two signals differs between the backends: do not rely on it. On the
+  web, `text_edited` waits until the user stops typing for 300 ms, or leaves the field. A
+  callback can then get `"abc"` only, not `"a"` and `"ab"` before it.
+- **A date range** has no text signals. `value_changed` gives the pair of dates, the start
+  and the end, either one `None`.
+- **A file upload** gives each file as an `UploadedFile`: its `name`, its `size`, and the
+  `path` to read it from. The study does not save the file.
+- **A check box** shows other views only while it is checked, with `shows`:
+  `self.show_raw_data.shows(self.table)`. It sets their `is_visible` at once, and again
+  each time the box changes: as the user clicks it, as code sets `is_checked`, and as a
+  study opens or New starts one. It follows the box as a
+  [reactive method](reactive-methods.md#helpers-that-follow-their-inputs) does: in a
+  signal's callbacks, the views change once the callbacks are done.
+- **A choice** maps each label to its value: `values = {"Steel": Material.STEEL}`. `value`
+  is `None` or one of `values`. `value_changed` reports the user's choice. A `None` value
+  selects nothing, unless `None` is one of `values`: then it selects that choice, such as
+  the "All" of a filter, `{"All regions": None, "North": "north"}`.
+- **A [`LabelView`](widgets.md#label)** shows read-only text, for example a result.
+- **The [status bar](main-view.md#the-status-bar)** of the main view shows a short message, for
+  example the result of a form. A [notification](main-view.md#notifications) shows an error above
+  the page until the user closes it.
+
+### A number's unit
+
+A `FloatInputView` or an `IntInputView` shows its `unit` in the field, at its right, such as
+"MHz" or "°C". Their row views have it too:
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class AntennaForm(cui.FormView):
+    frequency: cui.FormFloatInputView = cui.child(
+        cui.FormFloatInputView, label="Frequency", unit="MHz", value=868.0
+    )
+    azimuth: cui.FormIntInputView = cui.child(
+        cui.FormIntInputView, label="Azimuth", unit="°", minimum=0, maximum=359
+    )
+```
+
+- **Not in the value.** The user types the number only. `value`, `text_changed` and
+  `text_edited` never hold the unit.
+- **Text of the app.** Mark the unit with `T("...")` to translate it. A study does not save
+  `unit`. Code that changes it, for example after a choice between MHz and GHz, changes the
+  text shown only: it does not convert `value`.
+- **On each backend.** Qt and Textual draw the unit in the placeholder's color, against the
+  field's right edge. On Qt, it shows before the arrows of an `IntInputView`'s spin box. The
+  web shows it in the field's frame. On every backend, the text that the user types stops
+  before the unit, and a click on the unit puts the focus in the field. On Qt and the web, a
+  screen reader reads the unit as the field's description.
+- **In a narrow field.** Textual keeps room for 5 characters of the number and the cursor. When
+  they do not fit, it removes the field's margins. If they still do not fit, it hides the unit
+  until the field is wider.
+
+To read a value with its unit, such as "4 GB" or "4096 MB", use a
+[`ParsedInputView`](widgets.md#text-read-by-the-app).
+
+### Choices in a row or a column
+
+A `RadioGroupView` and a `CheckListView` lay out their choices as their `orientation` says:
+`Orientation.HORIZONTAL` puts them side by side, and `Orientation.VERTICAL` one above the other.
+Their row views have it too:
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class MeshForm(cui.VerticalView):
+    element: cui.FormRadioGroupView[str] = cui.child(
+        cui.FormRadioGroupView,
+        label="Element",
+        values={"Linear": "linear", "Quadratic": "quadratic"},
+        value="linear",
+        orientation=cui.Orientation.VERTICAL,
+    )
+    groups: cui.FormCheckListView[str] = cui.child(
+        cui.FormCheckListView,
+        label="Groups",
+        values={"Inlet": "inlet", "Outlet": "outlet", "Wall": "wall"},
+        orientation=cui.Orientation.HORIZONTAL,
+    )
+```
+
+- **The defaults.** A radio group is side by side, and a check list one above the other.
+- **Side by side.** The choices wrap onto the next line when the row is full, on every backend.
+  A check list keeps its search field and its check-all box above its choices.
+- **In code.** Code can change `orientation` at any time: the choices move, and the user's choice
+  stays. A study does not save `orientation`.
+- **On each backend.** Qt and the web lay out the same boxes either way. Textual shows a
+  `RadioSet` either way, and a check list side by side as `Checkbox`es instead of its
+  `SelectionList`.
+
+## Check a form
+
+A check is a function without arguments. It returns an error message, or `None` when the
+value is good:
+
+- **A row's own check.** `row.set_validator(check, *signals)` runs `check` each time one of
+  the signals emits, and shows its message under the row's field. It does not run at once:
+  call `run_validator()` to show the error before the first edit.
+- **A check of several rows.** `form.add_validator(check, *signals, rows=(...))` checks the
+  values of several rows together. The form shows the messages of the failing checks at its
+  end, and marks the fields of `rows` as invalid.
+- **Before an action.** `form.check()` runs every check of the form and its nested forms
+  now, also of the rows inside its other views, such as tabs or a column. Then
+  `form.is_valid` tells whether they all pass.
+- **Bounds are not checks.** The `minimum` and `maximum` of a `FloatInputView` do not make
+  a check: `form.check()` does not refuse a value out of them, such as a radius of `-1`.
+  Each backend treats such text differently while the user types:
+  - Qt refuses some of it, such as a minus sign when `minimum` is 0, but not a number
+    over `maximum`.
+  - Textual shows the field as invalid, without a message.
+  - The web takes it as typed.
+
+  To refuse the value on every backend, add a check with `set_validator`, as `NameRow`
+  does in the [first example](building-views.md) of "Building views".
+
+![The Name field in the pipe form shows A name is required](../images/guide/form-feedback-web.png)
+
+In a [form dialog](organizing-the-window.md#form-dialogs), OK stays disabled while a check fails.
+[`src/examples/pipeform.py`](../../src/examples/pipeform.py) checks its name field, and has two
+checks of several rows.

@@ -46,7 +46,7 @@ assert main_view.total.text == "Total: 50 EUR"
 `show_total` always reads `quantity.value` and `include_delivery.is_checked`. If the box is
 unchecked, the method skips `delivery_prices` because it does not need the charge. It writes
 `total.text` without reading it, so `total.text` is an output, not an input. `OMIT` keeps the
-label out of the [study state](building-views.md#what-a-study-leaves-out).
+label out of the [study state](saving-and-loading-state.md#what-a-study-leaves-out).
 
 ## Why didn't my method run?
 
@@ -126,7 +126,7 @@ what ComposeUI tracks and what causes a run.
   schedules it again.
 - **On New and Open.** ComposeUI batches the assignments that reset or load the fields of a
   [study](core-concepts.md#studies). An existing method does not run again unless an input
-  changes. See [Saving and loading state](building-views.md#saving-and-loading-state).
+  changes. See [Saving and loading state](saving-and-loading-state.md).
 - **When views enter or leave.** Assigning a child view to a started view starts the child's
   methods. The same rule applies to items in a
   [list of views](organizing-the-window.md#a-list-of-views). Removing a child or item stops
@@ -260,7 +260,7 @@ result.
 - **A reset does not restart the task.** New and Open clear the task's result. If the hour
   does not change, `load_count` does not run just because the task was reset. If you need a
   query for every study, start it from a
-  [`loaded` callback](building-views.md#react-to-new-open-and-a-restore).
+  [`loaded` callback](saving-and-loading-state.md#react-to-new-open-and-a-restore).
 
 ## Debug a method's inputs
 
@@ -305,7 +305,7 @@ their first runs. On the web, it also traces the first runs of each session.
 
 Three helpers use the same scheduling rules as reactive methods:
 
-- **Show views from a check box.** [`CheckBoxMixin.shows`](building-views.md#forms-and-their-fields)
+- **Show views from a check box.** [`CheckBoxMixin.shows`](forms.md#forms-and-their-fields)
   shows views only while the check box is checked. `reactive_inputs` lists `shows` on the
   check box.
 - **Show a task's state.** [`Task.show_state`](threads.md#show-a-tasks-state) shows the

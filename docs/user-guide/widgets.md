@@ -1,7 +1,7 @@
 # Widgets
 
 This page covers the small views: a label, a button, the inputs that need more than the
-[table of fields](building-views.md#forms-and-their-fields), and the views that show a result.
+[table of fields](forms.md#forms-and-their-fields), and the views that show a result.
 The larger views have sections of their own: [tables](tables.md#a-table-of-records),
 [charts](charts.md), [maps](maps.md), [dialogs](organizing-the-window.md#dialogs), and the
 views that organize the window, from [pages](organizing-the-window.md#pages) to the
@@ -57,7 +57,8 @@ Its `variant` (`ButtonVariant`) tells the actions apart:
 - **`SECONDARY`** is an action beside the main one.
 - **`DANGER`** is an action that destroys something, for example to remove rows.
 
-In a [`HorizontalView`](building-views.md#lay-out-views), a button keeps the width of its text.
+In a [`HorizontalView`](laying-out-views.md#rows-columns-and-grids), a button keeps the width of its
+text.
 
 Qt shows a `QPushButton`: a primary button is the default button, and a danger button has
 red text. Textual and the web color the button by its variant.
@@ -229,13 +230,13 @@ class StudyView(cui.MainView):
   Without a height, Qt and Textual give the text the height that the other views leave, and the
   web shows 24rem, which the user can resize. The web keeps at least 8rem. A study does not save
   the height. To give the editor the window's height on every backend, see
-  [Fill the window's height](building-views.md#fill-the-windows-height).
+  [Fill the window's height](laying-out-views.md#fill-the-windows-height).
 - **Enlarge.** With `can_enlarge=True`, the user enlarges the editor to the whole window to read
   or edit a long file, then puts it back. In the text, the first Escape keeps its role (see
   "Indents"), and a second Escape puts the editor back. In a read-only text, or in an empty
   search, one Escape puts it back. On Textual, the `f` key enlarges the editor from its Copy and
   Save buttons, or from a read-only text: the search and an editable text type it. See
-  [Enlarge a view](building-views.md#enlarge-a-view).
+  [Enlarge a view](laying-out-views.md#enlarge-a-view).
 - **Search the text.** The user searches the text, as in a [console](#console): every match
   is highlighted, the current one darker, and the count says which one it is. Enter shows the
   next match, and the matches follow the user's edits.
@@ -291,7 +292,7 @@ What each backend shows:
 ## Integer input
 
 An `IntInputView` takes a whole number between its `minimum` and `maximum`, for example
-an hour of the day. Its [`unit`](building-views.md#a-numbers-unit) shows at its right, such as
+an hour of the day. Its [`unit`](forms.md#a-numbers-unit) shows at its right, such as
 "h".
 
 | Qt | Textual | Web |
@@ -356,7 +357,7 @@ the field shows the text that `format` writes.
 
 When the user finishes editing, the field writes the value again with `format`: "4gb" becomes
 "4 GB". A text that `parse` can't read stays in the field, so the user sees what to fix. Check
-`value` with [a row's own check](building-views.md#check-a-form), and `text` to tell an empty
+`value` with [a row's own check](forms.md#check-a-form), and `text` to tell an empty
 field from a text that the app can't read. The view has no `minimum` or `maximum`: check the
 range too.
 
@@ -458,13 +459,13 @@ assert form.group.shown.options[0] == ("GROUP_00012", "GROUP_00012")
   ("{count} more: refine the search"). `shown` gives the choices that the open list shows and
   that line, `""` for none.
 - **The choice.** `value` and `value_changed` work as for a list without a search (see
-  [Forms and their fields](building-views.md#forms-and-their-fields)). A click on a choice, or
+  [Forms and their fields](forms.md#forms-and-their-fields)). A click on a choice, or
   Enter, picks it and closes the list. Before an arrow key, Enter picks the current choice if the
   list shows it, else the first one. Enter counts all the text typed, also on the web, where the
   list can still show the choices of an older text. The line of how many more is not a choice.
 - **The search.** `search` holds the text of the search field. Code can set it too. A study does
   not save it, but a session keeps it (see
-  [What a session keeps](building-views.md#what-a-session-keeps)). `search_text` is the
+  [What a session keeps](saving-and-loading-state.md#what-a-session-keeps)). `search_text` is the
   field's placeholder ("Search").
 - **The opening.** `opened` reports each time the user opens the list. Use it for an app that
   checks its choices only then, such as whether each machine answers. The callback can change
@@ -515,7 +516,7 @@ assert filters.hours.selected == [9, 12, 19]
 ```
 
 - **The choice.** `values` maps each label to its value, as for a
-  [choice of one](building-views.md#forms-and-their-fields). `selected` holds the values chosen,
+  [choice of one](forms.md#forms-and-their-fields). `selected` holds the values chosen,
   in the order of `values`, each once. A value that is not one of `values` raises `ValueError`.
   New `values` drop the selected values that they no longer hold. `selected_changed` reports the
   user's changes.
@@ -525,16 +526,16 @@ assert filters.hours.selected == [9, 12, 19]
 - **The search.** With `has_search`, a search field shows only the choices whose label holds its
   text, in any case. The check-all box then acts on the choices shown only. A study doesn't
   save the search, but a session keeps it (see
-  [What a session keeps](building-views.md#what-a-session-keeps)).
+  [What a session keeps](saving-and-loading-state.md#what-a-session-keeps)).
 - **What the closed list shows.** A multi-combobox shows its `summary`: the label of the choice,
   `check_all_text` ("All") while all are chosen, `count_text` ("{count} selected") for several,
   and `empty_text` ("None") for none.
 - **In a study.** A study saves `selected` by the keys of the values, as it saves a choice of one.
   Open leaves out a value that is gone, and warns of it (see
-  [Versions of the state](building-views.md#versions-of-the-state)).
+  [Versions of the state](saving-and-loading-state.md#versions-of-the-state)).
 - **In a row.** A check list's choices are one above the other. With
   `orientation=Orientation.HORIZONTAL`, they are side by side (see
-  [Choices in a row or a column](building-views.md#choices-in-a-row-or-a-column)).
+  [Choices in a row or a column](forms.md#choices-in-a-row-or-a-column)).
 
 Each has its row view: `FormCheckListView` and `FormMultiComboBoxView`.
 
@@ -778,7 +779,7 @@ class ExplorerView(cui.MainView):
 
 `clear()` empties the view. The file is not part of a study, so New and Open keep it, and a
 saved study holds no path to it. A session keeps it when it's saved and opened again (see
-[What a session keeps](building-views.md#what-a-session-keeps)). `extensions`,
+[What a session keeps](saving-and-loading-state.md#what-a-session-keeps)). `extensions`,
 `browse_text`, `empty_text`, and `uploading_text` set the file types and the texts. To take
 several files at once, see
 [Several files at once](#several-files-at-once).
@@ -794,7 +795,7 @@ What each backend does:
   `uploading_text` shows beside it. A click elsewhere on the page does not wait for a long upload:
   the app sees the new file only in `uploaded`. A main view's `max_upload_size` limits the size (see
   [How the web differs from a window](running-the-app.md#how-the-web-differs-from-a-window)). A
-  [notification](building-views.md#notifications) says why a file is refused.
+  [notification](main-view.md#notifications) says why a file is refused.
 
 ### Several files at once
 
@@ -1455,7 +1456,7 @@ main_view.import_log.log_type = cui.LogType.WARNING
 ![The warning says the file has no column named radius](../images/guide/log-message-web.png)
 
 The view hides while `log_message` is empty. An error shows in red and a warning in orange. A
-[check of a row](building-views.md#check-a-form) writes the same two fields of the row, and the row
+[check of a row](forms.md#check-a-form) writes the same two fields of the row, and the row
 shows its message under its field.
 
 The message is study data: a study saves and opens it, and New resets it. This fits a message
@@ -1489,7 +1490,7 @@ Edit and Delete buttons. The view fields of a subclass are its content, one abov
 other. They show only while `is_expanded` is true. The user clicks the `title` to expand
 or collapse the section (`toggled`). Whether it's expanded is layout: a study doesn't save it,
 and New and Open leave it as it is. A session keeps it (see
-[What a session keeps](building-views.md#what-a-session-keeps)).
+[What a session keeps](saving-and-loading-state.md#what-a-session-keeps)).
 
 ![The expanded Room details section reveals a sentence about the windows](../images/widgets/ExpanderView-web.png)
 
@@ -1592,7 +1593,7 @@ assert ("Building B",) not in site.found.shown
   `opened` does nothing, and a selected node that the search hides stays selected.
 - **The search.** `search` holds the text of the search field. Code can set it too. A study
   does not save it, but a session keeps it (see
-  [What a session keeps](building-views.md#what-a-session-keeps)). The tree searches
+  [What a session keeps](saving-and-loading-state.md#what-a-session-keeps)). The tree searches
   once the user pauses typing, as a table does, or at once on Enter. A button in the field
   empties it. Escape empties it too on Qt and Textual, and on the web in the browsers that clear
   a search field on Escape, such as Chrome. `search_text` is the field's placeholder ("Search"), and
@@ -1842,10 +1843,10 @@ assert main_view.output.text == "Step 1\nDone\n"
   Without a height, Qt and Textual give the text the height that the other views leave, and the
   web shows about 22 lines. A study never saves the height. To give the console the window's
   height on every backend, see
-  [Fill the window's height](building-views.md#fill-the-windows-height).
+  [Fill the window's height](laying-out-views.md#fill-the-windows-height).
 - **Enlarge.** With `can_enlarge=True`, the user enlarges the console to the whole window to read
   a long text, then puts it back. The console goes on adding text meanwhile, and keeps its search.
-  See [Enlarge a view](building-views.md#enlarge-a-view).
+  See [Enlarge a view](laying-out-views.md#enlarge-a-view).
 - **Show a line.** `show_line(number, level)` scrolls to a line and marks it across the
   console, in the theme's color of `level`: a `LogType`, `INFO` by default. Use it for a button
   such as "Go to the error":
@@ -1900,7 +1901,7 @@ assert main_view.output.text == "Step 1\nDone\n"
   - A study never saves the filter.
 - **Not study data.** The text is the app's output: a study never saves, loads, or resets it.
   A session keeps it, with its colors, when it's saved and opened again (see
-  [What a session keeps](building-views.md#what-a-session-keeps)).
+  [What a session keeps](saving-and-loading-state.md#what-a-session-keeps)).
 - **Save or copy the output.** The user saves the text to a file, named `export_filename`
   (`output.txt` by default) at first, or copies the text shown to the clipboard. In code,
   `export_text(path)` writes it in UTF-8. The status bar says when it's saved, and a notification
@@ -1961,8 +1962,8 @@ The standard File menu (`FileMenu`) provides study commands:
 | --- | --- | --- |
 | ![The File menu lists New, Open, Save, Save As, and Exit](../images/widgets/FileMenu-qt.png) | ![The footer lists the File menu keyboard shortcuts](../images/widgets/FileMenu-textual.png) | ![The page header holds New, Open, and Save buttons](../images/widgets/FileMenu-web.png) |
 
-See [Saving and loading state](building-views.md#saving-and-loading-state) and
-[Unsaved changes](building-views.md#unsaved-changes). To leave out the File menu, set
+See [Saving and loading state](saving-and-loading-state.md) and
+[Unsaved changes](saving-and-loading-state.md#unsaved-changes). To leave out the File menu, set
 `has_file_menu = False` on the `MainView`.
 
 A `PickFileAction` is a menu or toolbar action that picks a file for the app to read (not a

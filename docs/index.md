@@ -18,7 +18,7 @@ draws it, and the same code runs in three places:
 ## What you can build
 
 - **The input form of a simulation.** Fields, choices, and checks that tell the user what is
-  wrong before the run starts. See [Building views](user-guide/building-views.md).
+  wrong before the run starts. See [Forms](user-guide/forms.md).
 - **A front end for a solver.** Run a long computation or an external program in the
   background, with a progress bar, its output, and a "Cancel" button. See
   [Running work in threads](user-guide/threads.md).
@@ -54,8 +54,9 @@ option picks where it shows:
 2. Write a first app with the [Quickstart](../README.md#quickstart) of the README.
 3. Read the [core concepts](user-guide/core-concepts.md) of the user guide: views,
    signals, the model, and studies.
-4. Build a form with its layout and its checks, in
-   [Building views](user-guide/building-views.md).
+4. Write views of your own, in [Building views](user-guide/building-views.md). Then place them, in
+   [Laying out views](user-guide/laying-out-views.md), and ask the user for values, in
+   [Forms](user-guide/forms.md).
 5. Follow the pages for your work:
    - **You have data to explore or share.** Read
      [Dashboards from a dataframe](user-guide/dashboards.md), then
@@ -88,7 +89,7 @@ the backend, and signals carry the events between the views, the model, and the 
 - **A study file saves the app.** `MainView.save_state` writes the views' state as JSON,
   with `cattrs`, and `load_state` reads it back. A model with data of its own adds its file
   (`save_data`, `open_data`), and the study becomes an archive of both. See
-  [Saving and loading state](user-guide/building-views.md#saving-and-loading-state).
+  [Saving and loading state](user-guide/saving-and-loading-state.md).
 - **A renderer binds each view to a widget.** The backend that you choose at launch gives
   the renderer, by the view's `_renderer_key`.
 - **The renderer syncs both directions.** When code sets a view attribute, the renderer
