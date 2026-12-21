@@ -146,7 +146,9 @@ users, read
    - **You have a solver or a computation to run.** Read
      [Run an external program](https://ehmoussi.github.io/composeui/user-guide/threads.html#run-an-external-program),
      then [Charts](https://ehmoussi.github.io/composeui/user-guide/charts.html) and
-     [Meshes](https://ehmoussi.github.io/composeui/user-guide/meshes.html).
+     [Meshes](https://ehmoussi.github.io/composeui/user-guide/meshes.html). The
+     [heat sink study](https://ehmoussi.github.io/composeui/examples-guide.html#heat-sink-study)
+     is a complete app of this kind.
 4. Run the example apps, in the order of the
    [examples guide](https://ehmoussi.github.io/composeui/examples-guide.html#where-to-start).
    The first,
