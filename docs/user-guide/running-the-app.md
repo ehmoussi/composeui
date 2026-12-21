@@ -628,8 +628,8 @@ For a fuller example, see [`src/examples/webhello.py`](../../src/examples/webhel
 - **Save and Open** download the state as a file and upload a file. The File menu is in the
   page header. Its shortcuts use Alt+Shift (Alt+Shift+S saves), because browsers keep the
   Ctrl shortcuts for themselves. A study can be at most 5 MiB, and a notification says when a
-  file is too large. Open uploads the file, then asks before it loses the unsaved changes (see
-  [Unsaved changes](building-views.md#unsaved-changes)).
+  file is too large. Open uploads the file, then asks before it loses the unsaved changes or
+  stops a calculation (see [Unsaved changes](building-views.md#unsaved-changes)).
 - **Uploads have a limit that the app sets.** A user can upload a file of at most 5 MiB by
   default. The limit applies to a `PickFileAction`, a file path input, a table's file path
   cell, and a file upload. For an upload of several files, it limits their size together. A
@@ -1286,4 +1286,6 @@ class AppView(cui.MainView):
 ```
 
 To warn about unsaved changes instead, call `self.ask_discard_changes(proceed=self.log_out)`
-in `on_log_out` (see [Unsaved changes](building-views.md#unsaved-changes)).
+in `on_log_out` (see [Unsaved changes](building-views.md#unsaved-changes)). This also asks about the
+run of a task built with `asks_before_close`. As `log_out` leaves the jobs running, call
+`self.jobs.drop()` before it in `proceed`.

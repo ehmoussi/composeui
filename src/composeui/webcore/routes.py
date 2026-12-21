@@ -907,8 +907,8 @@ async def state_upload(request: Request) -> Response:
 
     The answer swaps the views that the study and Open's own `triggered` changed, such as the
     page shown, as an event's does: the page doesn't reload. A rejected file leaves the state
-    alone and says why in the status bar. A study with unsaved changes first asks to discard
-    them: the fragments show the question.
+    alone and says why in the status bar. A study with unsaved changes, or a run that asks,
+    first asks the user: the fragments show the question.
     """
     session = await _session_off_loop(request)
     if session is None:

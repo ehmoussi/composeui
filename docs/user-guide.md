@@ -209,6 +209,7 @@ not in the package: run them from a clone of the repository (see
     - [Run the latest call only](user-guide/threads.md#run-the-latest-call-only)
     - [Show a task's state](user-guide/threads.md#show-a-tasks-state)
     - [Disable views while a task runs](user-guide/threads.md#disable-views-while-a-task-runs)
+    - [Ask before a calculation is stopped](user-guide/threads.md#ask-before-a-calculation-is-stopped)
     - [Repeat a task](user-guide/threads.md#repeat-a-task)
   - [Data shared by the sessions](user-guide/threads.md#data-shared-by-the-sessions)
     - [Several frames in one value](user-guide/threads.md#several-frames-in-one-value)

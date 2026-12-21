@@ -573,6 +573,56 @@ assert main_view.solver.result == "beam.comm: stopped"
   thus no [unsaved change](building-views.md#unsaved-changes) by itself. What the user edits
   during a run still is.
 
+### Ask before a calculation is stopped
+
+New, Open and Exit stop the jobs, and lose the result of a run in progress. For a long calculation,
+build the task with `asks_before_close=True`. New, Open and Exit then ask first: "A calculation is
+running. Stop it?", with Stop and Cancel. Cancel leaves the calculation running:
+
+```python
+import composeui as cui
+
+
+def solve(job: cui.Job[str]) -> str:
+    while job.sleep(0.01):  # Solve the study here, a step at a time.
+        pass
+    return "stopped"
+
+
+@cui.define_view
+class SolverView(cui.MainView):
+    run: cui.ButtonView = cui.child(cui.ButtonView, text="Run")
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.solver = self.jobs.task(solve, asks_before_close=True)
+        self.run.clicked.connect(self.solver.start)
+
+
+main_view = SolverView()
+main_view.run.clicked.emit()
+main_view.ask_discard_changes(main_view.reset_state)  # As New does.
+assert main_view.stop_run.is_visible
+main_view.stop_run.accept()  # Stop
+assert not main_view.solver.is_running
+main_view.jobs.wait()  # Only for a main view with no toolkit.
+```
+
+- **One question.** When the study also has [unsaved changes](building-views.md#unsaved-changes),
+  one question asks about both: "A calculation is running, and the study has unsaved changes. Stop
+  the calculation and discard the changes?"
+- **A run that ends during the question.** When its result changes the study, Stop then asks whether
+  to discard the changes, in an app with a File menu.
+- **Only while it runs.** Nothing asks about a run that was asked to stop, or while a task that
+  [repeats](#repeat-a-task) waits for its next run.
+- **Without a File menu.** On Qt and Textual, closing the app asks too, although such an app never
+  asks about unsaved changes.
+- **From your own action.** `main_view.ask_discard_changes(proceed)` asks in the same way. The
+  question stops nothing itself: `proceed` stops the run, as `reset_state` and `close` do, or with
+  `main_view.jobs.drop()`.
+- **On the web,** New and Open ask. Closing the tab does not: the run goes on as long as the
+  session.
+
 ### Repeat a task
 
 A task built with `every` runs again and again, with the same arguments, until it stops. Use it to

@@ -270,6 +270,39 @@ def test_an_upload_over_unsaved_changes_opens_once_the_user_discards_them(
     assert not main_view.has_unsaved_changes()
 
 
+def test_an_upload_during_a_calculation_opens_once_the_user_stops_it(
+    main_view: HelloMainView, client: TestClient
+) -> None:
+    saved = HelloMainView()
+    saved.form.name.text = "Alice"
+    release = threading.Event()
+
+    def solve(_job: Job[None]) -> None:
+        assert release.wait(10)
+
+    solver = main_view.jobs.task(solve, asks_before_close=True)
+    question_id = _widget_id(main_view.stop_run.renderer)
+    solver.start()
+    try:
+        response = client.post(
+            "/_composeui/state",
+            files={"file": ("alice.hello", json.dumps(saved.file_data()).encode())},
+            data={"trigger": _action_id(main_view.file_menu.open_file)},
+        )
+        assert "A calculation is running. Stop it?" in _swapped(response.text, question_id).text
+        assert main_view.form.name.text != "Alice"
+
+        over = threading.Event()
+        main_view.jobs.after_workers(over.set)
+        client.post(f"/_composeui/widget/{question_id}", data={"event": "accept"})
+        assert main_view.form.name.text == "Alice"
+        assert not solver.is_running
+        release.set()
+        assert over.wait(10)  # the thread that Open left
+    finally:
+        release.set()
+
+
 def test_save_s_post_saves_the_study_and_a_link_s_download_does_not(
     main_view: HelloMainView, client: TestClient
 ) -> None:

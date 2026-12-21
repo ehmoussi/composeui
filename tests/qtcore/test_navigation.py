@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import threading
 from typing import TYPE_CHECKING
 
 from qtpy.QtCore import QEvent, QEventLoop, QObject, Qt, QTimer
@@ -57,6 +58,8 @@ if TYPE_CHECKING:
 
     import pytest
     from pytestqt.qtbot import QtBot
+
+    from composeui.core.jobs import Job
 
 
 from tests.qtcore.support import _dialog_window, _qt_widget, _shown_buttons, _widget
@@ -440,6 +443,49 @@ def test_closing_the_window_asks_before_it_discards_unsaved_changes(qtbot: QtBot
     window.close()
     _shown_buttons(box)["Discard"].click()
     qtbot.waitUntil(lambda: not window.isVisible())
+
+
+@define_view
+class _CalculationMainView(MainView):
+    """An app without a File menu, whose calculation asks before the window closes."""
+
+    has_file_menu = False
+
+
+def test_closing_the_window_asks_before_it_stops_a_calculation(qtbot: QtBot) -> None:
+    view = _CalculationMainView()
+    release = threading.Event()
+
+    def solve(_job: Job[None]) -> None:
+        assert release.wait(10)
+
+    solver = view.jobs.task(solve, asks_before_close=True)
+    view.render(RendererType.QT)
+    window = _qt_widget(view)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    solver.start()
+    try:
+        window.close()  # as its title bar's button does
+        box = _qt_widget(view.stop_run)
+        assert isinstance(box, QMessageBox)
+        assert box.isVisible()
+        _shown_buttons(box)["Cancel"].click()
+        qtbot.waitUntil(lambda: not box.isVisible())
+        assert window.isVisible()
+        assert solver.is_running
+
+        window.close()
+        over = threading.Event()
+        view.jobs.after_workers(over.set)
+        _shown_buttons(box)["Stop"].click()
+        qtbot.waitUntil(lambda: not window.isVisible())
+        assert not solver.is_running
+        release.set()
+        qtbot.waitUntil(over.is_set)  # the thread that the close left
+    finally:
+        release.set()
 
 
 def test_a_router_without_pages_shows_none(qtbot: QtBot) -> None:

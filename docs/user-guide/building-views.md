@@ -1159,7 +1159,7 @@ if __name__ == "__main__":
 New, Open and Exit ask before they lose the changes of the study: "The study has unsaved
 changes. Discard them?", with Discard and Cancel. Cancel leaves the study as it is. The changes
 are those since the study was last saved, opened, or started. An app without a File menu
-(`has_file_menu = False`) never asks, as the user can't save.
+(`has_file_menu = False`) never asks about changes, as the user can't save.
 
 A change is what Save would write differently: a field of the study, or the model's data. A
 field changed back to its saved value is no change. UI text, a dialog, a notification, and the tab
@@ -1180,8 +1180,10 @@ A callback of such a job must set the fields of the views, on the main thread. C
 see an object changed in place, such as a record: the study can then have unsaved changes.
 
 - **`has_unsaved_changes()`** tells whether the study has changes.
-- **`ask_discard_changes(proceed)`** calls `proceed()` at once when the study has no changes,
-  else once the user agrees. Call it before an action of your own replaces the study.
+- **`ask_discard_changes(proceed)`** calls `proceed()` at once when nothing is lost, else once the
+  user agrees. Call it before an action of your own replaces the study. It asks about unsaved
+  changes, and about a run of a task built with `asks_before_close` (see
+  [Ask before a calculation is stopped](threads.md#ask-before-a-calculation-is-stopped)).
 
 ```python
 from pathlib import Path

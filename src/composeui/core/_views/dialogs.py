@@ -201,6 +201,34 @@ class DiscardChangesDialogView(DialogView):
     is_destructive: bool = attrs.field(default=True)
 
 
+#: what New, Open and Exit ask before they stop a run (`Task.asks_before_close`)
+_STOP_RUN_QUESTION = T("A calculation is running. Stop it?")
+#: the same, when the study has unsaved changes too: one question for both
+_STOP_RUN_AND_DISCARD_QUESTION = T(
+    "A calculation is running, and the study has unsaved changes."
+    " Stop the calculation and discard the changes?"
+)
+
+
+@define_view
+class StopRunDialogView(DialogView):
+    """A question before New, Open or Exit stops a calculation: Stop or Cancel.
+
+    The main view's own, which `MainView.ask_discard_changes` asks while a task built with
+    `asks_before_close` runs. Cancel leaves the calculation running.
+    """
+
+    kind: DialogKind = attrs.field(default=DialogKind.CONFIRM)
+    accept_text: str = attrs.field(default=T("Stop"), metadata={UI_TEXT: True})
+    is_destructive: bool = attrs.field(default=True)
+
+    def ask_stop(self, on_stop: Callable[[], object], *, loses_changes: bool) -> None:
+        """Ask whether to stop the calculation, and discard the study's changes if it has some."""
+        question = _STOP_RUN_AND_DISCARD_QUESTION if loses_changes else _STOP_RUN_QUESTION
+        self.text = translate_again(question, self._tr)
+        self.ask(on_stop)
+
+
 #: what Save asks before it replaces a study file changed on disk, its ``{name}`` the file's
 _CHANGED_ON_DISK_QUESTION = T("{name} changed on disk since it was opened. Replace it?")
 #: what Save asks before it replaces a study file that Open left values out of
