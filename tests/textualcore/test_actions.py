@@ -423,7 +423,18 @@ async def _ribbon_list(pilot: Pilot[Any], previous: object = None) -> list[str]:
 
 
 async def _ribbon_list_closed(pilot: Pilot[Any]) -> None:
-    await _wait_until(pilot, lambda: not isinstance(pilot.app.screen, ComposeRibbonPopup))
+    """Wait for a ribbon tab's list to close, and for the app to take what it picked.
+
+    Textual closes the list, then calls back what opened it, from that one's queue: the app,
+    the screen or a button. A slow machine runs the test between the two.
+    """
+    app = pilot.app
+    await _wait_until(pilot, lambda: not isinstance(app.screen, ComposeRibbonPopup))
+    openers = [app, app.screen, *app.screen.query(ComposeToolbarButton)]
+    ready: list[object] = []
+    for opener in openers:
+        opener.call_next(ready.append, opener)  # after the callback, already in the queue
+    await _wait_until(pilot, lambda: len(ready) == len(openers))
 
 
 @pytest.mark.asyncio
@@ -485,16 +496,21 @@ async def test_f10_opens_the_ribbon_and_left_and_right_move_between_its_tabs() -
         await pilot.pause()
         await pilot.press("f10")
         assert await _ribbon_list(pilot) == ["New", "Check", "Mesh"]
+        previous = app.screen
         await pilot.press("right")
-        assert await _ribbon_list(pilot) == ["Run", "Results"]
+        assert await _ribbon_list(pilot, previous) == ["Run", "Results"]
+        previous = app.screen
         await pilot.press("left")
-        assert await _ribbon_list(pilot) == ["New", "Check", "Mesh"]
+        assert await _ribbon_list(pilot, previous) == ["New", "Check", "Mesh"]
+        previous = app.screen
         await pilot.press("left")  # past the first tab, the last
-        assert await _ribbon_list(pilot) == ["Report"]
+        assert await _ribbon_list(pilot, previous) == ["Report"]
+        previous = app.screen
         await pilot.press("right")  # past the last tab, the first
-        assert await _ribbon_list(pilot) == ["New", "Check", "Mesh"]
+        assert await _ribbon_list(pilot, previous) == ["New", "Check", "Mesh"]
+        previous = app.screen
         await pilot.press("right")
-        assert await _ribbon_list(pilot) == ["Run", "Results"]
+        assert await _ribbon_list(pilot, previous) == ["Run", "Results"]
         await pilot.press("enter")  # Run, highlighted first
         await _ribbon_list_closed(pilot)
         assert view.last.text == "Ran"
@@ -562,8 +578,9 @@ async def test_a_ribbon_s_open_list_refuses_an_action_stopped_since() -> None:
             for field in ("is_enabled", "is_visible"):
                 await pilot.press("f10")
                 await _ribbon_list(pilot)
+                previous = app.screen
                 await pilot.press("right")
-                assert await _ribbon_list(pilot) == ["Run", "Results"]
+                assert await _ribbon_list(pilot, previous) == ["Run", "Results"]
                 setattr(holder, field, False)
                 await pilot.press("enter")  # Run, as the list still offers it
                 await _ribbon_list_closed(pilot)
