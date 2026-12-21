@@ -4,7 +4,7 @@
 #
 # [tool.uv.sources.composeui]
 # git = "https://github.com/ehmoussi/composeui.git"
-# rev = "72c7f43384af29ed20754239c1c5220d918a4405"
+# rev = "a2bb4139558c479287059ca5780039496b1a43eb"
 # ///
 """Review the aftershock sequences of the world's great earthquakes since 1970.
 

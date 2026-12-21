@@ -4,7 +4,7 @@
 #
 # [tool.uv.sources.composeui]
 # git = "https://github.com/ehmoussi/composeui.git"
-# rev = "ffa743213ea9ef847dba7a6dc88772be265a957a"
+# rev = "a2bb4139558c479287059ca5780039496b1a43eb"
 # ///
 """Explore the world's earthquakes of 2025, filtered by magnitude, period, depth and type.
 
