@@ -825,8 +825,8 @@ class View:
         default=None, init=False, repr=False, eq=False, metadata={OMIT: True}
     )
 
-    #: the fields that a task sets as it runs (`Task.disables`), each with its value before the
-    #: task took it: a study holds that one, not what the run made of it (`_leave_to_task`)
+    #: the fields that a task sets as it runs (e.g. `Task.disables`), each with its value before the
+    #: task took it, which stands for it in what the study's unsaved changes are compared with
     _task_fields: Optional[dict[str, bool]] = attrs.field(
         default=None, init=False, repr=False, eq=False, metadata={OMIT: True}
     )
@@ -868,8 +868,13 @@ class View:
         self._own_tasks.append(task)
         return task
 
-    def _leave_to_task(self, name: Literal["is_enabled"]) -> None:
-        """Leave the field `name` to a task from now on: what it sets is no study data."""
+    def _leave_to_task(self, name: Literal["is_enabled", "is_visible"]) -> None:
+        """Leave the field `name` to a task from now on: what it sets is no unsaved change.
+
+        A study then holds `is_enabled` as it was before the task: no run goes on once it's
+        opened. It holds `is_visible` as shown, as it may hold the result that the view shows,
+        such as a chart's series.
+        """
         self._task_fields = {name: getattr(self, name), **(self._task_fields or {})}
 
     def tr(self, text: str) -> TranslatedText:

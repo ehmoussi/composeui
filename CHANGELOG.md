@@ -231,6 +231,9 @@ backends' modules included, can change in any release without an entry here.
   the study, nor is a file that a `DownloadView` makes in a job. A study no longer saves whether
   the task's views are enabled. Before, New, Open and Exit asked during a run about changes that
   the user didn't make, and a study saved during a run had an unsaved change once the run was over.
+- `Task.show_state` makes no unsaved change when it shows or hides its views. A result that the
+  study holds, such as a chart's series, is still one. After New, the views stay hidden until the
+  task has a result. Before, the study could have an unsaved change right after New.
 - Open leaves out a table's selected rows that the table no longer has or selects, rather than
   refuse the whole study.
 - A callback of `loaded`, or the model's `loaded`, that raises leaves the study open, as before,
