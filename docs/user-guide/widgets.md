@@ -109,7 +109,7 @@ import composeui as cui
 @cui.define_view
 class MonitorView(cui.MainView):
     live: cui.SwitchView = cui.child(cui.SwitchView, text="Live updates")
-    status: cui.LabelView = field(factory=cui.LabelView, metadata={cui.OMIT: True})
+    status: cui.LabelView = field(default=cui.child(cui.LabelView), metadata={cui.OMIT: True})
 
     @cui.reactive
     def show_status(self) -> None:

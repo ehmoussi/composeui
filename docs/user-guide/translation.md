@@ -74,7 +74,7 @@ base language (`fr.json`). Text that no catalog translates shows as written.
 - **ComposeUI translates its own text** (the File menu, the OK and Cancel of a dialog, the
   web header's Theme menu) from its own catalogs. The app's catalog wins over them.
 - **A `LanguageMenu` field of the main view lets the user switch:**
-  `language_menu: LanguageMenu = Factory(LanguageMenu)`. It offers `source_language` and a
+  `language_menu: cui.LanguageMenu = cui.child(cui.LanguageMenu)`. It offers `source_language` and a
   language per catalog in `translations_dir`, each named in itself ("Français"). It keeps
   the language shown checked, and it is not study data. A language that it cannot name shows
   its code. Name it in a subclass: `names = {**LanguageMenu.names, "eo": "Esperanto"}`.

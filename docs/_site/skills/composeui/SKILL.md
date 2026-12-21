@@ -43,8 +43,6 @@ and download it again each time that the app moves to a new commit.
 ## A minimal app
 
 ```python
-from attrs import Factory
-
 import composeui as cui
 
 
@@ -64,7 +62,7 @@ class HelloMainView(cui.MainView):
     app_title = "Hello ComposeUI"
     extension = ".hello"
 
-    greeting: GreetingInputView = Factory(GreetingInputView)
+    greeting: GreetingInputView = cui.child(GreetingInputView)
 
 
 if __name__ == "__main__":
@@ -128,11 +126,10 @@ catalog and the `__all__` of the version that you checked.
   connects the signals of its views and sets their validators in its
   `__attrs_post_init__`.
 - **A component tells the app with a `Signal` field of its own**
-  (`searched: Signal[str] = Factory(Signal[str])`, from `composeui.core.signal`), and the
-  main view connects it to another component. The main view keeps the work of the whole
-  app (`loaded`, menus, toolbars, dialogs), not the callback of each button. When a
-  callback of the main view only calls a method of a component, move the connection into
-  the component.
+  (`searched: cui.Signal[str] = Factory(cui.Signal[str])`), and the main view connects it to
+  another component. The main view keeps the work of the whole app (`loaded`, menus, toolbars,
+  dialogs), not the callback of each button. When a callback of the main view only calls a method
+  of a component, move the connection into the component.
 - **Never keep a parent or another component in a view field.** The app reads each view
   field as a child view, so a view that holds its parent makes the app loop forever as it
   starts. A callback asks for `main_view` instead.
@@ -160,9 +157,12 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
 - **Decorate every view class with `@define_view`,** and give it typed fields. Fields are
   keyword-only. A class variable such as `app_title`, `extension`, `align`, or `width`
   configures the class and is not state.
-- **A child view is a field that builds it:** `Factory(MyView)`, or
-  `child(MyView, label="Name")` to set fields. Never share one instance between views, nor
-  between main views: on the web, each session has its own main view, and refuses another's view.
+- **A child view is a field that builds it:** `cui.child(MyView)`, or
+  `cui.child(MyView, label="Name")` to set fields. With metadata, write
+  `attrs.field(default=cui.child(MyView), metadata={cui.STRETCH: 2})`. `Factory`, from `attrs`, is
+  only for a field that is not a view, such as a signal or a list. Never share one instance
+  between views, nor between main views: on the web, each session has its own main view, and
+  refuses another's view.
 - **Wire a view in `__attrs_post_init__`.** Call `super().__attrs_post_init__()` first,
   then set values and connect signals.
 - **Views are reactive.** Set an attribute (`view.text = "..."`) and the renderer shows it.
@@ -487,10 +487,10 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   keeps what the dialog is about: it opens the dialog and calls one function once the user
   answers. `dialog.forget()` closes it without calling either.
 - **Type a form dialog:** subclass `TypedFormDialogView[YourForm]` with
-  `form: YourForm = attrs.Factory(YourForm)`. See
+  `form: YourForm = cui.child(YourForm)`. See
   https://ehmoussi.github.io/composeui/user-guide/organizing-the-window.html#form-dialogs
 - **Use a content dialog for a dialog that is not a form**, such as a table to pick from:
-  subclass `ContentDialogView[YourView]` with `content: YourView = attrs.Factory(YourView)`.
+  subclass `ContentDialogView[YourView]` with `content: YourView = cui.child(YourView)`.
   The app sets `is_accept_enabled`. To keep the dialog open on OK, override `accept()` and
   call `super().accept()` only to close it. For a view to read only, set
   `kind=DialogKind.MESSAGE` (OK alone, Escape accepts) and `accept_text="Close"`. See

@@ -79,8 +79,6 @@ name, so a second `uv sync --extra tui` would remove the web and Qt backends.
 A minimal window with a text input. As you type your name, the status bar greets you:
 
 ```python
-from attrs import Factory
-
 import composeui as cui
 
 
@@ -101,15 +99,15 @@ class HelloMainView(cui.MainView):
     app_title = "Hello ComposeUI"
     extension = ".hello"  # the file type of its studies, which the File menu saves
 
-    greeting: GreetingInputView = Factory(GreetingInputView)
+    greeting: GreetingInputView = cui.child(GreetingInputView)
 ```
 
 - **`cui`** gives every name that an app uses, such as `cui.InputView` and `cui.run`.
 - **`@cui.define_view`** makes a view of the class. Each field with a type, such as `greeting`, is a
   part of the screen or a value that it shows. A name without a type, such as `app_title`,
   configures the class.
-- **`Factory(GreetingInputView)`** builds a new input for each window, and for each browser on the
-  web. So two users never share the same field.
+- **`cui.child(GreetingInputView)`** declares a view inside another. It builds a new input for each
+  window, and for each browser on the web. So two users never share the same field.
 - **`__attrs_post_init__`** runs once the view is built. Call the parent's first, then set the
   texts and connect the signals, such as `text_edited`, which reports each edit of the user.
 - **`main_view`** is the window. ComposeUI gives it to a callback that has a parameter of this

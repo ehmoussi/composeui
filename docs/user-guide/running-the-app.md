@@ -193,14 +193,12 @@ A `ThemeMenu` field of the main view lets the user show the app in its light or 
 in the system's scheme. Its entries are Light, Dark and System, the one shown checked:
 
 ```python
-from attrs import Factory
-
 import composeui as cui
 
 
 @cui.define_view
 class StudioMainView(cui.MainView):
-    theme_menu: cui.ThemeMenu = Factory(cui.ThemeMenu)
+    theme_menu: cui.ThemeMenu = cui.child(cui.ThemeMenu)
 
 
 if __name__ == "__main__":
