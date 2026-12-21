@@ -135,6 +135,46 @@ class _LegendSample(ItemSample):  # type: ignore[misc]
         event.accept()
 
 
+class _Legend(pg.LegendItem):  # type: ignore[misc]
+    """A chart's legend, which new values of the same series leave as it is.
+
+    pyqtgraph measures the whole legend at each series added to it: filling it again at each
+    refresh took most of the time of a chart of many series.
+    """
+
+    #: each series' item, key and name, as the legend was last filled
+    _series: Sequence[tuple[pg.PlotDataItem | pg.BarGraphItem, str, str]] = ()
+    _is_filling = False
+
+    def show_series(self, series: list[tuple[pg.PlotDataItem | pg.BarGraphItem, str, str]]) -> None:
+        """Show each series' item, key and name, in order."""
+        # not compared with the marks: a plot takes the mark of an item it removes out of the
+        # legend, whose size it then measures wrong
+        if series == self._series:
+            for sample, _label in self.items:
+                sample.update()  # a mark reads its item's style when it is painted
+            return
+        self._series = series
+        self._is_filling = True
+        self.clear()
+        for item, key, name in series:
+            self.addItem(_LegendSample(item, key), name)
+        self._is_filling = False
+        self.updateSize()
+        self.layout.activate()  # each mark at its place now, not at the next event
+
+    @override
+    def updateSize(self) -> None:
+        if not self._is_filling:
+            super().updateSize()
+
+    @override
+    def setLabelTextColor(self, *args: Any, **kwargs: Any) -> None:
+        super().setLabelTextColor(*args, **kwargs)
+        for _sample, label in self.items:
+            label.setText(label.text)  # pyqtgraph only notes the color, for the next text
+
+
 class QChart(pg.PlotWidget):  # type: ignore[misc]
     """A chart of series; hovering it shows each series' point nearest the cursor's x.
 
@@ -212,7 +252,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         self._box.user_changed.connect(self._tell_region)
         # the corner's button, "A", which shows all the data again
         plot.autoBtn.clicked.connect(self._box.note_user_change)
-        self._legend = plot.addLegend()
+        self._legend = plot.legend = _Legend(offset=(30, 30))  # as `addLegend` places it
         self._legend.setParentItem(self._overlay)
         # pyqtgraph thins and clips what it draws itself: a million points stay fluid
         plot.setDownsampling(auto=True, mode="peak")
@@ -753,10 +793,9 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
             ink = QColor(line.color) if line.color is not None else text
             item.setPen(pg.mkPen(ink, width=1.5, style=pen_style(line.style)))
             item.label.setColor(ink)
-        # the legend's samples draw the styles their items had when added
-        self._legend.clear()
-        for item, curve in zip(self._items, self._series):
-            self._legend.addItem(_LegendSample(item, curve.key), curve.name)
+        self._legend.show_series(
+            [(item, curve.key, curve.name) for item, curve in zip(self._items, self._series)]
+        )
 
     @override
     def mousePressEvent(self, event: QMouseEvent) -> None:

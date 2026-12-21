@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import itertools
 import math
 from typing import TYPE_CHECKING
 
@@ -11,12 +12,14 @@ import numpy as np
 import pyqtgraph as pg
 import pytest
 from pyqtgraph.graphicsItems.ViewBox.ViewBoxMenu import ViewBoxMenu
-from qtpy.QtCore import QEvent, QPoint, QPointF, Qt
+from qtpy.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
 from qtpy.QtGui import (
     QColor,
     QFont,
     QHelpEvent,
+    QImage,
     QMouseEvent,
+    QPainter,
     QPalette,
 )
 from qtpy.QtTest import QTest
@@ -26,6 +29,7 @@ from qtpy.QtWidgets import (
     QMainWindow,
     QMenu,
     QRubberBand,
+    QStyleOptionGraphicsItem,
     QToolButton,
     QToolTip,
     QWidget,
@@ -56,6 +60,7 @@ from composeui.qtcore.widgets.qplotbox import _SETTLE_TIME, QPlotBox
 from examples.pipechart import PipeChartMainView
 from tests.charts import ChartPagesMainView
 from tests.colorscales import ColorsMainView
+from tests.growth import growth
 from tests.heatmaps import PICKUPS, SWEEP, HeatmapsMainView
 from tests.piecharts import PiesMainView
 from tests.qtcore.support import _widget
@@ -259,6 +264,137 @@ def test_the_chart_follows_the_palette(qtbot: QtBot) -> None:
     assert curve.opts["pen"].color().name() == SERIES_COLORS[True][0]
     assert chart.backgroundBrush().color().name() == "#202020"
     assert _plot_item(chart).getAxis("left").textPen().color().name() == "#f0f0f0"
+    # the same series: the legend keeps its names, in the new color
+    ((_sample, label),) = _legend_entries(chart)
+    assert "color:#f0f0f0" in label.item.toHtml()
+
+
+# on the second y axis: the plot itself takes a removed series of the first out of the legend
+_INLET = Series.line("Inlet", [0, 1], [0, 1], on_y2=True)
+_OUTLET = Series.line("Outlet", [0, 1], [2, 1], on_y2=True)
+
+
+@pytest.mark.parametrize(
+    "series",
+    [
+        pytest.param([_INLET, attrs.evolve(_OUTLET, name="Outlet, 2 s")], id="renamed"),
+        pytest.param([_INLET, attrs.evolve(_OUTLET, color="#ff0000")], id="recolored"),
+        pytest.param([_INLET, Series.scatter("Outlet", [0, 1], [2, 1], on_y2=True)], id="dots"),
+        pytest.param([_INLET, Series.bars("Outlet", [2, 1], on_y2=True)], id="bars"),
+        pytest.param([_INLET], id="removed"),
+        pytest.param([_OUTLET, _INLET], id="reordered"),
+        pytest.param([_INLET, _OUTLET, Series.line("Pump", [0, 1], [3, 3])], id="added"),
+    ],
+)
+def test_the_legend_of_a_changed_chart_is_the_one_of_a_new_chart(
+    qtbot: QtBot, series: list[AnySeries]
+) -> None:
+    changed_view, changed = _rendered_chart(qtbot)
+    changed_view.chart.series = [_INLET, _OUTLET]
+    changed.grab()  # the first legend laid out
+    new_view, new = _rendered_chart(qtbot)
+
+    changed_view.chart.series = series
+    new_view.chart.series = series
+
+    assert _legend_image(changed) == _legend_image(new)
+
+
+def test_the_legend_narrows_once_the_series_of_the_longest_name_is_removed(qtbot: QtBot) -> None:
+    changed_view, changed = _rendered_chart(qtbot)
+    longest = Series.line("Pressure drop measured at the outlet", [0, 1], [3, 3])
+    changed_view.chart.series = [_INLET, longest]
+    changed.grab()  # the first legend laid out
+    new_view, new = _rendered_chart(qtbot)
+
+    changed_view.chart.series = [_INLET]
+    new_view.chart.series = [_INLET]
+
+    assert _legend_image(changed) == _legend_image(new)
+
+
+def _legend_image(chart: QChart) -> QImage:
+    """Get the legend's marks and names as they are painted, without the plot under them."""
+    legend = _plot_item(chart).legend
+    assert legend is not None
+    _chart_scene(chart).prepareForPaint()
+    area = legend.sceneBoundingRect()
+    image = QImage(area.size().toSize(), QImage.Format.Format_ARGB32)
+    image.fill(QColor("#ffffff"))
+    painter = QPainter(image)
+    for sample, label in legend.items:
+        for item in (sample, label.item):
+            painter.save()
+            painter.translate(item.scenePos() - area.topLeft())
+            item.paint(painter, QStyleOptionGraphicsItem(), None)
+            painter.restore()
+    painter.end()
+    return image
+
+
+def test_a_mark_in_the_legend_is_painted_again_when_nothing_under_it_is(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    view, chart = _rendered_chart(qtbot)
+    _finish_paints()
+    view.chart.reference_lines = []
+    view.chart.series = [Series.line("Flow", [0, 1], [1, 1])]
+    # no grid, from the context menu, and zoomed: the line lies far under the legend
+    controls = _plot_item(chart).ctrl
+    controls.xGridCheck.setChecked(False)
+    controls.yGridCheck.setChecked(False)
+    _view_box(chart).setRange(QRectF(0, 0, 1, 100), padding=0)
+    ((sample, _label),) = _legend_entries(chart)
+    colors: list[str] = []
+    paint = type(sample).paint
+
+    def note_paint(mark: ItemSample, painter: QPainter, *args: object) -> None:
+        colors.append(mark.item.opts["pen"].color().name())
+        paint(mark, painter, *args)
+
+    monkeypatch.setattr(type(sample), "paint", note_paint)
+    _finish_paints()
+    colors.clear()
+
+    view.chart.series = [Series.line("Flow", [0, 1], [1, 1], color="#ff0000")]
+
+    qtbot.waitUntil(lambda: "#ff0000" in colors)
+
+
+def _finish_paints() -> None:
+    """Lay out and paint what is pending: later, it would paint the whole chart again."""
+    for _ in range(5):
+        QApplication.processEvents()
+
+
+def test_a_click_in_the_legend_hides_the_series_by_the_key_it_has_now(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.series = [Series.line("Flow", [0, 1], [0, 1], key="run 1")]
+    view.chart.series = [Series.line("Flow", [0, 1], [0, 1], key="run 2")]
+
+    _click_in_legend(qtbot, chart, "Flow")
+
+    assert view.chart.hidden_series == ["run 2"]
+
+
+def test_many_series_and_their_names_change_in_a_time_that_grows_with_them(qtbot: QtBot) -> None:
+    def make_work(count: int) -> Callable[[], None]:
+        view, chart = _rendered_chart(qtbot)
+        times = itertools.count()
+
+        def show_next() -> None:
+            time = next(times)
+            view.chart.series = [
+                Series.line(f"Curve {index}, {time} s", [0, 1], [index, time])
+                for index in range(count)
+            ]
+            assert len(chart.legend_names()) == count
+
+        show_next()  # the items made: each run then finds them
+        return show_next
+
+    # new names fill the legend again. Its size measured at each name gives 9, once gives 4
+    assert growth(make_work, 120) < 6.5
 
 
 def test_a_scatter_series_is_drawn_as_dots_over_the_lines(qtbot: QtBot) -> None:
