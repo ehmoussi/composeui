@@ -273,7 +273,7 @@ The page's entry is its `action`, a `PageAction`: the `ActionView` that also hol
 shows on the page's entry also before the page is shown for the first time. The app sets it,
 and it is never translated. It shows what the app counts now, not study data: saving, opening,
 and New leave it alone. A session keeps it (see
-[Saving and loading state](building-views.md#saving-and-loading-state)).
+[What a session keeps](building-views.md#what-a-session-keeps)).
 
 Qt shows it in a gray rounded label after the entry's button, as on a tab. Textual shows it in
 reverse colors, and the web in a small rounded badge.
@@ -317,7 +317,7 @@ The view starts on the first tab. Code shows another tab with `current_index`, c
 0. `current_tab` is the tab shown. `current_changed` reports the user's picks.
 
 - **Not study data.** The tab shown is navigation, as for pages. The
-  [session](building-views.md#saving-and-loading-state) keeps it.
+  [session](building-views.md#what-a-session-keeps) keeps it.
 - **Hidden and disabled tabs.** A hidden tab page hides its tab. The user cannot pick a disabled
   tab page.
 - **Not [pages](#pages).** Tabs live inside a page or a form, and have no address of their own.
@@ -381,7 +381,7 @@ them once the user drops the border. It never reports them when code sets `sizes
 
 - A pane never shrinks to nothing. A hidden pane leaves its width to the other panes.
 - The width of the panes is layout, not study data: a study never saves, loads, or resets it.
-  The [session](building-views.md#saving-and-loading-state) keeps it.
+  The [session](building-views.md#what-a-session-keeps) keeps it.
 
 Qt shows a `QSplitter`. Textual shows a row of panes with a `│` border between two panes.
 The web shows an ARIA window splitter. Side by side, each pane is at least 12rem wide, so
@@ -829,7 +829,7 @@ The user retracts the sidebar and expands it again with a button that `toggle_te
 
 Code does the same with `is_expanded`, and reacts to the user's toggles through `toggled`.
 Whether the sidebar is retracted is layout, not study data. The
-[session](building-views.md#saving-and-loading-state) keeps it.
+[session](building-views.md#what-a-session-keeps) keeps it.
 
 On a phone, the web shows the sidebar as a drawer over the page. The button in the header
 opens it. A tap beside it, or Escape, closes it.

@@ -85,7 +85,7 @@ finally:
 
   A [study](core-concepts.md#studies) saved without an index no longer matches the table. To open
   it, raise the database's `schema_version` and add a migration that creates the index (see
-  [A SQLite model](sqlite-model.md)).
+  [The database in a study](sqlite-model.md#the-database-in-a-study)).
 - **A source for a large table.** `model.study.readings.source()` gives a
   [`SqliteSource`](tables.md#rows-in-sqlite) of the rows, for a `SourceTableView`.
   - The types of its columns come from the row class, and their headers are the CSV
@@ -113,9 +113,9 @@ finally:
   [`fill_from_url`](#csv-urls). The other keyword arguments, such as `delimiter` and
   `fieldnames`, go to `csv.DictReader`.
 - **Progress and transactions.** `fill(text, batch_size=100_000, limit=None)` follows the
-  rules of [`insert_batches`](sqlite-model.md): it yields the rows sent so far, and commits
-  all the batches together once the loop reads it to the end. `limit` sets the number of
-  rows to import. `fill` does not close the input.
+  rules of [`insert_batches`](sqlite-model.md#read-and-write-rows): it yields the rows sent so
+  far, and commits all the batches together once the loop reads it to the end. `limit` sets the
+  number of rows to import. `fill` does not close the input.
 - **Invalid rows.** An error of conversion or of validation (`ValueError` or `TypeError`)
   becomes a `RefusedError`, caused by the original error. The whole import rolls back,
   with the batches before it. In a callback, `self.refusing(...)` shows the refusal. In a

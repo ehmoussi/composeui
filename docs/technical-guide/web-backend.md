@@ -38,7 +38,7 @@ This is the click of [A button click](architecture.md#a-button-click) on the web
    `BodySizeLimitMiddleware` (`limits.py`) refuses a body that is too large.
    `SameOriginMiddleware` (`origin.py`) refuses a request from another origin.
    `StalePageMiddleware` (`stale.py`) reloads a page of an older version whose address is gone
-   (see [Order and sessions](#order-and-sessions)). With `user_header`, `UserHeaderMiddleware`
+   (see [Reloaded pages](#reloaded-pages)). With `user_header`, `UserHeaderMiddleware`
    (`users.py`) refuses a request that doesn't name exactly one user (403). `_SessionMiddleware`,
    Starlette's `SessionMiddleware` with a signer of its own, reads the signed session cookie.
    `_GZipMiddleware` compresses the answers, except the files of a download, which go as they
@@ -748,6 +748,9 @@ list took the id of a record deleted.
 
 ## Order and sessions
 
+The server handles the posts of a page in order, in the session that its cookie or its
+address names.
+
 - **Order.** The server handles a page's posts in the order that the page sends them
   (`order.py`). Without it, a field's value, posted as a click on a button blurs the field, can
   reach the server after the click. `page.js` sets a page id and a number on each post in
@@ -783,6 +786,11 @@ list took the id of a record deleted.
   came. Then it reloads at the next reload marked out of date, such as a `--reload` server's
   after a restart, and asks for what Save's action changed. Another press or a key ends the
   wait for the reload too.
+
+### Reloaded pages
+
+A page whose session or addresses are gone reloads, and says what it lost.
+
 - **A reloaded page says why.** A reload for a page that lost something names a `ReloadReason`
   in `X-ComposeUI-Reloaded` (`RELOADED_HEADER`): `ended` when no session is in memory for the
   request (`_gone_reload` in `routes.py`), `outdated` when the request's session lives on with
@@ -815,6 +823,11 @@ list took the id of a record deleted.
   middleware is inside `SameOriginMiddleware`: only the app's own pages reach it with a post. The
   notice page has no session: it takes the title, the icon and the language of the server's
   template main view (`NoticeLook`), and the app's stylesheets.
+
+### Cookies and the browser
+
+The cookies hold what must be known before the session's main view is built.
+
 - **The browser's id** (`MainView.browser_id`). The session cookie holds it beside the session
   id, under `BROWSER_KEY`. It lasts `browser_ttl`, or `session_ttl` if longer: a session ends
   with its cookie. It lasts at most `MAX_COOKIE_AGE` (400 days), the most that a browser keeps a
@@ -884,6 +897,11 @@ list took the id of a record deleted.
   answer from the other tab, but the page that a reload replaces can still hold its lock as the
   new page asks: a reload would then lose its session. A tab that doesn't answer leaves two tabs
   sharing a session, as without the option.
+
+### The user and Log out
+
+With a login proxy, each session belongs to a user, who can log out.
+
 - **The user** (`MainView.user`, `WebSettings.user_header`). `UserHeaderMiddleware` refuses a
   request whose header doesn't name one UTF-8 user, after the origin check: a request of no
   user would share another's sessions. It also refuses two of the name's or the email's header
@@ -921,6 +939,12 @@ list took the id of a record deleted.
   callback sets the flag, before a request takes it. A second job's `log_out` would set the flag
   in a session that stays, and send the user back to the proxy at their next visit.
   `specs/LogOut.tla` models the flag and these answers.
+
+### Sessions on disk
+
+The store can save sessions to disk: the idle ones with `session_idle`, and those in memory as the
+server stops with `session_folder`.
+
 - **Idle sessions on disk** (`session_idle`). The `SessionStore` tracks four states: in memory,
   being saved, on disk, and being restored.
 

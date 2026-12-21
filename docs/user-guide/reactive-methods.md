@@ -46,7 +46,7 @@ assert main_view.total.text == "Total: 50 EUR"
 `show_total` always reads `quantity.value` and `include_delivery.is_checked`. If the box is
 unchecked, the method skips `delivery_prices` because it does not need the charge. It writes
 `total.text` without reading it, so `total.text` is an output, not an input. `OMIT` keeps the
-label out of the [study state](building-views.md#saving-and-loading-state).
+label out of the [study state](building-views.md#what-a-study-leaves-out).
 
 ## Why didn't my method run?
 
@@ -260,7 +260,7 @@ result.
 - **A reset does not restart the task.** New and Open clear the task's result. If the hour
   does not change, `load_count` does not run just because the task was reset. If you need a
   query for every study, start it from a
-  [`loaded` callback](building-views.md#saving-and-loading-state).
+  [`loaded` callback](building-views.md#react-to-new-open-and-a-restore).
 
 ## Debug a method's inputs
 

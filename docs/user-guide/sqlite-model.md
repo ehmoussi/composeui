@@ -44,11 +44,29 @@ A `ModelApplication` (`QtModelApplication`, `TextualModelApplication`,
 `setup_model=`. Callbacks that ask for `model` reach the
 tables through the database (`model.study.runs.add(...)`).
 
-- **One database per study.** A `DatabaseModel` declares at most one `per_session` database,
-  and no table of its own: the tables go in the `SqliteDatabase`. The study saves the
-  database as a file named after the model's attribute, `study.sqlite` here. Give
-  `data_name` to keep another name, such as the `data.sqlite` of the studies saved before
-  ComposeUI had `DatabaseModel`: `per_session(PipeDatabase, data_name="data.sqlite")`.
+A `DatabaseModel` declares at most one `per_session` database,
+and no table of its own: the tables go in the `SqliteDatabase`. The study saves the
+database as a file named after the model's attribute, `study.sqlite` here. Give
+`data_name` to keep another name, such as the `data.sqlite` of the studies saved before
+ComposeUI had `DatabaseModel`: `per_session(PipeDatabase, data_name="data.sqlite")`.
+
+[`src/examples/pipecatalogue.py`](../../src/examples/pipecatalogue.py) is a whole app on such a
+model, on every backend (`uv run python -m examples.pipecatalogue --backend qt`):
+
+- The database checks the pipes of a catalog as a form in a
+  [sidebar](organizing-the-window.md#sidebar) adds them.
+- A [list of views](organizing-the-window.md#a-list-of-views) shows an expander per pipe, beside a
+  tree of the pipes by material.
+- A filtered query lists the pipes, with their mass from a SQL view that joins them to their
+  material.
+- Each pipe has an installation date, picked with a `DateInputView`, which the list can
+  filter by. Studies saved before the date column existed get the column when they open,
+  through a [migration](#the-database-in-a-study).
+
+## Read and write rows
+
+The methods of a table read and write its rows in SQL, on a connection of the database.
+
 - **Transactions.** `with self.connection() as db:` commits once the block ends, and rolls
   back if the block raises. A block inside another block joins it. The threads take turns
   on the database's connection.
@@ -109,17 +127,15 @@ tables through the database (`model.study.runs.add(...)`).
       model.study.runs.changed.connect(self.show_runs, now=True)
   ```
 
+## The database in a study
+
+The database goes with the study: New, Open and Save act on both.
+
 - **Studies.** New starts an empty database. Save and Open (and `-f`) save and open the
   state of the views and the database together, as a zip archive with the app's `extension`.
   The database is a scratch copy in a temporary file. So the user's file changes only
   when the user saves it, and a failed save leaves the file whole. Opening checks everything
   first. When a file does not fit, the study stays as it was, and a notification says why.
-- **Exits during a write.** When the app exits while a job writes to the database, the exit waits up
-  to 5 s for the write, then interrupts it. The job's write then fails, and its transaction rolls
-  back. A web server that stops waits in the same way for the jobs of the sessions that it closes. A
-  crash or a kill leaves the database's temporary file. The next app that starts removes it, once
-  the crashed process's folder is unchanged for a minute. A script that only builds a model, without
-  an app, removes nothing.
 - **Versions.** Raise the database's `schema_version` with every change to the tables. Add
   the step from the previous version to its `migrations` (`{1: add_stress_column}`). When the
   user opens a study saved by an older version, the database is brought up to date. A study
@@ -132,6 +148,12 @@ tables through the database (`model.study.runs.add(...)`).
   the same SQL as `create`. The `CHECK` and `REFERENCES` of a table are not compared,
   because `ALTER TABLE ... ADD COLUMN` cannot add all of them. Opening a database, its
   migrations included, stops after `open_time_limit` seconds (30 by default).
+- **On the web,** the database of each session is deleted with the session.
+
+## Write from a job
+
+A long computation can write its rows as it goes.
+
 - **Writing from a job.** The function of a [job](threads.md) can write to
   the tables: the database's lock lets one thread at a time use the connection. After a commit,
   `job.call_on_main_thread` delivers the `changed` signal with the same
@@ -149,20 +171,12 @@ tables through the database (`model.study.runs.add(...)`).
       return len(radii)
   ```
 
-- **On the web,** the database of each session is deleted with the session.
-
-[`src/examples/pipecatalogue.py`](../../src/examples/pipecatalogue.py) puts it together, on
-every backend (`uv run python -m examples.pipecatalogue --backend qt`):
-
-- The database checks the pipes of a catalog as a form in a
-  [sidebar](organizing-the-window.md#sidebar) adds them.
-- A [list of views](organizing-the-window.md#a-list-of-views) shows an expander per pipe, beside a
-  tree of the pipes by material.
-- A filtered query lists the pipes, with their mass from a SQL view that joins them to their
-  material.
-- Each pipe has an installation date, picked with a `DateInputView`, which the list can
-  filter by. Studies saved before the date column existed get the column when they open,
-  through a migration.
+- **Exits during a write.** When the app exits while a job writes to the database, the exit waits up
+  to 5 s for the write, then interrupts it. The job's write then fails, and its transaction rolls
+  back. A web server that stops waits in the same way for the jobs of the sessions that it closes. A
+  crash or a kill leaves the database's temporary file. The next app that starts removes it, once
+  the crashed process's folder is unchanged for a minute. A script that only builds a model, without
+  an app, removes nothing.
 
 [`src/examples/pipesweep.py`](../../src/examples/pipesweep.py) writes to its database from a job
 (`uv run python -m examples.pipesweep --backend qt`).
@@ -243,7 +257,7 @@ bob.close()
   for them every 2 seconds. These asks don't keep the session: after `session_idle` or `session_ttl`
   without the user's own request, the page stops asking and says so. It shows the changes at the
   user's next request. To keep the session while its page is open, see `MainView.keeps_live` in
-  [Serve the app to other users](running-the-app.md#serve-the-app-to-other-users). A model that no
+  [Keep sessions on disk](running-the-app.md#keep-sessions-on-disk). A model that no
   app shows, such as in a test, emits them at `Jobs.wait`.
 - **Not a sync of users' edits.** `changed` says that a table changed: the session reads it
   again. Two users can edit the same row: the last write wins, unless a constraint refuses it

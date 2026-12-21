@@ -850,7 +850,7 @@ On the web:
 It shows:
 
 - a [job](user-guide/threads.md) that works in a thread, one
-  radius at a time, and [writes each run](user-guide/sqlite-model.md) to the
+  radius at a time, and [writes each run](user-guide/sqlite-model.md#write-from-a-job) to the
   model's database when the run is done. The job never touches a view. The `changed` signal of each
   write is emitted on the main thread, where the views show the runs written so far. Cancel stops
   the sweep after the current run.
