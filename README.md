@@ -152,7 +152,9 @@ users, read
      then [Charts](https://ehmoussi.github.io/composeui/user-guide/charts.html) and
      [Meshes](https://ehmoussi.github.io/composeui/user-guide/meshes.html). The
      [heat sink study](https://ehmoussi.github.io/composeui/examples-guide.html#heat-sink-study)
-     is a complete app of this kind, and the
+     is a complete app of this kind, the
+     [heat sink solver](https://ehmoussi.github.io/composeui/examples-guide.html#heat-sink-solver)
+     follows an existing program, and the
      [heat sink results](https://ehmoussi.github.io/composeui/examples-guide.html#heat-sink-results)
      show a computation's result files in 3D.
 4. Run the example apps, in the order of the
