@@ -346,6 +346,16 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
 - **A chart's log ticks.** uPlot starts the ticks of a log axis at the start of its range, which
   gives ticks that are not round, or no end to them. `logTicks` gives them instead: the digits of
   each power of 10, or even steps when the range holds few of these.
+- **A chart's axis numbers.** uPlot's own texts round to 3 decimals: 0 for 1e-8, and the same text
+  at several ticks of a narrow range. `numberTexts` writes them instead, for a chart and a heatmap,
+  with up to 15 significant digits, in the browser's language. A number nearer to 0 than 0.001, or
+  from 1e12, gets a power of 10, such as `1e-8`: each one on a log axis, all or none on a linear
+  axis, so that its numbers compare at a glance. Where long numbers would touch along the bottom, a
+  linear axis labels one tick in 2 or more, and leaves out a label that the canvas' edge would cut
+  (`textsWithRoom`). `numberAxisSize` gives a chart's vertical axis the room of its longest number,
+  up to a quarter of the chart. Past it, on a phone, the numbers get powers of 10 when these are
+  shorter. The axis narrows only with the chart: the plot would else shift under a drag each time a
+  long number comes and goes.
 - **A chart's colors.** The series take the stylesheet's `--cui-series-0` to `--cui-series-7`,
   a copy of `chartcolors.SERIES_COLORS` that a test checks: as CSS variables, they follow the
   light or the dark theme, as the browser or the header's Theme menu picks it, without the

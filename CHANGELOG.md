@@ -232,6 +232,12 @@ backends' modules included, can change in any release without an entry here.
 - On Qt, an enlarged view goes back to its place once it, or a view around it, is disabled, for
   example by a job. Before, it stayed enlarged, and its disabled button and Escape could not put
   it back until it was enabled again.
+- On the web, the axes of a chart and of a heatmap write their numbers in full, rather than rounded
+  to 3 decimals. Before, a log axis showed 0 for 1e-8, and a linear axis could show the same number
+  at several ticks. An axis writes a number nearer to 0 than 0.001, or from 1e12, with a power of
+  10, such as `1e-8`. A linear axis does so for all its numbers or none. The left and right axes
+  of a chart widen for long numbers, such as 100,000,000,000. Before, the chart cut them. On a
+  phone, these numbers get powers of 10 too, to leave the plot its room.
 - When a study file lacks a field, such as one added to the app after the file was saved, Open
   sets the field to its value in a new study. Before, the field kept the value of the study open
   before, so that one study showed values of another.

@@ -56,12 +56,16 @@
     );
     /** @param {ChartAxisSpec} side @returns {uPlot.Axis} */
     function axis(side) {
-      return {
+      /** @type {uPlot.Axis} */
+      var options = {
         label: side.label,
         stroke: ink,
         grid: { stroke: faint, width: 1 },
         ticks: { stroke: faint, width: 1 },
       };
+      // uPlot's own texts of the times
+      if (side.time === undefined) options.values = numberTexts(side.log);
+      return options;
     }
     var y2 = spec.y2;
     var series = spec.series.map(function (series, index) {
@@ -169,6 +173,8 @@
       axes[0].side = 3;
       axes[0].size = fittedAxisSize;
       axes[1].side = 2;
+    } else {
+      axes[1].size = numberAxisSize;
     }
     if (y2 !== undefined) {
       scales.y2 = { distr: y2.log ? 3 : 1 };
@@ -176,6 +182,7 @@
       var right = axis(y2);
       right.scale = "y2";
       right.side = 1;
+      right.size = numberAxisSize;
       right.grid = { show: false };
       axes.push(right);
     }
@@ -332,6 +339,7 @@
           return splits.map(function (split) { return labels.texts[split] || ""; });
         };
       }
+      else options.values = numberTexts(false);
       return options;
     }
     /** @type {[uPlot.Axis, uPlot.Axis]} */
@@ -433,6 +441,74 @@
       ticks.push(Number((index * step).toPrecision(12)));
     }
     return ticks;
+  }
+  /* below the first and from the second, a number is written with a power of 10, such as 1e-8 */
+  var SMALL_NUMBER = 0.001;
+  var LARGE_NUMBER = 1e12;
+  /* uPlot's own texts round to 3 decimals: 0 for 1e-8. As many digits as a number holds, without
+     the noise of its sums, such as 0.30000000000000004 */
+  var NUMBER_DIGITS = 15;
+  var numberFormat = new Intl.NumberFormat(
+    navigator.language, { maximumSignificantDigits: NUMBER_DIGITS }
+  );
+  /** @param {number} number @returns {string} */
+  function powerText(number) {
+    return number.toExponential(NUMBER_DIGITS - 1).split("e").map(function (part) {
+      return numberFormat.format(Number(part));
+    }).join("e");
+  }
+  /* the texts of an axis' numbers: a log axis writes each small or large one with a power of
+     10, a linear one all of them or none, so that they compare at a glance */
+  /** @param {boolean} log @returns {uPlot.Axis.DynamicValues} */
+  function numberTexts(log) {
+    return function (chart, splits, axisIndex, space, increment) {
+      // null: a tick without a label, as uPlot's filter leaves it
+      var largest = splits.reduce(function (most, split) {
+        return Math.max(most, Math.abs(split));
+      }, 0);
+      var texts = splits.map(function (split) {
+        if (split === null) return "";
+        var size = log ? split : largest;
+        return split === 0 || (size >= SMALL_NUMBER && size < LARGE_NUMBER)
+          ? numberFormat.format(split) : powerText(split);
+      });
+      var axis = /** @type {uPlot.Axis} */ (chart.axes[axisIndex]);
+      if (axis.side === 2) {
+        return log ? texts : textsWithRoom(chart, axis, splits, texts, increment);
+      }
+      if (widestText(chart, axis, texts) + textMargin(axis) <= widestAxis(chart)) return texts;
+      // a narrow page: with powers of 10 where they are shorter, such as 4e8 for 400,000,000
+      var powers = splits.map(function (split, index) {
+        var text = /** @type {string} */ (texts[index]);
+        var power = split ? powerText(split) : text;
+        return log && power.length > text.length ? text : power;
+      });
+      return widestText(chart, axis, powers) < widestText(chart, axis, texts) ? powers : texts;
+    };
+  }
+  /* the texts of a linear axis at the bottom, one in 2 or more once they would touch, and none
+     past the edge: uPlot sets its ticks apart whatever their texts. Counted from 0 by the ticks'
+     `increment`, so that a move keeps the same */
+  /**
+   * @param {uPlot} chart @param {uPlot.Axis} axis @param {number[]} splits
+   * @param {string[]} texts @param {number} increment @returns {string[]}
+   */
+  function textsWithRoom(chart, axis, splits, texts, increment) {
+    if (splits.length < 2) return texts;
+    var first = /** @type {number} */ (splits[0]);
+    var second = /** @type {number} */ (splits[1]);
+    var scale = /** @type {string} */ (axis.scale);
+    var apart = Math.abs(chart.valToPos(second, scale) - chart.valToPos(first, scale));
+    var room = widestText(chart, axis, texts) + /** @type {number} */ (axis.gap);
+    var every = Math.min(Math.ceil(room / apart), splits.length);
+    var left = chart.bbox.left / uPlot.pxRatio;
+    return texts.map(function (text, index) {
+      var split = /** @type {number} */ (splits[index]);
+      if (Math.round(split / increment) % every !== 0) return "";
+      // the canvas would cut one past its edge, which then reads as another number
+      var end = left + chart.valToPos(split, scale) + widestText(chart, axis, [text]) / 2;
+      return end <= chart.width ? text : "";
+    });
   }
   /* uPlot leaves out the labels of a log axis that have no room, those of even steps too:
      all of these have some */
@@ -546,6 +622,22 @@
       context.restore();
     };
   }
+  /* the width of the widest text of an axis; 0 before uPlot has ticks */
+  /** @param {uPlot} chart @param {uPlot.Axis} axis @param {string[] | null} texts */
+  function widestText(chart, axis, texts) {
+    chart.ctx.font = /** @type {[string, number]} */ (/** @type {unknown} */ (axis.font))[0];
+    // in the canvas' pixels
+    return (texts || []).reduce(function (width, text) {
+      return Math.max(width, chart.ctx.measureText(text).width);
+    }, 0) / uPlot.pxRatio;
+  }
+  /* the room of a vertical axis beside its values: its ticks, and the gap on each side of the
+     values, as the axis' label stands beside them */
+  /** @param {uPlot.Axis} axis @returns {number} */
+  function textMargin(axis) {
+    var ticks = /** @type {uPlot.Axis.Ticks} */ (axis.ticks);
+    return /** @type {number} */ (ticks.size) + 2 * /** @type {number} */ (axis.gap);
+  }
   /* the room a left axis takes: its longest value's, as uPlot gives a bottom one its height */
   /**
    * @param {uPlot} chart @param {string[]} values @param {number} axisIndex
@@ -556,15 +648,28 @@
     // uPlot asks again as the ticks settle: the room of the first ask stays
     var known = /** @type {{_size?: number}} */ (/** @type {unknown} */ (axis))._size;
     if (cycle > 1 && known !== undefined) return known;
-    var ticks = /** @type {uPlot.Axis.Ticks} */ (axis.ticks);
-    // the gap on each side of the values: the axis' label stands beside them
-    var size = /** @type {number} */ (ticks.size) + 2 * /** @type {number} */ (axis.gap);
-    chart.ctx.font = /** @type {[string, number]} */ (/** @type {unknown} */ (axis.font))[0];
-    // the widest value, in the canvas' pixels; none before uPlot has ticks
-    var widest = (values || []).reduce(function (width, value) {
-      return Math.max(width, chart.ctx.measureText(value).width);
-    }, 0);
-    return Math.ceil(size + widest / uPlot.pxRatio);
+    return Math.ceil(textMargin(axis) + widestText(chart, axis, values));
+  }
+  /* the room of a vertical axis of numbers: uPlot's own, or more for long ones, up to a share
+     of the chart, so that two axes leave the plot half of a phone's width */
+  var AXIS_SIZE = 50;
+  var AXIS_SHARE = 0.25;
+  /** @param {uPlot} chart @returns {number} */
+  function widestAxis(chart) {
+    // no width yet when uPlot first asks
+    return Math.max(AXIS_SIZE, (chart.width || 0) * AXIS_SHARE);
+  }
+  /* it narrows only with the chart: the plot would shift under a drag each time a long number
+     comes and goes */
+  /**
+   * @param {uPlot} chart @param {string[]} values @param {number} axisIndex
+   * @param {number} cycle @returns {number}
+   */
+  function numberAxisSize(chart, values, axisIndex, cycle) {
+    var axis = /** @type {{_size?: number}} */ (/** @type {unknown} */ (chart.axes[axisIndex]));
+    var known = axis._size || 0;
+    var size = Math.max(AXIS_SIZE, known, fittedAxisSize(chart, values, axisIndex, cycle));
+    return Math.min(size, widestAxis(chart));
   }
   /* a series' values sent by its own points, such as its bars' bases, by the x of each */
   /** @param {ChartSpec} spec @param {number} index @param {number[]} values */
