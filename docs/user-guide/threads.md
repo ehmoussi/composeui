@@ -165,7 +165,7 @@ class SolverView(cui.MainView):
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.solver = self.jobs.task(run_solver)
+        self.solver = self.jobs.task(run_solver, asks_before_close=True)
         self.solver.disables(self.start)  # while the solver runs
         self.solver.cancel_with(self.stop)
         self.solver.progress_reported.connect(self.output.append)
@@ -190,6 +190,10 @@ keeps one [task](#reusable-loading-tasks), so a second click can't start the sol
 program that the user stops, or that cannot start, emits `failed`, not `finished`.
 [Disable views while a task runs](#disable-views-while-a-task-runs) explains `disables` and
 `cancel_with`.
+
+With `asks_before_close`, closing the window on Qt or quitting on Textual during a run first asks
+"A calculation is running. Stop it?". On the web, closing the tab does not ask, as the run goes on:
+see [Ask before a calculation is stopped](#ask-before-a-calculation-is-stopped).
 
 - **Output.** `on_output` gets the output and the errors of the program as text, in the
   thread of the job, in the order that the program sends them. Without `on_output`, the output
