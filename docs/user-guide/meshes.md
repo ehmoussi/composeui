@@ -515,3 +515,7 @@ To show a table of the groups instead on a backend without meshes, see
 The [Cantilever beam](../examples-guide.md#cantilever-beam) example,
 [`beam.py`](../../src/examples/beam.py), shows a beam's groups, its other cells, its fields and
 its camera, picked from a sidebar.
+
+The [Heat sink results](../examples-guide.md#heat-sink-results) example,
+[`heatsink/results.py`](../../src/examples/heatsink/results.py), reads VTU files with VTK, and shows
+their temperature, their deformation and the preset views.

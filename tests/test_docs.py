@@ -475,7 +475,7 @@ def test_each_example_has_its_row_section_and_screenshots_in_the_examples_guide(
     link = f"[`{example}.py`](../src/examples/{example}.py)"
     code = (ROOT / "src" / "examples" / f"{example}.py").read_text(encoding="utf-8")
     module, stem = example.replace("/", "."), example.replace("/", "_")
-    default = re.search(r"default_backend=RendererType\.(\w+)", code)
+    default = re.search(r"default_backend=(?:cui\.)?RendererType\.(\w+)", code)
     row = re.search(rf"^\| {re.escape(link)} \| ([\w ]+) \|", text, re.MULTILINE)
     backend = "web" if default is None else default[1].lower()
     assert row is not None, "its row in the overview"

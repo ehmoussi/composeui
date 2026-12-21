@@ -76,6 +76,7 @@ from examples import (
 )
 from examples.earthquakes import application as earthquakes_application
 from examples.earthquakes import dashboard as earthquakes
+from examples.heatsink import results as heatsink_results
 from examples.heatsink import study as heatsink
 
 if TYPE_CHECKING:
@@ -366,6 +367,17 @@ def _heatsink(main_view: Any, model: Optional[Model]) -> None:
     main_view.jobs.wait(timeout=60)
 
 
+def _heatsink_results(main_view: Any, _model: Optional[Model]) -> None:
+    main_view.loaded.emit()  # as the app's start does
+    main_view.jobs.wait()
+
+
+def _heatsink_results_web(page: Page) -> None:
+    """Pick a fin: the web's image shows its curve, and Qt's the whole part."""
+    page.get_by_label("Group", exact=True).select_option(label="Fin 6")
+    page.wait_for_timeout(1000)  # the mesh's groups, and the chart
+
+
 def _quickstart_main_view() -> Callable[[], MainView]:
     """Get the main view of the README's quickstart, run from the README's own code."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -542,6 +554,17 @@ def _examples() -> list[Example]:
             window=(1200, 960),
             fits_height=TALL,
             terminal=(120, 60),
+        ),
+        Example(
+            "heatsink_results",
+            heatsink_results.HeatSinkResults,
+            _heatsink_results,
+            backends=("qt", "web"),
+            window=(1200, 620),
+            fits_height=("web",),
+            on_display=True,
+            web_ready='[data-mesh][aria-busy="false"]',
+            web_action=_heatsink_results_web,
         ),
         Example(
             "dataexplorer", dataexplorer.DataExplorerMainView, _dataexplorer, window=(1200, 1200)
