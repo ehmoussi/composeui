@@ -239,6 +239,11 @@ backends' modules included, can change in any release without an entry here.
   float32 or float16 sample with an edge in float32 or float16, and a large integer or float with
   an edge in float64: a sample just below an edge, such as 0.7 in float32, could fall in the next
   bin. An integer edge past the range of floats no longer raises `OverflowError`.
+- `DataFrameSource`, `points_of`, `series_of`, `fill_from_frame`, and the dashboard helpers read
+  a dataframe while a job imports NumPy, pandas, or Polars for the first time. Before, they could
+  fail with "partially initialized module". From Python 3.10, ComposeUI now needs Narwhals 2.28
+  or later. On Python 3.9, only NumPy is covered: import pandas and Polars when the app starts,
+  not first in a job.
 
 ## [0.5.0] - 2026-12-17
 

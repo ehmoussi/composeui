@@ -35,6 +35,13 @@ Importing `composeui.core` does not load Qt, Textual, or the web backend. When a
 When a view needs a renderer, the registry imports the renderers module for that backend.
 `tests/test_renderer_registry.py` checks that importing `composeui.core.view` loads no toolkit.
 
+**Narwhals and a library that another thread imports.** Python lists a module in `sys.modules`
+before the module has its classes. Narwhals 2.28 ignores a module until its import ends, so
+ComposeUI needs that version from Python 3.10. Python 3.9 has Narwhals 2.21.0 at most, which fails
+on such a module. There, `core/dataframesource.py` imports NumPy as it loads: Polars imports NumPy
+only when it needs it, often in a job. ComposeUI does not import pandas or Polars, which are slower
+to import. On Python 3.9, the app imports them when it starts.
+
 ## The registry
 
 `composeui.core.registry` maps renderer keys to the renderers of each backend:

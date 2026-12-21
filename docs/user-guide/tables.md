@@ -1191,6 +1191,9 @@ main_view.readings.source = DataFrameSource(
   whose time, in the zone of the column, is after that date. A value with its own zone, such as
   `>2024-01-02T00:00+00:00`, compares instants. On Windows with Python 3.9, PyArrow 21 needs a
   time zone database for such a filter (see its documentation).
+- **On Python 3.9, import each dataframe library when the app starts.** Narwhals fails to read
+  a frame while a job imports pandas or Polars for the first time, with the error "partially
+  initialized module". Python 3.10 and later do not have this limit.
 - **A column of lists has no text to compare.** The search passes over it, and a filter or a
   sort on it does nothing.
 - **The cells are Python values.** A missing value of pandas (`NaN`, `NaT`, or `NA`) is

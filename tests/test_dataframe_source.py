@@ -7,6 +7,7 @@ import contextlib
 import datetime
 import decimal
 import math
+import subprocess
 import sys
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
@@ -1489,3 +1490,67 @@ def test_a_column_s_range_is_the_range_a_list_source_finds(readings: list[Readin
     for library, source in FRAMES.items():
         found = source(readings)
         assert {name: found.column_range(name) for name in HEADERS} == expected, library
+
+
+def test_a_frame_is_read_while_another_thread_imports_numpy() -> None:
+    # in a new process: NumPy is already loaded in this one
+    code = """
+import importlib.machinery
+import sys
+import threading
+
+import polars as pl
+
+from composeui.core.dataframesource import DataFrameSource, points_of
+from composeui.core.view import Sort
+
+half_imported = threading.Event()
+end_import = threading.Event()
+
+
+class HoldNumPy:
+    # stops a thread's import of NumPy once the module is in `sys.modules`, before its classes
+
+    def find_spec(self, name, path=None, target=None):
+        if name != "numpy":
+            return None
+        spec = importlib.machinery.PathFinder.find_spec(name, path)
+        load = spec.loader.exec_module
+
+        def hold(module):
+            if threading.current_thread() is thread:
+                half_imported.set()
+                end_import.wait(60)
+            load(module)
+
+        spec.loader.exec_module = hold
+        return spec
+
+
+def import_numpy():
+    import numpy
+
+    half_imported.set()  # it was loaded before: nothing to hold
+
+
+sys.meta_path.insert(0, HoldNumPy())
+frame = pl.DataFrame({"id": ["a", "b"], "latitude": [48.0, 91.0], "longitude": [2.0, 3.0]})
+thread = threading.Thread(target=import_numpy)
+thread.start()
+try:
+    assert half_imported.wait(60)
+    assert len(points_of(frame, "latitude", "longitude")) == 1
+    order = Sort("latitude", descending=True)
+    # ids in text: `ordered_ids` imports NumPy itself for integers, so waits for the thread
+    assert DataFrameSource(frame, id_column="id").ordered_ids(order, "", {}) == ["b", "a"]
+    # half imported until here, but on Python 3.9, where ComposeUI imported it first
+    assert hasattr(sys.modules["numpy"], "ndarray") == (sys.version_info < (3, 10))
+finally:
+    end_import.set()
+    thread.join()
+"""
+    result = subprocess.run(  # noqa: S603 (a command the code builds, no user input)
+        [sys.executable, "-c", code], capture_output=True, text=True, check=False
+    )
+
+    assert result.returncode == 0, result.stderr
