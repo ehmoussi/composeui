@@ -23,6 +23,7 @@ not in the package: run them from a clone of the repository (see
   - [How ComposeUI maps to MVVM](user-guide/core-concepts.md#how-composeui-maps-to-mvvm)
   - [Views are reactive](user-guide/core-concepts.md#views-are-reactive)
   - [Signals inject arguments](user-guide/core-concepts.md#signals-inject-arguments)
+  - [Studies](user-guide/core-concepts.md#studies)
 - [Building views](user-guide/building-views.md)
   - [Define a view](user-guide/building-views.md#define-a-view)
   - [`child` or `Factory`](user-guide/building-views.md#child-or-factory)

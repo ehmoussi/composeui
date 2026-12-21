@@ -37,7 +37,8 @@ draws it, and the same code runs in three places:
   ([Charts](https://ehmoussi.github.io/composeui/user-guide/charts.html),
   [Tables](https://ehmoussi.github.io/composeui/user-guide/tables.html)).
 - **Studies that you save and open again.** The File menu saves all the inputs of the app in
-  one file, so a user can come back to a study, or send it to a colleague.
+  one file, so a user can come back to a study, or send it to a colleague
+  ([Studies](https://ehmoussi.github.io/composeui/user-guide/core-concepts.html#studies)).
 
 ## Installation
 

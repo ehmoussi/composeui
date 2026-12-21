@@ -87,8 +87,8 @@ class RowsView(cui.MainView):
   icon follows the theme and the red of a danger button. Another image shows as it is.
 - **A file that can't be read shows the text,** also with `icon_only`.
 - **Textual shows the text,** as a terminal shows no image.
-- **The app's code sets the icon,** so `icon` and `icon_only` are not study data: they are
-  never saved, loaded, or reset.
+- **The app's code sets the icon,** so `icon` and `icon_only` are not
+  [study](core-concepts.md#studies) data: they are never saved, loaded, or reset.
 
 ## Switch
 

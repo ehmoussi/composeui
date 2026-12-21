@@ -29,7 +29,8 @@ draws it, and the same code runs in three places:
   a million rows that the user sorts and filters. See [Charts](user-guide/charts.md) and
   [Tables](user-guide/tables.md).
 - **Studies that you save and open again.** The File menu saves all the inputs of the app in
-  one file, so a user can come back to a study, or send it to a colleague.
+  one file, so a user can come back to a study, or send it to a colleague. See
+  [Studies](user-guide/core-concepts.md#studies).
 
 ## One app, three backends
 

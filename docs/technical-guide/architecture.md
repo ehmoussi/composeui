@@ -340,7 +340,7 @@ be excluded:
 - Fields of the types in `_OMITTED_TYPES` (`Signal`, `Renderer`, `RendererContainer`,
   `threading.Timer`) are skipped automatically, and so are fields of a `DialogView`, a
   `LanguageMenu`, a `ThemeMenu` or `StatusZones`: what the app asks, how it shows, and what it
-  does now are not study data.
+  does now are not [study](../user-guide/core-concepts.md#studies) data.
 - Other fields that cannot be serialized, such as `Validator` fields, and the app's setup,
   such as a shortcut or a number field's `decimals`, take the `OMIT` metadata key.
 - A field that a study leaves out but a session keeps, such as the tab shown, takes `SESSION` with

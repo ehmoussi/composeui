@@ -191,7 +191,8 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   other session's lock, so its cost doesn't grow with the sessions. Each session compares the
   counts with those it saw, under its own lock, at each event (`_respond`), poll and full page
   (`_catch_up`), and emits the `changed` of each table that moved, once. It does so in a batch
-  of its own, before the event's, so that a study without unsaved changes stays so
+  of its own, before the event's, so that a
+  [study](../user-guide/core-concepts.md#studies) without unsaved changes stays so
   (`Jobs._keep_saved`). This reads the whole study twice, but only when a callback changes a field
   of the study (see ["View state"](architecture.md#view-state)). A `SourceTableView` that shows
   the other session's rows changes none, nor does a `LabelView`'s text. New `rows` of a

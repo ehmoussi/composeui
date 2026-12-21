@@ -10,7 +10,7 @@ the views:
 | Signal (`composeui.core.signal`) | An event of a view or a model, such as `clicked`. `signal.connect(callback)` calls the callback on each event, and gives it the `view`, `main_view`, or `model` that it asks for. |
 | Reactive method (`composeui.core.reactivity`) | A view method decorated with `@reactive`. ComposeUI runs it again each time a view field that it read changes. See [Reactive methods](reactive-methods.md). |
 | Model (`composeui.core.model`) | The app's data beside the views. It is optional. `DatabaseModel` (`composeui.core.sqlitemodel`) keeps the data in a [SQLite database](sqlite-model.md). |
-| Study | The file that the File menu saves and opens: the state of the views, and the data of the model, if it has data to save. For a `DatabaseModel`, this data is its `per_session` database. A [shared database](sqlite-model.md#a-database-shared-by-every-session) is not in the study. The `extension` of the main view names its file type. See [Saving and loading state](building-views.md#saving-and-loading-state). |
+| Study | One piece of the user's work, which the File menu saves in a file and opens again: the state of the views, and the data of the model, if it has data to save. See [Studies](#studies). |
 | Backend | The toolkit that shows the views: Qt, Textual, or the web. `run(MainViewClass)` starts the app on the backend that `--backend` names. See [Backends](running-the-app.md#backends). |
 | Jobs (`composeui.core.jobs`) | `main_view.jobs`: functions that [run in worker threads](threads.md). They report their results through signals. |
 | Task | `main_view.jobs.task(work)`, or `view.build_task(work)` in another view: a job that a view runs again and again, with its state (`is_running`, `progress`, `result`), and its `changed`, `finished`, and `failed` signals. See [Reusable loading tasks](threads.md#reusable-loading-tasks). |
@@ -160,3 +160,36 @@ first ones, or none. `connect(callback, now=True)` also calls the callback once,
 without the signal's arguments. Use it for a callback that reads the current state, such as
 one that shows a model's rows. A callback that takes the signal's arguments needs defaults
 for them, and a type check such as mypy refuses one without them.
+
+## Studies
+
+A study is one piece of the user's work. The File menu saves the study in a file, opens it again,
+and starts a new one:
+
+- **For a data app,** a study can keep the filters that the user chose. A colleague opens the file,
+  and sees the same selection.
+- **For a simulation,** a study can keep the geometry, the material, and the loads of a case. The
+  user opens it again to run a variant.
+
+A study holds the state of the views: the values of the fields, the rows of a table, the series of
+a chart. It does not hold the texts of the app, its layout, or the page shown. A model can add its
+data. For a `DatabaseModel`, this data is its `per_session` database. A
+[shared database](sqlite-model.md#a-database-shared-by-every-session) is not in the study.
+
+The `extension` of the main view names the file type of its studies, such as `".pipe"`:
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class PipeMainView(cui.MainView):
+    extension = ".pipe"
+
+    radius: cui.FormFloatInputView = cui.child(cui.FormFloatInputView, label="Radius")
+```
+
+An app without studies sets `has_file_menu = False`. A
+[`DashboardView`](dashboards.md#a-dashboards-main-view) does so by default.
+[Saving and loading state](building-views.md#saving-and-loading-state) says exactly what a study
+holds, and how to change it.

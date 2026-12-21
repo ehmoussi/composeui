@@ -4,7 +4,7 @@ Views hold what is shown. Some data has many rows, relations between them, and q
 them, for example runs and their results, or a catalog of parts. This data belongs in a
 SQLite database of the app's own, with its own schema and SQL. A `SqliteDatabase` declares
 its tables. A `DatabaseModel` declares the database with `per_session`: each user works on
-a copy of their own, which the study saves and opens.
+a copy of their own, which the [study](core-concepts.md#studies) saves and opens.
 
 ```python
 import attrs
