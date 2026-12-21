@@ -83,8 +83,8 @@ finally:
       indexes = "CREATE INDEX reading_station ON reading(station);"
   ```
 
-  A study saved without an index no longer matches the table. To open it, raise the database's
-  `schema_version` and add a migration that creates the index (see
+  A [study](core-concepts.md#studies) saved without an index no longer matches the table. To open
+  it, raise the database's `schema_version` and add a migration that creates the index (see
   [A SQLite model](sqlite-model.md)).
 - **A source for a large table.** `model.study.readings.source()` gives a
   [`SqliteSource`](tables.md#rows-in-sqlite) of the rows, for a `SourceTableView`.

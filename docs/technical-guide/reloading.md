@@ -11,7 +11,8 @@ variable.
 
 ## Reloading on Qt
 
-The diagram shows the two reload paths when the Qt app takes the request and saves the study.
+The diagram shows the two reload paths when the Qt app takes the request and saves the
+[study](../user-guide/core-concepts.md#studies).
 
 ![Qt saves the study before it reloads in place or restarts.](../images/qt-reload.svg)
 

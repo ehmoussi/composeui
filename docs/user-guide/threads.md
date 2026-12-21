@@ -288,9 +288,9 @@ Use `main_view.jobs.task(work)` in the main view, or
 - **Errors.** A task follows the [rules of a job](#how-jobs-behave) for failures and
   programming errors. After a programming error, `error` and `result` are `None`,
   `has_result` is false, and the task can start a new run.
-- **Not study data.** Create the task in `__attrs_post_init__`, as an attribute of the
-  instance, not as a view field. The study then does not save it. New and Open keep the
-  same task, and clear its state with the jobs of the study.
+- **Not study data.** Create the task in `__attrs_post_init__`, as an attribute of the instance,
+  not as a view field. The [study](core-concepts.md#studies) then does not save it. New and Open
+  keep the same task, and clear its state with the jobs of the study.
 
 ### A task of another view
 

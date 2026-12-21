@@ -124,9 +124,9 @@ what ComposeUI tracks and what causes a run.
 - **Again in the same batch.** A method can set a field that another method reads. If the
   other method is still waiting, it does not need an extra run. If it ran already, ComposeUI
   schedules it again.
-- **On New and Open.** ComposeUI batches the assignments that reset or load study fields.
-  An existing method does not run again unless an input changes. See
-  [Saving and loading state](building-views.md#saving-and-loading-state).
+- **On New and Open.** ComposeUI batches the assignments that reset or load the fields of a
+  [study](core-concepts.md#studies). An existing method does not run again unless an input
+  changes. See [Saving and loading state](building-views.md#saving-and-loading-state).
 - **When views enter or leave.** Assigning a child view to a started view starts the child's
   methods. The same rule applies to items in a
   [list of views](organizing-the-window.md#a-list-of-views). Removing a child or item stops

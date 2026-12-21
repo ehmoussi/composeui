@@ -46,7 +46,8 @@ class AppMainView(cui.MainView):
 A click on a toolbar entry triggers the page's `action`, which shows the page. Code does the
 same with `pages.navigate("results")`, and reacts to it through `pages.route_changed`.
 
-The page shown is navigation, not study data: saving, opening, and New leave it alone.
+The page shown is navigation, not [study](core-concepts.md#studies) data: saving, opening, and New
+leave it alone.
 
 Qt docks the toolbar as a `QToolBar`. Textual shows a row of buttons at the top. The web puts the
 toolbar in the page header, with a web address per page. Each page shown goes in the browser's

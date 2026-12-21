@@ -1,8 +1,8 @@
 # File transfers on the web
 
 This page explains how the web backend receives uploads and sends downloads. It also covers how
-the Open and Save actions transfer a study file. For request order and session lifetime, see
-[Order and sessions](web-backend.md#order-and-sessions).
+the Open and Save actions transfer a [study](../user-guide/core-concepts.md#studies) file. For
+request order and session lifetime, see [Order and sessions](web-backend.md#order-and-sessions).
 
 ## Uploads and Open
 

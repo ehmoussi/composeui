@@ -38,8 +38,8 @@ runs: cui.RecordTableView[Run] = cui.child(
   filter bar. On Textual, a line is about 16 pixels: 400 gives 25 lines, the headers included,
   and the table keeps at least 2 lines. There, `max_height` replaces the terminal's height as
   the limit of a table in a column. On the web, the table keeps its scroll when the user
-  clicks a row. Enlarged with `can_enlarge`, the table takes the whole window. A study does not
-  save `max_height`.
+  clicks a row. Enlarged with `can_enlarge`, the table takes the whole window. A
+  [study](core-concepts.md#studies) does not save `max_height`.
 - **Activation.** Connect to `row_activated` to open a row: a double click, or Enter, emits the
   row's index in `rows`. A double click on a cell that edits, or on a button or a link, does not.
   Enter in a cell while the user edits it keeps the text, and neither opens the row nor answers

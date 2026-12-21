@@ -20,7 +20,7 @@ app can change its default with `run(MainViewClass, default_backend=RendererType
 `run` imports only the backend that you choose. Without the extra of that backend, `run`
 stops, and says which extra to install, for example `pip install "composeui[web]"`. `run`
 leaves the rest of the command line to the app (`--help` lists it). Every app takes `-f FILE`,
-a [study](building-views.md#saving-and-loading-state) to open at the start, and `--language`, the
+a [study](core-concepts.md#studies) to open at the start, and `--language`, the
 language of its [texts](translation.md). `run(MainViewClass, services=[...])` starts the app's
 [services](threads.md#services-of-the-app). To always start one backend,
 build its application yourself, for example `QtApplication(build_main_view=HelloMainView).run()`.

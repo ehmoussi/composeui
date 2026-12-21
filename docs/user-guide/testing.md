@@ -449,10 +449,10 @@ def test_a_study_keeps_the_runs(app: App, tmp_path: Path) -> None:
 
 - **Close the model.** `model.close()` deletes the scratch copy of its database. Close it in
   the fixture, after the `yield`, so a failed test closes it too.
-- **Save and open a study.** `save_study` and `open_study` from `composeui.core.study` save
-  and open the views and the model's data together, as the File menu does. For an app
-  without a model, `main_view.save_state(path)` and `main_view.load_state(path)` do the
-  same.
+- **Save and open a [study](core-concepts.md#studies).** `save_study` and `open_study` from
+  `composeui.core.study` save and open the views and the model's data together, as the File menu
+  does. For an app without a model, `main_view.save_state(path)` and `main_view.load_state(path)`
+  do the same.
 - **One model per test.** Each test builds its own app. So the tests also run in parallel,
   for example with pytest-xdist.
 

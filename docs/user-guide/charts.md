@@ -23,10 +23,10 @@ chart: cui.ChartView = cui.child(
 chart.series = [*chart.series, cui.Series.line("D = 50 mm", flows, drops)]
 ```
 
-As for the rows of a table, set a new `series` list to draw the chart again. A job that
-adds points does the same. The study saves the series. It also saves `reference_lines`,
-`categories`, and `hidden_series`, not the axes or the layout (`bar_mode`, `horizontal`,
-`height`).
+As for the rows of a table, set a new `series` list to draw the chart again. A job that adds
+points does the same. The [study](core-concepts.md#studies), which the File menu saves and opens,
+saves the series. It also saves `reference_lines`, `categories`, and `hidden_series`, not the axes
+or the layout (`bar_mode`, `horizontal`, `height`).
 
 ## Kinds of chart
 

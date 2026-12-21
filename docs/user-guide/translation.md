@@ -64,9 +64,9 @@ base language (`fr.json`). Text that no catalog translates shows as written.
   `self.source.records = [...]` for a `ListSource`. The search, the filters, and the sort then
   use the text shown. A `SourceTableView` reads its source again on each change of language, so
   a source that translates its text as it is read needs no new records.
-- **A choice keeps its value.** The value stays selected when its labels change. A study
-  saves it by a key that no language changes: the name of an enum member, a string value
-  itself, else its position.
+- **A choice keeps its value.** The value stays selected when its labels change. A
+  [study](core-concepts.md#studies) saves it by a key that no language changes: the name of an
+  enum member, a string value itself, else its position.
 - **The titles follow too.** The `title` of the main view, from the `app_title` of its
   class, follows the language when it is declared with `T`. It is the title of the window
   on Qt, of the app in Textual, and the header and `<title>` of the page on the web. The

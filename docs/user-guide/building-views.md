@@ -163,7 +163,8 @@ class ReportView(cui.MainView):
     results: ResultsView = cui.child(ResultsView, frame=cui.Frame(title=cui.T("Results")))
 ```
 
-Set the frame when you build the layout. A study does not save or restore it. A title marked
+Set the frame when you build the layout. A [study](core-concepts.md#studies) does not save or
+restore it. A title marked
 with `T(...)` follows the app's language.
 
 Give the frame a `Tone` to tint its border and its background with a color of the theme, for

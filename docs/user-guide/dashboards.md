@@ -23,9 +23,9 @@ class SalesDashboard(cui.DashboardView):
     sales: cui.ChartView = cui.child(cui.ChartView, title="Sales by month")
 ```
 
-A dashboard that saves studies sets `has_file_menu = True` and its `extension`. The
-[Uber pickups example](../../src/examples/uberpickups.py) does, so that a study keeps the
-hour picked.
+A dashboard that saves [studies](core-concepts.md#studies) sets `has_file_menu = True` and its
+`extension`. The [Uber pickups example](../../src/examples/uberpickups.py) does, so that a study
+keeps the hour picked.
 
 ## A first dashboard
 

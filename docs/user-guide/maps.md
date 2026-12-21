@@ -57,9 +57,10 @@ class PickupsMainView(cui.MainView):
   no arguments, after a pan or a zoom of the user sets `center` and `zoom`. When code sets
   them, neither signal emits. The automatic fit emits no signal either, and leaves
   `center` and `zoom` at `None`.
-- **State.** The study saves `center` and `zoom`, and a saved `None` fits the points again.
-  The study does not save `points`, `height`, `tiles`, `user_agent`, or the title. After
-  a study opens, build the points again from the model: the automatic fit follows them.
+- **State.** The [study](core-concepts.md#studies) saves `center` and `zoom`, and a saved `None`
+  fits the points again. The study does not save `points`, `height`, `tiles`, `user_agent`, or the
+  title. After a study opens, build the points again from the model: the automatic fit follows
+  them.
 
 ## Points that carry data
 
