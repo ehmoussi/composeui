@@ -238,6 +238,10 @@ see [Ask before a calculation is stopped](#ask-before-a-calculation-is-stopped).
   it started go on, and `run_process` waits at most 2 seconds for the output that they still
   write.
 
+The [Heat sink solver](../examples-guide.md#heat-sink-solver) example,
+[`heatsink/monitor.py`](../../src/examples/heatsink/monitor.py), writes a solver's input file from a
+form, and draws the residuals that it reads in the output.
+
 ## Reusable loading tasks
 
 Keep one task for the **Import** button so a second click cannot start another import while

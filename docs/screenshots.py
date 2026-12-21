@@ -77,6 +77,7 @@ from examples import (
 )
 from examples.earthquakes import application as earthquakes_application
 from examples.earthquakes import dashboard as earthquakes
+from examples.heatsink import monitor as heatsink_monitor
 from examples.heatsink import results as heatsink_results
 from examples.heatsink import study as heatsink
 
@@ -368,6 +369,16 @@ def _heatsink(main_view: Any, model: Optional[Model]) -> None:
     main_view.jobs.wait(timeout=60)
 
 
+def _heatsink_monitor(main_view: Any, _model: Optional[Model]) -> None:
+    with tempfile.TemporaryDirectory() as folder:
+        main_view.open_case(Path(folder, "heat-sink-case"))
+        main_view.start()
+        main_view.jobs.wait(timeout=60)
+    # the same text at each run
+    result = "/home/ada/heat-sink-case/results/heat-sink.vtu"
+    main_view.status.text = f"Solved in 4 s: {result}"
+
+
 def _heatsink_results(main_view: Any, _model: Optional[Model]) -> None:
     main_view.loaded.emit()  # as the app's start does
     main_view.jobs.wait()
@@ -555,6 +566,14 @@ def _examples() -> list[Example]:
             window=(1200, 960),
             fits_height=TALL,
             terminal=(120, 60),
+        ),
+        Example(
+            "heatsink_monitor",
+            heatsink_monitor.SolverMonitor,
+            _heatsink_monitor,
+            window=(1200, 760),
+            fits_height=("web",),
+            terminal=(120, 44),
         ),
         Example(
             "heatsink_results",

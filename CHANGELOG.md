@@ -78,6 +78,10 @@ backends' modules included, can change in any release without an entry here.
   two results or a user's own VTU file. The user colors the part by its groups or by a field, shows
   one fin among the others with the curve of its temperature, magnifies the deformation, and picks
   a preset view.
+- The heat sink solver example runs an existing program from a terminal, Qt or the web, and follows
+  it. The app writes the input file from a form, draws the residuals on a log scale as they come,
+  shows the output in a console, and stops the program. The heat sink results example opens its
+  result.
 - `@shared_data` shares a tuple, a named tuple or a frozen `attrs` class of frames, arrays and
   immutable values, such as a catalogue of two Polars frames. Each session gets its own copy of
   the container, with each item shared by its own rule: a frame is a clone, an array a

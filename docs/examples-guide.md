@@ -22,6 +22,7 @@ standalone scripts.
 - [Kelmarsh wind farm study](#kelmarsh-wind-farm-study)
 - [Vélib' live](#vélib-live)
 - [Heat sink study](#heat-sink-study)
+- [Heat sink solver](#heat-sink-solver)
 - [Heat sink results](#heat-sink-results)
 - [Pipe form](#pipe-form)
 - [Markdown viewer](#markdown-viewer)
@@ -65,6 +66,7 @@ options, such as `--language` and `-f FILE`.
 | [`kelmarsh_study.py`](../src/examples/kelmarsh_study.py) | web | Dashboard pages, anomaly review, a record table with details and actions, a form dialog, SQLite studies, and a French translation |
 | [`velib.py`](../src/examples/velib.py) | web | Paris's bike-sharing stations live: a service that reads a feed for every session, a repeating task, metrics and their trend, a map and a chart updated at each reading, alarms in a table with cell states and a button, a history the app keeps |
 | [`heatsink/study.py`](../src/examples/heatsink/study.py) | web | A design study of a heat sink: a checked form and its drawing, a sweep, a grid, or a Monte-Carlo draw set in a table, a job stopped and continued, points in a SQLite study, curves with a limit, a heatmap, a histogram, a report with its figure |
+| [`heatsink/monitor.py`](../src/examples/heatsink/monitor.py) | textual | An external solver followed from a terminal: its input file written from a form, a table of the case's files, its output in a console, its residuals on a log scale as they come, a clean stop, an option of the app's own |
 | [`heatsink/results.py`](../src/examples/heatsink/results.py) | qt | The results of a computation in 3D: VTU files read with VTK, a mesh colored by its groups or by a field with its legend, a group among the other cells, a deformation, preset views, an image, and a curve along a fin's height |
 | [`pipeform.py`](../src/examples/pipeform.py) | web | Forms and their checks, pages, a menu, a confirm dialog, Markdown help, a French translation |
 | [`markdownviewer.py`](../src/examples/markdownviewer.py) | web | A Markdown view, a file path input, a notification, an option of the app's own, no File menu |
@@ -129,6 +131,8 @@ The other examples each show one topic:
   that the user acknowledges.
 - [Heat sink study](#heat-sink-study): a design study with your own model, whose points a job
   computes, stops, and continues.
+- [Heat sink solver](#heat-sink-solver): an existing program that the app runs, follows, and stops,
+  in a terminal.
 - [Heat sink results](#heat-sink-results): the temperature and the deformation of a part in 3D, read
   from result files.
 
@@ -597,6 +601,76 @@ The [model tests](../tests/test_heatsink_thermal.py) compare the model with the 
 fin, with a finer mesh, and with the power that the air takes. The
 [study tests](../tests/test_heatsink_study.py) stop a study, save it, and continue it in another
 app, without a window.
+
+## Heat sink solver
+
+[`heatsink/monitor.py`](../src/examples/heatsink/monitor.py) runs a solver, an existing program, and
+follows how it converges. The solver, [`heatsink/solver.py`](../src/examples/heatsink/solver.py),
+knows nothing of the app: it reads an input file, prints its residuals, and writes a result file.
+
+From the repository root, select the extra for the backend you want to run.
+
+```bash
+uv run --extra tui python -m examples.heatsink.monitor --case my-case
+uv run --extra pyside6 python -m examples.heatsink.monitor --case my-case --backend qt
+uv run --extra web python -m examples.heatsink.monitor --case my-case --backend web
+```
+
+`--case` names the folder of the case. Without it, the app uses `heat-sink-case` in the current
+folder. The first run makes the folder.
+
+For standalone use, put `monitor.py`, `solver.py`, and `thermal.py` in one folder. uv installs the
+packages of the script's metadata, which has the `tui` extra. For Qt or the web, add the extra
+from the same revision of ComposeUI:
+
+```bash
+uv run monitor.py --case my-case
+uv run --with "composeui[pyside6] @ git+https://github.com/ehmoussi/composeui.git@718ed303a82737b213a118eaa965a99a2f9a79e6" monitor.py --backend qt
+uv run --with "composeui[web] @ git+https://github.com/ehmoussi/composeui.git@718ed303a82737b213a118eaa965a99a2f9a79e6" monitor.py --backend web
+```
+
+| Textual | Qt | Web |
+| --- | --- | --- |
+| ![The heat sink solver on Textual](images/heatsink_monitor-textual.png) | ![The heat sink solver on Qt](images/heatsink_monitor-qt.png) | ![The heat sink solver on the web](images/heatsink_monitor-web.png) |
+
+1. **Describe the heat sink** in the form. A higher mesh refinement takes more iterations.
+2. **Choose the files** in the table, if the names there don't suit you. Their paths are relative to
+   the folder of the case, and stay in it.
+3. **Run** writes the input file, in place of the one before, and starts the solver. The console
+   shows its output, and the chart its residuals.
+4. **Stop** ends the solver, which leaves no result. Change the form, and run it again.
+
+An input that the solver refuses, such as 60 fins of 1 mm on a base of 60 mm, shows the solver's own
+message in the console. When you start the app again on the same folder, the form takes the values
+of `case.json`.
+
+The result, `heat-sink.vtu`, holds the temperature of each cell. Open it with the
+[heat sink results](#heat-sink-results), or with ParaView. It has no groups of cells and no
+displacement, so the results app shows no curve and no deformation for it.
+
+To follow a solver on another machine, copy the three scripts there, and start the app in an SSH
+session. The run ends with the app: before you quit, the app asks. If the connection drops, the run
+can stop, or go on without the app: a terminal multiplexer, such as `tmux`, keeps both. For a
+computation of many hours, use a tool that runs programs apart from the app, such as a scheduler.
+
+The app shows how to:
+
+1. [Run an external program](user-guide/threads.md#run-an-external-program) in a task, with its
+   output in a [console](user-guide/widgets.md#console).
+2. Read the residuals in the output, whose text can end in the middle of a line, and draw them on a
+   [log axis](user-guide/charts.md#axes).
+3. [Disable the form](user-guide/threads.md#disable-views-while-a-task-runs) during a run, stop the
+   run with a button, and
+   [ask before the app quits](user-guide/threads.md#ask-before-a-calculation-is-stopped) during a
+   run, on Qt and Textual.
+4. Pick [each path by its row's kind](user-guide/tables.md#paths-by-the-rows-kind), within one
+   folder.
+5. Add a [command-line option](user-guide/main-view.md#command-line-options-of-your-own).
+6. Run one solver at a time when several sessions of a web server share the folder, with a
+   [limit on the jobs](user-guide/threads.md#a-limit-on-the-jobs-that-run-at-once).
+
+The [tests](../tests/test_heatsink_monitor.py) compare the curve and the result file with the model.
+They stop a run, run again, and give the app a line of output in two parts.
 
 ## Heat sink results
 
