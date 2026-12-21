@@ -62,7 +62,8 @@ option picks where it shows:
      [Tables](user-guide/tables.md) and [Charts](user-guide/charts.md).
    - **You have a solver or a computation to run.** Read
      [Run an external program](user-guide/threads.md#run-an-external-program), then
-     [Charts](user-guide/charts.md) and [Meshes](user-guide/meshes.md).
+     [Charts](user-guide/charts.md) and [Meshes](user-guide/meshes.md). The
+     [heat sink study](examples-guide.md#heat-sink-study) is a complete app of this kind.
 6. Run the [example apps](examples-guide.md#run-an-example), and read their code.
 7. To build with a coding agent, install the ComposeUI skill: see
    [Using a coding agent](user-guide/coding-agents.md).
