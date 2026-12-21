@@ -64,6 +64,12 @@ backends' modules included, can change in any release without an entry here.
   the map on Textual). A service reads the feed every minute for every session. The app shows the
   bikes available, the empty and full stations with their trend, a map, alarms that the user
   acknowledges, and a history that the app keeps in memory.
+- The heat sink study example sizes the heat sink of an electronic component: a sweep of one input,
+  a grid of two, or a Monte-Carlo draw of the uncertain ones. A drawing shows the section as the
+  user changes the form. A job computes the points with a thermal model in NumPy. Stop keeps the
+  points computed, and Continue computes the others, also in a saved study opened again. The app
+  shows curves, a heatmap, a histogram, and the probability of exceeding 90 °C, and downloads a
+  report with its figure.
 - `@shared_data` shares a tuple, a named tuple or a frozen `attrs` class of frames, arrays and
   immutable values, such as a catalogue of two Polars frames. Each session gets its own copy of
   the container, with each item shared by its own rule: a frame is a clone, an array a
