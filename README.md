@@ -59,7 +59,7 @@ Each extra adds a backend or a feature:
 | `report` | Matplotlib | The report images of charts, and Matplotlib figures in an `ImageView` |
 | `mesh` | NumPy | [3D meshes](https://ehmoussi.github.io/composeui/user-guide/meshes.html) on the web |
 | `vtk` | NumPy, VTK | [3D meshes](https://ehmoussi.github.io/composeui/user-guide/meshes.html) on Qt |
-| `terminal-images` | textual-image | [Images](https://ehmoussi.github.io/composeui/user-guide/widgets.html#image) in pixels on Textual, on Python 3.12 or later |
+| `terminal-images` | textual-image | [Images](https://ehmoussi.github.io/composeui/user-guide/showing-results.html#image) in pixels on Textual, on Python 3.12 or later |
 | `reload` | watchfiles | Faster reloads in development |
 
 To try ComposeUI and its example apps, clone the repository and install every extra:

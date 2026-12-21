@@ -226,7 +226,7 @@ table keeps its own `filterable_columns`. A lazy frame needs a `DataFrameSource`
 ## A file from a user
 
 `read_frame(path, backend=...)` reads a CSV or Parquet file that a user gave, for example the
-`path` of an [uploaded file](widgets.md#file-upload). `backend` is the library that reads it, such
+`path` of an [uploaded file](file-upload.md). `backend` is the library that reads it, such
 as `"polars"` or `"pandas"`. It gives a Narwhals frame: `to_native()` gives the library's own.
 
 ![A drop area, metrics, and the uploaded file's rows on tabs](../images/dataexplorer-web.png)
@@ -249,9 +249,9 @@ memory, or read the file in a process with a memory limit. The
 ## Download a frame
 
 `frame_content(frame)` gives the rows of `frame` as a file that a
-[`DownloadView`](widgets.md#download) gives: a CSV file, or a Parquet file with
+[`DownloadView`](download.md) gives: a CSV file, or a Parquet file with
 `is_parquet=True`. The frame's library writes the file as the user receives it (see
-[Large files](widgets.md#large-files)). Set the button's `content` to a function that gives it,
+[Large files](download.md#large-files)). Set the button's `content` to a function that gives it,
 where the rows are known:
 
 ```python

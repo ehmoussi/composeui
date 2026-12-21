@@ -46,11 +46,11 @@ otherwise:
   - the `variant` of a [button](widgets.md#buttons), and whether a
     [dialog's button](organizing-the-window.md#buttons-and-checks-of-a-dialog) closes the
     dialog or checks it first;
-  - the `is_filled` of a [slider](widgets.md#slider), the `decimals` of a decimal number field
-    (`FloatInputView`), the `extensions` and `has_reload` of a
-    [file path input](widgets.md#file-path-input), the `route` and `query` of a
-    [link](organizing-the-window.md#links-between-pages), and the `delta_format` and `better` of
-    a [metric](widgets.md#metric);
+  - the `is_filled` of a [slider](text-number-and-date-fields.md#slider), the `decimals` of a
+    decimal number field (`FloatInputView`), the `extensions` and `has_reload` of a
+    [file path input](file-and-folder-paths.md#file-path-input), the `route` and `query` of a
+    [link](organizing-the-window.md#links-between-pages), and the `delta_format` and `better` of a
+    [metric](showing-results.md#metric);
   - the `cell_widgets` and `cell_styles` of a [table](tables.md#a-table-of-records). A study
     saves a table's `selection_mode`, and for a `TableView` its `sortable_columns` and
     `filterable_columns`: Open leaves out the selection, the sort and the filters that no
@@ -66,7 +66,7 @@ otherwise:
   [Notifications](main-view.md#notifications).
 - **What a task sets:** whether the views of
   [`Task.disables` and `Task.cancel_with`](threads.md#disable-views-while-a-task-runs) are
-  enabled. A [`DownloadView`](widgets.md#download) with `in_job` or `enabled_if` is such a
+  enabled. A [`DownloadView`](download.md) with `in_job` or `enabled_if` is such a
   view. New and Open end the run, and the task sets them again. A study saves the `is_enabled` of
   the other views. Whether the views of [`Task.show_state`](threads.md#show-a-tasks-state) are
   visible is saved, but a change of it is no unsaved change.
@@ -91,13 +91,13 @@ A session keeps some of what a study leaves out, as it's saved and opened again:
 
 - **Where the user is:** the tab shown, the sizes of the panes, whether the sidebar is retracted
   and an expander open, the text typed in the search of a check list or a multi-combobox, a
-  chart's `region` and `drag_mode`, and the files of an [upload view](widgets.md#file-upload).
+  chart's `region` and `drag_mode`, and the files of an [upload view](file-upload.md).
   These fields are tagged `SESSION`, with `OMIT`. The session sets them after `loaded`: the
   user's place wins over what a callback of `loaded` sets.
 - **What the app shows now:** the progress bars, and the badges of tabs and pages. These fields
   are tagged `SESSION`, with `UI_TEXT`. The session sets them before `loaded`: a callback of
   `loaded` that shows them again from the data, which may have changed meanwhile, wins.
-- **The text of a [console](widgets.md#console),** with its colors.
+- **The text of a [console](text-editor-and-console.md#console),** with its colors.
 
 It keeps no notification, which would come back without the timer that removes it, and none of
 the app's setup, which the app's code gives again: a change of the code shows at the next

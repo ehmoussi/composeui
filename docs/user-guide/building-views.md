@@ -184,7 +184,7 @@ Larger views have sections of their own:
 - `ChartView` for [charts](charts.md), `PieChartView` for [pie charts](charts.md#pie-charts),
   `HeatmapView` for [heatmaps](charts.md#heatmaps), `MapView` for [maps](maps.md), and
   `MeshView` for [3D meshes](meshes.md).
-- `DrawingView` for a [diagram of shapes](widgets.md#drawing).
+- `DrawingView` for a [diagram of shapes](showing-results.md#drawing).
 
 ## Structure an app
 

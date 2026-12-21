@@ -254,27 +254,29 @@ row its own, see [A widget per row](#a-widget-per-row).
   [Links between pages](organizing-the-window.md#links-between-pages)). For a query of values
   that no column shows, see [A link's query from the record](#a-links-query-from-the-record).
 - **`CellWidget.file_path(extensions)`** shows a file's path, then a "…" button that picks a
-  file, as a [file path input](widgets.md#file-path-input) does. The dialog offers the file
-  types of `extensions`, such as `{"CSV": (".csv",)}`; the web refuses a file of another type. Its
-  `text`, "Choose a file" by default, names the button for a tooltip and a screen reader. With
+  file, as a [file path input](file-and-folder-paths.md#file-path-input) does. The dialog offers the
+  file types of `extensions`, such as `{"CSV": (".csv",)}`; the web refuses a file of another type.
+  Its `text`, "Choose a file" by default, names the button for a tooltip and a screen reader. With
   `server_roots`, such as `CellWidget.file_path(extensions, server_roots=(studies,))`, the web lists
   the server's files in those folders, as a
-  [field with server roots](widgets.md#files-on-the-server) does, instead of uploading a copy.
+  [field with server roots](file-and-folder-paths.md#files-on-the-server) does, instead of uploading
+  a copy.
 - **`CellWidget.folder_path()`** shows a folder's path, then a "…" button that picks a
-  folder, as a [folder path input](widgets.md#folder-path-input) does.
+  folder, as a [folder path input](file-and-folder-paths.md#folder-path-input) does.
 - **`CellWidget.save_path(extensions)`** shows a path to save a file to, then a "…" button
-  that picks it, as a [save path input](widgets.md#save-path-input) does. The file may not
-  exist yet. The first of `extensions` is added to a name without one of them. With
-  `confirms_overwrite` (on by default), the user agrees to replace a file that exists before
-  it is picked. Picking a path writes nothing: the app writes the file.
+  that picks it, as a [save path input](file-and-folder-paths.md#save-path-input) does. The file may
+  not exist yet. The first of `extensions` is added to a name without one of them. With
+  `confirms_overwrite` (on by default), the user agrees to replace a file that exists before it is
+  picked. Picking a path writes nothing: the app writes the file.
 - **`CellWidget.path_by(kind_column, editors)`** picks the path widget of each row by the
   row's kind (see [Paths by the row's kind](#paths-by-the-rows-kind)).
 
 The three path widgets take `server_roots`, `restrict_to_roots`, `normalize_text` and
-`base_folder`, as the path inputs do (see [Files on the server](widgets.md#files-on-the-server),
-[Relative paths](widgets.md#relative-paths) and
-[Typed text rewritten](widgets.md#typed-text-rewritten)). With `base_folder`, a relative path in
-the cell names a path in that folder, and a path picked in it shows relative to it.
+`base_folder`, as the path inputs do (see
+[Files on the server](file-and-folder-paths.md#files-on-the-server),
+[Relative paths](file-and-folder-paths.md#relative-paths) and
+[Typed text rewritten](file-and-folder-paths.md#typed-text-rewritten)). With `base_folder`, a
+relative path in the cell names a path in that folder, and a path picked in it shows relative to it.
 
 With `normalize_text`, the cell takes the text that the function returns for the text that the
 user types or picks, such as the Linux mount of a Windows path under WSL. Unlike a path field,
@@ -334,20 +336,21 @@ What each backend shows:
   - At the table's next upload, the session removes each copy whose path no cell of the table
     holds any more, and that no other view shows, such as a field where the app copied the path.
     It removes all the copies when it ends. The copies that stay use disk space (see
-    [When the copy is deleted](widgets.md#when-the-copy-is-deleted)).
+    [When the copy is deleted](file-upload.md#when-the-copy-is-deleted)).
   - With `CellWidget.file_path(upload_folder=...)`, the session puts the file in that folder
-    instead, as the [file path input](widgets.md#file-path-input) does. A name that a cell of
-    the table holds is taken too, even after its file is gone: the new file gets a number, and
-    the cell's edit shows that it changed. The file is the app's, and the session doesn't
-    remove it. If no cell holds its path once the edit is over, for example because a
-    `cell_edited` callback refused the edit, the session deletes it.
-    `CellWidget.path_by(..., upload_folder=...)` gives the folder to its widgets that have none.
+    instead, as the [file path input](file-and-folder-paths.md#file-path-input) does. A name that a
+    cell of the table holds is taken too, even after its file is gone: the new file gets a number,
+    and the cell's edit shows that it changed. The file is the app's, and the session doesn't remove
+    it. If no cell holds its path once the edit is over, for example because a `cell_edited`
+    callback refused the edit, the session deletes it. `CellWidget.path_by(..., upload_folder=...)`
+    gives the folder to its widgets that have none.
   - With `server_roots`, the button opens the list of the server's files instead, and a file
     picked there puts its path on the server in the cell.
   - The browser cannot give the page a folder's path, or a path to save to. Without
     `server_roots`, a folder or a save path cell has no button: the user types the path. With
-    them, the button lists the server's folders, as the [folder](widgets.md#folder-path-input)
-    and [save](widgets.md#save-path-input) path inputs do.
+    them, the button lists the server's folders, as the
+    [folder](file-and-folder-paths.md#folder-path-input) and
+    [save](file-and-folder-paths.md#save-path-input) path inputs do.
 
 ### Paths by the row's kind
 
