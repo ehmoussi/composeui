@@ -7,10 +7,12 @@ rows with its own expressions, never row by row in Python.
 from __future__ import annotations
 
 import array
+import contextlib
 import datetime
 import decimal
 import math
 import operator
+import sys
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple, Optional, Union
 
@@ -30,6 +32,13 @@ if TYPE_CHECKING:
 
     from composeui.core.sqlitemodel import CSVSqliteTable, Parameters, _CSVField
     from composeui.core.view import Filter, Sort
+
+if sys.version_info < (3, 10):  # pragma: no cover (a new process's test on Python 3.9 runs it)
+    # Narwhals looks for NumPy's classes once NumPy is in `sys.modules`, where it is before it
+    # has them while a job's thread imports it. Narwhals 2.28 ignores such a module, but needs
+    # Python 3.10: here, NumPy is imported before any frame is read.
+    with contextlib.suppress(ImportError):
+        import numpy as np  # noqa: F401 (for the reason above)
 
 __all__ = ["DataFrameSource", "fill_from_frame", "points_of", "series_of"]
 
