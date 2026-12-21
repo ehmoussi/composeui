@@ -204,7 +204,6 @@ def _documented_examples(card: str) -> list[Example]:
         "organizing-the-window",
         "Sidebar",
         "AppMainView",
-        context={"Pages": guide.Pages, "NewRecordForm": guide.NewRecordForm},
     )
     return [
         *[
@@ -300,9 +299,8 @@ def _documented_examples(card: str) -> list[Example]:
                 guide.sample,
                 "organizing-the-window",
                 "A list of views",
-                "PipeList",
-                context={"Pipe": guide.Pipe},
-                setup=guide.list_pipes,
+                "PipesMainView",
+                setup=guide.expand_pipe,
             ),
             backends=("web",),
             web_target=card,
@@ -322,19 +320,17 @@ def _documented_examples(card: str) -> list[Example]:
         ),
         Example(
             "table-records",
-            partial(
-                guide.sample,
-                "tables",
-                "A table of records",
-                "runs",
-                context={"Run": guide.Run},
-                setup=guide.run_records,
-            ),
+            partial(guide.sample, "tables", "A table of records", "RunsMainView"),
             window=(680, 300),
             terminal=(60, 16),
             web_target=card,
         ),
-        Example("source-readings", guide.source_readings, backends=("web",), web_target=card),
+        Example(
+            "source-readings",
+            partial(guide.sample, "tables", "A large table", "ReadingsMainView"),
+            backends=("web",),
+            web_target=card,
+        ),
         Example(
             "table-details",
             partial(
@@ -356,7 +352,6 @@ def _documented_examples(card: str) -> list[Example]:
                 "organizing-the-window",
                 "Pages",
                 "Pages",
-                context={"FormPage": guide.FormPage},
                 setup=guide.results_page,
             ),
             window=(680, 260),
@@ -366,13 +361,7 @@ def _documented_examples(card: str) -> list[Example]:
         ),
         Example(
             "tabs",
-            partial(
-                guide.sample,
-                "organizing-the-window",
-                "Tabs",
-                "PipeTabs",
-                context={"HistoryTab": views.TabPage},
-            ),
+            partial(guide.sample, "organizing-the-window", "Tabs", "PipeTabs"),
             window=(680, 260),
             terminal=(62, 13),
             web_target=card,
@@ -510,7 +499,12 @@ def _examples() -> list[Example]:
         ),
         Example(
             "vertical-splitter",
-            guide.vertical_splitter,
+            partial(
+                guide.sample,
+                "organizing-the-window",
+                "Panes one above the other",
+                "ResultMainView",
+            ),
             window=(700, 690),
             web_target=card,
             backends=("web",),

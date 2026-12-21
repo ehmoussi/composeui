@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import attrs
-from typing_extensions import override
 from widget_previews import Preview
 
 from composeui.core import view as views
@@ -102,84 +101,10 @@ def log_message() -> views.MainView:
     )
 
 
-@views.define_view
-class FormPage(views.PageView):
-    route = "form"
-    page_title = "Form"
-
-
-@views.define_view
-class NewRecordForm(views.FormView):
-    name: views.FormInputView = views.child(views.FormInputView, label="Name")
-
-
-@views.define_view
-class Pages(views.Router):
-    form: FormPage = attrs.Factory(FormPage)
-
-
 @attrs.frozen
 class Run:
     id: str
     radius: float
-
-
-@attrs.frozen
-class Reading:
-    sensor: str
-    temperature: float
-
-
-@views.define_view
-class CurveChart(views.ChartView):
-    @override
-    def __attrs_post_init__(self) -> None:
-        super().__attrs_post_init__()
-        self.title = "Pressure Drop"
-        self.x = views.Axis("Flow rate", unit="L/s")
-        self.y = views.Axis("Pressure drop", unit="kPa")
-        self.height = 235
-        self.series = [
-            views.Series.line("Computed", [1, 2, 3, 4], [4, 9, 15, 23], color="#3158d4"),
-            views.Series.scatter("Measured", [1, 2, 3, 4], [4.2, 8.9, 14.8, 23.6], color="#d87916"),
-        ]
-
-
-@views.define_view
-class Measurements(views.TableView):
-    @override
-    def __attrs_post_init__(self) -> None:
-        super().__attrs_post_init__()
-        self.headers = ["Flow rate (L/s)", "Measured (kPa)", "Computed (kPa)"]
-        self.rows = [
-            ["1", "4.2", "4.0"],
-            ["2", "8.9", "9.0"],
-            ["3", "14.8", "15.0"],
-            ["4", "23.6", "23.0"],
-        ]
-
-
-def vertical_splitter() -> views.MainView:
-    """Provide the chart and measurements assumed by the vertical splitter example."""
-    return sample(
-        "organizing-the-window",
-        "Panes one above the other",
-        "ResultSplitter",
-        context={
-            "attrs": attrs,
-            "define_view": views.define_view,
-            "SplitterView": views.SplitterView,
-            "CurveChart": CurveChart,
-            "Measurements": Measurements,
-            "STRETCH": views.STRETCH,
-        },
-    )
-
-
-@attrs.frozen
-class Pipe:
-    name: str
-    length: float
 
 
 def results_page(view: views.View) -> None:
@@ -208,11 +133,6 @@ def expand_order(view: views.View) -> None:
     table.expanded_rows = [0]
 
 
-def run_records(view: views.View) -> None:
-    """Give the record table sample values for its Run and Radius columns."""
-    cast("views.RecordTableView[Run]", view).records = [Run("A", 12.5), Run("B", 8.0)]
-
-
 def editor_contents(view: views.View) -> None:
     """Provide sample command text for the study editor."""
     editor = next(child for child in view.children_views if isinstance(child, views.TextEditorView))
@@ -233,10 +153,9 @@ def relative_path(view: views.View) -> None:
     field.text = "inputs/model.med"
 
 
-def list_pipes(view: views.View) -> None:
-    """Give the list example two pipe records to show."""
-    pipes = cast("views.ListView[Pipe]", view)
-    pipes.items = [Pipe("Feed", 12), Pipe("Drain", 8)]
+def expand_pipe(view: views.View) -> None:
+    """Expand the first pipe of the list example."""
+    (pipes,) = (child for child in view.children_views if isinstance(child, views.ListView))
     cast("views.ExpanderView", pipes.item_views[0]).is_expanded = True
 
 
@@ -247,19 +166,3 @@ def pick_folder_entries(view: views.View) -> None:
         child for child in dialog.content.children_views if isinstance(child, views.TableView)
     )
     entries.rows = [["studies"], ["main.pipe"]]
-
-
-def source_readings() -> views.MainView:
-    """Supply the readings assumed by the large table example."""
-    app = types.SimpleNamespace()
-
-    records = [Reading("A12", 21.3), Reading("B04", 19.65), Reading("C33", 23.45)]
-    # The guide declares the field as it would in a view, then assigns its source at runtime.
-    app.readings = views.SourceTableView()
-    scope = _namespace(
-        "tables", "A large table", {"Reading": Reading, "records": records, "main_view": app}
-    )
-    factory = cast("attrs.Factory[views.SourceTableView]", scope["readings"])
-    sample_view = factory.factory()
-    sample_view.source = app.readings.source
-    return Preview(sample=sample_view)

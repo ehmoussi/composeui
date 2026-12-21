@@ -7,14 +7,18 @@ and what each backend shows. To install ComposeUI and write a first window, read
 [widget catalog](widgets.md). To change ComposeUI itself, read the
 [technical guide](technical-guide.md).
 
-These pages and sections have a complete app: [Building views](user-guide/building-views.md),
-[Dashboards from a dataframe](user-guide/dashboards.md#a-first-dashboard),
-[Run an external program](user-guide/threads.md#run-an-external-program), and
-[Meshes](user-guide/meshes.md). Save the app in a file, and run it with `composeui run file.py`,
-or `uv run composeui run file.py` in a uv project. The other examples show only the part of an app
-that a feature needs. A class name with a comment, such as
-`study: StudyTree = cui.child(StudyTree)  # a TreeView`, stands for a view of your app of that
-kind. A record type, such as `Run` or `Pipe`, stands for an `attrs` class of your app.
+An example that defines a main view is an app on its own. Save it in a file, and run it with
+`composeui run file.py`, or `uv run composeui run file.py` in a uv project. The app of
+[Dashboards from a dataframe](user-guide/dashboards.md#a-first-dashboard) is in three blocks, to put
+in one file. The test example of [Testing](user-guide/testing.md#test-a-component) uses the app of
+another page.
+
+An example that defines another view, such as `ResultsView`, does not run alone. To see the view,
+make it a field of a main view: `results: ResultsView = cui.child(ResultsView)`.
+
+A short example shows only the lines of a feature. A name that it does not define comes from an
+earlier example of the page, or stands for something of your app, such as a view for `main_view`,
+`chart` or `table`.
 
 A command such as `uv run python -m examples.pipeform` runs an example app. The examples are
 not in the package: run them from a clone of the repository (see

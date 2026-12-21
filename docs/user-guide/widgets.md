@@ -1443,7 +1443,7 @@ Qt and Textual show the value in bold, and the web as a daisyUI stat.
 
 A `LogView` shows a message to the user in the page, for example the error of an import.
 Set its `log_message`, and its `log_type` (`LogType`: `ERROR`, the default, `WARNING`, or
-`INFO`):
+`INFO`). Here, `import_log` is a `LogView` of the main view:
 
 ```python
 import composeui as cui

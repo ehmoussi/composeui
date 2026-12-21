@@ -187,7 +187,18 @@ example around an error and a button that goes to it in the log:
 ```python
 import composeui as cui
 
-error: ErrorView = cui.child(ErrorView, frame=cui.Frame(title=cui.T("Error"), tone=cui.Tone.ERROR))
+
+@cui.define_view
+class ErrorView(cui.VerticalView):
+    message: cui.LabelView = cui.child(cui.LabelView, text="The solver stopped at step 12.")
+    show_log: cui.ButtonView = cui.child(cui.ButtonView, text="Show in the log")
+
+
+@cui.define_view
+class RunMainView(cui.MainView):
+    error: ErrorView = cui.child(
+        ErrorView, frame=cui.Frame(title=cui.T("Error"), tone=cui.Tone.ERROR)
+    )
 ```
 
 The tones are `NEUTRAL` (gray), `INFO`, `SUCCESS`, `WARNING`, and `ERROR`, as for a table
@@ -809,6 +820,8 @@ ComposeUI's icon. Set your own in the subclass, or set `None` for no icon:
 ```python
 from pathlib import Path
 
+import composeui as cui
+
 
 @cui.define_view
 class PipeMainView(cui.MainView):
@@ -832,16 +845,20 @@ values in `apply_arguments`, once it is wired. On the web, this happens for ever
 import argparse
 from pathlib import Path
 
+import composeui as cui
+
 
 @cui.define_view
 class MarkdownMainView(cui.MainView):
+    document: cui.MarkdownView = cui.child(cui.MarkdownView, text="Give a file with --markdown.")
+
     @classmethod
     def add_arguments(cls, parser: argparse.ArgumentParser) -> None:
         parser.add_argument("--markdown", type=Path, metavar="FILE", help="Show the Markdown FILE.")
 
     def apply_arguments(self, args: argparse.Namespace) -> None:
         if args.markdown is not None:
-            self.open_markdown(args.markdown)  # a method of the app
+            self.document.text = args.markdown.read_text(encoding="utf-8")
 ```
 
 [`src/examples/markdownviewer.py`](../../src/examples/markdownviewer.py) adds `--markdown`.

@@ -6,6 +6,7 @@ import ast
 import builtins
 import importlib
 import importlib.util
+import inspect
 import io
 import re
 import subprocess
@@ -272,11 +273,42 @@ def test_each_complete_example_runs(
         monkeypatch.setitem(sys.modules, module.__name__, module)
         setattr(module, CHECK_RESULT, _check_result)
         exec(checked, module.__dict__)  # noqa: S102 (the page's code, with its checks)
+        for value in list(vars(module).values()):
+            if (
+                isinstance(value, type)
+                and issubclass(value, view.MainView)
+                and value.__module__ == module.__name__
+                # one without a value of the app's, such as the owner that `run` gives
+                and all(
+                    parameter.default is not parameter.empty
+                    for parameter in inspect.signature(value).parameters.values()
+                )
+            ):
+                value()  # the values of its child views, and its `__attrs_post_init__`
 
 
 def _anchor(heading: str) -> str:
     """Give the anchor of a heading, as MyST and GitHub make it."""
     return re.sub(r"[^\w\- ]", "", heading.replace("`", "").lower()).replace(" ", "-")
+
+
+def test_each_example_that_defines_a_view_defines_every_name() -> None:
+    # a reader copies such an example whole. These use the code of another example, as they say
+    completed_elsewhere = [
+        ("docs/user-guide/dashboards.md", {"Filters", "pl", "read_pickups"}),
+        ("docs/user-guide/testing.md", {"SearchBar", "SearchMainView"}),
+    ]
+    undefined = [
+        (place, _undefined_names(code))
+        for place, code in _examples()
+        # the technical guide shows parts of ComposeUI's own modules
+        if "define_view" in code and not place.startswith("docs/technical-guide/")
+    ]
+    incomplete = [(place, names) for place, names in undefined if names]
+
+    assert [(place.rpartition(":")[0], names) for place, names in incomplete] == (
+        completed_elsewhere
+    ), f"define these names in their example: {incomplete}"
 
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda page: page.relative_to(ROOT).as_posix())

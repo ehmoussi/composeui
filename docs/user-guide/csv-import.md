@@ -134,7 +134,7 @@ its content, not by its suffix:
 ```python
 from contextlib import closing
 
-model = ReadingModel()  # the model of the previous example
+model = ReadingModel()  # the model of the first example
 try:
     with closing(
         model.study.readings.fill_from_file("readings.csv.gz", sniff=True, batch_size=1000)
@@ -189,7 +189,7 @@ import csv
 
 import composeui as cui
 
-with cui.open_csv_url(url) as text:
+with cui.open_csv_url(url) as text:  # `url` as in the previous example
     print(next(csv.DictReader(text, delimiter=";")))
 ```
 

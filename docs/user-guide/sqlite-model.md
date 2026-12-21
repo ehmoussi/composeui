@@ -274,8 +274,18 @@ import composeui as cui
 DATA_URL = "https://example.org/pickups.csv.gz"
 
 
+@cui.define_csv_row
+class Pickup:
+    hour: int = cui.csv_field(name="Hour")
+
+
+class PickupsTable(cui.CSVSqliteTable, row_type=Pickup, name="pickup"):
+    def by_hour(self) -> list[int]:
+        return self.fetch_column("SELECT COUNT(*) FROM pickup GROUP BY hour ORDER BY hour")
+
+
 class Pickups(cui.SqliteDatabase):
-    rows = cui.table(PickupsTable)  # a CSVSqliteTable
+    rows = cui.table(PickupsTable)
 
     def fill(self, job: cui.Job[None, int]) -> None:  # once, in a thread of its own
         with contextlib.closing(self.rows.fill_from_url(DATA_URL)) as batches:
