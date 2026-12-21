@@ -113,7 +113,7 @@ A field that is not a view, such as a signal of your own or a list, takes `Facto
 A subclass gives a field of its base another default by declaring the field again, such as
 a table's [`row_menu`](tables.md#a-menu-on-each-row):
 `row_menu: Optional[cui.Menu] = cui.child(StudyMenu)`. The field keeps the checks, hooks, converter,
-and tags of the base's field, such as the [`OMIT`](#saving-and-loading-state) tag, or a hook
+and tags of the base's field, such as the [`OMIT`](#what-a-session-keeps) tag, or a hook
 that freezes the field once the view is built:
 
 - **A tag** that the new declaration gives is added to the base's. To remove a tag such as
@@ -652,9 +652,9 @@ main_view.status_bar.show_message("Saved")
 - **`message`** holds the message shown, or `""`. It is not part of a study: New and Open
   clear the message shown, and an autosave restored, a web session woken from disk, or a
   reload starts with no message. Show a message about the study opened from a callback of
-  `loaded` (see [Saving and loading state](#saving-and-loading-state)): it runs after each
-  New, Open and restore. A [reactive method](reactive-methods.md) shows its message only when
-  a value that it reads changes with the study.
+  `loaded` (see [React to New, Open and a restore](#react-to-new-open-and-a-restore)): it runs
+  after each New, Open and restore. A [reactive method](reactive-methods.md) shows its message
+  only when a value that it reads changes with the study.
 
 ComposeUI writes in the status bar too, for example when a file is saved or a table is
 exported. It shows a failure in a [notification](#notifications). Qt shows a `QStatusBar`,
@@ -701,7 +701,7 @@ main_view.status_bar.show_message("Saved")  # the zones stay shown
   the zones as the code builds them. A reload and a web session woken from disk too, except a
   zone's progress bar, which the session keeps. To show a
   zone about the study opened, set it in a callback of `loaded`
-  (see [Saving and loading state](#saving-and-loading-state)).
+  (see [React to New, Open and a restore](#react-to-new-open-and-a-restore)).
 - **A value that changes on its own,** such as the memory used or the duration of a run: measure it
   in a task that [repeats](threads.md#repeat-a-task), and set the zone in its `finished` callback.
   The web also shows the change then.
@@ -962,8 +962,12 @@ The `CONVERTER` of the views writes a `datetime.date` or a `datetime.datetime` a
 text. A datetime keeps its UTC offset and its microseconds. A field of these types needs no
 hook of its own.
 
+### What a study leaves out
+
+A study doesn't hold all that the views show.
+
 The text that the user reads rather than enters (labels, titles, headers, button and menu
-text) is tagged `UI_TEXT`, and is skipped too. This text comes from the app's code, in its
+text) is tagged `UI_TEXT`, and is not saved. This text comes from the app's code, in its
 language, not from a study. Open keeps this text as it is. New sets it back to the text of
 the view that `build_initial_view` gives. Tag a text field of your own views the same way:
 `attrs.field(default="", metadata={UI_TEXT: True})`.
@@ -1016,10 +1020,12 @@ otherwise:
 - **The [zones](#status-bar-zones) of the status bar,** which show what the app does now: New and
   Open leave them as they are.
 
-A session keeps some of this as it's saved and opened again: on a
+### What a session keeps
+
+A session keeps some of what a study leaves out, as it's saved and opened again: on a
 [reload](running-the-app.md#reloading-the-app-on-a-change), and on the web while it's idle
 (`session_idle`, see
-[Serve the app to other users](running-the-app.md#serve-the-app-to-other-users)):
+[Keep sessions on disk](running-the-app.md#keep-sessions-on-disk)):
 
 - **Where the user is:** the tab shown, the sizes of the panes, whether the sidebar is retracted
   and an expander open, the text typed in the search of a check list or a multi-combobox, a
@@ -1038,6 +1044,10 @@ reload. It keeps nothing in the views of a
 where the user is rather than their data:
 `attrs.field(default=0, metadata={OMIT: True, SESSION: True})`. For what the app shows now, such
 as a count of its own: `attrs.field(default=0, metadata={UI_TEXT: True, SESSION: True})`.
+
+### React to New, Open and a restore
+
+Two signals of the main view say that the state is in place: `loaded` and `session_restored`.
 
 The main view emits `loaded` once the views and the model's data are in place: once as the
 app starts, after its setup, with the study that `-f FILE` opens or with a new one, then
@@ -1103,6 +1113,10 @@ from disk: after `session_idle`, or after a restart with `session_folder`.
 again what depends on where the user was, such as a file that the user had opened, kept in a
 `SESSION` field. The main view never emits it after New or Open, nor when the saved session no
 longer fits the app and is dropped.
+
+### A main view with arguments
+
+A main view can take its configuration from the code that starts the app.
 
 If your main view's constructor needs arguments, pass `run` a function that supplies them.
 ComposeUI calls that function at startup on Qt and Textual, and for each new session on the web.

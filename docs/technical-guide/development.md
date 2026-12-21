@@ -69,6 +69,10 @@ Run the examples with `uv run python -m examples.pipeform --backend qt`, or `tex
 
 Every behavior change needs a test in `tests/`.
 
+### Where a test goes
+
+A test's place says which code it protects. Some places have rules of their own.
+
 - Backend tests exercise real rendered widgets: `qtbot` for Qt, `App.run_test()` for
   Textual, and the Starlette test client for the web. It runs on `httpx2`, or on `httpx`
   before Python 3.11, as `httpx2` needs 3.11.
@@ -87,51 +91,6 @@ Every behavior change needs a test in `tests/`.
 - A test of an optional backend skips without its extra: `pytest.importorskip(...)` on a
   module that only the extra installs, or `collect_ignore_glob` in `tests/conftest.py` for a
   folder, as for `tests/qtcore/`. The `without-extras` CI job checks it.
-- `make test` runs the tests in parallel, a worker per CPU (pytest-xdist). So a test must
-  not depend on the state or the order of another. `pytest` without `-n` runs them one
-  after another. On a machine that runs out of memory with a worker per CPU, set fewer, such
-  as `make test PYTEST_WORKERS=8`.
-- `tests/conftest.py` turns off automatic garbage collection, and collects on the main thread
-  after each test. PySide can crash when a job's thread collects a main view that a test dropped.
-- A test that runs 5 minutes has hung: pytest prints the stack of each of its threads
-  (`faulthandler_timeout` in `pyproject.toml`), which names the test and the wait that holds it.
-  CI stops the Windows and macOS jobs after 30 minutes: their log shows the stack.
-- A test that reads what a worker thread or a job does waits for that work, not for a fixed
-  number of pauses. After a Textual file action (Open, Save, Save As, `PickFileAction`),
-  call `await app.workers.wait_for_complete()`. For a job, call `main_view.jobs.wait()`. On
-  Qt, use `qtbot.waitUntil(...)`. On the web, read the views only after a request that follows
-  the job's result (`GET /_composeui/jobs`). The job's thread sets a flag such as `has_result`
-  under the session's lock, before its reactive methods fill the views. A fixed wait passes on a
-  fast machine and fails on a slow CI runner, such as Windows with Python 3.9.
-- Concurrency coverage must not depend on scheduling. Explicitly arrange and verify the
-  waiting, cancellation, or cleanup state that a test protects. Do not rely on incidental
-  execution, elapsed time, or a fixed number of event-loop turns. Required coverage must
-  remain exercised on platforms where other tests are skipped.
-- Fix a flaky test from a failure that you cause. Stretch the timer or delay the work that the
-  test races, show that the test then fails each time, and show that the fix passes in the
-  same condition. A fix of a guessed cause lets the failure come back. Toolkits have timers
-  too: a Textual `Button` ignores a click for 0.2 s after a press.
-- `make slow-test` runs the tests as a slow runner does, three times: with the test's own
-  steps late, with every thread late, and with every Textual timer late (`--slow-runner`,
-  `tests/slow_runner.py`). A test that waits by chance fails there each time, on any machine.
-  Run it on a test that you add or change: `make slow-test SLOW_TESTS=tests/<module>.py`.
-  It doesn't slow Qt's own timers.
-- `make test` runs Qt offscreen, which has no OpenGL widget for VTK: it leaves out the mesh
-  view's VTK renderer, `qtcore/meshrenderer.py` and `qtcore/widgets/qmesh.py`. `make mesh-test`
-  runs its tests in a window and measures them, on a display: on Linux, X or Wayland, or Xvfb,
-  with Mesa's software OpenGL. CI's `mesh` job runs it on Linux, Windows and macOS, for a
-  change of the mesh view, its tests or its dependencies, and for each push to `main`.
-- Don't wait for a value that later work replaces, such as a repeating task's result or a
-  progress report: hold that work with an event until the test has read the value. On
-  Textual, wait for what a timer or a thread makes with `_wait_until`, and click a button
-  that may not take a click yet with `_click_laid_out` (`tests/textualcore/support.py`).
-- Qt tests in a headless environment (CI, WSL) need `QT_QPA_PLATFORM=offscreen`.
-  `make test` sets it. To run one file or test:
-
-  ```bash
-  QT_QPA_PLATFORM=offscreen uv run pytest tests/qtcore/test_choices.py -k combobox
-  ```
-
 - What only a browser shows, such as the page's scripts and htmx swaps, goes in
   `tests/test_browser.py`, marked `browser`. These tests need the `browser` group and
   Chromium. Install Chromium once with `uv run --group browser playwright install chromium`,
@@ -144,6 +103,68 @@ Every behavior change needs a test in `tests/`.
   for unhandled JavaScript errors and unexpected Content Security Policy (CSP) violations,
   even when visible assertions pass. An expected exception needs a narrow, explained
   allowance in its test, not a disabled guard.
+
+### Run the tests
+
+The `make` targets set what each kind of test needs.
+
+- `make test` runs the tests in parallel, a worker per CPU (pytest-xdist). So a test must
+  not depend on the state or the order of another. `pytest` without `-n` runs them one
+  after another. On a machine that runs out of memory with a worker per CPU, set fewer, such
+  as `make test PYTEST_WORKERS=8`.
+- Qt tests in a headless environment (CI, WSL) need `QT_QPA_PLATFORM=offscreen`.
+  `make test` sets it. To run one file or test:
+
+  ```bash
+  QT_QPA_PLATFORM=offscreen uv run pytest tests/qtcore/test_choices.py -k combobox
+  ```
+
+- `make test` runs Qt offscreen, which has no OpenGL widget for VTK: it leaves out the mesh
+  view's VTK renderer, `qtcore/meshrenderer.py` and `qtcore/widgets/qmesh.py`. `make mesh-test`
+  runs its tests in a window and measures them, on a display: on Linux, X or Wayland, or Xvfb,
+  with Mesa's software OpenGL. CI's `mesh` job runs it on Linux, Windows and macOS, for a
+  change of the mesh view, its tests or its dependencies, and for each push to `main`.
+- `make slow-test` runs the tests as a slow runner does, three times: with the test's own
+  steps late, with every thread late, and with every Textual timer late (`--slow-runner`,
+  `tests/slow_runner.py`). A test that waits by chance fails there each time, on any machine.
+  Run it on a test that you add or change: `make slow-test SLOW_TESTS=tests/<module>.py`.
+  It doesn't slow Qt's own timers.
+- A test that runs 5 minutes has hung: pytest prints the stack of each of its threads
+  (`faulthandler_timeout` in `pyproject.toml`), which names the test and the wait that holds it.
+  CI stops the Windows and macOS jobs after 30 minutes: their log shows the stack.
+- `tests/conftest.py` turns off automatic garbage collection, and collects on the main thread
+  after each test. PySide can crash when a job's thread collects a main view that a test dropped.
+
+### Tests of threads and timers
+
+A test that waits by chance passes on a fast machine and fails on a slow one.
+`make slow-test` finds it (see [Run the tests](#run-the-tests)).
+
+- A test that reads what a worker thread or a job does waits for that work, not for a fixed
+  number of pauses. After a Textual file action (Open, Save, Save As, `PickFileAction`),
+  call `await app.workers.wait_for_complete()`. For a job, call `main_view.jobs.wait()`. On
+  Qt, use `qtbot.waitUntil(...)`. On the web, read the views only after a request that follows
+  the job's result (`GET /_composeui/jobs`). The job's thread sets a flag such as `has_result`
+  under the session's lock, before its reactive methods fill the views. A fixed wait passes on a
+  fast machine and fails on a slow CI runner, such as Windows with Python 3.9.
+- Concurrency coverage must not depend on scheduling. Explicitly arrange and verify the
+  waiting, cancellation, or cleanup state that a test protects. Do not rely on incidental
+  execution, elapsed time, or a fixed number of event-loop turns. Required coverage must
+  remain exercised on platforms where other tests are skipped.
+- Don't wait for a value that later work replaces, such as a repeating task's result or a
+  progress report: hold that work with an event until the test has read the value. On
+  Textual, wait for what a timer or a thread makes with `_wait_until`, and click a button
+  that may not take a click yet with `_click_laid_out` (`tests/textualcore/support.py`).
+- Fix a flaky test from a failure that you cause. Stretch the timer or delay the work that the
+  test races, show that the test then fails each time, and show that the fix passes in the
+  same condition. A fix of a guessed cause lets the failure come back. Toolkits have timers
+  too: a Textual `Button` ignores a click for 0.2 s after a press.
+
+### Growth and property-based tests
+
+A growth test checks how the time of some work grows with its size. A property-based test checks a
+rule for many inputs.
+
 - A change that makes work grow more slowly with its size gets a test of `growth`
   (`tests/growth.py`) when the old cost is a clear part of what the user waits for, at the
   sizes that apps reach. A smaller gain gets its measurement in the pull request, not a
@@ -169,6 +190,11 @@ Every behavior change needs a test in `tests/`.
   - `tests/conftest.py` removes the time limit of each input. On CI (`CI` set),
     Hypothesis's `ci` profile tries the same inputs on each run, so a pull request fails
     for its own change only. A local run makes new inputs on each run.
+
+### Coverage
+
+Every line and branch of the package has a test, or says why it has none.
+
 - `make test` fails when the coverage of lines and branches is below 100% (`fail_under` in
   `pyproject.toml`). Coverage also counts the child processes that the reload tests start.
   Add a test with each new line. When no test can reach a line, mark it
@@ -179,6 +205,11 @@ Every behavior change needs a test in `tests/`.
 - A line that only Windows runs, such as the threads that read a process's output, gets a
   `# windows only` comment. On Linux and macOS, the `Makefile` sets
   `COMPOSEUI_WINDOWS_ONLY`, and coverage leaves these lines out.
+
+### TLA+ specs
+
+A model checker finds an order of events that no test tries.
+
 - `specs/` holds TLA+ specs: models of a design that several threads share, such as `Task`'s repeats
   in `core/jobs.py` (`RepeatingTasks.tla`), or of a state that events reach in any order, such as
   the web's Log out in `webcore/routes.py` and `webcore/session.py` (`LogOut.tla`). A spec's `.cfg`
@@ -363,8 +394,8 @@ files, and delete `js/vendor/`.
   refresh, a query, an import at startup, or data kept in memory. It says where the cost
   comes from, how to measure a speed-up before you keep it, and how to test it.
 - When you change code that a TLA+ spec of `specs/` models, change the spec in the same
-  commit and run `make specs` (see [Tests](#tests)). For a design that is not settled yet, you
-  can write the spec before the code: the model checker finds a bad order of events sooner. A
+  commit and run `make specs` (see [TLA+ specs](#tla-specs)). For a design that is not settled yet,
+  you can write the spec before the code: the model checker finds a bad order of events sooner. A
   new spec adds the module it models to the file filter of the `specs` job in `ci.yml`.
 - The `__all__` of each module of `composeui.core` is its public API. The API reference
   shows only these names, and `tests/test_docs.py` checks that the docs and the examples

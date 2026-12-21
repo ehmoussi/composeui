@@ -464,7 +464,7 @@ assert form.group.shown.options[0] == ("GROUP_00012", "GROUP_00012")
   list can still show the choices of an older text. The line of how many more is not a choice.
 - **The search.** `search` holds the text of the search field. Code can set it too. A study does
   not save it, but a session keeps it (see
-  [Saving and loading state](building-views.md#saving-and-loading-state)). `search_text` is the
+  [What a session keeps](building-views.md#what-a-session-keeps)). `search_text` is the
   field's placeholder ("Search").
 - **The opening.** `opened` reports each time the user opens the list. Use it for an app that
   checks its choices only then, such as whether each machine answers. The callback can change
@@ -525,7 +525,7 @@ assert filters.hours.selected == [9, 12, 19]
 - **The search.** With `has_search`, a search field shows only the choices whose label holds its
   text, in any case. The check-all box then acts on the choices shown only. A study doesn't
   save the search, but a session keeps it (see
-  [Saving and loading state](building-views.md#saving-and-loading-state)).
+  [What a session keeps](building-views.md#what-a-session-keeps)).
 - **What the closed list shows.** A multi-combobox shows its `summary`: the label of the choice,
   `check_all_text` ("All") while all are chosen, `count_text` ("{count} selected") for several,
   and `empty_text` ("None") for none.
@@ -778,7 +778,7 @@ class ExplorerView(cui.MainView):
 
 `clear()` empties the view. The file is not part of a study, so New and Open keep it, and a
 saved study holds no path to it. A session keeps it when it's saved and opened again (see
-[Saving and loading state](building-views.md#saving-and-loading-state)). `extensions`,
+[What a session keeps](building-views.md#what-a-session-keeps)). `extensions`,
 `browse_text`, `empty_text`, and `uploading_text` set the file types and the texts. To take
 several files at once, see
 [Several files at once](#several-files-at-once).
@@ -1489,7 +1489,7 @@ Edit and Delete buttons. The view fields of a subclass are its content, one abov
 other. They show only while `is_expanded` is true. The user clicks the `title` to expand
 or collapse the section (`toggled`). Whether it's expanded is layout: a study doesn't save it,
 and New and Open leave it as it is. A session keeps it (see
-[Saving and loading state](building-views.md#saving-and-loading-state)).
+[What a session keeps](building-views.md#what-a-session-keeps)).
 
 ![The expanded Room details section reveals a sentence about the windows](../images/widgets/ExpanderView-web.png)
 
@@ -1592,7 +1592,7 @@ assert ("Building B",) not in site.found.shown
   `opened` does nothing, and a selected node that the search hides stays selected.
 - **The search.** `search` holds the text of the search field. Code can set it too. A study
   does not save it, but a session keeps it (see
-  [Saving and loading state](building-views.md#saving-and-loading-state)). The tree searches
+  [What a session keeps](building-views.md#what-a-session-keeps)). The tree searches
   once the user pauses typing, as a table does, or at once on Enter. A button in the field
   empties it. Escape empties it too on Qt and Textual, and on the web in the browsers that clear
   a search field on Escape, such as Chrome. `search_text` is the field's placeholder ("Search"), and
@@ -1900,7 +1900,7 @@ assert main_view.output.text == "Step 1\nDone\n"
   - A study never saves the filter.
 - **Not study data.** The text is the app's output: a study never saves, loads, or resets it.
   A session keeps it, with its colors, when it's saved and opened again (see
-  [Saving and loading state](building-views.md#saving-and-loading-state)).
+  [What a session keeps](building-views.md#what-a-session-keeps)).
 - **Save or copy the output.** The user saves the text to a file, named `export_filename`
   (`output.txt` by default) at first, or copies the text shown to the clipboard. In code,
   `export_text(path)` writes it in UTF-8. The status bar says when it's saved, and a notification

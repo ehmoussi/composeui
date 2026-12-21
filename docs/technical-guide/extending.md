@@ -86,7 +86,8 @@ ComposeUI adds a widget.
 
 3. Add tests for each backend that exercise the real rendered widgets. Put them in the module
    of the widget's family in `tests/qtcore/`, `tests/textualcore/` and `tests/webcore/`. See
-   [Tests](development.md#tests). For example, `test_label_renderer_pushes_view_state_to_the_widget`
+   [Where a test goes](development.md#where-a-test-goes). For example,
+   `test_label_renderer_pushes_view_state_to_the_widget`
    in [`tests/qtcore/test_content.py`](../../tests/qtcore/test_content.py) checks that changing
    the view updates the widget. A rule that every backend follows, such as "a field reports the
    user's text, not the text code sets", goes once in `tests/contracts/` instead.
@@ -165,7 +166,7 @@ The backends then find the view's renderer:
    meshes. Then add tests for its renderers and its application, and a driver for the tests of
    `tests/contracts/`: a module beside `qtdriver.py`, and a branch for it in the `driver`
    fixture of `tests/contracts/conftest.py`, with its name in `params`. See
-   [Tests](development.md#tests).
+   [Where a test goes](development.md#where-a-test-goes).
 5. Add the backend and its extra to the "Backends" table of the
    [user guide](../user-guide/running-the-app.md#backends). In each feature section of the user
    guide, say what the new backend shows, as the section does for Qt, Textual, and the web.

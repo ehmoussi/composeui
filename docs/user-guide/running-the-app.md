@@ -28,7 +28,7 @@ build its application yourself, for example `QtApplication(build_main_view=Hello
 Every application takes a function it can call without arguments to build the main view.
 On the web, it calls the function for each new session. If the main view's constructor needs
 arguments, pass a function that supplies them, as in
-[Saving and loading state](building-views.md#saving-and-loading-state).
+[A main view with arguments](building-views.md#a-main-view-with-arguments).
 
 - **In development,** `--reload` runs the changed code each time that you save a Python
   file. See [Reloading the app on a change](#reloading-the-app-on-a-change).
@@ -118,6 +118,11 @@ assert main_view.table.is_visible
 
 Before an app is built, for example in a test that builds the main view itself,
 `current_backend()` is `None` and `renders` is `False`.
+
+## The app's look
+
+Set the app's colors for every backend, let the user pick light or dark, and style the Qt app. For
+the web, see also [Change the look of the web app](#change-the-look-of-the-web-app).
 
 ### Give the app its own colors
 
@@ -286,6 +291,11 @@ QLineEdit { background-image: url("images/field.png"); }
 
 A `QtApplication` or a `QtModelApplication` takes the style as `style=`. The API reference of
 [`QtStyle`](../api/qtstyle.md) describes each field.
+
+## The user's computer and browser
+
+An app can open folders, files, and pages for its user. On the web, it also knows the user's
+browser and time zone.
 
 ### Open folders, files and pages for the user
 
@@ -468,7 +478,7 @@ web server.
 - **It is `None` on the web too when the browser gives no time zone that the server knows**, for
   example when it runs no script. The times are then the server's.
 - **It stays the same for a session.** A user who travels gets the new time zone with their next
-  session, or when their session [comes back from the disk](#serve-the-app-to-other-users).
+  session, or when their session [comes back from the disk](#keep-sessions-on-disk).
 - **Don't give it to `datetime.now`.** `datetime.now(None)` has no time zone. For the time now,
   write `datetime.now(timezone.utc).astimezone(self.time_zone)`.
 
@@ -666,7 +676,10 @@ For a fuller example, see [`src/examples/webhello.py`](../../src/examples/webhel
 
 ### Serve the app to other users
 
-Read this section before other people use the app, on a network or behind a reverse proxy.
+Read this section and the next three before other people use the app, on a network or behind a
+reverse proxy: [How long sessions last](#how-long-sessions-last),
+[Keep sessions on disk](#keep-sessions-on-disk), and
+[What the server refuses](#what-the-server-refuses).
 
 - **No login of its own.** The app has no users or passwords: anyone who reaches its address
   uses it. Before you give it an address that other people can reach, restrict the access in
@@ -677,10 +690,16 @@ Read this section before other people use the app, on a network or behind a reve
   a restart starts them all over. The server signs the session cookie with a key that it makes
   when it starts. So after a restart, each browser gets a new, empty session, and the work that
   its user did not save is lost. To keep the sessions, set `session_folder` (see
-  "Sessions can outlive a restart" below).
+  [Keep sessions on disk](#keep-sessions-on-disk)).
 - **The browser must keep cookies.** A cookie ties a browser to its session. A browser that
   refuses cookies, or whose cookies a proxy removes, gets a page that says that the app needs
   them, and no session. Let the proxy pass the `Cookie` and `Set-Cookie` headers on.
+
+### How long sessions last
+
+The server ends a session that nobody uses, and limits what the sessions take: their number, their
+widgets, and their downloads.
+
 - **A browser keeps its id longer than its sessions.** `MainView.browser_id` stays the same
   for `browser_ttl` after the browser's last visit (see
   [Show a browser its own work](#show-a-browser-its-own-work)).
@@ -701,6 +720,12 @@ Read this section before other people use the app, on a network or behind a reve
   to show. When two tabs share a session, a tab can show a page whose widgets the other tab's
   navigation freed: its next action reloads it, and the page says that the action was lost. It
   does not happen with [a session per tab](#a-session-per-tab).
+
+### Keep sessions on disk
+
+By default, the sessions are in memory only. On disk, idle sessions free their memory, and all of
+them can survive a restart of the server.
+
 - **Idle sessions can wait on disk.** Set `session_idle`, in seconds, for example
   `WebSettings(session_idle=300.0)`. The server then saves each session that is idle for that
   long to the system's temporary folder, and frees its memory. Its next request
@@ -709,7 +734,7 @@ Read this section before other people use the app, on a network or behind a reve
   image, fails until the page reloads. The session keeps what a study keeps. It also keeps its
   study file, its language, the uploads of its path fields and upload views, the text of its
   consoles, and the `SESSION` fields (see
-  [Saving and loading state](building-views.md#saving-and-loading-state)). What a callback set
+  [What a session keeps](building-views.md#what-a-session-keeps)). What a callback set
   and a study doesn't hold, such as a label's text, an image or a table's `cell_styles`, comes
   back only if the app gives it again on `loaded`, or on `session_restored` for what depends on
   the `SESSION` fields. Sessions on disk don't count in `max_sessions`. At most 10 000 are on
@@ -767,12 +792,12 @@ Read this section before other people use the app, on a network or behind a reve
   A session comes back with what a session on disk keeps. The files uploaded to its path fields,
   upload views and table cells are kept in the folder too, so a new container or a reboot keeps
   them. A
-  session that holds what it can't save (see the previous bullet) is lost at a restart: it
-  would come back other than it was. So is a session that ended, for example with Exit. A
-  session ends after `session_ttl` without a request, counted from its last request, also while
+  session that holds what it can't save (see "A session stays in memory" above) is lost at a
+  restart: it would come back other than it was. So is a session that ended, for example with Exit.
+  A session ends after `session_ttl` without a request, counted from its last request, also while
   no server runs. A main view that the app builds with arguments comes back once it overrides
   `MainView.build_initial_view` (see
-  [Saving and loading state](building-views.md#saving-and-loading-state)). One server at a time
+  [A main view with arguments](building-views.md#a-main-view-with-arguments)). One server at a time
   uses a folder: a second one on the same folder stops with an error, also while the jobs of a
   stopped server's sessions still run. `--reload` keeps its own folder.
 - **The session folder is secret.** It holds the key that signs the cookies, and what the
@@ -788,6 +813,12 @@ Read this section before other people use the app, on a network or behind a reve
   sessions, for example in a public app, or when users leave their tab open. With a few users,
   keep it at `None`. The [benchmarks](../../benchmarks/README.md#the-long-running-benchmark) give
   the measures.
+
+### What the server refuses
+
+The server refuses the requests that could harm it, or that another site makes. Its headers also
+tell the browser what the page may do. When users open the app at a name, set `allowed_hosts`.
+
 - **Requests have a size limit.** The server refuses a request body larger than 6 MiB (413) before
   it reads it. A file upload's request can be `max_upload_size` plus 1 MiB, of any size on a
   server of one user (`--local`).
@@ -981,7 +1012,7 @@ The app serves plain HTTP. To give other users the app over HTTPS, put it behind
 proxy such as [nginx](https://nginx.org/), which holds the certificate. Run the app as one
 process, on its default address `127.0.0.1:8000`, so that only the proxy reaches it. Allow the
 name that the users open, as
-[Serve the app to other users](#serve-the-app-to-other-users) explains. Without it, the server
+[What the server refuses](#what-the-server-refuses) explains. Without it, the server
 refuses every request that nginx sends (400):
 
 ```bash

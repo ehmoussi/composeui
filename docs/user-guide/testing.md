@@ -473,7 +473,7 @@ user presses, a page that the server sends. The tests of ComposeUI do this, and 
   `httpx2` (`pip install httpx2`), or `httpx` before Python 3.11. Build the app with
   `WebApplication`, which serves the main view, and give the client an address of the computer.
   The server refuses the client's own name, `testserver`, unless the app allows it (see
-  [Serve the app to other users](running-the-app.md#serve-the-app-to-other-users)).
+  [What the server refuses](running-the-app.md#what-the-server-refuses)).
 
   ```python
   from starlette.testclient import TestClient
