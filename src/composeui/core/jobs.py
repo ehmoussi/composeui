@@ -521,7 +521,8 @@ class Task(Generic[R, P, ProgressT]):
         """Ask the current run to stop; it still emits its outcome, as with `Job.cancel`.
 
         `changed` emits, `is_canceled` then true until the outcome. A repeating task
-        stops repeating: no run follows.
+        stops repeating: no run follows. Raises `CalledInJobError` in a job's thread: a job
+        cancels itself with `Job.cancel`.
         """
         _check_main_thread("Task.cancel")
         check_change(self._source, f"cancels the task {self._name}")

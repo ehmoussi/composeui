@@ -272,11 +272,12 @@ Use `main_view.jobs.task(work)` in the main view, or
   `False`: it changes nothing and starts no function. Other tasks and jobs can run at the
   same time. A `finished` or `failed` callback can start the next run. For an input that
   changes quickly, use [`start_latest`](#run-the-latest-call-only) instead.
-- **Cancel and drop.** `task.cancel()` asks only the current run of this task to stop. As
-  `job.cancel()`, it works from any thread, and the function still returns its outcome.
-  `jobs.cancel()` cancels every run. New, Open, closing the app, and `jobs.drop()` clear
-  the state of every task and emit `changed`, also for a task that is over. The progress
-  and the outcome of a dropped run never reach the task, so they cannot overwrite a new run.
+- **Cancel and drop.** `task.cancel()` asks only the current run of this task to stop, and the
+  function still returns its outcome. `jobs.cancel()` cancels every run. Call both from app
+  setup or a callback: from the function of a job, they raise `CalledInJobError`. A job cancels
+  itself with `job.cancel()`. New, Open, closing the app, and `jobs.drop()` clear the state of
+  every task and emit `changed`, also for a task that is over. The progress and the outcome of a
+  dropped run never reach the task, so they cannot overwrite a new run.
 - **One callback per outcome.** Connect `finished` to show a result, and `failed` to show an
   error. Their callbacks get the result or the exception, so they read no state. `changed`
   then only shows that a run is in progress. New, Open, and `jobs.drop()` emit neither.
