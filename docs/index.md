@@ -53,8 +53,17 @@ option picks where it shows:
 2. Write a first app with the [Quickstart](../README.md#quickstart) of the README.
 3. Read the [core concepts](user-guide/core-concepts.md) of the user guide: views,
    signals, the model, and studies.
-4. Run the [example apps](examples-guide.md#run-an-example), and read their code.
-5. To build with a coding agent, install the ComposeUI skill: see
+4. Build a form with its layout and its checks, in
+   [Building views](user-guide/building-views.md).
+5. Follow the pages for your work:
+   - **You have data to explore or share.** Read
+     [Dashboards from a dataframe](user-guide/dashboards.md), then
+     [Tables](user-guide/tables.md) and [Charts](user-guide/charts.md).
+   - **You have a solver or a computation to run.** Read
+     [Run an external program](user-guide/threads.md#run-an-external-program), then
+     [Charts](user-guide/charts.md) and [Meshes](user-guide/meshes.md).
+6. Run the [example apps](examples-guide.md#run-an-example), and read their code.
+7. To build with a coding agent, install the ComposeUI skill: see
    [Using a coding agent](user-guide/coding-agents.md).
 
 ## How it works
@@ -88,10 +97,11 @@ The [architecture](technical-guide/architecture.md) page explains how the parts 
 
 To build an app:
 
-- The [user guide](user-guide.md) explains how to build an app. It covers the views, their
-  layout, forms and their checks, reactive methods, and the widgets. It also covers pages, tabs,
-  dialogs, tables, charts, maps, threads, SQLite models, CSV imports, and translations. It ends
-  with what each backend shows, how to test an app, and how to use a coding agent.
+- The [user guide](user-guide.md) explains how to build an app. It covers the views, their layout,
+  forms and their checks, reactive methods, dashboards from a dataframe, and the widgets. It also
+  covers pages, tabs, dialogs, tables, charts, maps, meshes, threads, SQLite models, CSV imports,
+  and translations. It ends with what each backend shows, how to test an app, and how to use a
+  coding agent.
 - The [examples guide](examples-guide.md) says what each example app shows, and how to run
   it.
 - The [widget catalog](widgets.md) lists every view that a backend renders.
