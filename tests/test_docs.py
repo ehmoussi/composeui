@@ -394,11 +394,16 @@ def _sections(text: str) -> dict[str, str]:
 
 EXAMPLES_GUIDE = DOCS / "examples-guide.md"
 #: each app's path in `src/examples` without `.py`: a module, or a module of a theme's folder;
-#: every module of a theme's folder is an app, with its own row in the examples guide
+#: every module of a theme's folder is an app, with its own row in the examples guide, except the
+#: parts of an app, such as the model that it computes with
+APP_PARTS = {"heatsink/thermal"}
 EXAMPLE_APPS = sorted(
-    path.relative_to(ROOT / "src" / "examples").with_suffix("").as_posix()
-    for path in (ROOT / "src" / "examples").glob("**/*.py")
-    if path.stem != "__init__"
+    {
+        path.relative_to(ROOT / "src" / "examples").with_suffix("").as_posix()
+        for path in (ROOT / "src" / "examples").glob("**/*.py")
+        if path.stem != "__init__"
+    }
+    - APP_PARTS
 )
 
 

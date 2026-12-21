@@ -6,7 +6,8 @@ has a screenshot of the example on each backend that shows it. The
 [user guide](user-guide.md) explains each feature. The examples live in the repository.
 The [earthquakes dashboard](#world-earthquakes), its [application](#earthquake-sequences), the
 [data explorer](#data-explorer), the [Kelmarsh dashboard](#kelmarsh-wind-farm), its
-[study](#kelmarsh-wind-farm-study), and [Vélib' live](#vélib-live) also run as standalone scripts.
+[study](#kelmarsh-wind-farm-study), [Vélib' live](#vélib-live), and the
+[heat sink study](#heat-sink-study) also run as standalone scripts.
 
 ## Contents
 
@@ -19,6 +20,7 @@ The [earthquakes dashboard](#world-earthquakes), its [application](#earthquake-s
 - [Kelmarsh wind farm](#kelmarsh-wind-farm)
 - [Kelmarsh wind farm study](#kelmarsh-wind-farm-study)
 - [Vélib' live](#vélib-live)
+- [Heat sink study](#heat-sink-study)
 - [Pipe form](#pipe-form)
 - [Markdown viewer](#markdown-viewer)
 - [Study inputs](#study-inputs)
@@ -60,6 +62,7 @@ options, such as `--language` and `-f FILE`.
 | [`kelmarsh.py`](../src/examples/kelmarsh.py) | web | Wind and power measurements, dashboard filters, metrics, three charts, a turbine map, a table, and a CSV download |
 | [`kelmarsh_study.py`](../src/examples/kelmarsh_study.py) | web | Dashboard pages, anomaly review, a record table with details and actions, a form dialog, SQLite studies, and a French translation |
 | [`velib.py`](../src/examples/velib.py) | web | Paris's bike-sharing stations live: a service that reads a feed for every session, a repeating task, metrics and their trend, a map and a chart updated at each reading, alarms in a table with cell states and a button, a history the app keeps |
+| [`heatsink/study.py`](../src/examples/heatsink/study.py) | web | A design study of a heat sink: a checked form and its drawing, a sweep, a grid, or a Monte-Carlo draw set in a table, a job stopped and continued, points in a SQLite study, curves with a limit, a heatmap, a histogram, a report with its figure |
 | [`pipeform.py`](../src/examples/pipeform.py) | web | Forms and their checks, pages, a menu, a confirm dialog, Markdown help, a French translation |
 | [`markdownviewer.py`](../src/examples/markdownviewer.py) | web | A Markdown view, a file path input, a notification, an option of the app's own, no File menu |
 | [`studyinputs.py`](../src/examples/studyinputs.py) | web | A table of a study's files: paths picked by each row's kind, relative to the study's folder; a summary saved after asking before replacing a file |
@@ -120,6 +123,8 @@ The other examples each show one topic:
 - [Textual demo](#textual-demo): an app in a terminal.
 - [Vélib' live](#vélib-live): a service that the sessions share, a repeating task, and alarms
   that the user acknowledges.
+- [Heat sink study](#heat-sink-study): a design study with your own model, whose points a job
+  computes, stops, and continues.
 
 ## World earthquakes
 
@@ -514,6 +519,78 @@ Vélib' Métropole publishes the
 the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/). The tests
 and the screenshots use a [recording of the feed](../src/examples/velib-sample.json.gz), which
 stays under the ODbL ([notice](../src/examples/velib-sample-NOTICE.md)).
+
+## Heat sink study
+
+[`heatsink/study.py`](../src/examples/heatsink/study.py) finds the heat sink that keeps an
+electronic component under 90 °C. Its model is in a file of its own,
+[`heatsink/thermal.py`](../src/examples/heatsink/thermal.py): the heat equation in the section of
+a finned plate, solved with NumPy only. The model imports nothing from ComposeUI, so you can put
+your own in its place.
+
+From the repository root, select the extra for the backend you want to run.
+
+```bash
+uv run --extra web python -m examples.heatsink.study
+uv run --extra pyside6 python -m examples.heatsink.study --backend qt
+uv run --extra tui python -m examples.heatsink.study --backend textual
+```
+
+The figure of the report needs the `report` extra: add `--extra report` to the command.
+For standalone use, put `study.py` beside `thermal.py`. uv installs the packages of the script's
+metadata, with the `report` extra:
+
+```bash
+uv run study.py
+```
+
+In the "Heat sink" tab, describe the heat sink in the form: a drawing of its section follows your
+changes. In the "Study" tab, select the kind of study, and check in the table the inputs that
+vary. With "Sweep or grid":
+
+- **One input** is a sweep, such as 4 to 40 fins. The chart shows the highest temperature with the
+  90 °C limit. Few fins have too little surface, and many leave narrow gaps, whose air takes less
+  heat: the best number is between them.
+- **Two inputs** are a grid. The chart shows a curve for each value of the input that has fewer
+  values, and a heatmap shows the whole grid.
+
+"Monte-Carlo" draws the inputs that you check, each with its law. The app shows the histogram of
+the temperatures, and the probability of exceeding the limit as the draws come.
+
+**Run** starts a new study in place of the one shown. **Stop** keeps the points computed,
+and **Continue** computes the others. A point that the model refuses, such as fins that don't fit on
+the base, is marked as failed, and the study goes on. **File** saves the form, the table, and the
+points in one `.heatsink` file. Continue also works in a study that you open again. **Reset inputs**
+sets the first values of both tabs and keeps the results.
+
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The heat sink study on the web](images/heatsink_study-web.png) | ![The heat sink study on Qt](images/heatsink_study-qt.png) | ![The heat sink study on Textual](images/heatsink_study-textual.png) |
+
+1. Check the form's rows together with
+   [`add_validator`](user-guide/building-views.md#check-a-form): the fins must fit on the base. The
+   app refuses to start a study with `refusing`, which shows the reason in a
+   [notification](user-guide/building-views.md#notifications).
+2. Draw the section with a [drawing](user-guide/widgets.md#drawing), which a
+   [reactive method](user-guide/reactive-methods.md) makes again when the form changes.
+3. Set what varies in a record table, with
+   [check boxes and comboboxes in its cells](user-guide/tables.md#widgets-in-cells). Another
+   reactive method changes the table's columns with the kind of study.
+4. Compute the points in a [task](user-guide/threads.md#reusable-loading-tasks), which
+   [enables and disables](user-guide/threads.md#disable-views-while-a-task-runs) the Run, Stop, and
+   Continue buttons. The task writes the points to a
+   [SQLite model](user-guide/sqlite-model.md) once a second, and the model's change signal
+   updates the progress bar, the charts, the table, and the report.
+5. Draw the curves with a [reference line](user-guide/charts.md#reference-lines), the grid as a
+   [heatmap](user-guide/charts.md#heatmaps), and the draws as a
+   [histogram](user-guide/charts.md#histograms).
+6. Build the report's [download](user-guide/widgets.md#download) in a job, with the chart as an
+   [image](user-guide/charts.md#report-images).
+
+The [model tests](../tests/test_heatsink_thermal.py) compare the model with the formula of a thin
+fin, with a finer mesh, and with the power that the air takes. The
+[study tests](../tests/test_heatsink_study.py) stop a study, save it, and continue it in another
+app, without a window.
 
 ## Pipe form
 

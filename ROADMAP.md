@@ -368,7 +368,8 @@ Not on Textual.
   1. A first dashboard from a CSV (exists).
   2. The data explorer, a user's own file (exists).
   3. The same dashboard, grown into view classes, pages and a saved study (Now).
-  4. A scientific workbench: parameters, a background computation, results and a report (Next).
+  4. A scientific workbench: parameters, a background computation, results and a report (exists:
+     the heat sink study).
   5. A shared internal tool: login, records, permissions (Later).
 - **A widget gallery** (Now). One app that shows every widget, and makes the catalog's
   screenshots.

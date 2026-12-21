@@ -76,6 +76,7 @@ from examples import (
 )
 from examples.earthquakes import application as earthquakes_application
 from examples.earthquakes import dashboard as earthquakes
+from examples.heatsink import study as heatsink
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -354,6 +355,17 @@ def _dataexplorer(main_view: Any, _model: Optional[Model]) -> None:
     main_view.jobs.wait()
 
 
+def _heatsink(main_view: Any, model: Optional[Model]) -> None:
+    inputs = main_view.tabs.study.inputs
+    grid = ("fin_count", "air_speed")
+    inputs.records = [
+        attrs.evolve(row, varies=row.field in grid, count=19 if row.field == "fin_count" else 5)
+        for row in inputs.records
+    ]
+    main_view.start(model=model)
+    main_view.jobs.wait(timeout=60)
+
+
 def _quickstart_main_view() -> Callable[[], MainView]:
     """Get the main view of the README's quickstart, run from the README's own code."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -520,6 +532,16 @@ def _examples() -> list[Example]:
             _uberpickupsframe_setup,
             window=(1200, 1200),
             fits_height=BACKENDS,
+        ),
+        Example(
+            "heatsink_study",
+            heatsink.HeatSinkStudy,
+            _heatsink,
+            heatsink.StudyModel,
+            heatsink.HeatSinkStudy.connect_model,
+            window=(1200, 960),
+            fits_height=TALL,
+            terminal=(120, 60),
         ),
         Example(
             "dataexplorer", dataexplorer.DataExplorerMainView, _dataexplorer, window=(1200, 1200)
