@@ -68,12 +68,12 @@ def status() -> views.MainView:
     """Show the Saved message from the status bar example."""
     app = Preview(sample=views.LabelView())
     app.status_bar.timeout = 0
-    return sample("building-views", "The status bar", "main_view", context={"main_view": app})
+    return sample("main-view", "The status bar", "main_view", context={"main_view": app})
 
 
 def status_zones() -> views.MainView:
     """Show the zones' example as the end of its code leaves it."""
-    app = cast("views.MainView", _namespace("building-views", "Status bar zones")["main_view"])
+    app = cast("views.MainView", _namespace("main-view", "Status bar zones")["main_view"])
     (zones,) = (view for view in app.children_views if isinstance(view, views.StatusZones))
     app.status_bar.timeout = 0
     app.status_bar.show_message(app.status_bar.message)  # again, without its timer
@@ -83,7 +83,7 @@ def status_zones() -> views.MainView:
 def notification() -> views.MainView:
     """Show the error from the notification example."""
     return sample(
-        "building-views",
+        "main-view",
         "Notifications",
         "main_view",
         context={"main_view": Preview(sample=views.LabelView())},

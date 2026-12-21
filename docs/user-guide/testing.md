@@ -155,7 +155,7 @@ def test_a_named_pipe_is_valid() -> None:
     assert form.is_valid
 ```
 
-See [Check a form](building-views.md#check-a-form).
+See [Check a form](forms.md#check-a-form).
 
 ## Test the jobs
 

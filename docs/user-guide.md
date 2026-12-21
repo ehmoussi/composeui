@@ -35,32 +35,20 @@ not in the package: run them from a clone of the repository (see
 - [Building views](user-guide/building-views.md)
   - [Define a view](user-guide/building-views.md#define-a-view)
   - [Child views](user-guide/building-views.md#child-views)
-  - [Lay out views](user-guide/building-views.md#lay-out-views)
-    - [Frame a layout](user-guide/building-views.md#frame-a-layout)
-    - [Fill the window's height](user-guide/building-views.md#fill-the-windows-height)
-    - [Enlarge a view](user-guide/building-views.md#enlarge-a-view)
   - [Tooltips](user-guide/building-views.md#tooltips)
-  - [Forms and their fields](user-guide/building-views.md#forms-and-their-fields)
-    - [A number's unit](user-guide/building-views.md#a-numbers-unit)
-    - [Choices in a row or a column](user-guide/building-views.md#choices-in-a-row-or-a-column)
-  - [Check a form](user-guide/building-views.md#check-a-form)
   - [Compose views from mixins](user-guide/building-views.md#compose-views-from-mixins)
-  - [The main view](user-guide/building-views.md#the-main-view)
-    - [The status bar](user-guide/building-views.md#the-status-bar)
-    - [Status bar zones](user-guide/building-views.md#status-bar-zones)
-    - [Notifications](user-guide/building-views.md#notifications)
-    - [System notifications](user-guide/building-views.md#system-notifications)
-    - [The app's icon](user-guide/building-views.md#the-apps-icon)
-    - [Command-line options of your own](user-guide/building-views.md#command-line-options-of-your-own)
   - [Structure an app](user-guide/building-views.md#structure-an-app)
-  - [Saving and loading state](user-guide/building-views.md#saving-and-loading-state)
-    - [What a study leaves out](user-guide/building-views.md#what-a-study-leaves-out)
-    - [What a session keeps](user-guide/building-views.md#what-a-session-keeps)
-    - [React to New, Open and a restore](user-guide/building-views.md#react-to-new-open-and-a-restore)
-    - [A main view with arguments](user-guide/building-views.md#a-main-view-with-arguments)
-    - [Unsaved changes](user-guide/building-views.md#unsaved-changes)
-    - [Autosave](user-guide/building-views.md#autosave)
-    - [Versions of the state](user-guide/building-views.md#versions-of-the-state)
+  - [What to read next](user-guide/building-views.md#what-to-read-next)
+- [Laying out views](user-guide/laying-out-views.md)
+  - [Rows, columns, and grids](user-guide/laying-out-views.md#rows-columns-and-grids)
+  - [Frame a layout](user-guide/laying-out-views.md#frame-a-layout)
+  - [Fill the window's height](user-guide/laying-out-views.md#fill-the-windows-height)
+  - [Enlarge a view](user-guide/laying-out-views.md#enlarge-a-view)
+- [Forms](user-guide/forms.md)
+  - [Forms and their fields](user-guide/forms.md#forms-and-their-fields)
+    - [A number's unit](user-guide/forms.md#a-numbers-unit)
+    - [Choices in a row or a column](user-guide/forms.md#choices-in-a-row-or-a-column)
+  - [Check a form](user-guide/forms.md#check-a-form)
 - [Reactive methods](user-guide/reactive-methods.md)
   - [Why didn't my method run?](user-guide/reactive-methods.md#why-didnt-my-method-run)
   - [What counts as a change](user-guide/reactive-methods.md#what-counts-as-a-change)
@@ -123,6 +111,13 @@ not in the package: run them from a clone of the repository (see
   - [Drawing](user-guide/widgets.md#drawing)
   - [Console](user-guide/widgets.md#console)
   - [The File menu and picking a file](user-guide/widgets.md#the-file-menu-and-picking-a-file)
+- [The main view](user-guide/main-view.md)
+  - [The status bar](user-guide/main-view.md#the-status-bar)
+  - [Status bar zones](user-guide/main-view.md#status-bar-zones)
+  - [Notifications](user-guide/main-view.md#notifications)
+  - [System notifications](user-guide/main-view.md#system-notifications)
+  - [The app's icon](user-guide/main-view.md#the-apps-icon)
+  - [Command-line options of your own](user-guide/main-view.md#command-line-options-of-your-own)
 - [Organizing the window](user-guide/organizing-the-window.md)
   - [Pages](user-guide/organizing-the-window.md#pages)
     - [Links between pages](user-guide/organizing-the-window.md#links-between-pages)
@@ -216,6 +211,14 @@ not in the package: run them from a clone of the repository (see
   - [Services of the app](user-guide/threads.md#services-of-the-app)
   - [A limit on the jobs that run at once](user-guide/threads.md#a-limit-on-the-jobs-that-run-at-once)
   - [How jobs behave](user-guide/threads.md#how-jobs-behave)
+- [Saving and loading state](user-guide/saving-and-loading-state.md)
+  - [What a study leaves out](user-guide/saving-and-loading-state.md#what-a-study-leaves-out)
+  - [What a session keeps](user-guide/saving-and-loading-state.md#what-a-session-keeps)
+  - [React to New, Open and a restore](user-guide/saving-and-loading-state.md#react-to-new-open-and-a-restore)
+  - [A main view with arguments](user-guide/saving-and-loading-state.md#a-main-view-with-arguments)
+  - [Unsaved changes](user-guide/saving-and-loading-state.md#unsaved-changes)
+  - [Autosave](user-guide/saving-and-loading-state.md#autosave)
+  - [Versions of the state](user-guide/saving-and-loading-state.md#versions-of-the-state)
 - [A SQLite model](user-guide/sqlite-model.md)
   - [Read and write rows](user-guide/sqlite-model.md#read-and-write-rows)
   - [The database in a study](user-guide/sqlite-model.md#the-database-in-a-study)
@@ -276,15 +279,19 @@ not in the package: run them from a clone of the repository (see
 
 user-guide/core-concepts
 user-guide/building-views
+user-guide/laying-out-views
+user-guide/forms
 user-guide/reactive-methods
 user-guide/dashboards
 user-guide/widgets
+user-guide/main-view
 user-guide/organizing-the-window
 user-guide/tables
 user-guide/charts
 user-guide/maps
 user-guide/meshes
 user-guide/threads
+user-guide/saving-and-loading-state
 user-guide/sqlite-model
 user-guide/csv-import
 user-guide/translation

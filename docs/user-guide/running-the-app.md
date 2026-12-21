@@ -28,7 +28,7 @@ build its application yourself, for example `QtApplication(build_main_view=Hello
 Every application takes a function it can call without arguments to build the main view.
 On the web, it calls the function for each new session. If the main view's constructor needs
 arguments, pass a function that supplies them, as in
-[A main view with arguments](building-views.md#a-main-view-with-arguments).
+[A main view with arguments](saving-and-loading-state.md#a-main-view-with-arguments).
 
 - **In development,** `--reload` runs the changed code each time that you save a Python
   file. See [Reloading the app on a change](#reloading-the-app-on-a-change).
@@ -629,7 +629,7 @@ For a fuller example, see [`src/examples/webhello.py`](../../src/examples/webhel
   page header. Its shortcuts use Alt+Shift (Alt+Shift+S saves), because browsers keep the
   Ctrl shortcuts for themselves. A study can be at most 5 MiB, and a notification says when a
   file is too large. Open uploads the file, then asks before it loses the unsaved changes or
-  stops a calculation (see [Unsaved changes](building-views.md#unsaved-changes)).
+  stops a calculation (see [Unsaved changes](saving-and-loading-state.md#unsaved-changes)).
 - **Uploads have a limit that the app sets.** A user can upload a file of at most 5 MiB by
   default. The limit applies to a `PickFileAction`, a file path input, a table's file path
   cell, and a file upload. For an upload of several files, it limits their size together. A
@@ -734,7 +734,7 @@ them can survive a restart of the server.
   image, fails until the page reloads. The session keeps what a study keeps. It also keeps its
   study file, its language, the uploads of its path fields and upload views, the text of its
   consoles, and the `SESSION` fields (see
-  [What a session keeps](building-views.md#what-a-session-keeps)). What a callback set
+  [What a session keeps](saving-and-loading-state.md#what-a-session-keeps)). What a callback set
   and a study doesn't hold, such as a label's text, an image or a table's `cell_styles`, comes
   back only if the app gives it again on `loaded`, or on `session_restored` for what depends on
   the `SESSION` fields. Sessions on disk don't count in `max_sessions`. At most 10 000 are on
@@ -797,9 +797,9 @@ them can survive a restart of the server.
   A session ends after `session_ttl` without a request, counted from its last request, also while
   no server runs. A main view that the app builds with arguments comes back once it overrides
   `MainView.build_initial_view` (see
-  [A main view with arguments](building-views.md#a-main-view-with-arguments)). One server at a time
-  uses a folder: a second one on the same folder stops with an error, also while the jobs of a
-  stopped server's sessions still run. `--reload` keeps its own folder.
+  [A main view with arguments](saving-and-loading-state.md#a-main-view-with-arguments)). One server
+  at a time uses a folder: a second one on the same folder stops with an error, also while the jobs
+  of a stopped server's sessions still run. `--reload` keeps its own folder.
 - **The session folder is secret.** It holds the key that signs the cookies, and what the
   users entered. Anyone who reads the folder can open any session in it. Anyone who writes in it
   can replace the key, or add a session of their own. On Linux and macOS, the server lets only
@@ -1286,6 +1286,6 @@ class AppView(cui.MainView):
 ```
 
 To warn about unsaved changes instead, call `self.ask_discard_changes(proceed=self.log_out)`
-in `on_log_out` (see [Unsaved changes](building-views.md#unsaved-changes)). This also asks about the
-run of a task built with `asks_before_close`. As `log_out` leaves the jobs running, call
+in `on_log_out` (see [Unsaved changes](saving-and-loading-state.md#unsaved-changes)). This also asks
+about the run of a task built with `asks_before_close`. As `log_out` leaves the jobs running, call
 `self.jobs.drop()` before it in `proceed`.

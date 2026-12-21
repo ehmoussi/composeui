@@ -25,7 +25,7 @@ draws it, and the same code runs in three places:
 
 - **The input form of a simulation.** Fields, choices, and checks that tell the
   user what is wrong before the run starts
-  ([Building views](https://ehmoussi.github.io/composeui/user-guide/building-views.html)).
+  ([Forms](https://ehmoussi.github.io/composeui/user-guide/forms.html)).
 - **A front end for a solver.** Run a long computation or an external program in the
   background, with a progress bar, its output, and a "Cancel" button
   ([Running work in threads](https://ehmoussi.github.io/composeui/user-guide/threads.html)).
@@ -136,8 +136,12 @@ users, read
 
 1. Read the [core concepts](https://ehmoussi.github.io/composeui/user-guide/core-concepts.html)
    of the user guide: views, signals, the model, and studies.
-2. Build a form with its layout and its checks, in
+2. Write views of your own, in
    [Building views](https://ehmoussi.github.io/composeui/user-guide/building-views.html).
+   Then place them, in
+   [Laying out views](https://ehmoussi.github.io/composeui/user-guide/laying-out-views.html),
+   and ask the user for values, in
+   [Forms](https://ehmoussi.github.io/composeui/user-guide/forms.html).
 3. Follow the pages for your work:
    - **You have data to explore or share.** Read
      [Dashboards from a dataframe](https://ehmoussi.github.io/composeui/user-guide/dashboards.html),

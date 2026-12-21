@@ -62,7 +62,7 @@ main_view.jobs.wait()  # Only for a main view with no toolkit.
 Use a different destination for each export. The jobs can finish in either order.
 
 - **Errors.** Connect `failed` to show an error, for example in a
-  [notification](building-views.md#notifications). See [How jobs behave](#how-jobs-behave)
+  [notification](main-view.md#notifications). See [How jobs behave](#how-jobs-behave)
   for which exceptions it emits.
 - **Callbacks** connected to the signals of a job get the `main_view` and `model` that they
   ask for, as for any signal.
@@ -493,8 +493,8 @@ assert main_view.chart.is_visible
   not hold what a view shows, such as the rows of a query, start the task in a callback of
   `loaded`.
 - **No unsaved change.** To show or hide `status` and `views` is no
-  [unsaved change](building-views.md#unsaved-changes). A result that the study holds, such as the
-  series of a chart, is one.
+  [unsaved change](saving-and-loading-state.md#unsaved-changes). A result that the study holds, such
+  as the series of a chart, is one.
 - **As a reactive method.** It follows the state of the task as a
   [reactive method](reactive-methods.md#helpers-that-follow-their-inputs) of `status` does:
   after the event that changed the state, with the other methods.
@@ -574,8 +574,8 @@ assert main_view.solver.result == "beam.comm: stopped"
   changes, as a [reactive method](reactive-methods.md) does. An empty study then disables Run,
   also after a run.
 - **No unsaved change.** A study does not save whether the task's views are enabled. A run is
-  thus no [unsaved change](building-views.md#unsaved-changes) by itself. What the user edits
-  during a run still is.
+  thus no [unsaved change](saving-and-loading-state.md#unsaved-changes) by itself. What the user
+  edits during a run still is.
 
 ### Ask before a calculation is stopped
 
@@ -612,9 +612,10 @@ assert not main_view.solver.is_running
 main_view.jobs.wait()  # Only for a main view with no toolkit.
 ```
 
-- **One question.** When the study also has [unsaved changes](building-views.md#unsaved-changes),
-  one question asks about both: "A calculation is running, and the study has unsaved changes. Stop
-  the calculation and discard the changes?"
+- **One question.** When the study also has
+  [unsaved changes](saving-and-loading-state.md#unsaved-changes), one question asks about both: "A
+  calculation is running, and the study has unsaved changes. Stop the calculation and discard the
+  changes?"
 - **A run that ends during the question.** When its result changes the study, Stop then asks whether
   to discard the changes, in an app with a File menu.
 - **Only while it runs.** Nothing asks about a run that was asked to stop, or while a task that

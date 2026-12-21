@@ -1,7 +1,8 @@
 # Organizing the window
 
 These views organize the window: pages, tabs, panes, a list of views, menus, buttons with a
-menu, toolbars, a sidebar, and dialogs.
+menu, toolbars, a sidebar, and dialogs. To place views in rows, columns, and grids, see
+[Laying out views](laying-out-views.md).
 
 ## Pages
 
@@ -228,7 +229,7 @@ On Qt and Textual, the window sets the width, and `width` changes nothing.
 On the web, the content of each page is in a card: on the page's surface, a margin around the
 content. A page whose sections are cards of their own, such as a home page, sets
 `has_card = False`. Its content then goes to the edges of the page's column, and each section
-with `Frame(card=True)` is a card (see [Frame a layout](building-views.md#frame-a-layout)):
+with `Frame(card=True)` is a card (see [Frame a layout](laying-out-views.md#frame-a-layout)):
 
 ```python
 import composeui as cui
@@ -273,7 +274,7 @@ The page's entry is its `action`, a `PageAction`: the `ActionView` that also hol
 shows on the page's entry also before the page is shown for the first time. The app sets it,
 and it is never translated. It shows what the app counts now, not study data: saving, opening,
 and New leave it alone. A session keeps it (see
-[What a session keeps](building-views.md#what-a-session-keeps)).
+[What a session keeps](saving-and-loading-state.md#what-a-session-keeps)).
 
 Qt shows it in a gray rounded label after the entry's button, as on a tab. Textual shows it in
 reverse colors, and the web in a small rounded badge.
@@ -317,7 +318,7 @@ The view starts on the first tab. Code shows another tab with `current_index`, c
 0. `current_tab` is the tab shown. `current_changed` reports the user's picks.
 
 - **Not study data.** The tab shown is navigation, as for pages. The
-  [session](building-views.md#what-a-session-keeps) keeps it.
+  [session](saving-and-loading-state.md#what-a-session-keeps) keeps it.
 - **Hidden and disabled tabs.** A hidden tab page hides its tab. The user cannot pick a disabled
   tab page.
 - **Not [pages](#pages).** Tabs live inside a page or a form, and have no address of their own.
@@ -381,7 +382,7 @@ them once the user drops the border. It never reports them when code sets `sizes
 
 - A pane never shrinks to nothing. A hidden pane leaves its width to the other panes.
 - The width of the panes is layout, not study data: a study never saves, loads, or resets it.
-  The [session](building-views.md#what-a-session-keeps) keeps it.
+  The [session](saving-and-loading-state.md#what-a-session-keeps) keeps it.
 
 Qt shows a `QSplitter`. Textual shows a row of panes with a `│` border between two panes.
 The web shows an ARIA window splitter. Side by side, each pane is at least 12rem wide, so
@@ -829,7 +830,7 @@ The user retracts the sidebar and expands it again with a button that `toggle_te
 
 Code does the same with `is_expanded`, and reacts to the user's toggles through `toggled`.
 Whether the sidebar is retracted is layout, not study data. The
-[session](building-views.md#what-a-session-keeps) keeps it.
+[session](saving-and-loading-state.md#what-a-session-keeps) keeps it.
 
 On a phone, the web shows the sidebar as a drawer over the page. The button in the header
 opens it. A tap beside it, or Escape, closes it.

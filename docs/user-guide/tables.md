@@ -75,7 +75,7 @@ class RunsMainView(cui.MainView):
   shows it, such as `1` or `red`, not the member's name. `record_edited` emits the old and
   the new record.
 - **Refused edits.** When a cell does not parse, the table refuses the edit and says why in a
-  [notification](building-views.md#notifications).
+  [notification](main-view.md#notifications).
 - **After an edit.** `record_edited`, and `cell_edited` on any table, emit before the table
   holds the edit, so that a callback can refuse it or assign other rows. To read the new
   records, connect `cell_edit_applied`: it emits the row, the column, and the cell's text once
@@ -133,7 +133,7 @@ The app sets the order and the filters too: `sort_column`, `sort_descending`, `s
 `filters`, or `sort_by(column)`, as a click does. The study saves them. Open leaves out a
 sort or a filter on a column that the table no longer sorts or filters, and the selected rows
 that the table no longer has or selects, and warns of it (see
-[Versions of the state](building-views.md#versions-of-the-state)).
+[Versions of the state](saving-and-loading-state.md#versions-of-the-state)).
 
 `shown_rows` lists the rows shown, in order, as indexes into `rows`. `selected_rows`,
 `selection_changed`, and the edited row always use indexes into `rows`, whatever the

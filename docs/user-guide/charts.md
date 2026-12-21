@@ -540,7 +540,7 @@ class FlowMainView(cui.MainView):
 ```
 
 Without its toolbar, a chart still zooms with the mouse, and Qt keeps its context menu. The
-button of [`can_enlarge`](building-views.md#enlarge-a-view) also stays. `zoom_text`, `pan_text`,
+button of [`can_enlarge`](laying-out-views.md#enlarge-a-view) also stays. `zoom_text`, `pan_text`,
 `reset_text` and `save_image_text` are the names of the buttons, which are translated.
 
 A `PieChartView` has Save Image alone in its toolbar. Textual has no toolbar: the `s` key saves
