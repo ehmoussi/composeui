@@ -191,7 +191,8 @@
       return part;
     });
     // before the frame: vtk.js doesn't reset the clipping range on render, and the range of
-    // the empty scene would draw back faces over front ones (technical guide, "The mesh view")
+    // the empty scene would draw back faces over front ones (technical guide, "The mesh view on
+    // the web")
     entry.renderer.resetCameraClippingRange();
     paint(entry);
   }

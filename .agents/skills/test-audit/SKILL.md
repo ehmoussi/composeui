@@ -305,13 +305,13 @@ regression, or an independently meaningful contract. In an audit, an existing
 test that must change for behavior-preserving source reorganization is suspect,
 not automatically deletable; the authoring gate still rejects new ones.
 
-Before judging a candidate, read the complete test and production owner, its
-entry point, callers, callees, sibling backend implementations, overlapping
-tests (including the examples in `src/examples/` the tests drive), and relevant
-`git log -p` history. Read `AGENTS.md` and, for web work, the
-[web backend design](../../../docs/technical-guide/web-backend.md) first. When the test claims
-toolkit-backed behavior (Qt signals, Textual message ordering, htmx swap semantics, cattrs hooks),
-inspect the dependency source or types under `.venv/` directly.
+Before judging a candidate, read the complete test and production owner, its entry point, callers,
+callees, sibling backend implementations, overlapping tests (including the examples in
+`src/examples/` the tests drive), and relevant `git log -p` history. Read `AGENTS.md` and, for web
+work, the [web backend design](../../../docs/technical-guide/web-backend.md) first, and its page on
+the subject of the test, such as [sessions](../../../docs/technical-guide/web-sessions.md). When the
+test claims toolkit-backed behavior (Qt signals, Textual message ordering, htmx swap semantics,
+cattrs hooks), inspect the dependency source or types under `.venv/` directly.
 
 ## Discovery
 

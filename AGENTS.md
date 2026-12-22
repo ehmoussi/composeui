@@ -413,20 +413,19 @@ Load the `documentation-style` skill before you write or review documentation: `
 `docs/`, docstrings, `ROADMAP.md`, this file, or a skill. It holds the writing rules, which
 document owns what, and the checks.
 
-- **Change the docs in the commit that changes the behavior.** A change that users see gets
-  a line under "Unreleased" in `CHANGELOG.md`, written as the `documentation-style` skill says
-  ("Write a changelog line"). A new view gets a section in its page of `docs/widgets/`, or of
+- **Change the docs in the commit that changes the behavior.** A change that users see gets a line
+  under "Unreleased" in `CHANGELOG.md`, written as the `documentation-style` skill says ("Write a
+  changelog line"). A new view gets a section in its page of `docs/widgets/`, or of
   `docs/user-guide/` when a page there owns its topic (the form and its basic fields, a layout, a
   part of the main view, the language or theme menu), and a class docstring, which the widget
-  catalog shows. Add its section to `docs/_ext/widgetguide.py`, which the catalog links to, and
-  its card to the widget gallery (`src/examples/gallery.py`), from which `make widget-screenshots`
-  takes its screenshot. Add it
-  to the summary of its page in
-  `docs/_site/llms.txt`, to the list of larger views in "Building views" if it is one, and to
-  "Design of the web backend" in the technical guide if its web renderer makes a decision that
-  isn't obvious. In `ROADMAP.md`, delete its item. A new example gets its section, overview
-  row, contents entry and screenshots in the examples guide. When a name is renamed or changes,
-  search `README.md`, `docs/` and the docstrings for it, and fix every place.
+  catalog shows. Add its section to `docs/_ext/widgetguide.py`, which the catalog links to, and its
+  card to the widget gallery (`src/examples/gallery.py`), from which `make widget-screenshots` takes
+  its screenshot. Add it to the summary of its page in `docs/_site/llms.txt`, to the list of larger
+  views in "Building views" if it is one, and to the page of the web backend's design in the
+  technical guide that covers its subject, such as "The page's scripts", if its web renderer makes a
+  decision that isn't obvious. In `ROADMAP.md`, delete its item. A new example gets its section,
+  overview row, contents entry and screenshots in the examples guide. When a name is renamed or
+  changes, search `README.md`, `docs/` and the docstrings for it, and fix every place.
 - **Keep the path of a new user working:** the README's installation and quickstart, then the user
   guide's "Core concepts", "Building views", "Laying out views" and "Forms", then the pages for the
   reader's work, data or simulation, then "Where to start" in the examples guide. The README and
@@ -446,8 +445,8 @@ document owns what, and the checks.
 - **Keep the two copies in step.** Setup, commands, tests, and code style are in this file
   and in the technical guide ("Development"). Change both.
 - **Keep user docs for users.** Internal design decisions go in the technical guide (the web
-  backend's in "Design of the web backend") or in a code comment, rules for agents here or in
-  a skill. Do not document an example that is not committed.
+  backend's in "Design of the web backend" and the pages after it) or in a code comment, rules for
+  agents here or in a skill. Do not document an example that is not committed.
 - **`make docs` must pass** (warnings are errors) after any change to `docs/`, the README, or a
   docstring.
 
