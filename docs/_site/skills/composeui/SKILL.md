@@ -475,7 +475,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   saves the camera, `shown_groups`, `other_cells`, `shown_field`, `shown_component`,
   `deformation` and `deformation_scale`, not the mesh: build it
   again from the model after a load. Qt and the web draw it, Textual doesn't.
-  See https://ehmoussi.github.io/composeui/widgets/meshes.html
+  See https://ehmoussi.github.io/composeui/widgets/meshes.html and
+  https://ehmoussi.github.io/composeui/widgets/meshes-from-other-libraries.html
 - **Mark user-visible text for translation** with `T("...")` or `self.tr("...")`
   (`cui.T`). Join translated text with `join_text(separator, parts)`,
   not `str.join`, whose result stays in its language.
