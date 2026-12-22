@@ -39,6 +39,7 @@ from composeui.core import chartimage
 from composeui.core.chartcolors import OVERLAID_OPACITY, REST_COLORS, SERIES_COLORS
 from composeui.core.registry import RendererType
 from composeui.core.view import (
+    Axis,
     BarMode,
     ChartRegion,
     ChartView,
@@ -632,6 +633,105 @@ def test_a_time_axis_shows_dates_in_utc(qtbot: QtBot) -> None:
     assert not isinstance(numbers, pg.DateAxisItem)
     assert numbers.labelText == "Day"
     assert numbers.grid is not False
+
+
+def test_a_series_far_narrower_than_the_last_one_is_fitted_and_drawn(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    plot = _plot_item(chart)
+    view_box = _view_box(chart)
+    view.chart.reference_lines = []
+    view.chart.x = Axis("Day", scale=Scale.TIME)
+    view.chart.series = [Series.line("Run", [1, 86400, 172800], [1, 2, 3])]
+    qtbot.waitUntil(lambda: view_box.viewRange()[0][1] > 172800)
+
+    # before, pyqtgraph thinned these 3 points for the old x into none, and the view kept the old x
+    view.chart.x = Axis("Day")
+    view.chart.series = [Series.line("Run", [1, 1.5, 3], [1, 2, 3])]
+
+    qtbot.waitUntil(lambda: view_box.viewRange()[0][1] < 4)
+    low, high = view_box.viewRange()[0]
+    assert low < 1
+    assert high > 3
+    (curve,) = (item for item in plot.items if isinstance(item, pg.PlotDataItem))
+    drawn_x, _drawn_y = curve.getData()
+    assert drawn_x is not None
+    assert list(drawn_x) == [1, 1.5, 3]
+
+
+def test_a_series_alone_on_the_second_y_axis_is_fitted_whole(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view_box = _view_box(chart)
+    view.chart.reference_lines = []
+    # before, the plot's view fitted the points drawn at its x then, here from 0 to 1
+    view.chart.series = [Series.line("Run", [1, 86400, 172800], [1, 2, 3], on_y2=True)]
+
+    qtbot.waitUntil(lambda: view_box.viewRange()[0][1] > 172800)
+    assert view_box.viewRange()[0][0] < 1
+
+
+def test_x_values_that_are_no_number_leave_the_others_fitted(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view_box = _view_box(chart)
+    view.chart.reference_lines = []
+    view.chart.series = [
+        Series.line("Run", [1, math.nan, 3, math.inf], [1, 2, 3, 4]),
+        Series.line("Lost", [math.nan, math.inf], [1, 2]),
+    ]
+
+    qtbot.waitUntil(lambda: 3 < view_box.viewRange()[0][1] < 4)
+    assert 0 < view_box.viewRange()[0][0] < 1
+
+
+def test_a_log_x_set_in_the_plot_s_menu_fits_the_logs_of_the_points(
+    qtbot: QtBot, recwarn: pytest.WarningsRecorder
+) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view_box = _view_box(chart)
+    view.chart.reference_lines = []
+    # the app's x is linear: the menu's log gets the x of 0 and under too
+    view.chart.series = [Series.line("Run", [-5, 0, 1, 10, 1000], [1, 2, 3, 4, 5])]
+    qtbot.waitUntil(lambda: view_box.viewRange()[0][1] > 1000)
+
+    _plot_item(chart).ctrl.logXCheck.click()  # Plot Options > Transforms > Log X
+
+    qtbot.waitUntil(lambda: view_box.viewRange()[0][1] < 4)
+    low, high = view_box.viewRange()[0]
+    assert -1 < low < 0
+    assert high > 3
+    assert not [warning for warning in recwarn if warning.category is RuntimeWarning]
+
+
+def test_a_zoom_along_x_fits_the_y_to_the_points_it_shows(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view_box = _view_box(chart)
+    view.chart.reference_lines = []
+    view.chart.series = [Series.line("Run", list(range(11)), [*range(10), 100])]
+    qtbot.waitUntil(lambda: view_box.viewRange()[1][1] > 100)
+
+    view_box.setXRange(0, 4, padding=0)  # as a flat drag would
+
+    qtbot.waitUntil(lambda: view_box.viewRange()[1][1] < 10)
+
+
+def test_the_view_menu_fits_the_x_to_the_points_shown_or_to_a_share_of_them(
+    qtbot: QtBot,
+) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view_box = _view_box(chart)
+    assert isinstance(view_box.menu, ViewBoxMenu)
+    x_menu = view_box.menu.ctrl[0]
+    view.chart.reference_lines = []
+    view.chart.series = [Series.line("Run", list(range(11)), [*range(10), 100])]
+    qtbot.waitUntil(lambda: view_box.viewRange()[1][1] > 100)
+
+    view_box.setYRange(-1, 4.5, padding=0)  # as a flat drag would
+    x_menu.visibleOnlyCheck.click()  # X axis > Visible Data Only
+
+    qtbot.waitUntil(lambda: view_box.viewRange()[0][1] < 5)
+    x_menu.visibleOnlyCheck.click()
+    x_menu.autoPercentSpin.setValue(50)  # X axis > Auto, at 50%
+
+    qtbot.waitUntil(lambda: 5 < view_box.viewRange()[0][1] < 9)
 
 
 def test_stacked_bars_stand_on_the_values_before_them(qtbot: QtBot) -> None:
