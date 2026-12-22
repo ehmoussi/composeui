@@ -58,7 +58,6 @@ from examples import (
     dataexplorer,
     gallery,
     largetable,
-    markdownviewer,
     pipecatalogue,
     pipechart,
     pipeform,
@@ -198,12 +197,6 @@ def _largetable(main_view: Any, _model: Optional[Model]) -> None:
     # a click on the second row, then a Shift+click on the fourth
     main_view.table.select_at(1)
     main_view.table.extend_to(3)
-
-
-def _markdownviewer(main_view: Any, _model: Optional[Model]) -> None:
-    readme = ROOT / "README.md"
-    main_view.markdown_file.text = "README.md"
-    main_view.open_markdown(readme)
 
 
 def _studyinputs(main_view: Any, _model: Optional[Model]) -> None:
@@ -503,7 +496,6 @@ def _examples() -> list[Example]:
             largetable.ReadingsModel,
             largetable.LargeTableMainView.connect_model,
         ),
-        Example("markdownviewer", markdownviewer.MarkdownViewerMainView, _markdownviewer),
         Example("studyinputs", studyinputs.StudyInputsMainView, _studyinputs, fits_height=BACKENDS),
     ]
 

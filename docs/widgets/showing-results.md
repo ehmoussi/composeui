@@ -114,8 +114,8 @@ once it has the focus. A new `text` shows from its top. On Textual, a line is ab
 A study does not save `max_height`.
 
 [`src/examples/pipeform.py`](../../src/examples/pipeform.py) has a help page.
-[`src/examples/markdownviewer.py`](../../src/examples/markdownviewer.py) shows a Markdown file
-(`uv run python -m examples.markdownviewer --markdown README.md --backend qt`).
+[`src/examples/earthquakes/analysis_app.py`](../../src/examples/earthquakes/analysis_app.py) and
+[`src/examples/heatsink/study.py`](../../src/examples/heatsink/study.py) show a report in Markdown.
 
 ## Image
 

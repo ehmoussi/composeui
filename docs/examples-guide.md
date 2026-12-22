@@ -26,7 +26,6 @@ standalone scripts.
 - [Heat sink results](#heat-sink-results)
 - [Widget gallery](#widget-gallery)
 - [Pipe form](#pipe-form)
-- [Markdown viewer](#markdown-viewer)
 - [Study inputs](#study-inputs)
 - [Task view](#task-view)
 - [Pipe chart](#pipe-chart)
@@ -63,7 +62,6 @@ options, such as `--language` and `-f FILE`.
 | [`heatsink/results.py`](../src/examples/heatsink/results.py) | qt | The results of a computation in 3D: VTU files read with VTK, a mesh colored by its groups or by a field with its legend, a stress on the cells' corners, a group among the other cells, a deformation, preset views, two results compared under one camera, an image, and a curve along a fin's height |
 | [`gallery.py`](../src/examples/gallery.py) | web | Every public view, a page per family, each above the code that makes it: series colors, fills, steps, dots and gaps; header groups, row headers, a cell over two rows and a link in a table; a reload button; a question before a file is replaced; the window's menus, toolbar, ribbon and status zones |
 | [`pipeform.py`](../src/examples/pipeform.py) | web | Forms and their checks, pages, a menu, a confirm dialog, Markdown help, a French translation |
-| [`markdownviewer.py`](../src/examples/markdownviewer.py) | web | A Markdown view, a file path input, a notification, an option of the app's own, no File menu |
 | [`studyinputs.py`](../src/examples/studyinputs.py) | web | A table of a study's files: paths picked by each row's kind, relative to the study's folder; a summary saved after asking before replacing a file |
 | [`taskview.py`](../src/examples/taskview.py) | web | Jobs in threads, metrics, a progress bar, a step chart, an expander, a button and a link in a table's cells, a French translation |
 | [`pipechart.py`](../src/examples/pipechart.py) | qt | Line and scatter charts, a reference line, tabs, a table, check boxes and comboboxes in a table's cells, colored, marked, and disabled cells, cells spanning rows, a header group, row headers |
@@ -87,11 +85,9 @@ Read the examples in this order. Each one adds a few features to the ones before
 1. [Pipe form](#pipe-form): forms and their checks, pages, menus, and a translation. It
    follows [Building views](user-guide/building-views.md) and [Forms](user-guide/forms.md) of the
    user guide.
-2. [Markdown viewer](#markdown-viewer): a small app without studies, with a command-line
-   option of its own.
-3. [Task view](#task-view): jobs in threads, with their progress.
-4. [Pipe chart](#pipe-chart): charts, tabs, and the widgets in the cells of a table.
-5. [Pipe catalogue](#pipe-catalogue): a SQLite model, with the views that follow it.
+2. [Task view](#task-view): jobs in threads, with their progress.
+3. [Pipe chart](#pipe-chart): charts, tabs, and the widgets in the cells of a table.
+4. [Pipe catalogue](#pipe-catalogue): a SQLite model, with the views that follow it.
 
 The other examples each show one topic:
 
@@ -616,7 +612,9 @@ The app shows how to:
 4. Pick [each path by its row's kind](widgets/table-cells.md#paths-by-the-rows-kind), within one
    folder.
 5. Add a [command-line option](user-guide/main-view.md#command-line-options-of-your-own).
-6. Run one solver at a time when several sessions of a web server share the folder, with a
+6. Say in a [notification](user-guide/main-view.md#notifications) why the case's input file can't
+   be read.
+7. Run one solver at a time when several sessions of a web server share the folder, with a
    [limit on the jobs](user-guide/threads.md#a-limit-on-the-jobs-that-run-at-once).
 
 The [tests](../tests/test_heatsink_monitor.py) compare the curve and the result file with the model.
@@ -789,37 +787,6 @@ It shows:
 - the File menu, which saves and loads the study as a `.pipe` file.
 - a [French translation](user-guide/translation.md) and a Language menu. To start in
   French, add `--language fr`.
-
-## Markdown viewer
-
-[`markdownviewer.py`](../src/examples/markdownviewer.py) shows a Markdown file.
-
-```bash
-uv run python -m examples.markdownviewer --markdown README.md   # web; or --backend qt, or textual
-```
-
-On Qt:
-
-![The Markdown viewer on Qt](images/markdownviewer-qt.png)
-
-On Textual:
-
-![The Markdown viewer on Textual](images/markdownviewer-textual.png)
-
-On the web:
-
-![The Markdown viewer on the web](images/markdownviewer-web.png)
-
-It shows:
-
-- a [Markdown view](widgets/showing-results.md#markdown).
-- an [option of the app's own](user-guide/main-view.md#command-line-options-of-your-own):
-  `--markdown`, beside the options of the backend.
-- a [file path input](widgets/file-and-folder-paths.md#file-path-input) at the top: the user
-  types the path of a file, or picks the file with the "…" button. On the web, the browser uploads
-  it. The reload button reads the file again, for example after the user edits it.
-- a [notification](user-guide/main-view.md#notifications) that says why a file can't be read.
-- an app without studies: `has_file_menu = False` leaves out the File menu.
 
 ## Study inputs
 

@@ -138,8 +138,8 @@ tinted line with an icon of its kind above the pages, Textual a bordered line ab
 outside its scrolling, and the web an alert above the page's views, kept in view below the header as
 the page scrolls. The web reads an error or a warning out at once to a screen reader, and an
 information when the reader is idle.
-[`src/examples/markdownviewer.py`](../../src/examples/markdownviewer.py) says in a notification why
-a file can't be read.
+[`src/examples/heatsink/monitor.py`](../../src/examples/heatsink/monitor.py) says in a notification
+why the case's input file can't be read.
 
 ## System notifications
 
@@ -251,7 +251,8 @@ class MarkdownMainView(cui.MainView):
             self.document.text = args.markdown.read_text(encoding="utf-8")
 ```
 
-[`src/examples/markdownviewer.py`](../../src/examples/markdownviewer.py) adds `--markdown`.
+[`src/examples/dataexplorer.py`](../../src/examples/dataexplorer.py) adds `--engine`, and
+[`src/examples/heatsink/monitor.py`](../../src/examples/heatsink/monitor.py) adds `--case`.
 
 ## The File menu and picking a file
 
@@ -275,6 +276,6 @@ study). `extensions` names the types that it offers, for example
 `{"Markdown": (".md",)}`. `file_picked` emits the path of the file. On the web, the browser
 uploads the file. The path is then a copy, which is deleted once the callbacks have run.
 
-[`src/examples/markdownviewer.py`](../../src/examples/markdownviewer.py) has no File menu. It opens
-Markdown files with a [file path input](../widgets/file-and-folder-paths.md#file-path-input) instead
-of a `PickFileAction`.
+[`src/examples/heatsink/results.py`](../../src/examples/heatsink/results.py) has no File menu. It
+opens the user's VTU files with a [file upload](../widgets/file-upload.md) instead of a
+`PickFileAction`.

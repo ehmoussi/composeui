@@ -227,7 +227,9 @@ backends' modules included, can change in any release without an entry here.
   the README. The Vélib' example replaces `webhello.py`: it builds a `WebApplication` without `run`.
   The heat sink solver replaces `textual_demo.py`: it starts on Textual. The earthquake analysis
   replaces `figureviewer.py`: a slider redraws its Matplotlib figure. For an image from a file, see
-  the widget gallery.
+  the widget gallery. The heat sink solver and the data explorer replace `markdownviewer.py`: an
+  option of the app's own, and a notification that says why a file can't be read. The earthquake
+  analysis shows its report in Markdown.
 - **Breaking:** `DataFrameSource.ordered_ids` gives positions, and the ids of an integer
   `id_column` without nulls, in an `array` of 64-bit integers, as `SqliteSource.ordered_ids`
   does, and other ids in a list. With NumPy installed, a new frame of a million rows shows in a
