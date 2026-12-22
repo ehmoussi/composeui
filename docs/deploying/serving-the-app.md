@@ -77,7 +77,7 @@ them can survive a restart of the server.
     `session_restored`, for example from a file that the user chose (a source given on one of
     them comes back as the session wakes);
   - a console holds text, or an upload view holds a file, in a
-    [list of views](../widgets/organizing-the-window.md#a-list-of-views);
+    [list of views](../widgets/tabs-and-panes.md#a-list-of-views);
   - `MainView.can_hibernate` returns False. Override it when a session holds something that its
     views' state and its model's data don't, for example an object that a callback built. A
     study saves neither the attributes of a view that are not fields nor the variables of a

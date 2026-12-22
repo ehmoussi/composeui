@@ -172,14 +172,14 @@ blocks, such as `InputMixin`, `FloatInputMixin`, `CheckBoxMixin`, and `TableMixi
 Larger views have sections of their own:
 
 - `PageView` and `Router` for an app split into [pages](../widgets/organizing-the-window.md#pages).
-- `TabView` for [tabs](../widgets/organizing-the-window.md#tabs).
-- `SplitterView` for [resizable panes](../widgets/organizing-the-window.md#resizable-panes).
-- `ToolBar` for a [toolbar](../widgets/organizing-the-window.md#toolbars), and `Ribbon` for a
-  [ribbon](../widgets/organizing-the-window.md#ribbon) of tabs.
-- `DialogView` for [dialogs](../widgets/organizing-the-window.md#dialogs).
+- `TabView` for [tabs](../widgets/tabs-and-panes.md#tabs).
+- `SplitterView` for [resizable panes](../widgets/tabs-and-panes.md#resizable-panes).
+- `ToolBar` for a [toolbar](../widgets/menus-and-toolbars.md#toolbars), and `Ribbon` for a
+  [ribbon](../widgets/menus-and-toolbars.md#ribbon) of tabs.
+- `DialogView` for [dialogs](../widgets/dialogs.md).
 - `SidebarView` for a [sidebar](../widgets/organizing-the-window.md#sidebar).
-- `ListView` for [a list of views](../widgets/organizing-the-window.md#a-list-of-views), and `Menu`
-  for [menus](../widgets/organizing-the-window.md#menus).
+- `ListView` for [a list of views](../widgets/tabs-and-panes.md#a-list-of-views), and `Menu`
+  for [menus](../widgets/menus-and-toolbars.md#menus).
 - `TableView`, `RecordTableView`, and `SourceTableView` for [tables](../widgets/tables.md).
 - `ChartView` for [charts](../widgets/charts.md), `PieChartView` for
   [pie charts](../widgets/charts.md#pie-charts), `HeatmapView` for

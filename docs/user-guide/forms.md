@@ -220,6 +220,6 @@ value is good:
 
 ![The Name field in the pipe form shows A name is required](../images/guide/form-feedback-web.png)
 
-In a [form dialog](../widgets/organizing-the-window.md#form-dialogs), OK stays disabled while a
+In a [form dialog](../widgets/dialogs.md#form-dialogs), OK stays disabled while a
 check fails. [`src/examples/pipeform.py`](../../src/examples/pipeform.py) checks its name field, and
 has two checks of several rows.

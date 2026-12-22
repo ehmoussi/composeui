@@ -21,8 +21,12 @@ These pages show how to use each widget:
 - [Charts](widgets/charts.md): lines, dots, bars, pie charts, and heatmaps
 - [Maps](widgets/maps.md): geographic points on a map
 - [Meshes](widgets/meshes.md): 3D meshes with their fields
-- [Organizing the window](widgets/organizing-the-window.md): pages, tabs, panes, menus, toolbars, a
-  sidebar, and dialogs
+- [Organizing the window](widgets/organizing-the-window.md): pages, links between them, and a
+  sidebar
+- [Tabs, panes, and a list of views](widgets/tabs-and-panes.md): views that share a page
+- [Menus and toolbars](widgets/menus-and-toolbars.md): menus, a button with a menu, toolbars, and a
+  ribbon
+- [Dialogs](widgets/dialogs.md): form and content dialogs, their buttons, and replacing a file
 
 [Forms](user-guide/forms.md) lists every field of a form, and explains how to check them.
 [Laying out views](user-guide/laying-out-views.md) shows how to place the widgets.
@@ -70,4 +74,7 @@ widgets/charts
 widgets/maps
 widgets/meshes
 widgets/organizing-the-window
+widgets/tabs-and-panes
+widgets/menus-and-toolbars
+widgets/dialogs
 ```

@@ -53,7 +53,7 @@ the web, the page clears the message itself after its timeout.
 A zone is a view that stays in the status bar, on the right of the message: the state of the app,
 the date of the last run, or the progress of a computation. The view fields of a `StatusZones`
 are the zones, in the order of the fields. Make it a field of the main view, as a
-[`ToolBar`](../widgets/organizing-the-window.md#toolbars):
+[`ToolBar`](../widgets/menus-and-toolbars.md#toolbars):
 
 ```python
 import composeui as cui

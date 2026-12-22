@@ -272,7 +272,7 @@ class ReportForm(cui.FormView):
 - **`confirms_overwrite`** (on by default) makes the user agree to replace a file that exists
   before picking it. `is_replace_agreed` remembers it. A path typed in the field is not
   asked about: write the file with the main view's
-  [`write_file`](organizing-the-window.md#replacing-a-file), which asks when the user saves.
+  [`write_file`](dialogs.md#replacing-a-file), which asks when the user saves.
 - **`browse_text`** ("Save as"), `file_name_text`, `save_text`, `replace_question_text`, and
   `replace_text` name the button and the texts of the dialog. The catalogs translate them.
 

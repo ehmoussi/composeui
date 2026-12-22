@@ -239,7 +239,7 @@ then shows them this way.
 
 ## Editing a record of a large table
 
-Use a [form dialog](organizing-the-window.md#form-dialogs) to edit a row in a large SQLite
+Use a [form dialog](dialogs.md#form-dialogs) to edit a row in a large SQLite
 table. Update the row by its primary key, which stays the same when sorting moves the row.
 
 ```python

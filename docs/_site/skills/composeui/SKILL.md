@@ -288,7 +288,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   in a save path input is never asked about by its picker. `write_file` asks before
   replacing a file that exists, once per file, then calls `write(path)`. Bind the data when
   the user saves: `functools.partial(write, data=...)`.
-  See https://ehmoussi.github.io/composeui/widgets/organizing-the-window.html#replacing-a-file
+  See https://ehmoussi.github.io/composeui/widgets/dialogs.html#replacing-a-file
 - **Keep the state saveable.** `MainView.save_state` writes the views' fields with `cattrs`, which
   handles `datetime.date` and `datetime.datetime` as ISO 8601 text. A new field must be
   serializable, or carry the `OMIT` metadata. The app's setup, such as a shortcut or a number
@@ -490,13 +490,13 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   answers. `dialog.forget()` closes it without calling either.
 - **Type a form dialog:** subclass `TypedFormDialogView[YourForm]` with
   `form: YourForm = cui.child(YourForm)`. See
-  https://ehmoussi.github.io/composeui/widgets/organizing-the-window.html#form-dialogs
+  https://ehmoussi.github.io/composeui/widgets/dialogs.html#form-dialogs
 - **Use a content dialog for a dialog that is not a form**, such as a table to pick from:
   subclass `ContentDialogView[YourView]` with `content: YourView = cui.child(YourView)`.
   The app sets `is_accept_enabled`. To keep the dialog open on OK, override `accept()` and
   call `super().accept()` only to close it. For a view to read only, set
   `kind=DialogKind.MESSAGE` (OK alone, Escape accepts) and `accept_text="Close"`. See
-  https://ehmoussi.github.io/composeui/widgets/organizing-the-window.html#content-dialogs
+  https://ehmoussi.github.io/composeui/widgets/dialogs.html#content-dialogs
 - **Give a dialog buttons of its own**, such as Apply, as `DialogButtonView` fields of a
   form or content dialog: a click leaves the dialog open unless `closes=True`, and waits for
   the checks unless `checks=False`. Check any view the dialog shows with
@@ -505,7 +505,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `with dialog.refusing("...{error}"):`, so that a model's refusal shows in the dialog and
   keeps it open. Tell the user of a success while the dialog is open with
   `dialog.show_message(...)`, not the status bar, which the dialog hides. See
-  https://ehmoussi.github.io/composeui/widgets/organizing-the-window.html#buttons-and-checks-of-a-dialog
+  https://ehmoussi.github.io/composeui/widgets/dialogs.html#buttons-and-checks-of-a-dialog
 - **Support Python 3.9 in view fields.** Write `Optional[int]` and `Union[int, str]`, not
   `int | None`, because `attrs` and `cattrs` evaluate the annotations at runtime. Start
   every module with `from __future__ import annotations`, and do not quote annotations.

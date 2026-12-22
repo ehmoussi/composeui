@@ -55,7 +55,7 @@ model, on every backend (`uv run python -m examples.pipecatalogue --backend qt`)
 
 - The database checks the pipes of a catalog as a form in a
   [sidebar](../widgets/organizing-the-window.md#sidebar) adds them.
-- A [list of views](../widgets/organizing-the-window.md#a-list-of-views) shows an expander per pipe,
+- A [list of views](../widgets/tabs-and-panes.md#a-list-of-views) shows an expander per pipe,
   beside a tree of the pipes by material.
 - A filtered query lists the pipes, with their mass from a SQL view that joins them to their
   material.
