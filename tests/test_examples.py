@@ -12,10 +12,9 @@ from typing import TYPE_CHECKING, Any, Optional
 import pytest
 from attrs import Factory
 
-from composeui.core.application import BACKEND_VARIABLE, Application
+from composeui.core.application import BACKEND_VARIABLE
 from composeui.core.registry import RendererType
 from composeui.core.view import DialogView, MainView, PageView, Router, View, define_view
-from examples.studyinputs import PATH, StudyInputsMainView
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -233,24 +232,3 @@ def test_an_example_s_pages_show_the_same_once_freed_and_built_again(
                 freed += gone
         assert kept_router.current_route == router.current_route
     assert freed > 0
-
-
-def test_the_study_inputs_read_their_paths_from_the_study_on_the_command_line(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("sys.argv", ["studyinputs", "--study", str(tmp_path)])
-    app = Application(build_main_view=StudyInputsMainView)
-    app.run()
-    files = app.main_view.files
-    widget = files.cell_widget(0, PATH)
-    assert widget is not None
-    assert widget.path(files.rows[0][PATH]) == tmp_path / "inputs" / "mesh.med"
-    # without it: from the folder the app started in
-    monkeypatch.chdir(tmp_path / "..")
-    monkeypatch.setattr("sys.argv", ["studyinputs"])
-    app = Application(build_main_view=StudyInputsMainView)
-    app.run()
-    files = app.main_view.files
-    widget = files.cell_widget(0, PATH)
-    assert widget is not None
-    assert widget.start_folder() == Path.cwd()

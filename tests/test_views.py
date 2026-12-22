@@ -86,7 +86,6 @@ from composeui.core.view import (
     find_in_lines,
     parse_date,
 )
-from examples.studyinputs import INPUT_FILE, OUTPUT_FOLDER, PATH, StudyInputsMainView
 from tests.buildings import SITE, SiteMainView
 from tests.console import RunMainView
 from tests.containeddialogs import DialogsGrid, DialogsRow, DialogsSplitter
@@ -95,6 +94,7 @@ from tests.downloading import ReportMainView
 from tests.memory import memory_mb, memory_text
 from tests.pages import InputsPage
 from tests.splitter import StudySplitter
+from tests.studyinputs import INPUT_FILE, OUTPUT_FOLDER, PATH, StudyInputsMainView
 from tests.tabs import PipeTabs
 
 if TYPE_CHECKING:

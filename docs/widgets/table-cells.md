@@ -224,7 +224,8 @@ class StudyFilesMainView(cui.MainView):
   row's kind. For example, to read its path: `table.cell_widget(row, PATH).path(text)` gives the
   path that `text` names from `base_folder`. It is `None` for a cell without a widget.
 
-[`studyinputs.py`](../../src/examples/studyinputs.py) lists a study's files this way.
+[`heatsink/monitor.py`](../../src/examples/heatsink/monitor.py) lists a solver case's files this
+way.
 
 ## A widget per row
 

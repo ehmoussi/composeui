@@ -61,9 +61,9 @@ from composeui.qtcore.widgets.qmarkicon import QMarkAnimation
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 from composeui.qtcore.widgets.qtexttable import QCheckHeader, QTextTableView
 from examples.pipeform import PipeMainView
-from examples.studyinputs import OUTPUT_FOLDER, PATH, StudyInputsMainView
 from tests.horizontal import HorizontalMainView
 from tests.studyfiles import StudyFilesTableMainView, StudyPathsMainView
+from tests.studyinputs import OUTPUT_FOLDER, PATH, StudyInputsMainView
 from tests.tables import (
     CAPPED_HEIGHT,
     ORDERS,

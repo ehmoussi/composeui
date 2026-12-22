@@ -60,7 +60,6 @@ from examples import (
     pipecatalogue,
     pipechart,
     pipeform,
-    studyinputs,
     taskview,
     uberpickups,
     velib,
@@ -196,13 +195,6 @@ def _largetable(main_view: Any, _model: Optional[Model]) -> None:
     # a click on the second row, then a Shift+click on the fourth
     main_view.table.select_at(1)
     main_view.table.extend_to(3)
-
-
-def _studyinputs(main_view: Any, _model: Optional[Model]) -> None:
-    # a study folder of no one's machine: the line under the table shows it
-    main_view.show_study(Path("/studies/beam"))
-    main_view.files.selected_rows = [0]
-    main_view.files.selection_changed.emit([0])
 
 
 def _generated_pickups() -> Path:
@@ -494,7 +486,6 @@ def _examples() -> list[Example]:
             largetable.ReadingsModel,
             largetable.LargeTableMainView.connect_model,
         ),
-        Example("studyinputs", studyinputs.StudyInputsMainView, _studyinputs, fits_height=BACKENDS),
     ]
 
 

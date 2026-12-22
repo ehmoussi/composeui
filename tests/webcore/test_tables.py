@@ -40,10 +40,10 @@ from composeui.webcore.webrenderer import (
     WebRenderer,
     handle_event,
 )
-from examples.studyinputs import INPUT_FOLDER, OUTPUT_FILE, PATH, StudyInputsMainView
 from tests.growth import growth
 from tests.leftpages import LeftPagesMainView, PipePage, RoomMenu
 from tests.studyfiles import StudyFilesTableMainView, StudyPathsMainView
+from tests.studyinputs import INPUT_FOLDER, OUTPUT_FILE, PATH, StudyInputsMainView
 from tests.tables import (
     CAPPED_HEIGHT,
     ORDERS,
