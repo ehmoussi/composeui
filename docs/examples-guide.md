@@ -626,8 +626,8 @@ from the same revision of ComposeUI:
 
 ```bash
 uv run monitor.py --case my-case
-uv run --with "composeui[pyside6] @ git+https://github.com/ehmoussi/composeui.git@718ed303a82737b213a118eaa965a99a2f9a79e6" monitor.py --backend qt
-uv run --with "composeui[web] @ git+https://github.com/ehmoussi/composeui.git@718ed303a82737b213a118eaa965a99a2f9a79e6" monitor.py --backend web
+uv run --with "composeui[pyside6] @ git+https://github.com/ehmoussi/composeui.git@7bdbbefa209f719e85422cdd8d87cc0bb71a06b9" monitor.py --backend qt
+uv run --with "composeui[web] @ git+https://github.com/ehmoussi/composeui.git@7bdbbefa209f719e85422cdd8d87cc0bb71a06b9" monitor.py --backend web
 ```
 
 | Textual | Qt | Web |
