@@ -328,7 +328,7 @@ class PickupsModel(cui.DatabaseModel):
   `job.raise_if_canceled()`, to stop early. A fill that fails fails each job that waits for it.
   A fill that stops leaves no file, and the next `ready` fills again. `fill` runs for every
   session, so `job.call_on_main_thread` raises `CalledInJobError` in it, as in a
-  [`@shared_data` load](threads.md#data-shared-by-the-sessions).
+  [`@shared_data` load](shared-by-sessions.md#data-shared-by-the-sessions).
 - **`forget()`** gives the next sessions a new database, filled again, for example after the
   data changed. The sessions that have the previous one keep it. Its file is deleted once the
   last of them ends. A database kept in a file (`location`) and a `per_session` one can't be

@@ -191,11 +191,11 @@ triggers a method. To update a view from a job, return a result or use
 [`job.call_on_main_thread`](threads.md#how-jobs-behave). Do not set view fields directly
 from the job's function.
 
-Use a [task](threads.md#reusable-loading-tasks) to run a slow query in the background.
+Use a [task](tasks.md#reusable-loading-tasks) to run a slow query in the background.
 In this example, a slider selects the hour for a count of taxi pickups. Use two reactive methods:
 
 1. `load_count` reads the slider and passes the hour to
-   [`start_latest`](threads.md#run-the-latest-call-only). The task runs `count_pickups` in
+   [`start_latest`](tasks.md#run-the-latest-call-only). The task runs `count_pickups` in
    the background. That function gets the hour as an argument; it does not read the view.
 2. `show_count` reads the task's state and updates the label. It does not start the task.
 
@@ -308,10 +308,10 @@ Three helpers use the same scheduling rules as reactive methods:
 - **Show views from a check box.** [`CheckBoxMixin.shows`](forms.md#forms-and-their-fields)
   shows views only while the check box is checked. `reactive_inputs` lists `shows` on the
   check box.
-- **Show a task's state.** [`Task.show_state`](threads.md#show-a-tasks-state) shows the
+- **Show a task's state.** [`Task.show_state`](tasks.md#show-a-tasks-state) shows the
   state of a task in a status line. `reactive_inputs` lists `show_state` on the status line.
 - **Enable views on a condition.**
-  [`Task.disables(..., enabled_if=...)`](threads.md#disable-views-while-a-task-runs) enables
+  [`Task.disables(..., enabled_if=...)`](tasks.md#disable-views-while-a-task-runs) enables
   views only while the task isn't running and the condition is true. `reactive_inputs` lists
   `disables` on each of the views.
 

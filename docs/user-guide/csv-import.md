@@ -224,7 +224,7 @@ not addresses: an allowed host must not lead to your internal network through it
 A download takes time: run it in a [job](threads.md). The
 [Uber pickups example](../../src/examples/uberpickups.py) imports its CSV with
 `fill_from_url`, and shows the count of rows in a
-[reusable loading task](threads.md#reusable-loading-tasks).
+[reusable loading task](tasks.md#reusable-loading-tasks).
 
 ## CSV dialect detection
 

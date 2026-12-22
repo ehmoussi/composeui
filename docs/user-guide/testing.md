@@ -198,7 +198,7 @@ def test_count_shows_the_rows_once_its_job_is_over() -> None:
 
 - **Make the work fast.** Replace a slow computation or a long wait with
   `monkeypatch.setattr`, for example a constant that sets the duration of a step.
-- **A task too.** `jobs.wait()` also gives a [loading task](threads.md#reusable-loading-tasks)
+- **A task too.** `jobs.wait()` also gives a [loading task](tasks.md#reusable-loading-tasks)
   its outcome, so its `finished` or `failed` callbacks run.
 - **One task, while others go on.** `jobs.wait()` returns only once every job is over. To check
   the app while a long job goes on, give `until` a condition, such as
@@ -214,8 +214,8 @@ def test_count_shows_the_rows_once_its_job_is_over() -> None:
 
 ## Test a service
 
-A test has no `run`, so the app's [services](threads.md#services-of-the-app) don't start by
-themselves. Build the app in a `with` block: the block starts the services that the app gets as
+A test has no `run`, so the app's [services](shared-by-sessions.md#services-of-the-app) don't start
+by themselves. Build the app in a `with` block: the block starts the services that the app gets as
 `services=[...]`, and stops them at its end:
 
 ```python
