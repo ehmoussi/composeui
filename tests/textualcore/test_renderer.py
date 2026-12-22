@@ -46,7 +46,6 @@ from composeui.textualcore.widgets.composesearchinput import ComposeSearchInput
 from composeui.textualcore.widgets.composestatusbar import ComposeStatusBar
 from examples.pipecatalogue import PipeCatalogueMainView
 from examples.pipeform import PipeMainView
-from examples.textual_demo import TextualDemoMainView
 from tests.bookings import BookingMainView
 from tests.charts import ChartPagesMainView
 from tests.choices import ChoicesMainView
@@ -76,6 +75,7 @@ from tests.tables import (
     RoomsDataMainView,
 )
 from tests.tabs import TabsMainView
+from tests.textualform import TextualDemoMainView
 from tests.toolbar import ToolBarMainView
 from tests.translated import Size, TranslatedMainView
 from tests.workers import WorkersMainView

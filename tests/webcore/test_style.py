@@ -19,7 +19,7 @@ from composeui.core.registry import RendererType
 from composeui.core.webstyle import Palette, Theme, WebStyle
 from composeui.webcore._renderers.navigation import WebMainRenderer
 from composeui.webcore.webapplication import WebApplication
-from examples.webhello import HelloMainView
+from tests.hello import HelloMainView
 from tests.pages import PagesMainView
 from tests.sidebar import SidebarMainView, SideListMainView
 from tests.webcore.support import _Browser

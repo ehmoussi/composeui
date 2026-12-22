@@ -70,7 +70,7 @@ QT_QPA_PLATFORM=offscreen uv run pytest tests/qtcore/test_choices.py -k combobox
 
 `QT_QPA_PLATFORM=offscreen` is required for Qt tests in a headless environment (CI, WSL,
 agents). Run the examples with `uv run python -m examples.pipeform --backend qt` (or
-`textual`, or `web`) or `uv run python -m examples.textual_demo` (Textual).
+`textual`, or `web`) or `uv run python -m examples.heatsink.monitor` (Textual).
 
 ## Project layout
 

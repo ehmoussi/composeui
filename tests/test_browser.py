@@ -88,7 +88,6 @@ from examples.batman import BatmanMainView
 from examples.pipechart import PipeChartMainView
 from examples.pipeform import PipeMainView
 from examples.taskview import TASK_COUNT, TaskMainView
-from examples.webhello import HelloApp, HelloMainView, NameRowView
 from tests.bookings import BookingMainView
 from tests.buildings import (
     CAPPED_TREE_HEIGHT,
@@ -145,6 +144,7 @@ from tests.frames import FramedMainView
 from tests.grid import GridMainView
 from tests.growth import growth
 from tests.heatmaps import PICKUPS, SWEEP, HeatmapsMainView
+from tests.hello import HelloApp, HelloMainView, NameRowView
 from tests.horizontal import (
     AlignedMainView,
     ButtonsMainView,

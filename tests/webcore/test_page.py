@@ -51,7 +51,7 @@ if TYPE_CHECKING:
     from starlette.testclient import TestClient
 
     from examples.pipeform import PipeMainView
-    from examples.webhello import HelloMainView
+    from tests.hello import HelloMainView
     from tests.toolbar import ToolBarMainView
 
 

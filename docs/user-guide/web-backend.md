@@ -17,8 +17,9 @@ the scripts of charts, calendars, and maps. These assets work offline.
 [Street-map tiles](../widgets/maps.md#tiles-and-network-access) still need internet access unless
 `MapView.tiles` is `False`. An application's own data downloads also need their data source.
 
-For a fuller example, see [`src/examples/webhello.py`](../../src/examples/webhello.py)
-(`uv run python -m examples.webhello`), and `pipeform.py` with `--backend web`.
+For a fuller example, see [`src/examples/velib.py`](../../src/examples/velib.py)
+(`uv run python -m examples.velib`). Its `create_app` builds a `WebApplication` without `run`,
+for a server that you start yourself, such as `uvicorn examples.velib:create_app --factory`.
 
 ## How the web differs from a window
 

@@ -24,7 +24,7 @@ from composeui.core.application import WebSettings
 from composeui.core.client import User
 from composeui.core.view import ButtonView, DialogKind, DialogView, child, define_view
 from composeui.webcore.webapplication import WebApplication
-from examples.webhello import HelloMainView
+from tests.hello import HelloMainView
 from tests.webcore.support import (
     _action_id,
     _Browser,

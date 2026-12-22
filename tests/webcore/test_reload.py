@@ -32,7 +32,7 @@ from composeui.webcore.session import Hibernation, SessionStore
 from composeui.webcore.webapplication import WebApplication
 from examples import pipeform
 from examples.pipeform import PipeMainView
-from examples.webhello import HelloMainView
+from tests.hello import HelloMainView
 
 if TYPE_CHECKING:
     from starlette.applications import Starlette
@@ -163,7 +163,7 @@ def test_reload_serves_the_app_the_program_builds_again_in_a_new_process(
 #: a program serving the hello app, as a script: `python hello.py --reload`
 _HELLO_SCRIPT = """
 from composeui.webcore.webapplication import WebApplication
-from examples.webhello import HelloMainView
+from tests.hello import HelloMainView
 
 WebApplication(build_main_view=HelloMainView).run()
 """
@@ -294,7 +294,7 @@ def test_a_reloaded_process_fails_on_a_program_without_an_app(
     entry: str, error: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     script = tmp_path / "hello.py"
-    script.write_text("from examples.webhello import HelloMainView\n")
+    script.write_text("from tests.hello import HelloMainView\n")
     monkeypatch.setitem(sys.modules, "__main__", sys.modules["__main__"])
     _restore_reload_variables(monkeypatch)
     monkeypatch.setenv("COMPOSEUI_WEB_ENTRY", entry.format(script=script))

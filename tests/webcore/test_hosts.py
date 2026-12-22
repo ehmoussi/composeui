@@ -177,7 +177,7 @@ def test_a_value_that_isn_t_text_is_refused() -> None:
 
 def test_the_name_that_the_server_serves_on_is_served(monkeypatch: pytest.MonkeyPatch) -> None:
     """``--host mypc.lan`` serves the name that its users then open, without a list."""
-    monkeypatch.setattr("sys.argv", ["webhello", "--host", "mypc.lan"])
+    monkeypatch.setattr("sys.argv", ["hello", "--host", "mypc.lan"])
     served: list[Starlette] = []
     # the server itself is out of scope: keep the app it would serve
     monkeypatch.setattr(

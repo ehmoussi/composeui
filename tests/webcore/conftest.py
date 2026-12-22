@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from starlette.applications import Starlette
     from starlette.testclient import TestClient
 
-    from examples.webhello import HelloMainView
+    from tests.hello import HelloMainView
 
 
 from tests.webcore.support import _Browser, _HelloApp, _NoteMainView, _RowsMainView

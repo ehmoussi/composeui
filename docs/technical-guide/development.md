@@ -63,7 +63,7 @@ has no prebuilt wheel for Python 3.9 on Windows x64. To install that group on th
 use Python 3.13, as the browser job does, or use a C++20 compiler to build `greenlet`.
 
 Run the examples with `uv run python -m examples.pipeform --backend qt`, or `textual`, or
-`web`, or `uv run python -m examples.textual_demo` (Textual).
+`web`, or `uv run python -m examples.heatsink.monitor` (Textual).
 
 ## Tests
 

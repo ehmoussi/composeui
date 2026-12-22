@@ -64,7 +64,6 @@ from examples.pipechart import PipeChartMainView
 from examples.pipeform import PipeMainView
 from examples.pipesweep import PipeSweepMainView
 from examples.taskview import TaskMainView
-from examples.webhello import HelloMainView
 from tests.bookings import BookingMainView
 from tests.buildings import SiteMainView, SitePlanMainView, TallSiteMainView
 from tests.charts import ChartPagesMainView
@@ -81,6 +80,7 @@ from tests.expander import RecordMainView
 from tests.formdialog import PipeMainView as EditedPipeMainView
 from tests.grid import GridMainView
 from tests.heatmaps import HeatmapsMainView
+from tests.hello import HelloMainView
 from tests.horizontal import HorizontalMainView
 from tests.links import LinksMainView
 from tests.listview import PipesMainView

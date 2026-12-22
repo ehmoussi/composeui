@@ -75,9 +75,9 @@ from composeui.webcore.webapplication import (
     WebModelApplication,
 )
 from composeui.webcore.webrenderer import UnsupportedEventError
-from examples.webhello import HelloMainView, NameRowView
 from tests.console import RunMainView
 from tests.datafiles import DataFileMainView
+from tests.hello import HelloMainView, NameRowView
 from tests.leftpages import LeftPagesMainView
 from tests.pages import PagesMainView
 

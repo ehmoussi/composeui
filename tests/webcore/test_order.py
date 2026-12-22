@@ -34,7 +34,7 @@ from tests.webcore.support import _action_id, _field_id
 if TYPE_CHECKING:
     from starlette.testclient import TestClient
 
-    from examples.webhello import HelloMainView
+    from tests.hello import HelloMainView
 
 #: a page's id, as `page.js` makes one: the posts of one page are handled in their order
 _PAGE = "0123456789abcdef0123456789abcdef"
