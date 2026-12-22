@@ -86,9 +86,9 @@ Each document has one audience:
   follows the guide in order needs it, not always at the end.
 - Order sections for the intended audience. Add, remove, split, merge, or reorder
   sections when this improves the document or meets the user's request.
-- Put internal decisions that users do not see in the technical guide, such as
-  "Design of the web backend", or in a code comment. Do not put them in the user
-  documentation, nor in `ROADMAP.md`, which keeps only the work that is left.
+- Put internal decisions that users do not see in the technical guide, such as "Design of the web
+  backend" and the pages after it, or in a code comment. Do not put them in the user documentation,
+  nor in `ROADMAP.md`, which keeps only the work that is left.
 - Put agent-only rules in `AGENTS.md` or in a skill. Do not put them in the user documentation.
 - Include examples and links to `src/examples/` when they help readers.
   Avoid explanations that only repeat obvious interface actions or nearby text.

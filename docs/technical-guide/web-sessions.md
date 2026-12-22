@@ -1,0 +1,294 @@
+# Sessions on the web
+
+These sections cover the order of a page's posts, the sessions, reloaded pages, cookies, the user
+and Log out, and the sessions on disk.
+
+The server handles the posts of a page in order, in the session that its cookie or its
+address names.
+
+- **Order.** The server handles a page's posts in the order that the page sends them
+  (`order.py`). Without it, a field's value, posted as a click on a button blurs the field, can
+  reach the server after the click. `page.js` sets a page id and a number on each post in
+  `htmx:beforeSend`. The routes await its turn on the event loop, no thread held, for at most
+  `ORDER_TIMEOUT` (2 s) for a post that never comes. Scroll windows (`hx-sync="this:replace"`)
+  carry none: one that is replaced may never be sent. A session keeps the order of `MAX_PAGES`
+  (32) pages. Save's form (`cui-save`), submitted without htmx, carries no header: `page.js`
+  sets its hidden `page` and `post` fields as it is submitted. Holding the posts back in
+  `page.js` fails instead: htmx drops a held request whose element a swap has since replaced,
+  and gives no promise to wait on for a trigger's request.
+- **Sessions.** A signed cookie maps to a `WebSession`, which holds its renderers by id and an
+  `RLock` (the timers of the status bar and of the notification take it through
+  `call_on_main_thread`). A request whose session is gone answers `HX-Refresh`. The tabs of a
+  browser share one cookie. So a tab left open on a page of an ended session sends the cookie of a
+  newer tab's session. The session ended when the server restarted, or when it expired. The newer
+  session doesn't have the views of the page. Worse, it gives the views in fields the ids that the
+  page shows (see [Widget ids](web-backend.md#widget-ids)). So each page names its session's
+  `page_tag`. `page.js` sends it with each htmx request (`X-ComposeUI-Session`), and Save's form in
+  its `session` field. `_session` in `routes.py` answers a request with another tag as if its
+  session were gone. A plain link, such as a download, sends no header: the links that read a view's
+  file name the tag in their address instead (see [Widget ids](web-backend.md#widget-ids)). Save's
+  form of a page of another tag gets a page that says the study wasn't saved (`notice_response`),
+  not the app's page, which would look saved. It says that the changes are lost only when the cookie
+  names no session. A session woken from the disk makes a new tag, so its old page's Save gets "This
+  page is out of date", and its work is kept. Pressing Save takes the focus from a changed field,
+  whose post can answer `HX-Refresh` before the form leaves. So while Save is pressed, or its form
+  is sent, `page.js` ignores a reload that says the page is out of date (`STALE_HEADER`, in
+  `htmx:beforeOnLoad`): Save then gets the server's answer. Such a reload comes back with the page's
+  next request. A Save that downloads its file leaves the page in place, and no event of the browser
+  says that its answer came. So the answer sets a cookie, `cui-saved-` and the page's id, that holds
+  Save's post number (`SAVED_COOKIE`). `page.js` looks for it at each answer, and every 200 ms until
+  it came. Then it reloads at the next reload marked out of date, such as a `--reload` server's
+  after a restart, and asks for what Save's action changed. Another press or a key ends the wait for
+  the reload too.
+
+## Reloaded pages
+
+A page whose session or addresses are gone reloads, and says what it lost.
+
+- **A reloaded page says why.** A reload for a page that lost something names a `ReloadReason`
+  in `X-ComposeUI-Reloaded` (`RELOADED_HEADER`): `ended` when no session is in memory for the
+  request (`_gone_reload` in `routes.py`), `outdated` when the request's session lives on with
+  another tag, and `updated` from `StalePageMiddleware`. That session can be the page's, woken
+  from the disk, or a newer tab's, the page's own having ended: the old tag doesn't say which,
+  so both get `outdated`. A reload that loses nothing has no reason: a `--reload` server's, whose
+  session comes back. `page.js` keeps the reason in `sessionStorage`, which is the
+  tab's, before the reload, and only when it doesn't put the reload off for Save. It also keeps
+  whether the request was a post: a post that gets a reload was not done, and only the user's
+  actions post. A poll or a fetch is a get. The reloaded page shows the notice of its template
+  (`reloaded_notice`, translated by the server) once, then forgets the reason. A lost action
+  gets an alert dialog (`role="alertdialog"`, `showModal`): a corner is easy to miss, and a
+  screen reader doesn't read a status that a page has as it loads. It opens after the app's
+  dialogs, so it goes above them, and has no `data-dialog`: closing it posts nothing. Escape
+  closes it alone (`closeOnEscape`): the browser closes the dialogs that no user's gesture
+  opened together, which would post an app's dialog's cancel. It does so only while the notice
+  has the focus, so an app's dialog opened above it later takes its own Escape. Another close
+  request, such as Android's back gesture, still closes both. Without a lost action, a toast
+  in a corner says why, as nothing waits for the user. The page doesn't replay the action: it
+  named a view of the old session, and the new one starts from its first page, with other
+  views and another state.
+- **Pages of an older version.** After an upgrade that changes the backend's addresses, a tab
+  left open asks for addresses that the server no longer serves, before any session check. So
+  each page names ComposeUI's version, as a digest (`PAGE_VERSION`, `data-version` on `<body>`).
+  `page.js` sends it with each htmx request and with the scripts' own fetches (`VERSION_HEADER`,
+  through `ComposeUI.fetch`). `StalePageMiddleware` (`stale.py`) changes a 404 or a 405 into a
+  reload (`HX-Refresh`) when the request names another version, or is htmx's and names none: a
+  page from before this check. A page of this version keeps its 404, so it can't reload in a
+  loop. A form's post that the browser follows, such as Save's, gets the notice page instead. The
+  middleware is inside `SameOriginMiddleware`: only the app's own pages reach it with a post. The
+  notice page has no session: it takes the title, the icon and the language of the server's
+  template main view (`NoticeLook`), and the app's stylesheets.
+
+## Cookies and the browser
+
+The cookies hold what must be known before the session's main view is built.
+
+- **The browser's id** (`MainView.browser_id`). The session cookie holds it beside the session
+  id, under `BROWSER_KEY`. It lasts `browser_ttl`, or `session_ttl` if longer: a session ends
+  with its cookie. It lasts at most `MAX_COOKIE_AGE` (400 days), the most that a browser keeps a
+  cookie, which also takes an endless `session_ttl`. One cookie rather than two: two cookies
+  could part, one cleared or expired while the other stays. The id is a random value of its own,
+  so that showing it gives no session. `routes.py` gives it to the main views that a request
+  builds or wakes (`building_for_browser`). It makes the id as it builds one, or just before,
+  with the page that asks for the time zone (`_before_session`). A request that does neither,
+  such as a poll, sets no cookie. New and the check of a study build their initial view for the
+  same id (`MainView._initial_view`): an app that reads it as its view is built would read the
+  server's account instead.
+- **The browser's time zone** (`MainView.time_zone`, `webcore/timezone.py`). No header of a
+  request gives it, and the page's first load builds the session's main view, before any script
+  runs. So `page.js` keeps it in a cookie (`TIME_ZONE_COOKIE`) at each load. A browser that
+  comes without the cookie gets a page that only runs `page.js` (`ask_time_zone`), before any
+  session is built, then loads the address again. A request whose `Accept` has no `text/html`,
+  such as a script's check of the server, gets the app at once. The time zone is fixed as the
+  session is built, like the user: a post after the first page would show the server's hours
+  first, and each app would need to write its texts again. Without scripts, the page goes to the
+  same address with `WITHOUT_TIME_ZONE_QUERY`, which gives the app without a time zone. So it
+  does when it comes again after its own reload, as a cookie then never reaches the server: it
+  would reload without end. When both cookies came after all, that address goes to the one
+  without the query, such as for a page reloaded after the server restarted. The cookie is the
+  browser's word, so `browser_time_zone` takes only the characters of an IANA name, and any name
+  that `zoneinfo` refuses gives None. The `web` extra installs `tzdata`: Windows has no time
+  zones of its own, nor have some container images, and each browser would get the server's
+  hours without a word. `building_for_browser` gives the time zone to the main views with the
+  browser's id, for a woken session and New too.
+- **A cookie that comes back** (`_before_session` in `routes.py`, `webcore/cookies.py`). A browser
+  can refuse the cookies, and a proxy can take them out of the requests or of the answers. The
+  page's first post then finds no session, and its answer reloads the page (`HX-Refresh`), which
+  gets another session, without end. One such tab filled `max_sessions` in 25 seconds, and other
+  users got an error (503). So the page that asks for the time zone also sets the signed cookie,
+  with a browser's id, and a browser gets a session only once that cookie came back. At
+  `WITHOUT_TIME_ZONE_QUERY` without it, the server answers with a page that says that the app
+  needs cookies, and builds no session. A browser whose cookie no longer counts, such as after
+  the server signs with a new key, goes through the page that asks once more.
+- **A session per tab** (`WebSettings.session_per_tab`, `SessionStore.per_tab`). The cookie keeps
+  only the browser's id, and the tab's address names its session (`TAB_QUERY`, `?tab=`). The address
+  goes with each request that a reload, Back or Forward makes, which the page's script can't give a
+  header. `_session_id` in `routes.py` reads the id: from the page's `X-ComposeUI-Tab` header
+  (`TAB_HEADER`, which `page.js` sends with htmx's requests and `ComposeUI.fetch`), from Save's form
+  field, or from the address of a request without headers. The renderers write that address with
+  `RenderTarget.url`: an image's, a link's (a table's CSV, a
+  console's text, a chart's image, a download's ticket), and a hidden field in a form that gets its
+  fields (a pie's image). `charts.js` keeps the field as it writes a chart's image address. A page's
+  load without the id, or with an id that names no session of this browser, gets a new session and a
+  303 to its address. A load at that address without the cookie, by a client that asks for no HTML,
+  comes from one that keeps no cookie: a new session would get another 303, without end.
+  `_without_cookies` answers it that the app needs cookies, and drops the session that the 303 named
+  (`SessionStore.drop_unclaimed`), which no request with its browser's cookie reached yet
+  (`_Entry.claimed`). A copy of a used tab's address in a new browser still gets its own session. An
+  address that no route can be (`_ROUTE_PATTERN`), such as `/favicon.ico`, gets a 404 before any
+  session is built: the browser asks for its icon at each page's load. Another address of no page
+  drops the session that it made, which no tab holds. The id alone opens nothing: each store entry
+  keeps its browser (`_Entry.browser`, saved beside the session as `BROWSER_NAME`), and `_entry`
+  compares it as it compares the user. A request that builds no session, such as a poll, makes no
+  browser's id (`_owner`), so it sets no cookie. A copy of a tab's address in another tab of the
+  browser would share the session: as its page loads, `page.js` asks the other tabs on a
+  `BroadcastChannel`, and moves to the page's address without the id if one shows the session. The
+  session served the copy's load first: the page of its address opened, the fragments kept for the
+  next answer went with the page, and so could a log out that the app asked for. So the tab that
+  answers reloads, unless a Save may still answer, and the copy starts no download (`askingTabs`)
+  until no tab answered in `TAB_ANSWER_MS`: the files are the other tab's. A reload asks nobody, as
+  the page it replaces is gone. Web Locks would need no answer from the other tab, but the page that
+  a reload replaces can still hold its lock as the new page asks: a reload would then lose its
+  session. A tab that doesn't answer leaves two tabs sharing a session, as without the option.
+
+## The user and Log out
+
+With a login proxy, each session belongs to a user, who can log out.
+
+- **The user** (`MainView.user`, `WebSettings.user_header`). `UserHeaderMiddleware` refuses a
+  request whose header doesn't name one UTF-8 user, after the origin check: a request of no
+  user would share another's sessions. It also refuses two of the name's or the email's header
+  (`UserHeaders.refusal`), the sign of a proxy that adds its header beside the browser's. A
+  missing, empty or non-UTF-8 name or email is None, so that a name in another encoding doesn't
+  lock its user out. Only the id (`User.id`) keys the sessions: each `SessionStore` entry and
+  each save keep the id that they were built for. The whole `User` reaches the main views
+  through `building_for_browser`, so a woken session takes the name and the email of the
+  request that wakes it, and nothing on disk holds them. `_entry` gives no other user's request
+  that entry: it doesn't wake it, wait for its
+  save, or mark it used, and the request gets a new session, whose id replaces the cookie's.
+  The previous user's session stays until `session_ttl`, as their cookie may come back. A save
+  holds its user in a `user` file beside it, which `_find_saved` reads again; a save without
+  one belongs to no user, so a server with a login opens none made without it, and the
+  reverse. The cookie keeps the browser's id with a digest of its user (`BROWSER_USER_KEY`),
+  not the name: it is signed, not encrypted, and a long name could take it past what a
+  browser keeps. Each user of a browser gets an id of their own. New, the check of a study and
+  a `--reload` save build their initial view for the same user (`MainView._initial_view`).
+- **Log out** (`MainView.on_log_out`, `WebSettings.logout_url`). The entry posts to
+  `/_composeui/log-out`, not a link: it runs the app's code, which may ask first, and a GET must not
+  change the session. `log_out` only sets `WebMainRenderer.is_logging_out`. A job's callback runs
+  on the job's thread as it ends, under the session's lock, so it can set the flag between two
+  requests. Each answer that sends the session's pending changes checks it
+  (`WebSession.take_log_out`): a post and a fragment send the page to the address with
+  `HX-Redirect`, a jobs poll too, and a page's load with a 303. So does Open's answer, whether the
+  study opened or not. Save's answer is a file: the page's
+  request after it, a jobs poll, checks it. The check clears the flag: a session
+  that stays doesn't send its next page away again. After `close`, the page goes there too, and the
+  session is dropped as on Exit. The address is the app's own setting, never the request's, and
+  `WebSettings` refuses one that isn't a path or an `http` or `https` URL in ASCII: it goes in a
+  header. A path that starts with `/\` is refused too: a browser reads it as `//`, another site.
+  Without the session, the route sends the page to the address at once. While a job that
+  `on_log_out` started runs, and while the flag is set, the route runs no `on_log_out`
+  (`WebSession.log_out_clicked`). The flag outlives the job: the job leaves the running set as its
+  callback sets the flag, before a request takes it. A second job's `log_out` would set the flag
+  in a session that stays, and send the user back to the proxy at their next visit.
+  `specs/LogOut.tla` models the flag and these answers.
+
+## Sessions on disk
+
+The store can save sessions to disk: the idle ones with `session_idle`, and those in memory as the
+server stops with `session_folder`.
+
+- **Idle sessions on disk** (`session_idle`). The `SessionStore` tracks four states: in memory,
+  being saved, on disk, and being restored.
+
+  ![A request during a save waits. The session stays in memory.](../images/web-session.svg)
+
+  1. **Save.** The lifespan's sweep runs `hibernate_idle` in a thread. It saves one idle session
+     at a time. `save_to` writes `<id>.partial`, then the store renames the directory to `<id>`.
+     If the process crashes before the rename, the next process that reads the directory
+     removes the partial one.
+  2. **Wait for a save or restore.** A request that finds either operation in progress waits.
+     If a request arrives during a save, the store keeps the session in memory and removes the
+     saved directory, unless it is in a session folder, where the save stays as a copy. Async
+     routes look up sessions that are not ready in the thread pool (`_session_off_loop`).
+  3. **Restore.** `get_or_create` decides under the store's lock whether to find, restore, or create
+     a session. If there is no room to restore a session, the store refuses the request. It does not
+     create a replacement that would take over the old session's cookie. The store rebuilds the
+     session outside its lock, and `open_saved` loads the saved state. The session gets a new
+     `page_tag`: the counter's ids of the views not in fields start again (see
+     [Widget ids](web-backend.md#widget-ids)). When a widget POST sends the old tag, its route
+     responds with `HX-Refresh`, and htmx reloads the current page. The old page's link to a CSV
+     export, a console's text or a chart image names the old tag, and gets 404. Reload the page to
+     get the new link.
+
+  **Lock order.** The sweep calls `WebSession.can_hibernate` with the session's lock held.
+  It releases that lock before it takes the store's lock. `_drop_expired` takes the locks in
+  the opposite order.
+
+  **Active requests.** `held()` keeps a session in memory during work outside its lock,
+  such as reading an upload or streaming a CSV. The session's idle time starts when the last
+  such request ends.
+
+  **Save conditions.** A new large-table source prevents a save if the app set it after the
+  last `loaded`. The session records these sources after a request that emitted `loaded`,
+  including its reactive methods. It also records them after `open_saved`, once
+  `session_restored`'s callbacks gave theirs, and after Open.
+  The save includes the initial state for comparison with changed code (`code_edits`) only
+  when the store uses a `--reload` server's directory or a session folder. Otherwise the same
+  code opens the state. A field whose default changes on every build, such as a date, could look
+  like a code edit.
+- **Sessions in a folder** (`session_folder`, `SessionFolder` in `session.py`, the files in
+  `sessionfolder.py`). The store saves into the folder as it does for `session_idle`, and keeps
+  the sessions in memory there as the server stops (`keep_all`). It makes no copy of a session
+  in memory: a crash loses those, as without a folder. Copies for crashes were tried and left
+  out: their uploads, times and places each needed rules of their own.
+  - **A folder of its own.** `claim` refuses a folder that holds no `secret-key` but other
+    files than a server that stopped as it started leaves (`lock`, `secret-key.partial`): the
+    start would remove them. In its own folder too, the store acts only on the names it gives:
+    a session's id, with `.partial`, and `uploads/composeui-*`.
+  - **A lock for each serving.** `open_folder` locks `lock` (`fcntl.flock`, `msvcrt.locking` on
+    Windows) before it reads the folder: a second server would remove the partial saves that
+    the first one is writing. The store takes it as it's made, for the key that the cookie's
+    middleware needs, and the lifespan takes it again at each start after a stop, reading the
+    folder again. A server that fails to be made, e.g. on a missing stylesheet, releases it
+    (`close_folder`). The system releases the lock when the process ends, even killed.
+    `keep_all` releases it once the job threads of the sessions it closed have ended
+    (`Jobs.after_workers`): their uploads, in the folder, go only then, and the next server's
+    start would take them for a crash's. On Windows, the release unlocks first: Windows releases
+    the lock of a closed file only after a delay.
+  - **The key.** `secret-key` holds the cookies' key, written once, beside it, then renamed, with
+    mode 0600. An empty key stops the server: it would sign cookies that anyone can make.
+    `_SteadySigner.unsign` takes a cookie signed later than its clock, as one a previous
+    server signed before the clock stepped back: the key proves it, `max_age` and the session's
+    own idle time still end it.
+  - **Plain saves.** A folder's saves don't hold the views' initial values (`code_edits` off),
+    as hibernation's: that check builds a main view of its own (`build_initial_view`), whose
+    fields may start with new values at each build (a date). After an edit of the code, a save
+    that no longer fits is dropped.
+  - **The stop.** `keep_all` drops the expired sessions first, then saves each live one through
+    `can_hibernate`, within `max_saved_sessions` on disk. A place counts once its save is there:
+    one that can't be saved leaves it to the next. With no room, it checks `can_hibernate` only
+    to log the loss, and a failure of the app's check is logged too. A model that fails to close
+    is logged, and the next sessions are still saved.
+  - **Times.** Each save holds the clock time of its session's last request (`last-seen`,
+    written in the save before it takes its name). The next process turns it into its own
+    `time.monotonic`, so a session idle for `session_ttl` while no server ran expires at the
+    first request. A clock set back counts as no time passed. One unreadable counts from the
+    save's own time, never later than its last use.
+  - **A failed wake.** A session whose build fails, the app's code failing maybe for a while,
+    goes back on disk for its next request. One whose save fails to open is dropped, there as
+    without a folder: its next request starts anew, rather than fail again.
+  - **Uploads.** A path field's, an upload view's or a table cell's uploads go to
+    `uploads/composeui-*` in the folder, not to the system's temporary folder, which a new container
+    or a reboot empties. `_saved_uploads` owns only a directory there, so a save that names another
+    one, such as another server's in the temporary folder, never deletes it. A session that wakes
+    holds again the upload of each field that its saved path or files name in that directory
+    (`_hold_saved_uploads`), under the field's new widget id, so the field's next upload removes it.
+    A field on a page not built yet holds it under the id that its field's number gives it when the
+    page is built ([`FieldIds`](web-backend.md#widget-ids)). The upload's folder must be one made
+    for that kind of field (its widget id's last part), and no other field may name it: a path that
+    the user copied from another field, or from a table's cell, would else be removed with the
+    field's next upload. An upload view whose saved files are elsewhere, or gone, holds none. At
+    start, the store removes the directories that no save names: those of the sessions in memory
+    that a crash lost. A file arrives in the temporary folder first, and is moved there once whole.
+    The store makes the folder's path absolute, so the uploads' paths are too: before Python 3.12,
+    `mkdtemp` gives a relative path in a relative folder.

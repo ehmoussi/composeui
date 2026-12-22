@@ -255,7 +255,7 @@ versions in the `Makefile`, and checks their SHA-256. It adds Cally's license to
 as a comment. It patches htmx's out-of-band swaps with `HTMX_OOB_PATCH` (see
 [Requests and updates](web-backend.md#requests-and-updates)), and checks the SHA-256 of the
 patched file. It removes the block at the start of vtk.js's file that adds a `<style>` element,
-which the page's policy refuses (see [The mesh view](web-backend.md#the-mesh-view)), and checks
+which the page's policy refuses (see [The mesh view](web-mesh-view.md)), and checks
 the SHA-256 of the result too.
 It keeps the licenses of deck.gl, vtk.js and uPlot beside their scripts, in `deckgl.LICENSE`,
 `vtk.LICENSE` and `uPlot.LICENSE`, and daisyUI's beside `app.css`, in `daisyui.LICENSE`.

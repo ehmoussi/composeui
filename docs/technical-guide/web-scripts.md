@@ -1,0 +1,213 @@
+# The page's scripts
+
+These sections cover how the scripts load, the charts, the maps, the text editor and the
+notifications, and the rules of the listeners, the tables and the types.
+[Design of the web backend](web-backend.md#requests-and-updates) explains the fragments and the
+swaps that the scripts handle.
+
+## How the scripts load
+
+- **One script per domain.** The scripts are files of `webcore/static/`, in the hashed
+  addresses of `page.py`:
+  - `page.js` runs in the `<head>`. It applies the theme before the body paints, and holds the
+    common controls, the request and session headers, the post numbers, the protection against
+    stale fragments, the loading of the libraries, and the `MutationObserver` that runs each
+    script's work after a change of the page.
+  - `tables.js` runs once after `page.js`, before the body: row activation, cell editing, the
+    check-all box, a large table's scroll windows, and its clipboard.
+  - `charts.js` loads with uPlot, `maps.js` with deck.gl, and `meshes.js` with vtk.js, once
+    the page shows the first chart, map or mesh.
+- **Compressed once, kept by the browser.** `CompressedStaticFiles` (`staticfiles.py`) reads and
+  compresses each file at gzip level 9 at its first request, in a thread, and keeps both forms in
+  memory: about 6 MB for all of them. `GZipMiddleware` would compress a file again at each
+  download, on the event loop that every session shares: 150 ms for vtk.js. Requests that come
+  while a first one compresses compress too, without a lock: the first file kept is the one that
+  every later request gets. An address whose `?v=` names the content served gets
+  `Cache-Control: public, max-age=31536000, immutable`, so the browser doesn't ask again. Any
+  other address, such as an older page's, gets `no-cache`, so a browser never keeps new content
+  under it. A weak `ETag` lets the browser keep its copy (304). A request of a range of bytes, or
+  of a file outside the folder's own, goes to Starlette's `StaticFiles`, uncompressed.
+- **Classic scripts, no bundler.** Each script keeps its code in a closure, and shares only
+  what the others use, under `window.ComposeUI`: `dispatch` from `page.js`, and the `sync`
+  functions of `charts.js`, `maps.js` and `meshes.js`, which they add once loaded. `page.js`
+  calls them from its observer.
+- **The library, then the script.** `page.js` loads uPlot, then `charts.js` (deck.gl, then
+  `maps.js`; vtk.js, then `meshes.js`), one after the other. A failed load is forgotten, and asked
+  again on a later change of the page, up to five times: never as the other file arrives. Once both
+  are there, each change of the page goes to the script before any check that a chart is shown, so a
+  chart swapped out is moved or destroyed, and a map finalized.
+
+## Charts
+
+- **A chart updated in place.** The figure gives the version of its JSON without the points and the
+  hidden series (`data-chart-version`). When a swap brings an element of the same version,
+  `charts.js` moves the uPlot chart into it, hides and shows its series, and gives it the new points
+  with `setData`. The chart keeps the user's zoom and cursor, and the page skips the cost of a new
+  uPlot chart. The chart follows its element's size, so it takes a new `height`. Another version
+  destroys the chart and draws a new one, at the region shown. The points of stacked bars and
+  histograms are in the version: `charts.js` builds their bases and bins from the points once, when
+  it draws them. Each series' `whole` flag is in the version too: a series whose values stop being
+  whole numbers is drawn again.
+- **A chart's hidden series.** uPlot hides or shows series at a click in its legend, several with
+  Ctrl held. `charts.js` then posts what changed, by the series' keys, as the state wanted rather
+  than a toggle. The answer always holds the figure, with the hidden series of the view: a figure
+  rendered before the click, such as a job's, can arrive between the two and show the series again
+  until the answer. A key that the chart no longer has, from a page not up to date, changes nothing.
+  The server refuses a disabled chart's post, so the page stops the click before uPlot gets it
+  (`data-chart-disabled`, outside the version): it never shows what the view does not hold.
+- **A chart's region.** The page keeps the part that a chart shows (`ChartPlace.region`), ahead of
+  the server: a range per axis, null while it fits the data. Each scale's range function returns
+  it first (`rangeShown`), so the zoom never goes through uPlot's own, which rounds a log axis
+  and can't tell a zoom from a fit. At the end of a drag, or at a double click, `charts.js` posts
+  the region, one post at a time and the last one after the answer (`postRegion`). The figure
+  gives the app's region in `data-chart-region`, apart from the version, with a number that counts
+  the regions that the app set. A swap with the same number keeps the page's region, which the
+  user may have changed since. Another number takes the app's. A post carries the number that
+  the page showed: the server drops the region of an older one, because the app's came after.
+- **A chart's toolbar.** The element of the plot holds what a drag does (`data-chart-drag`), also
+  when the toolbar is hidden. A disabled plot takes no gesture (`data-chart-disabled`). A click on
+  Zoom or Pan changes it in the page at once, and posts `drag_mode`. The server answers with the
+  figure, though the page shows the mode already: an answer on its way, drawn before the click,
+  would else leave the page in the other mode. uPlot has no pan. Its own drag starts in the mode
+  `zoom` alone (`startZoom`), and `moveWithDrag` moves each axis by the part of the plot that the
+  mouse crossed, a log axis in its logs, once per frame. It posts the region at the end of the drag.
+  A swap that draws the chart again in the middle of a drag goes back to the last region that the
+  server knows (`ChartPlace.settled`).
+- **A chart's log ticks.** uPlot starts the ticks of a log axis at the start of its range, which
+  gives ticks that are not round, or no end to them. `logTicks` gives them instead: the digits of
+  each power of 10, or even steps when the range holds few of these.
+- **A chart's axis numbers.** uPlot's own texts round to 3 decimals: 0 for 1e-8, and the same text
+  at several ticks of a narrow range. `numberTexts` writes them instead, for a chart and a heatmap,
+  with up to 15 significant digits, in the browser's language. A number nearer to 0 than 0.001, or
+  from 1e12, gets a power of 10, such as `1e-8`: each one on a log axis, all or none on a linear
+  axis, so that its numbers compare at a glance. Where long numbers would touch along the bottom, a
+  linear axis labels one tick in 2 or more, and leaves out a label that the canvas' edge would cut
+  (`textsWithRoom`). `numberAxisSize` gives a chart's vertical axis the room of its longest number,
+  up to a quarter of the chart. Past it, on a phone, the numbers get powers of 10 when these are
+  shorter. The axis narrows only with the chart: the plot would else shift under a drag each time a
+  long number comes and goes.
+- **A chart's colors.** The series take the stylesheet's `--cui-series-0` to `--cui-series-7`,
+  a copy of `chartcolors.SERIES_COLORS` that a test checks: as CSS variables, they follow the
+  light or the dark theme, as the browser or the header's Theme menu picks it, without the
+  server. `charts.js` resolves them each time it draws a chart, and so does a theme's change. The
+  theme's roles, such as `primary`, are for the page: in a monochrome theme, several series
+  would be the same ink.
+- **A chart's bars.** The server places the bars: the JSON of a chart holds each bar series'
+  offset and width (`ChartView.bar_slots`), and the room between two bars' x. A series of
+  another kind takes no room, so a line stands at the categories, over the bars. Without
+  categories, `charts.js` adds half of that room to each end of the x range, so that the first
+  and the last bar show whole. A zoom shows as it is.
+- **A chart's stacked bars.** The server sends each stacked bar series its bars' bases
+  (`ChartView.stack_bases`), by the points it sends, and each y axis how far its stacks reach,
+  which its range takes in: uPlot fits a series' own values, which the legend keeps. The bars'
+  builder draws each from its base (its `y0` and `y1` facets), and the hover shows no dot on a
+  stacked bar, which would stand at the series' own value. Textual's plotext has no base:
+  each bar goes from 0 to where it ends, the stack's last series first, which the others then
+  cover.
+- **A chart's histograms.** uPlot's bars' builder takes one width for all the bars of a series,
+  at most the room between two x: it can't draw bins of different widths. The server sends each
+  histogram where its bins end (`ChartView.bin_ends`), by the points it sends, and never thins
+  them: a bin left out would be a hole. `binPaths` in `charts.js` draws a rectangle across each
+  bin, and the x range takes the last bin's end in. uPlot fits a y range to the points in the x
+  range only: on a zoom, a bin that starts left of the view would lose its top. `reachBins` keeps
+  the x range that uPlot sets first, and widens each y range to the bins that reach into it.
+  A bin holds the cursor from its start to its end (`binAt`, as `ChartView.bin_at`): the legend
+  shows that bin, not the point nearest the cursor, which can be the next bin's start. A
+  histogram that overlays another (`ChartView.overlaid`) gets its opacity, which the script mixes
+  into its fill.
+- **A chart's horizontal bars.** `charts.js` turns the x scale upright (uPlot's `ori: 1`,
+  with `dir: -1` for the first category at the top) and the y scale along the bottom, and puts
+  their axes at the left and the bottom. uPlot's bars' builder then draws the bars along the y,
+  from the same facets. uPlot gives a left axis a fixed width: `fittedAxisSize` measures its
+  widest value, so that a category's name shows whole. A click posts the pointer's height as
+  the x and its left offset as the y. The rest of `charts.js` names the scales as before: the
+  x range, the region, and the image's address stay those of the x.
+- **A chart's bounds.** `charts.js` wraps each scale's range function last, so that an axis'
+  bounds (`Axis.minimum`, `Axis.maximum`) win over the bars' 0 and the reference lines. Only the
+  region wins over them. New bounds clear it in the core (`_fit_new_bounds`).
+- **A chart's times.** A time axis' values are seconds since 1970, in UTC, on every backend.
+  The page shows them in UTC whatever the browser's time zone: uPlot's `tzDate` and the legend
+  read them as `Etc/UTC`. So a naive `datetime`, which the core takes as UTC, shows as the app
+  wrote it, as Qt (`DateAxisItem(utcOffset=0)`), Textual and matplotlib show it. The server
+  sends how precise the times are (`time`: `day`, `minute` or `second`), which the legend shows.
+- **A pie chart.** uPlot draws x against y and has no pie, so the server draws a pie chart as
+  an SVG, from the slices' places that the core computes, and the page loads no script for it.
+  A slice's arcs go in two halves: one arc from a point to itself draws nothing, so a slice of
+  a whole turn needs two. Its colors are the theme's CSS variables, in the order of the
+  series of `charts.js`. Its Save Image is a `GET` form that names the format: `charts.js`,
+  which makes a chart's link follow its select, loads only for a uPlot chart.
+- **A heatmap.** uPlot draws no cells. `charts.js` gives it the ends of the columns and of
+  the rows as data, which the scales fit exactly, and paints the cells in a draw hook, in the
+  colors that the server sends (`HeatmapView.cell_colors`). With `show_values`, the server also
+  sends each value's color (`inks`), and the script writes a value only where it fits its
+  cell: only the page knows the cell's size in pixels. The server sends every value's text,
+  also when the cells write none: the legend shows the hovered cell's, which `cellAt` finds as
+  `HeatmapGrid.cell_at` does. A swap keeps the region: the core clears it as the cells' edges
+  change (`_fit_new_cells`). A click
+  posts its point in the axes' values, and the server finds the cell.
+
+## Maps, the text editor, and notifications
+
+- **A map's points.** The server computes each point's color (`map_marks`), as it does a
+  heatmap's cells, and sends `null` in place of the colors, the radii or the texts when all the
+  points share the default: a map without data sends only the coordinates. deck.gl writes the
+  hovered point's text as its tooltip's `text`, never as HTML. The legend is HTML under the
+  canvas, as a `ColorLegendView` is.
+- **A text editor's Copy all and Save.** `page.js` copies the `<textarea>`'s value, and saves
+  it as a file made in the page (a `Blob` URL with the `download` name of `export_filename`),
+  not by a route of the server. The field posts an edit after a pause, or as it loses the
+  focus: a click on Save fires that post, which a download from the server could overtake.
+  The `Blob` URL is a top-level download, not a fetch, so the page's policy allows it.
+- **A text editor's colors.** The `<textarea>`'s own text is transparent, over a `<pre>` that shows
+  the text: a `<textarea>` can't color its text or highlight a search's matches, which the Custom
+  Highlight API draws in the `<pre>`. Both have the same font, line height and padding, and
+  `page.js` gives the `<pre>` the field's scrolling. Typing writes the new text in the `<pre>` at
+  once, plain. The answer to an edit's post brings the `<pre>` alone, colored for the text posted
+  (`WebTextEditorRenderer.dispatch`), never the field. `page.js` keeps it only while its text is the
+  field's: the answer to an older edit is replaced by the plain text, until the next answer. The
+  numbers of the lines are a third `<pre>`, at the left. Each line of the text under the field, and
+  each number, is a block: in a narrow frame, where the field and that text wrap at the same places,
+  `page.js` gives each number its line's height, again when the field's size changes (a
+  `ResizeObserver`) and after each swap. The renderer keeps the colored lines of the last text it
+  rendered: a page load colors them again only for another text, language, or read-only state, as a
+  read-only text of 1 MB takes about 2 s.
+- **A text editor's Tab.** `page.js` inserts the spaces with `document.execCommand`, so that
+  the browser's undo takes them back and the field posts them as it posts typing. Escape, then
+  Tab, lets the browser move the focus, so that the keyboard can leave the field.
+- **The system's notifications.** The notification bar carries what `page.js` needs as data
+  attributes: the number, title and text of the last message for the system (number 0 if none), the
+  permission the server knows, and a count of the app's asks. The bar keeps that message after it
+  clears its own: an information goes after 5 s, and a tab behind can poll once a minute. `page.js`
+  keeps the last number and count that it saw, from the page's load: a new number shows the
+  browser's notification if the tab isn't in front, and a new count asks the permission. Between two
+  answers, only the last message counts. A reload shows and asks nothing again, and so does a woken
+  session's page, which reloads ([`page_tag`](web-sessions.md)). The ask runs as the answer to the
+  click's post arrives: a browser can ask only within a short time of a click, so a slow callback
+  may ask nothing, and the permission stays `ASK`. The page posts the permission to the bar's widget
+  route at its load and after an ask, only when it differs from the server's. It doesn't watch the
+  permission's `change` event: headless Chromium fires none, so no test could check it, and the next
+  load reports the change.
+
+## Listeners, tables, and types
+
+- **The order of the listeners.** Listeners of one event and phase run in the order they were
+  added, and `tables.js` adds its after all of `page.js`'s. `page.js`'s captured Enter
+  dispatches `activate`, which selects a row, before `tables.js` activates it. A cell's Escape is
+  captured: else the sidebar's Escape in `page.js` would first move the focus, and the cell
+  would post the text typed.
+- **A row opened from an older page.** A click selects its row before `tables.js` posts the
+  row's opening, and a selection's callback can give the table new rows meanwhile. The row's
+  index, or its position in a large table, then names another row. Each table's `<tbody>`
+  carries the version of its rows (`data-version`), which the renderer counts up with each new
+  `rows` or order, and the opening posts it. The server opens the row selected when the version
+  posted is older: the selection follows its row. A double click posts the version that its
+  first click saw. When that click's answer gives new rows before the second click, the second
+  click lands on another row: `tables.js` stops it on `window`, before `page.js`'s listener on
+  the document posts its selection.
+- **Types without Node.** The scripts carry JSDoc types. `make js-check` checks them with
+  TypeScript's compiler, a binary, in strict mode, with `noUncheckedIndexedAccess`: an element read
+  from an array or a map may be missing (`js/tsconfig.json`). `js/composeui.d.ts` declares the
+  globals, the JSON of a chart and of a map, and the events of htmx; `make web-deps` downloads the
+  declarations of htmx and uPlot beside it. The bundles of deck.gl and vtk.js have none: their
+  classes are unchecked. A JSDoc cast, such as of `event.target`, is not checked: it says what the
+  page holds.

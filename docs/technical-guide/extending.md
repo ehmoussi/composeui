@@ -68,11 +68,11 @@ ComposeUI adds a widget.
    widget's element, and is in the address that its events post to: write it with letters, digits,
    hyphens and underscores, such as `"gauge"`.
 
-   The session frees a web renderer when the user leaves its page for enough other pages, and
-   makes a new one from the view when the page shows again
-   ([Pages freed and built again](web-backend.md#pages-freed-and-built-again)). So keep what the
-   widget shows in the view. When the renderer holds something that the view doesn't, return it
-   from `kept_state`, and take it back in `restore_state`. Do it in these cases only:
+   The session frees a web renderer when the user leaves its page for enough other pages, and makes
+   a new one from the view when the page shows again
+   ([Pages freed and built again](web-pages-and-header.md#pages-freed-and-built-again)). So keep
+   what the widget shows in the view. When the renderer holds something that the view doesn't,
+   return it from `kept_state`, and take it back in `restore_state`. Do it in these cases only:
 
    - **The user would lose it,** such as a text being written or a list being browsed.
    - **The browser keeps something by it,** such as the number of a chart's region.

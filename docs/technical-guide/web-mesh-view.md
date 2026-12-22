@@ -1,0 +1,146 @@
+# The mesh view on the web
+
+A `MeshView` is the largest thing that the page draws: its surface can be megabytes. The
+renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
+[Design of the web backend](web-backend.md#requests-and-updates) explains.
+
+- **The core makes the surface.** `mesh_surfaces` in `core/_views/meshes.py` turns sets of
+  cells into triangles, the faces' edges without the diagonals of split quads, and the line
+  cells. It keeps the faces that one cell of the set has, as VTK's `vtkDataSetSurfaceFilter`
+  does on Qt, and sorts two keys per face to find the shared ones (`np.unique` on rows took
+  three times as long). The renderer makes a part per shown group, then one for the other cells.
+- **One face at each place of a 2D cell.** A MED mesh holds its 3D cells and the 2D cells of their
+  skin. Two faces of the same points flicker: the graphics card draws one or the other at each
+  pixel. `own_places` keeps the 2D cell, so that a group of faces keeps its color, and Qt calls it
+  on the surfaces that VTK finds (`_draw_own_places` in `qmesh.py`), which are faster to make.
+  The surface keeps two cells per face, the 2D cell and the 3D cell under it. A field's value is
+  the 3D cell's, or the 2D cell's where it is NaN (`first_values`). So the geometry doesn't
+  depend on the field, and a change of field sends no surface. The other cells' part is apart:
+  the groups' faces come forward of it (see "Depth offsets"). `_GEOMETRY_FORMAT` is in the
+  geometry's version: raise it when the same mesh gives other surfaces, as a browser keeps the
+  old ones.
+- **The fragment holds the look, the route the geometry.** The element's `data-mesh` JSON holds
+  the parts' colors in both themes, their opacity and edges, the view's own camera or the fit,
+  and the geometry's version: a hash of the mesh's `digest`, `shown_groups` and
+  `other_cells`. A change of edges, camera, title or height sends this JSON alone.
+  `GET /_composeui/widget/{id}/mesh?version=...` gives the geometry, as `picture` gives an
+  image: the session's lock guards the lookup and the read of the view, and the surface is
+  made outside it, in the thread pool. A wrong version, another kind of widget, or no session
+  answers 404. Its address names its content, so the browser keeps it (`private`, `immutable`).
+- **Binary, not JSON.** The body is a JSON header's length and the header, then the points as
+  little-endian float32, then each part's triangles, the cell of each triangle, the edges and
+  the segments as uint32, each on 4 bytes, so that the script reads typed arrays in place.
+  The gzip of the responses applies. The renderer keeps the last geometry, by its version: a
+  page load, or a second tab, doesn't make it again. It makes one geometry at a time, so a
+  request that arrives while the geometry is made waits for it, such as the field's request
+  that the page sends at the same time.
+- **One render window per widget, across swaps.** A swap of the fragment brings a new
+  element: `meshes.js` moves the old element's canvas into it, applies the new JSON, and
+  fetches the geometry only when its version changed. An answer for a version that the page
+  no longer shows is dropped, also once the mesh is gone (`mesh=None`). A failed fetch ends
+  the element's `aria-busy`; later changes of the page ask again, until five fetches failed.
+  When the widget leaves the page, the script deletes its render window and frees its WebGL
+  context at once: a browser keeps about 16.
+- **A field apart from the geometry.** The core makes a field's positions on its scale, from 0
+  to 1 (`field_coloring`): the magnitude or the component, the range, and NaN for no value. The
+  JSON holds the scale's `table(256)` and the field's version: a hash of the geometry's version,
+  the digest of the field shown (`MeshField.digest`), the field's name, the component shown,
+  and the range. A field's digest is made the first time it shows, so a mesh's other fields
+  are never read. The mesh's `digest` leaves the fields out, so a change of field sends no
+  surface.
+- **The field's route.** `GET /_composeui/widget/{id}/mesh-field?version=...` gives the
+  positions as float32, one per point of the geometry, or one per triangle, then per segment,
+  of each part, in the geometry's order. A field on the cells' corners gives 3 per triangle,
+  then 2 per segment: each one's cell's value at its point, which `corner_numbers` finds. The
+  geometry keeps where each part's triangles and segments are in its body, and reads them
+  back, rather than keep them twice. The session's lock and the cache headers are those of
+  the geometry's route. The renderer keeps the coloring, and picks the positions from it again
+  at each request. A change of the scale's colors keeps the positions and their version.
+- **The field on the page.** `meshes.js` fetches the positions when the field's version
+  changes. It draws them once both the field and the geometry are at the JSON's versions,
+  whichever arrives first. The parts of the groups, or the whole mesh, map them through a
+  lookup table, interpolated before the mapping, as on Qt. The part of the other cells keeps
+  its grey. For a field on the cells' corners, the script gives each colored part's faces and
+  lines points of their own, a copy of the geometry's at each corner, moved with them by a
+  deformation: two faces that share a point show their own values there. Qt does the same
+  with the surface that VTK finds (`_own_corners` in `qmesh.py`). The edges keep the shared
+  points. The script sets the positions on the actors again only when the geometry, the
+  field, the scale's table or the theme changes: vtk.js sends them to the GPU again, and a
+  swap such as a camera's answer changes none of them. The legend is HTML under the canvas,
+  made by the same function as a `ColorLegendView`'s.
+- **A deformation apart from the geometry and the field.** The core gives how far the field named
+  by `deformation` moves each point (`mesh_displacement`), and the renderer keeps it at its mesh
+  and field (`MeshDisplacements`). The JSON holds the scale and the deformation's version: a
+  hash of the geometry's version and the digest of the field. The scale is not in the version.
+  `GET /_composeui/widget/{id}/mesh-deformation?version=...` gives float32 x, y and z per point
+  of the geometry, in its order, with the session's lock and the cache headers of the geometry's
+  route. `meshes.js` keeps the geometry's points apart, and gives the parts the points moved by
+  the displacement times the scale, once the geometry and the deformation are at the JSON's
+  versions. It moves them again only when one of the two versions or the scale changes, so a
+  swap such as a camera's answer moves nothing. The fit is of the points moved, which the server
+  computes at each change of the scale: about 20 ms for a million points, and 45 ms for groups
+  shown alone. The page shows it at once, also while the displacements of a new deformation are
+  on their way, or when they can't be fetched.
+- **The user's camera.** `meshes.js` posts the camera once a move ends, after a pause
+  (`camera` event). The server sets it inside `stop_refresh()` and emits `camera_changed`, so
+  the page gets no fragment back. A camera in the JSON that differs from the one the script
+  last set or moved is the app's: the script shows it and posts nothing. Until a move's post
+  is answered, the server's camera is older than the user's: a swap in that time, such as of
+  a new description, keeps the user's camera, which the post then sets. A disabled view drops
+  the post, so its swaps show the server's camera. vtk.js's own keys
+  (wireframe, reset) are off: they would change the view without the server knowing.
+- **The fit, at the canvas's width.** For a camera of `None` or a `CameraPreset`, the JSON holds
+  a fit (`MeshFit`) in place of a camera: the side, the focal point, and for each corner of the
+  box of the cells drawn, how far it stands toward the camera and the distances past it that fit
+  it in the width and the height. Only the distance depends on the canvas's width, which the
+  server doesn't know, and which differs between two tabs of a session. `meshes.js` takes the
+  largest of `toward + max(width / aspect, height)`, as `MeshFit.camera` does on Qt: the Python
+  code does the geometry, the script one line. It fits again at each size that the
+  `ResizeObserver` reports, until the user moves the camera: a drag stops it from its start, as a
+  key does. The renderer keeps the last fit, by the mesh, the groups, `other_cells`, the
+  preset, the displacement and its scale: the box of a large mesh's groups takes a while, and
+  each change of the view draws the fragment again.
+- **One lamp, as on Qt.** The JSON holds the faces' ambient share and the lamp's place
+  (`MESH_AMBIENT`, `MESH_LIGHT_POSITION`). `meshes.js` removes the light on the camera that
+  vtk.js made at its first draw, which lights the three sides of a box seen from the iso side
+  alike, and adds one camera light. A light left beside it would add to the lamp: the tests
+  compare each side's shade with the lamp's angle, on Qt and in the browser.
+- **The orientation axes, in SVG.** vtk.js has no widget like VTK's
+  `vtkCameraOrientationWidget`, which Qt shows: its `vtkInteractiveOrientationWidget` is a grey
+  cube whose faces it picks in the pointer's moves, in its own time. `meshes.js` draws the axes
+  in an SVG over the canvas instead, from the camera at each of its changes. A click on a dot is
+  a move of the user's, posted as a turn is. A press on the axes captures the pointer: past 3
+  pixels, its moves turn the camera, 2 degrees a pixel (`azimuth`, `elevation`), and its
+  release posts the turn instead of the click. When a swap hides the axes during a drag, the
+  drag ends and posts its turn: the browser sends no event for a removed element, and the next
+  swap would set the server's camera back. The dots are elements of the page, so a test clicks
+  them as a user does. The image draws the canvas alone, so the axes stay out of it.
+- **The image, made by the page.** Save Image needs no route: the server has no WebGL to draw
+  the mesh. `meshes.js` paints the parts in the light theme's colors, with edges twice as
+  thick, and vtk.js captures the canvas (`captureImages`, `scale`). The canvas has a pixel per
+  device pixel, so the scale is 2 divided by `devicePixelRatio`: the image has two pixels per
+  page's pixel on any screen, as on Qt, and its texts and edges keep their size in it. The
+  script then paints the page's colors again, and draws the capture under the title and over
+  the legend on a canvas of its own. The JSON holds what the legend needs: its title, the
+  scale's colors and the ticks. The page makes the file's name from the title, as Qt does
+  (`image_name`). The markup holds no file name: it would be a changed copy of the title, and
+  a view's text must show exactly as set (`test_every_view_text_is_escaped`). vtk.js captures
+  at its next draw, which it asks for on a later task. A repaint before then, such as a swap, a
+  field loaded or a change of theme, would put the page's colors in the image. So the script
+  draws at once, and the capture happens in the click's task. The page's colors come back in
+  the promise's callback, before any other event.
+- **Depth offsets.** vtk.js resolves lines on faces with polygon offsets, as VTK does. A
+  group's faces come forward, so that they win over the other cells' faces they lie on, and
+  their edges come forward as much, so that the edges stay in front.
+- **The clipping range before each frame.** vtk.js doesn't reset the camera's clipping range when
+  it renders. The script makes the render window and sets the camera before the geometry comes,
+  so the range is that of an empty scene. A frame with this range has no usable depth: back faces
+  draw over front faces, and hidden edges show through opaque faces. `showGeometry` resets the
+  range after it adds the actors and before `paint` renders. `setCamera` and the keyboard
+  handler also reset it before a frame; vtk.js's interactor style resets it during a mouse move.
+- **The style block of vtk.js.** npm's file starts with a block that adds a `<style>` element,
+  the CSS of vtk.js's own widgets, which the page doesn't use. The page's policy refuses it
+  (`style-src 'self'`), and the browser would log an error at each load, which the browser
+  tests fail on. `make web-deps` removes the block and checks the result's SHA-256, so a
+  change of that block upstream fails there. vtk.js needs no `unsafe-eval`; it holds code
+  that starts workers from `data:` addresses, in modules the page never calls.

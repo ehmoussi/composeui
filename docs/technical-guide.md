@@ -34,19 +34,25 @@ This guide explains how ComposeUI works and how to contribute to it. To build an
   - [The web backend](technical-guide/web-backend.md#the-web-backend)
   - [A button click on the web](technical-guide/web-backend.md#a-button-click-on-the-web)
   - [Requests and updates](technical-guide/web-backend.md#requests-and-updates)
-  - [The page's scripts](technical-guide/web-backend.md#the-pages-scripts)
-  - [The mesh view](technical-guide/web-backend.md#the-mesh-view)
   - [Tables on the web](technical-guide/web-backend.md#tables-on-the-web)
   - [Widget ids](technical-guide/web-backend.md#widget-ids)
-  - [Order and sessions](technical-guide/web-backend.md#order-and-sessions)
-    - [Reloaded pages](technical-guide/web-backend.md#reloaded-pages)
-    - [Cookies and the browser](technical-guide/web-backend.md#cookies-and-the-browser)
-    - [The user and Log out](technical-guide/web-backend.md#the-user-and-log-out)
-    - [Sessions on disk](technical-guide/web-backend.md#sessions-on-disk)
-  - [Pages, tabs, and dialogs](technical-guide/web-backend.md#pages-tabs-and-dialogs)
-    - [Pages freed and built again](technical-guide/web-backend.md#pages-freed-and-built-again)
-  - [The header, icons, and images](technical-guide/web-backend.md#the-header-icons-and-images)
   - [Testing the web backend](technical-guide/web-backend.md#testing-the-web-backend)
+  - [More about the web backend](technical-guide/web-backend.md#more-about-the-web-backend)
+- [Sessions on the web](technical-guide/web-sessions.md)
+  - [Reloaded pages](technical-guide/web-sessions.md#reloaded-pages)
+  - [Cookies and the browser](technical-guide/web-sessions.md#cookies-and-the-browser)
+  - [The user and Log out](technical-guide/web-sessions.md#the-user-and-log-out)
+  - [Sessions on disk](technical-guide/web-sessions.md#sessions-on-disk)
+- [The page's scripts](technical-guide/web-scripts.md)
+  - [How the scripts load](technical-guide/web-scripts.md#how-the-scripts-load)
+  - [Charts](technical-guide/web-scripts.md#charts)
+  - [Maps, the text editor, and notifications](technical-guide/web-scripts.md#maps-the-text-editor-and-notifications)
+  - [Listeners, tables, and types](technical-guide/web-scripts.md#listeners-tables-and-types)
+- [The mesh view on the web](technical-guide/web-mesh-view.md)
+- [Pages, dialogs, and the header on the web](technical-guide/web-pages-and-header.md)
+  - [Pages, tabs, and dialogs](technical-guide/web-pages-and-header.md#pages-tabs-and-dialogs)
+    - [Pages freed and built again](technical-guide/web-pages-and-header.md#pages-freed-and-built-again)
+  - [The header, icons, and images](technical-guide/web-pages-and-header.md#the-header-icons-and-images)
 - [File transfers on the web](technical-guide/web-file-transfers.md)
   - <a id="uploads-and-open" name="uploads-and-open"></a>
     [Uploads and Open](technical-guide/web-file-transfers.md#uploads-and-open)
@@ -92,6 +98,10 @@ This guide explains how ComposeUI works and how to contribute to it. To build an
 
 technical-guide/architecture
 technical-guide/web-backend
+technical-guide/web-sessions
+technical-guide/web-scripts
+technical-guide/web-mesh-view
+technical-guide/web-pages-and-header
 technical-guide/web-file-transfers
 technical-guide/reloading
 technical-guide/extending

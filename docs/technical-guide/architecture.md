@@ -64,12 +64,12 @@ import. On Python 3.9, the app imports them when it starts.
   [Add a widget from another package](extending.md#add-a-widget-from-another-package)). When no
   package registers the key either, it returns `None` and logs a warning once per backend
   and key. The backend leaves the view out.
-- A renderer for the `"router"` or `"tabs"` key can set `renders_on_demand = True`.
-  `Router` and `TabView` read this flag with `renders_on_demand(renderer_type, key)`.
-  With this flag, the backend waits until a page or tab is first shown to render its content.
-  Its navigation entry and dialogs are available before then.
-  Qt and the web use this mode. Textual renders the content of every page and tab up front.
-  See [Pages, tabs, and dialogs](web-backend.md#pages-tabs-and-dialogs) for the web backend.
+- A renderer for the `"router"` or `"tabs"` key can set `renders_on_demand = True`. `Router` and
+  `TabView` read this flag with `renders_on_demand(renderer_type, key)`. With this flag, the backend
+  waits until a page or tab is first shown to render its content. Its navigation entry and dialogs
+  are available before then. Qt and the web use this mode. Textual renders the content of every page
+  and tab up front. See [Pages, tabs, and dialogs](web-pages-and-header.md#pages-tabs-and-dialogs)
+  for the web backend.
 
 The three backends register the same keys, except for maps and meshes, which Textual omits.
 `test_every_backend_registers_the_same_renderer_keys_except_graphical_views` checks this contract.
