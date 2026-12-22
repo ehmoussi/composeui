@@ -1221,6 +1221,88 @@ def test_a_time_axis_has_at_most_its_count_of_ticks_within_its_range(
     assert len(labels) == len(ticks)
 
 
+@pytest.mark.parametrize(
+    ("low", "high", "count", "is_log", "texts"),
+    [
+        pytest.param(1e-8, 1, 8, True, ["1e-8", "1e-6", "1e-4", "0.01", "1"], id="log: powers"),
+        pytest.param(2, 5, 8, True, ["2", "3", "4", "5"], id="log: digits"),
+        pytest.param(0.3, 3, 8, True, ["0.5", "1", "2"], id="log: 1, 2 and 5"),
+        pytest.param(1e-7, 1, 4, True, ["1e-6", "1e-4", "0.01", "1"], id="log: every 2 powers"),
+        pytest.param(4.5, 6.5, 8, True, ["4.5", "5", "5.5", "6", "6.5"], id="log: 2 digits"),
+        pytest.param(0, 1, 5, True, [], id="log: from 0"),
+        pytest.param(1, 10, 3, True, ["1", "10"], id="log: powers, as even steps are no more"),
+        pytest.param(
+            1.201e-5,
+            1.209e-5,
+            6,
+            True,
+            ["1.202e-5", "1.204e-5", "1.206e-5", "1.208e-5"],
+            id="log: narrow",
+        ),
+        pytest.param(0, 1, 6, False, ["0", "0.2", "0.4", "0.6", "0.8", "1"], id="linear"),
+        pytest.param(
+            0,
+            4e11,
+            5,
+            False,
+            ["0", "100,000,000,000", "200,000,000,000", "300,000,000,000", "400,000,000,000"],
+            id="linear: large, in full",
+        ),
+        pytest.param(
+            0, 4e12, 5, False, ["0", "1e12", "2e12", "3e12", "4e12"], id="linear: all powers"
+        ),
+        pytest.param(0, 1e-8, 3, False, ["0", "5e-9", "1e-8"], id="linear: small"),
+        pytest.param(0.101, 0.149, 3, False, ["0.12", "0.14"], id="narrower than a step"),
+        pytest.param(5e-324, 2e-323, 3, False, [], id="narrower than a float's steps"),
+        pytest.param(1.0000000000001, 1.0000000000002, 3, False, [], id="narrower than 12 digits"),
+    ],
+)
+def test_a_number_axis_has_round_ticks_written_as_the_web_writes_them(
+    low: float, high: float, count: int, *, is_log: bool, texts: list[str]
+) -> None:
+    ticks = ChartView.number_ticks(low, high, count, is_log=is_log)
+
+    assert ChartView.number_texts(ticks, is_log=is_log) == texts
+
+
+def test_a_linear_axis_writes_its_small_numbers_in_full_beside_larger_ones() -> None:
+    texts = ChartView.number_texts([0, 0.00005, 0.001], is_log=False)
+
+    assert texts == ["0", "0.00005", "0.001"]  # not 5e-05, as Python's "g" writes it
+
+
+@given(
+    mantissa=st.sampled_from([1, 1.2, 1.201, 2, 3.5, 5, 9.99, -1, -2.5, -9.99]),
+    exponent=st.integers(-299, 300),
+    width=st.sampled_from([1e-9, 1e-3, 0.04, 0.5, 1, 3, 10, 1e3, 1e9]),
+    count=st.integers(0, 12),
+    is_log=st.booleans(),
+)
+@example(mantissa=1.01, exponent=-1, width=0.47, count=3, is_log=False)
+# no tick at 2 steps, 3 at the finer one: 0.024, 0.024002 and 0.024004
+@example(mantissa=2.4, exponent=-2, width=2e-4, count=2, is_log=False)
+# narrower than its numbers' rounding: 1 once, not 4 times
+@example(mantissa=1, exponent=0, width=1e-14, count=4, is_log=False)
+# past the largest float: no ticks, not an overflow
+@example(mantissa=9.99, exponent=300, width=1e9, count=3, is_log=False)
+def test_a_number_axis_has_at_most_its_count_of_ticks_that_its_texts_tell(
+    mantissa: float, exponent: int, width: float, count: int, *, is_log: bool
+) -> None:
+    # a log axis' numbers are above 0
+    low = (abs(mantissa) if is_log else mantissa) * 10.0**exponent
+    high = low + abs(low) * width
+
+    ticks = ChartView.number_ticks(low, high, count, is_log=is_log)
+
+    assert len(ticks) <= max(count, 2)
+    assert all(low <= tick <= high for tick in ticks)
+    assert ticks == sorted(set(ticks))
+    # a range that a float holds, wider than the ticks' rounding, has a tick
+    assert len(ticks) > 0 or not math.isfinite(high)
+    texts = ChartView.number_texts(ticks, is_log=is_log)
+    assert [float(text.replace(",", "")) for text in texts] == ticks
+
+
 def test_a_study_saves_its_charts_series(tmp_path: Path) -> None:
     view = PipeChartMainView()
     view.add_curve()

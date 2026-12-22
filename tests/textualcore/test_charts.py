@@ -22,6 +22,7 @@ from composeui.core.view import (
     AnySeries,
     Axis,
     BarMode,
+    BarSeries,
     ChartRegion,
     HeatmapGrid,
     HeatmapView,
@@ -101,6 +102,8 @@ class _PlotMonitor(Protocol):
     #: by the y axis' side: the ticks given, and their labels
     yticks: list[list[float] | None]
     ylabels: list[list[str] | None]
+    #: by the x axis' side: the bottom's, then the top's
+    xlabels: list[list[str] | None]
     #: each text drawn, such as a reference line's label
     text: list[str]
     hcoord: list[list[float]]
@@ -667,8 +670,142 @@ async def test_a_log_axis_plots_what_it_can_show() -> None:
         assert list(plotted.x[0]) == [0, 1, 2]  # 1, 10 and 100, as their logs: no x of 0
         assert math.isnan(plotted.y[0][0])  # a y of -1: a gap
         text = energy.render().plain  # type: ignore[union-attr]
-        assert "1000" in text  # its axis, log from 10
+        assert "1,000" in text  # its axis, log from 10, its numbers in full
         assert _plot_monitor(energy).yscale[0] == "log"
+
+
+@pytest.mark.asyncio
+async def test_a_number_axis_has_round_ticks_written_in_full() -> None:
+    view = ChartPagesMainView()
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+    page = view.router.chart
+    assert isinstance(page.chart.renderer, TextualWidgetRenderer)
+    chart = page.chart.renderer.widget
+    assert isinstance(chart, ComposeChart)
+
+    async with app.run_test(size=(120, 60)) as pilot:
+        view.router.current_route = "chart"
+        page.chart.reference_lines = []
+        page.chart.series = [Series.line("Residual", [1e-8, 1e-4, 1], [0, 0.35, 1])]
+        page.chart.x = attrs.evolve(page.chart.x, scale=Scale.LOG)
+        await pilot.pause()
+        lines = chart.render().plain.splitlines()  # type: ignore[union-attr]
+        # plotext's own: even parts, such as 0.83, and 1e-8 as 0.0000000
+        # as many as the chart's size leaves room for
+        left = [line.split("┤")[0].strip() for line in lines if "┤" in line]
+        assert (left[0], left[-1]) == ("1", "0")
+        assert set(left[1:-1]) <= {"0.2", "0.4", "0.5", "0.6", "0.8"}
+        bottom = lines[next(index for index, line in enumerate(lines) if "└" in line) + 1].split()
+        assert (bottom[0], bottom[-1]) == ("1e-8", "1")
+        assert set(bottom) <= {"1e-8", "1e-7", "1e-6", "1e-5", "1e-4", "0.001", "0.01", "0.1", "1"}
+
+
+@pytest.mark.parametrize(
+    ("series", "y", "lines", "labels"),
+    [
+        pytest.param(
+            [
+                Series.line("Rate", [0, 1], [0, 1]),
+                Series.line("Count", [0, 1], [1, 1000], on_y2=True),
+            ],
+            Axis(),
+            [],
+            {"right": ["200", "400", "600", "800", "1,000"]},
+            id="a second y axis",
+        ),
+        pytest.param(
+            [Series.line("Residual", [0, 1], [1e-8, 1e-2])],
+            Axis(scale=Scale.LOG, minimum=1e-6, maximum=1),
+            [],
+            {"left": ["1e-6", "1e-5", "1e-4", "0.001", "0.01", "0.1", "1"]},
+            id="the app's bounds",
+        ),
+        pytest.param(
+            [Series.line("Rate", [3], [7])],
+            Axis(),
+            [],
+            {"left": ["4", "5", "6", "7", "8", "9", "10"]},
+            id="a lone value, plotext's 3.5 to 10.5",
+        ),
+        pytest.param(
+            [Series.line("Rate", [3], [-7])],
+            Axis(),
+            [],
+            {"left": ["-10", "-9", "-8", "-7", "-6", "-5", "-4"]},
+            id="a lone value under 0, plotext's -3.5 to -10.5",
+        ),
+        pytest.param(
+            [Series.line("Rate", [3], [0])],
+            Axis(),
+            [],
+            {"left": ["-1", "-0.5", "0", "0.5", "1"]},
+            id="a lone 0, plotext's -1 to 1",
+        ),
+        pytest.param(
+            [Series.line("Residual", [1, 2], [0.5, 0.5])],
+            Axis(scale=Scale.LOG),
+            [],
+            {"left": ["0.4", "0.5", "0.6", "0.7"]},
+            id="a log value under 1, plotext's log 0.75 to 0.25 times",
+        ),
+        pytest.param(
+            [Series.line("Rate", [0, 1], [0, 1])],
+            Axis(),
+            [ReferenceLine(5, vertical=True)],
+            {"bottom": ["0", "0.5", "1", "1.5", "2", "2.5", "3", "3.5", "4", "4.5", "5"]},
+            id="a vertical line past the series",
+        ),
+        pytest.param(
+            [Series.line("Rate", [0, 1], [0, 1])],
+            Axis(),
+            [ReferenceLine(5)],
+            {"left": ["0", "1", "2", "3", "4", "5"]},
+            id="a line past the series",
+        ),
+        pytest.param(
+            [Series.bars("Size", [2e-9, 1e-8], x=[1, 2])],
+            Axis(),
+            [],
+            {"bottom": ["0", "2e-9", "4e-9", "6e-9", "8e-9", "1e-8"]},
+            id="horizontal bars",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_each_number_axis_ticks_the_range_that_plotext_draws(
+    series: list[AnySeries], y: Axis, lines: list[ReferenceLine], labels: dict[str, list[str]]
+) -> None:
+    view = ChartPagesMainView()
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+    page = view.router.chart
+    assert isinstance(page.chart.renderer, TextualWidgetRenderer)
+    chart = page.chart.renderer.widget
+    assert isinstance(chart, ComposeChart)
+
+    async with app.run_test(size=(120, 60)) as pilot:
+        view.router.current_route = "chart"
+        page.chart.reference_lines = lines
+        page.chart.y = y
+        page.chart.series = series
+        page.chart.horizontal = any(isinstance(item, BarSeries) for item in series)
+        await pilot.pause()
+        chart.render()  # plotext's figure of the view now, not of the last paint
+        plotted = _plot_monitor(chart)
+        shown = {
+            "left": plotted.ylabels[0],
+            "right": plotted.ylabels[1],
+            "bottom": plotted.xlabels[0],
+        }
+        # in any order: plotext sorts them as it draws
+        assert {side: set(shown[side] or []) for side in labels} == {
+            side: set(texts) for side, texts in labels.items()
+        }
 
 
 @pytest.mark.parametrize(
