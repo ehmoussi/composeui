@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 import pytest
 from typing_extensions import override
 
+import composeui as cui
 from composeui.core.application import ModelApplication
 from composeui.core.jobs import Job, JobCanceledError
 from composeui.core.model import RefusedError
@@ -98,6 +99,27 @@ def test_pickups_load_progress_table_and_hourly_chart(app: App) -> None:
     ]
     assert page.pickups_chart.is_visible
     assert page.pickups_map.is_visible
+
+
+def test_an_opened_study_shows_the_pickups_of_its_hour(app: App, tmp_path: Path) -> None:
+    app.main_view.jobs.wait()
+    app.main_view.filters.hour.value = 13
+    app.main_view.filters.show_raw_data.is_checked = True
+    path = tmp_path / "afternoon.uber"
+    cui.save_study(app.main_view, app.model, path)
+    reopened = _app()
+    try:
+        cui.open_study(reopened.main_view, reopened.model, path)
+        reopened.main_view.jobs.wait()
+
+        page = reopened.main_view
+        assert page.filters.hour.value == 13
+        assert page.filters.show_raw_data.is_checked
+        # the study holds no row: the session reads those of 13:00 from the shared database
+        assert page.pickups_map.points == [MapPoint(latitude=40.8, longitude=-73.8)]
+        assert [line.value for line in page.pickups_chart.reference_lines] == [13]
+    finally:
+        reopened.model.close()
 
 
 def test_an_hour_whose_points_can_t_be_read_says_why_over_an_empty_map(

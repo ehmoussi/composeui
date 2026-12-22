@@ -241,6 +241,9 @@ backends' modules included, can change in any release without an entry here.
   The earthquakes application and `uberpickups.py` replace `largetable.py`: a table of a million
   rows, sorted and filtered as the user asks, and a SQLite database of a million rows that every
   session shares.
+- The Uber pickups example runs from a copy of its script, with `uv run uberpickups.py`, as the new
+  examples do. It saves its studies as `.uber` files: Open no longer offers a study saved as
+  `.streamlit`. Rename such a study to `.uber`.
 - **Breaking:** `DataFrameSource.ordered_ids` gives positions, and the ids of an integer
   `id_column` without nulls, in an `array` of 64-bit integers, as `SqliteSource.ordered_ids`
   does, and other ids in a list. With NumPy installed, a new frame of a million rows shows in a

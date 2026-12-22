@@ -1,7 +1,21 @@
-"""Explore NYC pickups with hourly counts and a sampled map, based on Streamlit's tutorial.
+# /// script
+# requires-python = ">=3.9"
+# dependencies = ["attrs", "composeui[web]>=0.5", "typing-extensions>=4.12"]
+#
+# [tool.uv.sources.composeui]
+# git = "https://github.com/ehmoussi/composeui.git"
+# rev = "4e389447c1207f938dcfd62661ee19f14ca99d90"
+# ///
+"""Explore the Uber pickups of New York City by hour: their count, a map, and the rows.
 
-The pickups are read once from their CSV file into a SQLite database that every session
-shares, read-only (`shared`): on the web, the users don't each download and store them.
+Run ``uv run uberpickups.py`` for the web. For Qt and Textual, run
+``uv run --with "composeui[pyside6]" uberpickups.py --backend qt`` or
+``uv run --with "composeui[tui]" uberpickups.py --backend textual`` (no map on Textual).
+
+The first session downloads the 1,028,136 pickups of September 2014 from their CSV file into a
+SQLite database that every session shares, read-only: on the web, the users don't each download
+and store them. The data and the app come from Streamlit's tutorial
+(https://docs.streamlit.io/get-started/tutorials/create-an-app).
 """
 
 from __future__ import annotations
@@ -9,60 +23,28 @@ from __future__ import annotations
 import contextlib
 import json
 from datetime import datetime
-from typing import TYPE_CHECKING
 
 import attrs
 from typing_extensions import override
 
-from composeui.core.application import run
-from composeui.core.dashboard import DashboardView, bar_chart
-from composeui.core.reactivity import reactive
-from composeui.core.sqlitemodel import (
-    CSVSqliteTable,
-    DatabaseModel,
-    SqliteDatabase,
-    SqliteSource,
-    csv_field,
-    define_csv_row,
-    shared,
-    table,
-)
-from composeui.core.view import (
-    OMIT,
-    Axis,
-    ChartView,
-    CheckBoxView,
-    FormSliderView,
-    LabelView,
-    MapPoint,
-    MapView,
-    ReferenceLine,
-    Series,
-    SidebarView,
-    SourceTableView,
-    child,
-    define_view,
-)
-
-if TYPE_CHECKING:
-    from composeui.core.jobs import Job
+import composeui as cui
 
 
-@define_csv_row
+@cui.define_csv_row
 class UberPickup:
-    date_time: datetime = csv_field(name="Date/Time", date_format="%m/%d/%Y %H:%M:%S")
-    lat: float = csv_field(
+    date_time: datetime = cui.csv_field(name="Date/Time", date_format="%m/%d/%Y %H:%M:%S")
+    lat: float = cui.csv_field(
         name="Lat",
         validator=attrs.validators.and_(attrs.validators.ge(-90), attrs.validators.le(90)),
     )
-    lon: float = csv_field(
+    lon: float = cui.csv_field(
         name="Lon",
         validator=attrs.validators.and_(attrs.validators.ge(-180), attrs.validators.le(180)),
     )
-    base: str = csv_field(name="Base")
+    base: str = cui.csv_field(name="Base")
 
 
-class UberPickupsTable(CSVSqliteTable, row_type=UberPickup, name="uber_data"):
+class UberPickupsTable(cui.CSVSqliteTable, row_type=UberPickup, name="uber_data"):
     # the queries below filter on this same expression: without it, each reads every row
     indexes = """--sql
     CREATE INDEX uber_data_hour ON uber_data(CAST(strftime('%H', date_time) AS INTEGER));
@@ -85,14 +67,14 @@ class UberPickupsTable(CSVSqliteTable, row_type=UberPickup, name="uber_data"):
                     pickups[hour] = count
             return pickups
 
-    def source_at(self, at_hour: int) -> SqliteSource:
+    def source_at(self, at_hour: int) -> cui.SqliteSource:
         """Get a source of the rows picked up during the hour `at_hour`."""
         # a source's query takes no parameter: the hour goes in it as an int
         hour = f"CAST(strftime('%H', date_time) AS INTEGER) = {int(at_hour)}"
         query = f"SELECT rowid AS rowid, * FROM uber_data WHERE {hour}"  # noqa: S608 (an int)
-        return SqliteSource(self, query, id_column="rowid", columns=self.source().columns)
+        return cui.SqliteSource(self, query, id_column="rowid", columns=self.source().columns)
 
-    def pickup_points(self, at_hour: int) -> list[MapPoint]:
+    def pickup_points(self, at_hour: int) -> list[cui.MapPoint]:
         with self.connection() as db:
             count = db.execute(
                 """--sql
@@ -117,17 +99,17 @@ class UberPickupsTable(CSVSqliteTable, row_type=UberPickup, name="uber_data"):
                 """,
                 {"stride": stride, "at_hour": at_hour},
             ).fetchone()
-            return [MapPoint(latitude=lat, longitude=lon) for lat, lon in json.loads(points)]
+            return [cui.MapPoint(latitude=lat, longitude=lon) for lat, lon in json.loads(points)]
 
 
 DATA_URL: str = "https://s3-us-west-2.amazonaws.com/streamlit-demo-data/uber-raw-data-sep14.csv.gz"
 
 
-class Pickups(SqliteDatabase):
-    uber_data = table(UberPickupsTable)
+class Pickups(cui.SqliteDatabase):
+    uber_data = cui.table(UberPickupsTable)
 
     @override
-    def fill(self, job: Job[None, int]) -> None:
+    def fill(self, job: cui.Job[None, int]) -> None:
         """Read the rows from the CSV file, once for every session."""
         with contextlib.closing(self.uber_data.fill_from_url(DATA_URL)) as batches:
             for nb_read in batches:
@@ -136,50 +118,54 @@ class Pickups(SqliteDatabase):
                 job.report_progress(nb_read)
 
 
-class UberPickupsModel(DatabaseModel):
-    pickups = shared(Pickups, read_only=True)
+class UberPickupsModel(cui.DatabaseModel):
+    pickups = cui.shared(Pickups, read_only=True)
 
-    def load_pickups(self, job: Job[list[int], int]) -> list[int]:
+    def load_pickups(self, job: cui.Job[list[int], int]) -> list[int]:
         """Wait for the rows, which the first session reads; get the pickups by hour."""
         self.pickups.ready(job)
         return self.pickups.uber_data.pickups_by_hour()
 
-    def load_points(self, _job: Job[list[MapPoint]], at_hour: int) -> list[MapPoint]:
+    def load_points(self, _job: cui.Job[list[cui.MapPoint]], at_hour: int) -> list[cui.MapPoint]:
         return self.pickups.uber_data.pickup_points(at_hour)
 
 
 HOURS = [f"{hour:02d}:00" for hour in range(24)]
 
 
-@define_view
-class PickupFilters(SidebarView):
-    show_raw_data: CheckBoxView = child(CheckBoxView, text="Show raw data")
-    hour: FormSliderView = child(FormSliderView, label="Hour", maximum=23, value=11)
+@cui.define_view
+class PickupFilters(cui.SidebarView):
+    show_raw_data: cui.CheckBoxView = cui.child(cui.CheckBoxView, text="Show raw data")
+    hour: cui.FormSliderView = cui.child(cui.FormSliderView, label="Hour", maximum=23, value=11)
 
 
-@define_view
-class UberPickupsMainView(DashboardView):
+@cui.define_view
+class UberPickupsMainView(cui.DashboardView):
     app_title = "Uber pickups in NYC"
     # a study keeps the hour picked; the rows are the process's
     has_file_menu = True
-    extension = ".streamlit"
+    extension = ".uber"
 
-    filters: PickupFilters = child(PickupFilters, title="Filters")
-    status: LabelView = child(LabelView)
+    filters: PickupFilters = cui.child(PickupFilters, title="Filters")
+    status: cui.LabelView = cui.child(cui.LabelView)
     # the user filters the hour's rows further, e.g. by base
-    table: SourceTableView = child(
-        SourceTableView, filterable_columns=["date_time", "lat", "lon", "base"]
+    table: cui.SourceTableView = cui.child(
+        cui.SourceTableView, filterable_columns=["date_time", "lat", "lon", "base"]
     )
-    pickups_chart: ChartView = bar_chart(
+    pickups_chart: cui.ChartView = cui.bar_chart(
         "Number of pickups by hour",
         HOURS,
-        x=Axis("Hour of day"),
-        y=Axis("Number of pickups"),
+        x=cui.Axis("Hour of day"),
+        y=cui.Axis("Number of pickups"),
         height=400,
     )
     # why the map is empty, after a failure: not for a study to keep
-    map_status: LabelView = attrs.field(factory=LabelView, metadata={OMIT: True})
-    pickups_map: MapView = child(MapView, title="Pickup locations (up to 10,000 sampled pickups)")
+    map_status: cui.LabelView = attrs.field(
+        default=cui.child(cui.LabelView), metadata={cui.OMIT: True}
+    )
+    pickups_map: cui.MapView = cui.child(
+        cui.MapView, title="Pickup locations (up to 10,000 sampled pickups)"
+    )
 
     def connect_model(self, model: UberPickupsModel) -> None:
         self.model = model
@@ -201,21 +187,21 @@ class UberPickupsMainView(DashboardView):
         if not self.loader.is_running:
             self.loader.start()
 
-    @reactive
+    @cui.reactive
     def show_pickups(self) -> None:
-        self.pickups_chart.series = [Series.bars("Pickups", self.loader.result or [])]
+        self.pickups_chart.series = [cui.Series.bars("Pickups", self.loader.result or [])]
 
-    @reactive
+    @cui.reactive
     def show_hour(self) -> None:
         # the hour picked filters the table and the map, and stands out on the chart
         hour = self.filters.hour.value
-        self.pickups_chart.reference_lines = [ReferenceLine(hour, HOURS[hour], vertical=True)]
+        self.pickups_chart.reference_lines = [cui.ReferenceLine(hour, HOURS[hour], vertical=True)]
         if self.loader.has_result:  # the rows are read: the session may query them
             self.table.source = self.model.pickups.uber_data.source_at(hour)
             # a query per hour picked: the latest one shows, however long the previous ones take
             self.points.start_latest(hour)
 
-    @reactive
+    @cui.reactive
     def show_points(self) -> None:
         self.pickups_map.points = self.points.result or []
         error = self.points.error
@@ -224,7 +210,7 @@ class UberPickupsMainView(DashboardView):
 
 
 def main() -> None:
-    run(
+    cui.run(
         UberPickupsMainView,
         build_model=UberPickupsModel,
         setup_model=UberPickupsMainView.connect_model,
