@@ -215,12 +215,12 @@ backends' modules included, can change in any release without an entry here.
   the correlations, and the rows in a table colored by a scale, filtered and exported as CSV.
   Polars reads the files, or pandas with `--engine pandas`, and it runs with uv as a standalone
   script.
-- The old examples that the new ones replace are gone. The web hello form became the first app
-  of the web tests: the Vélib' example shows a `WebApplication` without `run`. The Textual demo
-  became an app of the Textual tests: the heat sink solver example starts on Textual. The
-  earthquakes dashboard and application replace the Kelmarsh wind farm dashboard and study. The
-  earthquakes dashboard also replaces the first dashboard on Uber pickups and its dataframe
-  version, and "A first dashboard" of the user guide now builds a smaller version of it.
+- The examples that the new ones replace are removed. The earthquakes dashboard and application
+  replace `kelmarsh.py` and `kelmarsh_study.py`. The earthquakes dashboard also replaces
+  `uberdashboard.py` and `uberpickupsframe.py`, and "A first dashboard" of the user guide now builds
+  a smaller version of it. The heat sink study replaces `pipesweep.py`, also in the screenshots of
+  the README. The Vélib' example replaces `webhello.py`: it builds a `WebApplication` without `run`.
+  The heat sink solver replaces `textual_demo.py`: it starts on Textual.
 - **Breaking:** `DataFrameSource.ordered_ids` gives positions, and the ids of an integer
   `id_column` without nulls, in an `array` of 64-bit integers, as `SqliteSource.ordered_ids`
   does, and other ids in a list. With NumPy installed, a new frame of a million rows shows in a

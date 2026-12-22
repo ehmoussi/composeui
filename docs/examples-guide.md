@@ -31,7 +31,6 @@ standalone scripts.
 - [Task view](#task-view)
 - [Pipe chart](#pipe-chart)
 - [Pipe catalogue](#pipe-catalogue)
-- [Pipe sweep](#pipe-sweep)
 - [Large table](#large-table)
 - [Uber pickups](#uber-pickups)
 - [Figure viewer](#figure-viewer)
@@ -71,7 +70,6 @@ options, such as `--language` and `-f FILE`.
 | [`taskview.py`](../src/examples/taskview.py) | web | Jobs in threads, metrics, a progress bar, a step chart, an expander, a button and a link in a table's cells, a French translation |
 | [`pipechart.py`](../src/examples/pipechart.py) | qt | Line and scatter charts, a reference line, tabs, a table, check boxes and comboboxes in a table's cells, colored, marked, and disabled cells, cells spanning rows, a header group, row headers |
 | [`pipecatalogue.py`](../src/examples/pipecatalogue.py) | web | A SQLite model, a sidebar, a list of views, a tree, resizable panes, a form dialog, a date input |
-| [`pipesweep.py`](../src/examples/pipesweep.py) | web | A job writing to a SQLite model, a progress bar, a line chart and a table on tabs, a French translation |
 | [`largetable.py`](../src/examples/largetable.py) | qt | A large table of a million rows in SQLite, read as they show, sorted by a click on a header, searched and filtered in its bar, exported as CSV |
 | [`uberpickups.py`](../src/examples/uberpickups.py) | web | A CSV URL loaded once into a SQLite database that the sessions share, reactive methods, a slider in a sidebar that filters a large table and a street map and marks a bar chart |
 | [`figureviewer.py`](../src/examples/figureviewer.py) | web | An image from a file, and a Matplotlib figure that a slider redraws in a task |
@@ -98,7 +96,6 @@ Read the examples in this order. Each one adds a few features to the ones before
 3. [Task view](#task-view): jobs in threads, with their progress.
 4. [Pipe chart](#pipe-chart): charts, tabs, and the widgets in the cells of a table.
 5. [Pipe catalogue](#pipe-catalogue): a SQLite model, with the views that follow it.
-6. [Pipe sweep](#pipe-sweep): a job that writes to a SQLite model.
 
 The other examples each show one topic:
 
@@ -982,44 +979,6 @@ It shows:
 - studies saved as a `.pipes` file with the views and the database. A study saved before
   pipes had an installation date gets the column, empty, when it opens, through a
   migration (`CatalogueDatabase.migrations`).
-
-## Pipe sweep
-
-[`pipesweep.py`](../src/examples/pipesweep.py) sweeps the outer radius of a pipe under
-pressure, and finds the hoop stress in its wall at each radius.
-
-```bash
-uv run python -m examples.pipesweep   # web; or --backend qt, or textual
-```
-
-On Qt:
-
-![The pipe sweep on Qt](images/pipesweep-qt.png)
-
-On Textual:
-
-![The pipe sweep on Textual](images/pipesweep-textual.png)
-
-On the web:
-
-![The pipe sweep on the web](images/pipesweep-web.png)
-
-It shows:
-
-- a [job](user-guide/threads.md) that works in a thread, one
-  radius at a time, and [writes each run](user-guide/sqlite-model.md#write-from-a-job) to the
-  model's database when the run is done. The job never touches a view. The `changed` signal of each
-  write is emitted on the main thread, where the views show the runs written so far. Cancel stops
-  the sweep after the current run.
-- a form that checks the sweep before it starts, such as a wall thinner than the minimum
-  radius.
-- a [progress bar](widgets/basic-widgets.md#progress-bar) of the current sweep, and two
-  [tabs](widgets/tabs-and-panes.md#tabs): a [line chart](widgets/charts.md) of the
-  runs, and a table of them.
-- the File menu, which saves and opens the runs with the views as a `.sweep` file. A study
-  doesn't save the progress bar: a callback of `loaded` shows the runs of the study opened on it.
-- a [French translation](user-guide/translation.md) and a Language menu. To start in
-  French, add `--language fr`.
 
 ## Large table
 

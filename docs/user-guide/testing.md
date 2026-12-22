@@ -291,7 +291,8 @@ Each of these folders has a module per family of views, such as `test_tables.py`
 tables.
 
 The tests of the example apps, such as
-[`tests/test_pipesweep.py`](../../tests/test_pipesweep.py), test the views as this page does.
+[`tests/test_heatsink_study.py`](../../tests/test_heatsink_study.py), test the views as this page
+does.
 
 ## More about testing
 

@@ -62,7 +62,6 @@ from examples.pipecatalogue import (
 )
 from examples.pipechart import PipeChartMainView
 from examples.pipeform import PipeMainView
-from examples.pipesweep import PipeSweepMainView
 from examples.taskview import TaskMainView
 from tests.bookings import BookingMainView
 from tests.buildings import SiteMainView, SitePlanMainView, TallSiteMainView
@@ -404,7 +403,6 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     PipeChartMainView,
     DrawingMainView,
     PipeCatalogueMainView,
-    PipeSweepMainView,
     MarkdownViewerMainView,
     TaskMainView,
     BookingMainView,
@@ -464,6 +462,10 @@ with contextlib.suppress(ImportError):  # the beam needs NumPy, of the mesh extr
     from examples.beam import BeamMainView
 
     _MAIN_VIEW_TYPES.append(BeamMainView)
+with contextlib.suppress(ImportError):  # the heat sink needs NumPy too
+    from examples.heatsink.study import HeatSinkStudy
+
+    _MAIN_VIEW_TYPES.append(HeatSinkStudy)
 
 
 @define_view
