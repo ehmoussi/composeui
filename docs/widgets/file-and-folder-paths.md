@@ -61,8 +61,8 @@ What the "…" button opens:
   keeps its path, and the status bar says why. Qt and Textual ignore `upload_folder`: the user picks
   a file of their own.
 
-[`src/examples/markdownviewer.py`](../../src/examples/markdownviewer.py) opens a Markdown file
-with a file path input, and reads the file again when the user presses reload.
+The file path input of [`src/examples/gallery.py`](../../src/examples/gallery.py) reads its file
+again when the user presses reload, and says in a notification why it can't.
 
 ### Files on the server
 

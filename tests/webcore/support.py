@@ -56,7 +56,6 @@ from composeui.webcore.webrenderer import (
     WebRenderer,
 )
 from examples.batman import BatmanMainView
-from examples.markdownviewer import MarkdownViewerMainView
 from examples.pipecatalogue import (
     PipeCatalogueMainView,
 )
@@ -403,7 +402,6 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     PipeChartMainView,
     DrawingMainView,
     PipeCatalogueMainView,
-    MarkdownViewerMainView,
     TaskMainView,
     BookingMainView,
     SiteMainView,
