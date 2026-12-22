@@ -7,20 +7,20 @@ from __future__ import annotations
 
 _FIELDS = "user-guide/forms.md#forms-and-their-fields"
 _RANGE_SLIDER = "widgets/text-number-and-date-fields.md#range-slider"
-_FORM_DIALOGS = "widgets/organizing-the-window.md#form-dialogs"
+_FORM_DIALOGS = "widgets/dialogs.md#form-dialogs"
 _ROWS = "user-guide/laying-out-views.md#rows-columns-and-grids"
 _FILE_MENU = "user-guide/main-view.md#the-file-menu-and-picking-a-file"
 
 #: the page of `docs/` and its section, by view
 _SECTIONS = {
-    "ActionView": "widgets/organizing-the-window.md#menus",
-    "SeparatorAction": "widgets/organizing-the-window.md#menus",
-    "Menu": "widgets/organizing-the-window.md#menus",
-    "ToolBar": "widgets/organizing-the-window.md#toolbars",
-    "RibbonGroup": "widgets/organizing-the-window.md#ribbon",
-    "RibbonTab": "widgets/organizing-the-window.md#ribbon",
-    "Ribbon": "widgets/organizing-the-window.md#ribbon",
-    "MenuButtonView": "widgets/organizing-the-window.md#a-button-with-a-menu",
+    "ActionView": "widgets/menus-and-toolbars.md#menus",
+    "SeparatorAction": "widgets/menus-and-toolbars.md#menus",
+    "Menu": "widgets/menus-and-toolbars.md#menus",
+    "ToolBar": "widgets/menus-and-toolbars.md#toolbars",
+    "RibbonGroup": "widgets/menus-and-toolbars.md#ribbon",
+    "RibbonTab": "widgets/menus-and-toolbars.md#ribbon",
+    "Ribbon": "widgets/menus-and-toolbars.md#ribbon",
+    "MenuButtonView": "widgets/menus-and-toolbars.md#a-button-with-a-menu",
     "PickFileAction": _FILE_MENU,
     "FileMenu": _FILE_MENU,
     "LanguageMenu": "user-guide/translation.md",
@@ -36,14 +36,14 @@ _SECTIONS = {
     "TreeView": "widgets/basic-widgets.md#tree",
     "HorizontalView": _ROWS,
     "VerticalView": _ROWS,
-    "SplitterView": "widgets/organizing-the-window.md#resizable-panes",
+    "SplitterView": "widgets/tabs-and-panes.md#resizable-panes",
     "ExpanderView": "widgets/basic-widgets.md#expander",
-    "TabPage": "widgets/organizing-the-window.md#tabs",
-    "TabView": "widgets/organizing-the-window.md#tabs",
+    "TabPage": "widgets/tabs-and-panes.md#tabs",
+    "TabView": "widgets/tabs-and-panes.md#tabs",
     "GridView": _ROWS,
     "PageAction": "widgets/organizing-the-window.md#a-badge-on-a-pages-entry",
     "PageView": "widgets/organizing-the-window.md#pages",
-    "ListView": "widgets/organizing-the-window.md#a-list-of-views",
+    "ListView": "widgets/tabs-and-panes.md#a-list-of-views",
     "StatusBar": "user-guide/main-view.md#the-status-bar",
     "StatusZones": "user-guide/main-view.md#status-bar-zones",
     "NotificationBar": "user-guide/main-view.md#notifications",
@@ -62,12 +62,12 @@ _SECTIONS = {
     "ButtonView": "widgets/basic-widgets.md#buttons",
     "DownloadView": "widgets/download.md",
     "ProgressBarView": "widgets/basic-widgets.md#progress-bar",
-    "DialogButtonView": "widgets/organizing-the-window.md#buttons-and-checks-of-a-dialog",
-    "DialogView": "widgets/organizing-the-window.md#dialogs",
-    "OkCancelDialogView": "widgets/organizing-the-window.md#content-dialogs",
+    "DialogButtonView": "widgets/dialogs.md#buttons-and-checks-of-a-dialog",
+    "DialogView": "widgets/dialogs.md",
+    "OkCancelDialogView": "widgets/dialogs.md#content-dialogs",
     "TypedFormDialogView": _FORM_DIALOGS,
     "FormDialogView": _FORM_DIALOGS,
-    "ContentDialogView": "widgets/organizing-the-window.md#content-dialogs",
+    "ContentDialogView": "widgets/dialogs.md#content-dialogs",
     "SavePathInputView": "widgets/file-and-folder-paths.md#save-path-input",
     "FolderPathInputView": "widgets/file-and-folder-paths.md#folder-path-input",
     "FilePathInputView": "widgets/file-and-folder-paths.md#file-path-input",

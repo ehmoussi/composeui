@@ -1,0 +1,328 @@
+# Dialogs
+
+A `DialogView` is a modal message, or a confirmation with an accept button and a reject
+button (`kind=DialogKind.CONFIRM`). It starts closed, and `open()` shows it. A
+[form dialog](#form-dialogs) or a [content dialog](#content-dialogs) holds a form or another view,
+with [buttons and checks](#buttons-and-checks-of-a-dialog) of its own.
+
+| Qt | Textual | Web |
+| --- | --- | --- |
+| ![A confirmation asks to clear the form](../images/guide/dialog-qt.png) | ![A terminal modal asks to clear the form](../images/guide/dialog-textual.png) | ![The browser highlights the destructive Clear action](../images/guide/dialog-web.png) |
+
+Nothing waits for the answer, because a web request cannot wait. Connect to `accepted` and
+`rejected` instead. They emit once the dialog is closed.
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class ClearDialog(cui.DialogView):
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.kind = cui.DialogKind.CONFIRM
+        self.title = "Clear the form"
+        self.text = "Every field will be emptied."
+        self.accept_text = "Clear"  # "OK" otherwise; the other button is `reject_text`
+        self.is_destructive = True  # Enter rejects it
+
+
+@cui.define_view
+class AppMainView(cui.MainView):
+    confirm_clear: ClearDialog = cui.child(ClearDialog)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.confirm_clear.accepted.connect(self.reset_state)
+        # ... and something calls `self.confirm_clear.open()`, e.g. an action
+```
+
+Escape, or closing the window of the dialog, rejects a confirmation. It accepts a message,
+which has only one answer.
+
+When the answer must know what the dialog asked, call `ask(on_accept, on_reject=None)`
+instead of `open()`, for example
+`self.confirm_delete.ask(functools.partial(delete_folder, folder))`. The dialog opens. Once
+the user answers, it calls `on_accept()` or `on_reject()`, before `accepted` or `rejected`
+emits. It calls only one of them, and only once. A new `ask` before the answer replaces
+both functions. `forget()` closes the dialog without calling either, for example when the
+study closes. A [button of the dialog's own](#buttons-and-checks-of-a-dialog) that closes it
+also calls neither.
+
+A confirmation that loses something once accepted, such as deleting files, sets
+`is_destructive`. The focus then goes to the reject button, so Enter rejects the dialog.
+The accept button shows as dangerous: red on Qt, Textual and the web. A message and a form
+dialog ignore `is_destructive`. The main view's own questions before they replace a file,
+discard unsaved changes or stop a calculation are destructive.
+
+A dialog is not study data: saving, opening, and New leave it alone.
+
+A dialog can be a field of any view: the main view, a page, a tab, a row, a column, a grid,
+a splitter, an expander, a form, or a list's record. It opens over the window and takes no
+room in its holder: no share of a row, no pane of a splitter, and no cell of a grid.
+
+Qt shows a `QMessageBox`, Textual a modal screen, and the web a modal `<dialog>`, wherever
+the view is in the tree. On macOS, a message box has no title: Qt shows the `title` as its
+bold text, and the `text` under it. In [`src/examples/pipeform.py`](../../src/examples/pipeform.py),
+Reset Dimensions in the Pipe menu asks for a confirmation first.
+
+## Form dialogs
+
+A form dialog holds a form with OK and Cancel, for example to edit a record from its
+Edit button. Its `text` shows above the form. A `FormDialogView` holds an empty `FormView`
+by default. For a form of your own, subclass `TypedFormDialogView[PipeForm]`:
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class PipeForm(cui.FormView):
+    name: cui.FormInputView = cui.child(cui.FormInputView, label="Name")
+
+
+@cui.define_view
+class EditPipeDialog(cui.TypedFormDialogView[PipeForm]):
+    form: PipeForm = cui.child(PipeForm)
+
+
+dialog = EditPipeDialog()
+dialog.form.name.text = "Main pipe"
+```
+
+![The Name field contains Main pipe](../images/guide/form-dialog-web.png)
+
+- **The form's type.** A `TypedFormDialogView` needs `form=...`, unless its subclass gives
+  a default, as above. A type checker then refuses a form of another type, in the
+  constructor or in an assignment. A subclass of `FormDialogView` with its own `form`
+  works too, but a type checker reads its `form` as a `FormView`.
+- **The same dialog.** Both classes have the same renderers and the same behavior.
+- **OK follows the checks.** The user cannot press OK while a check of the form fails.
+  `is_accept_enabled` follows the checks as they run.
+- **OK runs every check.** Accepting runs every check first, even a check that the user
+  has not triggered yet. The dialog stays open while a check fails. `FormView.check` runs
+  all the checks, and `is_valid` tells whether they pass.
+- **Every row counts.** The form checks the rows inside its other views too, such as
+  [tabs](tabs-and-panes.md#tabs), a column, or an expander. When OK refuses and no failing field
+  shows, the dialog shows the tab of the first failing field, or expands its section. A hidden view
+  stays hidden.
+- **The answer** comes through `accepted` or `rejected`.
+- **The form can hold other views.** A table or a button in the form shows in the dialog.
+  A click on such a button leaves the dialog open, for example to show the files of
+  another folder in the table.
+- **The form keeps its values.** The app reads them once the user accepts, or fills them
+  before `open()`.
+- **Opening checks the errors again.** A value set by code runs no check. So `open()` runs
+  again each check that shows an error, and the error goes if the new value is good. The
+  other checks do not run: an empty form opens without errors. To check every value at the
+  opening, call `form.check()` before `open()`.
+
+In [`src/examples/pipecatalogue.py`](../../src/examples/pipecatalogue.py), the Edit button of
+each pipe changes the pipe in a form dialog.
+
+## Content dialogs
+
+A content dialog holds any view with OK and Cancel, for example a table to pick a file
+from. Use it when the dialog shows something other than a form. Subclass
+`ContentDialogView[YourView]`, and give it its `content`. `OkCancelDialogView` is the base of
+`ContentDialogView` and `TypedFormDialogView`:
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class FolderView(cui.VerticalView):
+    up: cui.ButtonView = cui.child(cui.ButtonView, text="Parent folder")
+    entries: cui.TableView = cui.child(cui.TableView, headers=["Name"])
+
+
+@cui.define_view
+class OpenStudyDialog(cui.ContentDialogView[FolderView]):
+    content: FolderView = cui.child(FolderView)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.title = "Open a study"
+        self.is_accept_enabled = False  # until the user selects a row
+        self.content.entries.selection_changed.connect(self._follow_selection)
+
+    def _follow_selection(self, rows: list[int]) -> None:
+        self.is_accept_enabled = len(rows) == 1
+
+    def accept(self) -> None:
+        # `selects_a_folder` and `show_selected_folder` are the app's own methods
+        if self.is_accept_enabled and self.selects_a_folder():
+            self.show_selected_folder()  # the dialog stays open
+            return
+        super().accept()  # closes the dialog, then `accepted` emits
+```
+
+![Open a study shows Parent folder and a list of entries](../images/guide/content-dialog-web.png)
+
+- **The content.** Any view: a `VerticalView` of a table and buttons, tabs, or a chart.
+  The dialog's `text` shows above it. A `ContentDialogView` needs `content=...`, unless its
+  subclass gives a default, as above. A type checker then reads `content` as a `FolderView`.
+- **OK follows the app.** The app sets `is_accept_enabled`. While it is `False`, the user
+  cannot press OK, and `accept()` does nothing.
+- **The buttons of the content** act without closing the dialog, for example to show the
+  parent folder in the table.
+- **OK can keep the dialog open.** A subclass overrides `accept()`, and calls
+  `super().accept()` only to close the dialog. Above, OK on a folder shows that folder.
+- **The answer** comes through `accepted` or `rejected`. Escape, Cancel, or closing the
+  window of the dialog rejects it.
+- **A view to read only.** When the user has nothing to answer, for example a read-only text
+  editor, set `kind=DialogKind.MESSAGE`. The dialog then shows OK alone, and Escape or
+  closing its window accepts it. Give OK a name such as `accept_text="Close"`. While OK is
+  disabled, Escape leaves the dialog open. A form dialog is always a confirmation: it
+  refuses `DialogKind.MESSAGE`.
+- **The content is not study data.** As for any dialog, saving, opening, and New leave it
+  alone, the rows of a table too.
+
+Each backend shows a content dialog as it shows a form dialog: Qt a `QDialog`, Textual a
+modal screen, and the web a modal `<dialog>`, with the view above the OK and Cancel buttons.
+
+## Buttons and checks of a dialog
+
+A form or content dialog can have buttons of its own between Cancel and OK, for example
+Apply, which saves the changes and leaves the dialog open. It can also check any view it
+shows, not only a form. Declare each button as a `DialogButtonView` field of the dialog, and
+add each check with `add_check`:
+
+```python
+from typing import Optional
+
+import composeui as cui
+
+
+@cui.define_view
+class SettingsPanel(cui.VerticalView):
+    folder: cui.InputView = cui.child(cui.InputView, text="results")
+
+
+@cui.define_view
+class SettingsDialog(cui.ContentDialogView[SettingsPanel]):
+    content: SettingsPanel = cui.child(SettingsPanel)
+    apply: cui.DialogButtonView = cui.child(cui.DialogButtonView, text="Apply")
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.accept_text = "Save"
+        self.add_check(self._has_folder, self.content.folder.text_changed)
+
+    def _has_folder(self) -> Optional[str]:
+        return None if self.content.folder.text else "Choose an output folder."
+
+
+dialog = SettingsDialog()
+dialog.apply.clicked.connect(lambda: print("Applied"))  # the app's own work
+dialog.accepted.connect(lambda: print("Saved"))
+```
+
+![The settings dialog shows the results folder and offers Apply and Save](../images/guide/dialog-buttons-web.png)
+
+- **The buttons.** Each `DialogButtonView` field shows between Cancel and OK, in the order
+  of the fields (`buttons`). A click emits its `clicked`, and the dialog stays open.
+- **A button that closes.** With `closes=True`, `clicked` emits, then the dialog closes.
+  Neither `accepted` nor `rejected` emits, for example for "Close without saving".
+- **A button that checks.** By default (`checks=True`), a click runs every check first, as
+  OK does. While a check fails, the button does nothing, and the user cannot press it
+  (`is_blocked`). With `checks=False`, it acts whatever the checks say.
+- **The checks.** A check returns the message to show, or `None` when it passes. It runs
+  again whenever one of the signals given to `add_check` emits, and `validate` runs the
+  checks now. A value set by code emits no signal, but OK and the checking buttons run the
+  checks anyway. If a check failed, the next `open()` runs the checks again too.
+- **The message stays in the dialog.** While a check fails, its message shows above the
+  buttons (`log_view`), and the user cannot press OK. The message goes once the value is
+  fixed: the dialog does not close and open again.
+- **With a form.** In a form dialog, the dialog's checks come in addition to the form's. Use
+  them for what the form cannot know, for example a name that another record already has.
+  The form shows its own messages.
+
+The model can still refuse what the checks let through, for example a value that only the
+database checks. Do the work in the dialog's `refusing`, rather than in the view's, and
+connect it to `accepting` for OK. With the `dialog` of the example above:
+
+```python
+# `save_settings` is the app's own work: it raises `RefusedError` (`composeui.core.model`) to
+# refuse it
+def save(dialog: SettingsDialog) -> None:
+    with dialog.refusing("Can't save the settings: {error}."):
+        save_settings(dialog.content.folder.text)
+
+
+dialog.accepting.connect(lambda: save(dialog))
+dialog.apply.clicked.connect(lambda: save(dialog))
+```
+
+- **`accepting`** emits when the user presses OK and every check passes, while the dialog
+  is still open. Then the dialog closes, and `accepted` emits.
+- **A refusal keeps the dialog open.** In `accepting`, or in the `clicked` of one of the
+  dialog's buttons, a `RefusedError` in `refusing` shows its message above the buttons, as a
+  failing check's. The dialog stays open, with the user's values. The next click, or the next
+  opening, takes the message away.
+- **Say a success in the dialog while it is open.** The status bar is out of sight behind
+  the open dialog. After Apply, call `dialog.show_message("Saved")`: the message shows above
+  the buttons as information, not as an error, and does not stop OK. It goes on the next
+  click, the next run of a check, or the next opening. After OK, show "Saved" in the status
+  bar from `accepted`, once the dialog is closed.
+
+Qt shows the buttons in the dialog's `QDialogButtonBox`, Textual and the web in the row of
+the dialog's buttons. In [`src/examples/pipecatalogue.py`](../../src/examples/pipecatalogue.py),
+Apply in the Edit dialog saves the pipe, says so in the dialog, and leaves the dialog open.
+The dialog also checks that no other pipe has the name, and shows why the database refuses a
+pipe, for example a wall thicker than the radius.
+
+## Replacing a file
+
+The save path input's "…" button asks before the user picks a file that exists. A path
+typed in the field never goes through the picker. When the user saves, write the file with
+the main view's `write_file`, which asks first:
+
+```python
+import functools
+from pathlib import Path
+
+import composeui as cui
+
+
+def write_report(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8")
+
+
+@cui.define_view
+class ReportMainView(cui.MainView):
+    report: cui.SavePathInputView = cui.child(cui.SavePathInputView, extensions={"Text": (".txt",)})
+    save: cui.ButtonView = cui.child(cui.ButtonView, text="Save")
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.save.clicked.connect(self.save_report)
+
+    def save_report(self) -> None:
+        text = "..."  # what the user sees now, e.g. built from the views
+        self.write_file(self.report, functools.partial(write_report, text=text))
+```
+
+![The confirmation highlights Replace and focuses Cancel](../images/guide/replace-file-web.png)
+
+- **`write_file(field, write)`** calls `write(path)` at once when no file is at the field's
+  path. Otherwise it asks "report.txt already exists. Replace it?", and calls `write` only on
+  Replace. Cancel, or Escape, writes nothing: the file stays as it is. While the field is
+  empty, nothing happens.
+- **One question per file.** When the user already agreed in the field's picker to replace
+  the file, `write_file` writes at once. The agreement is lost once the field holds another
+  path, for example typed since. `is_replace_agreed` tells whether the user agreed.
+- **The app writes the file.** `write_file` only decides when. The app chooses how, for
+  example through a temporary file that then replaces the old one.
+- **The data written is the data the user saw.** Give `write` the data as it is when the
+  user saves, as `functools.partial` does above. The answer comes later, and the views may
+  have changed by then.
+- **The texts** are the field's: `browse_text` as the title, `replace_question_text`, and
+  `replace_text`. A path rather than a field, `write_file(path, write)`, asks with the
+  main view's texts, in its language.
+
+Each backend shows the question as any confirmation: Qt a `QMessageBox`, Textual a modal
+screen, and the web a modal `<dialog>`. In
+[`src/examples/studyinputs.py`](../../src/examples/studyinputs.py), "Save summary" writes the
+table's rows to the file of the field beside it.

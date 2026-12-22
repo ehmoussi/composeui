@@ -33,18 +33,18 @@ chart. Save does not write the rest, and Open and New keep it, except where this
 otherwise:
 
 - **Navigation:** the [page](../widgets/organizing-the-window.md#pages) and the
-  [tab](../widgets/organizing-the-window.md#tabs) shown, and an open
-  [dialog](../widgets/organizing-the-window.md#dialogs).
-- **Layout:** the sizes of [resizable panes](../widgets/organizing-the-window.md#resizable-panes),
+  [tab](../widgets/tabs-and-panes.md#tabs) shown, and an open
+  [dialog](../widgets/dialogs.md).
+- **Layout:** the sizes of [resizable panes](../widgets/tabs-and-panes.md#resizable-panes),
   whether the [sidebar](../widgets/organizing-the-window.md#sidebar) is retracted, and whether an
   [expander](../widgets/basic-widgets.md#expander) is open.
 - **The app's setup:** class variables, and what the app's code gives the views:
   - the minimum size of the window (`minimum_width`, `minimum_height`), and the `timeout` of
     the status bar's messages;
   - the `icon`, `shortcut`, `is_checkable` and `data` of an
-    [action](../widgets/organizing-the-window.md#toolbars). A study saves whether it is checked;
+    [action](../widgets/menus-and-toolbars.md#toolbars). A study saves whether it is checked;
   - the `variant` of a [button](../widgets/basic-widgets.md#buttons), and whether a
-    [dialog's button](../widgets/organizing-the-window.md#buttons-and-checks-of-a-dialog) closes the
+    [dialog's button](../widgets/dialogs.md#buttons-and-checks-of-a-dialog) closes the
     dialog or checks it first;
   - the `is_filled` of a [slider](../widgets/text-number-and-date-fields.md#slider), the `decimals`
     of a decimal number field (`FloatInputView`), the `extensions` and `has_reload` of a
@@ -60,7 +60,7 @@ otherwise:
   The `header_groups` and `row_headers` of a table are `UI_TEXT`: New sets them back.
 - **What the app shows now:** the `value` and `maximum` of a
   [progress bar](../widgets/basic-widgets.md#progress-bar), the `badge` of a
-  [tab](../widgets/organizing-the-window.md#tabs) or of a
+  [tab](../widgets/tabs-and-panes.md#tabs) or of a
   [page](../widgets/organizing-the-window.md#pages), and a `NotificationBar` that the app adds to a
   view of its own. They are `UI_TEXT`: Open keeps them, and New sets them back, except a page's
   badge, which New keeps. For the main view's notification, see
@@ -76,7 +76,7 @@ otherwise:
   of `loaded`. New sets the nodes back, with their icons.
 - **What the app gives again:** the source and the rows of a
   [large table](../widgets/large-tables.md), and the views of a
-  [list of views](../widgets/organizing-the-window.md#a-list-of-views), which belong to the model.
+  [list of views](../widgets/tabs-and-panes.md#a-list-of-views), which belong to the model.
 - **The language** shown, which the main view or `--language` sets.
 - **The message of the [status bar](main-view.md#the-status-bar),** a passing message: New and Open
   clear it.
@@ -103,7 +103,7 @@ A session keeps some of what a study leaves out, as it's saved and opened again:
 It keeps no notification, which would come back without the timer that removes it, and none of the
 app's setup, which the app's code gives again: a change of the code shows at the next reload. It
 keeps nothing in the views of a
-[list of views](../widgets/organizing-the-window.md#a-list-of-views). Tag a field of your own views
+[list of views](../widgets/tabs-and-panes.md#a-list-of-views). Tag a field of your own views
 for where the user is rather than their data:
 `attrs.field(default=0, metadata={OMIT: True, SESSION: True})`. For what the app shows now, such as
 a count of its own: `attrs.field(default=0, metadata={UI_TEXT: True, SESSION: True})`.

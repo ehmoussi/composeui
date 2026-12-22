@@ -1,8 +1,9 @@
 # Laying out views
 
 This page covers how to place views in rows, columns, and grids, how to frame them, and how much
-room they take. To split the window into pages, tabs, or panes, see
-[Organizing the window](../widgets/organizing-the-window.md).
+room they take. To split the window into pages, see
+[Organizing the window](../widgets/organizing-the-window.md), and into tabs or panes,
+[Tabs, panes, and a list of views](../widgets/tabs-and-panes.md).
 
 ## Rows, columns, and grids
 
@@ -33,7 +34,7 @@ room they take. To split the window into pages, tabs, or panes, see
 | ![Apply and Reset sit in one row](../images/widgets/HorizontalView-web.png) | ![A room name and its Inspect button sit in one column](../images/widgets/VerticalView-qt.png) | ![Room and capacity labels align with their input fields](../images/widgets/GridView-web.png) |
 
 For panes that the user resizes, see
-[Resizable panes](../widgets/organizing-the-window.md#resizable-panes).
+[Resizable panes](../widgets/tabs-and-panes.md#resizable-panes).
 
 ## Frame a layout
 

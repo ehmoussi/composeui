@@ -154,7 +154,7 @@ cui.TreeNode(
 ```
 
 - **`icon`** is the path of an image file before the label, as the `icon` of an action is
-  (see [Toolbars](organizing-the-window.md#toolbars)). Qt and the web show it, a terminal does
+  (see [Toolbars](menus-and-toolbars.md#toolbars)). Qt and the web show it, a terminal does
   not. The app's code sets it, so it is never saved or loaded: build the nodes again from
   the model after a load.
 - **`mark`** is a `NodeMark` after the label: `DONE` (a green check), `WARNING` (an orange

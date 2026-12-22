@@ -192,7 +192,7 @@ def _documented_examples(card: str) -> list[Example]:
         "frame": ("laying-out-views", "Frame a layout", "ReportView"),
         "pie": ("charts", "Pie charts", "expenses"),
         "heatmap": ("charts", "Heatmaps", "pickups"),
-        "toolbar": ("organizing-the-window", "Toolbars", "AppMainView"),
+        "toolbar": ("menus-and-toolbars", "Toolbars", "AppMainView"),
         "drawing": ("showing-results", "Drawing", "BeamMainView"),
         "console": ("text-editor-and-console", "Console", "main_view"),
         "image": ("showing-results", "Image", "ReportMainView"),
@@ -271,7 +271,7 @@ def _documented_examples(card: str) -> list[Example]:
         ),
         Example(
             "menu-button",
-            partial(guide.sample, "organizing-the-window", "A button with a menu", "MoreButton"),
+            partial(guide.sample, "menus-and-toolbars", "A button with a menu", "MoreButton"),
             backends=("web",),
             window=(620, 320),
             menu_label="More",
@@ -305,7 +305,7 @@ def _documented_examples(card: str) -> list[Example]:
             "pipe-list",
             partial(
                 guide.sample,
-                "organizing-the-window",
+                "tabs-and-panes",
                 "A list of views",
                 "PipesMainView",
                 setup=guide.expand_pipe,
@@ -369,7 +369,7 @@ def _documented_examples(card: str) -> list[Example]:
         ),
         Example(
             "tabs",
-            partial(guide.sample, "organizing-the-window", "Tabs", "PipeTabs"),
+            partial(guide.sample, "tabs-and-panes", "Tabs", "PipeTabs"),
             window=(680, 260),
             terminal=(62, 13),
             web_target=card,
@@ -377,7 +377,7 @@ def _documented_examples(card: str) -> list[Example]:
         ),
         Example(
             "pipe-menu",
-            partial(guide.sample, "organizing-the-window", "Menus", "AppMainView"),
+            partial(guide.sample, "menus-and-toolbars", "Menus", "AppMainView"),
             menu_label="Pipe",
             window=(550, 160),
             terminal=(52, 7),
@@ -406,7 +406,7 @@ def _documented_examples(card: str) -> list[Example]:
         ),
         Example(
             "dialog",
-            partial(guide.sample, "organizing-the-window", "Dialogs", "ClearDialog"),
+            partial(guide.sample, "dialogs", "Dialogs", "ClearDialog"),
             open_dialog,
             window=(570, 300),
             terminal=(52, 15),
@@ -415,7 +415,7 @@ def _documented_examples(card: str) -> list[Example]:
         ),
         Example(
             "form-dialog",
-            partial(guide.sample, "organizing-the-window", "Form dialogs", "dialog"),
+            partial(guide.sample, "dialogs", "Form dialogs", "dialog"),
             open_dialog,
             backends=("web",),
             window=(570, 350),
@@ -425,7 +425,7 @@ def _documented_examples(card: str) -> list[Example]:
             "content-dialog",
             partial(
                 guide.sample,
-                "organizing-the-window",
+                "dialogs",
                 "Content dialogs",
                 "OpenStudyDialog",
                 setup=guide.pick_folder_entries,
@@ -437,9 +437,7 @@ def _documented_examples(card: str) -> list[Example]:
         ),
         Example(
             "dialog-buttons",
-            partial(
-                guide.sample, "organizing-the-window", "Buttons and checks of a dialog", "dialog"
-            ),
+            partial(guide.sample, "dialogs", "Buttons and checks of a dialog", "dialog"),
             open_dialog,
             backends=("web",),
             window=(600, 350),
@@ -509,7 +507,7 @@ def _examples() -> list[Example]:
             "vertical-splitter",
             partial(
                 guide.sample,
-                "organizing-the-window",
+                "tabs-and-panes",
                 "Panes one above the other",
                 "ResultMainView",
             ),

@@ -268,9 +268,9 @@ The dashboard grows into the application in these steps:
    a record table with [row details](widgets/table-rows.md#details-under-a-row) and a
    [row menu](widgets/table-rows.md#a-menu-on-each-row), beside a
    [tree](widgets/basic-widgets.md#tree) in
-   [resizable panes](widgets/organizing-the-window.md#resizable-panes).
-3. Check the annotation in a [form dialog](widgets/organizing-the-window.md#form-dialogs),
-   and ask before a deletion in a [confirm dialog](widgets/organizing-the-window.md#dialogs).
+   [resizable panes](widgets/tabs-and-panes.md#resizable-panes).
+3. Check the annotation in a [form dialog](widgets/dialogs.md#form-dialogs),
+   and ask before a deletion in a [confirm dialog](widgets/dialogs.md).
    Keep the annotations in a per-session [SQLite model](user-guide/sqlite-model.md), whose change
    signal updates the pages, and save them with the filters in
    [study files](user-guide/saving-and-loading-state.md).
@@ -343,7 +343,7 @@ with a memory limit.
 
 It shows a [drop area](widgets/file-upload.md), a
 [reusable task](user-guide/threads.md#reusable-loading-tasks) that a new file replaces,
-[metrics](widgets/showing-results.md#metric), [tabs](widgets/organizing-the-window.md#tabs),
+[metrics](widgets/showing-results.md#metric), [tabs](widgets/tabs-and-panes.md#tabs),
 [a frame in a table](user-guide/dashboards.md#a-frame-in-a-table) with its
 [colored columns](widgets/color-scales.md#colored-columns) and
 [Export CSV](widgets/large-tables.md#cells-selection-copy-and-export), a
@@ -525,7 +525,7 @@ expanded details below the table and shows the overview without a map.
 2. Find periods in a loading job. Show them in a record table with
    [row details](widgets/table-rows.md#details-under-a-row) and a
    [row menu](widgets/table-rows.md#a-menu-on-each-row). Use a
-   [form dialog](widgets/organizing-the-window.md#form-dialogs) to check annotation input.
+   [form dialog](widgets/dialogs.md#form-dialogs) to check annotation input.
 3. Use a per-session SQLite model for annotations. Let the model's change signal update the
    review list and report. Use [study files](user-guide/saving-and-loading-state.md)
    to save and open the model and filters together.
@@ -582,7 +582,7 @@ It shows:
   Fewer empty or full stations is better: their rise shows red.
 - a [map](widgets/maps.md) of the stations in alarm, drawn again at each reading, beside a
   chart of the bikes available. Textual has no map: it leaves it out.
-- two [tabs](widgets/organizing-the-window.md#tabs). The "Alarms" tab shows in its badge
+- two [tabs](widgets/tabs-and-panes.md#tabs). The "Alarms" tab shows in its badge
   the number of alarms that wait for the user.
 - a table of alarms whose state shows in a badge
   ([How cells and headers look](widgets/tables.md#how-cells-and-headers-look)). An alarm
@@ -846,7 +846,7 @@ It shows:
 - three [pages](widgets/organizing-the-window.md#pages): Inputs, Results (a read-only table of
   the dimensions), and Help (a [Markdown](widgets/showing-results.md#markdown) page).
 - a Pipe menu, whose Reset Dimensions asks for a
-  [confirmation](widgets/organizing-the-window.md#dialogs) first.
+  [confirmation](widgets/dialogs.md) first.
 - the File menu, which saves and loads the study as a `.pipe` file.
 - a [French translation](user-guide/translation.md) and a Language menu. To start in
   French, add `--language fr`.
@@ -917,7 +917,7 @@ It shows:
 - on the web, the "…" button lists the study's folder: its `server_roots`.
 - "Save summary" writes the table's rows to the text file of the
   [save path input](widgets/file-and-folder-paths.md#save-path-input) beside it. Over a file that
-  exists, [`write_file`](widgets/organizing-the-window.md#replacing-a-file) asks first,
+  exists, [`write_file`](widgets/dialogs.md#replacing-a-file) asks first,
   unless the user already agreed in the field's "…" picker. A
   [notification](user-guide/main-view.md#notifications) says why the file can't be written.
 
@@ -991,7 +991,7 @@ It shows:
 - [scatter series](widgets/charts.md#kinds-of-chart): Add Measurements plots, as dots over the
   curves, what a test rig measured on that pipe.
 - a [reference line](widgets/charts.md#reference-lines) at the pressure of the pump.
-- [tabs](widgets/organizing-the-window.md#tabs): the chart on one tab, and the measurements in a
+- [tabs](widgets/tabs-and-panes.md#tabs): the chart on one tab, and the measurements in a
   [table of records](widgets/tables.md#a-table-of-records) on the Measurements tab,
   each against the computed drop.
 - [how cells and headers look](widgets/tables.md#how-cells-and-headers-look) on the
@@ -1035,15 +1035,15 @@ It shows:
   positive dimensions, and a wall thinner than the radius. A SQL view computes the mass of each pipe
   from its material.
 - a [sidebar](widgets/organizing-the-window.md#sidebar) with a form that adds a pipe.
-- a [list of views](widgets/organizing-the-window.md#a-list-of-views): an
+- a [list of views](widgets/tabs-and-panes.md#a-list-of-views): an
   [expander](widgets/basic-widgets.md#expander) per pipe, with its Edit and Delete buttons. A query
   filters the list by material, radius, and installation date.
 - a [tree](widgets/basic-widgets.md#tree) of the pipes by material, beside the list, in
-  [resizable panes](widgets/organizing-the-window.md#resizable-panes). The materials are bold. A
+  [resizable panes](widgets/tabs-and-panes.md#resizable-panes). The materials are bold. A
   pipe has a done mark when its installation date is known, and a warning mark until then. When the
   user selects a pipe in the tree, its expander expands.
-- a [form dialog](widgets/organizing-the-window.md#form-dialogs) that edits a pipe. Its
-  [Apply button](widgets/organizing-the-window.md#buttons-and-checks-of-a-dialog) saves the
+- a [form dialog](widgets/dialogs.md#form-dialogs) that edits a pipe. Its
+  [Apply button](widgets/dialogs.md#buttons-and-checks-of-a-dialog) saves the
   pipe, says so in the dialog, and leaves the dialog open. The dialog checks that no other pipe has
   the name, and shows why the database refuses a pipe.
 - a [date input](widgets/text-number-and-date-fields.md#date-input) for the installation date of
@@ -1083,7 +1083,7 @@ It shows:
 - a form that checks the sweep before it starts, such as a wall thinner than the minimum
   radius.
 - a [progress bar](widgets/basic-widgets.md#progress-bar) of the current sweep, and two
-  [tabs](widgets/organizing-the-window.md#tabs): a [line chart](widgets/charts.md) of the
+  [tabs](widgets/tabs-and-panes.md#tabs): a [line chart](widgets/charts.md) of the
   runs, and a table of them.
 - the File menu, which saves and opens the runs with the views as a `.sweep` file. A study
   doesn't save the progress bar: a callback of `loaded` shows the runs of the study opened on it.
