@@ -49,7 +49,7 @@ On Windows without `make`, use the matching targets in `make.ps1`. To run the sa
 the Windows job in CI, run `.\make.ps1 translations test`. The Linux `check` job runs
 `make mypy`. The `browser` job runs `make js-check`. Locally, `make check` includes both.
 
-In PowerShell, pass `EXAMPLES` as `-Examples pipeform, batman`, `TAILWIND_PLATFORM` as
+In PowerShell, pass `EXAMPLES` as `-Examples pipeform, velib`, `TAILWIND_PLATFORM` as
 `-TailwindPlatform`, `TSC_PLATFORM` as `-TscPlatform`, `EVERYSTATE_PLATFORM` as
 `-EverystatePlatform`, `PYTEST_WORKERS` as `-Workers`, and `SLOW_TESTS` as `-SlowTests`.
 When you change a target in the `Makefile`, change it in `make.ps1` too:

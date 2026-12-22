@@ -146,9 +146,9 @@ A click on the chart emits its point from `clicked`, in the values of the axes (
 moves more than 3 pixels during a click, the click is a drag. A terminal has no pointer to
 click with.
 
-[`src/examples/batman.py`](../../src/examples/batman.py) draws the Batman logo, in its own
-yellow and black, and says whether a click was on the bat
-(`uv run python -m examples.batman --backend web`, or `qt`).
+In [`src/examples/earthquakes/analysis_app.py`](../../src/examples/earthquakes/analysis_app.py), a
+click on the chart of the Gutenberg-Richter law picks the magnitude of completeness, and the
+analysis runs again from it.
 
 ## Select an x range
 

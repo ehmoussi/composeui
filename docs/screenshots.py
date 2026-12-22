@@ -54,7 +54,6 @@ from composeui.textualcore.textualapplication import TextualApplication, Textual
 from composeui.textualcore.widgets.composeconsole import ComposeConsole
 from composeui.webcore.webapplication import WebApplication, WebModelApplication
 from examples import (
-    batman,
     dataexplorer,
     gallery,
     largetable,
@@ -487,7 +486,6 @@ def _examples() -> list[Example]:
         Example(
             "dataexplorer", dataexplorer.DataExplorerMainView, _dataexplorer, window=(1200, 1200)
         ),
-        Example("batman", batman.BatmanMainView, fits_height=BACKENDS),
         Example("gallery", gallery.Gallery, _gallery, full_page=False, web_action=_gallery_web),
         Example(
             "largetable",

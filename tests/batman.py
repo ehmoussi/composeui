@@ -1,10 +1,7 @@
-"""Click the bat: `python -m examples.batman --backend qt` (or `web`).
+"""A chart of series in their own colors, filled, whose click reaches the app.
 
-The Batman logo: a yellow oval, its upper and lower halves filled down to 0, under the
-bat's upper and lower edges filled in black. Each series has the logo's color, whatever
-the theme. Clicking the chart inside the bat says so: the chart's `clicked` emits the
-point, which the view checks against the bat's edges. Textual draws the logo too, but a
-terminal has no pointer to click it with.
+Shared by the backend tests of `ChartView`. The series draw the Batman logo: a yellow oval
+under the bat's upper and lower edges in black. A click inside the bat says so.
 """
 
 from __future__ import annotations
@@ -14,8 +11,6 @@ from typing import TYPE_CHECKING
 
 from typing_extensions import override
 
-from composeui.core import application
-from composeui.core.registry import RendererType
 from composeui.core.view import (
     ChartView,
     LabelView,
@@ -134,11 +129,3 @@ class BatmanMainView(MainView):
     def show_click(self, x: float, y: float) -> None:
         """Say whether the click was on the bat."""
         self.message.text = "I'm Batman" if is_in_bat(x, y) else "Click the bat"
-
-
-def main() -> None:
-    application.run(BatmanMainView, default_backend=RendererType.QT)
-
-
-if __name__ == "__main__":
-    main()

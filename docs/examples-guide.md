@@ -32,7 +32,6 @@ standalone scripts.
 - [Pipe catalogue](#pipe-catalogue)
 - [Large table](#large-table)
 - [Uber pickups](#uber-pickups)
-- [Batman](#batman)
 
 ## Run an example
 
@@ -68,7 +67,6 @@ options, such as `--language` and `-f FILE`.
 | [`pipecatalogue.py`](../src/examples/pipecatalogue.py) | web | A SQLite model, a sidebar, a list of views, a tree, resizable panes, a form dialog, a date input |
 | [`largetable.py`](../src/examples/largetable.py) | qt | A large table of a million rows in SQLite, read as they show, sorted by a click on a header, searched and filtered in its bar, exported as CSV |
 | [`uberpickups.py`](../src/examples/uberpickups.py) | web | A CSV URL loaded once into a SQLite database that the sessions share, reactive methods, a slider in a sidebar that filters a large table and a street map and marks a bar chart |
-| [`batman.py`](../src/examples/batman.py) | qt | Series colors, fills, and clicks on a chart |
 
 The tests in [`tests/`](../tests/) also run these examples, as
 [Testing your app](user-guide/testing.md) shows. When you change an example, run its tests.
@@ -99,7 +97,6 @@ The other examples each show one topic:
   column, a histogram, correlations, and its rows filtered and exported.
 - [Earthquake analysis](#earthquake-analysis): an app around the functions and the Matplotlib
   figures that you already have, with a click on a chart and a report.
-- [Batman](#batman): the look of a chart, and clicks on it.
 - [Vélib' live](#vélib-live): a service that the sessions share, a repeating task, and alarms
   that the user acknowledges.
 - [Heat sink study](#heat-sink-study): a design study with your own model, whose points a job
@@ -1066,31 +1063,3 @@ It shows:
   [filter bar](widgets/large-tables.md#sorting-and-filtering-a-large-table) filters them further,
   such as by base, and keeps its filters when the hour changes. `CheckBoxMixin.shows` shows the
   table only while the sidebar's check box is checked.
-
-## Batman
-
-[`batman.py`](../src/examples/batman.py) draws the Batman logo on a chart.
-
-```bash
-uv run python -m examples.batman   # qt; or --backend web, or textual
-```
-
-On Qt:
-
-![The Batman logo on Qt](images/batman-qt.png)
-
-On Textual:
-
-![The Batman logo on Textual](images/batman-textual.png)
-
-On the web:
-
-![The Batman logo on the web](images/batman-web.png)
-
-It shows:
-
-- [series colors and fills](widgets/charts.md#colors-fill-steps-and-height): a yellow oval and
-  the edges of the bat in black, each series in the color of the logo, whatever the theme.
-- [clicks on a chart](widgets/chart-interactions.md#clicks-on-a-chart): `clicked` emits the point,
-  and the view says whether it is on the bat. Textual draws the logo too, but a terminal has no
-  pointer to click it with.

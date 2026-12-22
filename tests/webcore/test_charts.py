@@ -46,8 +46,8 @@ from composeui.webcore.webrenderer import (
     UnsupportedEventError,
     render_dirty,
 )
-from examples.batman import BatmanMainView
 from examples.pipechart import MEASUREMENTS, PipeChartMainView
+from tests.batman import BatmanMainView
 from tests.charts import ChartPagesMainView
 from tests.colorscales import ColorsMainView
 from tests.heatmaps import PICKUPS, HeatmapsMainView

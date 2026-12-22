@@ -70,7 +70,7 @@
 
 ## Examples
 
-- [Examples guide](https://ehmoussi.github.io/composeui/examples-guide.html): the example apps (world earthquakes dashboard, application and analysis, data explorer, Vélib' live, heat sink study, solver and results, widget gallery, pipe form, study inputs, task view, chart, catalogue, large table, Uber pickups, Batman) and how to run them
+- [Examples guide](https://ehmoussi.github.io/composeui/examples-guide.html): the example apps (world earthquakes dashboard, application and analysis, data explorer, Vélib' live, heat sink study, solver and results, widget gallery, pipe form, study inputs, task view, chart, catalogue, large table, Uber pickups) and how to run them
 
 ## Reference
 

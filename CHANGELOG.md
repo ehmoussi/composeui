@@ -229,7 +229,8 @@ backends' modules included, can change in any release without an entry here.
   replaces `figureviewer.py`: a slider redraws its Matplotlib figure. For an image from a file, see
   the widget gallery. The heat sink solver and the data explorer replace `markdownviewer.py`: an
   option of the app's own, and a notification that says why a file can't be read. The earthquake
-  analysis shows its report in Markdown.
+  analysis shows its report in Markdown. The earthquake analysis replaces `batman.py`: a click on
+  its chart picks a magnitude. For series in their own colors and fills, see the widget gallery.
 - **Breaking:** `DataFrameSource.ordered_ids` gives positions, and the ids of an integer
   `id_column` without nulls, in an `array` of 64-bit integers, as `SqliteSource.ordered_ids`
   does, and other ids in a list. With NumPy installed, a new frame of a million rows shows in a
