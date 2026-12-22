@@ -34,13 +34,13 @@ map's job. A browser can get the map's points up to 300 ms later, at its next po
 
 ## The Uber pickups benchmark
 
-[`uber.py`](uber.py) measures the two Uber pickups examples:
+[`uber.py`](uber.py) measures the Uber pickups example,
+[`uberpickups.py`](../src/examples/uberpickups.py). It keeps the rows in SQLite, in a database
+that its sessions share since [a shared database](#a-shared-database). The results below also
+give a second example, `uberpickupsframe.py`, which kept the rows in a Polars frame. That example
+is removed: the benchmark no longer measures it.
 
-- [`uberpickups.py`](../src/examples/uberpickups.py) keeps the rows in SQLite, in a database that
-  its sessions share since [a shared database](#a-shared-database).
-- [`uberpickupsframe.py`](../src/examples/uberpickupsframe.py) keeps them in a Polars frame.
-
-Both read the same CSV: the 1,028,136 pickups of September 2014. The benchmark downloads it
+It reads a CSV: the 1,028,136 pickups of September 2014. The benchmark downloads it
 once to `~/.cache/composeui-bench/`, so that the network is not measured.
 
 Each case is one example on one backend:
@@ -275,8 +275,9 @@ rows and points. The Polars example does not use this code, and was not measured
 
 ## The web sessions benchmark
 
-[`sessions.py`](sessions.py) measures several web sessions of the two Uber pickups examples. It
-has three cases:
+[`sessions.py`](sessions.py) measures several web sessions of the Uber pickups example. It
+has three cases. The results below also give the Polars example, `uberpickupsframe.py`, which is
+removed: the benchmark no longer measures it.
 
 - **Cleanup.** One process opens 4 sessions through Starlette's `TestClient`, one after another.
   Each session loads the rows and moves the hour once. Then all the sessions expire.

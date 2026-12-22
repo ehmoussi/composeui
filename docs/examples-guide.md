@@ -33,9 +33,7 @@ standalone scripts.
 - [Pipe catalogue](#pipe-catalogue)
 - [Pipe sweep](#pipe-sweep)
 - [Large table](#large-table)
-- [First dashboard](#first-dashboard)
 - [Uber pickups](#uber-pickups)
-- [Uber pickups on a dataframe](#uber-pickups-on-a-dataframe)
 - [Figure viewer](#figure-viewer)
 - [Batman](#batman)
 - [Cantilever beam](#cantilever-beam)
@@ -75,9 +73,7 @@ options, such as `--language` and `-f FILE`.
 | [`pipecatalogue.py`](../src/examples/pipecatalogue.py) | web | A SQLite model, a sidebar, a list of views, a tree, resizable panes, a form dialog, a date input |
 | [`pipesweep.py`](../src/examples/pipesweep.py) | web | A job writing to a SQLite model, a progress bar, a line chart and a table on tabs, a French translation |
 | [`largetable.py`](../src/examples/largetable.py) | qt | A large table of a million rows in SQLite, read as they show, sorted by a click on a header, searched and filtered in its bar, exported as CSV |
-| [`uberdashboard.py`](../src/examples/uberdashboard.py) | web | A first dashboard from a CSV: filters of a frame's columns in a sidebar, a multi-combobox, a date range, a range slider, metrics, a bar chart, a map, a large table, and a download of the rows shown |
 | [`uberpickups.py`](../src/examples/uberpickups.py) | web | A CSV URL loaded once into a SQLite database that the sessions share, reactive methods, a slider in a sidebar that filters a large table and a street map and marks a bar chart |
-| [`uberpickupsframe.py`](../src/examples/uberpickupsframe.py) | web | The Uber pickups app on a Polars frame instead of SQLite: a large table of a dataframe |
 | [`figureviewer.py`](../src/examples/figureviewer.py) | web | An image from a file, and a Matplotlib figure that a slider redraws in a task |
 | [`batman.py`](../src/examples/batman.py) | qt | Series colors, fills, and clicks on a chart |
 | [`beam.py`](../src/examples/beam.py) | qt | A 3D mesh in VTK or vtk.js: its groups in color, the other cells transparent, its edges, a new mesh, its fields with a legend, its deformation, and the user's camera |
@@ -88,8 +84,9 @@ The tests in [`tests/`](../tests/) also run these examples, as
 ## Where to start
 
 Start with [World earthquakes](#world-earthquakes) to see how to turn a dataframe into a
-dashboard. [Earthquake sequences](#earthquake-sequences) grows it into an application, with
-pages and a review that a study saves.
+dashboard. [Earthquake sequences](#earthquake-sequences) grows it into an application, with pages
+and a review that a study saves. [Dashboards from a dataframe](user-guide/dashboards.md) of the user
+guide builds a smaller dashboard step by step.
 
 Read the examples in this order. Each one adds a few features to the ones before it:
 
@@ -108,12 +105,7 @@ The other examples each show one topic:
 - [Study inputs](#study-inputs): a table of a study's files, with a path widget for each row's
   kind.
 - [Large table](#large-table): a million rows of SQLite in a large table.
-- [First dashboard](#first-dashboard): a dashboard from a CSV file, with filters, metrics,
-  a chart, a map, a table, and a download. It follows
-  [Dashboards from a dataframe](user-guide/dashboards.md) of the user guide.
 - [Uber pickups](#uber-pickups): a CSV download in a loading task, a bar chart, and a map.
-- [Uber pickups on a dataframe](#uber-pickups-on-a-dataframe): the same app on a
-  dataframe, in a large table.
 - [Data explorer](#data-explorer): a profile of a user's own file, with a summary of each
   column, a histogram, correlations, and its rows filtered and exported.
 - [Earthquake analysis](#earthquake-analysis): an app around the functions and the Matplotlib
@@ -1075,55 +1067,6 @@ It shows:
 - a study that saves the readings with the model, and the table's settings with the views.
   Opened with `-f`, it shows its own readings: none are made up.
 
-## First dashboard
-
-[`uberdashboard.py`](../src/examples/uberdashboard.py) is a first dashboard from a CSV file: the
-Uber pickups of September 2014 in New York City, filtered by base, day, and hour.
-
-```bash
-uv run python -m examples.uberdashboard   # web; or --backend qt, or textual
-```
-
-It needs Polars, which reads the CSV file in a job each time that the app starts. It has no File
-menu. These screenshots use made-up rows. The street map needs a network connection for its
-tiles. Textual shows no map.
-
-On Qt:
-
-![First dashboard on Qt](images/uberdashboard-qt.png)
-
-On Textual:
-
-![First dashboard on Textual](images/uberdashboard-textual.png)
-
-On the web:
-
-![First dashboard on the web](images/uberdashboard-web.png)
-
-It shows:
-
-- a [sidebar](widgets/organizing-the-window.md#sidebar) of
-  [filters of the frame's columns](user-guide/dashboards.md#filters-of-a-frames-columns): a
-  [multi-combobox](widgets/choices.md#choices-of-several-values) of the bases, a
-  [date range](widgets/text-number-and-date-fields.md#date-range) of the days, and a
-  [range slider](widgets/text-number-and-date-fields.md#range-slider) of the hours.
-  `fill_filters` gives them their values from the whole frame, and `filtered` gives the rows that
-  they keep.
-- a [loading task](user-guide/tasks.md#reusable-loading-tasks) that reads the CSV file once for
-  every session ([shared data](user-guide/shared-by-sessions.md#data-shared-by-the-sessions)), and
-  two [reactive methods](user-guide/reactive-methods.md) that read its result: one fills the
-  filters, the other shows the rows that they keep.
-- a row of [metrics](widgets/showing-results.md#metric): the pickups, the bases, and the busiest
-  hour.
-- a [bar chart](widgets/charts.md#kinds-of-chart) of the pickups by hour, which
-  [`counts_of`](user-guide/dashboards.md#counts-for-a-bar-chart) counts.
-- a [map](widgets/maps.md) of at most 10,000 of the pickups, on Qt and the web.
-- a [large table](widgets/large-tables.md) of the rows, which
-  [`show_frame`](user-guide/dashboards.md#a-frame-in-a-table) shows. Its filter bar offers every
-  column.
-- a [download](widgets/download.md) of the rows as CSV, which
-  [`frame_content`](user-guide/dashboards.md#download-a-frame) writes as the user receives it.
-
 ## Uber pickups
 
 [`uberpickups.py`](../src/examples/uberpickups.py) explores the Uber pickups of September 2014
@@ -1186,53 +1129,6 @@ It shows:
   [filter bar](widgets/large-tables.md#sorting-and-filtering-a-large-table) filters them further,
   such as by base, and keeps its filters when the hour changes. `CheckBoxMixin.shows` shows the
   table only while the sidebar's check box is checked.
-
-## Uber pickups on a dataframe
-
-[`uberpickupsframe.py`](../src/examples/uberpickupsframe.py) is the
-[Uber pickups](#uber-pickups) app, with its rows in a Polars frame instead of SQLite.
-
-```bash
-uv run python -m examples.uberpickupsframe   # web; or --backend qt, or textual
-```
-
-It needs Polars. It reads the CSV file in a job, once per process: on the web, every session gets a
-clone of the same frame
-([shared data](user-guide/shared-by-sessions.md#data-shared-by-the-sessions)). It has no File menu,
-because a study would keep no rows. The table shows the CSV's own columns.
-[`counts_of`](user-guide/dashboards.md#counts-for-a-bar-chart) counts the pickups by hour. Polars
-selects the pickups of the slider's hour for the table, and samples them for the map.
-
-These screenshots use made-up rows. The street map needs a network connection for its
-tiles. Textual shows no map.
-
-On Qt:
-
-![Uber pickups on a dataframe on Qt](images/uberpickupsframe-qt.png)
-
-On Textual:
-
-![Uber pickups on a dataframe on Textual](images/uberpickupsframe-textual.png)
-
-On the web:
-
-![Uber pickups on a dataframe on the web](images/uberpickupsframe-web.png)
-
-It shows:
-
-- a [large table](widgets/large-tables.md) on a
-  [`DataFrameSource`](widgets/large-tables.md#rows-in-a-dataframe) of the pickups of the
-  slider's hour, which [`show_frame`](user-guide/dashboards.md#a-frame-in-a-table) shows:
-  Polars sorts, searches, and filters them.
-- a [loading task](user-guide/tasks.md#reusable-loading-tasks) that only reads the CSV
-  file, once for every session. Two [reactive methods](user-guide/reactive-methods.md) read its
-  result, a frame, on the main thread. One gives the chart its series. The other follows the slider:
-  it gives the table and the map the pickups of the hour, and marks the hour on the chart. The model
-  keeps no copy of the frame.
-- the status line, the chart, the map, and the sidebar of [Uber pickups](#uber-pickups).
-  The chart's series comes from [`Series.bars`](widgets/charts.md#kinds-of-chart), and
-  the map's points from the frame, with
-  [`points_of`](widgets/maps.md#coordinates-points-and-viewport).
 
 ## Figure viewer
 
