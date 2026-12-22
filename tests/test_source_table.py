@@ -697,6 +697,7 @@ def test_a_study_saves_the_settings_and_the_selection_never_the_rows(tmp_path: P
     main_view.samples.source = CountingSource(_samples(20))
     main_view.samples.sort_column, main_view.samples.sort_descending = "value", True
     main_view.samples.filters = {"kind": "=gauge"}
+    main_view.samples.search = "s001"
     main_view.samples.selected_ids = [18, 3]
     path = tmp_path / "samples.json"
 
@@ -706,6 +707,7 @@ def test_a_study_saves_the_settings_and_the_selection_never_the_rows(tmp_path: P
     reopened = SamplesMainView()
     reopened.samples.source = CountingSource(_samples(20))
     reopened.load_state(path)
+    assert reopened.samples.search == "s001"
     assert reopened.samples.ids(0, 3) == [18, 15, 12]
     assert reopened.samples.selected_ids == [18, 3]
 
@@ -770,10 +772,41 @@ def test_an_export_canceled_partway_leaves_no_file(tmp_path: Path) -> None:
     source = _GatedCellsSource(_samples(2 * SOURCE_TABLE_WINDOW))
     view.samples.source = source
     path = tmp_path / "rows.csv"
+    path.write_text("the last export", encoding="utf-8")
+    view.status_bar.show_message("Ready")
 
     view.samples.export_csv(path)  # in a job, waiting at its first window of cells
     view.jobs.cancel()  # e.g. New, Open, or closing the app
     source.gate.set()
     view.jobs.wait()
 
-    assert not path.exists()
+    # the last export as it was, no part of the new one beside it, and nothing said
+    assert path.read_text(encoding="utf-8") == "the last export"
+    assert [file.name for file in tmp_path.iterdir()] == ["rows.csv"]
+    assert view.status_bar.message == "Ready"
+
+
+def test_an_export_in_an_app_says_where_it_wrote_or_why_it_could_not(tmp_path: Path) -> None:
+    view = Application(build_main_view=_ExportMainView).main_view
+    view.samples.source = CountingSource(_samples(3))
+
+    view.samples.export_csv(tmp_path / "rows.csv")  # in a job
+    view.jobs.wait()
+    assert view.status_bar.message == "Exported 3 rows to rows.csv."
+
+    view.samples.export_csv(tmp_path / "missing" / "rows.csv")
+    view.jobs.wait()
+    assert view.notification.message.startswith("Can't export to rows.csv: [Errno 2]")
+
+
+def test_a_callback_of_ordered_reads_the_new_order(source: CountingSource) -> None:
+    table = SourceTableView(source=source)
+    counts: list[int] = []
+    table.ordered.connect(lambda: counts.append(table.row_count))
+
+    table.search = "s001"
+    table.filters = {"kind": "=gauge"}
+    table.sort_by("value")
+    source.records = [*source.records, Sample("s0010x", 0.5, Kind.GAUGE)]  # emits changed
+
+    assert counts == [10, 3, 3, 4]

@@ -28,7 +28,6 @@ standalone scripts.
 - [Pipe form](#pipe-form)
 - [Pipe chart](#pipe-chart)
 - [Pipe catalogue](#pipe-catalogue)
-- [Large table](#large-table)
 - [Uber pickups](#uber-pickups)
 
 ## Run an example
@@ -61,7 +60,6 @@ options, such as `--language` and `-f FILE`.
 | [`pipeform.py`](../src/examples/pipeform.py) | web | Forms and their checks, pages, a menu, a confirm dialog, Markdown help, a French translation |
 | [`pipechart.py`](../src/examples/pipechart.py) | qt | Line and scatter charts, a reference line, tabs, a table, check boxes and comboboxes in a table's cells, colored, marked, and disabled cells, cells spanning rows, a header group, row headers |
 | [`pipecatalogue.py`](../src/examples/pipecatalogue.py) | web | A SQLite model, a sidebar, a list of views, a tree, resizable panes, a form dialog, a date input |
-| [`largetable.py`](../src/examples/largetable.py) | qt | A large table of a million rows in SQLite, read as they show, sorted by a click on a header, searched and filtered in its bar, exported as CSV |
 | [`uberpickups.py`](../src/examples/uberpickups.py) | web | A CSV URL loaded once into a SQLite database that the sessions share, reactive methods, a slider in a sidebar that filters a large table and a street map and marks a bar chart |
 
 The tests in [`tests/`](../tests/) also run these examples, as
@@ -84,8 +82,8 @@ Read the examples in this order. Each one adds a few features to the ones before
 
 The other examples each show one topic:
 
-- [Large table](#large-table): a million rows of SQLite in a large table.
-- [Uber pickups](#uber-pickups): a CSV download in a loading task, a bar chart, and a map.
+- [Uber pickups](#uber-pickups): a million rows of a CSV file in a SQLite database that the
+  sessions share, in a large table, a bar chart, and a map.
 - [Data explorer](#data-explorer): a profile of a user's own file, with a summary of each
   column, a histogram, correlations, and its rows filtered and exported.
 - [Earthquake analysis](#earthquake-analysis): an app around the functions and the Matplotlib
@@ -868,52 +866,6 @@ It shows:
 - studies saved as a `.pipes` file with the views and the database. A study saved before
   pipes had an installation date gets the column, empty, when it opens, through a
   migration (`CatalogueDatabase.migrations`).
-
-## Large table
-
-[`largetable.py`](../src/examples/largetable.py) shows a million made-up sensor readings,
-kept in SQLite, in a large table.
-
-```bash
-uv run python -m examples.largetable   # qt; or --backend web, or textual
-uv run python -m examples.largetable --rows 100000   # fewer readings, a faster start
-```
-
-On Qt:
-
-![A million readings on Qt](images/largetable-qt.png)
-
-On Textual:
-
-![A million readings on Textual](images/largetable-textual.png)
-
-On the web:
-
-![A million readings on the web](images/largetable-web.png)
-
-It shows:
-
-- a [large table](widgets/large-tables.md): a `SourceTableView` on a
-  [`SqliteSource`](widgets/large-tables.md#rows-in-sqlite) of the readings. SQLite sorts and
-  filters them, indexed by the columns that sort; each backend draws the rows on screen alone, and
-  reads them as the user scrolls. Python keeps the shown rows' ids, never the readings.
-- a [job](user-guide/threads.md) writing the readings into the
-  [SQLite model](user-guide/sqlite-model.md), a batch at a time: the window
-  shows at once, and the table fills once they are written.
-- a sort by a click on a header, and the table's
-  [filter bar](widgets/tables.md#sorting-and-filtering): a search in the text columns,
-  and a filter on any column. On Qt and Textual, a job orders the rows, the window staying
-  responsive. The label says how many rows pass and how long SQLite took to order them, once the
-  table's `ordered` emits.
-- a selection of several rows: the label under the table counts them, and shows the
-  reading that a double click or Enter activates. Ctrl+C copies them, to paste in a
-  spreadsheet.
-- an export of the rows shown to a CSV file: a job writes it on Qt and Textual, and the
-  status bar says when it's done; the web downloads it.
-- an [option of the app's own](user-guide/main-view.md#command-line-options-of-your-own):
-  `--rows`, the readings to make up (1,000,000 by default).
-- a study that saves the readings with the model, and the table's settings with the views.
-  Opened with `-f`, it shows its own readings: none are made up.
 
 ## Uber pickups
 

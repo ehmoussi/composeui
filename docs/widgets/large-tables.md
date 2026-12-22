@@ -82,8 +82,6 @@ These settings of the view name the columns of the source:
 - `filters` hold the filters, written as the user types them (see
   [Sorting and filtering](tables.md#sorting-and-filtering)).
 
-![The large readings table shows an active status filter and the remaining rows](../images/largetable-web.png)
-
 A click on a column's header sorts by it: ascending, descending, then in the source's
 order. The app does the same with `sort_by(column)`.
 
@@ -184,7 +182,8 @@ What each backend shows:
   - The "Export CSV" link above the frame downloads the rows. The server streams them, a
     window at a time.
 
-[`largetable.py`](../../src/examples/largetable.py) shows a million rows this way.
+[`earthquakes/application.py`](../../src/examples/earthquakes/application.py) shows a catalogue
+of a million earthquakes this way, sorted, filtered, and exported.
 
 ## Rows in SQLite
 
@@ -234,8 +233,8 @@ main_view.readings.source = cui.SqliteSource(
 
   A sort ignores the case of ASCII letters only.
 
-[`largetable.py`](../../src/examples/largetable.py) writes its readings into SQLite in a job,
-then shows them this way.
+[`uberpickups.py`](../../src/examples/uberpickups.py) downloads a CSV file of a million pickups
+into a SQLite database that every session shares, then shows the pickups of an hour this way.
 
 ## Editing a record of a large table
 

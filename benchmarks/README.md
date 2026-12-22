@@ -22,7 +22,7 @@ Add a benchmark for an example app when work on its speed needs one. Measure:
 - the cleanup once a session closes.
 
 Use a small dataset, the million-row SQLite table of
-[`largetable.py`](../src/examples/largetable.py), and an uploaded dataset within the upload
+[`uberpickups.py`](../src/examples/uberpickups.py), and an uploaded dataset within the upload
 limits. Publish each result with its versions, hardware, data and settings, as the sections
 below do. When you compare with another Python dashboard framework, turn its caching on, and
 report the differences between the workloads rather than credit every gap to the execution

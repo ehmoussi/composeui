@@ -238,6 +238,9 @@ backends' modules included, can change in any release without an entry here.
   its progress and a Stop button, metrics with their change, and a button in each row. "Running
   work in threads" of the user guide starts two jobs side by side, and says how to cancel all the
   jobs.
+  The earthquakes application and `uberpickups.py` replace `largetable.py`: a table of a million
+  rows, sorted and filtered as the user asks, and a SQLite database of a million rows that every
+  session shares.
 - **Breaking:** `DataFrameSource.ordered_ids` gives positions, and the ids of an integer
   `id_column` without nulls, in an `array` of 64-bit integers, as `SqliteSource.ordered_ids`
   does, and other ids in a list. With NumPy installed, a new frame of a million rows shows in a
