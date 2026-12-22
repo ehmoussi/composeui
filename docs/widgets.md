@@ -18,7 +18,12 @@ These pages show how to use each widget:
 - [Details and menus of a row](widgets/table-rows.md): a detail under a row, and a menu of actions
 - [A large table](widgets/large-tables.md): rows read from a list, SQLite, or a dataframe
 - [Color scales](widgets/color-scales.md): cells colored by their value, with a legend
-- [Charts](widgets/charts.md): lines, dots, bars, pie charts, and heatmaps
+- [Charts](widgets/charts.md): lines, dots, bars, and histograms
+- [Chart axes and reference lines](widgets/chart-axes.md): bounds, dates, a second y axis, and
+  reference lines
+- [Chart zoom, toolbar, and clicks](widgets/chart-interactions.md): what the user does on a chart
+- [Pie charts and heatmaps](widgets/pie-charts-and-heatmaps.md): the parts of a total, and a grid
+  of values
 - [Maps](widgets/maps.md): geographic points on a map
 - [Meshes](widgets/meshes.md): 3D meshes with their fields
 - [Organizing the window](widgets/organizing-the-window.md): pages, links between them, and a
@@ -73,6 +78,9 @@ widgets/table-rows
 widgets/large-tables
 widgets/color-scales
 widgets/charts
+widgets/chart-axes
+widgets/chart-interactions
+widgets/pie-charts-and-heatmaps
 widgets/maps
 widgets/meshes
 widgets/organizing-the-window

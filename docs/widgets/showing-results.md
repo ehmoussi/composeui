@@ -238,7 +238,7 @@ The shapes are drawn in order, the later ones on top. A point is an `(x, y)` pai
   lines. Give each shape its own `fill_color`. A line is centered on its shape's edge, so on a
   shared edge, the later shape's line covers the earlier shape's line. In two colors, one shape
   seems to step over the other. In one color, the shared edge is one line.
-- **`style`** is a [`LineStyle`](charts.md#reference-lines).
+- **`style`** is a [`LineStyle`](chart-axes.md#reference-lines).
 - **`anchor`** is a `TextAnchor` (`START`, `MIDDLE`, or `END`). It says which part of the text
   stands at its position.
 - **`weight`** is a `LineWeight` (`LIGHT`, `NORMAL`, or `HEAVY`). It says how heavy a line is.

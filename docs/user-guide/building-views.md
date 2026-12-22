@@ -182,9 +182,9 @@ Larger views have sections of their own:
   for [menus](../widgets/menus-and-toolbars.md#menus).
 - `TableView`, `RecordTableView`, and `SourceTableView` for [tables](../widgets/tables.md).
 - `ChartView` for [charts](../widgets/charts.md), `PieChartView` for
-  [pie charts](../widgets/charts.md#pie-charts), `HeatmapView` for
-  [heatmaps](../widgets/charts.md#heatmaps), `MapView` for [maps](../widgets/maps.md), and
-  `MeshView` for [3D meshes](../widgets/meshes.md).
+  [pie charts](../widgets/pie-charts-and-heatmaps.md#pie-charts), `HeatmapView` for
+  [heatmaps](../widgets/pie-charts-and-heatmaps.md#heatmaps), `MapView` for
+  [maps](../widgets/maps.md), and `MeshView` for [3D meshes](../widgets/meshes.md).
 - `DrawingView` for a [diagram of shapes](../widgets/showing-results.md#drawing).
 
 ## Structure an app
