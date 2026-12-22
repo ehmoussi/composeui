@@ -103,9 +103,8 @@ an idle web session keep them. To show what a study holds, such as the runs that
 
 Qt shows a `QProgressBar`, Textual a `ProgressBar`, and the web a `<progress>` bar.
 
-[`src/examples/taskview.py`](../../src/examples/taskview.py) follows tasks that run in
-[threads](../user-guide/threads.md) with a progress bar
-(`uv run python -m examples.taskview`, or `--backend qt`, or `textual`).
+[`src/examples/heatsink/study.py`](../../src/examples/heatsink/study.py) shows with a progress bar
+how many points of a study a [task](../user-guide/tasks.md) has computed.
 
 ## Expander
 

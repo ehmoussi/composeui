@@ -60,7 +60,6 @@ from examples.pipecatalogue import (
 )
 from examples.pipechart import PipeChartMainView
 from examples.pipeform import PipeMainView
-from examples.taskview import TaskMainView
 from tests.batman import BatmanMainView
 from tests.bookings import BookingMainView
 from tests.buildings import SiteMainView, SitePlanMainView, TallSiteMainView
@@ -402,7 +401,6 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     PipeChartMainView,
     DrawingMainView,
     PipeCatalogueMainView,
-    TaskMainView,
     BookingMainView,
     SiteMainView,
     SitePlanMainView,

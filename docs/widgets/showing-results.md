@@ -48,8 +48,8 @@ failed = cui.MetricView(label="Failed tasks", value="3", delta=2, better=cui.Bet
 ```
 
 The badge shows `↑ 2` in red. `Better.NEITHER` keeps the badge gray, for a figure such as a
-temperature. [`src/examples/taskview.py`](../../src/examples/taskview.py) shows its failed tasks
-this way.
+temperature. [`src/examples/velib.py`](../../src/examples/velib.py) shows its empty and full
+stations this way.
 
 A study saves `value` and `delta`. It does not save `delta_format`, the texts or `better`: they
 are part of the app's code, not of the user's data.

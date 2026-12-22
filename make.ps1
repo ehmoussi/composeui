@@ -46,7 +46,6 @@ Set-Location $PSScriptRoot
 $TranslatedMainViews = @(
     'examples.earthquakes.application:EarthquakesApplication'
     'examples.pipeform:PipeMainView'
-    'examples.taskview:TaskMainView'
 )
 
 $TailwindVersion = '4.3.3'

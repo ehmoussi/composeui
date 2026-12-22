@@ -74,8 +74,8 @@ Use a different destination for each export. The jobs can finish in either order
 - **From another view.** A view that is not the main view runs its work with
   `self.build_task(work)` (see [A task of another view](tasks.md#a-task-of-another-view)).
 
-[`src/examples/taskview.py`](../../src/examples/taskview.py) runs 25 jobs at once, and cancels
-them.
+[`src/examples/velib.py`](../../src/examples/velib.py) starts a job for each alarm that the user
+acknowledges.
 
 ## Progress and canceling
 
@@ -102,7 +102,11 @@ them.
     where the function can stop without a result, also in the helpers it calls. The job then
     fails with `JobCanceledError`, which is logged as information only.
 
-![The task view groups progress, the Cancel action, metrics, and task rows](../images/taskview-web.png)
+[`src/examples/heatsink/study.py`](../../src/examples/heatsink/study.py) computes the points of a
+study in a [task](tasks.md), and stops with `job.raise_if_canceled()` when the user clicks Stop. Its
+progress bar shows the points that the task writes to the model.
+
+![The heat sink study's Run, Stop and Continue buttons above the bar of the points computed](../images/heatsink_study-web.png)
 
 To report rows processed, connect a callback right after starting the job:
 

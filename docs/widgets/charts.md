@@ -269,9 +269,10 @@ plot and legend. These are the exceptions:
 - **Steps.** A line with `step=True` holds each value until its next point, for example the number
   of jobs running over time. With `fill`, it draws a step area. When the user hovers over the
   series, the chart shows the value held at the cursor.
-  [`src/examples/taskview.py`](../../src/examples/taskview.py) charts its running tasks this way.
+  The chart of [`src/examples/gallery.py`](../../src/examples/gallery.py) draws its "Heating" line
+  this way.
 
-![The task view draws steps for the number of tasks running](../images/taskview-web.png)
+![A chart of room temperatures, its Heating line in steps](../images/widgets/ChartView-web.png)
 
 `height` sets the height of the chart on screen, in pixels, for example to keep the proportions of a
 shape. A terminal row is about 16 pixels. `None`, the default, leaves the height to the backend. On
