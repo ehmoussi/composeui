@@ -101,7 +101,7 @@ feature. An app often builds by hand what a view already does, such as a navigat
    docstring and the signature of a candidate with `help(...)`. A name outside `__all__`
    can change in any release.
 3. **Read the documentation of the need.** The widget catalog lists each view and its
-   backends. The user guide has a section per
+   backends, with a link to the section that explains it. The user guide has a section per
    other feature, and the examples guide has complete apps. The site documents `main`: for an
    older release, trust the installed docstrings.
 4. **Try a minimal example** of the candidate on the backends that the app uses, before you

@@ -438,7 +438,8 @@ uv sync --group dev --group docs --all-extras
   (`docs/_ext/widgetcatalog.py`) lists each view of the modules of `core/_views/` that has a
   `_renderer_key`, by module, with the first paragraph of its docstring. Each backend column
   shows a screenshot for a renderer in its `RENDERERS`. A new widget or backend is in the catalog
-  without a change to `docs/widgets.md`.
+  without a change to `docs/widgets.md`. The "How to use it" link of each view comes from
+  `docs/_ext/widgetguide.py`: add a new view there, with the section that explains it.
 - **A warning fails the build**, as a broken link or a docstring that autodoc cannot read.
 - **The links to the site by its address are checked in the built site.** The README, the
   changelog, `llms.txt`, the users' skill, and some guides link to the site by its address. At
