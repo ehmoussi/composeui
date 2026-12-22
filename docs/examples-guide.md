@@ -866,8 +866,8 @@ The app shows how to:
    [file path](widgets/file-and-folder-paths.md#file-path-input), and ask before a
    [save path](widgets/file-and-folder-paths.md#save-path-input) replaces a file, with
    `MainView.write_file`.
-5. Open each [dialog](widgets/organizing-the-window.md#dialogs) from a button, and show views
-   built from records with a [list of views](widgets/organizing-the-window.md#a-list-of-views).
+5. Open each [dialog](widgets/dialogs.md) from a button, and show views
+   built from records with a [list of views](widgets/tabs-and-panes.md#a-list-of-views).
 6. Fill the window with menus, a toolbar, a ribbon, a sidebar of pages with badges, and status
    zones ([The main view](user-guide/main-view.md)).
 
