@@ -55,13 +55,13 @@ from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import (
     WebRenderer,
 )
-from examples.batman import BatmanMainView
 from examples.pipecatalogue import (
     PipeCatalogueMainView,
 )
 from examples.pipechart import PipeChartMainView
 from examples.pipeform import PipeMainView
 from examples.taskview import TaskMainView
+from tests.batman import BatmanMainView
 from tests.bookings import BookingMainView
 from tests.buildings import SiteMainView, SitePlanMainView, TallSiteMainView
 from tests.charts import ChartPagesMainView

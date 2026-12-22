@@ -87,10 +87,10 @@ from composeui.core.view import (
 from composeui.core.webstyle import Palette, Theme, WebStyle
 from composeui.webcore.page import PAGE_VERSION
 from composeui.webcore.webapplication import WebApplication, WebModelApplication
-from examples.batman import BatmanMainView
 from examples.pipechart import PipeChartMainView
 from examples.pipeform import PipeMainView
 from examples.taskview import TASK_COUNT, TaskMainView
+from tests.batman import BatmanMainView
 from tests.bookings import BookingMainView
 from tests.buildings import (
     CAPPED_TREE_HEIGHT,
@@ -9010,7 +9010,7 @@ def test_an_app_s_theme_font_and_stylesheet_restyle_the_page(
 
 @pytest.fixture(scope="module")
 def batman_base_url() -> Iterator[str]:
-    """Serve the batman example, for the whole module."""
+    """Serve the app of colored series that a click reaches, for the whole module."""
     with _serve(WebApplication(build_main_view=BatmanMainView).create_starlette_app()) as url:
         yield url
 

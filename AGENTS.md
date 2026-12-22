@@ -50,7 +50,7 @@ make widget-screenshots  # docs/images/widgets/<class>-<backend>.png for the wid
 On Windows without `make`, the matching targets are in `make.ps1`. Run
 `.\make.ps1 translations test` to match the Windows CI job. The Linux `check` job runs
 `make mypy`. The `browser` job runs `make js-check`. Locally, `make check` includes both.
-In PowerShell, use `-Examples pipeform, batman` for `EXAMPLES`, `-TailwindPlatform` for
+In PowerShell, use `-Examples pipeform, velib` for `EXAMPLES`, `-TailwindPlatform` for
 `TAILWIND_PLATFORM`, `-TscPlatform` for `TSC_PLATFORM`, `-EverystatePlatform` for
 `EVERYSTATE_PLATFORM`, `-Workers` for `PYTEST_WORKERS`, and `-SlowTests` for `SLOW_TESTS`.
 Keep `make.ps1` in step with the `Makefile`, including its `$TranslatedMainViews` list

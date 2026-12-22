@@ -112,7 +112,7 @@ docs:
 
 # the screenshots of the examples guide, on every backend, into docs/images/; needs the
 # browser group's Chromium (see browser-test). Pass names to take only some of them:
-# make screenshots EXAMPLES="pipeform batman"
+# make screenshots EXAMPLES="pipeform velib"
 .PHONY: screenshots
 screenshots:
 	QT_QPA_PLATFORM=offscreen uv run --group browser python docs/screenshots.py $(EXAMPLES)
