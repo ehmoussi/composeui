@@ -51,6 +51,8 @@ _SIZE_HINT = (600, 480)
 _DOT_SIZE = 8
 #: the pixels that a drag moves at most along x, to select no range
 _CLICK_SLOP = 3
+#: the pixels that each tick of a log axis takes, up a side and along the bottom
+_TICK_ROOM = {"vertical": 40, "horizontal": 100}
 
 
 def _series_dashes(curve: LineSeries, index: int) -> dict[str, Any]:
@@ -224,6 +226,41 @@ class _Legend(pg.LegendItem):  # type: ignore[misc]
             label.setText(label.text)  # pyqtgraph only notes the color, for the next text
 
 
+class _NumberAxis(pg.AxisItem):  # type: ignore[misc]
+    """An axis of numbers with round ticks, written as the web writes them.
+
+    pyqtgraph puts the ticks of a log axis at the digits of each power of 10 only, so none
+    on a narrow range, and writes small and large numbers as 10⁻⁸.
+    """
+
+    @override
+    def tickValues(
+        self, minVal: float, maxVal: float, size: float
+    ) -> list[tuple[Any, list[float]]]:
+        if not self.logMode:
+            return super().tickValues(minVal, maxVal, size)  # type: ignore[no-any-return]
+        # pyqtgraph keeps a log range within what a float holds, from 1e-307 to 1e308
+        ends = 10.0**minVal, 10.0**maxVal
+        direction = "vertical" if self.orientation in ("left", "right") else "horizontal"
+        ticks = ChartView.number_ticks(*ends, int(size // _TICK_ROOM[direction]), is_log=True)
+        return [(None, [math.log10(tick) for tick in ticks])]
+
+    @override
+    def tickStrings(self, values: list[float], scale: float, spacing: float) -> list[str]:
+        # in the unit that pyqtgraph scaled, such as ms or kHz
+        if self.logMode:
+            # rounded, as the log and back aren't exact: 9.00000000000001e-8
+            numbers = [float(f"{10.0**value:.12g}") * scale for value in values]
+            return ChartView.number_texts(numbers, is_log=True)
+        # with the end of the range: pyqtgraph asks for the texts of each level of ticks apart,
+        # and a level's largest number alone could write one level with powers of 10, not another
+        largest = max(abs(end) for end in self.range) * scale
+        texts = ChartView.number_texts(
+            [*(value * scale for value in values), largest], is_log=False
+        )
+        return texts[:-1]
+
+
 class QChart(pg.PlotWidget):  # type: ignore[misc]
     """A chart of series; hovering it shows each series' point nearest the cursor's x.
 
@@ -250,7 +287,8 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
 
     def __init__(self, parent: QWidget | None = None) -> None:
         self._box = QPlotBox()
-        super().__init__(parent, viewBox=self._box)
+        axes = {side: _NumberAxis(side) for side in ("left", "bottom", "right")}
+        super().__init__(parent, viewBox=self._box, axisItems=axes)
         #: the part shown as the app and the chart last told each other
         self._region: ChartRegion | None = None
         self._band = QRubberBand(QRubberBand.Shape.Rectangle, self.viewport())
@@ -584,7 +622,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         if isinstance(plot.getAxis("bottom"), pg.DateAxisItem) == is_time:
             return
         plot.setAxisItems(
-            {"bottom": pg.DateAxisItem(utcOffset=0) if is_time else pg.AxisItem("bottom")}
+            {"bottom": pg.DateAxisItem(utcOffset=0) if is_time else _NumberAxis("bottom")}
         )
         # the new axis has none of the old one's settings
         plot.setLabel("bottom", self._x.title or None, units=self._x.unit or None)

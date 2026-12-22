@@ -27,6 +27,32 @@ titles.
 does not draw a point at an x of 0 or less, and a y of 0 or less leaves a gap. An x axis that
 shows categories or bars stays linear.
 
+An axis of numbers writes them in full, up to 15 significant digits, such as 0.25 or
+100,000,000,000. A number nearer to 0 than 0.001, or from 1e12, gets a power of 10, such as
+`1e-8`. A log axis decides for each number apart. A linear axis writes all its numbers with a
+power of 10, or none, so that they compare at a glance.
+
+The ticks fall on round numbers. On a log axis, they are the digits of each power of 10, such as 1,
+2, 3 to 9, then 10. A range with fewer than 3 of these, such as 1.2 to 1.25, gets even steps. On a
+linear axis, they are steps of 1, 2, or 5 times a power of 10.
+
+The backends differ in these points:
+
+- **The web** writes the numbers in the browser's language, such as 0,25 in French. A linear axis
+  can also step by 2.5. When a log axis has too many digits to label, the web leaves some labels
+  out. On a phone, long numbers get powers of 10, to leave the plot its room. Where the numbers
+  along the bottom would touch, the web labels one tick in 2 or more.
+- **Qt and Textual** write the numbers in English, such as 1,000.25. When a log axis has too many
+  digits, they keep 1, 2 and 5, then the powers of 10 alone, then one power in several.
+- **Qt** keeps pyqtgraph's ticks on a linear axis. On an axis with a unit, pyqtgraph writes the
+  numbers in a multiple of the unit, such as ms or kHz. On a linear axis with a title but no
+  unit, it puts a factor for large or small numbers in the title, such as "(x1e+09)". A linear
+  axis decides between numbers in full and powers of 10 by the end of the range that it shows.
+- **Textual** gives an axis as many ticks as its size leaves room for. Horizontal bars at numbers,
+  and horizontal histograms, write the numbers where they stand with up to 6 significant digits.
+
+On every backend, an axis of times or of categories keeps its own ticks.
+
 ### Axis bounds
 
 The range of an axis fits the data. `minimum` and `maximum` set its ends instead, for

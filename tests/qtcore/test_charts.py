@@ -915,6 +915,82 @@ def test_a_log_axis_leaves_out_what_it_cannot_show(qtbot: QtBot) -> None:
     assert list(curve.xData) == [0, 1, 10, 100]
 
 
+def _axis_texts(axis: pg.AxisItem) -> list[str]:
+    """Get the texts that an axis draws at its ticks, the largest steps' first."""
+    image = QImage(1, 1, QImage.Format.Format_ARGB32)
+    painter = QPainter(image)
+    try:
+        specs = axis.generateDrawSpecs(painter)
+    finally:
+        painter.end()
+    return [] if specs is None else [text for _rect, _flags, text in specs[2]]
+
+
+def test_a_number_axis_has_round_ticks_written_as_on_the_web(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    plot = _plot_item(chart)
+    left, bottom = plot.getAxis("left"), plot.getAxis("bottom")
+    # in the unit that pyqtgraph scales the title's into: 4 TkPa, not 4e12
+    view.chart.series = [Series.line("Pressure", [0, 1], [0, 4e12])]
+    qtbot.waitUntil(lambda: "(TkPa)" in left.labelString())
+    assert max(float(text) for text in _axis_texts(left)) == 4
+
+    view.chart.series = [Series.line("Residual", [0, 0.5, 1], [1.2, 1e-8, 1.25])]
+    view.chart.y = attrs.evolve(view.chart.y, scale=Scale.LOG)
+
+    # pyqtgraph's own: 10⁻⁸, and 1.0 on a linear axis
+    qtbot.waitUntil(lambda: "1e-8" in _axis_texts(left))
+    assert not any("⁻" in text for text in _axis_texts(left))
+    assert "1" in _axis_texts(bottom)
+    assert "1.0" not in _axis_texts(bottom)
+
+    # numbers in the unit of the axis' title, which pyqtgraph scales: 100 kkPa, not 100,000
+    view.chart.series = [Series.line("Pressure", [0, 1], [10, 1e5])]
+    qtbot.waitUntil(lambda: "(kkPa)" in left.labelString())
+    assert max(float(text) for text in _axis_texts(left)) == 100
+
+    def is_narrow() -> bool:
+        # round numbers in the range: pyqtgraph's own, between its 1 and 2, would be none
+        texts = _axis_texts(left)
+        return len(texts) >= 2 and all(
+            1.2 <= float(text) <= 1.25 and len(text) <= len("1.25") for text in texts
+        )
+
+    # the user's zoom: the ticks of the range shown
+    _view_box(chart).setRange(yRange=(math.log10(1.2), math.log10(1.25)), padding=0)
+    qtbot.waitUntil(is_narrow)
+
+
+def test_every_axis_of_numbers_writes_them_alike(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    plot = _plot_item(chart)
+    left, bottom, right = (plot.getAxis(side) for side in ("left", "bottom", "right"))
+    chart.window().resize(900, 2000)  # room for pyqtgraph's second level of ticks
+    # titles without a unit, which pyqtgraph would scale
+    view.chart.x = Axis("Run")
+    view.chart.y = Axis()
+    view.chart.y2 = Axis("Decay", scale=Scale.LOG)
+    view.chart.reference_lines = []  # the pump's pressure, 20 kPa
+    view.chart.series = [
+        Series.line("Rate", [0, 3], [0, 0.00105]),
+        Series.line("Decay", [0, 3], [2e-8, 1e-7], on_y2=True),
+    ]
+
+    # pyqtgraph asks for each level's texts apart: 1e-4 by its own largest, 0.0009
+    qtbot.waitUntil(lambda: "0.0001" in _axis_texts(left))
+    assert not any("e" in text for text in _axis_texts(left))
+    # each digit, in the title's factor of 1e-9: the log and back wrote 90.0000000000001
+    assert set(_axis_texts(right)) == {"20", "30", "40", "50", "60", "70", "80", "90", "100"}
+
+    # numbers again after times: 1, not pyqtgraph's own 1.0 (with the axis' scale of 1)
+    view.chart.x = Axis("Time", scale=Scale.TIME)
+    qtbot.waitUntil(lambda: isinstance(plot.getAxis("bottom"), pg.DateAxisItem))
+    view.chart.x = Axis("Run")
+    qtbot.waitUntil(lambda: not isinstance(plot.getAxis("bottom"), pg.DateAxisItem))
+    assert plot.getAxis("bottom").tickStrings([1.0, 1.5], 1, 0.5) == ["1", "1.5"]
+    assert bottom is not plot.getAxis("bottom")
+
+
 def test_a_log_axis_shows_the_hovered_value_not_its_log(qtbot: QtBot) -> None:
     view, chart = _rendered_chart(qtbot)
     view.chart.series = [Series.line("Decay", [1, 10, 100], [3, 2, 1])]

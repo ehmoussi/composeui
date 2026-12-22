@@ -712,6 +712,78 @@ _TIME_STEPS = (
 )
 
 
+#: nearer to 0 than the first, or from the second, an axis writes a number with a power of 10,
+#: such as 1e-8, as the web does (`numberTexts` in charts.js)
+_SMALL_NUMBER, _LARGE_NUMBER = 0.001, 1e12
+#: the significant digits of an axis' number: as many as a float holds, without the noise of
+#: its sums, such as 0.30000000000000004
+_NUMBER_DIGITS = 15
+#: a log axis with fewer digits of its powers of 10 in its range takes even steps instead
+_FEW_LOG_TICKS = 3
+#: the finer steps that an axis tries, when none of its numbers falls in its range
+_FINER_STEPS = 20
+
+
+def _even_ticks(low: float, high: float, count: int) -> list[float]:
+    """Get the multiples of a round step from `low` to `high`, at most `count` of them.
+
+    The smallest step that gives no more: 1, 2 or 5 times a power of 10. Over a range
+    narrower than that step, such as 0.101 to 0.149 by 0.05, the first of a finer one.
+    """
+    for room in ((high - low) / (more - 1) for more in range(count, count + _FINER_STEPS)):
+        power = 10.0 ** math.floor(math.log10(room)) if room > 0 else 0.0
+        step = next((power * digit for digit in (1, 2, 5, 10) if room <= power * digit), 0.0)
+        if step == 0:
+            return []  # a range narrower than the smallest float's steps
+        first, last = math.ceil(low / step), math.floor(high / step)
+        # rounded, as a product isn't exact, e.g. 3 * 0.1; within the range, as a division rounds
+        numbers = (float(f"{index * step:.12g}") for index in range(first, last + 1))
+        # once each: two can round to one, over a range as narrow as the rounding
+        ticks = list(dict.fromkeys(tick for tick in numbers if low <= tick <= high))
+        if len(ticks) > 0:
+            return ticks[:count]
+    return []  # a range narrower than its numbers' rounding
+
+
+def _log_ticks(low: float, high: float, count: int) -> list[float]:
+    """Get at most `count` ticks of a log axis from `low` to `high`.
+
+    The digits of each power of 10 in the range, else its 1, 2 and 5, else the powers alone,
+    else every so many powers, the same ones as the user zooms. Even steps rather than fewer
+    than 3 of these, when they give more.
+    """
+    exponents = range(math.floor(math.log10(low)), math.ceil(math.log10(high)) + 1)
+    for digits in (range(1, 10), (1, 2, 5), (1,)):
+        # each written as a number, which is exact, as a product isn't
+        numbers = (float(f"{digit}e{exponent}") for exponent in exponents for digit in digits)
+        ticks = [tick for tick in numbers if low <= tick <= high]
+        if len(ticks) <= count:
+            if len(ticks) >= _FEW_LOG_TICKS:
+                return ticks
+            # unless they are no more, as 5 and 10 against 1 and 10
+            steps = _even_ticks(low, high, count)
+            return steps if len(steps) > len(ticks) else ticks
+    powers = [exponent for exponent in exponents if low <= float(f"1e{exponent}") <= high]
+    every = math.ceil(len(powers) / count)
+    return [float(f"1e{exponent}") for exponent in powers if exponent % every == 0]
+
+
+def _number_text(value: float, *, has_power: bool) -> str:
+    """Get a number of an axis as text: in full, else with a power of 10, such as 1.5e-8."""
+    if not has_power:
+        # in decimals, as many as its significant digits need: "g" writes 5e-05 for 0.00005
+        decimals = max(_NUMBER_DIGITS - 1 - math.floor(math.log10(abs(value))), 0)
+        # with 3 decimals at least, as it is under 1e12
+        return f"{value:,.{decimals}f}".rstrip("0").rstrip(".")
+    digits, exponent = f"{value:.{_NUMBER_DIGITS - 1}e}".split("e")
+    return f"{float(digits):.{_NUMBER_DIGITS}g}e{int(exponent)}"
+
+
+def _is_mid_sized(size: float) -> bool:
+    """Tell whether an axis writes a number of this size in full: from 0.001 to under 1e12."""
+    return size == 0 or _SMALL_NUMBER <= abs(size) < _LARGE_NUMBER
+
+
 #: past it, a float's digits no longer tell the whole number it is (see `ChartView.is_whole`)
 _WHOLE_LIMIT = 1e15
 
@@ -903,6 +975,37 @@ class ChartView(EnlargeMixin, View):
             if year % years == 0
         ]
         return ticks, [ChartView.time_text(tick, "%Y") for tick in ticks]
+
+    @staticmethod
+    def number_ticks(low: float, high: float, count: int, *, is_log: bool) -> list[float]:
+        """Get at most `count` round ticks of a number axis from `low` to `high`, or 2 for less.
+
+        A linear axis' are steps of 1, 2 or 5 times a power of 10. A log axis' are the digits
+        of each power of 10, such as 1, 2, 3 to 9, then 10, 20, else their 1, 2 and 5, else
+        the powers alone, else one power in several, else steps over a range too narrow for 3
+        of these. None without a range, or a log one with a number <= 0.
+        """
+        count = max(count, 2)
+        is_shown = math.isfinite(high - low) and low < high
+        if not is_shown or (is_log and low <= 0):
+            return []
+        return _log_ticks(low, high, count) if is_log else _even_ticks(low, high, count)
+
+    @staticmethod
+    def number_texts(ticks: Sequence[float], *, is_log: bool) -> list[str]:
+        """Get the texts of a number axis' ticks, as the web writes them.
+
+        In full, such as 0.001 or 100,000,000,000, else with a power of 10, such as 1e-8:
+        on a log axis each number nearer to 0 than 0.001 or from 1e12, on a linear one all
+        its numbers or none, by the largest, so that they compare at a glance.
+        """
+        largest = max((abs(tick) for tick in ticks), default=0.0)
+        return [
+            _number_text(tick, has_power=not _is_mid_sized(tick if is_log else largest))
+            if tick != 0
+            else "0"
+            for tick in ticks
+        ]
 
     @staticmethod
     def loadable_state(data: dict[str, Any]) -> dict[str, Any]:

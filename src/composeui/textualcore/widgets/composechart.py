@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import attrs
 from textual.color import Color
@@ -26,14 +26,95 @@ from composeui.textualcore.widgets.composeenlarge import Enlargeable
 if TYPE_CHECKING:
     from textual.app import RenderResult
 
+    class _PlotDefaults(Protocol):
+        xside: list[str]
+        yside: list[str]
+        #: plotext's scales: linear, then log
+        xscale: list[str]
+        yscale: list[str]
+
+    class _PlotMonitor(Protocol):
+        default: _PlotDefaults
+        #: each signal's values, and the side of its axis
+        x: list[list[Any]]
+        y: list[list[Any]]
+        xside: list[str]
+        yside: list[str]
+        #: by the axis' side: the lines across it, the scale, the limits and the ticks given
+        vcoord: list[list[float]]
+        hcoord: list[list[float]]
+        xscale: list[str]
+        yscale: list[str]
+        xlim: list[list[float | None]]
+        ylim: list[list[float | None]]
+        xticks: list[list[float] | None]
+        yticks: list[list[float] | None]
+
+    class _PlotFigure(Protocol):
+        _active: _PlotFigure
+        monitor: _PlotMonitor
+
     from composeui.core.view import AnySeries, ReferenceLine, Series
 
 
 #: the columns that a time axis' label takes, with room around it
 _TIME_LABEL_WIDTH = 18
 
+#: the rows that each tick of a y axis takes, and the columns between two ticks' texts along x
+_ROWS_PER_TICK, _TICK_GAP = 2.5, 3
+
 #: plotext's name of a y axis' side, by whether it is the second y axis
 _SIDES = {False: "left", True: "right"}
+
+
+def _ticks_along(
+    shown: tuple[float, float], width: int, *, is_log: bool
+) -> tuple[list[float], list[str]]:
+    """Get the most ticks of an x axis whose texts fill at most half its width, 2 at least."""
+
+    def with_texts(count: int) -> tuple[list[float], list[str]]:
+        ticks = ChartView.number_ticks(*shown, count, is_log=is_log)
+        return ticks, ChartView.number_texts(ticks, is_log=is_log)
+
+    counts = range(max(width // _TICK_GAP // 2, 2), 2, -1)
+    # half: plotext's own spacing, and room between the texts
+    fitting = (
+        (ticks, texts)
+        for ticks, texts in map(with_texts, counts)
+        if sum(len(text) + _TICK_GAP for text in texts) <= width // 2
+    )
+    return next(fitting, with_texts(2))
+
+
+def _on_side(signals: list[list[Any]], sides: list[str], side: str) -> list[Any]:
+    """Get the values of plotext's signals on an axis' side."""
+    return [
+        value for signal, values in enumerate(signals) if sides[signal] == side for value in values
+    ]
+
+
+def _plotted_range(
+    values: list[Any], limits: list[float | None], *, is_log: bool
+) -> tuple[float, float] | None:
+    """Get the range that plotext shows on an axis, as values, not their logs.
+
+    At the axis' limits, which plotext takes as logs on a log axis, else as plotext fits these
+    values: from the lowest to the highest, around a lone value. None without any.
+    """
+    numbers = [value for value in values if isinstance(value, (int, float))]
+    scaled = [
+        math.log10(value) if is_log else value
+        for value in numbers
+        if math.isfinite(value) and (value > 0 or not is_log)
+    ]
+    if len(scaled) == 0 and None in limits:
+        return None
+    low, high = min(scaled, default=0.0), max(scaled, default=0.0)
+    if low == high:
+        # plotext's, which it gives from the larger for a value under 0
+        low, high = sorted((0.5 * low, 1.5 * low)) if low != 0 else (-1.0, 1.0)
+    low, high = (fit if limit is None else limit for limit, fit in zip(limits, (low, high)))
+    return (10.0**low, 10.0**high) if is_log else (low, high)
 
 
 class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
@@ -163,6 +244,7 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
         self._plot_curves(colors)
         self._plot_reference_lines()
         self._show_x_region(is_log=x_log)
+        self._number_ticks()
 
     def _fill_horizontal_figure(self, colors: list[tuple[int, int, int]]) -> None:
         """Give plotext the bars along its x axis, which shows `y`, and their lines.
@@ -203,6 +285,45 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
                 self.plt.vline(line.value, color)
                 if line.label != "" and len(places) > 0:
                     self.plt.text(line.label, line.value, max(places), color, alignment="right")
+        self._number_ticks()
+
+    def _number_ticks(self) -> None:
+        """Give each number axis round ticks, written as the web writes them.
+
+        plotext's own split the range in even parts, such as 0.83 and 0.67, and write 1e-8
+        as 0.0000000. An axis whose ticks the chart set, of categories or times, keeps them.
+        """
+        width, height = self.size
+        # what plotext draws, read before it draws it, to find its range as it will;
+        # textual-plotext's types leave out this state
+        figure = cast("_PlotFigure", self.plt)
+        monitor = figure._active.monitor  # noqa: SLF001 (plotext keeps no other copy of it)
+        default = monitor.default
+        for index, side in enumerate(default.xside):
+            if monitor.xticks[index] is not None:
+                continue  # its own, of times or categories: no need to read the points
+            values = [
+                *_on_side(monitor.x, monitor.xside, side),
+                *monitor.vcoord[index],
+            ]
+            is_log = monitor.xscale[index] == default.xscale[1]
+            shown = _plotted_range(values, monitor.xlim[index], is_log=is_log)
+            if shown is not None:
+                self.plt.xticks(*_ticks_along(shown, width, is_log=is_log), xside=index + 1)
+        for index, side in enumerate(default.yside):
+            if monitor.yticks[index] is not None:
+                continue
+            values = [
+                *_on_side(monitor.y, monitor.yside, side),
+                *monitor.hcoord[index],
+            ]
+            is_log = monitor.yscale[index] == default.yscale[1]
+            shown = _plotted_range(values, monitor.ylim[index], is_log=is_log)
+            if shown is not None:
+                count = max(int(height // _ROWS_PER_TICK), 2)
+                ticks = ChartView.number_ticks(*shown, count, is_log=is_log)
+                texts = ChartView.number_texts(ticks, is_log=is_log)
+                self.plt.yticks(ticks, texts, yside=index + 1)
 
     @property
     def _region_drawn(self) -> ChartRegion:

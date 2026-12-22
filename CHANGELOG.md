@@ -253,6 +253,10 @@ backends' modules included, can change in any release without an entry here.
   10, such as `1e-8`. A linear axis does so for all its numbers or none. The left and right axes
   of a chart widen for long numbers, such as 100,000,000,000. Before, the chart cut them. On a
   phone, these numbers get powers of 10 too, to leave the plot its room.
+  On Qt and Textual, the axes of a chart follow the same rules, and put their ticks at round
+  numbers. Before, on Qt, a log axis over a narrow range, such as 1.2 to 1.25, had no numbers, and
+  a log axis wrote 1e-8 as 10⁻⁸. Textual split each axis in even parts, such as 0.83, and wrote
+  1e-8 as 0.0000000.
 - When a study file lacks a field, such as one added to the app after the file was saved, Open
   sets the field to its value in a new study. Before, the field kept the value of the study open
   before, so that one study showed values of another.
