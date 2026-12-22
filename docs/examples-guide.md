@@ -203,7 +203,7 @@ It shows [filters of a frame's columns](user-guide/dashboards.md#filters-of-a-fr
 [a map](widgets/maps.md) of
 [points that carry data](widgets/maps.md#points-that-carry-data), a
 [histogram](widgets/charts.md#histograms), and a
-[line chart on dates](widgets/charts.md#dates-and-times).
+[line chart on dates](widgets/chart-axes.md#dates-and-times).
 
 ## Earthquake sequences
 
@@ -350,8 +350,8 @@ It shows a [drop area](widgets/file-upload.md), a
 [a frame in a table](user-guide/dashboards.md#a-frame-in-a-table) with its
 [colored columns](widgets/color-scales.md#colored-columns) and
 [Export CSV](widgets/large-tables.md#cells-selection-copy-and-export), a
-[histogram](widgets/charts.md#histograms), a [heatmap](widgets/charts.md#heatmaps), and
-[an option of its own](user-guide/main-view.md#command-line-options-of-your-own).
+[histogram](widgets/charts.md#histograms), a [heatmap](widgets/pie-charts-and-heatmaps.md#heatmaps),
+and [an option of its own](user-guide/main-view.md#command-line-options-of-your-own).
 
 The [explorer's tests](../tests/test_dataexplorer.py) read a file with a missing value and a NaN
 with Polars and with pandas, open the catalogue, and export the rows shown, without a browser.
@@ -423,8 +423,9 @@ To give your own notebook an app in the same way:
 4. Show a figure in an [image](widgets/showing-results.md#image). Textual shows an image's
    description, unless the terminal can draw it. An image takes no click. When a figure needs one,
    draw its data in a [chart](widgets/charts.md). Here, the chart has a
-   [log axis](widgets/charts.md#axes), a [reference line](widgets/charts.md#reference-lines), and
-   [clicks](widgets/charts.md#clicks-on-a-chart).
+   [log axis](widgets/chart-axes.md#axes), a
+   [reference line](widgets/chart-axes.md#reference-lines), and
+   [clicks](widgets/chart-interactions.md#clicks-on-a-chart).
 5. Write the results in a [Markdown view](widgets/showing-results.md#markdown), and put them with
    the figures in a [download](widgets/download.md).
 
@@ -597,7 +598,7 @@ It shows:
   acknowledged in a session shows so in the others. A station closed for works raises no alarm.
 - a [large table](widgets/large-tables.md) of every station with its mechanical
   bikes, e-bikes and free docks. The stations selected in it show over time in a
-  [chart](widgets/charts.md#dates-and-times).
+  [chart](widgets/chart-axes.md#dates-and-times).
 - a [most height](widgets/tables.md#a-table-of-records) on both tables: their rows scroll
   inside them, not the page.
 - a history that the app keeps in memory: the last 1,440 readings, a day or two. It starts
@@ -675,8 +676,8 @@ sets the first values of both tabs and keeps the results.
    Continue buttons. The task writes the points to a
    [SQLite model](user-guide/sqlite-model.md) once a second, and the model's change signal
    updates the progress bar, the charts, the table, and the report.
-5. Draw the curves with a [reference line](widgets/charts.md#reference-lines), the grid as a
-   [heatmap](widgets/charts.md#heatmaps), and the draws as a
+5. Draw the curves with a [reference line](widgets/chart-axes.md#reference-lines), the grid as a
+   [heatmap](widgets/pie-charts-and-heatmaps.md#heatmaps), and the draws as a
    [histogram](widgets/charts.md#histograms).
 6. Build the report's [download](widgets/download.md) in a job, with the chart as an
    [image](widgets/charts.md#report-images).
@@ -742,7 +743,7 @@ The app shows how to:
 1. [Run an external program](user-guide/threads.md#run-an-external-program) in a task, with its
    output in a [console](widgets/text-editor-and-console.md#console).
 2. Read the residuals in the output, whose text can end in the middle of a line, and draw them on a
-   [log axis](widgets/charts.md#axes).
+   [log axis](widgets/chart-axes.md#axes).
 3. [Disable the form](user-guide/tasks.md#disable-views-while-a-task-runs) during a run, stop the
    run with a button, and
    [ask before the app quits](user-guide/tasks.md#ask-before-a-calculation-is-stopped) during a
@@ -1048,7 +1049,7 @@ It shows:
   leaves a gap there (a NaN).
 - [scatter series](widgets/charts.md#kinds-of-chart): Add Measurements plots, as dots over the
   curves, what a test rig measured on that pipe.
-- a [reference line](widgets/charts.md#reference-lines) at the pressure of the pump.
+- a [reference line](widgets/chart-axes.md#reference-lines) at the pressure of the pump.
 - [tabs](widgets/tabs-and-panes.md#tabs): the chart on one tab, and the measurements in a
   [table of records](widgets/tables.md#a-table-of-records) on the Measurements tab,
   each against the computed drop.
@@ -1284,7 +1285,7 @@ It shows:
   empty, and a line above it shows the error.
 - a [bar chart](widgets/charts.md#kinds-of-chart) of the pickups per hour, which counts
   all the rows. `bar_chart`, from `composeui.core.dashboard`, sets its hours. A
-  vertical [reference line](widgets/charts.md#reference-lines) marks the slider's hour.
+  vertical [reference line](widgets/chart-axes.md#reference-lines) marks the slider's hour.
   The counts do not change with the slider.
 - a [sidebar](widgets/organizing-the-window.md#sidebar) of filters: a check box, and a
   [slider](widgets/text-number-and-date-fields.md#slider) of the hour, 11 at the start. The
@@ -1413,8 +1414,8 @@ It shows:
 
 - [series colors and fills](widgets/charts.md#colors-fill-steps-and-height): a yellow oval and
   the edges of the bat in black, each series in the color of the logo, whatever the theme.
-- [clicks on a chart](widgets/charts.md#clicks-on-a-chart): `clicked` emits the point, and the
-  view says whether it is on the bat. Textual draws the logo too, but a terminal has no
+- [clicks on a chart](widgets/chart-interactions.md#clicks-on-a-chart): `clicked` emits the point,
+  and the view says whether it is on the bat. Textual draws the logo too, but a terminal has no
   pointer to click it with.
 
 ## Cantilever beam

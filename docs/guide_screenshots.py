@@ -184,14 +184,14 @@ def _documented_examples(card: str) -> list[Example]:
         "stacked-bars": ("charts", "Stacked bars", "energy"),
         "horizontal-bars": ("charts", "Horizontal bars", "languages"),
         "histogram": ("charts", "Histograms", "durations"),
-        "dual-axis": ("charts", "A second y axis", "sales"),
+        "dual-axis": ("chart-axes", "A second y axis", "sales"),
         "table-colors": ("color-scales", "Colored columns", "SamplesView"),
         "widget-per-row": ("table-cells", "A widget per row", "StudyInputsMainView"),
     }
     compared = {
         "frame": ("laying-out-views", "Frame a layout", "ReportView"),
-        "pie": ("charts", "Pie charts", "expenses"),
-        "heatmap": ("charts", "Heatmaps", "pickups"),
+        "pie": ("pie-charts-and-heatmaps", "Pie charts", "expenses"),
+        "heatmap": ("pie-charts-and-heatmaps", "Heatmaps", "pickups"),
         "toolbar": ("menus-and-toolbars", "Toolbars", "AppMainView"),
         "drawing": ("showing-results", "Drawing", "BeamMainView"),
         "console": ("text-editor-and-console", "Console", "main_view"),

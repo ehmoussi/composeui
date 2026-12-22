@@ -188,5 +188,5 @@ web server.
 - **Don't give it to `datetime.now`.** `datetime.now(None)` has no time zone. For the time now,
   write `datetime.now(timezone.utc).astimezone(self.time_zone)`.
 
-ComposeUI's own views don't convert times. A [chart](../widgets/charts.md) shows them in UTC, and a
-table shows them as the app gives them.
+ComposeUI's own views don't convert times. A [chart](../widgets/chart-axes.md#dates-and-times) shows
+them in UTC, and a table shows them as the app gives them.
