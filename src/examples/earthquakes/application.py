@@ -171,6 +171,7 @@ class AftershockSequence:
 class OverviewPage(cui.PageView):
     route = "overview"
     page_title = cui.T("Overview")
+    page_section = cui.T("Catalogue")
     width = cui.PageWidth.WIDE
 
     metrics: dashboard.Metrics = cui.child(dashboard.Metrics)
@@ -254,6 +255,7 @@ class SequenceBrowser(cui.SplitterView):
 class SequencesPage(cui.PageView):
     route = "sequences"
     page_title = cui.T("Sequences")
+    page_section = cui.T("Review")
     width = cui.PageWidth.WIDE
 
     help: cui.LabelView = cui.child(
@@ -274,6 +276,7 @@ class Totals(cui.HorizontalView):
 class ReportPage(cui.PageView):
     route = "report"
     page_title = cui.T("Report")
+    page_section = cui.T("Review")
 
     scope: cui.LabelView = cui.child(
         cui.LabelView, text=cui.T("Sequences of the earthquakes filtered.")

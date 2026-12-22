@@ -55,7 +55,7 @@ options, such as `--language` and `-f FILE`.
 | Example | Default backend | Shows |
 | --- | --- | --- |
 | [`earthquakes/dashboard.py`](../src/examples/earthquakes/dashboard.py) | web | The world's earthquakes of a year: dashboard filters, metrics, a map colored by depth, a histogram, a line chart, and a large table exported as CSV |
-| [`earthquakes/application.py`](../src/examples/earthquakes/application.py) | web | The earthquakes dashboard grown into an application: pages, the aftershock sequences of a catalogue of a million events, a tree beside a record table with a menu and details on each row, a form dialog, a confirm dialog, a SQLite study, a notification, a French translation |
+| [`earthquakes/application.py`](../src/examples/earthquakes/application.py) | web | The earthquakes dashboard grown into an application: pages grouped in sections of a side list, the aftershock sequences of a catalogue of a million events, a tree beside a record table with a menu and details on each row, a form dialog, a confirm dialog, a SQLite study, a notification, a French translation |
 | [`dataexplorer.py`](../src/examples/dataexplorer.py) | web | A profile of a CSV or Parquet file, or of the earthquake catalogue: a drop area, a reusable task, a summary of each column, a histogram, a heatmap of correlations, a large table colored by a scale and exported, pandas or Polars through Narwhals |
 | [`earthquakes/analysis_app.py`](../src/examples/earthquakes/analysis_app.py) | web | A notebook's functions given an app: a module without ComposeUI, called in a task that keeps the latest choice only, a Matplotlib figure as an image, a click on a log chart, a Markdown report downloaded with its figures |
 | [`velib.py`](../src/examples/velib.py) | web | Paris's bike-sharing stations live: a service that reads a feed for every session, a repeating task, metrics and their trend, a map and a chart updated at each reading, alarms in a table with cell states and a button, a history the app keeps |
@@ -182,7 +182,7 @@ It shows [filters of a frame's columns](user-guide/dashboards.md#filters-of-a-fr
 
 [`earthquakes/application.py`](../src/examples/earthquakes/application.py) grows the
 [earthquakes dashboard](#world-earthquakes) into an application, to review the aftershock
-sequences of the world's great earthquakes since 1970. The script has 491 lines, beside the
+sequences of the world's great earthquakes since 1970. The script has 494 lines, beside the
 185 lines of the dashboard that it imports.
 
 From the repository root, select the extra for the backend you want to run.
@@ -238,7 +238,8 @@ The dashboard grows into the application in these steps:
 1. Make the dashboard's code reusable: its panels are already view classes, and
    `show_earthquakes` fills them from the rows filtered. Import them, and put them on a
    [page](widgets/organizing-the-window.md#pages), with the filters in the sidebar under the
-   [side list of pages](widgets/organizing-the-window.md#pages-in-a-side-list).
+   [side list of pages](widgets/organizing-the-window.md#pages-in-a-side-list). The list groups
+   the Overview page under Catalogue, and the Sequences and Report pages under Review.
 2. Find the sequences once, in
    [data shared by the sessions](user-guide/shared-by-sessions.md#data-shared-by-the-sessions). Show
    them in a record table with [row details](widgets/table-rows.md#details-under-a-row) and a

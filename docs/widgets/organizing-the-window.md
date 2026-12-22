@@ -412,8 +412,8 @@ class AppMainView(cui.MainView):
 Qt shows a column of buttons at the top of the docked sidebar. Textual shows a column of
 buttons at the top of its sidebar. The web shows a menu at the top of the sidebar's column.
 In [`src/examples/earthquakes/application.py`](../../src/examples/earthquakes/application.py),
-the pages are listed above the filters, and the Sequences page shows the number of sequences left
-to review.
+the pages are listed above the filters, under the sections Catalogue and Review, and the Sequences
+page shows the number of sequences left to review.
 
 ## More about organizing the window
 
