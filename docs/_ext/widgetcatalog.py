@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from docutils import nodes
 from docutils.parsers.rst import directives
 from sphinx.util.docutils import SphinxDirective
+from widgetguide import guide_section
 
 from composeui.core import _views as views_package
 from composeui.core import view as view_module
@@ -99,7 +100,10 @@ class WidgetCatalog(SphinxDirective):
                 f" {self._preview(name, backend, supported=key in keys)} |"
                 for backend, keys in registered.items()
             )
-            details = f"{{py:class}}`~composeui.core.view.{name}`<br>`{key}`<br>{text}"
+            details = (
+                f"{{py:class}}`~composeui.core.view.{name}`<br>`{key}`<br>{text}<br>"
+                f"[How to use it]({guide_section(name)})"
+            )
             lines.append(f"| {details} |{shown}")
         content = self.parse_text_to_nodes("\n".join(lines))
         for root in content:

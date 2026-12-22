@@ -24,9 +24,9 @@ These pages show how to use each widget:
 [Laying out views](user-guide/laying-out-views.md) shows how to place the widgets.
 
 The catalog below lists each view that a backend renders, grouped by family. Each name links to its
-[API reference](api/view.md). Select a screenshot to see it at full size. A check mark (✓) means the
-backend supports the view and a screenshot is pending. A dash (—) means the backend has no renderer
-for the view.
+[API reference](api/view.md), and "How to use it" to the section that explains the view, with
+examples. Select a screenshot to see it at full size. A check mark (✓) means the backend supports
+the view and a screenshot is pending. A dash (—) means the backend has no renderer for the view.
 Textual shows window menu shortcuts in the footer.
 
 ## Views

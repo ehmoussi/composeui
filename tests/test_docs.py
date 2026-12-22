@@ -406,6 +406,49 @@ def test_a_page_that_moved_sends_its_readers_to_the_new_one(
         assert (DOCS / f"{new}.md").is_file()
 
 
+def _section(text: str, anchor: str) -> str:
+    """Give the lines of the section of `text` whose heading has `anchor`, to the next heading."""
+    lines = []
+    inside = in_code = False
+    for line in text.splitlines():
+        in_code ^= line.startswith("```")
+        heading = re.match(r"#{1,3} (.+)", line)
+        if heading and not in_code:
+            inside = _anchor(heading[1]) == anchor
+        if inside:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def test_the_widget_catalog_links_each_view_to_a_section(monkeypatch: pytest.MonkeyPatch) -> None:
+    # `make docs` fails on it too: this tells the author of a new view before CI builds the site
+    monkeypatch.syspath_prepend(str(DOCS / "_ext"))
+    guide = importlib.import_module("widgetguide")
+    views = [
+        name
+        for name in view.__all__
+        if isinstance(getattr(view, name), type)
+        and issubclass(getattr(view, name), view.View)
+        and (
+            getattr(view, name)._renderer_key is not None  # noqa: SLF001 (what the catalog reads)
+            or getattr(getattr(view, name), "_field_renderer_key", None) is not None
+        )
+    ]
+    missing = []
+    for name in views:
+        page, _, section = guide.guide_section(name).partition("#")
+        text = (DOCS / page).read_text(encoding="utf-8")
+        if section:
+            text = _section(text, section)
+        # a form row without a section of its own is explained with its field
+        named = name if name in guide._SECTIONS else name.removeprefix("Form")  # noqa: SLF001 (the views with a section of their own)
+        if not re.search(rf"\b{named}\b", text):
+            missing.append(f"{name}: {page}#{section}")
+
+    assert len(views) > 0
+    assert missing == []
+
+
 @pytest.mark.parametrize(("guide", "heading"), GUIDES.items())
 def test_each_guide_lists_its_pages_and_sections(guide: str, heading: str) -> None:
     index = (DOCS / f"{guide}.md").read_text(encoding="utf-8")

@@ -417,7 +417,8 @@ document owns what, and the checks.
   ("Write a changelog line"). A new view gets a section in its page of `docs/widgets/`, or of
   `docs/user-guide/` when a page there owns its topic (the form and its basic fields, a layout, a
   part of the main view, the language or theme menu), and a class docstring, which the widget
-  catalog shows. Add it to the summary of its page in
+  catalog shows. Add its section to `docs/_ext/widgetguide.py`, which the catalog links to. Add it
+  to the summary of its page in
   `docs/_site/llms.txt`, to the list of larger views in "Building views" if it is one, and to
   "Design of the web backend" in the technical guide if its web renderer makes a decision that
   isn't obvious. In `ROADMAP.md`, delete its item. A new example gets its section, overview

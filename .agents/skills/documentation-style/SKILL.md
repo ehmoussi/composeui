@@ -137,7 +137,8 @@ in CI too. The technical guide ("Documentation site") explains it for contributo
   `composeui.core.view` with a `_renderer_key`, or a `_field_renderer_key` for a form row,
   the first paragraph of the view's own docstring, and whether each backend's `RENDERERS`
   has its key. A new view needs no change to
-  `docs/widgets.md`. Give it a class docstring whose first paragraph says what it shows,
+  `docs/widgets.md`, but its section goes in `docs/_ext/widgetguide.py`, for its "How to use it"
+  link. Give it a class docstring whose first paragraph says what it shows,
   in one sentence, else its row is empty.
 
 ## Document a feature
