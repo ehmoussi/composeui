@@ -29,6 +29,13 @@ def test_filters_update_the_dashboard_and_its_export_without_a_browser(tmp_path:
     page = _dashboard()
     assert page.table.row_count == pl.read_parquet(SAMPLE).height
     assert "mining explosion" in page.filters.event_types.selected
+    # shallow under 70 km, deep from 300 km: the sample has depths of exactly 70 km
+    depths = pl.read_parquet(SAMPLE)["Depth (km)"].to_list()
+    assert page.overview.charts.depths.series[0].y == [
+        sum(depth < 70 for depth in depths),
+        sum(70 <= depth < 300 for depth in depths),
+        sum(depth >= 300 for depth in depths),
+    ]
 
     march = (date(2025, 3, 1), date(2025, 3, 31))
     page.filters.magnitude.value = (4.5, 6.0)
@@ -131,6 +138,7 @@ def test_a_selection_without_rows_shows_no_values() -> None:
     assert page.metrics.strongest.value == "—"
     assert page.metrics.median_depth.value == "—"
     assert not page.overview.locations.points
+    assert page.overview.charts.depths.series[0].y == [0, 0, 0]
     assert not any(page.overview.charts.magnitudes.series[0].y)
     assert not page.overview.charts.daily.series[0].x
 
