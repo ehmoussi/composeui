@@ -1,5 +1,7 @@
 {
   ", the largest of magnitude {largest:.1f}": ", la plus forte de magnitude {largest:.1f}",
+  "70 to 300 km": "70 à 300 km",
+  "< 70 km": "< 70 km",
   "Aftershocks": "Répliques",
   "Annotate": "Annoter",
   "Annotate the sequence": "Annoter la séquence",
@@ -14,6 +16,7 @@
   "Delete the sequence": "Supprimer la séquence",
   "Deleted": "Supprimées",
   "Depth (km)": "Profondeur (km)",
+  "Depth classes": "Classes de profondeur",
   "Earthquake sequences": "Séquences de séismes",
   "Enter a region.": "Saisissez une région.",
   "Event types": "Types d’événements",
@@ -44,5 +47,6 @@
   "Time (UTC)": "Heure (UTC)",
   "To review": "À revoir",
   "World earthquakes": "Séismes du monde",
-  "{count} aftershocks within {radius:.0f} km and 30 days": "{count} répliques à moins de {radius:.0f} km et en 30 jours"
+  "{count} aftershocks within {radius:.0f} km and 30 days": "{count} répliques à moins de {radius:.0f} km et en 30 jours",
+  "≥ 300 km": "≥ 300 km"
 }

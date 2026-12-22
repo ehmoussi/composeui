@@ -37,6 +37,10 @@ EVENT_TYPE = "Event type"
 # bins of half a magnitude, from 2.5 to 9.5
 MAGNITUDE_EDGES = [edge / 2 for edge in range(5, 20)]
 MAP_LIMIT = 5000  # as the map's title says
+#: the depth classes of seismology: shallow under 70 km, deep from 300 km
+DEPTH_CLASS = "Depth class"
+DEPTH_CLASSES = ("shallow", "intermediate", "deep")
+SHALLOW_BELOW, DEEP_FROM = 70, 300
 #: a point's radius on the map, in pixels: larger for a stronger event
 RADIUS = "Radius"
 #: what the map shows of an event under the pointer
@@ -86,14 +90,20 @@ class Charts(cui.VerticalView):
         title=cui.T("Magnitudes"),
         x=cui.Axis(cui.T("Magnitude")),
         y=cui.Axis(cui.T("Events")),
-        height=200,
+        height=140,
+    )
+    depths: cui.ChartView = cui.bar_chart(
+        cui.T("Depth classes"),
+        [cui.T("< 70 km"), cui.T("70 to 300 km"), cui.T("≥ 300 km")],
+        y=cui.Axis(cui.T("Events")),
+        height=140,
     )
     daily: cui.ChartView = cui.child(
         cui.ChartView,
         title=cui.T("Events per day"),
         x=cui.Axis(cui.T("Date (UTC)"), scale=cui.Scale.TIME),
         y=cui.Axis(cui.T("Events")),
-        height=200,
+        height=140,
     )
 
 
@@ -172,6 +182,19 @@ def show_earthquakes(
     charts.magnitudes.series = [
         cui.Series.histogram(charts.magnitudes.tr("Events"), MAGNITUDE_EDGES, counts)
     ]
+    depth = pl.col(DEPTH)
+    shallow, intermediate, deep = (pl.lit(name) for name in DEPTH_CLASSES)
+    classes = rows.select(
+        pl.when(depth < SHALLOW_BELOW)
+        .then(shallow)
+        .when(depth < DEEP_FROM)
+        .then(intermediate)
+        .when(depth >= DEEP_FROM)
+        .then(deep)
+        .alias(DEPTH_CLASS)
+    )
+    depths = cui.counts_of(classes, DEPTH_CLASS, DEPTH_CLASSES)
+    charts.depths.series = [cui.Series.bars(charts.depths.tr("Events"), depths)]
     daily = rows.group_by(pl.col(TIME).dt.date()).len().sort(TIME)
     charts.daily.series = [cui.Series.line(charts.daily.tr("Events"), daily[TIME], daily["len"])]
     cui.show_frame(table, rows)

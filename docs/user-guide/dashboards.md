@@ -39,8 +39,9 @@ This dashboard shows the world's earthquakes of 2025, from a Parquet file of the
 Survey's catalogue. The user filters the earthquakes by magnitude, period, depth, and event type.
 A row of metrics, a map, a histogram of the magnitudes, and a table show the earthquakes that the
 filters keep, and the table exports them as CSV. The complete app is the
-[world earthquakes example](../../src/examples/earthquakes/dashboard.py). The screenshot shows it:
-it also has the median depth, a chart of the events per day, and the 5,000 strongest on its map.
+[world earthquakes example](../../src/examples/earthquakes/dashboard.py). The screenshot shows the
+complete app, which also has the median depth, a chart of the depth classes, a chart of the events
+per day, and the 5,000 strongest on its map.
 
 ![The dashboard combines filters, metrics, a map, charts, and a table](../images/earthquakes_dashboard-web.png)
 
@@ -247,6 +248,9 @@ rows = pl.DataFrame({"Event type": ["earthquake", "landslide", "earthquake", Non
 counts = cui.counts_of(rows, "Event type", TYPES)  # [2, 0, 1]
 view.by_type.series = [cui.Series.bars("Events", counts)]
 ```
+
+The [world earthquakes example](../../src/examples/earthquakes/dashboard.py) counts its events by
+depth class this way, after an expression of Polars puts each depth in its class.
 
 ## A frame in a table
 
