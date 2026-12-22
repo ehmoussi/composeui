@@ -15,7 +15,7 @@ pip install "composeui[web]" polars
 ## A dashboard's main view
 
 `DashboardView`, from `composeui.core.dashboard`, is a `MainView` for a dashboard. Its
-[`width`](organizing-the-window.md#page-width) is `WIDE`, and it has no File menu:
+[`width`](../widgets/organizing-the-window.md#page-width) is `WIDE`, and it has no File menu:
 
 ```python
 import composeui as cui
@@ -212,22 +212,23 @@ limit.
 gives 0 for a category of no row, in the order of `categories`, so that each bar stays in place
 while the rows change. The rows without a value are in no category. Give the counts to
 `Series.bars`, and the categories' labels to the chart, for example with
-[`bar_chart`](charts.md#kinds-of-chart).
+[`bar_chart`](../widgets/charts.md#kinds-of-chart).
 
 ## A frame in a table
 
 `show_frame(table, frame)` shows the rows of `frame` in a
-[large table](tables.md#a-large-table), on a [`DataFrameSource`](tables.md#rows-in-a-dataframe).
-The table keeps its sort and its filters on the columns that the new frame still has. The table's
-filter bar offers every column. With `filterable=False`, the
-table keeps its own `filterable_columns`. A lazy frame needs a `DataFrameSource` with its
-`id_column`: set the table's `source` yourself, or collect the frame first.
+[large table](../widgets/tables.md#a-large-table), on a
+[`DataFrameSource`](../widgets/tables.md#rows-in-a-dataframe). The table keeps its sort and its
+filters on the columns that the new frame still has. The table's filter bar offers every column.
+With `filterable=False`, the table keeps its own `filterable_columns`. A lazy frame needs a
+`DataFrameSource` with its `id_column`: set the table's `source` yourself, or collect the frame
+first.
 
 ## A file from a user
 
-`read_frame(path, backend=...)` reads a CSV or Parquet file that a user gave, for example the
-`path` of an [uploaded file](file-upload.md). `backend` is the library that reads it, such
-as `"polars"` or `"pandas"`. It gives a Narwhals frame: `to_native()` gives the library's own.
+`read_frame(path, backend=...)` reads a CSV or Parquet file that a user gave, for example the `path`
+of an [uploaded file](../widgets/file-upload.md). `backend` is the library that reads it, such as
+`"polars"` or `"pandas"`. It gives a Narwhals frame: `to_native()` gives the library's own.
 
 ![A drop area, metrics, and the uploaded file's rows on tabs](../images/dataexplorer-web.png)
 
@@ -249,10 +250,10 @@ memory, or read the file in a process with a memory limit. The
 ## Download a frame
 
 `frame_content(frame)` gives the rows of `frame` as a file that a
-[`DownloadView`](download.md) gives: a CSV file, or a Parquet file with
+[`DownloadView`](../widgets/download.md) gives: a CSV file, or a Parquet file with
 `is_parquet=True`. The frame's library writes the file as the user receives it (see
-[Large files](download.md#large-files)). Set the button's `content` to a function that gives it,
-where the rows are known:
+[Large files](../widgets/download.md#large-files)). Set the button's `content` to a function that
+gives it, where the rows are known:
 
 ```python
 self.download_rows.content = lambda: cui.frame_content(rows)  # in a reactive method
@@ -263,5 +264,5 @@ The file holds the rows as they are when the method runs. Name the file with the
 
 In a CSV file, a column name or a text that a spreadsheet would run as a formula gets a `'`, at
 its start or after a `;` or a carriage return, as in a table's
-[Export CSV](tables.md#cells-selection-copy-and-export). Set
+[Export CSV](../widgets/tables.md#cells-selection-copy-and-export). Set
 `escapes_formulas=False` to write the exact values.

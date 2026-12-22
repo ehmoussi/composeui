@@ -26,8 +26,8 @@ draws it, and the same code runs in three places:
   Polars frame, with a download of the rows shown. See
   [Dashboards from a dataframe](user-guide/dashboards.md).
 - **Results that you can explore.** Line and scatter charts, Matplotlib figures, and tables of
-  a million rows that the user sorts and filters. See [Charts](user-guide/charts.md) and
-  [Tables](user-guide/tables.md).
+  a million rows that the user sorts and filters. See [Charts](widgets/charts.md) and
+  [Tables](widgets/tables.md).
 - **Studies that you save and open again.** The File menu saves all the inputs of the app in
   one file, so a user can come back to a study, or send it to a colleague. See
   [Studies](user-guide/core-concepts.md#studies).
@@ -60,10 +60,10 @@ option picks where it shows:
 5. Follow the pages for your work:
    - **You have data to explore or share.** Read
      [Dashboards from a dataframe](user-guide/dashboards.md), then
-     [Tables](user-guide/tables.md) and [Charts](user-guide/charts.md).
+     [Tables](widgets/tables.md) and [Charts](widgets/charts.md).
    - **You have a solver or a computation to run.** Read
      [Run an external program](user-guide/threads.md#run-an-external-program), then
-     [Charts](user-guide/charts.md) and [Meshes](user-guide/meshes.md). The
+     [Charts](widgets/charts.md) and [Meshes](widgets/meshes.md). The
      [heat sink study](examples-guide.md#heat-sink-study) is a complete app of this kind, the
      [heat sink solver](examples-guide.md#heat-sink-solver) follows an existing program, and the
      [heat sink results](examples-guide.md#heat-sink-results) show a computation's result files in
@@ -104,13 +104,13 @@ The [architecture](technical-guide/architecture.md) page explains how the parts 
 To build an app:
 
 - The [user guide](user-guide.md) explains how to build an app. It covers the views, their layout,
-  forms and their checks, reactive methods, dashboards from a dataframe, and the widgets. It also
-  covers pages, tabs, dialogs, tables, charts, maps, meshes, threads, SQLite models, CSV imports,
-  and translations. It ends with what each backend shows, how to test an app, and how to use a
-  coding agent.
+  forms and their checks, reactive methods, and dashboards from a dataframe. It also covers
+  threads, studies, SQLite models, CSV imports, and translations. It ends with what each backend
+  shows, how to test an app, and how to use a coding agent.
+- [Widgets](widgets.md) shows how to use each widget, such as a button, a table, a chart, or a
+  dialog, with a catalog of screenshots on each backend.
 - The [examples guide](examples-guide.md) says what each example app shows, and how to run
   it.
-- The [widget catalog](widgets.md) lists every view that a backend renders.
 - The [API reference](api/index.md) documents each module of `composeui.core`, and the
   application classes of the backends.
 
@@ -126,8 +126,8 @@ To work on ComposeUI:
 :hidden:
 
 user-guide
-examples-guide
 widgets
+examples-guide
 api/index
 technical-guide
 ```

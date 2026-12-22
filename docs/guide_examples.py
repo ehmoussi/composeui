@@ -16,13 +16,15 @@ from composeui.core import view as views
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-_GUIDE = Path(__file__).parent / "user-guide"
+_DOCS = Path(__file__).parent
 
 
 def _namespace(
     chapter: str, heading: str, context: dict[str, object] | None = None
 ) -> dict[str, object]:
-    page = _GUIDE / f"{chapter}.md"
+    page = _DOCS / "user-guide" / f"{chapter}.md"
+    if not page.is_file():
+        page = _DOCS / "widgets" / f"{chapter}.md"
     text = page.read_text(encoding="utf-8")
     section = re.search(
         rf"^#{{1,3}} {re.escape(heading)}\n(.*?)(?=^#{{2,3}} |\Z)", text, re.MULTILINE | re.DOTALL

@@ -30,7 +30,7 @@ What sets ComposeUI apart:
 - **Saved work.** A study saves the views' state and the app's data, and opens it again.
 
 ComposeUI 0.3.0 is pre-alpha. The [user guide](docs/user-guide.md), the
-[widget catalog](docs/widgets.md) and the [technical guide](docs/technical-guide.md) describe
+[widget pages](docs/widgets.md) and the [technical guide](docs/technical-guide.md) describe
 what exists. This file holds only the work that is left.
 
 ## Principles

@@ -34,8 +34,8 @@ draws it, and the same code runs in three places:
   ([Dashboards from a dataframe](https://ehmoussi.github.io/composeui/user-guide/dashboards.html)).
 - **Results that you can explore.** Line and scatter charts, Matplotlib figures, and tables of
   a million rows that the user sorts and filters
-  ([Charts](https://ehmoussi.github.io/composeui/user-guide/charts.html),
-  [Tables](https://ehmoussi.github.io/composeui/user-guide/tables.html)).
+  ([Charts](https://ehmoussi.github.io/composeui/widgets/charts.html),
+  [Tables](https://ehmoussi.github.io/composeui/widgets/tables.html)).
 - **Studies that you save and open again.** The File menu saves all the inputs of the app in
   one file, so a user can come back to a study, or send it to a colleague
   ([Studies](https://ehmoussi.github.io/composeui/user-guide/core-concepts.html#studies)).
@@ -57,9 +57,9 @@ Each extra adds a backend or a feature:
 | `pyside6` | PySide6 | The Qt backend, a desktop window |
 | `tui` | Textual | The Textual backend, a terminal |
 | `report` | Matplotlib | The report images of charts, and Matplotlib figures in an `ImageView` |
-| `mesh` | NumPy | [3D meshes](https://ehmoussi.github.io/composeui/user-guide/meshes.html) on the web |
-| `vtk` | NumPy, VTK | [3D meshes](https://ehmoussi.github.io/composeui/user-guide/meshes.html) on Qt |
-| `terminal-images` | textual-image | [Images](https://ehmoussi.github.io/composeui/user-guide/showing-results.html#image) in pixels on Textual, on Python 3.12 or later |
+| `mesh` | NumPy | [3D meshes](https://ehmoussi.github.io/composeui/widgets/meshes.html) on the web |
+| `vtk` | NumPy, VTK | [3D meshes](https://ehmoussi.github.io/composeui/widgets/meshes.html) on Qt |
+| `terminal-images` | textual-image | [Images](https://ehmoussi.github.io/composeui/widgets/showing-results.html#image) in pixels on Textual, on Python 3.12 or later |
 | `reload` | watchfiles | Faster reloads in development |
 
 To try ComposeUI and its example apps, clone the repository and install every extra:
@@ -145,12 +145,12 @@ users, read
 3. Follow the pages for your work:
    - **You have data to explore or share.** Read
      [Dashboards from a dataframe](https://ehmoussi.github.io/composeui/user-guide/dashboards.html),
-     then [Tables](https://ehmoussi.github.io/composeui/user-guide/tables.html) and
-     [Charts](https://ehmoussi.github.io/composeui/user-guide/charts.html).
+     then [Tables](https://ehmoussi.github.io/composeui/widgets/tables.html) and
+     [Charts](https://ehmoussi.github.io/composeui/widgets/charts.html).
    - **You have a solver or a computation to run.** Read
      [Run an external program](https://ehmoussi.github.io/composeui/user-guide/threads.html#run-an-external-program),
-     then [Charts](https://ehmoussi.github.io/composeui/user-guide/charts.html) and
-     [Meshes](https://ehmoussi.github.io/composeui/user-guide/meshes.html). The
+     then [Charts](https://ehmoussi.github.io/composeui/widgets/charts.html) and
+     [Meshes](https://ehmoussi.github.io/composeui/widgets/meshes.html). The
      [heat sink study](https://ehmoussi.github.io/composeui/examples-guide.html#heat-sink-study)
      is a complete app of this kind, the
      [heat sink solver](https://ehmoussi.github.io/composeui/examples-guide.html#heat-sink-solver)
@@ -209,15 +209,15 @@ one to a widget of the backend
 
 ## Documentation
 
-The documentation site, at https://ehmoussi.github.io/composeui/, has the guides below, a
-widget catalog, and the API reference.
+The documentation site, at https://ehmoussi.github.io/composeui/, has the pages below and
+the API reference.
 
 - The [user guide](https://ehmoussi.github.io/composeui/user-guide.html) explains how to build an
-  app. It covers the views, their layout, forms and their checks, reactive methods, dashboards
-  from a dataframe, and the widgets. It also covers pages, tabs, dialogs, tables, charts,
-  [maps](https://ehmoussi.github.io/composeui/user-guide/maps.html), meshes, threads, SQLite
-  models, CSV imports, and translations. It ends with the differences between the backends,
-  testing an app, and a skill for coding agents.
+  app. It covers the views, their layout, forms and their checks, reactive methods, and dashboards
+  from a dataframe. It also covers threads, studies, SQLite models, CSV imports, and translations.
+  It ends with the differences between the backends, testing an app, and a skill for coding agents.
+- [Widgets](https://ehmoussi.github.io/composeui/widgets.html) shows how to use each widget, such
+  as a button, a table, a chart, or a dialog, with a catalog of screenshots on each backend.
 - The [examples guide](https://ehmoussi.github.io/composeui/examples-guide.html) says what each
   example app shows, and how to run it.
 - The [technical guide](https://ehmoussi.github.io/composeui/technical-guide.html) explains how

@@ -8,6 +8,7 @@ import importlib
 import importlib.util
 import inspect
 import io
+import posixpath
 import re
 import subprocess
 import sys
@@ -37,7 +38,7 @@ GUIDES = {"user-guide": "Pages of this guide", "technical-guide": "Contents"}
 PAGES = [
     ROOT / "README.md",
     *sorted(DOCS.glob("*.md")),
-    *(page for guide in GUIDES for page in sorted((DOCS / guide).glob("*.md"))),
+    *(page for part in (*GUIDES, "widgets") for page in sorted((DOCS / part).glob("*.md"))),
     DOCS / "_site" / "skills" / "composeui" / "SKILL.md",
 ]
 #: the skill that users install for their agents
@@ -319,8 +320,9 @@ def test_the_docs_declare_each_child_view_with_child(page: Path) -> None:
     assert re.findall(declared, page.read_text(encoding="utf-8")) == []
 
 
-def test_the_user_guide_names_each_public_view() -> None:
-    guide = "".join(page.read_text(encoding="utf-8") for page in (DOCS / "user-guide").glob("*.md"))
+def test_the_guides_name_each_public_view() -> None:
+    pages = [page for part in ("user-guide", "widgets") for page in (DOCS / part).glob("*.md")]
+    guide = "".join(page.read_text(encoding="utf-8") for page in pages)
     views = [
         name
         for name in view.__all__
@@ -352,6 +354,56 @@ def test_each_view_of_the_widget_catalog_has_a_preview(monkeypatch: pytest.Monke
             failed.append(f"{name}: {error!r}")
 
     assert failed == []
+
+
+def test_a_link_to_a_moved_page_names_its_new_address(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pytest.importorskip("sphinx")
+    monkeypatch.syspath_prepend(str(DOCS / "_ext"))
+    sitelinks = importlib.import_module("sitelinks")
+    (old, new), *_ = importlib.import_module("movedpages").MOVED_PAGES.items()
+    (tmp_path / "docs").mkdir()
+    for name in sitelinks.OUTSIDE_FILES:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("", encoding="utf-8")
+    (tmp_path / "README.md").write_text(
+        f"[old]({SITE_URL}{old}.html#a)\n[new]({SITE_URL}{new}.html#a)\n"
+        f"[stable]({SITE_URL}stable/{old}.html#a)\n",
+        encoding="utf-8",
+    )
+    site = tmp_path / "site"
+    (site / new).parent.mkdir(parents=True)
+    (site / f"{new}.html").write_text('<h2 id="a">A</h2>', encoding="utf-8")
+    (site / old).parent.mkdir(parents=True, exist_ok=True)
+    (site / f"{old}.html").write_text('<p id="a">The page at the old address</p>', encoding="utf-8")
+
+    assert sitelinks.broken_links(tmp_path, site) == [
+        f"README.md:1: {old}.html#a: moved to {new}.html"
+    ]
+
+
+def test_the_widgets_page_lists_its_pages() -> None:
+    # `make docs` fails on a page outside every `toctree`, but not on one that this list lacks
+    text = (DOCS / "widgets.md").read_text(encoding="utf-8")
+    listed = re.findall(r"^- \[.+?\]\(widgets/([\w-]+\.md)\)", text, re.MULTILINE)
+    assert sorted(listed) == sorted(page.name for page in (DOCS / "widgets").glob("*.md"))
+
+
+def test_a_page_that_moved_sends_its_readers_to_the_new_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.syspath_prepend(str(DOCS / "_ext"))
+    moved = importlib.import_module("movedpages")
+    moved.write_moved_pages(tmp_path, SITE_URL)
+
+    assert moved.MOVED_PAGES != {}
+    for old, new in moved.MOVED_PAGES.items():
+        assert not (DOCS / f"{old}.md").exists()  # the redirect would replace the page
+        text = (tmp_path / f"{old}.html").read_text(encoding="utf-8")
+        (target,) = re.findall(r'<a href="(.+?)\.html">', text)
+        assert posixpath.normpath(posixpath.join(posixpath.dirname(old), target)) == new
+        assert (DOCS / f"{new}.md").is_file()
 
 
 @pytest.mark.parametrize(("guide", "heading"), GUIDES.items())
@@ -389,11 +441,13 @@ def test_each_link_of_the_readme_to_the_project_has_a_target() -> None:
 
 
 def _guide_pages_by_item(section: str) -> list[list[str]]:
-    """Give the pages of the user guide that each item of the section's lists links to."""
+    """Give the pages of the site that each item of the section's lists links to."""
     items = re.split(r"^ *(?:\d+\.|-) ", section, flags=re.MULTILINE)
-    links = [re.findall(r"\]\(user-guide/([\w-]+\.md(?:#[\w-]+)?)\)", item) for item in items]
+    links = [
+        re.findall(r"\]\(((?:user-guide|widgets)/[\w-]+\.md(?:#[\w-]+)?)\)", item) for item in items
+    ]
     # the README has a section of its own for the coding agents
-    pages = [[page for page in item if page != "coding-agents.md"] for item in links]
+    pages = [[page for page in item if page != "user-guide/coding-agents.md"] for item in links]
     return [item for item in pages if item]
 
 

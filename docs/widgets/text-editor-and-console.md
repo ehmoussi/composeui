@@ -61,13 +61,13 @@ class StudyView(cui.MainView):
   Without a height, Qt and Textual give the text the height that the other views leave, and the
   web shows 24rem, which the user can resize. The web keeps at least 8rem. A study does not save
   the height. To give the editor the window's height on every backend, see
-  [Fill the window's height](laying-out-views.md#fill-the-windows-height).
+  [Fill the window's height](../user-guide/laying-out-views.md#fill-the-windows-height).
 - **Enlarge.** With `can_enlarge=True`, the user enlarges the editor to the whole window to read
   or edit a long file, then puts it back. In the text, the first Escape keeps its role (see
   "Indents"), and a second Escape puts the editor back. In a read-only text, or in an empty
   search, one Escape puts it back. On Textual, the `f` key enlarges the editor from its Copy and
   Save buttons, or from a read-only text: the search and an editable text type it. See
-  [Enlarge a view](laying-out-views.md#enlarge-a-view).
+  [Enlarge a view](../user-guide/laying-out-views.md#enlarge-a-view).
 - **Search the text.** The user searches the text, as in a [console](#console): every match
   is highlighted, the current one darker, and the count says which one it is. Enter shows the
   next match, and the matches follow the user's edits.
@@ -123,15 +123,15 @@ What each backend shows:
 ## Console
 
 A `ConsoleView` shows plain text that the app adds to as it comes, for example the output of a
-solver that a [job](threads.md) runs. To show one message to the user, such as an error, use a
-[log message](showing-results.md#log-message) instead.
+solver that a [job](../user-guide/threads.md) runs. To show one message to the user, such as an
+error, use a [log message](showing-results.md#log-message) instead.
 
 | Qt | Textual | Web |
 | --- | --- | --- |
 | ![The completed solver output shows Step 1 and Done](../images/guide/console-qt.png) | ![The terminal console shows the same solver output](../images/guide/console-textual.png) | ![The browser console shows Step 1 and Done](../images/guide/console-web.png) |
 
 Call `append` with the new text, such as the output of a program that the job reports as its
-progress (see [Run an external program](threads.md#run-an-external-program)):
+progress (see [Run an external program](../user-guide/threads.md#run-an-external-program)):
 
 ```python
 import sys
@@ -178,10 +178,10 @@ assert main_view.output.text == "Step 1\nDone\n"
   Without a height, Qt and Textual give the text the height that the other views leave, and the
   web shows about 22 lines. A study never saves the height. To give the console the window's
   height on every backend, see
-  [Fill the window's height](laying-out-views.md#fill-the-windows-height).
+  [Fill the window's height](../user-guide/laying-out-views.md#fill-the-windows-height).
 - **Enlarge.** With `can_enlarge=True`, the user enlarges the console to the whole window to read
   a long text, then puts it back. The console goes on adding text meanwhile, and keeps its search.
-  See [Enlarge a view](laying-out-views.md#enlarge-a-view).
+  See [Enlarge a view](../user-guide/laying-out-views.md#enlarge-a-view).
 - **Show a line.** `show_line(number, level)` scrolls to a line and marks it across the
   console, in the theme's color of `level`: a `LogType`, `INFO` by default. Use it for a button
   such as "Go to the error":
@@ -236,7 +236,7 @@ assert main_view.output.text == "Step 1\nDone\n"
   - A study never saves the filter.
 - **Not study data.** The text is the app's output: a study never saves, loads, or resets it.
   A session keeps it, with its colors, when it's saved and opened again (see
-  [What a session keeps](saving-and-loading-state.md#what-a-session-keeps)).
+  [What a session keeps](../user-guide/saving-and-loading-state.md#what-a-session-keeps)).
 - **Save or copy the output.** The user saves the text to a file, named `export_filename`
   (`output.txt` by default) at first, or copies the text shown to the clipboard. In code,
   `export_text(path)` writes it in UTF-8. The status bar says when it's saved, and a notification

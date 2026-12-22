@@ -34,12 +34,13 @@ class ResultsView(cui.VerticalView):
   is dropped.
 - **`media_type`** says what the file holds, such as `"text/csv"`. When it is `None`, the type
   comes from the extension of `filename`.
-- **`in_job`** runs `content` in a [job](threads.md), for a file that takes a while to make. The
-  button stays disabled until the file is made. New and Open drop the job, and give no file.
+- **`in_job`** runs `content` in a [job](../user-guide/threads.md), for a file that takes a while to
+  make. The button stays disabled until the file is made. New and Open drop the job, and give no
+  file.
 
 If `content` raises an exception, with or without a job, an error notification says why. A
 programming error, such as a `TypeError`, goes up instead, as it does in any
-[job](threads.md#how-jobs-behave).
+[job](../user-guide/threads.md#how-jobs-behave).
 
 To name the file at the click, for example after the run that the page shows, `content` returns
 a `DownloadedFile` instead. Its name and its media type replace `filename` and `media_type`:
@@ -96,13 +97,14 @@ The button is then enabled only while the condition is true and no file is being
 ComposeUI checks the condition again when a view field or a task's state that it reads changes. With
 `enabled_if`, the button owns its `is_enabled`: the app doesn't set it.
 
-It is a [button](widgets.md#buttons) too: its `variant` is `SECONDARY` by default, and `clicked`
-emits before the file is made. A study saves none of its own fields: the app's code sets them.
+It is a [button](basic-widgets.md#buttons) too: its `variant` is `SECONDARY` by default, and
+`clicked` emits before the file is made. A study saves none of its own fields: the app's code sets
+them.
 
 To give a file without a button, call the main view's `download(filename, content, media_type)`,
 for example from a job's `finished` callback, not from the job function. While no backend
 shows the main view, as in a test, `main_view.downloads` keeps the files (see
-[Test a download](testing.md#test-a-download)).
+[Test a download](../user-guide/testing.md#test-a-download)).
 
 What each backend does with the file:
 

@@ -2,7 +2,7 @@
 
 This page covers how to place views in rows, columns, and grids, how to frame them, and how much
 room they take. To split the window into pages, tabs, or panes, see
-[Organizing the window](organizing-the-window.md).
+[Organizing the window](../widgets/organizing-the-window.md).
 
 ## Rows, columns, and grids
 
@@ -32,7 +32,8 @@ room they take. To split the window into pages, tabs, or panes, see
 | --- | --- | --- |
 | ![Apply and Reset sit in one row](../images/widgets/HorizontalView-web.png) | ![A room name and its Inspect button sit in one column](../images/widgets/VerticalView-qt.png) | ![Room and capacity labels align with their input fields](../images/widgets/GridView-web.png) |
 
-For panes that the user resizes, see [Resizable panes](organizing-the-window.md#resizable-panes).
+For panes that the user resizes, see
+[Resizable panes](../widgets/organizing-the-window.md#resizable-panes).
 
 ## Frame a layout
 
@@ -82,17 +83,17 @@ class RunMainView(cui.MainView):
     )
 ```
 
-The tones are `NEUTRAL` (gray), `INFO`, `SUCCESS`, `WARNING`, and `ERROR`, as for a table
-cell's [badge](tables.md#how-cells-and-headers-look). The views inside the frame keep their own
-colors, and so does a frame inside it. The tint follows the theme and its light or dark scheme.
-To show a tone only while it applies, such as an error, set the layout's `is_visible` to `False`
-the rest of the time.
+The tones are `NEUTRAL` (gray), `INFO`, `SUCCESS`, `WARNING`, and `ERROR`, as for a table cell's
+[badge](../widgets/tables.md#how-cells-and-headers-look). The views inside the frame keep their own
+colors, and so does a frame inside it. The tint follows the theme and its light or dark scheme. To
+show a tone only while it applies, such as an error, set the layout's `is_visible` to `False` the
+rest of the time.
 
-`Frame(card=True)` marks the frame as a card, such as for the sections of a page that has no
-card around its content (see
-[Sections without a page card](organizing-the-window.md#sections-without-a-page-card)). On the
-web, the page and its boxes are on one surface, and a card is drawn as any other frame: to give
-cards a look of their own, select `[data-cui-card]` in a
+`Frame(card=True)` marks the frame as a card, such as for the sections of a page that has no card
+around its content (see
+[Sections without a page card](../widgets/organizing-the-window.md#sections-without-a-page-card)).
+On the web, the page and its boxes are on one surface, and a card is drawn as any other frame: to
+give cards a look of their own, select `[data-cui-card]` in a
 [web stylesheet](running-the-app.md#change-the-look-of-the-web-app). Qt and Textual draw a card
 frame as any other frame.
 

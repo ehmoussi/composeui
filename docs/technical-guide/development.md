@@ -402,7 +402,7 @@ files, and delete `js/vendor/`.
   import no other name. Add a name that apps use to `__all__`. The other names, also those
   that the backends import, can change in any release. `composeui/__init__.py` gives the
   names of the modules that apps use, for `import composeui as cui`: add a new such module
-  there too (`tests/test_package.py`). The user guide writes `cui.<name>`.
+  there too (`tests/test_package.py`). The user guide and the widget pages write `cui.<name>`.
 - The docs and new example apps declare a child view with `child(PipeForm)`, or
   `attrs.field(default=child(PipeForm), metadata=...)`, never with `Factory` or `factory=`, so
   that a reader learns one way. Keep `Factory` for a field that is not a view, such as a signal or
@@ -412,9 +412,9 @@ files, and delete `js/vendor/`.
 
 ## Documentation site
 
-`make docs` builds the documentation site with Sphinx and MyST into `docs/_build/html`.
-The site holds the guides, a widget catalog, and an API reference. Install the `docs` group
-and every extra first, because the API reference imports the application module of each
+`make docs` builds the documentation site with Sphinx and MyST into `docs/_build/html`. The site
+holds the guides, the pages and the catalog of the widgets, and an API reference. Install the `docs`
+group and every extra first, because the API reference imports the application module of each
 backend:
 
 ```bash
@@ -424,8 +424,12 @@ uv sync --group dev --group docs --all-extras
 - **The guides stay Markdown.** MyST builds the Markdown pages in `docs/` and its guide
   directories. A link from a guide to a file outside `docs/`, such as `../src/examples/pipeform.py`,
   goes to that file on GitHub (`docs/conf.py`).
-- **The user and technical guides have one page per topic.** The first page of each guide lists
-  its pages and their sections. Its `toctree` orders the pages. Add a new page to both lists.
+- **The user and technical guides have one page per topic.** The first page of each guide lists its
+  pages and their sections. Its `toctree` orders the pages. Add a new page to both lists.
+  `docs/widgets.md` lists the pages of `docs/widgets/`, without their sections.
+- **A page that moves keeps its old address.** `docs/_ext/movedpages.py` writes a page at each old
+  address, which sends the reader to the new one, at the same section. Add a published page that you
+  move or rename.
 - **The API reference is built from the docstrings.** Each page in `docs/api/` runs
   `automodule` in an `{eval-rst}` block, because autodoc writes reStructuredText. In a
   docstring, single backticks link to the name they hold. When you add a module to
@@ -463,7 +467,7 @@ uv sync --group dev --group docs --all-extras
   capture needs a display with OpenGL. Add sample data to `docs/widget_previews.py` when a
   new widget needs it. Commit the generated images with the catalog change.
 
-- **The user guide also shows its Python examples.** Run
+- **The user guide and the widget pages also show their Python examples.** Run
   `uv run --group browser python docs/guide_screenshots.py` to capture them in
   `docs/images/guide/`. Pass names such as `searchable-choice` to capture specific examples.
   The script reads the Python snippets from the guide and supplies any sample data they need.
@@ -508,7 +512,7 @@ https://ehmoussi.github.io/composeui/stable/. The sidebar dropdown selects eithe
 A pull request builds both versions without publishing them.
 
 The docs job selects the highest version tag that matches `v[0-9]*`. It builds that tag's
-guides, widget catalog, and API reference in a separate environment. Only `docs/conf.py`,
+guides, widget pages, and API reference in a separate environment. Only `docs/conf.py`,
 the sidebar templates, and the version selector's CSS and JavaScript come from the current site.
 `COMPOSEUI_DOCS_REF` sets the version label, repository links, and canonical URL.
 `COMPOSEUI_DOCS_LATEST_TAG` sets the release option. Without it, the build uses the highest

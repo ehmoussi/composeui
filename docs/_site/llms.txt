@@ -18,20 +18,7 @@
 - [Forms](https://ehmoussi.github.io/composeui/user-guide/forms.html): forms with their fields, a number's unit, choices in a row or a column, the help of a row, and the checks of a form
 - [Reactive methods](https://ehmoussi.github.io/composeui/user-guide/reactive-methods.html): view methods that run again when a view field they read changes, with slow work in a task
 - [Dashboards from a dataframe](https://ehmoussi.github.io/composeui/user-guide/dashboards.html): a dashboard's main view, a tutorial of a first dashboard, filters of a frame's columns, counts for a bar chart, a frame in a table, a user's CSV or Parquet file, and a frame's download
-- [Basic widgets](https://ehmoussi.github.io/composeui/user-guide/widgets.html): labels with a role, buttons with an icon or not, progress bars, expanders, and trees with a search
-- [Text, number, and date fields](https://ehmoussi.github.io/composeui/user-guide/text-number-and-date-fields.html): text areas, integer inputs, inputs in the app's own format, dates and date ranges, sliders and range sliders
-- [Choices](https://ehmoussi.github.io/composeui/user-guide/choices.html): switches, drop-down lists with a search, check lists and multi-comboboxes of several values
-- [Text editor and console](https://ehmoussi.github.io/composeui/user-guide/text-editor-and-console.html): a text editor for a file with its syntax colored, and a console of a process's output, with its colors, a search and a filter of its lines
-- [File and folder paths](https://ehmoussi.github.io/composeui/user-guide/file-and-folder-paths.html): fields for the path of a file to read, of a folder, or of a file to write, files on the server (`server_roots`), and relative paths
-- [File upload](https://ehmoussi.github.io/composeui/user-guide/file-upload.html): uploads of one or several files, chosen or dropped on an area
-- [Download](https://ehmoussi.github.io/composeui/user-guide/download.html): files for the user to download, made at the click or in a job, and large files written as they are sent (`StreamContent`)
-- [Showing results](https://ehmoussi.github.io/composeui/user-guide/showing-results.html): metrics, log messages, Markdown, images, and drawings
 - [The main view](https://ehmoussi.github.io/composeui/user-guide/main-view.html): the main view's settings, its status bar and the zones that stay in it, notifications and system notifications, the app's icon, command-line options of the app's own, the File menu and `PickFileAction`
-- [Organizing the window](https://ehmoussi.github.io/composeui/user-guide/organizing-the-window.html): pages, their width, pages without a card, their badges and links between them, a breadcrumb, tabs, resizable panes, a list of views, menus, buttons with a menu, toolbars, a ribbon of tabs, a sidebar and pages listed in it, and dialogs
-- [Tables](https://ehmoussi.github.io/composeui/user-guide/tables.html): a table of records with sorting, filtering, values shown as text, widgets in cells, details under a row, a menu on each row, and running or queued cells with badges; a large table read from a list, SQLite, or a dataframe, how to edit a SQLite record in a form dialog, and color scales with their legend
-- [Charts](https://ehmoussi.github.io/composeui/user-guide/charts.html): lines, dots, and bars in one chart, stacked and horizontal bars, histograms, steps, line styles, categories, axes, their bounds, log scales and dates, a second y axis, reference lines, the part shown (zoom) read and set by code, the toolbar (zoom, pan, reset, save image), series hidden from the legend, clicks, x range selection, pie and donut charts, heatmaps with their legend, and report images
-- [Maps](https://ehmoussi.github.io/composeui/user-guide/maps.html): geographic points on Qt Location and deck.gl maps, points colored by value with a legend, sized, and with a text on hover, tile usage, viewport signals, and saved state
-- [Meshes](https://ehmoussi.github.io/composeui/user-guide/meshes.html): a 3D mesh of points, cells and groups in VTK on Qt and vtk.js on the web, meshes and their fields from other libraries, values at the corners of each cell, its camera, preset views and orientation axes, the user's rotation, fields colored by a color scale with a legend, the mesh deformed by a field at a scale, the view's image as a PNG file, and saved state
 - [Running work in threads](https://ehmoussi.github.io/composeui/user-guide/threads.html): jobs, their progress and failures, external programs, reusable loading tasks, runs that follow the latest input, a question before a calculation is stopped, tasks that repeat with a backoff after errors, data loaded once and shared by the sessions, services that start and stop with the app, and a limit on the jobs that run at once
 - [Saving and loading state](https://ehmoussi.github.io/composeui/user-guide/saving-and-loading-state.html): what a study holds and leaves out, what a session keeps, the `loaded` and `session_restored` signals, a main view with arguments, unsaved changes, autosave, versions of the state
 - [A SQLite model](https://ehmoussi.github.io/composeui/user-guide/sqlite-model.html): keep the app's data in SQLite with `DatabaseModel` and `SqliteDatabase`, each session's own (`per_session`) or one for every session (`shared`), for example to record the app's users
@@ -41,13 +28,29 @@
 - [Testing your app](https://ehmoussi.github.io/composeui/user-guide/testing.html): test the views, forms, jobs, services, downloads, and a model with pytest, without a backend
 - [Using a coding agent](https://ehmoussi.github.io/composeui/user-guide/coding-agents.html): install the ComposeUI skill for coding agents
 
+## Widgets
+
+- [Widgets](https://ehmoussi.github.io/composeui/widgets.html): the catalog of every view that a backend renders, with screenshots, and the list of these pages
+- [Basic widgets](https://ehmoussi.github.io/composeui/widgets/basic-widgets.html): labels with a role, buttons with an icon or not, progress bars, expanders, and trees with a search
+- [Text, number, and date fields](https://ehmoussi.github.io/composeui/widgets/text-number-and-date-fields.html): text areas, integer inputs, inputs in the app's own format, dates and date ranges, sliders and range sliders
+- [Choices](https://ehmoussi.github.io/composeui/widgets/choices.html): switches, drop-down lists with a search, check lists and multi-comboboxes of several values
+- [Text editor and console](https://ehmoussi.github.io/composeui/widgets/text-editor-and-console.html): a text editor for a file with its syntax colored, and a console of a process's output, with its colors, a search and a filter of its lines
+- [File and folder paths](https://ehmoussi.github.io/composeui/widgets/file-and-folder-paths.html): fields for the path of a file to read, of a folder, or of a file to write, files on the server (`server_roots`), and relative paths
+- [File upload](https://ehmoussi.github.io/composeui/widgets/file-upload.html): uploads of one or several files, chosen or dropped on an area
+- [Download](https://ehmoussi.github.io/composeui/widgets/download.html): files for the user to download, made at the click or in a job, and large files written as they are sent (`StreamContent`)
+- [Showing results](https://ehmoussi.github.io/composeui/widgets/showing-results.html): metrics, log messages, Markdown, images, and drawings
+- [Tables](https://ehmoussi.github.io/composeui/widgets/tables.html): a table of records with sorting, filtering, values shown as text, widgets in cells, details under a row, a menu on each row, and running or queued cells with badges; a large table read from a list, SQLite, or a dataframe, how to edit a SQLite record in a form dialog, and color scales with their legend
+- [Charts](https://ehmoussi.github.io/composeui/widgets/charts.html): lines, dots, and bars in one chart, stacked and horizontal bars, histograms, steps, line styles, categories, axes, their bounds, log scales and dates, a second y axis, reference lines, the part shown (zoom) read and set by code, the toolbar (zoom, pan, reset, save image), series hidden from the legend, clicks, x range selection, pie and donut charts, heatmaps with their legend, and report images
+- [Maps](https://ehmoussi.github.io/composeui/widgets/maps.html): geographic points on Qt Location and deck.gl maps, points colored by value with a legend, sized, and with a text on hover, tile usage, viewport signals, and saved state
+- [Meshes](https://ehmoussi.github.io/composeui/widgets/meshes.html): a 3D mesh of points, cells and groups in VTK on Qt and vtk.js on the web, meshes and their fields from other libraries, values at the corners of each cell, its camera, preset views and orientation axes, the user's rotation, fields colored by a color scale with a legend, the mesh deformed by a field at a scale, the view's image as a PNG file, and saved state
+- [Organizing the window](https://ehmoussi.github.io/composeui/widgets/organizing-the-window.html): pages, their width, pages without a card, their badges and links between them, a breadcrumb, tabs, resizable panes, a list of views, menus, buttons with a menu, toolbars, a ribbon of tabs, a sidebar and pages listed in it, and dialogs
+
 ## Examples
 
 - [Examples guide](https://ehmoussi.github.io/composeui/examples-guide.html): the example apps (world earthquakes dashboard and application, data explorer, Kelmarsh wind farm dashboard and study, Vélib' live, heat sink study, solver and results, pipe form, Markdown viewer, study inputs, task view, chart, catalogue, sweep, large table, first dashboard, Uber pickups, Uber pickups on a dataframe, figure viewer, Batman, cantilever beam, web hello, Textual demo) and how to run them
 
 ## Reference
 
-- [Widget catalog](https://ehmoussi.github.io/composeui/widgets.html): every view that a backend renders
 - [API reference](https://ehmoussi.github.io/composeui/api/index.html): built from the docstrings of `composeui.core` (view, signal, application, client, theme, webstyle, qtstyle, model, sqlitemodel, dataframesource, dashboard, study, jobs, shared, services, reactivity, reload, autosave, translation, translationcheck, renderer, registry, chartimage, histogram, colorscale) and the backends
 
 ## Contributing

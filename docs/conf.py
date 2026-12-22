@@ -17,7 +17,8 @@ from docutils import nodes
 if TYPE_CHECKING:
     from sphinx.application import Sphinx
 
-# the local extensions: the widget catalog, and the check of the links to the site
+# the local extensions: the widget catalog, the check of the links to the site, and the pages at
+# the old addresses of the pages that moved
 sys.path.insert(0, str(Path(__file__).parent / "_ext"))
 
 project = "ComposeUI"
@@ -72,6 +73,9 @@ _SITE_ROOT = "https://ehmoussi.github.io/composeui/"
 # the release, whose `_ext` lacks the check, and whose files keep the links of their day
 if _DOCS_REF == "main":
     extensions.append("sitelinks")
+# a release whose pages have not moved lacks this one
+if (Path(__file__).parent / "_ext" / "movedpages.py").is_file():
+    extensions.append("movedpages")
 html_baseurl = _SITE_ROOT + ("stable/" if _DOCS_REF != "main" else "")
 sitemap_url_scheme = "{link}"
 # Sphinx marks its search page as noindex.
@@ -144,7 +148,7 @@ def _add_site_verification(
 
 
 def _style_guide_comparisons(app: Sphinx, doctree: nodes.document) -> None:
-    if not app.env.docname.startswith("user-guide/"):
+    if not app.env.docname.startswith(("user-guide/", "widgets/")):
         return
     for table in doctree.findall(nodes.table):
         entries = [

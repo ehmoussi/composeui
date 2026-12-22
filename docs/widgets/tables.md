@@ -7,7 +7,7 @@ its rows from a source. A color scale colors their cells, with a legend.
 
 A `TableView` shows text that the app formats itself. A `RecordTableView` shows `attrs`
 records, with a column per field, such as the records that the `fetch` of a
-[SQLite database](sqlite-model.md) returns:
+[SQLite database](../user-guide/sqlite-model.md) returns:
 
 ```python
 import attrs
@@ -54,7 +54,7 @@ class RunsMainView(cui.MainView):
   and the table keeps at least 2 lines. There, `max_height` replaces the terminal's height as
   the limit of a table in a column. On the web, the table keeps its scroll when the user
   clicks a row. Enlarged with `can_enlarge`, the table takes the whole window. A
-  [study](core-concepts.md#studies) does not save `max_height`.
+  [study](../user-guide/core-concepts.md#studies) does not save `max_height`.
 - **Activation.** Connect to `row_activated` to open a row: a double click, or Enter, emits the
   row's index in `rows`. A double click on a cell that edits, or on a button or a link, does not.
   Enter in a cell while the user edits it keeps the text, and neither opens the row nor answers
@@ -75,7 +75,7 @@ class RunsMainView(cui.MainView):
   shows it, such as `1` or `red`, not the member's name. `record_edited` emits the old and
   the new record.
 - **Refused edits.** When a cell does not parse, the table refuses the edit and says why in a
-  [notification](main-view.md#notifications).
+  [notification](../user-guide/main-view.md#notifications).
 - **After an edit.** `record_edited`, and `cell_edited` on any table, emit before the table
   holds the edit, so that a callback can refuse it or assign other rows. To read the new
   records, connect `cell_edit_applied`: it emits the row, the column, and the cell's text once
@@ -124,7 +124,7 @@ A filter accepts these values:
 - In any column: `=` alone, for the empty cells.
 
 A deployed app can refuse regular expressions: see
-[What the server refuses](running-the-app.md#what-the-server-refuses).
+[What the server refuses](../user-guide/running-the-app.md#what-the-server-refuses).
 
 A `RecordTableView` sorts by the values of the fields, so numbers and dates sort as numbers
 and dates. A `TableView` sorts its text.
@@ -133,7 +133,7 @@ The app sets the order and the filters too: `sort_column`, `sort_descending`, `s
 `filters`, or `sort_by(column)`, as a click does. The study saves them. Open leaves out a
 sort or a filter on a column that the table no longer sorts or filters, and the selected rows
 that the table no longer has or selects, and warns of it (see
-[Versions of the state](saving-and-loading-state.md#versions-of-the-state)).
+[Versions of the state](../user-guide/saving-and-loading-state.md#versions-of-the-state)).
 
 `shown_rows` lists the rows shown, in order, as indexes into `rows`. `selected_rows`,
 `selection_changed`, and the edited row always use indexes into `rows`, whatever the
@@ -948,7 +948,7 @@ have their new order. For example, its callback shows `row_count` of `total`. `t
 the number of the source's rows, before the search and the filters.
 
 A source of 100,000 rows or more (`SOURCE_TABLE_JOB_ROWS`) orders its rows in a
-[job](threads.md) on Qt and Textual, so that the window stays
+[job](../user-guide/threads.md) on Qt and Textual, so that the window stays
 responsive:
 
 - While the job runs, the table shows the previous order, and `is_ordering` is true.
@@ -1047,7 +1047,7 @@ A `SqliteSource` gives a large table the rows of a query on a `SqliteDatabase`. 
 and filters the rows. The table reads only the ids of the rows shown, and the rows that it
 draws. So the rows never all come to Python.
 
-A [`CSVSqliteTable`](csv-import.md#a-csv-table) gives its own source:
+A [`CSVSqliteTable`](../user-guide/csv-import.md#a-csv-table) gives its own source:
 `model.study.readings.source()` takes the columns and their types from the row class. For
 another table, or a query of your own, give the query and its columns:
 

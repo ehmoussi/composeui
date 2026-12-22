@@ -482,8 +482,8 @@ web server.
 - **Don't give it to `datetime.now`.** `datetime.now(None)` has no time zone. For the time now,
   write `datetime.now(timezone.utc).astimezone(self.time_zone)`.
 
-ComposeUI's own views don't convert times. A [chart](charts.md) shows them in UTC, and a table
-shows them as the app gives them.
+ComposeUI's own views don't convert times. A [chart](../widgets/charts.md) shows them in UTC, and a
+table shows them as the app gives them.
 
 ## Reloading the app on a change
 
@@ -596,7 +596,7 @@ such as the status bar. It never swaps the field that the user types in.
 
 The app itself serves the styles ([daisyUI](https://daisyui.com/) on Tailwind), htmx, and
 the scripts of charts, calendars, and maps. These assets work offline.
-[Street-map tiles](maps.md#tiles-and-network-access) still need internet access unless
+[Street-map tiles](../widgets/maps.md#tiles-and-network-access) still need internet access unless
 `MapView.tiles` is `False`. An application's own data downloads also need their data source.
 
 For a fuller example, see [`src/examples/webhello.py`](../../src/examples/webhello.py)
@@ -659,12 +659,13 @@ For a fuller example, see [`src/examples/webhello.py`](../../src/examples/webhel
   restarted, and reloads by itself once it did, so it shows the changed code as you left
   it. When the saved state no longer fits the changed views, the session starts as a new
   one does.
-- **Pages have their own address.** With a router (see [Pages](organizing-the-window.md#pages)),
-  each page is at `/<route>`, and `/` sends the browser to the first page. The toolbar of the pages
-  is in the header. When the page changes, by the user or by code such as a job's callback, the
-  browser's history gets the new address. So back, forward, bookmarks, and reloads land on that
-  page. A route cannot be `_composeui`: the backend serves its own addresses under
-  `/_composeui/`. An address that is no page's gives a 404 error, not the first page.
+- **Pages have their own address.** With a router (see
+  [Pages](../widgets/organizing-the-window.md#pages)), each page is at `/<route>`, and `/` sends the
+  browser to the first page. The toolbar of the pages is in the header. When the page changes, by
+  the user or by code such as a job's callback, the browser's history gets the new address. So back,
+  forward, bookmarks, and reloads land on that page. A route cannot be `_composeui`: the backend
+  serves its own addresses under `/_composeui/`. An address that is no page's gives a 404 error, not
+  the first page.
 - **Icons** are the image files that actions name (`action.icon = "icons/run.svg"`, the
   path that Qt reads). The backend serves them. An SVG icon is drawn in the color of the
   text, so it follows the light and dark themes: only its shape counts, as with a Lucide or
@@ -704,14 +705,13 @@ widgets, and their downloads.
   for `browser_ttl` after the browser's last visit (see
   [Show a browser its own work](#show-a-browser-its-own-work)).
 - **Sessions have limits.** You can change each limit (see
-  [Change the server's limits](#change-the-servers-limits)). The server drops a session after
-  an hour without use (`session_ttl`). It keeps at most 1000 sessions at a time
-  (`max_sessions`). When it is full, a new browser gets an error (503) until a session ends,
-  and the open sessions keep working. A session doesn't end while a request, such as a large
-  download, is in progress. At most 8 files that a [`StreamContent`](download.md#large-files)
-  writes are sent at once (`max_download_streams`), and 2 for one session
-  (`max_session_download_streams`). A server that stops waits 5 seconds for the requests in
-  progress (`shutdown_timeout`), then ends them.
+  [Change the server's limits](#change-the-servers-limits)). The server drops a session after an
+  hour without use (`session_ttl`). It keeps at most 1000 sessions at a time (`max_sessions`). When
+  it is full, a new browser gets an error (503) until a session ends, and the open sessions keep
+  working. A session doesn't end while a request, such as a large download, is in progress. At most
+  8 files that a [`StreamContent`](../widgets/download.md#large-files) writes are sent at once
+  (`max_download_streams`), and 2 for one session (`max_session_download_streams`). A server that
+  stops waits 5 seconds for the requests in progress (`shutdown_timeout`), then ends them.
 - **A session keeps the widgets of the last three pages shown.** It makes those of the other pages
   again as they show, so that an app with many pages takes less memory. The views keep their
   values, and the page comes back as the user left it: the filter being written, the cell being
@@ -748,7 +748,7 @@ them can survive a restart of the server.
     `session_restored`, for example from a file that the user chose (a source given on one of
     them comes back as the session wakes);
   - a console holds text, or an upload view holds a file, in a
-    [list of views](organizing-the-window.md#a-list-of-views);
+    [list of views](../widgets/organizing-the-window.md#a-list-of-views);
   - `MainView.can_hibernate` returns False. Override it when a session holds something that its
     views' state and its model's data don't, for example an object that a callback built. A
     study saves neither the attributes of a view that are not fields nor the variables of a

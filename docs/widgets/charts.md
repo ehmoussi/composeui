@@ -33,10 +33,10 @@ class PipeMainView(cui.MainView):
 
 In the short examples of this page, `chart` is a chart of your app, such as `self.chart` here.
 
-As for the rows of a table, set a new `series` list to draw the chart again. A job that adds
-points does the same. The [study](core-concepts.md#studies), which the File menu saves and opens,
-saves the series. It also saves `reference_lines`, `categories`, and `hidden_series`, not the axes
-or the layout (`bar_mode`, `horizontal`, `height`).
+As for the rows of a table, set a new `series` list to draw the chart again. A job that adds points
+does the same. The [study](../user-guide/core-concepts.md#studies), which the File menu saves and
+opens, saves the series. It also saves `reference_lines`, `categories`, and `hidden_series`, not the
+axes or the layout (`bar_mode`, `horizontal`, `height`).
 
 ## Kinds of chart
 
@@ -539,9 +539,9 @@ class FlowMainView(cui.MainView):
         self.flow.region = None
 ```
 
-Without its toolbar, a chart still zooms with the mouse, and Qt keeps its context menu. The
-button of [`can_enlarge`](laying-out-views.md#enlarge-a-view) also stays. `zoom_text`, `pan_text`,
-`reset_text` and `save_image_text` are the names of the buttons, which are translated.
+Without its toolbar, a chart still zooms with the mouse, and Qt keeps its context menu. The button
+of [`can_enlarge`](../user-guide/laying-out-views.md#enlarge-a-view) also stays. `zoom_text`,
+`pan_text`, `reset_text` and `save_image_text` are the names of the buttons, which are translated.
 
 A `PieChartView` has Save Image alone in its toolbar. Textual has no toolbar: the `s` key saves
 the image.

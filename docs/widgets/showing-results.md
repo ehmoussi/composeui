@@ -72,8 +72,8 @@ main_view.import_log.log_type = cui.LogType.WARNING
 ![The warning says the file has no column named radius](../images/guide/log-message-web.png)
 
 The view hides while `log_message` is empty. An error shows in red and a warning in orange. A
-[check of a row](forms.md#check-a-form) writes the same two fields of the row, and the row
-shows its message under its field.
+[check of a row](../user-guide/forms.md#check-a-form) writes the same two fields of the row, and the
+row shows its message under its field.
 
 The message is study data: a study saves and opens it, and New resets it. This fits a message
 about the study, such as the error of an import or of a check. For a message of the app, such
@@ -178,7 +178,7 @@ The other terminals show the `description`. They show no image in characters, be
 is hard to read that way. For a chart in any terminal, use a [`ChartView`](charts.md).
 
 [`src/examples/figureviewer.py`](../../src/examples/figureviewer.py) shows a logo from a file, and
-a Matplotlib figure that a slider redraws in a [task](threads.md).
+a Matplotlib figure that a slider redraws in a [task](../user-guide/threads.md).
 
 ## Drawing
 
@@ -240,7 +240,7 @@ The shapes are drawn in order, the later ones on top. A point is an `(x, y)` pai
 - **`anchor`** is a `TextAnchor` (`START`, `MIDDLE`, or `END`). It says which part of the text
   stands at its position.
 - **`weight`** is a `LineWeight` (`LIGHT`, `NORMAL`, or `HEAVY`). It says how heavy a line is.
-- **`role`** is a [`TextRole`](widgets.md#label), as on a label.
+- **`role`** is a [`TextRole`](basic-widgets.md#label), as on a label.
 - **A `DimensionShape`** has a `LineWeight.LIGHT` line by default. Its label stands on the right
   of the line that goes from `start` to `end`, so it is below the line when `start` is on the
   left. On a sloped or vertical line, the text starts at the label's position and runs away from

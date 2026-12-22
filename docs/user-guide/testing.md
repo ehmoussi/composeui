@@ -316,7 +316,7 @@ def test_the_station_gives_a_temperature() -> None:
 
 ## Test a download
 
-Without a backend, the files that the app gives with a [`DownloadView`](download.md) or
+Without a backend, the files that the app gives with a [`DownloadView`](../widgets/download.md) or
 `main_view.download` stay in `main_view.downloads`, in order. Each is a `DownloadedFile`, with its
 `filename`, its `content`, and its `media_type`:
 
@@ -348,8 +348,8 @@ def test_export_gives_the_pipes_as_csv() -> None:
 With `in_job=True`, call `app.main_view.jobs.wait()` after the click: the file is given once its
 job is over.
 
-A [`StreamContent`](download.md#large-files) holds no bytes. Give its `write` an `io.BytesIO`,
-then read what it wrote: `file.content.write(buffer)`, then `buffer.getvalue()`.
+A [`StreamContent`](../widgets/download.md#large-files) holds no bytes. Give its `write` an
+`io.BytesIO`, then read what it wrote: `file.content.write(buffer)`, then `buffer.getvalue()`.
 
 ## Test with a model
 

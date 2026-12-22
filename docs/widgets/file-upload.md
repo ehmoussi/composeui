@@ -36,12 +36,11 @@ class ExplorerView(cui.MainView):
 - **`path`** is the file to read.
 - **`is_temporary`** tells whether `path` is a copy that the session owns.
 
-`clear()` empties the view. The file is not part of a study, so New and Open keep it, and a
-saved study holds no path to it. A session keeps it when it's saved and opened again (see
-[What a session keeps](saving-and-loading-state.md#what-a-session-keeps)). `extensions`,
-`browse_text`, `empty_text`, and `uploading_text` set the file types and the texts. To take
-several files at once, see
-[Several files at once](#several-files-at-once).
+`clear()` empties the view. The file is not part of a study, so New and Open keep it, and a saved
+study holds no path to it. A session keeps it when it's saved and opened again (see
+[What a session keeps](../user-guide/saving-and-loading-state.md#what-a-session-keeps)).
+`extensions`, `browse_text`, `empty_text`, and `uploading_text` set the file types and the texts. To
+take several files at once, see [Several files at once](#several-files-at-once).
 
 What each backend does:
 
@@ -53,8 +52,8 @@ What each backend does:
   each session keeps its own copy. While the file goes, the button takes no click, and
   `uploading_text` shows beside it. A click elsewhere on the page does not wait for a long upload:
   the app sees the new file only in `uploaded`. A main view's `max_upload_size` limits the size (see
-  [How the web differs from a window](running-the-app.md#how-the-web-differs-from-a-window)). A
-  [notification](main-view.md#notifications) says why a file is refused.
+  [How the web differs from a window](../user-guide/running-the-app.md#how-the-web-differs-from-a-window)). A
+  [notification](../user-guide/main-view.md#notifications) says why a file is refused.
 
 ## Several files at once
 
@@ -178,12 +177,12 @@ What each backend does:
 
 The session keeps its copy while the view holds the file. After the view's next upload, after
 `clear()`, or after the app replaces the view on a page not shown yet, the session deletes the copy
-once the main view's [jobs](threads.md) are over. When another view shows the file's path, such as
-a view that the app gave the files to, a path field or a table's path cell, the copy stays until the
-session ends. The copies of a choice of several files stay and go together. So a job can read a
-large file, even if the user uploads another one before the job opens it. If that job's result no
-longer matters, cancel it, or start the next one with `Task.start_latest`, so that the copy goes
-sooner.
+once the main view's [jobs](../user-guide/threads.md) are over. When another view shows the file's
+path, such as a view that the app gave the files to, a path field or a table's path cell, the copy
+stays until the session ends. The copies of a choice of several files stay and go together. So a job
+can read a large file, even if the user uploads another one before the job opens it. If that job's
+result no longer matters, cancel it, or start the next one with `Task.start_latest`, so that the
+copy goes sooner.
 
 While a job runs, each replaced copy stays on the disk. A thread that the app starts itself is not
 a job: the session can delete the file that this thread reads.
@@ -191,7 +190,7 @@ a job: the session can delete the file that this thread reads.
 The copies that stay add up. When an app copies the path of each upload to another view, such as a
 table that lists them, every replaced copy stays until the session ends, and many large uploads can
 fill the disk. The limit is the main view's `min_free_disk`, the space that uploads leave free (see
-[Web backend](running-the-app.md#web-backend)).
+[Web backend](../user-guide/running-the-app.md#web-backend)).
 
 The end of the session deletes every copy, also while a job reads it. A server that stops ends
 its sessions. A server that crashes, or that the system kills, leaves the copies in the temporary

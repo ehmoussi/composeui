@@ -37,26 +37,26 @@ The fields:
 | Field | Its value | What the user does |
 | --- | --- | --- |
 | `InputView` | `text` | Types a line of text |
-| `TextAreaView` | `text`, with its lines (see [Text area](text-number-and-date-fields.md#text-area)) | Types several lines of text |
+| `TextAreaView` | `text`, with its lines (see [Text area](../widgets/text-number-and-date-fields.md#text-area)) | Types several lines of text |
 | `FloatInputView` | `value`, a `float` or `None`, from `minimum` to `maximum`, with `decimals` and a [`unit`](#a-numbers-unit) | Types a decimal number |
-| `IntInputView` | `value`, an `int` or `None`, with a [`unit`](#a-numbers-unit) (see [Integer input](text-number-and-date-fields.md#integer-input)) | Types a whole number |
-| `ParsedInputView` | `value`, read from `text` by the app's `parse` (see [Text read by the app](text-number-and-date-fields.md#text-read-by-the-app)) | Types a value in the app's format, such as "4 GB" |
-| `DateInputView` | `value`, a `datetime.date` or `None` (see [Date input](text-number-and-date-fields.md#date-input)) | Types or picks a date |
-| `DateRangeInputView` | `value`, a pair of dates, either `None` (see [Date range](text-number-and-date-fields.md#date-range)) | Types or picks the first and the last day |
-| `FilePathInputView` | `text`, and `path` (see [File path input](file-and-folder-paths.md#file-path-input)) | Types or picks a file |
-| `FolderPathInputView` | `text`, and `path` (see [Folder path input](file-and-folder-paths.md#folder-path-input)) | Types or picks a folder |
-| `SavePathInputView` | `text`, and `path` (see [Save path input](file-and-folder-paths.md#save-path-input)) | Types or picks a file to save |
+| `IntInputView` | `value`, an `int` or `None`, with a [`unit`](#a-numbers-unit) (see [Integer input](../widgets/text-number-and-date-fields.md#integer-input)) | Types a whole number |
+| `ParsedInputView` | `value`, read from `text` by the app's `parse` (see [Text read by the app](../widgets/text-number-and-date-fields.md#text-read-by-the-app)) | Types a value in the app's format, such as "4 GB" |
+| `DateInputView` | `value`, a `datetime.date` or `None` (see [Date input](../widgets/text-number-and-date-fields.md#date-input)) | Types or picks a date |
+| `DateRangeInputView` | `value`, a pair of dates, either `None` (see [Date range](../widgets/text-number-and-date-fields.md#date-range)) | Types or picks the first and the last day |
+| `FilePathInputView` | `text`, and `path` (see [File path input](../widgets/file-and-folder-paths.md#file-path-input)) | Types or picks a file |
+| `FolderPathInputView` | `text`, and `path` (see [Folder path input](../widgets/file-and-folder-paths.md#folder-path-input)) | Types or picks a folder |
+| `SavePathInputView` | `text`, and `path` (see [Save path input](../widgets/file-and-folder-paths.md#save-path-input)) | Types or picks a file to save |
 | `CheckBoxView` | `is_checked`, with its `text` beside the box | Checks or unchecks the box (`toggled`) |
-| `SwitchView` | `is_checked`, with its `text` beside the switch (see [Switch](choices.md#switch)) | Turns the switch on or off (`toggled`) |
+| `SwitchView` | `is_checked`, with its `text` beside the switch (see [Switch](../widgets/choices.md#switch)) | Turns the switch on or off (`toggled`) |
 | `RadioGroupView` | `value`, one of `values` (see [Choices in a row or a column](#choices-in-a-row-or-a-column)) | Picks one of a few choices |
-| `ComboBoxView` | `value`, one of `values` (see [Drop-down list with a search](choices.md#drop-down-list-with-a-search)) | Picks one choice in a drop-down list |
-| `CheckListView` | `selected`, some of `values` (see [Choices of several values](choices.md#choices-of-several-values)) | Checks several choices in a list |
+| `ComboBoxView` | `value`, one of `values` (see [Drop-down list with a search](../widgets/choices.md#drop-down-list-with-a-search)) | Picks one choice in a drop-down list |
+| `CheckListView` | `selected`, some of `values` (see [Choices of several values](../widgets/choices.md#choices-of-several-values)) | Checks several choices in a list |
 | `MultiComboBoxView` | `selected`, some of `values` | Checks several choices in a drop-down list |
-| `SliderView` | `value`, from `minimum` to `maximum` by `step` (see [Slider](text-number-and-date-fields.md#slider)) | Drags a handle |
-| `FloatSliderView` | `value`, a decimal number from `minimum` to `maximum` by `step` (see [Decimal slider](text-number-and-date-fields.md#decimal-slider)) | Drags a handle |
-| `RangeSliderView` | `value`, a pair of ends from `minimum` to `maximum` by `step` (see [Range slider](text-number-and-date-fields.md#range-slider)) | Drags two handles |
+| `SliderView` | `value`, from `minimum` to `maximum` by `step` (see [Slider](../widgets/text-number-and-date-fields.md#slider)) | Drags a handle |
+| `FloatSliderView` | `value`, a decimal number from `minimum` to `maximum` by `step` (see [Decimal slider](../widgets/text-number-and-date-fields.md#decimal-slider)) | Drags a handle |
+| `RangeSliderView` | `value`, a pair of ends from `minimum` to `maximum` by `step` (see [Range slider](../widgets/text-number-and-date-fields.md#range-slider)) | Drags two handles |
 | `FloatRangeSliderView` | `value`, a pair of decimal ends | Drags two handles |
-| `FileUploadView` | `files`, which the study does not save (see [File upload](file-upload.md)) | Gives the app a file (`uploaded`) |
+| `FileUploadView` | `files`, which the study does not save (see [File upload](../widgets/file-upload.md)) | Gives the app a file (`uploaded`) |
 
 Each field has its row view, for example `FormFloatInputView`, or `FormDateInputView` for a
 date. The [widget catalog](../widgets.md#form-rows) lists every row view.
@@ -93,7 +93,7 @@ rows only.
   is `None` or one of `values`. `value_changed` reports the user's choice. A `None` value
   selects nothing, unless `None` is one of `values`: then it selects that choice, such as
   the "All" of a filter, `{"All regions": None, "North": "north"}`.
-- **A [`LabelView`](widgets.md#label)** shows read-only text, for example a result.
+- **A [`LabelView`](../widgets/basic-widgets.md#label)** shows read-only text, for example a result.
 - **The [status bar](main-view.md#the-status-bar)** of the main view shows a short message, for
   example the result of a form. A [notification](main-view.md#notifications) shows an error above
   the page until the user closes it.
@@ -155,7 +155,7 @@ class AntennaForm(cui.FormView):
   until the field is wider.
 
 To read a value with its unit, such as "4 GB" or "4096 MB", use a
-[`ParsedInputView`](text-number-and-date-fields.md#text-read-by-the-app).
+[`ParsedInputView`](../widgets/text-number-and-date-fields.md#text-read-by-the-app).
 
 ### Choices in a row or a column
 
@@ -220,6 +220,6 @@ value is good:
 
 ![The Name field in the pipe form shows A name is required](../images/guide/form-feedback-web.png)
 
-In a [form dialog](organizing-the-window.md#form-dialogs), OK stays disabled while a check fails.
-[`src/examples/pipeform.py`](../../src/examples/pipeform.py) checks its name field, and has two
-checks of several rows.
+In a [form dialog](../widgets/organizing-the-window.md#form-dialogs), OK stays disabled while a
+check fails. [`src/examples/pipeform.py`](../../src/examples/pipeform.py) checks its name field, and
+has two checks of several rows.
