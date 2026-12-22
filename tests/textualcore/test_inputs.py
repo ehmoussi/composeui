@@ -45,11 +45,11 @@ from composeui.textualcore.widgets.composedateinput import (
 from composeui.textualcore.widgets.composeinput import ComposeInput
 from composeui.textualcore.widgets.composerange import ComposeDateRangeInput
 from composeui.textualcore.widgets.composetexteditor import ComposeTextEditorBox
-from examples.pipeform import PipeMainView
 from tests.bookings import BookingMainView
 from tests.deck import DECK_HEIGHT, EXPORT, DeckMainView, EnlargeDeckMainView, SizedDeckMainView
 from tests.hours import HoursMainView
 from tests.memory import MemoryMainView
+from tests.pipeform import PipeMainView
 from tests.ranges import FIRST_DAY, RangesMainView
 from tests.textualform import TextualDemoMainView
 

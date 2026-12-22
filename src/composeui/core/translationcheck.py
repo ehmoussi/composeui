@@ -3,7 +3,7 @@
 Run it on the app's main view. It fails on text a catalog misses or on a translation whose
 ``{placeholders}`` differ from the text's, and lists the entries no code uses::
 
-    python -m composeui.core.translationcheck examples.pipeform:PipeMainView
+    python -m composeui.core.translationcheck myapp:AppMainView
 
 ``composeui translations`` runs it too, and also takes the main view's file, such as
 ``app.py``.

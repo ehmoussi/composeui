@@ -20,7 +20,7 @@ from textual.widgets import Static
 from composeui.core.theme import Palette, Theme
 from composeui.core.view import ColorScheme, LogType
 from composeui.textualcore.theme import DARK_THEME, LIGHT_THEME, apply_theme
-from examples.pipeform import PipeMainView
+from tests.pipeform import PipeMainView
 from tests.textualcore.support import _app_of, _wait_until, _widget
 from tests.themes import ThemeMenuMainView
 

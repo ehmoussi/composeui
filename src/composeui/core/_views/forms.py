@@ -393,10 +393,8 @@ class FormView(View):
 
         Unlike `LogMixin.set_validator` (one validator per row, in that row's own log), a form
         can have several independent cross-field checks. The form combines each failing
-        (non-None) result into its shared `log_view`, instead of the last one winning. See
-        ``PipeFormView`` in ``examples/pipeform.py``: it has two independent checks spanning
-        ``main_pipe`` and ``incident_pipe``. It doesn't run immediately: call `validate`
-        afterward for an initial check.
+        (non-None) result into its shared `log_view`, instead of the last one winning. It doesn't
+        run immediately: call `validate` afterward for an initial check.
 
         `rows` are the rows that the check is about. While the check fails, each of them shows
         its field as invalid (`FormRowView.has_form_error`). So the user sees which values to

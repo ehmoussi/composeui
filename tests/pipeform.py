@@ -1,4 +1,8 @@
-"""A pipe form, runnable on every backend: `python -m examples.pipeform --backend qt`."""
+"""A pipe form in French or English, its pages, menu and checks, runnable on every backend.
+
+Shared by the backend tests of forms, fields, pages, menus and dialogs, and by the tests of
+translation and reload: `python -m tests.pipeform --backend qt`.
+"""
 
 from __future__ import annotations
 

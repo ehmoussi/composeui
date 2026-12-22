@@ -171,7 +171,7 @@ show such a value again, connect the callback to the `loaded` signal of the main
 
 The program runs again on every change, so code that it runs at the start, such as a
 log's setup, runs again too. Start the program with `composeui run`, as a script, or with `-m`,
-for example `uv run python -m examples.pipeform --backend qt --reload`. With the `reload` extra
+for example `uv run python -m examples.gallery --backend qt --reload`. With the `reload` extra
 (`watchfiles`), the system reports the changes. Without it, the backends check the files
 at a fixed interval. They also check them for a project on a Windows drive under WSL
 (`/mnt/c/...`), as the system does not report those changes. Set

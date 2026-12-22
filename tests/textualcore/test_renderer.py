@@ -45,7 +45,6 @@ from composeui.textualcore.widgets.composefiltertable import (
 from composeui.textualcore.widgets.composesearchinput import ComposeSearchInput
 from composeui.textualcore.widgets.composestatusbar import ComposeStatusBar
 from examples.pipecatalogue import PipeCatalogueMainView
-from examples.pipeform import PipeMainView
 from tests.bookings import BookingMainView
 from tests.charts import ChartPagesMainView
 from tests.choices import ChoicesMainView
@@ -65,6 +64,7 @@ from tests.markup import MARKUP, MarkupMainView
 from tests.menubutton import MenuButtonMainView
 from tests.metrics import JobsMainView
 from tests.piecharts import PiesMainView
+from tests.pipeform import PipeMainView
 from tests.ranges import RangesMainView
 from tests.ribbon import RibbonMainView
 from tests.sidebar import SidebarMainView

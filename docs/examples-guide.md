@@ -25,7 +25,6 @@ standalone scripts.
 - [Heat sink solver](#heat-sink-solver)
 - [Heat sink results](#heat-sink-results)
 - [Widget gallery](#widget-gallery)
-- [Pipe form](#pipe-form)
 - [Pipe chart](#pipe-chart)
 - [Pipe catalogue](#pipe-catalogue)
 - [Uber pickups](#uber-pickups)
@@ -36,7 +35,7 @@ Clone the repository, and install in it the extras of the backends that you want
 [README](../README.md#installation)). Then run an example as a module:
 
 ```bash
-uv run python -m examples.pipeform --backend qt
+uv run python -m examples.gallery --backend qt
 ```
 
 `--backend` takes `qt`, `textual`, or `web`. Without `--backend`, the `COMPOSEUI_BACKEND`
@@ -57,7 +56,6 @@ options, such as `--language` and `-f FILE`.
 | [`heatsink/monitor.py`](../src/examples/heatsink/monitor.py) | textual | An external solver followed from a terminal: its input file written from a form, a table of the case's files, its output in a console, its residuals on a log scale as they come, a clean stop, an option of the app's own |
 | [`heatsink/results.py`](../src/examples/heatsink/results.py) | qt | The results of a computation in 3D: VTU files read with VTK, a mesh colored by its groups or by a field with its legend, a stress on the cells' corners, a group among the other cells, a deformation, preset views, two results compared under one camera, an image, and a curve along a fin's height |
 | [`gallery.py`](../src/examples/gallery.py) | web | Every public view, a page per family, each above the code that makes it: series colors, fills, steps, dots and gaps; header groups, row headers, a cell over two rows and a link in a table; a reload button; a question before a file is replaced; the window's menus, toolbar, ribbon and status zones |
-| [`pipeform.py`](../src/examples/pipeform.py) | web | Forms and their checks, pages, a menu, a confirm dialog, Markdown help, a French translation |
 | [`pipechart.py`](../src/examples/pipechart.py) | qt | Line and scatter charts, a reference line, tabs, a table, check boxes and comboboxes in a table's cells, colored, marked, and disabled cells, cells spanning rows, a header group, row headers |
 | [`pipecatalogue.py`](../src/examples/pipecatalogue.py) | web | A SQLite model, a sidebar, a list of views, a tree, resizable panes, a form dialog, a date input |
 | [`uberpickups.py`](../src/examples/uberpickups.py) | web | A CSV URL loaded once into a SQLite database that the sessions share, reactive methods, a slider in a sidebar that filters a large table and a street map and marks a bar chart |
@@ -74,11 +72,8 @@ guide builds a smaller dashboard step by step.
 
 Read the examples in this order. Each one adds a few features to the ones before it:
 
-1. [Pipe form](#pipe-form): forms and their checks, pages, menus, and a translation. It
-   follows [Building views](user-guide/building-views.md) and [Forms](user-guide/forms.md) of the
-   user guide.
-2. [Pipe chart](#pipe-chart): charts, tabs, and the widgets in the cells of a table.
-3. [Pipe catalogue](#pipe-catalogue): a SQLite model, with the views that follow it.
+1. [Pipe chart](#pipe-chart): charts, tabs, and the widgets in the cells of a table.
+2. [Pipe catalogue](#pipe-catalogue): a SQLite model, with the views that follow it.
 
 The other examples each show one topic:
 
@@ -740,41 +735,6 @@ The app shows how to:
 
 The [tests](../tests/test_gallery.py) check that the gallery has a card for each public view, and
 that each page shows its cards on each backend.
-
-## Pipe form
-
-[`pipeform.py`](../src/examples/pipeform.py) is a form that describes two pipes: a main pipe
-and an incident pipe.
-
-```bash
-uv run python -m examples.pipeform   # web; or --backend qt, or textual
-```
-
-On Qt:
-
-![The pipe form on Qt](images/pipeform-qt.png)
-
-On Textual:
-
-![The pipe form on Textual](images/pipeform-textual.png)
-
-On the web:
-
-![The pipe form on the web](images/pipeform-web.png)
-
-It shows:
-
-- [forms](user-guide/forms.md#forms-and-their-fields) with labeled rows: text, float
-  inputs, a check box, a radio group, a combobox, and a comment of several lines.
-- checks on a row, such as the name, and across rows, such as a main pipe that must
-  fit the incident pipe.
-- three [pages](widgets/organizing-the-window.md#pages): Inputs, Results (a read-only table of
-  the dimensions), and Help (a [Markdown](widgets/showing-results.md#markdown) page).
-- a Pipe menu, whose Reset Dimensions asks for a
-  [confirmation](widgets/dialogs.md) first.
-- the File menu, which saves and loads the study as a `.pipe` file.
-- a [French translation](user-guide/translation.md) and a Language menu. To start in
-  French, add `--language fr`.
 
 ## Pipe chart
 

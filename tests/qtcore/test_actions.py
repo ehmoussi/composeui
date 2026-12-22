@@ -34,12 +34,12 @@ from composeui.core.view import (
 from composeui.qtcore._renderers.actions import QtActionRenderer
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qpageentry import QPageEntry
-from examples.pipeform import PipeMainView
 from tests.markdown import HelpMainView, HelpViewerMainView
 from tests.menubutton import MenuButtonMainView
 from tests.pages import (
     InputsPage,
 )
+from tests.pipeform import PipeMainView
 from tests.ribbon import RibbonMainView
 from tests.toolbar import ToolBarMainView
 

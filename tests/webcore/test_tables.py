@@ -74,8 +74,8 @@ if TYPE_CHECKING:
         import httpx
     from starlette.testclient import TestClient
 
-    from examples.pipeform import PipeMainView
     from tests.horizontal import HorizontalMainView
+    from tests.pipeform import PipeMainView
 
 
 from tests.webcore.support import (

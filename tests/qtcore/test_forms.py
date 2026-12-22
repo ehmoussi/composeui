@@ -24,9 +24,9 @@ from composeui.core.view import (
 )
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qformlabel import QFormLabel
-from examples.pipeform import PipeMainView
 from tests.folderform import StudyMainView
 from tests.lonerows import LoneRowsMainView
+from tests.pipeform import PipeMainView
 from tests.unlabelled import NoteMainView
 
 if TYPE_CHECKING:

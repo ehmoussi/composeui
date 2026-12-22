@@ -19,7 +19,7 @@ css/             # source of webcore/static/app.css (`make css`; tools land in c
 js/              # the scripts' type check (`make js-check`; TypeScript lands in js/vendor/)
 specs/           # TLA+ specs, checked by everystate (`make specs`; it lands in specs/vendor/)
 scripts/         # the typing scan of src/ (`make type-coverage`), the scripts that write the examples' data
-src/examples/    # example apps (pipeform.py, earthquakes/dashboard.py, ...), also used by tests; not in the wheel
+src/examples/    # example apps (gallery.py, earthquakes/dashboard.py, ...), also used by tests; not in the wheel
 tests/           # pytest suite (pytest-qt, pytest-asyncio, Textual run_test pilot)
   qtcore/        # the Qt backend's tests, a module per family, as in _renderers/
   textualcore/   # the Textual backend's tests, a module per family, as in _renderers/

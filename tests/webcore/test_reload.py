@@ -30,9 +30,9 @@ from composeui.core.view import (
 from composeui.webcore import session as session_module
 from composeui.webcore.session import Hibernation, SessionStore
 from composeui.webcore.webapplication import WebApplication
-from examples import pipeform
-from examples.pipeform import PipeMainView
+from tests import pipeform
 from tests.hello import HelloMainView
+from tests.pipeform import PipeMainView
 
 if TYPE_CHECKING:
     from starlette.applications import Starlette
@@ -113,10 +113,10 @@ def test_reload_serves_the_app_the_program_builds_again_in_a_new_process(
     state_file = tmp_path / "study.pipe"
     study.save_state(state_file)
     served: list[tuple[str, dict[str, Any]]] = []
-    # `python -m examples.pipeform --backend web --reload -f study.pipe`, whose app is
+    # `python -m tests.pipeform --backend web --reload -f study.pipe`, whose app is
     # built inline by `main()`, which also takes `--backend` out of the command line
     monkeypatch.setitem(sys.modules, "__main__", types.ModuleType("__main__"))
-    monkeypatch.setattr(sys.modules["__main__"], "__spec__", find_spec("examples.pipeform"))
+    monkeypatch.setattr(sys.modules["__main__"], "__spec__", find_spec("tests.pipeform"))
     monkeypatch.setattr(
         "sys.argv", ["pipeform", "--backend", "web", "--reload", "-f", str(state_file)]
     )

@@ -151,7 +151,7 @@ class TextualGroupFormRenderer(TextualFormRenderer):
         if is_first_render:
             assert self._rendered_object is not None
             # `border_title` has no effect without an actual border to attach it to -
-            # without this, every group (e.g. pipeform.py's "Main Pipe"/"Incident Pipe")
+            # without this, every group (e.g. the gallery's "Room details")
             # renders as a plain, undecorated box indistinguishable from the rest of
             # the form, and adjacent groups run into each other with no separation.
             self._rendered_object.styles.border = ("round", "gray")

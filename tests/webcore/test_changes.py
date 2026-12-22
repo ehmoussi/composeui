@@ -34,10 +34,10 @@ if TYPE_CHECKING:
     from starlette.testclient import TestClient
 
     from composeui.core.jobs import Job
-    from examples.pipeform import PipeMainView
     from tests.hello import HelloMainView
     from tests.horizontal import HorizontalMainView
     from tests.pages import PagesMainView
+    from tests.pipeform import PipeMainView
 
 from tests.webcore.support import (
     _contains,

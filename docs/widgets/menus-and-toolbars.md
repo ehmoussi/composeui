@@ -54,8 +54,8 @@ The File menu is built in (see
 [The File menu and picking a file](../user-guide/main-view.md#the-file-menu-and-picking-a-file)),
 and a [`LanguageMenu`](../user-guide/translation.md) lets the user switch languages, and a
 [`ThemeMenu`](../user-guide/apps-look.md#let-the-user-pick-light-or-dark) between light and
-dark. In [`src/examples/pipeform.py`](../../src/examples/pipeform.py), the Pipe menu resets the
-dimensions.
+dark. In [`src/examples/gallery.py`](../../src/examples/gallery.py), the Messages menu shows a
+notification, which its shortcut also shows (Ctrl+N on Qt), or a message in the status bar.
 
 ### A button with a menu
 

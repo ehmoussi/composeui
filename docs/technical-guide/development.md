@@ -49,7 +49,7 @@ On Windows without `make`, use the matching targets in `make.ps1`. To run the sa
 the Windows job in CI, run `.\make.ps1 translations test`. The Linux `check` job runs
 `make mypy`. The `browser` job runs `make js-check`. Locally, `make check` includes both.
 
-In PowerShell, pass `EXAMPLES` as `-Examples pipeform, velib`, `TAILWIND_PLATFORM` as
+In PowerShell, pass `EXAMPLES` as `-Examples gallery, velib`, `TAILWIND_PLATFORM` as
 `-TailwindPlatform`, `TSC_PLATFORM` as `-TscPlatform`, `EVERYSTATE_PLATFORM` as
 `-EverystatePlatform`, `PYTEST_WORKERS` as `-Workers`, and `SLOW_TESTS` as `-SlowTests`.
 When you change a target in the `Makefile`, change it in `make.ps1` too:
@@ -64,7 +64,7 @@ The `browser` group includes Playwright. The locked version of its `greenlet` de
 has no prebuilt wheel for Python 3.9 on Windows x64. To install that group on this platform,
 use Python 3.13, as the browser job does, or use a C++20 compiler to build `greenlet`.
 
-Run the examples with `uv run python -m examples.pipeform --backend qt`, or `textual`, or
+Run the examples with `uv run python -m examples.gallery --backend qt`, or `textual`, or
 `web`, or `uv run python -m examples.heatsink.monitor` (Textual).
 
 ## Tests

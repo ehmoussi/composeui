@@ -43,13 +43,13 @@ from composeui.qtcore._renderers.navigation import QtMainRenderer, QtMainWindow
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qpageentry import QPageEntry
 from composeui.qtcore.widgets.qsidebar import QSidebar
-from examples.pipeform import PipeMainView
 from tests.downloading import ReportMainView
 from tests.markdown import HelpMainView
 from tests.opening import HELP_URL, OpeningMainView
 from tests.pages import (
     PagesMainView,
 )
+from tests.pipeform import PipeMainView
 from tests.sidebar import SidebarMainView, SideListMainView
 from tests.toolbar import ToolBarMainView
 

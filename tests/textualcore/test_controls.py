@@ -25,8 +25,8 @@ from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets import composeslider
 from composeui.textualcore.widgets.composerange import ComposeRangeSlider
 from composeui.textualcore.widgets.composeslider import ComposeSlider
-from examples.pipeform import PipeMainView
 from tests.pages import PagesMainView
+from tests.pipeform import PipeMainView
 from tests.ranges import RangesMainView
 from tests.switches import SwitchMainView
 from tests.workers import OpacityMainView, WorkersMainView

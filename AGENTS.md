@@ -50,7 +50,7 @@ make widget-screenshots  # docs/images/widgets/<class>-<backend>.png for the wid
 On Windows without `make`, the matching targets are in `make.ps1`. Run
 `.\make.ps1 translations test` to match the Windows CI job. The Linux `check` job runs
 `make mypy`. The `browser` job runs `make js-check`. Locally, `make check` includes both.
-In PowerShell, use `-Examples pipeform, velib` for `EXAMPLES`, `-TailwindPlatform` for
+In PowerShell, use `-Examples gallery, velib` for `EXAMPLES`, `-TailwindPlatform` for
 `TAILWIND_PLATFORM`, `-TscPlatform` for `TSC_PLATFORM`, `-EverystatePlatform` for
 `EVERYSTATE_PLATFORM`, `-Workers` for `PYTEST_WORKERS`, and `-SlowTests` for `SLOW_TESTS`.
 Keep `make.ps1` in step with the `Makefile`, including its `$TranslatedMainViews` list
@@ -69,7 +69,7 @@ QT_QPA_PLATFORM=offscreen uv run pytest tests/qtcore/test_choices.py -k combobox
 ```
 
 `QT_QPA_PLATFORM=offscreen` is required for Qt tests in a headless environment (CI, WSL,
-agents). Run the examples with `uv run python -m examples.pipeform --backend qt` (or
+agents). Run the examples with `uv run python -m examples.gallery --backend qt` (or
 `textual`, or `web`) or `uv run python -m examples.heatsink.monitor` (Textual).
 
 ## Project layout
@@ -89,7 +89,7 @@ css/             # source of webcore/static/app.css (`make css`; tools land in c
 js/              # the scripts' type check (`make js-check`; TypeScript lands in js/vendor/)
 specs/           # TLA+ specs, checked by everystate (`make specs`; it lands in specs/vendor/)
 scripts/         # the typing scan of src/ (`make type-coverage`), the scripts that write the examples' data
-src/examples/    # example apps (pipeform.py, earthquakes/dashboard.py, ...), also used by tests; not in the wheel
+src/examples/    # example apps (gallery.py, earthquakes/dashboard.py, ...), also used by tests; not in the wheel
 tests/           # pytest suite (pytest-qt, pytest-asyncio, Textual run_test pilot)
   qtcore/        # the Qt backend's tests, a module per family, as in _renderers/
   textualcore/   # the Textual backend's tests, a module per family, as in _renderers/

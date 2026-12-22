@@ -46,7 +46,6 @@ from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qimagelabel import QImageLabel
 from composeui.qtcore.widgets.qmetric import QMetric
-from examples.pipeform import PipeMainView
 from tests.console import (
     FIVES,
     MAX_LINES,
@@ -60,6 +59,7 @@ from tests.markdown import CAPPED_HELP_HEIGHT, HelpMainView, LongHelpMainView
 from tests.metrics import JobsMainView
 from tests.notifications import RunsMainView, runs_main_view
 from tests.pagestatus import report_main_view
+from tests.pipeform import PipeMainView
 from tests.statuszones import ZonesMainView
 
 if TYPE_CHECKING:

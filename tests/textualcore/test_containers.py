@@ -48,7 +48,6 @@ from composeui.textualcore.widgets.composesplitter import ComposeSplitter, Split
 from composeui.textualcore.widgets.composetabbedcontent import ComposeTabbedContent
 from composeui.textualcore.widgets.composetexteditor import ComposeTextEditorBox
 from composeui.textualcore.widgets.composetoolbar import ComposeToolbarButton
-from examples.pipeform import PipeMainView
 from tests.expander import RecordMainView
 from tests.filling import (
     CONSOLE_HEIGHT,
@@ -71,6 +70,7 @@ from tests.horizontal import (
 from tests.listview import PIPES, Pipe, PipeExpander, PipesMainView
 from tests.pages import PagesMainView
 from tests.partial import PartialMainView, UnregisteredView
+from tests.pipeform import PipeMainView
 from tests.splitter import SplitterMainView, VerticalSplitterMainView
 from tests.tabs import TabsDialogMainView, TabsMainView
 from tests.vertical import VerticalMainView

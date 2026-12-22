@@ -157,7 +157,7 @@ class WebFormRenderer(WebRenderer[FormView]):
 
 
 class WebGroupFormRenderer(WebFormRenderer):
-    """A titled group of rows, e.g. `pipeform.py`'s "Main Pipe"."""
+    """A titled group of rows, e.g. the gallery's "Room details"."""
 
     _role = "group_form"
 

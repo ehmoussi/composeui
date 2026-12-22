@@ -59,7 +59,6 @@ from examples.pipecatalogue import (
     PipeCatalogueMainView,
 )
 from examples.pipechart import PipeChartMainView
-from examples.pipeform import PipeMainView
 from tests.batman import BatmanMainView
 from tests.bookings import BookingMainView
 from tests.buildings import SiteMainView, SitePlanMainView, TallSiteMainView
@@ -88,6 +87,7 @@ from tests.menubutton import MenuButtonMainView
 from tests.metrics import JobsMainView
 from tests.pages import InputsPage, PagesMainView
 from tests.piecharts import PiesMainView
+from tests.pipeform import PipeMainView
 from tests.ranges import RangesMainView
 from tests.ribbon import RibbonMainView
 from tests.sidebar import SidebarMainView

@@ -30,11 +30,11 @@ from composeui.core.view import (
 from composeui.qtcore.widgets.qdatefield import QDateField, QDateRangeField
 from composeui.qtcore.widgets.qtexteditor import QTextEditorBox
 from composeui.qtcore.widgets.qunitlabel import QUnitLabel
-from examples.pipeform import PipeMainView
 from tests.bookings import BookingMainView
 from tests.deck import DECK_HEIGHT, EXPORT, DeckMainView, EnlargeDeckMainView, SizedDeckMainView
 from tests.hours import HoursMainView
 from tests.memory import MemoryMainView
+from tests.pipeform import PipeMainView
 from tests.ranges import FIRST_DAY, RangesMainView
 
 if TYPE_CHECKING:

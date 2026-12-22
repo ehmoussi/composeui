@@ -60,8 +60,8 @@ from composeui.qtcore.widgets.qformlabel import QFormLabel
 from composeui.qtcore.widgets.qmarkicon import QMarkAnimation
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 from composeui.qtcore.widgets.qtexttable import QCheckHeader, QTextTableView
-from examples.pipeform import PipeMainView
 from tests.horizontal import HorizontalMainView
+from tests.pipeform import PipeMainView
 from tests.studyfiles import StudyFilesTableMainView, StudyPathsMainView
 from tests.studyinputs import OUTPUT_FOLDER, PATH, StudyInputsMainView
 from tests.tables import (
