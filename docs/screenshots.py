@@ -56,7 +56,6 @@ from examples import (
     dataexplorer,
     gallery,
     pipecatalogue,
-    pipechart,
     uberpickups,
     velib,
 )
@@ -145,13 +144,6 @@ def _pipecatalogue(main_view: Any, _model: Optional[Model]) -> None:
         form.installed.value = installed
         main_view.add.add_pipe.clicked.emit()
     main_view.catalogue.browser.pipes.item_views[0].is_expanded = True
-
-
-def _pipechart(main_view: Any, _model: Optional[Model]) -> None:
-    for diameter in (40.0, 50.0, 65.0):
-        main_view.pipe.diameter.value = diameter
-        main_view.add_curve()
-    main_view.add_measurements()
 
 
 def _generated_pickups() -> Path:
@@ -349,7 +341,6 @@ def _examples() -> list[Example]:
             pipecatalogue.PipeCatalogueMainView.connect_model,
             fits_height=TALL,
         ),
-        Example("pipechart", pipechart.PipeChartMainView, _pipechart, fits_height=TALL),
         Example(
             "earthquakes_dashboard",
             earthquakes.EarthquakesDashboard,

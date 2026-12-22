@@ -156,7 +156,7 @@ its legend beside the plot, because the legend can cover what either axis draws.
 - With `vertical=True`, a vertical line at an x, for example now. On a chart with
   categories, the x is the index of a category.
 
-![The pipe chart shows the pump pressure as a line across the curves](../images/pipechart-qt.png)
+![The heat sink study's chart marks the temperature limit with a dashed line across the curves](../images/heatsink_study-web.png)
 
 ```python
 import composeui as cui

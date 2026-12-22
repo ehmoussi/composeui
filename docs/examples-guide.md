@@ -25,7 +25,6 @@ standalone scripts.
 - [Heat sink solver](#heat-sink-solver)
 - [Heat sink results](#heat-sink-results)
 - [Widget gallery](#widget-gallery)
-- [Pipe chart](#pipe-chart)
 - [Pipe catalogue](#pipe-catalogue)
 - [Uber pickups](#uber-pickups)
 
@@ -56,7 +55,6 @@ options, such as `--language` and `-f FILE`.
 | [`heatsink/monitor.py`](../src/examples/heatsink/monitor.py) | textual | An external solver followed from a terminal: its input file written from a form, a table of the case's files, its output in a console, its residuals on a log scale as they come, a clean stop, an option of the app's own |
 | [`heatsink/results.py`](../src/examples/heatsink/results.py) | qt | The results of a computation in 3D: VTU files read with VTK, a mesh colored by its groups or by a field with its legend, a stress on the cells' corners, a group among the other cells, a deformation, preset views, two results compared under one camera, an image, and a curve along a fin's height |
 | [`gallery.py`](../src/examples/gallery.py) | web | Every public view, a page per family, each above the code that makes it: series colors, fills, steps, dots and gaps; header groups, row headers, a cell over two rows and a link in a table; a reload button; a question before a file is replaced; the window's menus, toolbar, ribbon and status zones |
-| [`pipechart.py`](../src/examples/pipechart.py) | qt | Line and scatter charts, a reference line, tabs, a table, check boxes and comboboxes in a table's cells, colored, marked, and disabled cells, cells spanning rows, a header group, row headers |
 | [`pipecatalogue.py`](../src/examples/pipecatalogue.py) | web | A SQLite model, a sidebar, a list of views, a tree, resizable panes, a form dialog, a date input |
 | [`uberpickups.py`](../src/examples/uberpickups.py) | web | A CSV URL loaded once into a SQLite database that the sessions share, reactive methods, a slider in a sidebar that filters a large table and a street map and marks a bar chart |
 
@@ -70,13 +68,15 @@ dashboard. [Earthquake sequences](#earthquake-sequences) grows it into an applic
 and a review that a study saves. [Dashboards from a dataframe](user-guide/dashboards.md) of the user
 guide builds a smaller dashboard step by step.
 
-Read the examples in this order. Each one adds a few features to the ones before it:
-
-1. [Pipe chart](#pipe-chart): charts, tabs, and the widgets in the cells of a table.
-2. [Pipe catalogue](#pipe-catalogue): a SQLite model, with the views that follow it.
+Then read [Heat sink study](#heat-sink-study): a form with its checks, tabs, widgets in the cells
+of a table, and a job whose points a SQLite study keeps. Read
+[Building views](user-guide/building-views.md) and [Forms](user-guide/forms.md) of the user guide
+first: the study uses what they explain.
 
 The other examples each show one topic:
 
+- [Pipe catalogue](#pipe-catalogue): a SQLite model that the user changes, with the views that
+  follow it, the checks of the database, and a migration of the studies saved before.
 - [Uber pickups](#uber-pickups): a million rows of a CSV file in a SQLite database that the
   sessions share, in a large table, a bar chart, and a map.
 - [Data explorer](#data-explorer): a profile of a user's own file, with a summary of each
@@ -85,8 +85,6 @@ The other examples each show one topic:
   figures that you already have, with a click on a chart and a report.
 - [Vélib' live](#vélib-live): a service that the sessions share, a repeating task, and alarms
   that the user acknowledges.
-- [Heat sink study](#heat-sink-study): a design study with your own model, whose points a job
-  computes, stops, and continues.
 - [Heat sink solver](#heat-sink-solver): an existing program that the app runs, follows, and stops,
   in a terminal.
 - [Heat sink results](#heat-sink-results): a part in 3D read from result files: its groups, its
@@ -735,52 +733,6 @@ The app shows how to:
 
 The [tests](../tests/test_gallery.py) check that the gallery has a card for each public view, and
 that each page shows its cards on each backend.
-
-## Pipe chart
-
-[`pipechart.py`](../src/examples/pipechart.py) plots the pressure drop of a pipe against its
-flow rate.
-
-```bash
-uv run python -m examples.pipechart   # qt; or --backend textual, or web
-```
-
-On Qt:
-
-![The pipe chart on Qt](images/pipechart-qt.png)
-
-On Textual:
-
-![The pipe chart on Textual](images/pipechart-textual.png)
-
-On the web:
-
-![The pipe chart on the web](images/pipechart-web.png)
-
-It shows:
-
-- a [line chart](widgets/charts.md): each click on Add Curve plots one curve for the
-  diameter in the form, with its own flow rates.
-- a gap in a curve: between laminar and turbulent flow neither law holds, so the curve
-  leaves a gap there (a NaN).
-- [scatter series](widgets/charts.md#kinds-of-chart): Add Measurements plots, as dots over the
-  curves, what a test rig measured on that pipe.
-- a [reference line](widgets/chart-axes.md#reference-lines) at the pressure of the pump.
-- [tabs](widgets/tabs-and-panes.md#tabs): the chart on one tab, and the measurements in a
-  [table of records](widgets/tables.md#a-table-of-records) on the Measurements tab,
-  each against the computed drop.
-- [how cells and headers look](widgets/tables.md#how-cells-and-headers-look) on the
-  Measurements tab:
-  - the pipe's cell spans the rows of its measurements.
-  - "Pressure Drop (kPa)" is a header over "Measured" and "Computed".
-  - a computed drop that the model cannot give (NaN, in transitional flow) is red.
-  - a deviation over 10 % is orange, with a warning mark.
-  - the Kept check box of a NaN row is disabled: that measurement cannot be compared with
-    the model.
-  - a summary under the table shows the measurements kept, with a header before each row.
-- [widgets in cells](widgets/table-cells.md#widgets-in-cells): the Curves tab lists every
-  curve. A check box shows or hides the curve, and the box in the header shows or hides them all. A
-  combobox draws the curve as a line, in steps, or as dots.
 
 ## Pipe catalogue
 

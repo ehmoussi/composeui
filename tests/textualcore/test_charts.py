@@ -37,12 +37,12 @@ from composeui.textualcore.widgets.composechart import ComposeChart
 from composeui.textualcore.widgets.composecolorlegend import ComposeColorLegend
 from composeui.textualcore.widgets.composeheatmap import ComposeHeatmap
 from composeui.textualcore.widgets.composepiechart import ComposePie, ComposePieChart
-from examples.pipechart import MEASUREMENTS, PipeChartMainView
 from tests.batman import BatmanMainView
 from tests.charts import ChartPagesMainView
 from tests.colorscales import ColorsMainView
 from tests.heatmaps import PICKUPS, HeatmapsMainView
 from tests.piecharts import PiesMainView
+from tests.pipechart import MEASUREMENTS, PipeChartMainView
 from tests.textualcore.support import _app_of, _names, _wait_until, _widget
 
 if TYPE_CHECKING:

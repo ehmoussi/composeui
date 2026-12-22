@@ -58,12 +58,12 @@ from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from composeui.qtcore.widgets.qheatmap import QHeatmap
 from composeui.qtcore.widgets.qpiechart import QPieArea, QPieChart
 from composeui.qtcore.widgets.qplotbox import _SETTLE_TIME, QPlotBox
-from examples.pipechart import PipeChartMainView
 from tests.charts import ChartPagesMainView
 from tests.colorscales import ColorsMainView
 from tests.growth import growth
 from tests.heatmaps import PICKUPS, SWEEP, HeatmapsMainView
 from tests.piecharts import PiesMainView
+from tests.pipechart import PipeChartMainView
 from tests.qtcore.support import _widget
 
 if TYPE_CHECKING:

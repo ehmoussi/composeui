@@ -303,9 +303,10 @@ example when a job adds the next point of a residual, the page updates the chart
 again. Stacked bars and histograms are the exception: a change of their points draws the chart
 again.
 
-[`src/examples/pipechart.py`](../../src/examples/pipechart.py) plots the pressure drop of a
-pipe against its flow rate, with measurements over it, and the pressure of the pump as a
-reference line (`uv run python -m examples.pipechart --backend qt`, or `textual`, or `web`).
+[`src/examples/heatsink/study.py`](../../src/examples/heatsink/study.py) plots the highest
+temperature of a heat sink against one of its inputs, a curve for each value of another, and its
+limit as a reference line (`uv run python -m examples.heatsink.study --backend qt`, or `textual`,
+or `web`).
 
 ## Report images
 

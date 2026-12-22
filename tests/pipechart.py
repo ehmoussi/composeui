@@ -1,4 +1,6 @@
-"""A pipe's pressure drop against its flow rate: `python -m examples.pipechart --backend qt`.
+"""A pipe's pressure drop against its flow rate, with measurements: `python -m tests.pipechart`.
+
+Shared by the backend tests of charts and of the cells of tables, and by the tests of state.
 
 Each click on Add Curve sweeps the flow rate through the pipe of the form's diameter and
 plots the pressure drop it causes, one curve per diameter, each with its own flow rates.

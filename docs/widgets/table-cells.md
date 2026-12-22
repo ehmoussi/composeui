@@ -130,8 +130,10 @@ the shown rows are all checked (`True`), none (`False`), or some (`None`).
 
 The study does not save `cell_widgets`: they are the app's setup.
 
-[`pipechart.py`](../../src/examples/pipechart.py) shows or hides each curve with a check box,
-and picks how to draw it with a combobox. [`velib.py`](../../src/examples/velib.py) acknowledges
+The Study tab of [`heatsink/study.py`](../../src/examples/heatsink/study.py) marks each input
+that varies with a check box. For a Monte-Carlo study, it picks the law of each input's draws
+with a combobox.
+[`velib.py`](../../src/examples/velib.py) acknowledges
 an alarm from the button of its row. The table of [`gallery.py`](../../src/examples/gallery.py)
 opens its Charts page from a link.
 

@@ -43,10 +43,10 @@ from composeui.core.view import (
     Series,
     Slice,
 )
-from examples.pipechart import PipeChartMainView
 from tests.charts import ChartPagesMainView
 from tests.heatmaps import PICKUPS, HeatmapsMainView
 from tests.piecharts import PiesMainView
+from tests.pipechart import PipeChartMainView
 
 if TYPE_CHECKING:
     from pathlib import Path

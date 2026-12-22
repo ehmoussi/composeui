@@ -101,7 +101,6 @@ from composeui.core.view import (
     parse_date,
     replace_cell,
 )
-from examples.pipechart import PipeChartMainView
 from tests.bookings import BookingMainView
 from tests.buildings import SiteMainView, styled_site
 from tests.charts import ChartPagesMainView
@@ -117,6 +116,7 @@ from tests.memory import MemoryMainView
 from tests.metrics import JobsMainView
 from tests.pages import PagesMainView
 from tests.pagestatus import ReportMainView
+from tests.pipechart import PipeChartMainView
 from tests.ranges import FIRST_DAY, RangesMainView
 from tests.statuszones import ZonesMainView
 from tests.tables import EditableTableMainView
