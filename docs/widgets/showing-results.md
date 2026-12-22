@@ -177,10 +177,10 @@ Textual shows the `description`, unless all of these are true. Then it draws the
 The other terminals show the `description`. They show no image in characters, because a figure
 is hard to read that way. For a chart in any terminal, use a [`ChartView`](charts.md).
 
-[`src/examples/figureviewer.py`](../../src/examples/figureviewer.py) shows a logo from a file, and
-a Matplotlib figure that a slider redraws in a [task](../user-guide/tasks.md).
+[`src/examples/gallery.py`](../../src/examples/gallery.py) shows a logo from a file.
 [`src/examples/earthquakes/analysis_app.py`](../../src/examples/earthquakes/analysis_app.py) shows
-a figure that a task of the app draws as PNG bytes.
+a Matplotlib figure that a [task](../user-guide/tasks.md) of the app draws again as PNG bytes when a
+slider moves.
 
 ## Drawing
 

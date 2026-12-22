@@ -29,6 +29,8 @@ import attrs
 import pytest
 from typing_extensions import override
 
+import composeui
+
 pytest.importorskip("starlette")
 pytest.importorskip("playwright.sync_api")
 
@@ -61,6 +63,7 @@ from composeui.core.view import (
     FormLabel,
     HeatmapGrid,
     HeatmapView,
+    ImageView,
     LabelView,
     LineStyle,
     ListView,
@@ -4013,34 +4016,73 @@ def test_an_error_stays_in_view_as_the_page_scrolls_until_the_user_closes_it(
     expect(alert).to_be_hidden()
 
 
-def test_a_move_of_a_slider_brings_a_new_figure_at_the_figure_s_own_size(browser: Browser) -> None:
-    """The example's journey: the page's poller brings the task's image to the page."""
-    viewer = pytest.importorskip("examples.figureviewer")  # it needs matplotlib
-    app = WebApplication(build_main_view=viewer.FigureViewerMainView).create_starlette_app()
+@define_view
+class _PicturesInColumnMainView(MainView):
+    logo: ImageView = child(
+        ImageView,
+        image=Path(composeui.__file__).parent / "images" / "composeui.svg",
+        description="ComposeUI's logo",
+        height=48,
+    )
+    banner: ImageView = child(ImageView, description="A wide banner")
+
+
+def test_images_from_files_keep_their_proportions_in_a_column(
+    browser: Browser, tmp_path: Path
+) -> None:
+    banner = tmp_path / "banner.svg"
+    banner.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="400">'
+        '<rect width="1600" height="400" fill="gray"/></svg>',
+        encoding="utf-8",
+    )
+
+    def build() -> _PicturesInColumnMainView:
+        main_view = _PicturesInColumnMainView()
+        main_view.banner.image = banner
+        return main_view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
     with _serve(app) as url:
         context = browser.new_context(base_url=url)
         page = context.new_page()
         page.goto("/")
-        wave = page.get_by_role("img", name="A damped wave")
         logo = page.get_by_role("img", name="ComposeUI's logo")
+        wide = page.get_by_role("img", name="A wide banner")
         # drawn, so the policy and the session's cookie let them through
-        expect(wave).not_to_have_js_property("naturalWidth", 0)
         expect(logo).not_to_have_js_property("naturalWidth", 0)
+        expect(wide).not_to_have_js_property("naturalWidth", 0)
         # a column of the page stretches its views: the logo keeps to its height, at its
-        # proportions, and the figure, wider than the column, shrinks in its own
+        # proportions, and the banner, wider than the column, shrinks in its own
         assert logo.evaluate("image => [image.clientWidth, image.clientHeight]") == [48, 48]
-        shrunk = wave.evaluate(
+        assert wide.evaluate("image => image.clientWidth < image.naturalWidth")
+        shrunk = wide.evaluate(
             "image => image.clientHeight / image.clientWidth"
             " - image.naturalHeight / image.naturalWidth"
         )
         assert abs(shrunk) < 0.01
-        first = wave.get_attribute("src")
+        context.close()
+
+
+def test_a_move_of_a_slider_brings_a_new_figure(browser: Browser) -> None:
+    """The notebook's journey: the page's poller brings the task's image to the page."""
+    # it needs Polars and Matplotlib
+    analysis_app = pytest.importorskip("examples.earthquakes.analysis_app")
+    app = WebApplication(build_main_view=analysis_app.AnalysisApp).create_starlette_app()
+    with _serve(app) as url:
+        context = browser.new_context(base_url=url)
+        page = context.new_page()
+        page.goto("/")
+        figure = page.get_by_role("img", name="The b-value by magnitude of completeness")
+        # drawn, so the policy and the session's cookie let it through
+        expect(figure).not_to_have_js_property("naturalWidth", 0)
+        first = figure.get_attribute("src")
         assert first is not None
 
-        page.get_by_role("slider").press("ArrowRight")
+        page.get_by_role("slider", name="Magnitude of completeness").press("ArrowRight")
 
-        expect(wave).not_to_have_attribute("src", first)
-        expect(wave).not_to_have_js_property("naturalWidth", 0)
+        expect(figure).not_to_have_attribute("src", first)
+        expect(figure).not_to_have_js_property("naturalWidth", 0)
         context.close()
 
 

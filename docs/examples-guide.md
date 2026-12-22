@@ -33,7 +33,6 @@ standalone scripts.
 - [Pipe catalogue](#pipe-catalogue)
 - [Large table](#large-table)
 - [Uber pickups](#uber-pickups)
-- [Figure viewer](#figure-viewer)
 - [Batman](#batman)
 - [Cantilever beam](#cantilever-beam)
 
@@ -72,7 +71,6 @@ options, such as `--language` and `-f FILE`.
 | [`pipecatalogue.py`](../src/examples/pipecatalogue.py) | web | A SQLite model, a sidebar, a list of views, a tree, resizable panes, a form dialog, a date input |
 | [`largetable.py`](../src/examples/largetable.py) | qt | A large table of a million rows in SQLite, read as they show, sorted by a click on a header, searched and filtered in its bar, exported as CSV |
 | [`uberpickups.py`](../src/examples/uberpickups.py) | web | A CSV URL loaded once into a SQLite database that the sessions share, reactive methods, a slider in a sidebar that filters a large table and a street map and marks a bar chart |
-| [`figureviewer.py`](../src/examples/figureviewer.py) | web | An image from a file, and a Matplotlib figure that a slider redraws in a task |
 | [`batman.py`](../src/examples/batman.py) | qt | Series colors, fills, and clicks on a chart |
 | [`beam.py`](../src/examples/beam.py) | qt | A 3D mesh in VTK or vtk.js: its groups in color, the other cells transparent, its edges, a new mesh, its fields with a legend, its deformation, and the user's camera |
 
@@ -107,7 +105,6 @@ The other examples each show one topic:
   column, a histogram, correlations, and its rows filtered and exported.
 - [Earthquake analysis](#earthquake-analysis): an app around the functions and the Matplotlib
   figures that you already have, with a click on a chart and a report.
-- [Figure viewer](#figure-viewer): an analysis's own Matplotlib figure, redrawn by a slider.
 - [Batman](#batman): the look of a chart, and clicks on it.
 - [Cantilever beam](#cantilever-beam): a 3D mesh, its groups, its fields, its deformation, and
   its camera.
@@ -1088,42 +1085,6 @@ It shows:
   [filter bar](widgets/large-tables.md#sorting-and-filtering-a-large-table) filters them further,
   such as by base, and keeps its filters when the hour changes. `CheckBoxMixin.shows` shows the
   table only while the sidebar's check box is checked.
-
-## Figure viewer
-
-[`figureviewer.py`](../src/examples/figureviewer.py) redraws a Matplotlib figure as a slider moves.
-
-```bash
-uv run python -m examples.figureviewer   # web; or --backend qt, or textual
-```
-
-It needs the `report` extra, for Matplotlib. An image suits a figure that the analysis already
-makes. For a chart with hover and zoom, and in a terminal, use a
-[`ChartView`](widgets/charts.md).
-
-On Qt:
-
-![The figure viewer on Qt](images/figureviewer-qt.png)
-
-On Textual:
-
-![The figure viewer on Textual](images/figureviewer-textual.png)
-
-On the web:
-
-![The figure viewer on the web](images/figureviewer-web.png)
-
-It shows:
-
-- an [image](widgets/showing-results.md#image) from a file: a logo, with a `height`.
-- an [image](widgets/showing-results.md#image) of a Matplotlib figure, with `show_figure`.
-  Textual shows each image's description, unless it can
-  [draw the image in pixels](widgets/showing-results.md#image).
-- a [slider](widgets/text-number-and-date-fields.md#slider) that starts a
-  [task](user-guide/tasks.md#reusable-loading-tasks) with `start_latest`, so only the latest
-  value shows.
-- `MainView.loaded`, which draws the figure again after a study opens, as a study does not save
-  an image.
 
 ## Batman
 

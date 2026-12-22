@@ -58,12 +58,14 @@ backends' modules included, can change in any release without an entry here.
   `points_of(..., value=..., radius=..., text=...)` reads them from a dataframe's columns.
 - The world earthquakes example filters a year of USGS events by magnitude, period, depth, and
   type, and shows metrics, a map colored by depth and sized by magnitude, with each event's place
-  on hover, a histogram, a daily chart, and a table exported as CSV. It includes a Parquet
-  sample, so that it needs no download, and runs with uv as a standalone script.
+  on hover, a histogram, a bar chart of the depth classes, a daily chart, and a table exported as
+  CSV. It includes a Parquet sample, so that it needs no download, and runs with uv as a
+  standalone script.
 - The earthquake sequences example grows the earthquakes dashboard into an application. It
-  reviews the aftershock sequences of the USGS catalogue since 1970, a million events: a tree of
-  the regions and their sequences beside a table of the sequences, annotations checked in a form
-  dialog, deletions confirmed, a report, a SQLite study, and a French translation.
+  reviews the aftershock sequences of the USGS catalogue since 1970, a million events: pages
+  grouped in sections of a side list, a tree of the regions and their sequences beside a table of
+  the sequences, annotations checked in a form dialog, deletions confirmed, a report, a SQLite
+  study, and a French translation.
 - The earthquake analysis example gives an app to a notebook's analysis, a module that imports
   nothing from ComposeUI. It fits the Gutenberg-Richter law to the USGS catalogue, by region and
   period. A task calls its functions, and the app shows a Matplotlib figure as an image. A click
@@ -220,7 +222,9 @@ backends' modules included, can change in any release without an entry here.
   `uberdashboard.py` and `uberpickupsframe.py`, and "A first dashboard" of the user guide now builds
   a smaller version of it. The heat sink study replaces `pipesweep.py`, also in the screenshots of
   the README. The Vélib' example replaces `webhello.py`: it builds a `WebApplication` without `run`.
-  The heat sink solver replaces `textual_demo.py`: it starts on Textual.
+  The heat sink solver replaces `textual_demo.py`: it starts on Textual. The earthquake analysis
+  replaces `figureviewer.py`: a slider redraws its Matplotlib figure. For an image from a file, see
+  the widget gallery.
 - **Breaking:** `DataFrameSource.ordered_ids` gives positions, and the ids of an integer
   `id_column` without nulls, in an `array` of 64-bit integers, as `SqliteSource.ordered_ids`
   does, and other ids in a list. With NumPy installed, a new frame of a million rows shows in a
