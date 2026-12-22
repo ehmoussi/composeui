@@ -82,9 +82,10 @@ backends' modules included, can change in any release without an entry here.
   shows curves, a heatmap, a histogram, and the probability of exceeding 90 °C, and downloads a
   report with its figure.
 - The heat sink results example shows the temperature of a heat sink in 3D, on Qt and the web, from
-  two results or a user's own VTU file. The user colors the part by its groups or by a field, shows
-  one fin among the others with the curve of its temperature, magnifies the deformation, and picks
-  a preset view.
+  two results or a user's own VTU file. The user colors the part by its groups or by a field, such
+  as its von Mises stress on the corners of each cell. The user shows one fin among the others with
+  the curve of its temperature, magnifies the deformation, and picks a preset view. Two heat sinks
+  show side by side, with the same colors, and each follows the other's camera.
 - The heat sink solver example runs an existing program from a terminal, Qt or the web, and follows
   it. The app writes the input file from a form, draws the residuals on a log scale as they come,
   shows the output in a console, and stops the program. The heat sink results example opens its

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import threading
 import time
 from functools import partial
@@ -10,6 +11,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import attrs
 import pytest
 from typing_extensions import override
 
@@ -28,6 +30,7 @@ if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
 
 TEMPERATURE, DISPLACEMENT = "Temperature (°C)", "Displacement (mm)"
+SCRIPT = Path(__file__).parents[1] / "scripts" / "heat_sink_results.py"
 #: a triangle with a text, a vector and a group of 0s and 1s on its cell, and no field on points
 _TRIANGLE = """<?xml version="1.0"?>
 <VTKFile type="UnstructuredGrid" version="0.1" byte_order="LittleEndian">
@@ -88,7 +91,7 @@ def test_a_fin_s_curve_gives_the_temperatures_of_the_model(
     assert not page.chart.is_visible  # the whole part
     page.controls.group.value = "Fin 1"
     assert page.chart.is_visible
-    assert (page.part.shown_field, page.part.shown_groups) == (TEMPERATURE, ["Fin 1"])
+    assert (page.parts.part.shown_field, page.parts.part.shown_groups) == (TEMPERATURE, ["Fin 1"])
 
     heights, temperatures = _curve(page)
     sink = thermal.HeatSink(fin_count=fin_count)
@@ -112,9 +115,9 @@ def test_a_fin_grows_by_the_expansion_of_its_temperature(
     page.controls.color.value = (DISPLACEMENT, 2)
     raised = _curve(page)[1]
 
-    assert page.part.mesh is not None
-    points = page.part.mesh.points
-    moved = page.part.mesh.fields[DISPLACEMENT].values
+    assert page.parts.part.mesh is not None
+    points = page.parts.part.mesh.points
+    moved = page.parts.part.mesh.fields[DISPLACEMENT].values
     along = np.polyfit(points[:, 1], moved[:, 1], 1)[0]  # the strain along the fins
     # a long part whose section expands freely, of aluminium: 23e-6 per °C, Poisson's ratio 0.33
     strain = 1.33 * 23e-6 * (temperatures - 25) - 0.33 * along
@@ -131,7 +134,7 @@ def test_a_fin_grows_by_the_expansion_of_its_temperature(
 
 
 def test_the_sidebar_and_the_buttons_set_the_view(page: HeatSinkResults) -> None:
-    controls, part = page.controls, page.part
+    controls, part = page.controls, page.parts.part
     assert (part.title, part.shown_field, part.shown_groups) == ("12 fins", TEMPERATURE, [])
 
     controls.color.value = results.GROUPS
@@ -161,21 +164,195 @@ def test_the_sidebar_and_the_buttons_set_the_view(page: HeatSinkResults) -> None
         assert part.camera is side
 
 
+def test_the_stress_has_a_value_at_each_corner_of_each_cell(page: HeatSinkResults) -> None:
+    part = page.parts.part
+    assert part.mesh is not None
+    stress = part.mesh.fields[results.STRESS]
+    assert stress.on is cui.FieldLocation.CORNERS
+    values, first = stress.values, 0
+    for kind, cells in part.mesh.cells.items():
+        corners = values[first : first + cells.size].reshape(cells.shape)
+        if kind is cui.CellType.HEXAHEDRON:
+            assert (corners > 0).all()
+            # a solver's values on each cell's nodes: two cells give a point their own values
+            by_point = np.full((len(part.mesh.points), 2), [np.inf, -np.inf])
+            np.minimum.at(by_point[:, 0], cells.ravel(), corners.ravel())
+            np.maximum.at(by_point[:, 1], cells.ravel(), corners.ravel())
+            assert (by_point[:, 1] - by_point[:, 0] > 0.1).any()
+        else:  # the heated face: no stress of its own
+            assert np.isnan(corners).all()
+        first += cells.size
+    assert first == len(values)
+
+    page.controls.color.value = (results.STRESS, None)
+    page.controls.group.value = "Fin 6"
+    assert part.shown_field == results.STRESS
+    assert not page.chart.is_visible  # no value at a point, so none at a height
+
+
+def _script() -> Any:
+    """Get the script that wrote the results."""
+    spec = importlib.util.spec_from_file_location("heat_sink_results", SCRIPT)
+    assert spec is not None
+    assert spec.loader is not None
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    return script
+
+
+def test_the_results_are_those_that_the_script_writes(page: HeatSinkResults) -> None:
+    script = _script()
+    written = script.grid(thermal.HeatSink(fin_count=12))
+    mesh = page.parts.part.mesh  # the 12 fins, as the app starts
+    assert mesh is not None
+    expected = results.on_corners(cui.Mesh.from_vtk(written), results.STRESS)
+    # float32 in the file: the linear algebra of another platform rounds its last digit otherwise
+    np.testing.assert_allclose(
+        mesh.fields[results.STRESS].values, expected.fields[results.STRESS].values, rtol=1e-6
+    )
+
+
+def test_a_heat_sink_at_one_temperature_has_no_stress() -> None:
+    script = _script()
+    sink = thermal.HeatSink(fin_count=12)
+    heated = script.section(sink)
+    even = attrs.evolve(heated, temperatures=np.full(len(heated.temperatures), 80.0))
+    for part, most in ((heated, 1.0), (even, None)):
+        moved, along = script.expand(part, sink.air_temperature)
+        stress = script.stress(part, sink.air_temperature, moved, along)
+        if most is None:  # it grows freely, as its elements give exactly
+            assert stress.max() < 1e-6
+        else:
+            assert stress.max() > most
+
+
+def _compare(page: HeatSinkResults, result: str) -> None:
+    """Choose a result to compare with, as the user does."""
+    compare = page.controls.compare
+    compare.value = compare.values[result]
+    compare.value_changed.emit(compare.value)
+    page.jobs.wait()
+
+
+def test_a_result_compared_shows_beside_with_the_same_colors(page: HeatSinkResults) -> None:
+    part, other = page.parts.part, page.parts.other
+    assert not other.is_visible
+    _choose(page, "24 fins")
+    _compare(page, "12 fins")
+
+    assert other.is_visible
+    assert (other.title, other.shown_field, other.deformation) == (
+        "12 fins",
+        TEMPERATURE,
+        DISPLACEMENT,
+    )
+    assert part.mesh is not None
+    assert other.mesh is not None
+    temperatures = [mesh.fields[TEMPERATURE].values for mesh in (part.mesh, other.mesh)]
+    both = np.concatenate(temperatures)
+    assert part.field_range == other.field_range == (both.min(), both.max())
+    assert temperatures[0].max() != temperatures[1].max()  # so each part's own range would differ
+    page.controls.color.value = (DISPLACEMENT, 2)
+    page.controls.scale.value = 200
+    page.controls.group.value = "Fin 20"  # the 12 fins have no fin 20: the whole part shows
+    assert (other.shown_field, other.shown_component) == (DISPLACEMENT, 2)
+    assert other.deformation_scale == 200
+    assert (part.shown_groups, other.shown_groups) == (["Fin 20"], [])
+    page.controls.color.value = results.GROUPS
+    page.controls.group.value = ""
+    assert part.field_range is None  # no values: the groups' own colors
+    assert len(part.shown_groups) == 26  # the base, the heated face and 24 fins
+    assert len(other.shown_groups) == 14  # each part's own groups
+
+    _compare(page, "Nothing")
+    assert not other.is_visible
+    assert other.mesh is None
+    assert part.field_range is None  # its own range again
+
+
+def test_a_comparison_read_after_the_user_chose_nothing_stays_hidden(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    held = threading.Event()
+    read = results.read_result
+
+    def read_late(job: Any, name: str, file: str) -> tuple[str, cui.Mesh]:
+        if name == "24 fins":
+            assert held.wait(30)
+        return read(job, name, file)
+
+    monkeypatch.setattr(results, "read_result", read_late)
+    page = _started()
+    compare = page.controls.compare
+    compare.value = "24 fins"
+    compare.value_changed.emit(compare.value)
+    compare.value = ""
+    compare.value_changed.emit(compare.value)
+    held.set()
+    page.jobs.wait()
+    assert not page.parts.other.is_visible
+    assert page.parts.other.mesh is None
+    assert page.parts.part.field_range is None
+
+
+def test_a_comparison_that_cannot_be_read_leaves_the_first_part_alone(
+    page: HeatSinkResults, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _compare(page, "12 fins")
+    (tmp_path / results.RESULTS["24 fins"]).write_text("not a mesh", encoding="utf-8")
+    monkeypatch.setattr(results, "FOLDER", tmp_path)
+    _compare(page, "24 fins")
+    assert page.controls.compare.value == ""
+    assert not page.parts.other.is_visible
+    assert page.parts.other.mesh is None
+
+
+def test_a_move_of_one_part_s_camera_moves_the_other(page: HeatSinkResults) -> None:
+    part, other = page.parts.part, page.parts.other
+    moved = cui.MeshCamera(position=(30, -124, 60), focal_point=(30, 30, 17))
+    part.camera = moved  # as the user's move leaves it
+    _compare(page, "24 fins")
+    assert other.camera == moved  # the compared part appears as the first one shows
+    page.cameras.top.clicked.emit()
+    assert part.camera is other.camera is cui.CameraPreset.TOP
+
+    # as the renderer reports the user's move: the camera set, then the signal
+    part.camera = moved
+    part.camera_changed.emit()
+    assert other.camera == moved
+    turned = cui.MeshCamera(position=(-90, 40, 60), focal_point=(30, 30, 17))
+    other.camera = turned
+    other.camera_changed.emit()
+    assert part.camera == turned
+
+
+def test_a_part_elsewhere_fits_the_two_cameras(page: HeatSinkResults, tmp_path: Path) -> None:
+    _compare(page, "24 fins")
+    page.parts.part.camera = page.parts.other.camera = cui.MeshCamera(
+        position=(30, -124, 60), focal_point=(30, 30, 17)
+    )
+    path = tmp_path / "plate.vtu"
+    path.write_text(_TRIANGLE, encoding="utf-8")
+    _give(page, path)  # a part a thousand times smaller: the camera would miss it
+    assert isinstance(page.parts.part.camera, cui.CameraSide)
+    assert page.parts.other.camera == page.parts.part.camera
+
+
 def test_another_result_keeps_the_color_and_the_group_that_it_has(page: HeatSinkResults) -> None:
     _choose(page, "24 fins")
     page.controls.color.value = (DISPLACEMENT, None)
     page.controls.group.value = "Fin 6"
     curve = _curve(page)[1]
     _choose(page, "12 fins")
-    assert page.part.title == "12 fins"
-    assert (page.part.shown_field, page.part.shown_groups) == (DISPLACEMENT, ["Fin 6"])
+    assert page.parts.part.title == "12 fins"
+    assert (page.parts.part.shown_field, page.parts.part.shown_groups) == (DISPLACEMENT, ["Fin 6"])
     assert (_curve(page)[1] != curve).all()
 
     _choose(page, "24 fins")
     page.controls.group.value = "Fin 20"
     _choose(page, "12 fins")
     assert page.controls.group.value == ""
-    assert page.part.shown_groups == []
+    assert page.parts.part.shown_groups == []
 
 
 @pytest.mark.parametrize(
@@ -189,15 +366,19 @@ def test_a_reload_opens_a_result_of_the_list(
     path.write_text(_TRIANGLE, encoding="utf-8")
     _give(page, path)
     _choose(page, chosen)
+    _compare(page, "24 fins")
     # as the user's own move leaves it: it stays with the part that it shows
-    page.part.camera = cui.MeshCamera(position=(1, -3, 1), focal_point=(0, 0, 0))
+    page.parts.part.camera = cui.MeshCamera(position=(1, -3, 1), focal_point=(0, 0, 0))
     save_reloaded_state(page, None, tmp_path)
     reloaded = cui.Application(build_main_view=HeatSinkResults).main_view
     load_reloaded_state(reloaded, None, tmp_path)
     reloaded.jobs.wait()
-    assert reloaded.controls.result.value == reloaded.part.title == opened
-    assert isinstance(reloaded.part.camera, cui.MeshCamera) == (chosen == opened)
-    assert reloaded.part.mesh is not None
+    assert reloaded.controls.result.value == reloaded.parts.part.title == opened
+    assert isinstance(reloaded.parts.part.camera, cui.MeshCamera) == (chosen == opened)
+    assert reloaded.parts.part.mesh is not None
+    other = reloaded.parts.other
+    assert (other.is_visible, other.title) == (True, "24 fins")  # the comparison read again
+    assert other.mesh is not None
 
 
 def test_a_user_s_file_shows_its_own_groups_and_fields(
@@ -207,13 +388,13 @@ def test_a_user_s_file_shows_its_own_groups_and_fields(
     path.write_text(_TRIANGLE, encoding="utf-8")
     # as the user's own move leaves it: it stays for a part of the same size only
     moved = cui.MeshCamera(position=(30, -124, 60), focal_point=(30, 30, 17))
-    page.part.camera = moved
+    page.parts.part.camera = moved
     _choose(page, "24 fins")
-    assert page.part.camera == moved
+    assert page.parts.part.camera == moved
     _give(page, path)
-    assert isinstance(page.part.camera, cui.CameraSide)
+    assert isinstance(page.parts.part.camera, cui.CameraSide)
 
-    assert page.part.title == "plate.vtu"
+    assert page.parts.part.title == "plate.vtu"
     assert page.controls.result.value == "plate.vtu"
     assert [*page.controls.group.values] == ["Whole part", "Face"]
     assert [*page.controls.color.values] == [
@@ -223,11 +404,11 @@ def test_a_user_s_file_shows_its_own_groups_and_fields(
         "Indices",  # integers, but a vector: not a group
         *(f"Indices, {axis}" for axis in "XYZ"),
     ]
-    assert (page.part.shown_field, page.part.deformation) == ("Stress", None)
+    assert (page.parts.part.shown_field, page.parts.part.deformation) == ("Stress", None)
     page.controls.group.value = "Face"
     assert not page.chart.is_visible  # a value per cell, none at a height
     _choose(page, "12 fins")
-    assert page.part.shown_field == TEMPERATURE
+    assert page.parts.part.shown_field == TEMPERATURE
 
 
 def test_a_file_that_cannot_be_read_says_why_until_another_opens(
@@ -242,11 +423,11 @@ def test_a_file_that_cannot_be_read_says_why_until_another_opens(
         _give(page, path)
         assert page.status.text == f"Failed: {path.name} can't be read as a VTU file"
         assert page.status.is_visible
-        assert not page.part.is_visible
+        assert not page.parts.is_visible
         assert not page.chart.is_visible
 
     _choose(page, "12 fins")
-    assert page.part.is_visible
+    assert page.parts.is_visible
     assert page.chart.is_visible
     assert not page.status.is_visible
 
@@ -266,8 +447,8 @@ def test_a_result_not_beside_the_script_downloads(
         finally:
             server.shutdown()
             thread.join()
-    assert page.part.mesh is not None
-    assert "Fin 12" in page.part.mesh.groups
+    assert page.parts.part.mesh is not None
+    assert "Fin 12" in page.parts.part.mesh.groups
 
 
 def test_the_url_names_the_results_in_the_repository() -> None:
@@ -306,10 +487,10 @@ def test_the_web_page_shows_a_file_that_the_user_uploads() -> None:
         assert client.post(url, files=file).status_code == HTTPStatus.OK
         for _ in range(600):  # the page's poller: it brings the job's result to the views
             client.get("/_composeui/jobs")
-            if page.part.title == "plate.vtu":
+            if page.parts.part.title == "plate.vtu":
                 break
             time.sleep(0.05)
-        assert page.part.title == "plate.vtu"
+        assert page.parts.part.title == "plate.vtu"
         text = client.get("/").text
     assert ">Face</option>" in text  # its group in the list
     assert 'aria-label="Stress' in text  # the legend of its field
@@ -337,5 +518,5 @@ def test_the_window_shows_the_result_that_the_job_read(qtbot: QtBot) -> None:
 
     qtbot.waitUntil(lambda: groups().count() == 15)
     groups().setCurrentText("Fin 6")
-    assert page.part.shown_groups == ["Fin 6"]
+    assert page.parts.part.shown_groups == ["Fin 6"]
     assert page.chart.is_visible

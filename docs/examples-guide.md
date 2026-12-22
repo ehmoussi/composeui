@@ -61,7 +61,7 @@ options, such as `--language` and `-f FILE`.
 | [`velib.py`](../src/examples/velib.py) | web | Paris's bike-sharing stations live: a service that reads a feed for every session, a repeating task, metrics and their trend, a map and a chart updated at each reading, alarms in a table with cell states and a button, a history the app keeps |
 | [`heatsink/study.py`](../src/examples/heatsink/study.py) | web | A design study of a heat sink: a checked form and its drawing, a sweep, a grid, or a Monte-Carlo draw set in a table, a job stopped and continued, points in a SQLite study, curves with a limit, a heatmap, a histogram, a report with its figure |
 | [`heatsink/monitor.py`](../src/examples/heatsink/monitor.py) | textual | An external solver followed from a terminal: its input file written from a form, a table of the case's files, its output in a console, its residuals on a log scale as they come, a clean stop, an option of the app's own |
-| [`heatsink/results.py`](../src/examples/heatsink/results.py) | qt | The results of a computation in 3D: VTU files read with VTK, a mesh colored by its groups or by a field with its legend, a group among the other cells, a deformation, preset views, an image, and a curve along a fin's height |
+| [`heatsink/results.py`](../src/examples/heatsink/results.py) | qt | The results of a computation in 3D: VTU files read with VTK, a mesh colored by its groups or by a field with its legend, a stress on the cells' corners, a group among the other cells, a deformation, preset views, two results compared under one camera, an image, and a curve along a fin's height |
 | [`gallery.py`](../src/examples/gallery.py) | web | Every public view, a page per family, each above the code that makes it: series colors, fills, steps, dots and gaps; header groups, row headers, a cell over two rows and a link in a table; a reload button; a question before a file is replaced; the window's menus, toolbar, ribbon and status zones |
 | [`pipeform.py`](../src/examples/pipeform.py) | web | Forms and their checks, pages, a menu, a confirm dialog, Markdown help, a French translation |
 | [`markdownviewer.py`](../src/examples/markdownviewer.py) | web | A Markdown view, a file path input, a notification, an option of the app's own, no File menu |
@@ -114,8 +114,8 @@ The other examples each show one topic:
   computes, stops, and continues.
 - [Heat sink solver](#heat-sink-solver): an existing program that the app runs, follows, and stops,
   in a terminal.
-- [Heat sink results](#heat-sink-results): the temperature and the deformation of a part in 3D, read
-  from result files.
+- [Heat sink results](#heat-sink-results): a part in 3D read from result files: its groups, its
+  temperature, its stress on the cells' corners, its deformation and its camera.
 - [Widget gallery](#widget-gallery): every public view, with the code that makes it.
 
 ## World earthquakes
@@ -628,9 +628,9 @@ They stop a run, run again, and give the app a line of output in two parts.
 
 ## Heat sink results
 
-[`heatsink/results.py`](../src/examples/heatsink/results.py) shows the temperature of a heat sink
-in 3D, and how the heat deforms it. It needs the `vtk` extra on every backend: VTK reads the files,
-and draws the mesh on Qt.
+[`heatsink/results.py`](../src/examples/heatsink/results.py) shows the temperature and the stress of
+a heat sink in 3D, how the heat deforms it, and two heat sinks side by side. It needs the `vtk`
+extra on every backend: VTK reads the files, and draws the mesh on Qt.
 
 ```bash
 uv run python -m examples.heatsink.results   # qt; or --backend web, or textual: without the 3D view
@@ -647,13 +647,15 @@ uv run results.py   # qt; or --backend web
 
 | Qt | Web |
 | --- | --- |
-| ![The temperature of the whole heat sink on Qt](images/heatsink_results-qt.png) | ![A fin of the heat sink and the temperature along its height on the web](images/heatsink_results-web.png) |
+| ![The temperatures of the heat sinks of 12 and 24 fins side by side, on one scale, on Qt](images/heatsink_results-qt.png) | ![Fin 6 of both heat sinks, and the temperature along the height of the first one's, on the web](images/heatsink_results-web.png) |
 
 "Result" opens the heat sink of 12 fins or of 24 fins. "Open a VTU file" opens one of yours:
 VTU is VTK's format for unstructured meshes, which ParaView reads and writes. Then:
 
-- **Color by** colors the part by its groups, or by a field: the temperature, or the displacement,
-  its magnitude or one of its components.
+- **Color by** colors the part by its groups, or by a field: the temperature, the displacement, its
+  magnitude or one of its components, or the von Mises stress. The stress has its values on the
+  corners of each cell, as a solver's field on the cells' nodes: at a point that two cells share,
+  each cell shows its own value.
 - **Group** shows one group in color, such as "Fin 6", among the other cells. When the field has its
   values on the points, a curve shows its mean at each height of the group. The heat source is in
   the middle of the base, so the fins in the middle are the hottest.
@@ -662,12 +664,18 @@ VTU is VTK's format for unstructured meshes, which ParaView reads and writes. Th
 - **Deformation scale** magnifies the displacement. Each point moves by less than 0.06 mm, and the
   part grows almost evenly. At a scale of 200 or more, the base bends a little, and the outer fins
   lean toward the middle.
+- **Compare with** shows a heat sink of the list beside the first, with the same field, group and
+  deformation scale, and the same colors for the same values. A group that the compared part
+  lacks, such as fin 20 of the 12 fins, shows that part whole. When a turn, a pan or a zoom of one
+  part ends, the other takes its camera. The curve stays that of the first part.
 - **Front**, **Top** and **Iso** set the camera. **Save Image** saves what the view shows.
 
 [`scripts/heat_sink_results.py`](../scripts/heat_sink_results.py) wrote the two results. The
 temperature comes from the [heat sink study](#heat-sink-study)'s model, which is in 2D: the script
 repeats the section along the depth, so the temperature doesn't change along the depth. The script
-computes the displacement of a section that expands freely, with finite elements.
+computes the displacement of a section that expands freely, with finite elements, and the stress at
+the corners of each cell. VTK has no field on the cells' corners: the file holds the stress on the
+cells, with a component per corner, and the app makes a field on the corners of it.
 
 The app shows how to:
 
@@ -681,13 +689,20 @@ The app shows how to:
    transparent, in grey or hidden, with a [reactive method](user-guide/reactive-methods.md) that
    reads the sidebar.
 4. Magnify the [deformation](widgets/meshes.md#deformation) with a slider.
-5. Set the camera to a [preset view](widgets/meshes.md#camera-groups-and-edges) with buttons, and
+5. Color the mesh by
+   [values at the corners of each cell](widgets/meshes.md#values-at-the-corners-of-each-cell).
+6. Set the camera to a [preset view](widgets/meshes.md#camera-groups-and-edges) with buttons, and
    save the [image of the view](widgets/meshes.md#the-image-of-the-view).
-6. Take the user's own file with a [file upload](widgets/file-upload.md), and show in
+7. Show two meshes that [follow each other's camera](widgets/meshes.md#camera-groups-and-edges):
+   `camera_changed` emits for the user's move only, so a camera that code sets in the other view
+   doesn't emit it again.
+8. Take the user's own file with a [file upload](widgets/file-upload.md), and show in
    place of the mesh why a file can't be read, with the task's `show_state`.
 
 The [tests](../tests/test_heatsink_results.py) compare a fin's curve with the model, and its growth
-with the expansion of its temperature. They also open a user's file, and files that can't be read.
+with the expansion of its temperature. They check that the stress has a value per corner and is
+zero at one temperature, and that the two parts share their colors and their camera. They also open
+a user's file, and files that can't be read.
 
 ## Widget gallery
 
