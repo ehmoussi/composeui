@@ -79,8 +79,8 @@ class PickupsView(cui.DashboardView):
   folder keeps its value. `read_pickups.forget()` drops the value, so that the next job loads
   again. The sessions keep their copies. A test that changes the data calls it.
 
-The [Uber pickups example](../../src/examples/uberpickupsframe.py) and the
-[first dashboard](../../src/examples/uberdashboard.py) read their CSV file this way.
+The [world earthquakes example](../../src/examples/earthquakes/dashboard.py) reads its Parquet
+file this way.
 
 Data that the sessions query in SQL, or write, goes in a
 [database shared by every session](sqlite-model.md#a-database-shared-by-every-session) instead.

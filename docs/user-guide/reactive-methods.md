@@ -333,5 +333,5 @@ when the session ends.
 In the [Uber pickups example](../../src/examples/uberpickups.py), a slider selects an hour.
 Reactive methods filter the table, mark the selected hour on the chart, and start a query
 with `start_latest` for the map. The chart keeps the counts for all hours. The
-[dataframe version](../../src/examples/uberpickupsframe.py) builds the table, chart, and map
-from its task's result, without storing it in the model.
+[world earthquakes example](../../src/examples/earthquakes/dashboard.py) builds its metrics,
+map, charts, and table from its task's result, without storing it in a model.

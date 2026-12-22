@@ -108,6 +108,20 @@ def test_the_table_keeps_its_order_when_a_filter_changes() -> None:
     assert page.table.rows(0, 1)[0][1][4] == "6.0"
 
 
+def test_the_table_s_filter_stays_on_the_rows_that_the_sidebar_keeps() -> None:
+    page = _dashboard()
+    page.table.filters = {"Event type": "=landslide"}
+    landslides = pl.read_parquet(SAMPLE).filter(pl.col("Event type") == "landslide")
+    assert page.table.row_count == landslides.height
+    strongest = landslides["Magnitude"].max()
+    assert isinstance(strongest, float)
+
+    page.filters.magnitude.value = (strongest, page.filters.magnitude.maximum)
+
+    assert page.table.filters == {"Event type": "=landslide"}
+    assert page.table.row_count == 1
+
+
 def test_a_selection_without_rows_shows_no_values() -> None:
     page = _dashboard()
     page.filters.event_types.selected = []

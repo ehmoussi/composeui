@@ -35,42 +35,44 @@ keeps the hour picked.
 
 ## A first dashboard
 
-This dashboard shows the NYC Uber pickups of September 2014, from a CSV file. The user
-filters the pickups by base, by day, and by hour. A row of metrics, a bar chart, a map, and a
-table show the pickups that the filters keep, and a button downloads them. The complete app is
-the [first dashboard example](../../src/examples/uberdashboard.py).
+This dashboard shows the world's earthquakes of 2025, from a Parquet file of the U.S. Geological
+Survey's catalogue. The user filters the earthquakes by magnitude, period, depth, and event type.
+A row of metrics, a map, a histogram of the magnitudes, and a table show the earthquakes that the
+filters keep, and the table exports them as CSV. The complete app is the
+[world earthquakes example](../../src/examples/earthquakes/dashboard.py). The screenshot shows it:
+it also has the median depth, a chart of the events per day, and the 5,000 strongest on its map.
 
-![The dashboard combines filters, metrics, a chart, a map, and a table](../images/uberdashboard-web.png)
+![The dashboard combines filters, metrics, a map, charts, and a table](../images/earthquakes_dashboard-web.png)
 
 ### Read the data in a task
 
-A task reads the file in a thread, so that the window shows while it reads. It returns a frame, in
-your frame library. Here, Polars reads the file and adds the hour of each pickup.
-[`@shared_data`](shared-by-sessions.md#data-shared-by-the-sessions) reads it once for every session,
-and gives each session its own clone of the frame. Data too large to keep in memory goes in a
-[shared database](sqlite-model.md#filled-once-read-only) that SQLite queries instead:
+A task reads the file in a thread, so that the window shows while it reads. It returns a frame,
+in your frame library. Here, Polars reads the file.
+[`@shared_data`](shared-by-sessions.md#data-shared-by-the-sessions) reads it once for every
+session, and gives each session its own clone of the frame. Data too large to keep in memory goes
+in a [shared database](sqlite-model.md#filled-once-read-only) that SQLite queries instead:
 
 ```python
 import polars as pl
 
 import composeui as cui
 
-DATA_URL = "https://s3-us-west-2.amazonaws.com/streamlit-demo-data/uber-raw-data-sep14.csv.gz"
+DATA_URL = (
+    "https://raw.githubusercontent.com/ehmoussi/composeui/main/"
+    "src/examples/earthquakes/earthquakes-sample.parquet"
+)
 
 
 @cui.shared_data
-def read_pickups(_job: cui.Job[pl.DataFrame]) -> pl.DataFrame:
-    pickups = pl.read_csv(DATA_URL).with_columns(
-        pl.col("Date/Time").str.to_datetime("%m/%d/%Y %H:%M:%S")
-    )
-    return pickups.with_columns(Hour=pl.col("Date/Time").dt.hour())
+def read_earthquakes(_job: cui.Job[pl.DataFrame]) -> pl.DataFrame:
+    return pl.read_parquet(DATA_URL)
 ```
 
 ### Declare the filters
 
 `column_filter` gives a view field a filter of one column of the frame. Its first argument is the
 view class, its second the column's name. The other arguments go to the view class. Here, a
-sidebar holds three filters:
+sidebar holds four filters:
 
 ```python
 import composeui as cui
@@ -78,14 +80,17 @@ import composeui as cui
 
 @cui.define_view
 class Filters(cui.SidebarView):
-    bases: cui.FormMultiComboBoxView[str] = cui.column_filter(
-        cui.FormMultiComboBoxView[str], "Base", label="Bases"
+    magnitude: cui.FormFloatRangeSliderView = cui.column_filter(
+        cui.FormFloatRangeSliderView, "Magnitude", label="Magnitude"
     )
-    days: cui.FormDateRangeInputView = cui.column_filter(
-        cui.FormDateRangeInputView, "Date/Time", label="Days"
+    period: cui.FormDateRangeInputView = cui.column_filter(
+        cui.FormDateRangeInputView, "Time (UTC)", label="Period"
     )
-    hours: cui.FormRangeSliderView = cui.column_filter(
-        cui.FormRangeSliderView, "Hour", label="Hours"
+    depth: cui.FormFloatRangeSliderView = cui.column_filter(
+        cui.FormFloatRangeSliderView, "Depth (km)", label="Depth (km)"
+    )
+    event_types: cui.FormMultiComboBoxView[str] = cui.column_filter(
+        cui.FormMultiComboBoxView[str], "Event type", label="Event types"
     )
 ```
 
@@ -103,62 +108,72 @@ changes, so the dashboard follows each change of a filter:
 ```python
 import composeui as cui
 
-HOURS = [f"{hour:02d}:00" for hour in range(24)]
+#: bins of half a magnitude, from 2.5 to 9.5
+EDGES = [edge / 2 for edge in range(5, 20)]
 
 
 @cui.define_view
 class Summary(cui.HorizontalView):
-    pickups: cui.MetricView = cui.child(cui.MetricView, label="Pickups")
-    busiest_hour: cui.MetricView = cui.child(cui.MetricView, label="Busiest hour")
+    events: cui.MetricView = cui.child(cui.MetricView, label="Events")
+    strongest: cui.MetricView = cui.child(cui.MetricView, label="Strongest magnitude")
 
 
 @cui.define_view
-class PickupsDashboard(cui.DashboardView):
-    app_title = "Uber pickups in NYC"
+class EarthquakesDashboard(cui.DashboardView):
+    app_title = "World earthquakes"
 
     filters: Filters = cui.child(Filters, title="Filters")
     status: cui.LabelView = cui.child(cui.LabelView)
     summary: Summary = cui.child(Summary)
-    by_hour: cui.ChartView = cui.bar_chart("Pickups by hour", HOURS, y=cui.Axis("Pickups"))
-    table: cui.SourceTableView = cui.child(cui.SourceTableView)
-    download_rows: cui.DownloadView = cui.child(
-        cui.DownloadView, text="Download these pickups", filename="pickups.csv"
+    locations: cui.MapView = cui.child(
+        cui.MapView,
+        title="The 1,000 strongest",
+        color_scale=cui.ColorScale.sequential(low=0, high=300),
+        legend_title="Depth (km)",
     )
+    magnitudes: cui.ChartView = cui.child(
+        cui.ChartView, title="Magnitudes", x=cui.Axis("Magnitude"), y=cui.Axis("Events")
+    )
+    table: cui.SourceTableView = cui.child(cui.SourceTableView, export_filename="earthquakes.csv")
 
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.loader = self.jobs.task(read_pickups)
+        self.loader = self.jobs.task(read_earthquakes)
         self.loader.show_state(
-            self.status, views=[self.summary, self.by_hour, self.table, self.download_rows]
+            self.status, views=[self.summary, self.locations, self.magnitudes, self.table]
         )
         self.loader.start()
 
     @cui.reactive
     def fill(self) -> None:
-        pickups = self.loader.result
-        if pickups is not None:
-            cui.fill_filters(self, pickups)
+        earthquakes = self.loader.result
+        if earthquakes is not None:
+            cui.fill_filters(self, earthquakes)
 
     @cui.reactive
-    def show_pickups(self) -> None:
-        pickups = self.loader.result
-        if pickups is None:
+    def show_earthquakes(self) -> None:
+        earthquakes = self.loader.result
+        if earthquakes is None:
             return
-        rows: pl.DataFrame = cui.filtered(pickups, self)
-        by_hour = cui.counts_of(rows, "Hour", range(24))
-        self.summary.pickups.value = f"{rows.height:,}"
-        self.summary.busiest_hour.value = HOURS[by_hour.index(max(by_hour))] if rows.height else "-"
-        self.by_hour.series = [cui.Series.bars("Pickups", by_hour)]
+        rows: pl.DataFrame = cui.filtered(earthquakes, self)
+        strongest = rows["Magnitude"].max()
+        self.summary.events.value = f"{rows.height:,}"
+        self.summary.strongest.value = "-" if strongest is None else f"{strongest:.1f}"
+        self.locations.points = cui.points_of(
+            rows.top_k(1000, by="Magnitude"), "Latitude", "Longitude", value="Depth (km)"
+        )
+        counts = cui.histogram(rows["Magnitude"], EDGES)
+        self.magnitudes.series = [cui.Series.histogram("Events", EDGES, counts)]
         cui.show_frame(self.table, rows)
-        self.download_rows.content = lambda: cui.frame_content(rows)
 
 
 if __name__ == "__main__":
-    cui.run(PickupsDashboard)
+    cui.run(EarthquakesDashboard)
 ```
 
 Put the three blocks in a file, such as `app.py`, and run it with `composeui run app.py`. Then open
-http://127.0.0.1:8000 in a browser, or add `--backend qt` or `--backend textual`.
+http://127.0.0.1:8000 in a browser, or add `--backend qt` or `--backend textual`. Textual shows
+no map.
 
 Fill the filters from the whole frame, in a method of their own: filled from the rows filtered, a
 filter would offer only the values that the other filters keep.
@@ -166,7 +181,7 @@ filter would offer only the values that the other filters keep.
 ### Move a panel into its own view class
 
 A filter is a field of a view, with its column, so it moves with its view class. A first
-version of the dashboard can declare the three filters as fields of `PickupsDashboard` itself.
+version of the dashboard can declare the four filters as fields of `EarthquakesDashboard` itself.
 Moved into the `Filters` sidebar, they need no change to the methods: `fill_filters(self, ...)`
 and `filtered(..., self)` find them in the sidebar, as they found them in the main view.
 
@@ -212,7 +227,26 @@ limit.
 gives 0 for a category of no row, in the order of `categories`, so that each bar stays in place
 while the rows change. The rows without a value are in no category. Give the counts to
 `Series.bars`, and the categories' labels to the chart, for example with
-[`bar_chart`](../widgets/charts.md#kinds-of-chart).
+[`bar_chart`](../widgets/charts.md#kinds-of-chart):
+
+```python
+import polars as pl
+
+import composeui as cui
+
+TYPES = ["earthquake", "explosion", "landslide"]
+
+
+@cui.define_view
+class EventTypes(cui.VerticalView):
+    by_type: cui.ChartView = cui.bar_chart("Events by type", TYPES, y=cui.Axis("Events"))
+
+
+view = EventTypes()
+rows = pl.DataFrame({"Event type": ["earthquake", "landslide", "earthquake", None]})
+counts = cui.counts_of(rows, "Event type", TYPES)  # [2, 0, 1]
+view.by_type.series = [cui.Series.bars("Events", counts)]
+```
 
 ## A frame in a table
 
@@ -252,14 +286,28 @@ memory, or read the file in a process with a memory limit. The
 [`DownloadView`](../widgets/download.md) gives: a CSV file, or a Parquet file with
 `is_parquet=True`. The frame's library writes the file as the user receives it (see
 [Large files](../widgets/download.md#large-files)). Set the button's `content` to a function that
-gives it, where the rows are known:
+gives it, where the rows are known, such as the reactive method that filters them:
 
 ```python
-self.download_rows.content = lambda: cui.frame_content(rows)  # in a reactive method
+import polars as pl
+
+import composeui as cui
+
+
+@cui.define_view
+class Export(cui.VerticalView):
+    download_rows: cui.DownloadView = cui.child(
+        cui.DownloadView, text="Download these rows", filename="rows.csv"
+    )
+
+
+view = Export()
+rows = pl.DataFrame({"Magnitude": [5.4, 4.9], "Place": ["Alaska", "Taiwan"]})
+view.download_rows.content = lambda: cui.frame_content(rows)
 ```
 
-The file holds the rows as they are when the method runs. Name the file with the button's
-`filename`, such as `pickups.csv`.
+The file holds the rows as they are when `content` is set. Name the file with the button's
+`filename`, such as `rows.csv`.
 
 In a CSV file, a column name or a text that a spreadsheet would run as a formula gets a `'`, at
 its start or after a `;` or a carriage return, as in a table's

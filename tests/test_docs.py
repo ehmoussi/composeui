@@ -298,7 +298,7 @@ def _anchor(heading: str) -> str:
 def test_each_example_that_defines_a_view_defines_every_name() -> None:
     # a reader copies such an example whole. These use the code of another example, as they say
     completed_elsewhere = [
-        ("docs/user-guide/dashboards.md", {"Filters", "pl", "read_pickups"}),
+        ("docs/user-guide/dashboards.md", {"Filters", "pl", "read_earthquakes"}),
         ("docs/user-guide/testing.md", {"SearchBar", "SearchMainView"}),
     ]
     undefined = [

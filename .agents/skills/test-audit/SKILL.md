@@ -87,8 +87,8 @@ the work itself:
   methods run there. A flag such as `has_result` or `jobs.is_running` changes
   before they end. Poll `GET /_composeui/jobs` until the state the test asserts arrives, or
   send one more request once the flag is set: it takes the lock after the
-  callback is over. `test_a_user_unchecks_a_base_on_the_web_and_downloads_the_rows_shown`
-  read a summary still empty on Windows with Python 3.9.
+  callback is over. A web test of a dashboard example, since removed, read a summary still
+  empty on Windows with Python 3.9.
 - **A value that later work replaces,** such as a repeating task's result: a wait for it
   misses it once the next run is quicker than the test. Hold the next run with an event
   until the test has read the value. On Windows, a test waited for a result that the next run

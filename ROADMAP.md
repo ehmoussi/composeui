@@ -368,9 +368,10 @@ Not on Textual.
 
 - **Rework the examples** (Now, then Next). Believable apps on one realistic dataset, in the order
   of the goal:
-  1. A first dashboard from a CSV (exists).
+  1. A first dashboard from a Parquet file (exists: the earthquakes dashboard).
   2. The data explorer, a user's own file (exists).
-  3. The same dashboard, grown into view classes, pages and a saved study (Now).
+  3. The same dashboard, grown into view classes, pages and a saved study (exists: the earthquake
+     application).
   4. A scientific workbench: parameters, a background computation, results and a report (exists:
      the heat sink study).
   5. A shared internal tool: login, records, permissions (Later).

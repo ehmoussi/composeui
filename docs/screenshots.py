@@ -67,9 +67,7 @@ from examples import (
     pipesweep,
     studyinputs,
     taskview,
-    uberdashboard,
     uberpickups,
-    uberpickupsframe,
     velib,
 )
 from examples.earthquakes import analysis_app as earthquakes_analysis
@@ -249,33 +247,6 @@ def _uberpickups_setup(main_view: Any, model: Any) -> None:
     uberpickups.DATA_URL = _generated_pickups().as_uri()
     model.pickups.forget()  # read the CSV just written, not one read before
     main_view.connect_model(model)
-
-
-def _uberpickupsframe_setup(main_view: Any, model: Any) -> None:
-    uberpickupsframe.DATA_URL = str(_generated_pickups())
-    uberpickupsframe.read_pickups.forget()  # read the CSV just written, not one read before
-    main_view.connect_model(model)
-
-
-def _uberdashboard_main_view() -> MainView:
-    # made-up pickups over three days and two bases, in a CSV the app reads as it starts
-    lines = ["Date/Time,Lat,Lon,Base"] + [
-        f"9/{day}/2014 {hour}:01:00,{40.70 + index * 0.002:.4f},"
-        f"{-74.02 + index * 0.002 + hour * 0.0005:.4f},{('B02512', 'B02598')[index % 2]}"
-        for day in (1, 2, 3)
-        for hour in range(24)
-        for index in range(3 + hour // 2 + day)
-    ]
-    path = Path(tempfile.mkdtemp()) / "pickups.csv"
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    uberdashboard.DATA_URL = str(path)
-    uberdashboard.read_pickups.forget()  # read the CSV just written, not one read before
-    return uberdashboard.UberDashboardMainView()
-
-
-def _uberdashboard(main_view: Any, _model: Optional[Model]) -> None:
-    main_view.jobs.wait()
-    main_view.filters.hours.value = (6, 22)
 
 
 def _earthquakes(main_view: earthquakes.EarthquakesDashboard, _model: Optional[Model]) -> None:
@@ -504,28 +475,11 @@ def _examples() -> list[Example]:
             terminal=(120, 60),
         ),
         Example(
-            "uberdashboard",
-            _uberdashboard_main_view,
-            _uberdashboard,
-            window=(1200, 1600),
-            # not Textual: its window would grow with each row of the table
-            fits_height=("web",),
-        ),
-        Example(
             "uberpickups",
             uberpickups.UberPickupsMainView,
             _uberpickups,
             uberpickups.UberPickupsModel,
             _uberpickups_setup,
-            window=(1200, 1200),
-            fits_height=BACKENDS,
-        ),
-        Example(
-            "uberpickupsframe",
-            uberpickupsframe.UberPickupsMainView,
-            _uberpickups,
-            uberpickupsframe.UberPickupsModel,
-            _uberpickupsframe_setup,
             window=(1200, 1200),
             fits_height=BACKENDS,
         ),

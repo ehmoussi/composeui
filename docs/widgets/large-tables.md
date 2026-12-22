@@ -396,5 +396,5 @@ main_view.readings.source = cui.DataFrameSource(
 The same module reads a chart's series ([`series_of`](charts.md#kinds-of-chart)) and a map's
 points ([`points_of`](maps.md#coordinates-points-and-viewport)) from a frame's columns.
 
-[`uberpickupsframe.py`](../../src/examples/uberpickupsframe.py) shows a million pickups of a
-Polars frame this way.
+[`earthquakes/dashboard.py`](../../src/examples/earthquakes/dashboard.py) shows the earthquakes
+of a year, from a Polars frame, this way.

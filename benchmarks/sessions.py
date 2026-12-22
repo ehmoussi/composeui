@@ -1,4 +1,4 @@
-"""Measure the web sessions of the two Uber pickups examples: their memory, cleanup and load.
+"""Measure the web sessions of the Uber pickups example: their memory, cleanup and load.
 
 The cleanup case runs one process that opens several sessions through Starlette's test client,
 then lets them expire, and reports what each session holds and what its end gives back.
@@ -55,7 +55,7 @@ FREE_TIMEOUT = 120.0
 
 def _load_example(example: str, data: Path) -> Any:
     module = importlib.import_module(f"examples.{example}")
-    module.DATA_URL = data.as_uri() if example == "uberpickups" else str(data)
+    module.DATA_URL = data.as_uri()
     return module
 
 

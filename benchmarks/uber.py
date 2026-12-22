@@ -1,4 +1,4 @@
-"""Measure the two Uber pickups examples against the budgets of ROADMAP.md.
+"""Measure the Uber pickups example against the budgets of ROADMAP.md.
 
 Each case runs in a process of its own, so that its memory is its own. A case builds the
 app on a backend ("core": no renderer; "web": Starlette's test client), loads the
@@ -34,12 +34,12 @@ if TYPE_CHECKING:
 
 DATA_URL = "https://s3-us-west-2.amazonaws.com/streamlit-demo-data/uber-raw-data-sep14.csv.gz"
 CACHE = Path.home() / ".cache" / "composeui-bench" / "uber-raw-data-sep14.csv.gz"
-EXAMPLES = ("uberpickups", "uberpickupsframe")
+EXAMPLES = ("uberpickups",)
 BACKENDS = ("core", "web")
 #: the slider's moves: the start (11), the busiest hour (17), the quietest (2), and back
 HOURS = (17, 2, 11, 8, 23)
-#: a column of each example to sort and filter by, and the filter's text
-TABLE_COLUMN = {"uberpickups": ("lat", ">40.75"), "uberpickupsframe": ("Lat", ">40.75")}
+#: the column to sort and filter the table by, and the filter's text
+TABLE_COLUMN = ("lat", ">40.75")
 MIB = 1024 * 1024
 #: the test client's address: the server answers only localhost, IP addresses and its names
 LOCAL_SERVER = "http://127.0.0.1"
@@ -96,8 +96,7 @@ def run_case(example: str, backend: str, data: Path, *, memory: bool) -> dict[st
     if memory:
         tracemalloc.start()
     module = clock.step("import", lambda: __import__(f"examples.{example}", fromlist=["_"]))
-    url = data.as_uri() if example == "uberpickups" else str(data)
-    module.DATA_URL = url
+    module.DATA_URL = data.as_uri()
     measures: dict[str, Any] = {"example": example, "backend": backend, "memory": memory}
     if backend == "core":
         measures.update(_core_case(module, clock))
@@ -136,10 +135,10 @@ def _settle(main_view: Any) -> None:
         time.sleep(0.001)
 
 
-def _table_steps(module: Any, main_view: Any, clock: Clock) -> dict[str, Any]:
+def _table_steps(main_view: Any, clock: Clock) -> dict[str, Any]:
     """Show the table, sort and filter it: the source orders the rows each time."""
     table = main_view.table
-    column, text = TABLE_COLUMN[module.__name__.rsplit(".", 1)[-1]]
+    column, text = TABLE_COLUMN
 
     def show() -> None:
         # as a renderer does on a click: the attribute, then the signal
@@ -194,7 +193,7 @@ def _core_case(module: Any, clock: Clock) -> dict[str, Any]:
     app = clock.step("load", load)
     measures = {"total_rows": sum(app.main_view.pickups_chart.series[0].y)}
     measures.update(_move_hours(app.main_view, clock))
-    measures.update(_table_steps(module, app.main_view, clock))
+    measures.update(_table_steps(app.main_view, clock))
     apps = [app]
     del app  # `_close` holds the last reference
     measures["cleanup"] = _close(apps, clock)
@@ -293,7 +292,7 @@ def _web_case(module: Any, clock: Clock) -> dict[str, Any]:
             }
         checkbox_id = main_view.filters.show_raw_data.renderer.widget_id
         table_id = main_view.table.renderer.widget_id
-        column, text = TABLE_COLUMN[module.__name__.rsplit(".", 1)[-1]]
+        column, text = TABLE_COLUMN
 
         def post(name: str, widget_id: str, data: dict[str, str]) -> None:
             def action() -> None:
