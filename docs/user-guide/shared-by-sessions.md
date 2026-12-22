@@ -256,11 +256,11 @@ The rules of a service:
 - **One per app.** Each app runs its own services, and its sessions share them. Serve the app with
   one process, as `run` does: each process would run its own.
 - **In a test.** A test has no `run`: start the services in a `with` block, as in
-  [Test a service](testing.md#test-a-service). At its end, the block raises `ServiceError` for a
-  service whose setup still fails, or whose function failed after its `yield`. On the web, the
-  test client starts them while it is open as a context manager (`with TestClient(...)`). To test
-  the value that the service yields alone, give it the jobs of a main view that nobody shows:
-  `Computations(MainView().jobs)`. `Jobs.wait` waits for them.
+  [Test a service](testing-services-and-models.md#test-a-service). At its end, the block raises
+  `ServiceError` for a service whose setup still fails, or whose function failed after its `yield`.
+  On the web, the test client starts them while it is open as a context manager
+  (`with TestClient(...)`). To test the value that the service yields alone, give it the jobs of a
+  main view that nobody shows: `Computations(MainView().jobs)`. `Jobs.wait` waits for them.
 - **`--reload`.** A change starts the services again in a new process. On Qt, an app with services
   does not keep its window on a reload.
 

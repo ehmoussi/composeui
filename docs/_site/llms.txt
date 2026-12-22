@@ -30,7 +30,8 @@
 - [The user's computer and browser](https://ehmoussi.github.io/composeui/user-guide/users-computer-and-browser.html): open folders, files and pages for the user (`ClientCapabilities`, `--local`), show a browser its own work (`browser_id`), and show times in the user's time zone (`MainView.time_zone`)
 - [The app's look](https://ehmoussi.github.io/composeui/user-guide/apps-look.html): give the app its own colors on each backend (`Theme`), let the user pick light or dark (`ThemeMenu`), its own stylesheets on Qt (`QtStyle`), and its look on the web (`WebStyle`)
 - [The web backend](https://ehmoussi.github.io/composeui/user-guide/web-backend.html): how the web differs from a window, and a session per tab (`WebSettings`)
-- [Testing your app](https://ehmoussi.github.io/composeui/user-guide/testing.html): test the views, forms, jobs, services, downloads, and a model with pytest, without a backend
+- [Testing your app](https://ehmoussi.github.io/composeui/user-guide/testing.html): test the views, forms, jobs, and downloads with pytest, without a backend, and test on a backend
+- [Testing services and models](https://ehmoussi.github.io/composeui/user-guide/testing-services-and-models.html): test the app's services, and an app with a model
 - [Using a coding agent](https://ehmoussi.github.io/composeui/user-guide/coding-agents.html): install the ComposeUI skill for coding agents
 
 ## Widgets
