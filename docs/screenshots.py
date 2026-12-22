@@ -59,8 +59,6 @@ from examples import (
     dataexplorer,
     figureviewer,
     gallery,
-    kelmarsh,
-    kelmarsh_study,
     largetable,
     markdownviewer,
     pipecatalogue,
@@ -306,21 +304,6 @@ def _earthquakes_application_web(page: Page) -> None:
     page.get_by_role("button", name="Show the details").first.click()
 
 
-def _kelmarsh(main_view: kelmarsh.KelmarshDashboard, _model: Optional[Model]) -> None:
-    main_view.locations.tiles = False
-    main_view.apply_arguments(argparse.Namespace(full=False))
-    main_view.jobs.wait()
-    main_view.filters.dates.value = (datetime.date(2016, 11, 2), None)
-
-
-def _kelmarsh_study(main_view: kelmarsh_study.KelmarshStudy, _model: Optional[Model]) -> None:
-    main_view.apply_arguments(argparse.Namespace(full=False))
-    main_view.jobs.wait()
-    main_view.filters.turbines.selected = ["Kelmarsh 1"]
-    main_view.pages.navigate("anomalies")
-    main_view.pages.anomalies.table.toggle_detail(0)
-
-
 def _earthquakes_analysis(
     main_view: earthquakes_analysis.AnalysisApp, _model: Optional[Model]
 ) -> None:
@@ -335,14 +318,6 @@ def _earthquakes_analysis_web(page: Page) -> None:
     page.get_by_text("0.328 ±").first.wait_for()
     page.get_by_role("slider", name="Magnitude of completeness").fill("5")
     page.get_by_text("1.067 ±").first.wait_for()
-
-
-def _kelmarsh_study_web(page: Page) -> None:
-    # its name holds its badge, the number of anomalies left to review
-    page.get_by_role("navigation", name="Pages").get_by_role("link", name="Anomalies").click()
-    page.get_by_role("button", name="Show the details").first.click()
-    page.get_by_role("button", name="Actions", exact=True).first.click()
-    page.get_by_role("menuitem", name="Annotate", exact=True).wait_for()
 
 
 def _uberpickups(main_view: Any, _model: Optional[Model]) -> None:
@@ -517,25 +492,6 @@ def _examples() -> list[Example]:
             terminal=(120, 30),
             fits_height=("web",),
             web_action=_earthquakes_analysis_web,
-        ),
-        Example(
-            "kelmarsh",
-            kelmarsh.KelmarshDashboard,
-            _kelmarsh,
-            window=(1200, 1540),
-            terminal=(120, 75),
-            fits_height=("web",),
-        ),
-        Example(
-            "kelmarsh_study",
-            kelmarsh_study.KelmarshStudy,
-            _kelmarsh_study,
-            kelmarsh_study.KelmarshStudyModel,
-            kelmarsh_study.KelmarshStudy.connect_model,
-            window=(1200, 530),
-            terminal=(120, 27),
-            fits_height=("web",),
-            web_action=_kelmarsh_study_web,
         ),
         Example(
             "velib",

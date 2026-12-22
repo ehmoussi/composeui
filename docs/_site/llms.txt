@@ -70,7 +70,7 @@
 
 ## Examples
 
-- [Examples guide](https://ehmoussi.github.io/composeui/examples-guide.html): the example apps (world earthquakes dashboard, application and analysis, data explorer, Kelmarsh wind farm dashboard and study, Vélib' live, heat sink study, solver and results, widget gallery, pipe form, Markdown viewer, study inputs, task view, chart, catalogue, sweep, large table, first dashboard, Uber pickups, Uber pickups on a dataframe, figure viewer, Batman, cantilever beam) and how to run them
+- [Examples guide](https://ehmoussi.github.io/composeui/examples-guide.html): the example apps (world earthquakes dashboard, application and analysis, data explorer, Vélib' live, heat sink study, solver and results, widget gallery, pipe form, Markdown viewer, study inputs, task view, chart, catalogue, sweep, large table, first dashboard, Uber pickups, Uber pickups on a dataframe, figure viewer, Batman, cantilever beam) and how to run them
 
 ## Reference
 

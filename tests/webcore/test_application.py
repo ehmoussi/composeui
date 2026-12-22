@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from typing_extensions import override
@@ -440,51 +440,57 @@ def test_an_app_s_own_options_apply_to_every_new_session(
     assert all('value="Ada"' in page for page in pages)
 
 
-def test_kelmarsh_shows_the_results_of_its_load_after_the_first_page(
+def test_an_app_shows_the_results_of_its_load_after_the_first_page(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pytest.importorskip("polars")
-    from examples import kelmarsh_study  # noqa: PLC0415 (optional example dependency)
+    pl = pytest.importorskip("polars")
+    from examples.earthquakes import (  # noqa: PLC0415 (optional example dependency)
+        application,
+        dashboard,
+    )
 
     served: list[Starlette] = []
-    views: list[kelmarsh_study.KelmarshStudy] = []
+    views: list[application.EarthquakesApplication] = []
     release, finished = threading.Event(), threading.Event()
-    load = kelmarsh_study.load_study_measurements
+    read = application.read_earthquakes
 
-    def load_after_render(
-        job: Job[kelmarsh_study.Measurements, str], full: bool
-    ) -> kelmarsh_study.Measurements:
+    def read_after_render(job: Job[Any]) -> Any:
         assert release.wait(20)
-        return load(job, full)
+        return read(job)
 
-    def setup(view: kelmarsh_study.KelmarshStudy, model: kelmarsh_study.KelmarshStudyModel) -> None:
+    def setup(
+        view: application.EarthquakesApplication, model: application.EarthquakesModel
+    ) -> None:
         view.connect_model(model)
         views.append(view)
         view.jobs.running_changed.connect(lambda running: None if running else finished.set())
 
-    monkeypatch.setattr(kelmarsh_study, "load_study_measurements", load_after_render)
-    monkeypatch.setattr(sys, "argv", ["kelmarsh_study"])
+    monkeypatch.setattr(application, "read_earthquakes", read_after_render)
+    monkeypatch.setattr(sys, "argv", ["earthquakes"])
     monkeypatch.setattr(
         "composeui.webcore.webapplication.uvicorn.run", lambda app, **_: served.append(app)
     )
     WebModelApplication(
-        build_main_view=kelmarsh_study.KelmarshStudy,
-        build_model=kelmarsh_study.KelmarshStudyModel,
+        build_main_view=application.EarthquakesApplication,
+        build_model=application.EarthquakesModel,
         setup_model=setup,
     ).run()
+    sample = pl.read_parquet(dashboard.SAMPLE)
+    latest = sample["Place"][-1]  # the first row of the table
 
     with _Browser(served[0]) as client:
         try:
-            assert "Loading measurements" in client.get("/").text
+            assert "Loading the catalogue" in client.get("/").text
         finally:
             release.set()
         assert finished.wait(20)
         updates = client.get("/_composeui/jobs").text
-        assert "Energy produced (MWh)" in updates
-        page = client.get("/anomalies").text
+        assert "Strongest magnitude" in updates
+        assert f"{sample.height:,}" in updates  # the count of events loaded
+        page = client.get("/overview").text
         (view,) = views
-        table = _element(page, _widget_id(view.pages.anomalies.table.renderer))
-        assert "2016-11-13 21:10" in table.text
+        table = _element(page, _widget_id(view.pages.overview.table.renderer))
+        assert latest in table.text
         status = _element(page, _widget_id(view.status.renderer))
         assert "hidden" in status.attributes
 
