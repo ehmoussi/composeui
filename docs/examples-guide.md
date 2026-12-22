@@ -6,7 +6,8 @@ has a screenshot of the example on each backend that shows it. The
 [user guide](user-guide.md) and the pages of [Widgets](widgets.md) explain each feature. The
 examples live in the repository.
 The [earthquakes dashboard](#world-earthquakes), its [application](#earthquake-sequences), the
-[data explorer](#data-explorer), the [Kelmarsh dashboard](#kelmarsh-wind-farm), its
+[data explorer](#data-explorer), the [earthquake analysis](#earthquake-analysis), the
+[Kelmarsh dashboard](#kelmarsh-wind-farm), its
 [study](#kelmarsh-wind-farm-study), [Vélib' live](#vélib-live), the
 [heat sink study](#heat-sink-study), and the [heat sink results](#heat-sink-results) also run as
 standalone scripts.
@@ -19,6 +20,7 @@ standalone scripts.
 - [World earthquakes](#world-earthquakes)
 - [Earthquake sequences](#earthquake-sequences)
 - [Data explorer](#data-explorer)
+- [Earthquake analysis](#earthquake-analysis)
 - [Kelmarsh wind farm](#kelmarsh-wind-farm)
 - [Kelmarsh wind farm study](#kelmarsh-wind-farm-study)
 - [Vélib' live](#vélib-live)
@@ -63,6 +65,7 @@ options, such as `--language` and `-f FILE`.
 | [`earthquakes/dashboard.py`](../src/examples/earthquakes/dashboard.py) | web | The world's earthquakes of a year: dashboard filters, metrics, a map colored by depth, a histogram, a line chart, and a large table exported as CSV |
 | [`earthquakes/application.py`](../src/examples/earthquakes/application.py) | web | The earthquakes dashboard grown into an application: pages, the aftershock sequences of a catalogue of a million events, a tree beside a record table with a menu and details on each row, a form dialog, a confirm dialog, a SQLite study, a notification, a French translation |
 | [`dataexplorer.py`](../src/examples/dataexplorer.py) | web | A profile of a CSV or Parquet file, or of the earthquake catalogue: a drop area, a reusable task, a summary of each column, a histogram, a heatmap of correlations, a large table colored by a scale and exported, pandas or Polars through Narwhals |
+| [`earthquakes/analysis_app.py`](../src/examples/earthquakes/analysis_app.py) | web | A notebook's functions given an app: a module without ComposeUI, called in a task that keeps the latest choice only, a Matplotlib figure as an image, a click on a log chart, a Markdown report downloaded with its figures |
 | [`kelmarsh.py`](../src/examples/kelmarsh.py) | web | Wind and power measurements, dashboard filters, metrics, three charts, a turbine map, a table, and a CSV download |
 | [`kelmarsh_study.py`](../src/examples/kelmarsh_study.py) | web | Dashboard pages, anomaly review, a record table with details and actions, a form dialog, SQLite studies, and a French translation |
 | [`velib.py`](../src/examples/velib.py) | web | Paris's bike-sharing stations live: a service that reads a feed for every session, a repeating task, metrics and their trend, a map and a chart updated at each reading, alarms in a table with cell states and a button, a history the app keeps |
@@ -122,6 +125,8 @@ The other examples each show one topic:
   dataframe, in a large table.
 - [Data explorer](#data-explorer): a profile of a user's own file, with a summary of each
   column, a histogram, correlations, and its rows filtered and exported.
+- [Earthquake analysis](#earthquake-analysis): an app around the functions and the Matplotlib
+  figures that you already have, with a click on a chart and a report.
 - [Figure viewer](#figure-viewer): an analysis's own Matplotlib figure, redrawn by a slider.
 - [Batman](#batman): the look of a chart, and clicks on it.
 - [Cantilever beam](#cantilever-beam): a 3D mesh, its groups, its fields, its deformation, and
@@ -347,6 +352,81 @@ It shows a [drop area](widgets/file-upload.md), a
 
 The [explorer's tests](../tests/test_dataexplorer.py) read a file with a missing value and a NaN
 with Polars and with pandas, open the catalogue, and export the rows shown, without a browser.
+
+## Earthquake analysis
+
+[`earthquakes/analysis_app.py`](../src/examples/earthquakes/analysis_app.py) gives an app to an
+analysis written in a notebook. The analysis is in a file of its own,
+[`earthquakes/analysis.py`](../src/examples/earthquakes/analysis.py). Its functions take a
+dataframe and parameters. They return a number, a fit, a dataframe, or a Matplotlib figure. The
+file imports nothing from ComposeUI, and the app calls its functions as they are. The app has
+247 lines, and the analysis 90.
+
+From the repository root, select the extra for the backend you want to run. The `report` extra
+installs Matplotlib, for the figures of the analysis.
+
+```bash
+uv run --extra web --extra report python -m examples.earthquakes.analysis_app
+uv run --extra pyside6 --extra report python -m examples.earthquakes.analysis_app --backend qt
+uv run --extra tui --extra report python -m examples.earthquakes.analysis_app --backend textual
+```
+
+For standalone use, put `analysis_app.py` beside `analysis.py`. uv installs the packages of the
+script's metadata:
+
+```bash
+uv run analysis_app.py
+```
+
+The app reads the USGS catalogue of [Earthquake sequences](#earthquake-sequences), a million
+events since 1970. That example downloads the file beside the scripts, and this one reads it
+there. Without the file, the app reads the catalogue from the web at each start (21 MB).
+
+Small earthquakes are more frequent than large ones: about 10 times more for each unit of magnitude
+less. This is the Gutenberg-Richter law, and the b-value is its slope, near 1. The law holds only
+above the magnitude of completeness, from which the catalogue misses no earthquake.
+
+- **Select a region or a period.** The app estimates the magnitude of completeness, then the
+  b-value. For California, it finds 2.8, and a b-value of 1.00.
+- **Click on the chart** where the counts start to follow a line, or move the slider. For the
+  world, the estimate is wrong. The catalogue has the small earthquakes of the United States, and
+  not those of most other regions. So the app finds 2.8, and a b-value of 0.33. Click at 5.0, and
+  the b-value is 1.07. Textual has no click on a chart: use the slider.
+- **Read the figure under the chart** to check your choice. It shows the b-value for each magnitude
+  of completeness. The right one is where the b-value stops growing: about 4.5 to 5.0 for the
+  world.
+- **Download the report** in the "Report" tab: a zip file with the numbers in Markdown, and the
+  two figures of the analysis.
+
+The magnitude of completeness is the most frequent magnitude plus 0.2 (Woessner and Wiemer, 2005).
+The b-value is the maximum-likelihood estimate for magnitudes in steps (Tinti and Mulargia, 1987),
+with the error of Shi and Bolt (1982).
+
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The earthquake analysis on the web](images/earthquakes_analysis_app-web.png) | ![The earthquake analysis on Qt](images/earthquakes_analysis_app-qt.png) | ![The earthquake analysis on Textual](images/earthquakes_analysis_app-textual.png) |
+
+To give your own notebook an app in the same way:
+
+1. Move its functions to a module. Each one takes what it needs as arguments, and returns its
+   result.
+2. Make each figure with `matplotlib.figure.Figure`, not with `pyplot`, which keeps global state
+   and isn't made for threads. This is often the only change.
+3. Call the functions in a [task](user-guide/threads.md#reusable-loading-tasks), so that the app
+   stays responsive. Start it with
+   [`start_latest`](user-guide/threads.md#run-the-latest-call-only): when the user moves the
+   slider, only the last value shows. Read the data once for every session with
+   [`shared_data`](user-guide/threads.md#data-shared-by-the-sessions).
+4. Show a figure in an [image](widgets/showing-results.md#image). Textual shows an image's
+   description, unless the terminal can draw it. An image takes no click. When a figure needs one,
+   draw its data in a [chart](widgets/charts.md). Here, the chart has a
+   [log axis](widgets/charts.md#axes), a [reference line](widgets/charts.md#reference-lines), and
+   [clicks](widgets/charts.md#clicks-on-a-chart).
+5. Write the results in a [Markdown view](widgets/showing-results.md#markdown), and put them with
+   the figures in a [download](widgets/download.md).
+
+The [analysis tests](../tests/test_earthquakes_analysis.py) find a known b-value again, then click
+on the chart, change the region, and open the report, without a window.
 
 ## Kelmarsh wind farm
 

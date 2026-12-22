@@ -83,7 +83,9 @@ The order of the work for **Now**:
   validators of a row class, such as `ge`, `le` and `in_`, and its dates, in the frame's library,
   not in Python for each row. Done when the Uber CSV imports in about 2 s, against 8.5 s.
 - **Matplotlib figures** (Now). A figure view that redraws when the app changes the figure: an
-  interactive canvas on Qt, an image on the web and Textual.
+  interactive canvas on Qt, an image on the web and Textual. The earthquake analysis example
+  (`earthquakes/analysis_app.py`) shows a figure as an image today: use this view there in the
+  same change.
 - **A NumPy table source** (Next). Arrays sorted and filtered with NumPy alone, tested against
   the other sources.
 - **NumPy arrays in SQLite** (Next). A column that stores an array with its type and shape.
@@ -141,7 +143,8 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
 - **A table's category column filtered as a choice of its values** (Now). A check list of the
   column's values in the filter bar, on `MultiValuesMixin`.
 - **Highlighted code in Markdown** (Now). Code blocks of a `MarkdownView` highlighted by
-  Pygments, on the web and Qt.
+  Pygments, on the web and Qt. In the same change, add the code of the analysis to the report of
+  the earthquake analysis example (`earthquakes/analysis_app.py`).
 - **Context menus** (Next). On tree nodes and the rows of a large table, built from `Menu`,
   with keyboard access, as a table's `row_menu` does.
 - **Commands** (Next). One action, with its text, shortcut and enabled state, shared by a

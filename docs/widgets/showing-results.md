@@ -179,6 +179,8 @@ is hard to read that way. For a chart in any terminal, use a [`ChartView`](chart
 
 [`src/examples/figureviewer.py`](../../src/examples/figureviewer.py) shows a logo from a file, and
 a Matplotlib figure that a slider redraws in a [task](../user-guide/threads.md).
+[`src/examples/earthquakes/analysis_app.py`](../../src/examples/earthquakes/analysis_app.py) shows
+a figure that a task of the app draws as PNG bytes.
 
 ## Drawing
 

@@ -553,7 +553,7 @@ EXAMPLES_GUIDE = DOCS / "examples-guide.md"
 #: each app's path in `src/examples` without `.py`: a module, or a module of a theme's folder;
 #: every module of a theme's folder is an app, with its own row in the examples guide, except the
 #: parts of an app, such as the model that it computes with
-APP_PARTS = {"heatsink/solver", "heatsink/thermal"}
+APP_PARTS = {"earthquakes/analysis", "heatsink/solver", "heatsink/thermal"}
 EXAMPLE_APPS = sorted(
     {
         path.relative_to(ROOT / "src" / "examples").with_suffix("").as_posix()
@@ -582,12 +582,13 @@ def test_each_example_has_its_row_section_and_screenshots_in_the_examples_guide(
         section for section in _sections(text).values() if section.lstrip().startswith(link)
     ]
     commands = re.findall(
-        rf"^uv run (?:--extra [\w-]+ )?python -m examples\.{re.escape(module)}\b.*$",
+        rf"^uv run (?:--extra [\w-]+ )*python -m examples\.{re.escape(module)}\b.*$",
         section,
         re.MULTILINE,
     )
     assert commands != []
-    # A command without an extra follows the guide's shared installation instructions.
+    # A command without an extra follows the guide's shared installation instructions. The
+    # backend's extra comes first, before one that the app needs, such as `report`.
     extras = {"web": "web", "qt": "pyside6", "textual": "tui"}
     for command in commands:
         extra = re.match(r"uv run --extra ([\w-]+) ", command)

@@ -75,6 +75,7 @@ from examples import (
     velib,
     webhello,
 )
+from examples.earthquakes import analysis_app as earthquakes_analysis
 from examples.earthquakes import application as earthquakes_application
 from examples.earthquakes import dashboard as earthquakes
 from examples.heatsink import monitor as heatsink_monitor
@@ -340,6 +341,22 @@ def _kelmarsh_study(main_view: kelmarsh_study.KelmarshStudy, _model: Optional[Mo
     main_view.pages.anomalies.table.toggle_detail(0)
 
 
+def _earthquakes_analysis(
+    main_view: earthquakes_analysis.AnalysisApp, _model: Optional[Model]
+) -> None:
+    main_view.loaded.emit()  # as the app's start does
+    main_view.jobs.wait()  # the whole catalogue, a download of 21 MB when it isn't there
+    main_view.results.law.chart.clicked.emit(5.0, 1.0)
+    main_view.jobs.wait()
+
+
+def _earthquakes_analysis_web(page: Page) -> None:
+    # the app's start, after the preparation, reads the catalogue and estimates again
+    page.get_by_text("0.328 ±").first.wait_for()
+    page.get_by_role("slider", name="Magnitude of completeness").fill("5")
+    page.get_by_text("1.067 ±").first.wait_for()
+
+
 def _kelmarsh_study_web(page: Page) -> None:
     # its name holds its badge, the number of anomalies left to review
     page.get_by_role("navigation", name="Pages").get_by_role("link", name="Anomalies").click()
@@ -501,6 +518,15 @@ def _examples() -> list[Example]:
             terminal=(120, 40),
             fits_height=("web",),
             web_action=_earthquakes_application_web,
+        ),
+        Example(
+            "earthquakes_analysis_app",
+            earthquakes_analysis.AnalysisApp,
+            _earthquakes_analysis,
+            window=(1200, 820),
+            terminal=(120, 30),
+            fits_height=("web",),
+            web_action=_earthquakes_analysis_web,
         ),
         Example(
             "kelmarsh",
