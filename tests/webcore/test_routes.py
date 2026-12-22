@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 
     from composeui.core.jobs import Job
     from composeui.core.view import View
-    from examples.webhello import HelloMainView
+    from tests.hello import HelloMainView
 
 
 def test_unknown_widget_or_event_is_rejected(main_view: HelloMainView, client: TestClient) -> None:

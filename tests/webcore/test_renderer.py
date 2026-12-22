@@ -69,8 +69,8 @@ from composeui.webcore.webrenderer import (
     WebRenderer,
     render_dirty,
 )
-from examples.webhello import HelloMainView
 from tests.enlarging import EveryViewMainView
+from tests.hello import HelloMainView
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

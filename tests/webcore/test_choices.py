@@ -29,7 +29,6 @@ from composeui.webcore.webrenderer import (
     WebRenderer,
     handle_event,
 )
-from examples.webhello import Colour, GreetingStyle, HelloMainView
 from tests.buildings import CAPPED_TREE_HEIGHT, SiteMainView, TallSiteMainView, styled_site
 from tests.choices import (
     Base,
@@ -39,6 +38,7 @@ from tests.choices import (
     OrientedMainView,
 )
 from tests.filters import FiltersMainView
+from tests.hello import Colour, GreetingStyle, HelloMainView
 from tests.webcore.support import (
     _HOSTILE,
     _Browser,

@@ -46,8 +46,8 @@ from composeui.webcore.webrenderer import (
     handle_event,
     render_dirty,
 )
-from examples.webhello import HelloMainView
 from tests.growth import growth
+from tests.hello import HelloMainView
 from tests.links import LinksMainView, RunFile
 from tests.pages import InputsPage, PagesMainView
 from tests.sidebar import SidebarMainView, SideListMainView

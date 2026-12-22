@@ -42,8 +42,6 @@ The [earthquakes dashboard](#world-earthquakes), its [application](#earthquake-s
 - [Figure viewer](#figure-viewer)
 - [Batman](#batman)
 - [Cantilever beam](#cantilever-beam)
-- [Web hello](#web-hello)
-- [Textual demo](#textual-demo)
 
 ## Run an example
 
@@ -88,8 +86,6 @@ options, such as `--language` and `-f FILE`.
 | [`figureviewer.py`](../src/examples/figureviewer.py) | web | An image from a file, and a Matplotlib figure that a slider redraws in a task |
 | [`batman.py`](../src/examples/batman.py) | qt | Series colors, fills, and clicks on a chart |
 | [`beam.py`](../src/examples/beam.py) | qt | A 3D mesh in VTK or vtk.js: its groups in color, the other cells transparent, its edges, a new mesh, its fields with a legend, its deformation, and the user's camera |
-| [`webhello.py`](../src/examples/webhello.py) | web only | A form on the web backend, built with `WebApplication` |
-| [`textual_demo.py`](../src/examples/textual_demo.py) | textual | A small form in a terminal |
 
 The tests in [`tests/`](../tests/) also run these examples, as
 [Testing your app](user-guide/testing.md) shows. When you change an example, run its tests.
@@ -133,8 +129,6 @@ The other examples each show one topic:
 - [Batman](#batman): the look of a chart, and clicks on it.
 - [Cantilever beam](#cantilever-beam): a 3D mesh, its groups, its fields, its deformation, and
   its camera.
-- [Web hello](#web-hello): an app that only the web shows.
-- [Textual demo](#textual-demo): an app in a terminal.
 - [Vélib' live](#vélib-live): a service that the sessions share, a repeating task, and alarms
   that the user acknowledges.
 - [Heat sink study](#heat-sink-study): a design study with your own model, whose points a job
@@ -1456,46 +1450,3 @@ It shows:
 - [the user's camera](widgets/meshes.md#camera-groups-and-edges): when the user stops
   rotating the beam, the sidebar shows where the camera is. "Fit the beam" sets `camera` to
   `None`.
-
-## Web hello
-
-[`webhello.py`](../src/examples/webhello.py) is a small form on the
-[web backend](user-guide/web-backend.md) only.
-
-```bash
-uv run python -m examples.webhello
-```
-
-![The web hello form on the web](images/webhello-web.png)
-
-It serves http://127.0.0.1:8000. It shows:
-
-- an application built as a `WebApplication` subclass, without `run`.
-- a form with a text input, a float input, a radio group, and a combobox, with checks
-  on the name and the age.
-- one keystroke that updates the status bar, the log of the row, and a summary label at
-  once.
-
-## Textual demo
-
-[`textual_demo.py`](../src/examples/textual_demo.py) is a small form in a terminal.
-
-```bash
-uv run python -m examples.textual_demo   # textual; or --backend qt, or web
-```
-
-On Qt:
-
-![The Textual demo on Qt](images/textual_demo-qt.png)
-
-On Textual:
-
-![The Textual demo on Textual](images/textual_demo-textual.png)
-
-On the web:
-
-![The Textual demo on the web](images/textual_demo-web.png)
-
-It shows a form with a text input, a float input, and a radio group. A change of shape
-shows a message in the status bar. It starts on Textual: `run(...,
-default_backend=RendererType.TEXTUAL)`.

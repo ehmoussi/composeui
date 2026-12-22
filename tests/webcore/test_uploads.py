@@ -49,8 +49,8 @@ from composeui.webcore.uploads import (
     receive_upload,
 )
 from composeui.webcore.webapplication import WebApplication
-from examples.webhello import HelloMainView
 from tests.datafiles import DataFileMainView
+from tests.hello import HelloMainView
 
 if TYPE_CHECKING:
     if sys.version_info >= (3, 11):

@@ -1,8 +1,9 @@
+"""A small form on the web backend, shared by the web tests as their first app."""
+
 from __future__ import annotations
 
 import enum
 
-from attrs import Factory
 from typing_extensions import override
 
 from composeui.core.view import (
@@ -13,6 +14,7 @@ from composeui.core.view import (
     FormView,
     LabelView,
     MainView,
+    child,
     define_view,
 )
 from composeui.webcore.webapplication import WebApplication
@@ -48,7 +50,7 @@ class AgeRowView(FormFloatInputView):
             return None
         if self.value < 0:
             return "An age can't be negative"
-        if not self.value.is_integer():
+        if self.value != int(self.value):
             return "An age is a whole number of years"
         return None
 
@@ -86,10 +88,10 @@ class ColourRowView(FormComboBoxView[Colour]):
 
 @define_view
 class HelloFormView(FormView):
-    name: NameRowView = Factory(NameRowView)
-    age: AgeRowView = Factory(AgeRowView)
-    style: GreetingStyleRowView = Factory(GreetingStyleRowView)
-    colour: ColourRowView = Factory(ColourRowView)
+    name: NameRowView = child(NameRowView)
+    age: AgeRowView = child(AgeRowView)
+    style: GreetingStyleRowView = child(GreetingStyleRowView)
+    colour: ColourRowView = child(ColourRowView)
 
 
 @define_view
@@ -97,8 +99,8 @@ class HelloMainView(MainView):
     app_title = "Hello ComposeUI"
     extension = ".hello"
 
-    form: HelloFormView = Factory(HelloFormView)
-    summary: LabelView = Factory(LabelView)
+    form: HelloFormView = child(HelloFormView)
+    summary: LabelView = child(LabelView)
 
     @override
     def __attrs_post_init__(self) -> None:
@@ -137,11 +139,3 @@ class HelloMainView(MainView):
 class HelloApp(WebApplication[HelloMainView]):
     def __init__(self) -> None:
         super().__init__(build_main_view=HelloMainView)
-
-
-def main() -> None:
-    HelloApp().run()
-
-
-if __name__ == "__main__":
-    main()

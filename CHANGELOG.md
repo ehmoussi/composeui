@@ -215,6 +215,9 @@ backends' modules included, can change in any release without an entry here.
   the correlations, and the rows in a table colored by a scale, filtered and exported as CSV.
   Polars reads the files, or pandas with `--engine pandas`, and it runs with uv as a standalone
   script.
+- The old examples that the new ones replace are gone. The web hello form became the first app
+  of the web tests: the Vélib' example shows a `WebApplication` without `run`. The Textual demo
+  became an app of the Textual tests: the heat sink solver example starts on Textual.
 - **Breaking:** `DataFrameSource.ordered_ids` gives positions, and the ids of an integer
   `id_column` without nulls, in an `array` of 64-bit integers, as `SqliteSource.ordered_ids`
   does, and other ids in a list. With NumPy installed, a new frame of a million rows shows in a

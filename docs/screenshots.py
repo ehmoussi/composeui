@@ -69,12 +69,10 @@ from examples import (
     pipesweep,
     studyinputs,
     taskview,
-    textual_demo,
     uberdashboard,
     uberpickups,
     uberpickupsframe,
     velib,
-    webhello,
 )
 from examples.earthquakes import analysis_app as earthquakes_analysis
 from examples.earthquakes import application as earthquakes_application
@@ -119,8 +117,6 @@ class Example:
     services: tuple[Service[Any], ...] = ()
     #: what to do before each backend builds the app, such as replace the data it reads
     setup: Callable[[], None] = lambda: None
-    #: the web app's class, when the example has its own
-    web_application: Optional[Callable[..., Any]] = None
     #: the window's size on Qt and the page's on the web, in pixels
     window: tuple[int, int] = WINDOW
     #: the backends whose window fits the views' height: the height to spare goes under them, an
@@ -235,23 +231,6 @@ def _studyinputs(main_view: Any, _model: Optional[Model]) -> None:
     main_view.show_study(Path("/studies/beam"))
     main_view.files.selected_rows = [0]
     main_view.files.selection_changed.emit([0])
-
-
-def _webhello(main_view: Any, _model: Optional[Model]) -> None:
-    main_view.form.name.text = "Ada"
-    main_view.form.name.text_edited.emit("Ada")
-    main_view.form.age.value = 36.0
-    main_view.form.age.text_edited.emit("36")
-    main_view.form.colour.value = webhello.Colour.GREEN
-    main_view.form.colour.value_changed.emit(webhello.Colour.GREEN)
-
-
-def _textual_demo(main_view: Any, _model: Optional[Model]) -> None:
-    form = main_view.form
-    form.name.text = "widget-42"
-    form.name.text_edited.emit("widget-42")
-    form.shape.value = "HEXAGON"
-    form.shape.value_changed.emit("HEXAGON")
 
 
 def _generated_pickups() -> Path:
@@ -648,17 +627,6 @@ def _examples() -> list[Example]:
         ),
         Example("markdownviewer", markdownviewer.MarkdownViewerMainView, _markdownviewer),
         Example("studyinputs", studyinputs.StudyInputsMainView, _studyinputs, fits_height=BACKENDS),
-        Example(
-            "webhello",
-            webhello.HelloMainView,
-            _webhello,
-            backends=("web",),
-            web_application=webhello.HelloApp,
-            fits_height=("web",),
-        ),
-        Example(
-            "textual_demo", textual_demo.TextualDemoMainView, _textual_demo, fits_height=BACKENDS
-        ),
     ]
 
 
@@ -855,19 +823,14 @@ def _web_starlette_app(example: Example) -> Starlette:
     example.setup()
     prepare = example.prepare
     if example.build_model is None:
-        base = example.web_application or WebApplication
 
-        class PreparedApp(base):  # type: ignore[misc, valid-type]
+        class PreparedApp(WebApplication):  # type: ignore[type-arg]
             def setup_session(self, main_view: MainView) -> None:
                 super().setup_session(main_view)
                 _quiet(main_view)
                 prepare(main_view, None)
 
-        app = (
-            PreparedApp()
-            if example.web_application is not None
-            else PreparedApp(build_main_view=example.build_main_view, services=example.services)
-        )
+        app = PreparedApp(build_main_view=example.build_main_view, services=example.services)
     else:
 
         class PreparedModelApp(WebModelApplication):  # type: ignore[type-arg]

@@ -21,7 +21,7 @@ from composeui.core.view import define_view
 from composeui.webcore.rendertarget import TAB_QUERY
 from composeui.webcore.timezone import TIME_ZONE_COOKIE
 from composeui.webcore.webapplication import WebApplication
-from examples.webhello import HelloMainView
+from tests.hello import HelloMainView
 from tests.links import LinksMainView
 from tests.webcore.support import _action_id, _Browser, _HelloApp, _type_name
 

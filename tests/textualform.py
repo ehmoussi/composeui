@@ -1,16 +1,16 @@
+"""A small form in a terminal, shared by the Textual tests."""
+
 from __future__ import annotations
 
-from attrs import Factory
 from typing_extensions import override
 
-from composeui.core.application import run
-from composeui.core.registry import RendererType
 from composeui.core.view import (
     FormFloatInputView,
     FormInputView,
     FormRadioGroupView,
     GroupFormView,
     MainView,
+    child,
     define_view,
 )
 
@@ -50,9 +50,9 @@ class ShapeRowView(FormRadioGroupView[str]):
 
 @define_view
 class DemoFormView(GroupFormView):
-    name: NameRowView = Factory(NameRowView)
-    size: SizeRowView = Factory(SizeRowView)
-    shape: ShapeRowView = Factory(ShapeRowView)
+    name: NameRowView = child(NameRowView)
+    size: SizeRowView = child(SizeRowView)
+    shape: ShapeRowView = child(ShapeRowView)
 
     @override
     def __attrs_post_init__(self) -> None:
@@ -65,7 +65,7 @@ class TextualDemoMainView(MainView):
     app_title = "Textual Demo"
     extension = ".demo"
 
-    form: DemoFormView = Factory(DemoFormView)
+    form: DemoFormView = child(DemoFormView)
 
     @override
     def __attrs_post_init__(self) -> None:
@@ -75,11 +75,3 @@ class TextualDemoMainView(MainView):
     def _display_shape_status(self, value: str | None) -> None:
         assert value is not None  # the user picks a radio button, never none
         self.status_bar.show_message(f"Shape changed: {value}")
-
-
-def main() -> None:
-    run(TextualDemoMainView, default_backend=RendererType.TEXTUAL)
-
-
-if __name__ == "__main__":
-    main()

@@ -235,18 +235,6 @@ def test_an_example_s_pages_show_the_same_once_freed_and_built_again(
     assert freed > 0
 
 
-def test_the_hello_app_s_age_may_be_left_empty() -> None:
-    hello = pytest.importorskip("examples.webhello")  # a web app: the web extra
-    age = hello.HelloMainView().form.age
-    age.value = 12.0
-    age.run_validator()
-
-    age.value = None  # cleared by the user
-    age.run_validator()
-
-    assert age.log_message == ""
-
-
 def test_the_study_inputs_read_their_paths_from_the_study_on_the_command_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

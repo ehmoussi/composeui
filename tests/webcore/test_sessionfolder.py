@@ -58,8 +58,8 @@ from composeui.webcore.session import Hibernation, SessionFolder, SessionStore, 
 from composeui.webcore.sessionfolder import FolderInUseError
 from composeui.webcore.uploads import ReceivedFile
 from composeui.webcore.webapplication import WebApplication
-from examples.webhello import HelloMainView
 from tests.datafiles import DataFileMainView
+from tests.hello import HelloMainView
 from tests.tables import DataFilesTableMainView
 from tests.webcore.support import (
     _Browser,

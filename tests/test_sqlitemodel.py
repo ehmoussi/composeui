@@ -38,7 +38,7 @@ from composeui.core.view import ButtonView, MainView, TableView, define_view
 
 # its studies are the hello app's, a web app: the web extra
 pytest.importorskip("composeui.webcore.webapplication")
-from examples.webhello import HelloMainView
+from tests.hello import HelloMainView
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping

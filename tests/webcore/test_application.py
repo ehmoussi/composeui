@@ -38,7 +38,7 @@ from examples.pipecatalogue import (
     PipeCatalogueMainView,
     PipeCatalogueModel,
 )
-from examples.webhello import HelloMainView, NameRowView
+from tests.hello import HelloMainView, NameRowView
 from tests.tables import (
     SortedRoomsMainView,
 )
@@ -281,7 +281,7 @@ def test_a_state_file_that_leaves_values_out_warns_each_new_session(
     state_file = tmp_path / "mine.hello"
     state_file.write_text(json.dumps(study))
     served: list[Starlette] = []
-    monkeypatch.setattr("sys.argv", ["webhello", "-f", str(state_file)])
+    monkeypatch.setattr("sys.argv", ["hello", "-f", str(state_file)])
     # the server itself is out of scope: keep the app it would serve
     monkeypatch.setattr(
         "composeui.webcore.webapplication.uvicorn.run",
@@ -308,7 +308,7 @@ def test_a_state_file_opens_in_every_new_session(
     state_file = tmp_path / "study.hello"
     study.save_state(state_file)
     served: list[Starlette] = []
-    monkeypatch.setattr("sys.argv", ["webhello", "-f", str(state_file)])
+    monkeypatch.setattr("sys.argv", ["hello", "-f", str(state_file)])
     # the server itself is out of scope: keep the app it would serve
     monkeypatch.setattr(
         "composeui.webcore.webapplication.uvicorn.run",
@@ -328,7 +328,7 @@ def test_a_state_file_opens_in_every_new_session(
 def test_each_new_session_emits_loaded_once_with_or_without_a_study(
     with_study: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    argv = ["webhello"]
+    argv = ["hello"]
     if with_study:
         study = HelloMainView()
         study.form.name.text = "Bob"
@@ -420,7 +420,7 @@ def test_an_app_s_own_options_apply_to_every_new_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     served: list[Starlette] = []
-    monkeypatch.setattr("sys.argv", ["webhello", "--greet", "Ada", "--port", "8001"])
+    monkeypatch.setattr("sys.argv", ["hello", "--greet", "Ada", "--port", "8001"])
     monkeypatch.setattr(
         "composeui.webcore.webapplication.uvicorn.run",
         lambda app, **_: served.append(app),
@@ -650,7 +650,7 @@ def test_a_server_of_one_user_refuses_what_would_serve_others(
 ) -> None:
     """Other computers would reach a server that opens paths and takes files of any size."""
     monkeypatch.setattr("composeui.core.client._Current.capabilities", None)  # restored after
-    monkeypatch.setattr("sys.argv", ["webhello", *options])
+    monkeypatch.setattr("sys.argv", ["hello", *options])
     served: list[object] = []
     monkeypatch.setattr(
         "composeui.webcore.webapplication.uvicorn.run", lambda *args, **_: served.append(args)
@@ -677,7 +677,7 @@ def test_a_server_of_one_user_refuses_the_settings_of_a_server_behind_a_proxy(
 ) -> None:
     """Refused as the app is built: it may be served without `run`, by its Starlette app."""
     monkeypatch.setattr("composeui.core.client._Current.capabilities", None)  # restored after
-    monkeypatch.setattr("sys.argv", ["webhello", "--local"])
+    monkeypatch.setattr("sys.argv", ["hello", "--local"])
     monkeypatch.setenv("COMPOSEUI_ALLOWED_HOSTS", variable)
 
     with pytest.raises(ValueError, match="a server of one user"):
@@ -689,7 +689,7 @@ def test_a_server_of_one_user_serves_this_computer(
     monkeypatch: pytest.MonkeyPatch, host: str
 ) -> None:
     monkeypatch.setattr("composeui.core.client._Current.capabilities", None)  # restored after
-    monkeypatch.setattr("sys.argv", ["webhello", "--local", "--host", host])
+    monkeypatch.setattr("sys.argv", ["hello", "--local", "--host", host])
     hosts: list[str] = []
 
     def serve(_: object, **server: str) -> None:

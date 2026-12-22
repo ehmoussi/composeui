@@ -77,7 +77,7 @@ if TYPE_CHECKING:
 
     from starlette.testclient import TestClient
 
-    from examples.webhello import HelloMainView
+    from tests.hello import HelloMainView
     from tests.metrics import JobsMainView
 
 

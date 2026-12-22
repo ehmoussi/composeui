@@ -2,7 +2,7 @@
 
 Before this, every form hand-rolled its own `_display_error_message`-style method
 (see the pre-existing pattern still visible in git history for `examples/pipeform.py`
-and `examples/textual_demo.py`). `LogMixin.set_validator`/`run_validator` cover a
+and `tests/textualform.py`). `LogMixin.set_validator`/`run_validator` cover a
 single row validating itself into its own log; `FormView.add_validator`/`validate`
 cover a form combining several independent cross-field checks into its shared
 `log_view` - `PipeFormView` in `examples/pipeform.py` now uses both.

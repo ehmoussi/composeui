@@ -44,7 +44,7 @@ from composeui.webcore.webrenderer import (
     handle_event,
     render_dirty,
 )
-from examples.webhello import GreetingStyle, HelloMainView
+from tests.hello import GreetingStyle, HelloMainView
 from tests.markdown import HelpMainView, HelpViewerMainView
 from tests.menubutton import MenuButtonMainView
 from tests.themes import ThemeMenuMainView

@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from starlette.testclient import TestClient
 
     from examples.pipeform import PipeMainView
-    from examples.webhello import HelloMainView
+    from tests.hello import HelloMainView
 
 
 def test_age_is_validated_and_summarised(main_view: HelloMainView, client: TestClient) -> None:
