@@ -34,7 +34,6 @@ standalone scripts.
 - [Large table](#large-table)
 - [Uber pickups](#uber-pickups)
 - [Batman](#batman)
-- [Cantilever beam](#cantilever-beam)
 
 ## Run an example
 
@@ -72,7 +71,6 @@ options, such as `--language` and `-f FILE`.
 | [`largetable.py`](../src/examples/largetable.py) | qt | A large table of a million rows in SQLite, read as they show, sorted by a click on a header, searched and filtered in its bar, exported as CSV |
 | [`uberpickups.py`](../src/examples/uberpickups.py) | web | A CSV URL loaded once into a SQLite database that the sessions share, reactive methods, a slider in a sidebar that filters a large table and a street map and marks a bar chart |
 | [`batman.py`](../src/examples/batman.py) | qt | Series colors, fills, and clicks on a chart |
-| [`beam.py`](../src/examples/beam.py) | qt | A 3D mesh in VTK or vtk.js: its groups in color, the other cells transparent, its edges, a new mesh, its fields with a legend, its deformation, and the user's camera |
 
 The tests in [`tests/`](../tests/) also run these examples, as
 [Testing your app](user-guide/testing.md) shows. When you change an example, run its tests.
@@ -106,8 +104,6 @@ The other examples each show one topic:
 - [Earthquake analysis](#earthquake-analysis): an app around the functions and the Matplotlib
   figures that you already have, with a click on a chart and a report.
 - [Batman](#batman): the look of a chart, and clicks on it.
-- [Cantilever beam](#cantilever-beam): a 3D mesh, its groups, its fields, its deformation, and
-  its camera.
 - [Vélib' live](#vélib-live): a service that the sessions share, a repeating task, and alarms
   that the user acknowledges.
 - [Heat sink study](#heat-sink-study): a design study with your own model, whose points a job
@@ -1131,42 +1127,3 @@ It shows:
 - [clicks on a chart](widgets/chart-interactions.md#clicks-on-a-chart): `clicked` emits the point,
   and the view says whether it is on the bat. Textual draws the logo too, but a terminal has no
   pointer to click it with.
-
-## Cantilever beam
-
-[`beam.py`](../src/examples/beam.py) shows a cantilever beam of hexahedra in a 3D view, clamped
-at one end and loaded at the other. It needs the `vtk` extra on Qt, and the `mesh` extra on the
-web.
-
-```bash
-uv run python -m examples.beam   # qt; or --backend web, or textual: the sidebar alone
-```
-
-On Qt:
-
-![A beam in 3D, its two ends in color and the rest transparent, on Qt](images/beam-qt.png)
-
-On the web:
-
-![A beam in 3D, its two ends in color and the rest transparent, on the web](images/beam-web.png)
-
-It shows:
-
-- [the mesh and its groups](widgets/meshes.md#the-mesh-and-its-groups): a `Mesh` of
-  hexahedra built with NumPy, with a group for each end and one for the top layer.
-- [shown groups and other cells](widgets/meshes.md#camera-groups-and-edges): the sidebar
-  picks the groups in color, and how the other cells show: transparent, in grey, or hidden.
-  It also turns the edges on and off.
-- [a new mesh](widgets/meshes.md#the-mesh-and-its-groups): the slider makes a beam of
-  another length, which the view fits unless the user moved the camera.
-- [fields](widgets/meshes.md#fields): "Color by" colors the whole beam by the displacement
-  of its points under the load, or by the bending stress at the
-  [corners of its cells](widgets/meshes.md#values-at-the-corners-of-each-cell), with the
-  legend of the scale. "Component" picks DX, DY, DZ or the magnitude of the displacement. The
-  stress takes a diverging scale: blue in compression, red in tension.
-- [deformation](widgets/meshes.md#deformation): "Deformed" bends the beam by its
-  displacement, and "Deformation scale" magnifies it, 20 times by default.
-  The view fits the bent beam unless the user moved the camera.
-- [the user's camera](widgets/meshes.md#camera-groups-and-edges): when the user stops
-  rotating the beam, the sidebar shows where the camera is. "Fit the beam" sets `camera` to
-  `None`.

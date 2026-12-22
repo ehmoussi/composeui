@@ -46,7 +46,7 @@ if TYPE_CHECKING:
 
     from starlette.testclient import TestClient
 
-    from examples.beam import BeamMainView
+    from tests.beam import BeamMainView
 
 
 def test_map_http_updates_events_and_tile_attribution() -> None:
@@ -179,7 +179,7 @@ def _pair() -> Mesh:
 @pytest.fixture
 def beam() -> BeamMainView:
     pytest.importorskip("numpy")  # the mesh extra's: the map's tests run without it
-    from examples.beam import BeamMainView  # noqa: PLC0415 (NumPy's)
+    from tests.beam import BeamMainView  # noqa: PLC0415 (NumPy's)
 
     return BeamMainView()
 
