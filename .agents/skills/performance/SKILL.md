@@ -152,10 +152,10 @@ Ask of each piece of code: how many times does it run, and on how much data?
    runs), on the code before the change (`git show origin/main:<file>`) and after, with the
    same output.
 3. **At the sizes that apps reach,** and at 4 times that size, to see how the cost grows. The
-   example [`largetable.py`](../../../src/examples/largetable.py) has a million rows.
-   Size every dimension, not only the rows: the columns, the selected rows, the styled cells,
-   the expanded details, the children of a view. The worst case is often "all": every row
-   selected, every row styled, every column filterable.
+   catalogue of [`earthquakes/application.py`](../../../src/examples/earthquakes/application.py),
+   downloaded at its first start, has a million rows. Size every dimension, not only the rows:
+   the columns, the selected rows, the styled cells, the expanded details, the children of a view.
+   The worst case is often "all": every row selected, every row styled, every column filterable.
 4. **The whole operation that the user waits for,** not only the function that changed. For a
    page that updates all the time, count the updates a second that the page shows, not only
    the server's response time: the browser's work, such as drawing a chart again, can cost

@@ -55,7 +55,6 @@ from composeui.webcore.webapplication import WebApplication, WebModelApplication
 from examples import (
     dataexplorer,
     gallery,
-    largetable,
     pipecatalogue,
     pipechart,
     pipeform,
@@ -170,19 +169,6 @@ def _pipechart(main_view: Any, _model: Optional[Model]) -> None:
         main_view.pipe.diameter.value = diameter
         main_view.add_curve()
     main_view.add_measurements()
-
-
-def _largetable(main_view: Any, _model: Optional[Model]) -> None:
-    main_view.apply_arguments(argparse.Namespace(rows=1_000_000))
-    main_view.jobs.wait(timeout=120)
-    # as two clicks on its header: the hottest first
-    main_view.table.sort_by("temperature")
-    main_view.table.sort_by("temperature")
-    # a filter added in the bar
-    main_view.table.filters = {"status": "=ok"}
-    # a click on the second row, then a Shift+click on the fourth
-    main_view.table.select_at(1)
-    main_view.table.extend_to(3)
 
 
 def _generated_pickups() -> Path:
@@ -466,13 +452,6 @@ def _examples() -> list[Example]:
             "dataexplorer", dataexplorer.DataExplorerMainView, _dataexplorer, window=(1200, 1200)
         ),
         Example("gallery", gallery.Gallery, _gallery, full_page=False, web_action=_gallery_web),
-        Example(
-            "largetable",
-            largetable.LargeTableMainView,
-            _largetable,
-            largetable.ReadingsModel,
-            largetable.LargeTableMainView.connect_model,
-        ),
     ]
 
 
