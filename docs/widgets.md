@@ -26,6 +26,8 @@ These pages show how to use each widget:
   of values
 - [Maps](widgets/maps.md): geographic points on a map
 - [Meshes](widgets/meshes.md): 3D meshes with their fields
+- [Meshes from other libraries](widgets/meshes-from-other-libraries.md): a mesh of VTK, PyVista,
+  MEDCoupling, meshlane, or mefikit
 - [Organizing the window](widgets/organizing-the-window.md): pages, links between them, and a
   sidebar
 - [Tabs, panes, and a list of views](widgets/tabs-and-panes.md): views that share a page
@@ -83,6 +85,7 @@ widgets/chart-interactions
 widgets/pie-charts-and-heatmaps
 widgets/maps
 widgets/meshes
+widgets/meshes-from-other-libraries
 widgets/organizing-the-window
 widgets/tabs-and-panes
 widgets/menus-and-toolbars

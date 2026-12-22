@@ -803,7 +803,7 @@ computes the displacement of a section that expands freely, with finite elements
 The app shows how to:
 
 1. Read a file in a [task](user-guide/tasks.md#reusable-loading-tasks), and make a `Mesh` of it
-   with [`Mesh.from_vtk`](widgets/meshes.md#meshes-from-other-libraries). A VTU file has no
+   with [`Mesh.from_vtk`](widgets/meshes-from-other-libraries.md). A VTU file has no
    groups of cells: the app takes each array of integers on the cells that holds 0s and 1s as a
    group.
 2. Color the mesh by a [field](widgets/meshes.md#fields), with its legend and its
