@@ -149,10 +149,12 @@ not in the package: run them from a clone of the repository (see
   - [Test a component](user-guide/testing.md#test-a-component)
   - [Test a form](user-guide/testing.md#test-a-form)
   - [Test the jobs](user-guide/testing.md#test-the-jobs)
-  - [Test a service](user-guide/testing.md#test-a-service)
   - [Test a download](user-guide/testing.md#test-a-download)
-  - [Test with a model](user-guide/testing.md#test-with-a-model)
   - [Test on a backend](user-guide/testing.md#test-on-a-backend)
+  - [More about testing](user-guide/testing.md#more-about-testing)
+- [Testing services and models](user-guide/testing-services-and-models.md)
+  - [Test a service](user-guide/testing-services-and-models.md#test-a-service)
+  - [Test with a model](user-guide/testing-services-and-models.md#test-with-a-model)
 - [Using a coding agent](user-guide/coding-agents.md)
   - [Install the skill](user-guide/coding-agents.md#install-the-skill)
   - [Point the agent at the documentation](user-guide/coding-agents.md#point-the-agent-at-the-documentation)
@@ -179,5 +181,6 @@ user-guide/users-computer-and-browser
 user-guide/apps-look
 user-guide/web-backend
 user-guide/testing
+user-guide/testing-services-and-models
 user-guide/coding-agents
 ```

@@ -519,7 +519,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   fields; call `main_view.jobs.wait()` for the jobs' results. Test a component in a main
   view that holds only it, then the whole app. Build two apps and check that they share no
   state.
-  See https://ehmoussi.github.io/composeui/user-guide/testing.html
+  See https://ehmoussi.github.io/composeui/user-guide/testing.html and
+  https://ehmoussi.github.io/composeui/user-guide/testing-services-and-models.html
 
 ## Where to look
 
