@@ -8,7 +8,7 @@ ComposeUI adds a widget.
 1. Define the view in the module of its family in `core/_views/`, and add it to the imports and
    the `__all__` of `core/view.py`. See [Views and renderers](architecture.md#views-and-renderers).
    Set its `_renderer_key` and give it a class docstring: the
-   [widget catalog](development.md#documentation-site) shows its first paragraph.
+   [widget catalog](docs-site-ci-and-releases.md#documentation-site) shows its first paragraph.
 
    The examples below show only parts of `LabelView` and its Qt renderer. They omit imports,
    style handling, and line wrapping.

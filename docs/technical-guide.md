@@ -89,9 +89,11 @@ This guide explains how ComposeUI works and how to contribute to it. To build an
   - [Translations](technical-guide/development.md#translations)
   - [Styles of the web backend](technical-guide/development.md#styles-of-the-web-backend)
   - [Code style](technical-guide/development.md#code-style)
-  - [Documentation site](technical-guide/development.md#documentation-site)
-  - [Continuous integration](technical-guide/development.md#continuous-integration)
-  - [Release](technical-guide/development.md#release)
+  - [More about development](technical-guide/development.md#more-about-development)
+- [Documentation site, CI, and releases](technical-guide/docs-site-ci-and-releases.md)
+  - [Documentation site](technical-guide/docs-site-ci-and-releases.md#documentation-site)
+  - [Continuous integration](technical-guide/docs-site-ci-and-releases.md#continuous-integration)
+  - [Release](technical-guide/docs-site-ci-and-releases.md#release)
 
 ```{toctree}
 :hidden:
@@ -106,4 +108,5 @@ technical-guide/web-file-transfers
 technical-guide/reloading
 technical-guide/extending
 technical-guide/development
+technical-guide/docs-site-ci-and-releases
 ```
