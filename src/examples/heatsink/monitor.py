@@ -4,7 +4,7 @@
 #
 # [tool.uv.sources.composeui]
 # git = "https://github.com/ehmoussi/composeui.git"
-# rev = "718ed303a82737b213a118eaa965a99a2f9a79e6"
+# rev = "7bdbbefa209f719e85422cdd8d87cc0bb71a06b9"
 # ///
 """Run a solver, an existing program, and follow how it converges.
 
