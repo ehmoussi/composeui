@@ -682,6 +682,16 @@ def test_x_values_that_are_no_number_leave_the_others_fitted(qtbot: QtBot) -> No
     assert 0 < view_box.viewRange()[0][0] < 1
 
 
+def test_a_series_without_points_leaves_the_others_fitted(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view_box = _view_box(chart)
+    view.chart.reference_lines = []
+    view.chart.series = [Series.line("Run", [1, 2, 3], [1, 2, 3]), Series.line("None yet", [], [])]
+
+    qtbot.waitUntil(lambda: 3 < view_box.viewRange()[0][1] < 4)
+    assert 0 < view_box.viewRange()[0][0] < 1
+
+
 def test_a_log_x_set_in_the_plot_s_menu_fits_the_logs_of_the_points(
     qtbot: QtBot, recwarn: pytest.WarningsRecorder
 ) -> None:

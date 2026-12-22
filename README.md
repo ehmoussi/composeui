@@ -16,7 +16,7 @@ draws it, and the same code runs in three places:
 
 | A desktop window ([Qt](https://pypi.org/project/QtPy/)) | A terminal ([Textual](https://textual.textualize.io/)) | A web page ([Starlette](https://www.starlette.io/), [htmx](https://htmx.org/)) |
 | --- | --- | --- |
-| <img alt="The pipe sweep example in a Qt window" src="https://raw.githubusercontent.com/ehmoussi/composeui/main/docs/images/pipesweep-qt.png"> | <img alt="The pipe sweep example in a terminal" src="https://raw.githubusercontent.com/ehmoussi/composeui/main/docs/images/pipesweep-textual.png"> | <img alt="The pipe sweep example on a web page" src="https://raw.githubusercontent.com/ehmoussi/composeui/main/docs/images/pipesweep-web.png"> |
+| <img alt="The heat sink study example in a Qt window" src="https://raw.githubusercontent.com/ehmoussi/composeui/main/docs/images/heatsink_study-qt.png"> | <img alt="The heat sink study example in a terminal" src="https://raw.githubusercontent.com/ehmoussi/composeui/main/docs/images/heatsink_study-textual.png"> | <img alt="The heat sink study example on a web page" src="https://raw.githubusercontent.com/ehmoussi/composeui/main/docs/images/heatsink_study-web.png"> |
 | For an app on your own computer | For a remote computer or a cluster, over SSH | For your team, in their browsers |
 
 > **Status:** early-stage / pre-alpha. The API can still change in any release.

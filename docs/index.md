@@ -34,12 +34,12 @@ draws it, and the same code runs in three places:
 
 ## One app, three backends
 
-The [pipe sweep](examples-guide.md#pipe-sweep) example is one set of views. Its `--backend`
-option picks where it shows:
+The [heat sink study](examples-guide.md#heat-sink-study) example is one set of views. Its
+`--backend` option picks where it shows:
 
 | A desktop window (Qt) | A terminal (Textual) | A web page |
 | --- | --- | --- |
-| ![The pipe sweep example in a Qt window](images/pipesweep-qt.png) | ![The pipe sweep example in a terminal](images/pipesweep-textual.png) | ![The pipe sweep example on a web page](images/pipesweep-web.png) |
+| ![The heat sink study example in a Qt window](images/heatsink_study-qt.png) | ![The heat sink study example in a terminal](images/heatsink_study-textual.png) | ![The heat sink study example on a web page](images/heatsink_study-web.png) |
 
 ## Start here
 

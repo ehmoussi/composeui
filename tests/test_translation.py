@@ -25,9 +25,11 @@ from composeui.core.translation import (
     translator,
 )
 from composeui.core.view import (
+    Axis,
     BreadcrumbView,
     ButtonView,
     CellWidget,
+    ChartView,
     Column,
     Crumb,
     FormComboBoxView,
@@ -558,6 +560,25 @@ def test_a_column_s_text_follows_the_language(
     assert main_view.runs.rows == [["Calcul a"]]
     main_view.runs.records = [Run("b")]
     assert main_view.runs.rows == [["Calcul b"]]
+
+
+@define_view
+class RadiiMainView(MainView):
+    chart: ChartView = child(ChartView, x=Axis(T("Radius"), unit="mm"))
+
+
+def test_an_axis_translates_its_title_and_keeps_its_unit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "fr.json").write_text(json.dumps({"Radius": "Rayon"}), encoding="utf-8")
+    monkeypatch.setattr(RadiiMainView, "translations_dir", tmp_path)
+    main_view = RadiiMainView()
+
+    main_view.set_language("fr")
+
+    assert main_view.chart.x.label == "Rayon (mm)"
+    main_view.set_language("en")
+    assert main_view.chart.x.label == "Radius (mm)"
 
 
 @define_view

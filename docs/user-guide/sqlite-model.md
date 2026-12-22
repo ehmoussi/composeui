@@ -178,8 +178,8 @@ A long computation can write its rows as it goes.
   the crashed process's folder is unchanged for a minute. A script that only builds a model, without
   an app, removes nothing.
 
-[`src/examples/pipesweep.py`](../../src/examples/pipesweep.py) writes to its database from a job
-(`uv run python -m examples.pipesweep --backend qt`).
+[`src/examples/heatsink/study.py`](../../src/examples/heatsink/study.py) writes the points of a
+study to its database from a job (`uv run python -m examples.heatsink.study --backend qt`).
 
 ## A database shared by every session
 

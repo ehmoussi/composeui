@@ -64,7 +64,6 @@ from examples import (
     pipecatalogue,
     pipechart,
     pipeform,
-    pipesweep,
     studyinputs,
     taskview,
     uberpickups,
@@ -178,15 +177,6 @@ def _pipechart(main_view: Any, _model: Optional[Model]) -> None:
         main_view.pipe.diameter.value = diameter
         main_view.add_curve()
     main_view.add_measurements()
-
-
-def _pipesweep(main_view: Any, _model: Optional[Model]) -> None:
-    pipesweep.SOLVE_SECONDS = 0
-    form = main_view.form
-    form.pressure.value, form.thickness.value = 2.0, 5.0
-    form.min_radius.value, form.max_radius.value, form.steps.value = 20.0, 60.0, 12
-    main_view.buttons.run.clicked.emit()
-    main_view.jobs.wait()
 
 
 def _taskview(main_view: Any, _model: Optional[Model]) -> None:
@@ -426,14 +416,6 @@ def _examples() -> list[Example]:
             fits_height=TALL,
         ),
         Example("pipechart", pipechart.PipeChartMainView, _pipechart, fits_height=TALL),
-        Example(
-            "pipesweep",
-            pipesweep.PipeSweepMainView,
-            _pipesweep,
-            pipesweep.PipeSweepModel,
-            pipesweep.PipeSweepMainView.connect_model,
-            fits_height=TALL,
-        ),
         Example("taskview", taskview.TaskMainView, _taskview, fits_height=TALL),
         Example(
             "earthquakes_dashboard",

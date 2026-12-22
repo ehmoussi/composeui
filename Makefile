@@ -51,7 +51,6 @@ type-coverage:
 # the main views of the apps with catalogs, as module:Class
 TRANSLATED_MAIN_VIEWS := examples.earthquakes.application:EarthquakesApplication \
 	examples.pipeform:PipeMainView \
-	examples.pipesweep:PipeSweepMainView \
 	examples.taskview:TaskMainView
 
 # every catalog against the text its app translates, unused entries too; each app reported
