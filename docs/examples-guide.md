@@ -870,11 +870,28 @@ It shows:
 ## Uber pickups
 
 [`uberpickups.py`](../src/examples/uberpickups.py) explores the Uber pickups of September 2014
-in New York City, after Streamlit's tutorial.
+in New York City by hour, after Streamlit's tutorial.
+
+From the repository root, select the extra for the backend you want to run.
 
 ```bash
-uv run python -m examples.uberpickups   # web; or --backend qt, or textual
+uv run --extra web python -m examples.uberpickups
+uv run --extra pyside6 python -m examples.uberpickups --backend qt
+uv run --extra tui python -m examples.uberpickups --backend textual
 ```
+
+From a directory with a copy of the script, run one of these commands. uv installs the
+dependencies declared in the script, and the ComposeUI revision that its metadata names. The
+script has 221 lines.
+
+```bash
+uv run uberpickups.py
+uv run --with "composeui[pyside6]" uberpickups.py --backend qt
+uv run --with "composeui[tui]" uberpickups.py --backend textual
+```
+
+The first session downloads the 1,028,136 pickups (a compressed CSV file of 7 MB), and the next
+sessions of the same process read them from SQLite. A new process downloads them again.
 
 These screenshots use made-up rows. The street map needs a network connection for its
 tiles. Textual shows no map.
@@ -896,8 +913,8 @@ It shows:
 - a [CSV URL](user-guide/csv-import.md#csv-urls) imported into a typed SQLite table, in a
   [database shared by every session](user-guide/sqlite-model.md#filled-once-read-only),
   read-only. Its `fill` downloads the CSV file once, as the first session starts: on the web,
-  the other sessions wait for it, then read the same rows. A study keeps only the hour and the
-  check box.
+  the other sessions wait for it, then read the same rows. A study keeps the hour, the check
+  box, and the table's sort and filters, not the rows.
 - a [loading task](user-guide/tasks.md#reusable-loading-tasks) that waits for the rows in
   a job (`ready`). `Task.show_state` shows its state in a status line: the count of rows read,
   or the error. It shows the chart and the map once the task has a result.
@@ -907,7 +924,7 @@ It shows:
   query of the map's points. One shows the points in the map. If the query fails, the map is
   empty, and a line above it shows the error.
 - a [bar chart](widgets/charts.md#kinds-of-chart) of the pickups per hour, which counts
-  all the rows. `bar_chart`, from `composeui.core.dashboard`, sets its hours. A
+  all the rows. `cui.bar_chart` sets its hours. A
   vertical [reference line](widgets/chart-axes.md#reference-lines) marks the slider's hour.
   The counts do not change with the slider.
 - a [sidebar](widgets/organizing-the-window.md#sidebar) of filters: a check box, and a

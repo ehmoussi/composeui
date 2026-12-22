@@ -168,7 +168,8 @@ ComposeUI has no offline street map yet, and no other tile server.
 | ![Three site markers appear on a tile-free Qt map](../images/widgets/MapView-qt.png) | ![The same three markers appear on a tile-free browser map](../images/widgets/MapView-web.png) |
 
 The [Uber pickups example](../../src/examples/uberpickups.py) shows up to 10,000 pickups
-for the hour that a slider picks (`uv run python -m examples.uberpickups --backend qt`, or
-`web`). The [world earthquakes example](../../src/examples/earthquakes/dashboard.py) shows the
-5,000 strongest of the events that its filters select, colored by their depth and sized by their
-magnitude. The pointer over an event shows its magnitude, depth, and place.
+for the hour that a slider picks
+(`uv run --extra pyside6 python -m examples.uberpickups --backend qt`, or `web`). The
+[world earthquakes example](../../src/examples/earthquakes/dashboard.py) shows the 5,000 strongest
+of the events that its filters select, colored by their depth and sized by their magnitude. The
+pointer over an event shows its magnitude, depth, and place.
