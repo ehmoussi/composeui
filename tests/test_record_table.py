@@ -6,6 +6,7 @@ import datetime
 import decimal
 import enum
 import json
+import math
 from typing import TYPE_CHECKING, Optional, TypeVar
 
 import attrs
@@ -447,6 +448,17 @@ def test_a_study_saves_decimals_as_they_are_and_enums_of_numbers(tmp_path: Path)
     opened = _SamplesMainView()
     opened.load_state(path)
     assert opened.samples.records == [_SAMPLE]
+
+
+def test_a_study_keeps_a_record_s_float_that_is_not_a_number(tmp_path: Path) -> None:
+    main_view = _SamplesMainView()
+    main_view.samples.records = [attrs.evolve(_SAMPLE, ratio=math.nan)]
+    path = tmp_path / "study.samples"
+    main_view.save_state(path)
+
+    opened = _SamplesMainView()
+    opened.load_state(path)
+    assert math.isnan(opened.samples.records[0].ratio)
 
 
 def test_a_study_with_records_that_don_t_fit_is_refused() -> None:

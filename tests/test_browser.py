@@ -87,7 +87,6 @@ from composeui.core.view import (
 from composeui.core.webstyle import Palette, Theme, WebStyle
 from composeui.webcore.page import PAGE_VERSION
 from composeui.webcore.webapplication import WebApplication, WebModelApplication
-from examples.pipechart import PipeChartMainView
 from tests.batman import BatmanMainView
 from tests.bookings import BookingMainView
 from tests.buildings import (
@@ -164,6 +163,7 @@ from tests.notifications import runs_main_view
 from tests.opening import OpeningMainView
 from tests.pages import PagesMainView, SectionsMainView, WidePageMainView
 from tests.piecharts import PiesMainView
+from tests.pipechart import PipeChartMainView
 from tests.pipeform import PipeMainView
 from tests.ranges import RangesMainView
 from tests.ribbon import RibbonMainView

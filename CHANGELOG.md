@@ -244,6 +244,9 @@ backends' modules included, can change in any release without an entry here.
   pages, a confirm dialog, a French translation, and a form with checks of several rows. The
   earthquakes application is the example of "Translation" now. For a menu and a group form, see
   the widget gallery.
+  The heat sink study replaces `pipechart.py`: curves with a limit, a chart tab beside a table
+  tab, and check boxes and comboboxes in cells. For lines in steps and a header in groups, see the
+  widget gallery.
 - The Uber pickups example runs from a copy of its script, with `uv run uberpickups.py`, as the new
   examples do. It saves its studies as `.uber` files: Open no longer offers a study saved as
   `.streamlit`. Rename such a study to `.uber`.

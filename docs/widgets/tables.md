@@ -266,8 +266,9 @@ What each backend shows:
   (`<th scope="row">`). A column is 20rem wide at most. A text cut there shows whole in a tooltip,
   and screen readers read it whole. A [large table](large-tables.md) cuts its texts the same way.
 
-The Measurements tab of [`pipechart.py`](../../src/examples/pipechart.py) uses each of these
-looks.
+The table of [`gallery.py`](../../src/examples/gallery.py) groups its headers, has rows' headers,
+and a cell across two rows. [`velib.py`](../../src/examples/velib.py) shows the state of each
+alarm as a badge, and disables the Acknowledge button of an alarm that waits for no one.
 
 ### Running and queued cells
 

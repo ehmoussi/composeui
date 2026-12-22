@@ -59,8 +59,8 @@ the arrow keys move between the tabs. The web sends only the shown tab's views: 
 arrive when the user picks it. Qt and the web build a tab's views the first time the tab shows,
 as they do a page. The title, badge and state of a tab show on its tab at once. Qt shows the
 badge as a gray label on the tab, Textual in reverse colors, and the web as a daisyUI badge.
-[`src/examples/pipechart.py`](../../src/examples/pipechart.py) shows its chart on one tab, and
-the measurements plotted on it, as a table, on another tab.
+[`src/examples/heatsink/study.py`](../../src/examples/heatsink/study.py) shows its charts on the
+Results tab, and the points that they plot, as a table, on the Points tab.
 
 ## Resizable panes
 

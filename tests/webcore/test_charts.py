@@ -46,13 +46,13 @@ from composeui.webcore.webrenderer import (
     UnsupportedEventError,
     render_dirty,
 )
-from examples.pipechart import MEASUREMENTS, PipeChartMainView
 from tests.batman import BatmanMainView
 from tests.charts import ChartPagesMainView
 from tests.colorscales import ColorsMainView
 from tests.heatmaps import PICKUPS, HeatmapsMainView
 from tests.leftpages import LeftPagesMainView
 from tests.piecharts import PiesMainView
+from tests.pipechart import MEASUREMENTS, PipeChartMainView
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
