@@ -3,7 +3,8 @@
 The README, the changelog, `llms.txt`, the users' skill and the guides link to the site's
 pages by their address. Each must reach a page of the built site and its anchor. The built
 pages' ids differ from GitHub's for a heading with an apostrophe: `row's` gives `row-s`. A
-broken link is a warning, which `make docs` makes an error.
+broken link is a warning, which `make docs` makes an error. So is a link to the old address of
+a page that moved (`movedpages.py`): it names the new address instead.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
+from movedpages import MOVED_PAGES
 from sphinx.util import logging
 
 if TYPE_CHECKING:
@@ -48,7 +50,11 @@ def broken_links(root: Path, site: Path) -> list[str]:
                 page = site / (path.partition("?")[0] or "index.html")
                 if page.is_dir():
                     page /= "index.html"
-                problem = _problem(page, anchor, pages)
+                # the page at the old address leads to the new one, which the link names instead;
+                # the stable site keeps the old page until the next release
+                old = path.partition("?")[0].removesuffix(".html")
+                moved = None if match[0].endswith(f"/stable/{match[1]}") else MOVED_PAGES.get(old)
+                problem = f"moved to {moved}.html" if moved else _problem(page, anchor, pages)
                 if problem is not None:
                     name = file.relative_to(root).as_posix()
                     broken.append(f"{name}:{number}: {address}: {problem}")

@@ -32,50 +32,51 @@ fields, the rows and records of a table with its sort and its filters, and the s
 chart. Save does not write the rest, and Open and New keep it, except where this list says
 otherwise:
 
-- **Navigation:** the [page](organizing-the-window.md#pages) and the
-  [tab](organizing-the-window.md#tabs) shown, and an open
-  [dialog](organizing-the-window.md#dialogs).
-- **Layout:** the sizes of [resizable panes](organizing-the-window.md#resizable-panes), whether
-  the [sidebar](organizing-the-window.md#sidebar) is retracted, and whether an
-  [expander](widgets.md#expander) is open.
+- **Navigation:** the [page](../widgets/organizing-the-window.md#pages) and the
+  [tab](../widgets/organizing-the-window.md#tabs) shown, and an open
+  [dialog](../widgets/organizing-the-window.md#dialogs).
+- **Layout:** the sizes of [resizable panes](../widgets/organizing-the-window.md#resizable-panes),
+  whether the [sidebar](../widgets/organizing-the-window.md#sidebar) is retracted, and whether an
+  [expander](../widgets/basic-widgets.md#expander) is open.
 - **The app's setup:** class variables, and what the app's code gives the views:
   - the minimum size of the window (`minimum_width`, `minimum_height`), and the `timeout` of
     the status bar's messages;
   - the `icon`, `shortcut`, `is_checkable` and `data` of an
-    [action](organizing-the-window.md#toolbars). A study saves whether it is checked;
-  - the `variant` of a [button](widgets.md#buttons), and whether a
-    [dialog's button](organizing-the-window.md#buttons-and-checks-of-a-dialog) closes the
+    [action](../widgets/organizing-the-window.md#toolbars). A study saves whether it is checked;
+  - the `variant` of a [button](../widgets/basic-widgets.md#buttons), and whether a
+    [dialog's button](../widgets/organizing-the-window.md#buttons-and-checks-of-a-dialog) closes the
     dialog or checks it first;
-  - the `is_filled` of a [slider](text-number-and-date-fields.md#slider), the `decimals` of a
-    decimal number field (`FloatInputView`), the `extensions` and `has_reload` of a
-    [file path input](file-and-folder-paths.md#file-path-input), the `route` and `query` of a
-    [link](organizing-the-window.md#links-between-pages), and the `delta_format` and `better` of a
-    [metric](showing-results.md#metric);
-  - the `cell_widgets` and `cell_styles` of a [table](tables.md#a-table-of-records). A study
-    saves a table's `selection_mode`, and for a `TableView` its `sortable_columns` and
-    `filterable_columns`: Open leaves out the selection, the sort and the filters that no
-    longer fit them (see [Versions of the state](#versions-of-the-state)). A table of records
-    takes these columns from its `columns`, not from the study.
+  - the `is_filled` of a [slider](../widgets/text-number-and-date-fields.md#slider), the `decimals`
+    of a decimal number field (`FloatInputView`), the `extensions` and `has_reload` of a
+    [file path input](../widgets/file-and-folder-paths.md#file-path-input), the `route` and `query`
+    of a [link](../widgets/organizing-the-window.md#links-between-pages), and the `delta_format` and
+    `better` of a [metric](../widgets/showing-results.md#metric);
+  - the `cell_widgets` and `cell_styles` of a [table](../widgets/tables.md#a-table-of-records). A
+    study saves a table's `selection_mode`, and for a `TableView` its `sortable_columns` and
+    `filterable_columns`: Open leaves out the selection, the sort and the filters that no longer fit
+    them (see [Versions of the state](#versions-of-the-state)). A table of records takes these
+    columns from its `columns`, not from the study.
 
   The `header_groups` and `row_headers` of a table are `UI_TEXT`: New sets them back.
 - **What the app shows now:** the `value` and `maximum` of a
-  [progress bar](widgets.md#progress-bar), the `badge` of a [tab](organizing-the-window.md#tabs)
-  or of a [page](organizing-the-window.md#pages), and a `NotificationBar` that the app adds to a
+  [progress bar](../widgets/basic-widgets.md#progress-bar), the `badge` of a
+  [tab](../widgets/organizing-the-window.md#tabs) or of a
+  [page](../widgets/organizing-the-window.md#pages), and a `NotificationBar` that the app adds to a
   view of its own. They are `UI_TEXT`: Open keeps them, and New sets them back, except a page's
   badge, which New keeps. For the main view's notification, see
   [Notifications](main-view.md#notifications).
 - **What a task sets:** whether the views of
   [`Task.disables` and `Task.cancel_with`](threads.md#disable-views-while-a-task-runs) are
-  enabled. A [`DownloadView`](download.md) with `in_job` or `enabled_if` is such a
+  enabled. A [`DownloadView`](../widgets/download.md) with `in_job` or `enabled_if` is such a
   view. New and Open end the run, and the task sets them again. A study saves the `is_enabled` of
   the other views. Whether the views of [`Task.show_state`](threads.md#show-a-tasks-state) are
   visible is saved, but a change of it is no unsaved change.
-- **The `icon` of a [tree node](widgets.md#tree):** a study holds the nodes, but not their
-  icons. Open replaces the nodes, so they show no icon. Set the icons again in a callback of
-  `loaded`. New sets the nodes back, with their icons.
+- **The `icon` of a [tree node](../widgets/basic-widgets.md#tree):** a study holds the nodes, but
+  not their icons. Open replaces the nodes, so they show no icon. Set the icons again in a callback
+  of `loaded`. New sets the nodes back, with their icons.
 - **What the app gives again:** the source and the rows of a
-  [large table](tables.md#a-large-table), and the views of a
-  [list of views](organizing-the-window.md#a-list-of-views), which belong to the model.
+  [large table](../widgets/tables.md#a-large-table), and the views of a
+  [list of views](../widgets/organizing-the-window.md#a-list-of-views), which belong to the model.
 - **The language** shown, which the main view or `--language` sets.
 - **The message of the [status bar](main-view.md#the-status-bar),** a passing message: New and Open
   clear it.
@@ -91,21 +92,21 @@ A session keeps some of what a study leaves out, as it's saved and opened again:
 
 - **Where the user is:** the tab shown, the sizes of the panes, whether the sidebar is retracted
   and an expander open, the text typed in the search of a check list or a multi-combobox, a
-  chart's `region` and `drag_mode`, and the files of an [upload view](file-upload.md).
+  chart's `region` and `drag_mode`, and the files of an [upload view](../widgets/file-upload.md).
   These fields are tagged `SESSION`, with `OMIT`. The session sets them after `loaded`: the
   user's place wins over what a callback of `loaded` sets.
 - **What the app shows now:** the progress bars, and the badges of tabs and pages. These fields
   are tagged `SESSION`, with `UI_TEXT`. The session sets them before `loaded`: a callback of
   `loaded` that shows them again from the data, which may have changed meanwhile, wins.
-- **The text of a [console](text-editor-and-console.md#console),** with its colors.
+- **The text of a [console](../widgets/text-editor-and-console.md#console),** with its colors.
 
-It keeps no notification, which would come back without the timer that removes it, and none of
-the app's setup, which the app's code gives again: a change of the code shows at the next
-reload. It keeps nothing in the views of a
-[list of views](organizing-the-window.md#a-list-of-views). Tag a field of your own views for
-where the user is rather than their data:
-`attrs.field(default=0, metadata={OMIT: True, SESSION: True})`. For what the app shows now, such
-as a count of its own: `attrs.field(default=0, metadata={UI_TEXT: True, SESSION: True})`.
+It keeps no notification, which would come back without the timer that removes it, and none of the
+app's setup, which the app's code gives again: a change of the code shows at the next reload. It
+keeps nothing in the views of a
+[list of views](../widgets/organizing-the-window.md#a-list-of-views). Tag a field of your own views
+for where the user is rather than their data:
+`attrs.field(default=0, metadata={OMIT: True, SESSION: True})`. For what the app shows now, such as
+a count of its own: `attrs.field(default=0, metadata={UI_TEXT: True, SESSION: True})`.
 
 ## React to New, Open and a restore
 

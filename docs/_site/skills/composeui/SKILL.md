@@ -101,8 +101,9 @@ feature. An app often builds by hand what a view already does, such as a navigat
    docstring and the signature of a candidate with `help(...)`. A name outside `__all__`
    can change in any release.
 3. **Read the documentation of the need.** The widget catalog lists each view and its
-   backends, the user guide has a section per feature, and the examples guide has complete
-   apps. The site documents `main`: for an older release, trust the installed docstrings.
+   backends. The user guide has a section per
+   other feature, and the examples guide has complete apps. The site documents `main`: for an
+   older release, trust the installed docstrings.
 4. **Try a minimal example** of the candidate on the backends that the app uses, before you
    build around it or write a workaround. Run each code example before you answer with it.
 
@@ -244,7 +245,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   file too large to make first, it returns a `StreamContent(write)`: read the views in `content`,
   and give `write` only those values, as it runs later on its own thread. A test without a
   backend reads the files given in `main_view.downloads`.
-  See https://ehmoussi.github.io/composeui/user-guide/download.html
+  See https://ehmoussi.github.io/composeui/widgets/download.html
 - **Pick a file on the server with `server_roots`** when the app needs the file where it is,
   not a copy: on the web, a file path input otherwise uploads a copy. The web lists only
   the files in those folders, and `path` is `None` for a path typed outside them: read
@@ -260,23 +261,23 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   copying the session's copy before it goes: give it to the file path input, or to
   `CellWidget.file_path(...)`. The web then saves the upload there, under a free name, and never
   deletes it.
-  See https://ehmoussi.github.io/composeui/user-guide/file-and-folder-paths.html#files-on-the-server
+  See https://ehmoussi.github.io/composeui/widgets/file-and-folder-paths.html#files-on-the-server
 - **Read a relative path from the study's folder with `base_folder`**, not the process's
   working folder: `path` reads the text from it, and a path picked inside it stays relative.
-  See https://ehmoussi.github.io/composeui/user-guide/file-and-folder-paths.html#relative-paths
+  See https://ehmoussi.github.io/composeui/widgets/file-and-folder-paths.html#relative-paths
 - **Pick a path by the row's kind with `CellWidget.path_by(kind_column, editors)`**, when
   one column holds files to read, folders, and files to write: `editors` maps the kind
   column's text to `CellWidget.file_path`, `folder_path`, or `save_path`, and the cell's
   widget follows the kind the user picks. Read a cell's path with
   `table.cell_widget(row, column).path(text)`.
-  See https://ehmoussi.github.io/composeui/user-guide/tables.html#paths-by-the-row-s-kind
+  See https://ehmoussi.github.io/composeui/widgets/tables.html#paths-by-the-row-s-kind
 - **Give each row its own cell widget by overriding `cell_widget(row, column)`** on a
   `TableView` subclass, when no cell of the row tells which. Set what it reads before `rows`.
-  See https://ehmoussi.github.io/composeui/user-guide/tables.html#a-widget-per-row
+  See https://ehmoussi.github.io/composeui/widgets/tables.html#a-widget-per-row
 - **Give a link cell a query of values that no column shows by overriding
   `link_query(row, column)`**, such as a record's field or the study's id. Assign `records`
   again when a value that it reads changes alone.
-  See https://ehmoussi.github.io/composeui/user-guide/tables.html#a-link-s-query-from-the-record
+  See https://ehmoussi.github.io/composeui/widgets/tables.html#a-link-s-query-from-the-record
 - **Give `allowed=AllowedUrls(hosts={...})` to `fill_from_url` for a URL from a user.** Without it,
   the import trusts the URL: any host, any redirect, and local files.
 - **Import a Parquet file with `fill_from_frame(table, frame)`**, from
@@ -287,7 +288,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   in a save path input is never asked about by its picker. `write_file` asks before
   replacing a file that exists, once per file, then calls `write(path)`. Bind the data when
   the user saves: `functools.partial(write, data=...)`.
-  See https://ehmoussi.github.io/composeui/user-guide/organizing-the-window.html#replacing-a-file
+  See https://ehmoussi.github.io/composeui/widgets/organizing-the-window.html#replacing-a-file
 - **Keep the state saveable.** `MainView.save_state` writes the views' fields with `cattrs`, which
   handles `datetime.date` and `datetime.datetime` as ISO 8601 text. A new field must be
   serializable, or carry the `OMIT` metadata. The app's setup, such as a shortcut or a number
@@ -390,7 +391,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   https://ehmoussi.github.io/composeui/user-guide/csv-import.html
 - **Show many rows in a `SourceTableView`,** on a `ListSource`, a `SqliteSource` (`table.source()`
   for a CSV table), or a `DataFrameSource`. Set a source's new `frame` on the main thread.
-  See https://ehmoussi.github.io/composeui/user-guide/tables.html#a-large-table
+  See https://ehmoussi.github.io/composeui/widgets/tables.html#a-large-table
 - **Give a chart's axes as `Axis` objects:** `ChartView(x=Axis("Time", unit="s"),
   y=Axis(scale=Scale.LOG))`. An `Axis` does not change: set a new one, such as
   `chart.y = attrs.evolve(chart.y, scale=Scale.LOG)`. A study does not save the axes.
@@ -424,13 +425,13 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   On Qt and the web, a toolbar over them has Zoom, Pan, Reset View and Save Image. Its buttons set
   `drag_mode` (`DragMode.ZOOM` or `DragMode.PAN`). `show_toolbar=False` hides it, also on a
   `PieChartView`, whose toolbar has Save Image alone.
-  See https://ehmoussi.github.io/composeui/user-guide/charts.html
+  See https://ehmoussi.github.io/composeui/widgets/charts.html
 - **Use `HeatmapView` for a grid of values colored by a `ColorScale`,** not a `ChartView`:
   `grid=HeatmapGrid(values, columns=[...], rows=[...])`, a row of values for each row label.
   The labels are names, or numbers in increasing order; `None` or NaN leaves a cell empty. Set
   a new `HeatmapGrid` to draw it again: a study does not save it. Its axes are linear, without
   bounds. `clicked` gives the indexes of the column and the row.
-  See https://ehmoussi.github.io/composeui/user-guide/charts.html#heatmaps
+  See https://ehmoussi.github.io/composeui/widgets/charts.html#heatmaps
 - **Build a dashboard's filters with `column_filter(cls, column, ...)`**, from
   `composeui.core.dashboard`, on a choice, a range slider or a date range. Fill them from the
   whole frame with `fill_filters(view, frame)` in one reactive method, and read the rows that they
@@ -442,14 +443,14 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `shapes` list of `LineShape`, `PolylineShape`, `PolygonShape`, `CircleShape`, `ArrowShape`,
   `DimensionShape`, and `TextShape` to redraw it. Its y axis goes up. Set `bounds` when a shape
   moves, so that the scale stays the same.
-  See https://ehmoussi.github.io/composeui/user-guide/showing-results.html#drawing
+  See https://ehmoussi.github.io/composeui/widgets/showing-results.html#drawing
 - **Use `MapView` for geographic points**, not `ChartView`: `MapPoint(latitude=...,
   longitude=...)`, or `MapMarker(..., value=..., radius=..., text=...)`. `color_scale` colors
   each `value`, and a legend shows the scale. `radius` is in pixels. `text` shows on hover, as
   plain text. `center=None` and `zoom=None` fit the points. The study saves the viewport, not
   the points: build them again from the model after a load. Textual shows no map. Follow
   OpenStreetMap's tile policy.
-  See https://ehmoussi.github.io/composeui/user-guide/maps.html
+  See https://ehmoussi.github.io/composeui/widgets/maps.html
 - **Use `MeshView` for a 3D mesh,** with the `mesh` extra (the `vtk` extra on Qt): assign a
   new `Mesh(points, cells, groups)` to change it; its arrays are read-only.
   `Mesh.from_meshlane` makes one of a meshlane or meshio mesh, such as a MED file that it
@@ -471,7 +472,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   saves the camera, `shown_groups`, `other_cells`, `shown_field`, `shown_component`,
   `deformation` and `deformation_scale`, not the mesh: build it
   again from the model after a load. Qt and the web draw it, Textual doesn't.
-  See https://ehmoussi.github.io/composeui/user-guide/meshes.html
+  See https://ehmoussi.github.io/composeui/widgets/meshes.html
 - **Mark user-visible text for translation** with `T("...")` or `self.tr("...")`
   (`cui.T`). Join translated text with `join_text(separator, parts)`,
   not `str.join`, whose result stays in its language.
@@ -489,13 +490,13 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   answers. `dialog.forget()` closes it without calling either.
 - **Type a form dialog:** subclass `TypedFormDialogView[YourForm]` with
   `form: YourForm = cui.child(YourForm)`. See
-  https://ehmoussi.github.io/composeui/user-guide/organizing-the-window.html#form-dialogs
+  https://ehmoussi.github.io/composeui/widgets/organizing-the-window.html#form-dialogs
 - **Use a content dialog for a dialog that is not a form**, such as a table to pick from:
   subclass `ContentDialogView[YourView]` with `content: YourView = cui.child(YourView)`.
   The app sets `is_accept_enabled`. To keep the dialog open on OK, override `accept()` and
   call `super().accept()` only to close it. For a view to read only, set
   `kind=DialogKind.MESSAGE` (OK alone, Escape accepts) and `accept_text="Close"`. See
-  https://ehmoussi.github.io/composeui/user-guide/organizing-the-window.html#content-dialogs
+  https://ehmoussi.github.io/composeui/widgets/organizing-the-window.html#content-dialogs
 - **Give a dialog buttons of its own**, such as Apply, as `DialogButtonView` fields of a
   form or content dialog: a click leaves the dialog open unless `closes=True`, and waits for
   the checks unless `checks=False`. Check any view the dialog shows with
@@ -504,7 +505,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `with dialog.refusing("...{error}"):`, so that a model's refusal shows in the dialog and
   keeps it open. Tell the user of a success while the dialog is open with
   `dialog.show_message(...)`, not the status bar, which the dialog hides. See
-  https://ehmoussi.github.io/composeui/user-guide/organizing-the-window.html#buttons-and-checks-of-a-dialog
+  https://ehmoussi.github.io/composeui/widgets/organizing-the-window.html#buttons-and-checks-of-a-dialog
 - **Support Python 3.9 in view fields.** Write `Optional[int]` and `Union[int, str]`, not
   `int | None`, because `attrs` and `cattrs` evaluate the annotations at runtime. Start
   every module with `from __future__ import annotations`, and do not quote annotations.
@@ -518,7 +519,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
 
 ## Where to look
 
-- Which view to use: the widget catalog, https://ehmoussi.github.io/composeui/widgets.html
+- Which widget to use, and how: https://ehmoussi.github.io/composeui/widgets.html
 - Core concepts, views, layout, forms: the user guide,
   https://ehmoussi.github.io/composeui/user-guide.html
 - Complete apps to copy from: the examples guide,

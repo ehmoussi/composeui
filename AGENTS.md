@@ -1,10 +1,10 @@
 # AGENTS.md
 
-ComposeUI is a small, framework-agnostic MVVM layer for building UIs in Python. Views are
-typed `attrs` classes; a `Renderer` binds each view to a toolkit widget; `Signal` objects
-carry events between view, model and application code. See `README.md` for the overview and
-quickstart, `docs/user-guide/` for each feature, `docs/examples-guide.md` for the example apps, and
-`docs/technical-guide.md` for the architecture and development.
+ComposeUI is a small, framework-agnostic MVVM layer for building UIs in Python. Views are typed
+`attrs` classes; a `Renderer` binds each view to a toolkit widget; `Signal` objects carry events
+between view, model and application code. See `README.md` for the overview and quickstart,
+`docs/user-guide/` for each feature, `docs/widgets/` for each widget, `docs/examples-guide.md` for
+the example apps, and `docs/technical-guide.md` for the architecture and development.
 
 ## Setup
 
@@ -95,7 +95,7 @@ tests/           # pytest suite (pytest-qt, pytest-asyncio, Textual run_test pil
   textualcore/   # the Textual backend's tests, a module per family, as in _renderers/
   webcore/       # the web backend's tests, a module per family or per other webcore module
   contracts/     # the rules every backend follows, each test run on each backend
-docs/            # user guide, examples guide, technical guide; Sphinx site (conf.py, api/, _ext/)
+docs/            # user guide, widget pages, examples guide, technical guide; Sphinx site (conf.py, api/, _ext/)
 ```
 
 ## Architecture rules
@@ -263,7 +263,7 @@ docs/            # user guide, examples guide, technical guide; Sphinx site (con
   Add a name that apps use to it. The other names, also those the backends import, can
   change in any release. `composeui/__init__.py` gives the names of the modules that apps
   use, for `import composeui as cui`: a new such module goes there too
-  (`tests/test_package.py`). The user guide writes `cui.<name>`.
+  (`tests/test_package.py`). The user guide and the widget pages write `cui.<name>`.
 - The docs and new example apps declare a child view with `child(PipeForm)`, or
   `attrs.field(default=child(PipeForm), metadata=...)`, never with `Factory` or `factory=`, so
   that a reader learns one way. Keep `Factory` for a field that is not a view, such as a signal or
@@ -414,8 +414,10 @@ document owns what, and the checks.
 
 - **Change the docs in the commit that changes the behavior.** A change that users see gets
   a line under "Unreleased" in `CHANGELOG.md`, written as the `documentation-style` skill says
-  ("Write a changelog line"). A new view gets a section in its page of `docs/user-guide/` and
-  a class docstring, which the widget catalog shows. Add it to the summary of its page in
+  ("Write a changelog line"). A new view gets a section in its page of `docs/widgets/`, or of
+  `docs/user-guide/` when a page there owns its topic (the form and its basic fields, a layout, a
+  part of the main view, the language or theme menu), and a class docstring, which the widget
+  catalog shows. Add it to the summary of its page in
   `docs/_site/llms.txt`, to the list of larger views in "Building views" if it is one, and to
   "Design of the web backend" in the technical guide if its web renderer makes a decision that
   isn't obvious. In `ROADMAP.md`, delete its item. A new example gets its section, overview
@@ -424,7 +426,7 @@ document owns what, and the checks.
 - **Keep the path of a new user working:** the README's installation and quickstart, then the user
   guide's "Core concepts", "Building views", "Laying out views" and "Forms", then the pages for the
   reader's work, data or simulation, then "Where to start" in the examples guide. The README and
-  `docs/index.md` give the same pages of the user guide in the same order (`tests/test_docs.py`).
+  `docs/index.md` give the same pages in the same order (`tests/test_docs.py`).
   Introduce a name before an example uses it, or link to its section. When the quickstart changes,
   run `make screenshots EXAMPLES=quickstart`.
 - **Run every code example that you change.** Check each name against `composeui.__all__`, and

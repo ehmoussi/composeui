@@ -129,8 +129,8 @@ what ComposeUI tracks and what causes a run.
   changes. See [Saving and loading state](saving-and-loading-state.md).
 - **When views enter or leave.** Assigning a child view to a started view starts the child's
   methods. The same rule applies to items in a
-  [list of views](organizing-the-window.md#a-list-of-views). Removing a child or item stops
-  its methods.
+  [list of views](../widgets/organizing-the-window.md#a-list-of-views). Removing a child or item
+  stops its methods.
 - **When a subclass overrides a method.** An override without `@reactive` does not run
   automatically.
 

@@ -1,8 +1,8 @@
 # Text, number, and date fields
 
 These fields take what a one-line text field can't: a long text, a number, a value in the app's own
-format, a date, or a number picked with a handle. [Forms](forms.md#forms-and-their-fields) lists
-every field.
+format, a date, or a number picked with a handle.
+[Forms](../user-guide/forms.md#forms-and-their-fields) lists every field.
 
 ## Text area
 
@@ -23,7 +23,7 @@ The comment of [`src/examples/pipeform.py`](../../src/examples/pipeform.py) is a
 ## Integer input
 
 An `IntInputView` takes a whole number between its `minimum` and `maximum`, for example
-an hour of the day. Its [`unit`](forms.md#a-numbers-unit) shows at its right, such as
+an hour of the day. Its [`unit`](../user-guide/forms.md#a-numbers-unit) shows at its right, such as
 "h".
 
 | Qt | Textual | Web |
@@ -88,7 +88,7 @@ the field shows the text that `format` writes.
 
 When the user finishes editing, the field writes the value again with `format`: "4gb" becomes
 "4 GB". A text that `parse` can't read stays in the field, so the user sees what to fix. Check
-`value` with [a row's own check](forms.md#check-a-form), and `text` to tell an empty
+`value` with [a row's own check](../user-guide/forms.md#check-a-form), and `text` to tell an empty
 field from a text that the app can't read. The view has no `minimum` or `maximum`: check the
 range too.
 

@@ -1,4 +1,4 @@
-"""Take screenshots of interactive states shown in the user guide."""
+"""Take screenshots of interactive states shown in the user guide and the widget pages."""
 
 from __future__ import annotations
 
@@ -167,7 +167,7 @@ def _study_tree() -> views.TreeView:
 def _documented_examples(card: str) -> list[Example]:
     direct = {
         "form-feedback": ("building-views", "Building views", "PipeMainView"),
-        "label": ("widgets", "Label", "summary"),
+        "label": ("basic-widgets", "Label", "summary"),
         "file-drop-area": ("file-upload", "Files dropped on an area", "NewStudyView"),
         "download": ("download", "Download", "ResultsView"),
         "parsed-input": ("text-number-and-date-fields", "Text read by the app", "LimitsForm"),

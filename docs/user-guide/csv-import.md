@@ -87,7 +87,7 @@ finally:
   it, raise the database's `schema_version` and add a migration that creates the index (see
   [The database in a study](sqlite-model.md#the-database-in-a-study)).
 - **A source for a large table.** `model.study.readings.source()` gives a
-  [`SqliteSource`](tables.md#rows-in-sqlite) of the rows, for a `SourceTableView`.
+  [`SqliteSource`](../widgets/tables.md#rows-in-sqlite) of the rows, for a `SourceTableView`.
   - The types of its columns come from the row class, and their headers are the CSV
     headers.
   - `headers={"field": "Label", ...}` selects, orders, and labels the columns. An unknown
@@ -312,5 +312,5 @@ def read_parquet(readings: Readings, path: Path, job) -> None:
 
 `fill_rows` takes any iterable of rows, each a dictionary by CSV header. It follows the same rules.
 
-A frame can also stay a frame: [`DataFrameSource`](tables.md#rows-in-a-dataframe) shows it in a
-large table without SQLite.
+A frame can also stay a frame: [`DataFrameSource`](../widgets/tables.md#rows-in-a-dataframe) shows
+it in a large table without SQLite.

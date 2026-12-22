@@ -1,10 +1,10 @@
 # User guide
 
-This guide shows how to build an app with ComposeUI. It explains each view and feature,
+This guide shows how to build an app with ComposeUI. It explains each feature,
 and what each backend shows. To install ComposeUI and write a first window, read the
-[README](../README.md) first. To see the features in complete apps, read the
-[examples guide](examples-guide.md). To compare the renderings of a view, see the
-[widget catalog](widgets.md). To change ComposeUI itself, read the
+[README](../README.md) first. To use a widget, from a button to a 3D mesh, read its page in
+[Widgets](widgets.md), which also has a catalog of screenshots. To see the features in complete
+apps, read the [examples guide](examples-guide.md). To change ComposeUI itself, read the
 [technical guide](technical-guide.md).
 
 An example that defines a main view is an app on its own. Save it in a file, and run it with
@@ -72,50 +72,6 @@ not in the package: run them from a clone of the repository (see
   - [A frame in a table](user-guide/dashboards.md#a-frame-in-a-table)
   - [A file from a user](user-guide/dashboards.md#a-file-from-a-user)
   - [Download a frame](user-guide/dashboards.md#download-a-frame)
-- [Basic widgets](user-guide/widgets.md)
-  - [Label](user-guide/widgets.md#label)
-  - [Buttons](user-guide/widgets.md#buttons)
-    - [A button with an icon](user-guide/widgets.md#a-button-with-an-icon)
-  - [Progress bar](user-guide/widgets.md#progress-bar)
-  - [Expander](user-guide/widgets.md#expander)
-  - [Tree](user-guide/widgets.md#tree)
-    - [Searching a tree](user-guide/widgets.md#searching-a-tree)
-  - [More widgets](user-guide/widgets.md#more-widgets)
-- [Text, number, and date fields](user-guide/text-number-and-date-fields.md)
-  - [Text area](user-guide/text-number-and-date-fields.md#text-area)
-  - [Integer input](user-guide/text-number-and-date-fields.md#integer-input)
-  - [Text read by the app](user-guide/text-number-and-date-fields.md#text-read-by-the-app)
-  - [Date input](user-guide/text-number-and-date-fields.md#date-input)
-    - [Date range](user-guide/text-number-and-date-fields.md#date-range)
-  - [Slider](user-guide/text-number-and-date-fields.md#slider)
-    - [Decimal slider](user-guide/text-number-and-date-fields.md#decimal-slider)
-    - [Range slider](user-guide/text-number-and-date-fields.md#range-slider)
-- [Choices](user-guide/choices.md)
-  - [Switch](user-guide/choices.md#switch)
-  - [Drop-down list with a search](user-guide/choices.md#drop-down-list-with-a-search)
-  - [Choices of several values](user-guide/choices.md#choices-of-several-values)
-- [Text editor and console](user-guide/text-editor-and-console.md)
-  - [Text editor](user-guide/text-editor-and-console.md#text-editor)
-  - [Console](user-guide/text-editor-and-console.md#console)
-- [File and folder paths](user-guide/file-and-folder-paths.md)
-  - [File path input](user-guide/file-and-folder-paths.md#file-path-input)
-    - [Files on the server](user-guide/file-and-folder-paths.md#files-on-the-server)
-    - [Relative paths](user-guide/file-and-folder-paths.md#relative-paths)
-    - [Typed text rewritten](user-guide/file-and-folder-paths.md#typed-text-rewritten)
-  - [Folder path input](user-guide/file-and-folder-paths.md#folder-path-input)
-  - [Save path input](user-guide/file-and-folder-paths.md#save-path-input)
-- [File upload](user-guide/file-upload.md)
-  - [Several files at once](user-guide/file-upload.md#several-files-at-once)
-  - [Files dropped on an area](user-guide/file-upload.md#files-dropped-on-an-area)
-  - [When the copy is deleted](user-guide/file-upload.md#when-the-copy-is-deleted)
-- [Download](user-guide/download.md)
-  - [Large files](user-guide/download.md#large-files)
-- [Showing results](user-guide/showing-results.md)
-  - [Metric](user-guide/showing-results.md#metric)
-  - [Log message](user-guide/showing-results.md#log-message)
-  - [Markdown](user-guide/showing-results.md#markdown)
-  - [Image](user-guide/showing-results.md#image)
-  - [Drawing](user-guide/showing-results.md#drawing)
 - [The main view](user-guide/main-view.md)
   - [The status bar](user-guide/main-view.md#the-status-bar)
   - [Status bar zones](user-guide/main-view.md#status-bar-zones)
@@ -124,82 +80,6 @@ not in the package: run them from a clone of the repository (see
   - [The app's icon](user-guide/main-view.md#the-apps-icon)
   - [Command-line options of your own](user-guide/main-view.md#command-line-options-of-your-own)
   - [The File menu and picking a file](user-guide/main-view.md#the-file-menu-and-picking-a-file)
-- [Organizing the window](user-guide/organizing-the-window.md)
-  - [Pages](user-guide/organizing-the-window.md#pages)
-    - [Links between pages](user-guide/organizing-the-window.md#links-between-pages)
-    - [Page width](user-guide/organizing-the-window.md#page-width)
-    - [Sections without a page card](user-guide/organizing-the-window.md#sections-without-a-page-card)
-    - [A badge on a page's entry](user-guide/organizing-the-window.md#a-badge-on-a-pages-entry)
-  - [Tabs](user-guide/organizing-the-window.md#tabs)
-  - [Resizable panes](user-guide/organizing-the-window.md#resizable-panes)
-    - [Panes one above the other](user-guide/organizing-the-window.md#panes-one-above-the-other)
-  - [A list of views](user-guide/organizing-the-window.md#a-list-of-views)
-  - [Menus](user-guide/organizing-the-window.md#menus)
-    - [A button with a menu](user-guide/organizing-the-window.md#a-button-with-a-menu)
-  - [Toolbars](user-guide/organizing-the-window.md#toolbars)
-  - [Ribbon](user-guide/organizing-the-window.md#ribbon)
-  - [Sidebar](user-guide/organizing-the-window.md#sidebar)
-    - [Pages in a side list](user-guide/organizing-the-window.md#pages-in-a-side-list)
-  - [Dialogs](user-guide/organizing-the-window.md#dialogs)
-    - [Form dialogs](user-guide/organizing-the-window.md#form-dialogs)
-    - [Content dialogs](user-guide/organizing-the-window.md#content-dialogs)
-    - [Buttons and checks of a dialog](user-guide/organizing-the-window.md#buttons-and-checks-of-a-dialog)
-    - [Replacing a file](user-guide/organizing-the-window.md#replacing-a-file)
-- [Tables](user-guide/tables.md)
-  - [A table of records](user-guide/tables.md#a-table-of-records)
-    - [Sorting and filtering](user-guide/tables.md#sorting-and-filtering)
-    - [A value shown as text](user-guide/tables.md#a-value-shown-as-text)
-    - [Widgets in cells](user-guide/tables.md#widgets-in-cells)
-    - [Paths by the row's kind](user-guide/tables.md#paths-by-the-rows-kind)
-    - [A widget per row](user-guide/tables.md#a-widget-per-row)
-    - [A link's query from the record](user-guide/tables.md#a-links-query-from-the-record)
-    - [Details under a row](user-guide/tables.md#details-under-a-row)
-    - [A menu on each row](user-guide/tables.md#a-menu-on-each-row)
-    - [How cells and headers look](user-guide/tables.md#how-cells-and-headers-look)
-    - [Running and queued cells](user-guide/tables.md#running-and-queued-cells)
-  - [A large table](user-guide/tables.md#a-large-table)
-    - [Sorting and filtering a large table](user-guide/tables.md#sorting-and-filtering-a-large-table)
-    - [Cells, selection, copy, and export](user-guide/tables.md#cells-selection-copy-and-export)
-    - [Rows in SQLite](user-guide/tables.md#rows-in-sqlite)
-    - [Editing a record of a large table](user-guide/tables.md#editing-a-record-of-a-large-table)
-    - [Rows in a dataframe](user-guide/tables.md#rows-in-a-dataframe)
-  - [Color scales](user-guide/tables.md#color-scales)
-    - [Colored columns](user-guide/tables.md#colored-columns)
-    - [A color legend](user-guide/tables.md#a-color-legend)
-- [Charts](user-guide/charts.md)
-  - [Kinds of chart](user-guide/charts.md#kinds-of-chart)
-    - [Stacked bars](user-guide/charts.md#stacked-bars)
-    - [Horizontal bars](user-guide/charts.md#horizontal-bars)
-    - [Histograms](user-guide/charts.md#histograms)
-  - [Axes](user-guide/charts.md#axes)
-    - [Axis bounds](user-guide/charts.md#axis-bounds)
-    - [Dates and times](user-guide/charts.md#dates-and-times)
-    - [A second y axis](user-guide/charts.md#a-second-y-axis)
-  - [Reference lines](user-guide/charts.md#reference-lines)
-  - [Colors, fill, steps, and height](user-guide/charts.md#colors-fill-steps-and-height)
-  - [What each backend draws](user-guide/charts.md#what-each-backend-draws)
-  - [The part shown](user-guide/charts.md#the-part-shown)
-  - [The toolbar](user-guide/charts.md#the-toolbar)
-  - [Hide series](user-guide/charts.md#hide-series)
-  - [Clicks on a chart](user-guide/charts.md#clicks-on-a-chart)
-  - [Select an x range](user-guide/charts.md#select-an-x-range)
-  - [Pie charts](user-guide/charts.md#pie-charts)
-  - [Heatmaps](user-guide/charts.md#heatmaps)
-  - [Report images](user-guide/charts.md#report-images)
-- [Maps](user-guide/maps.md)
-  - [Coordinates, points, and viewport](user-guide/maps.md#coordinates-points-and-viewport)
-  - [Points that carry data](user-guide/maps.md#points-that-carry-data)
-  - [Tiles and network access](user-guide/maps.md#tiles-and-network-access)
-  - [What each backend draws](user-guide/maps.md#what-each-backend-draws)
-- [Meshes](user-guide/meshes.md)
-  - [The mesh and its groups](user-guide/meshes.md#the-mesh-and-its-groups)
-  - [Meshes from other libraries](user-guide/meshes.md#meshes-from-other-libraries)
-  - [Camera, groups, and edges](user-guide/meshes.md#camera-groups-and-edges)
-  - [Fields](user-guide/meshes.md#fields)
-    - [Values at the corners of each cell](user-guide/meshes.md#values-at-the-corners-of-each-cell)
-  - [Deformation](user-guide/meshes.md#deformation)
-  - [The image of the view](user-guide/meshes.md#the-image-of-the-view)
-  - [What each backend draws](user-guide/meshes.md#what-each-backend-draws)
 - [Running work in threads](user-guide/threads.md)
   - [Job or task: which should you use?](user-guide/threads.md#job-or-task-which-should-you-use)
   - [Independent exports with jobs](user-guide/threads.md#independent-exports-with-jobs)
@@ -289,20 +169,7 @@ user-guide/laying-out-views
 user-guide/forms
 user-guide/reactive-methods
 user-guide/dashboards
-user-guide/widgets
-user-guide/text-number-and-date-fields
-user-guide/choices
-user-guide/text-editor-and-console
-user-guide/file-and-folder-paths
-user-guide/file-upload
-user-guide/download
-user-guide/showing-results
 user-guide/main-view
-user-guide/organizing-the-window
-user-guide/tables
-user-guide/charts
-user-guide/maps
-user-guide/meshes
 user-guide/threads
 user-guide/saving-and-loading-state
 user-guide/sqlite-model

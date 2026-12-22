@@ -2,7 +2,7 @@
 
 These fields choose among values: an option on or off, one choice of a long list, or several. For a
 short list, see the drop-down list and the radio buttons of
-[Forms](forms.md#forms-and-their-fields).
+[Forms](../user-guide/forms.md#forms-and-their-fields).
 
 ## Switch
 
@@ -79,14 +79,14 @@ assert form.group.shown.options[0] == ("GROUP_00012", "GROUP_00012")
   ("{count} more: refine the search"). `shown` gives the choices that the open list shows and
   that line, `""` for none.
 - **The choice.** `value` and `value_changed` work as for a list without a search (see
-  [Forms and their fields](forms.md#forms-and-their-fields)). A click on a choice, or
+  [Forms and their fields](../user-guide/forms.md#forms-and-their-fields)). A click on a choice, or
   Enter, picks it and closes the list. Before an arrow key, Enter picks the current choice if the
   list shows it, else the first one. Enter counts all the text typed, also on the web, where the
   list can still show the choices of an older text. The line of how many more is not a choice.
-- **The search.** `search` holds the text of the search field. Code can set it too. A study does
-  not save it, but a session keeps it (see
-  [What a session keeps](saving-and-loading-state.md#what-a-session-keeps)). `search_text` is the
-  field's placeholder ("Search").
+- **The search.** `search` holds the text of the search field. Code can set it too. A study does not
+  save it, but a session keeps it (see
+  [What a session keeps](../user-guide/saving-and-loading-state.md#what-a-session-keeps)).
+  `search_text` is the field's placeholder ("Search").
 - **The opening.** `opened` reports each time the user opens the list. Use it for an app that
   checks its choices only then, such as whether each machine answers. The callback can change
   `values` while the list is open: the list shows the new ones. Only a list with a search
@@ -136,26 +136,26 @@ assert filters.hours.selected == [9, 12, 19]
 ```
 
 - **The choice.** `values` maps each label to its value, as for a
-  [choice of one](forms.md#forms-and-their-fields). `selected` holds the values chosen,
-  in the order of `values`, each once. A value that is not one of `values` raises `ValueError`.
-  New `values` drop the selected values that they no longer hold. `selected_changed` reports the
-  user's changes.
+  [choice of one](../user-guide/forms.md#forms-and-their-fields). `selected` holds the values
+  chosen, in the order of `values`, each once. A value that is not one of `values` raises
+  `ValueError`. New `values` drop the selected values that they no longer hold. `selected_changed`
+  reports the user's changes.
 - **The check-all box.** It checks or unchecks all the choices shown. It shows partly checked
   while only some of them are checked, and a click then checks them all. Set `has_check_all` to
   `False` to hide it. `check_all(is_checked=...)` does the same from code.
 - **The search.** With `has_search`, a search field shows only the choices whose label holds its
   text, in any case. The check-all box then acts on the choices shown only. A study doesn't
   save the search, but a session keeps it (see
-  [What a session keeps](saving-and-loading-state.md#what-a-session-keeps)).
+  [What a session keeps](../user-guide/saving-and-loading-state.md#what-a-session-keeps)).
 - **What the closed list shows.** A multi-combobox shows its `summary`: the label of the choice,
   `check_all_text` ("All") while all are chosen, `count_text` ("{count} selected") for several,
   and `empty_text` ("None") for none.
 - **In a study.** A study saves `selected` by the keys of the values, as it saves a choice of one.
   Open leaves out a value that is gone, and warns of it (see
-  [Versions of the state](saving-and-loading-state.md#versions-of-the-state)).
+  [Versions of the state](../user-guide/saving-and-loading-state.md#versions-of-the-state)).
 - **In a row.** A check list's choices are one above the other. With
   `orientation=Orientation.HORIZONTAL`, they are side by side (see
-  [Choices in a row or a column](forms.md#choices-in-a-row-or-a-column)).
+  [Choices in a row or a column](../user-guide/forms.md#choices-in-a-row-or-a-column)).
 
 Each has its row view: `FormCheckListView` and `FormMultiComboBoxView`.
 

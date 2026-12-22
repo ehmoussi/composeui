@@ -105,7 +105,7 @@ mesh-test:
 browser-test:
 	uv run --group browser pytest tests/test_browser.py -m browser -p no:pytest-qt
 
-# the documentation site (Sphinx + MyST): the guides, the widget catalog and the API
+# the documentation site (Sphinx + MyST): the guides, the widget pages and catalog, and the API
 # reference, in docs/_build/html; any warning fails it. The API reference imports every
 # backend's application module: run `uv sync --group docs --all-extras` first.
 .PHONY: docs

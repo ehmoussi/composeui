@@ -8,7 +8,7 @@ A subclass of `MainView` is the app. Its class variables configure it:
   [The File menu and picking a file](#the-file-menu-and-picking-a-file)).
 - **`app_icon`** is the icon of the app (see [The app's icon](#the-apps-icon)).
 - **`width`** sets the default width of the web content, also in an app without pages
-  (see [Page width](organizing-the-window.md#page-width)). Qt and Textual ignore it.
+  (see [Page width](../widgets/organizing-the-window.md#page-width)). Qt and Textual ignore it.
 - **`translations_dir`** is the folder of its catalogs (see
   [Translating the app](translation.md)).
 
@@ -53,7 +53,7 @@ the web, the page clears the message itself after its timeout.
 A zone is a view that stays in the status bar, on the right of the message: the state of the app,
 the date of the last run, or the progress of a computation. The view fields of a `StatusZones`
 are the zones, in the order of the fields. Make it a field of the main view, as a
-[`ToolBar`](organizing-the-window.md#toolbars):
+[`ToolBar`](../widgets/organizing-the-window.md#toolbars):
 
 ```python
 import composeui as cui
@@ -275,6 +275,6 @@ study). `extensions` names the types that it offers, for example
 `{"Markdown": (".md",)}`. `file_picked` emits the path of the file. On the web, the browser
 uploads the file. The path is then a copy, which is deleted once the callbacks have run.
 
-[`src/examples/markdownviewer.py`](../../src/examples/markdownviewer.py) has no File menu. It
-opens Markdown files with a [file path input](file-and-folder-paths.md#file-path-input) instead of a
-`PickFileAction`.
+[`src/examples/markdownviewer.py`](../../src/examples/markdownviewer.py) has no File menu. It opens
+Markdown files with a [file path input](../widgets/file-and-folder-paths.md#file-path-input) instead
+of a `PickFileAction`.

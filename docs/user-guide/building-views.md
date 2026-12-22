@@ -116,7 +116,7 @@ A field that is not a view, such as a signal of your own or a list, takes `Facto
 `names: list[str] = Factory(list)`. [Structure an app](#structure-an-app) shows one for a signal.
 
 A subclass gives a field of its base another default by declaring the field again, such as
-a table's [`row_menu`](tables.md#a-menu-on-each-row):
+a table's [`row_menu`](../widgets/tables.md#a-menu-on-each-row):
 `row_menu: Optional[cui.Menu] = cui.child(StudyMenu)`. The field keeps the checks, hooks, converter,
 and tags of the base's field, such as the [`OMIT`](saving-and-loading-state.md#what-a-session-keeps)
 tag, or a hook that freezes the field once the view is built:
@@ -171,20 +171,21 @@ blocks, such as `InputMixin`, `FloatInputMixin`, `CheckBoxMixin`, and `TableMixi
 
 Larger views have sections of their own:
 
-- `PageView` and `Router` for an app split into [pages](organizing-the-window.md#pages).
-- `TabView` for [tabs](organizing-the-window.md#tabs).
-- `SplitterView` for [resizable panes](organizing-the-window.md#resizable-panes).
-- `ToolBar` for a [toolbar](organizing-the-window.md#toolbars), and `Ribbon` for a
-  [ribbon](organizing-the-window.md#ribbon) of tabs.
-- `DialogView` for [dialogs](organizing-the-window.md#dialogs).
-- `SidebarView` for a [sidebar](organizing-the-window.md#sidebar).
-- `ListView` for [a list of views](organizing-the-window.md#a-list-of-views), and `Menu` for
-  [menus](organizing-the-window.md#menus).
-- `TableView`, `RecordTableView`, and `SourceTableView` for [tables](tables.md).
-- `ChartView` for [charts](charts.md), `PieChartView` for [pie charts](charts.md#pie-charts),
-  `HeatmapView` for [heatmaps](charts.md#heatmaps), `MapView` for [maps](maps.md), and
-  `MeshView` for [3D meshes](meshes.md).
-- `DrawingView` for a [diagram of shapes](showing-results.md#drawing).
+- `PageView` and `Router` for an app split into [pages](../widgets/organizing-the-window.md#pages).
+- `TabView` for [tabs](../widgets/organizing-the-window.md#tabs).
+- `SplitterView` for [resizable panes](../widgets/organizing-the-window.md#resizable-panes).
+- `ToolBar` for a [toolbar](../widgets/organizing-the-window.md#toolbars), and `Ribbon` for a
+  [ribbon](../widgets/organizing-the-window.md#ribbon) of tabs.
+- `DialogView` for [dialogs](../widgets/organizing-the-window.md#dialogs).
+- `SidebarView` for a [sidebar](../widgets/organizing-the-window.md#sidebar).
+- `ListView` for [a list of views](../widgets/organizing-the-window.md#a-list-of-views), and `Menu`
+  for [menus](../widgets/organizing-the-window.md#menus).
+- `TableView`, `RecordTableView`, and `SourceTableView` for [tables](../widgets/tables.md).
+- `ChartView` for [charts](../widgets/charts.md), `PieChartView` for
+  [pie charts](../widgets/charts.md#pie-charts), `HeatmapView` for
+  [heatmaps](../widgets/charts.md#heatmaps), `MapView` for [maps](../widgets/maps.md), and
+  `MeshView` for [3D meshes](../widgets/meshes.md).
+- `DrawingView` for a [diagram of shapes](../widgets/showing-results.md#drawing).
 
 ## Structure an app
 

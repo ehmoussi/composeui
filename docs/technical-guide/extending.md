@@ -91,7 +91,9 @@ ComposeUI adds a widget.
    in [`tests/qtcore/test_content.py`](../../tests/qtcore/test_content.py) checks that changing
    the view updates the widget. A rule that every backend follows, such as "a field reports the
    user's text, not the text code sets", goes once in `tests/contracts/` instead.
-4. Document the widget in the [user guide](../user-guide.md), with a line under "Unreleased"
+4. Document the widget in its page of [Widgets](../widgets.md), or of the
+   [user guide](../user-guide.md) when a page there owns its topic: the form and its basic fields,
+   a layout, a part of the main view, the language or theme menu. Add a line under "Unreleased"
    in [`CHANGELOG.md`](../../CHANGELOG.md), and add it to the summary of its page in
    `docs/_site/llms.txt`. Delete its item in [`ROADMAP.md`](../../ROADMAP.md). When an example
    app uses the widget, update the [examples guide](../examples-guide.md) too.
@@ -168,8 +170,9 @@ The backends then find the view's renderer:
    fixture of `tests/contracts/conftest.py`, with its name in `params`. See
    [Where a test goes](development.md#where-a-test-goes).
 5. Add the backend and its extra to the "Backends" table of the
-   [user guide](../user-guide/running-the-app.md#backends). In each feature section of the user
-   guide, say what the new backend shows, as the section does for Qt, Textual, and the web.
+   [user guide](../user-guide/running-the-app.md#backends). In each section of the user guide and
+   the widget pages, say what the new backend shows, as the section does for Qt, Textual, and the
+   web.
 
 The views (`core/view.py` and `core/_views/`) should not need changes. `run` reads the `--backend`
 choices from `RendererType`, so the new backend is one of them.

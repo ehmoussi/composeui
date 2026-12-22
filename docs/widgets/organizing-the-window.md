@@ -2,7 +2,7 @@
 
 These views organize the window: pages, tabs, panes, a list of views, menus, buttons with a
 menu, toolbars, a sidebar, and dialogs. To place views in rows, columns, and grids, see
-[Laying out views](laying-out-views.md).
+[Laying out views](../user-guide/laying-out-views.md).
 
 ## Pages
 
@@ -57,8 +57,8 @@ class AppMainView(cui.MainView):
 A click on a toolbar entry triggers the page's `action`, which shows the page. Code does the
 same with `pages.navigate("results")`, and reacts to it through `pages.route_changed`.
 
-The page shown is navigation, not [study](core-concepts.md#studies) data: saving, opening, and New
-leave it alone.
+The page shown is navigation, not [study](../user-guide/core-concepts.md#studies) data: saving,
+opening, and New leave it alone.
 
 Qt docks the toolbar as a `QToolBar`. Textual shows a row of buttons at the top. The web puts the
 toolbar in the page header, with a web address per page. Each page shown goes in the browser's
@@ -157,14 +157,13 @@ opening, and New leave it alone. A table's cell can be a link too (see
 [Widgets in cells](tables.md#widgets-in-cells)), with a query of values that the table doesn't
 show (see [A link's query from the record](tables.md#a-links-query-from-the-record)).
 
-On the web, a link has its page's address, such as `/run?run=42`. A click shows the page in the
-tab, and puts the address in the browser's history. A middle click, or a click with Ctrl, opens
-the address in a new tab. The address shows the page with its query in the new tab. Give each tab
-a session of its own with `WebSettings(session_per_tab=True)` (see
-[A session per tab](running-the-app.md#a-session-per-tab)): without it, the new tab shares the
-first tab's session, and the first tab no longer shows what its session shows. Qt shows a
-`QLabel` with a link, and Textual underlined text: a click, or Enter, shows the page in the
-window.
+On the web, a link has its page's address, such as `/run?run=42`. A click shows the page in the tab,
+and puts the address in the browser's history. A middle click, or a click with Ctrl, opens the
+address in a new tab. The address shows the page with its query in the new tab. Give each tab a
+session of its own with `WebSettings(session_per_tab=True)` (see
+[A session per tab](../user-guide/running-the-app.md#a-session-per-tab)): without it, the new tab
+shares the first tab's session, and the first tab no longer shows what its session shows. Qt shows a
+`QLabel` with a link, and Textual underlined text: a click, or Enter, shows the page in the window.
 
 Any site can link to an address of the app, with any query. Check each value of the query that
 the page reads, such as a run that does not exist, and only show what it names. Never delete
@@ -227,9 +226,9 @@ On Qt and Textual, the window sets the width, and `width` changes nothing.
 ### Sections without a page card
 
 On the web, the content of each page is in a card: on the page's surface, a margin around the
-content. A page whose sections are cards of their own, such as a home page, sets
-`has_card = False`. Its content then goes to the edges of the page's column, and each section
-with `Frame(card=True)` is a card (see [Frame a layout](laying-out-views.md#frame-a-layout)):
+content. A page whose sections are cards of their own, such as a home page, sets `has_card = False`.
+Its content then goes to the edges of the page's column, and each section with `Frame(card=True)` is
+a card (see [Frame a layout](../user-guide/laying-out-views.md#frame-a-layout)):
 
 ```python
 import composeui as cui
@@ -274,7 +273,7 @@ The page's entry is its `action`, a `PageAction`: the `ActionView` that also hol
 shows on the page's entry also before the page is shown for the first time. The app sets it,
 and it is never translated. It shows what the app counts now, not study data: saving, opening,
 and New leave it alone. A session keeps it (see
-[What a session keeps](saving-and-loading-state.md#what-a-session-keeps)).
+[What a session keeps](../user-guide/saving-and-loading-state.md#what-a-session-keeps)).
 
 Qt shows it in a gray rounded label after the entry's button, as on a tab. Textual shows it in
 reverse colors, and the web in a small rounded badge.
@@ -318,7 +317,7 @@ The view starts on the first tab. Code shows another tab with `current_index`, c
 0. `current_tab` is the tab shown. `current_changed` reports the user's picks.
 
 - **Not study data.** The tab shown is navigation, as for pages. The
-  [session](saving-and-loading-state.md#what-a-session-keeps) keeps it.
+  [session](../user-guide/saving-and-loading-state.md#what-a-session-keeps) keeps it.
 - **Hidden and disabled tabs.** A hidden tab page hides its tab. The user cannot pick a disabled
   tab page.
 - **Not [pages](#pages).** Tabs live inside a page or a form, and have no address of their own.
@@ -382,7 +381,7 @@ them once the user drops the border. It never reports them when code sets `sizes
 
 - A pane never shrinks to nothing. A hidden pane leaves its width to the other panes.
 - The width of the panes is layout, not study data: a study never saves, loads, or resets it.
-  The [session](saving-and-loading-state.md#what-a-session-keeps) keeps it.
+  The [session](../user-guide/saving-and-loading-state.md#what-a-session-keeps) keeps it.
 
 Qt shows a `QSplitter`. Textual shows a row of panes with a `│` border between two panes.
 The web shows an ARIA window splitter. Side by side, each pane is at least 12rem wide, so
@@ -566,10 +565,10 @@ entry with a `shortcut` is a key binding, which the footer lists. On Textual, th
 cannot reach an entry without a shortcut.
 
 The File menu is built in (see
-[The File menu and picking a file](main-view.md#the-file-menu-and-picking-a-file)), and a
-[`LanguageMenu`](translation.md) lets the user switch languages, and a
-[`ThemeMenu`](running-the-app.md#let-the-user-pick-light-or-dark) between light and dark. In
-[`src/examples/pipeform.py`](../../src/examples/pipeform.py), the Pipe menu resets the
+[The File menu and picking a file](../user-guide/main-view.md#the-file-menu-and-picking-a-file)),
+and a [`LanguageMenu`](../user-guide/translation.md) lets the user switch languages, and a
+[`ThemeMenu`](../user-guide/running-the-app.md#let-the-user-pick-light-or-dark) between light and
+dark. In [`src/examples/pipeform.py`](../../src/examples/pipeform.py), the Pipe menu resets the
 dimensions.
 
 ### A button with a menu
@@ -656,7 +655,7 @@ buttons of a router. The web puts its buttons in the page header, before the men
 
 The `icon` of an action is the path of an image file. Qt and the web show it, and a
 terminal shows the text. On the web, an SVG icon takes the color of the text (see
-[How the web differs from a window](running-the-app.md#how-the-web-differs-from-a-window)). The
+[How the web differs from a window](../user-guide/running-the-app.md#how-the-web-differs-from-a-window)). The
 app's code sets an icon, so an icon is not study data: it is never saved, loaded, or reset.
 
 ## Ribbon
@@ -830,7 +829,7 @@ The user retracts the sidebar and expands it again with a button that `toggle_te
 
 Code does the same with `is_expanded`, and reacts to the user's toggles through `toggled`.
 Whether the sidebar is retracted is layout, not study data. The
-[session](saving-and-loading-state.md#what-a-session-keeps) keeps it.
+[session](../user-guide/saving-and-loading-state.md#what-a-session-keeps) keeps it.
 
 On a phone, the web shows the sidebar as a drawer over the page. The button in the header
 opens it. A tap beside it, or Escape, closes it.

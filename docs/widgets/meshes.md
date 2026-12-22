@@ -265,13 +265,13 @@ def show_result(view: cui.MeshView, path: str) -> None:
   VTK's `vtkCameraOrientationWidget`, whose minus dots are as bright as the plus ones, and the
   web an SVG over the canvas.
 - **Height.** `height` is in pixels, 400 by default.
-- **State.** The [study](core-concepts.md#studies) saves `camera`, `shown_groups`, `other_cells`,
-  `shown_field`, `shown_component`, `deformation` and `deformation_scale`. A saved `None`,
-  `CameraPreset` or `CameraSide` fits the mesh again. A version of ComposeUI before `CameraSide`
-  doesn't open a study that saved one. The study doesn't save `mesh`, `edges`, `edge_width`,
-  `edge_color`, `orientation_axes`, `height`, `field_range`, `color_scale`, `value_format`, the
-  title or the description. After a study opens, build the mesh again from the model. An app that
-  picks a scale for each field sets `color_scale` again too.
+- **State.** The [study](../user-guide/core-concepts.md#studies) saves `camera`, `shown_groups`,
+  `other_cells`, `shown_field`, `shown_component`, `deformation` and `deformation_scale`. A saved
+  `None`, `CameraPreset` or `CameraSide` fits the mesh again. A version of ComposeUI before
+  `CameraSide` doesn't open a study that saved one. The study doesn't save `mesh`, `edges`,
+  `edge_width`, `edge_color`, `orientation_axes`, `height`, `field_range`, `color_scale`,
+  `value_format`, the title or the description. After a study opens, build the mesh again from the
+  model. An app that picks a scale for each field sets `color_scale` again too.
 
 ## Fields
 
@@ -510,7 +510,7 @@ the other built-in text. A disabled view disables its button too.
 | ![The beam surface and its edges appear in a Qt mesh view](../images/widgets/MeshView-qt.png) | ![The browser draws the same beam with its edges](../images/widgets/MeshView-web.png) |
 
 To show a table of the groups instead on a backend without meshes, see
-[Adapt the views to the backend](running-the-app.md#adapt-the-views-to-the-backend).
+[Adapt the views to the backend](../user-guide/running-the-app.md#adapt-the-views-to-the-backend).
 
 The [Cantilever beam](../examples-guide.md#cantilever-beam) example,
 [`beam.py`](../../src/examples/beam.py), shows a beam's groups, its other cells, its fields and

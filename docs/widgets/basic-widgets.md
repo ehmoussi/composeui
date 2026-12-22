@@ -1,8 +1,7 @@
 # Basic widgets
 
 This page covers the smallest widgets: a label, a button, a progress bar, an expander, and a tree.
-[More widgets](#more-widgets) lists the pages of the fields, the files, and the results. The
-[widget catalog](../widgets.md) shows every view on each backend.
+[Widgets](../widgets.md) lists the pages of the other widgets, and shows every view on each backend.
 
 ## Label
 
@@ -53,8 +52,8 @@ Its `variant` (`ButtonVariant`) tells the actions apart:
 - **`SECONDARY`** is an action beside the main one.
 - **`DANGER`** is an action that destroys something, for example to remove rows.
 
-In a [`HorizontalView`](laying-out-views.md#rows-columns-and-grids), a button keeps the width of its
-text.
+In a [`HorizontalView`](../user-guide/laying-out-views.md#rows-columns-and-grids), a button keeps
+the width of its text.
 
 Qt shows a `QPushButton`: a primary button is the default button, and a danger button has
 red text. Textual and the web color the button by its variant.
@@ -85,7 +84,7 @@ class RowsView(cui.MainView):
 - **A file that can't be read shows the text,** also with `icon_only`.
 - **Textual shows the text,** as a terminal shows no image.
 - **The app's code sets the icon,** so `icon` and `icon_only` are not
-  [study](core-concepts.md#studies) data: they are never saved, loaded, or reset.
+  [study](../user-guide/core-concepts.md#studies) data: they are never saved, loaded, or reset.
 
 ## Progress bar
 
@@ -105,7 +104,7 @@ an idle web session keep them. To show what a study holds, such as the runs that
 Qt shows a `QProgressBar`, Textual a `ProgressBar`, and the web a `<progress>` bar.
 
 [`src/examples/taskview.py`](../../src/examples/taskview.py) follows tasks that run in
-[threads](threads.md) with a progress bar
+[threads](../user-guide/threads.md) with a progress bar
 (`uv run python -m examples.taskview`, or `--backend qt`, or `textual`).
 
 ## Expander
@@ -115,7 +114,7 @@ Edit and Delete buttons. The view fields of a subclass are its content, one abov
 other. They show only while `is_expanded` is true. The user clicks the `title` to expand
 or collapse the section (`toggled`). Whether it's expanded is layout: a study doesn't save it,
 and New and Open leave it as it is. A session keeps it (see
-[What a session keeps](saving-and-loading-state.md#what-a-session-keeps)).
+[What a session keeps](../user-guide/saving-and-loading-state.md#what-a-session-keeps)).
 
 ![The expanded Room details section reveals a sentence about the windows](../images/widgets/ExpanderView-web.png)
 
@@ -216,12 +215,12 @@ assert ("Building B",) not in site.found.shown
   neither `toggled` nor `selection_changed`. When the user empties the search, the tree shows
   the nodes expanded and selected as before. While the search lasts, the arrow of a node in
   `opened` does nothing, and a selected node that the search hides stays selected.
-- **The search.** `search` holds the text of the search field. Code can set it too. A study
-  does not save it, but a session keeps it (see
-  [What a session keeps](saving-and-loading-state.md#what-a-session-keeps)). The tree searches
-  once the user pauses typing, as a table does, or at once on Enter. A button in the field
-  empties it. Escape empties it too on Qt and Textual, and on the web in the browsers that clear
-  a search field on Escape, such as Chrome. `search_text` is the field's placeholder ("Search"), and
+- **The search.** `search` holds the text of the search field. Code can set it too. A study does not
+  save it, but a session keeps it (see
+  [What a session keeps](../user-guide/saving-and-loading-state.md#what-a-session-keeps)). The tree
+  searches once the user pauses typing, as a table does, or at once on Enter. A button in the field
+  empties it. Escape empties it too on Qt and Textual, and on the web in the browsers that clear a
+  search field on Escape, such as Chrome. `search_text` is the field's placeholder ("Search"), and
   `clear_search_text` names the button ("Clear the search").
 
 Qt shows a `QLineEdit` above the `QTreeWidget` and hides the items that the search does not
@@ -231,7 +230,7 @@ node in `opened`.
 
 ## More widgets
 
-These pages cover the other widgets:
+[Widgets](../widgets.md) lists every page. These pages hold the sections that were on this page:
 
 <!-- Keep the bookmarks of the sections that this page held next to their links. -->
 
@@ -300,9 +299,9 @@ These pages cover the other widgets:
     [Image](showing-results.md#image)
   - <a id="drawing" name="drawing"></a>
     [Drawing](showing-results.md#drawing)
-- [Forms](forms.md)
+- [Forms](../user-guide/forms.md)
   - <a id="help-on-a-form-row" name="help-on-a-form-row"></a>
-    [Help on a form row](forms.md#help-on-a-form-row)
-- [The main view](main-view.md)
+    [Help on a form row](../user-guide/forms.md#help-on-a-form-row)
+- [The main view](../user-guide/main-view.md)
   - <a id="the-file-menu-and-picking-a-file" name="the-file-menu-and-picking-a-file"></a>
-    [The File menu and picking a file](main-view.md#the-file-menu-and-picking-a-file)
+    [The File menu and picking a file](../user-guide/main-view.md#the-file-menu-and-picking-a-file)

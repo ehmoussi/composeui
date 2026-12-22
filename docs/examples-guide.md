@@ -3,7 +3,8 @@
 The example apps in [`src/examples/`](../src/examples/) show ComposeUI's features in
 complete apps. This guide says what each example shows, and how to run it. Each section
 has a screenshot of the example on each backend that shows it. The
-[user guide](user-guide.md) explains each feature. The examples live in the repository.
+[user guide](user-guide.md) and the pages of [Widgets](widgets.md) explain each feature. The
+examples live in the repository.
 The [earthquakes dashboard](#world-earthquakes), its [application](#earthquake-sequences), the
 [data explorer](#data-explorer), the [Kelmarsh dashboard](#kelmarsh-wind-farm), its
 [study](#kelmarsh-wind-farm-study), [Vélib' live](#vélib-live), the
@@ -190,11 +191,11 @@ internet connection.
 It shows [filters of a frame's columns](user-guide/dashboards.md#filters-of-a-frames-columns),
 [data shared by the sessions](user-guide/threads.md#data-shared-by-the-sessions),
 [a frame in a table](user-guide/dashboards.md#a-frame-in-a-table) and its
-[Export CSV](user-guide/tables.md#cells-selection-copy-and-export),
-[a map](user-guide/maps.md) of
-[points that carry data](user-guide/maps.md#points-that-carry-data), a
-[histogram](user-guide/charts.md#histograms), and a
-[line chart on dates](user-guide/charts.md#dates-and-times).
+[Export CSV](widgets/tables.md#cells-selection-copy-and-export),
+[a map](widgets/maps.md) of
+[points that carry data](widgets/maps.md#points-that-carry-data), a
+[histogram](widgets/charts.md#histograms), and a
+[line chart on dates](widgets/charts.md#dates-and-times).
 
 ## Earthquake sequences
 
@@ -255,21 +256,21 @@ The dashboard grows into the application in these steps:
 
 1. Make the dashboard's code reusable: its panels are already view classes, and
    `show_earthquakes` fills them from the rows filtered. Import them, and put them on a
-   [page](user-guide/organizing-the-window.md#pages), with the filters in the sidebar under the
-   [side list of pages](user-guide/organizing-the-window.md#pages-in-a-side-list).
+   [page](widgets/organizing-the-window.md#pages), with the filters in the sidebar under the
+   [side list of pages](widgets/organizing-the-window.md#pages-in-a-side-list).
 2. Find the sequences once, in
    [data shared by the sessions](user-guide/threads.md#data-shared-by-the-sessions). Show them in
-   a record table with [row details](user-guide/tables.md#details-under-a-row) and a
-   [row menu](user-guide/tables.md#a-menu-on-each-row), beside a
-   [tree](user-guide/widgets.md#tree) in
-   [resizable panes](user-guide/organizing-the-window.md#resizable-panes).
-3. Check the annotation in a [form dialog](user-guide/organizing-the-window.md#form-dialogs),
-   and ask before a deletion in a [confirm dialog](user-guide/organizing-the-window.md#dialogs).
+   a record table with [row details](widgets/tables.md#details-under-a-row) and a
+   [row menu](widgets/tables.md#a-menu-on-each-row), beside a
+   [tree](widgets/basic-widgets.md#tree) in
+   [resizable panes](widgets/organizing-the-window.md#resizable-panes).
+3. Check the annotation in a [form dialog](widgets/organizing-the-window.md#form-dialogs),
+   and ask before a deletion in a [confirm dialog](widgets/organizing-the-window.md#dialogs).
    Keep the annotations in a per-session [SQLite model](user-guide/sqlite-model.md), whose change
    signal updates the pages, and save them with the filters in
    [study files](user-guide/saving-and-loading-state.md).
 4. Show the sequences left to review in the
-   [badge](user-guide/organizing-the-window.md#a-badge-on-a-pages-entry) of the Sequences page,
+   [badge](widgets/organizing-the-window.md#a-badge-on-a-pages-entry) of the Sequences page,
    and [translate](user-guide/translation.md) the app into French. A
    [notification](user-guide/main-view.md#notifications) confirms each annotation.
 
@@ -335,13 +336,13 @@ with a memory limit.
 | --- | --- | --- |
 | ![Data explorer on the web](images/dataexplorer-web.png) | ![Data explorer on Qt](images/dataexplorer-qt.png) | ![Data explorer on Textual](images/dataexplorer-textual.png) |
 
-It shows a [drop area](user-guide/file-upload.md), a
+It shows a [drop area](widgets/file-upload.md), a
 [reusable task](user-guide/threads.md#reusable-loading-tasks) that a new file replaces,
-[metrics](user-guide/showing-results.md#metric), [tabs](user-guide/organizing-the-window.md#tabs),
+[metrics](widgets/showing-results.md#metric), [tabs](widgets/organizing-the-window.md#tabs),
 [a frame in a table](user-guide/dashboards.md#a-frame-in-a-table) with its
-[colored columns](user-guide/tables.md#colored-columns) and
-[Export CSV](user-guide/tables.md#cells-selection-copy-and-export), a
-[histogram](user-guide/charts.md#histograms), a [heatmap](user-guide/charts.md#heatmaps), and
+[colored columns](widgets/tables.md#colored-columns) and
+[Export CSV](widgets/tables.md#cells-selection-copy-and-export), a
+[histogram](widgets/charts.md#histograms), a [heatmap](widgets/charts.md#heatmaps), and
 [an option of its own](user-guide/main-view.md#command-line-options-of-your-own).
 
 The [explorer's tests](../tests/test_dataexplorer.py) read a file with a missing value and a NaN
@@ -395,7 +396,7 @@ under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 | ![Kelmarsh on the web](images/kelmarsh-web.png) | ![Kelmarsh on Qt](images/kelmarsh-qt.png) | ![Kelmarsh on Textual](images/kelmarsh-textual.png) |
 
 It shows [dashboard filters and exports](user-guide/dashboards.md), a
-[large table](user-guide/tables.md#a-large-table), and [charts](user-guide/charts.md).
+[large table](widgets/tables.md#a-large-table), and [charts](widgets/charts.md).
 
 ## Kelmarsh wind farm study
 
@@ -437,19 +438,19 @@ expanded details below the table and shows the overview without a map.
 | ![Anomalies on the web](images/kelmarsh_study-web.png) | ![Anomalies on Qt](images/kelmarsh_study-qt.png) | ![Anomalies on Textual](images/kelmarsh_study-textual.png) |
 
 1. Reuse the dashboard's loader, filters, and chart updates. Put the metrics and overview
-   charts on one [page](user-guide/organizing-the-window.md#pages), and the power curve and
+   charts on one [page](widgets/organizing-the-window.md#pages), and the power curve and
    measurements on another. Keep the filters in the sidebar for both pages, under the
-   [side list of pages](user-guide/organizing-the-window.md#pages-in-a-side-list), grouped in
+   [side list of pages](widgets/organizing-the-window.md#pages-in-a-side-list), grouped in
    two sections.
 2. Find periods in a loading job. Show them in a record table with
-   [row details](user-guide/tables.md#details-under-a-row) and a
-   [row menu](user-guide/tables.md#a-menu-on-each-row). Use a
-   [form dialog](user-guide/organizing-the-window.md#form-dialogs) to check annotation input.
+   [row details](widgets/tables.md#details-under-a-row) and a
+   [row menu](widgets/tables.md#a-menu-on-each-row). Use a
+   [form dialog](widgets/organizing-the-window.md#form-dialogs) to check annotation input.
 3. Use a per-session SQLite model for annotations. Let the model's change signal update the
    review list and report. Use [study files](user-guide/saving-and-loading-state.md)
    to save and open the model and filters together.
 4. Show the number of periods left to review in the
-   [badge](user-guide/organizing-the-window.md#a-badge-on-a-pages-entry) of the Anomalies page.
+   [badge](widgets/organizing-the-window.md#a-badge-on-a-pages-entry) of the Anomalies page.
 
 The [study tests](../tests/test_kelmarsh_study.py) drive the views and reopen a saved study
 without a browser.
@@ -497,24 +498,24 @@ It shows:
   session, with a [repeating task](user-guide/threads.md#repeat-a-task). Each session asks the
   service for the last reading every 15 seconds. The session changes its views only when the
   reading, the alarms or a read error change.
-- [metrics](user-guide/showing-results.md#metric) with their change since the previous reading.
+- [metrics](widgets/showing-results.md#metric) with their change since the previous reading.
   Fewer empty or full stations is better: their rise shows red.
-- a [map](user-guide/maps.md) of the stations in alarm, drawn again at each reading, beside a
+- a [map](widgets/maps.md) of the stations in alarm, drawn again at each reading, beside a
   chart of the bikes available. Textual has no map: it leaves it out.
-- two [tabs](user-guide/organizing-the-window.md#tabs). The "Alarms" tab shows in its badge
+- two [tabs](widgets/organizing-the-window.md#tabs). The "Alarms" tab shows in its badge
   the number of alarms that wait for the user.
 - a table of alarms whose state shows in a badge
-  ([How cells and headers look](user-guide/tables.md#how-cells-and-headers-look)). An alarm
+  ([How cells and headers look](widgets/tables.md#how-cells-and-headers-look)). An alarm
   is a warning, then critical after 15 minutes. A warning ends when its station is back, and
   its "Acknowledge" button is disabled. A critical alarm stays, even once its station is back,
   until the user acknowledges it with the button of its row
-  ([Widgets in cells](user-guide/tables.md#widgets-in-cells)). When its station alarms again
+  ([Widgets in cells](widgets/tables.md#widgets-in-cells)). When its station alarms again
   before that, the new alarm is critical at once. The sessions share the alarms: an alarm
   acknowledged in a session shows so in the others. A station closed for works raises no alarm.
-- a [large table](user-guide/tables.md#a-large-table) of every station with its mechanical
+- a [large table](widgets/tables.md#a-large-table) of every station with its mechanical
   bikes, e-bikes and free docks. The stations selected in it show over time in a
-  [chart](user-guide/charts.md#dates-and-times).
-- a [most height](user-guide/tables.md#a-table-of-records) on both tables: their rows scroll
+  [chart](widgets/charts.md#dates-and-times).
+- a [most height](widgets/tables.md#a-table-of-records) on both tables: their rows scroll
   inside them, not the page.
 - a history that the app keeps in memory: the last 1,440 readings, a day or two. It starts
   empty at each start of the app, as the feed has no history.
@@ -581,21 +582,21 @@ sets the first values of both tabs and keeps the results.
    [`add_validator`](user-guide/forms.md#check-a-form): the fins must fit on the base. The
    app refuses to start a study with `refusing`, which shows the reason in a
    [notification](user-guide/main-view.md#notifications).
-2. Draw the section with a [drawing](user-guide/showing-results.md#drawing), which a
+2. Draw the section with a [drawing](widgets/showing-results.md#drawing), which a
    [reactive method](user-guide/reactive-methods.md) makes again when the form changes.
 3. Set what varies in a record table, with
-   [check boxes and comboboxes in its cells](user-guide/tables.md#widgets-in-cells). Another
+   [check boxes and comboboxes in its cells](widgets/tables.md#widgets-in-cells). Another
    reactive method changes the table's columns with the kind of study.
 4. Compute the points in a [task](user-guide/threads.md#reusable-loading-tasks), which
    [enables and disables](user-guide/threads.md#disable-views-while-a-task-runs) the Run, Stop, and
    Continue buttons. The task writes the points to a
    [SQLite model](user-guide/sqlite-model.md) once a second, and the model's change signal
    updates the progress bar, the charts, the table, and the report.
-5. Draw the curves with a [reference line](user-guide/charts.md#reference-lines), the grid as a
-   [heatmap](user-guide/charts.md#heatmaps), and the draws as a
-   [histogram](user-guide/charts.md#histograms).
-6. Build the report's [download](user-guide/download.md) in a job, with the chart as an
-   [image](user-guide/charts.md#report-images).
+5. Draw the curves with a [reference line](widgets/charts.md#reference-lines), the grid as a
+   [heatmap](widgets/charts.md#heatmaps), and the draws as a
+   [histogram](widgets/charts.md#histograms).
+6. Build the report's [download](widgets/download.md) in a job, with the chart as an
+   [image](widgets/charts.md#report-images).
 
 The [model tests](../tests/test_heatsink_thermal.py) compare the model with the formula of a thin
 fin, with a finer mesh, and with the power that the air takes. The
@@ -656,14 +657,14 @@ computation of many hours, use a tool that runs programs apart from the app, suc
 The app shows how to:
 
 1. [Run an external program](user-guide/threads.md#run-an-external-program) in a task, with its
-   output in a [console](user-guide/text-editor-and-console.md#console).
+   output in a [console](widgets/text-editor-and-console.md#console).
 2. Read the residuals in the output, whose text can end in the middle of a line, and draw them on a
-   [log axis](user-guide/charts.md#axes).
+   [log axis](widgets/charts.md#axes).
 3. [Disable the form](user-guide/threads.md#disable-views-while-a-task-runs) during a run, stop the
    run with a button, and
    [ask before the app quits](user-guide/threads.md#ask-before-a-calculation-is-stopped) during a
    run, on Qt and Textual.
-4. Pick [each path by its row's kind](user-guide/tables.md#paths-by-the-rows-kind), within one
+4. Pick [each path by its row's kind](widgets/tables.md#paths-by-the-rows-kind), within one
    folder.
 5. Add a [command-line option](user-guide/main-view.md#command-line-options-of-your-own).
 6. Run one solver at a time when several sessions of a web server share the folder, with a
@@ -718,18 +719,18 @@ computes the displacement of a section that expands freely, with finite elements
 The app shows how to:
 
 1. Read a file in a [task](user-guide/threads.md#reusable-loading-tasks), and make a `Mesh` of it
-   with [`Mesh.from_vtk`](user-guide/meshes.md#meshes-from-other-libraries). A VTU file has no
+   with [`Mesh.from_vtk`](widgets/meshes.md#meshes-from-other-libraries). A VTU file has no
    groups of cells: the app takes each array of integers on the cells that holds 0s and 1s as a
    group.
-2. Color the mesh by a [field](user-guide/meshes.md#fields), with its legend and its
-   [color scale](user-guide/tables.md#color-scales).
-3. Show a [group](user-guide/meshes.md#camera-groups-and-edges) in color, and the other cells
+2. Color the mesh by a [field](widgets/meshes.md#fields), with its legend and its
+   [color scale](widgets/tables.md#color-scales).
+3. Show a [group](widgets/meshes.md#camera-groups-and-edges) in color, and the other cells
    transparent, in grey or hidden, with a [reactive method](user-guide/reactive-methods.md) that
    reads the sidebar.
-4. Magnify the [deformation](user-guide/meshes.md#deformation) with a slider.
-5. Set the camera to a [preset view](user-guide/meshes.md#camera-groups-and-edges) with buttons, and
-   save the [image of the view](user-guide/meshes.md#the-image-of-the-view).
-6. Take the user's own file with a [file upload](user-guide/file-upload.md), and show in
+4. Magnify the [deformation](widgets/meshes.md#deformation) with a slider.
+5. Set the camera to a [preset view](widgets/meshes.md#camera-groups-and-edges) with buttons, and
+   save the [image of the view](widgets/meshes.md#the-image-of-the-view).
+6. Take the user's own file with a [file upload](widgets/file-upload.md), and show in
    place of the mesh why a file can't be read, with the task's `show_state`.
 
 The [tests](../tests/test_heatsink_results.py) compare a fin's curve with the model, and its growth
@@ -762,10 +763,10 @@ It shows:
   inputs, a check box, a radio group, a combobox, and a comment of several lines.
 - checks on a row, such as the name, and across rows, such as a main pipe that must
   fit the incident pipe.
-- three [pages](user-guide/organizing-the-window.md#pages): Inputs, Results (a read-only table of
-  the dimensions), and Help (a [Markdown](user-guide/showing-results.md#markdown) page).
+- three [pages](widgets/organizing-the-window.md#pages): Inputs, Results (a read-only table of
+  the dimensions), and Help (a [Markdown](widgets/showing-results.md#markdown) page).
 - a Pipe menu, whose Reset Dimensions asks for a
-  [confirmation](user-guide/organizing-the-window.md#dialogs) first.
+  [confirmation](widgets/organizing-the-window.md#dialogs) first.
 - the File menu, which saves and loads the study as a `.pipe` file.
 - a [French translation](user-guide/translation.md) and a Language menu. To start in
   French, add `--language fr`.
@@ -792,10 +793,10 @@ On the web:
 
 It shows:
 
-- a [Markdown view](user-guide/showing-results.md#markdown).
+- a [Markdown view](widgets/showing-results.md#markdown).
 - an [option of the app's own](user-guide/main-view.md#command-line-options-of-your-own):
   `--markdown`, beside the options of the backend.
-- a [file path input](user-guide/file-and-folder-paths.md#file-path-input) at the top: the user
+- a [file path input](widgets/file-and-folder-paths.md#file-path-input) at the top: the user
   types the path of a file, or picks the file with the "…" button. On the web, the browser uploads
   it. The reload button reads the file again, for example after the user edits it.
 - a [notification](user-guide/main-view.md#notifications) that says why a file can't be read.
@@ -824,19 +825,19 @@ On the web:
 
 It shows:
 
-- a table with a [combobox](user-guide/tables.md#widgets-in-cells) of each row's kind: an input
+- a table with a [combobox](widgets/tables.md#widgets-in-cells) of each row's kind: an input
   file, an input folder, an output file, or an output folder.
-- [paths by the row's kind](user-guide/tables.md#paths-by-the-rows-kind): the "…" button of a
+- [paths by the row's kind](widgets/tables.md#paths-by-the-rows-kind): the "…" button of a
   row's path picks a file, a folder, or a file to write, as its kind says. When the user
   changes the kind, the button follows. An output file may not exist yet, and picking one
   that exists asks first.
-- [relative paths](user-guide/file-and-folder-paths.md#relative-paths): the paths start from the
+- [relative paths](widgets/file-and-folder-paths.md#relative-paths): the paths start from the
   study's folder, `--study`, whatever folder the app started in. The line under the table shows
   where the selected row's path leads (`cell_widgets[PATH].for_row(cells).path(text)`).
 - on the web, the "…" button lists the study's folder: its `server_roots`.
 - "Save summary" writes the table's rows to the text file of the
-  [save path input](user-guide/file-and-folder-paths.md#save-path-input) beside it. Over a file that
-  exists, [`write_file`](user-guide/organizing-the-window.md#replacing-a-file) asks first,
+  [save path input](widgets/file-and-folder-paths.md#save-path-input) beside it. Over a file that
+  exists, [`write_file`](widgets/organizing-the-window.md#replacing-a-file) asks first,
   unless the user already agreed in the field's "…" picker. A
   [notification](user-guide/main-view.md#notifications) says why the file can't be written.
 
@@ -866,17 +867,17 @@ It shows:
   runs in a thread and never touches a view. Its job emits the status of the task on the main
   thread, where the views show it. A button cancels the jobs.
 - a configuration form with an
-  [integer input](user-guide/text-number-and-date-fields.md#integer-input) and a
-  [slider](user-guide/text-number-and-date-fields.md#slider).
-- a [progress bar](user-guide/widgets.md#progress-bar) of the tasks done. A study doesn't save
+  [integer input](widgets/text-number-and-date-fields.md#integer-input) and a
+  [slider](widgets/text-number-and-date-fields.md#slider).
+- a [progress bar](widgets/basic-widgets.md#progress-bar) of the tasks done. A study doesn't save
   the bar: a callback of `loaded` counts it again from the metrics, which a study saves.
-- [metrics](user-guide/showing-results.md#metric) that count the tasks. Once a run is over, they
+- [metrics](widgets/showing-results.md#metric) that count the tasks. Once a run is over, they
   show how each count changed since the last run. More failed tasks shows red.
-- a [step chart](user-guide/charts.md#colors-fill-steps-and-height) of the tasks running over the
+- a [step chart](widgets/charts.md#colors-fill-steps-and-height) of the tasks running over the
   time of the run.
-- an [expander](user-guide/widgets.md#expander) with the table of the tasks, which collapses to
+- an [expander](widgets/basic-widgets.md#expander) with the table of the tasks, which collapses to
   leave only the metrics and the chart.
-- [widgets in cells](user-guide/tables.md#widgets-in-cells): the Retry button of a task
+- [widgets in cells](widgets/tables.md#widgets-in-cells): the Retry button of a task
   runs it again. The error of a failed task is a link that opens a dialog with its details.
 - a [French translation](user-guide/translation.md) and a Language menu.
 
@@ -903,17 +904,17 @@ On the web:
 
 It shows:
 
-- a [line chart](user-guide/charts.md): each click on Add Curve plots one curve for the
+- a [line chart](widgets/charts.md): each click on Add Curve plots one curve for the
   diameter in the form, with its own flow rates.
 - a gap in a curve: between laminar and turbulent flow neither law holds, so the curve
   leaves a gap there (a NaN).
-- [scatter series](user-guide/charts.md#kinds-of-chart): Add Measurements plots, as dots over the
+- [scatter series](widgets/charts.md#kinds-of-chart): Add Measurements plots, as dots over the
   curves, what a test rig measured on that pipe.
-- a [reference line](user-guide/charts.md#reference-lines) at the pressure of the pump.
-- [tabs](user-guide/organizing-the-window.md#tabs): the chart on one tab, and the measurements in a
-  [table of records](user-guide/tables.md#a-table-of-records) on the Measurements tab,
+- a [reference line](widgets/charts.md#reference-lines) at the pressure of the pump.
+- [tabs](widgets/organizing-the-window.md#tabs): the chart on one tab, and the measurements in a
+  [table of records](widgets/tables.md#a-table-of-records) on the Measurements tab,
   each against the computed drop.
-- [how cells and headers look](user-guide/tables.md#how-cells-and-headers-look) on the
+- [how cells and headers look](widgets/tables.md#how-cells-and-headers-look) on the
   Measurements tab:
   - the pipe's cell spans the rows of its measurements.
   - "Pressure Drop (kPa)" is a header over "Measured" and "Computed".
@@ -922,7 +923,7 @@ It shows:
   - the Kept check box of a NaN row is disabled: that measurement cannot be compared with
     the model.
   - a summary under the table shows the measurements kept, with a header before each row.
-- [widgets in cells](user-guide/tables.md#widgets-in-cells): the Curves tab lists every
+- [widgets in cells](widgets/tables.md#widgets-in-cells): the Curves tab lists every
   curve. A check box shows or hides the curve, and the box in the header shows or hides them all. A
   combobox draws the curve as a line, in steps, or as dots.
 
@@ -953,19 +954,19 @@ It shows:
   model's database, not view state. The database checks every pipe added or changed: a name,
   positive dimensions, and a wall thinner than the radius. A SQL view computes the mass of each pipe
   from its material.
-- a [sidebar](user-guide/organizing-the-window.md#sidebar) with a form that adds a pipe.
-- a [list of views](user-guide/organizing-the-window.md#a-list-of-views): an
-  [expander](user-guide/widgets.md#expander) per pipe, with its Edit and Delete buttons. A query
+- a [sidebar](widgets/organizing-the-window.md#sidebar) with a form that adds a pipe.
+- a [list of views](widgets/organizing-the-window.md#a-list-of-views): an
+  [expander](widgets/basic-widgets.md#expander) per pipe, with its Edit and Delete buttons. A query
   filters the list by material, radius, and installation date.
-- a [tree](user-guide/widgets.md#tree) of the pipes by material, beside the list, in
-  [resizable panes](user-guide/organizing-the-window.md#resizable-panes). The materials are bold. A
+- a [tree](widgets/basic-widgets.md#tree) of the pipes by material, beside the list, in
+  [resizable panes](widgets/organizing-the-window.md#resizable-panes). The materials are bold. A
   pipe has a done mark when its installation date is known, and a warning mark until then. When the
   user selects a pipe in the tree, its expander expands.
-- a [form dialog](user-guide/organizing-the-window.md#form-dialogs) that edits a pipe. Its
-  [Apply button](user-guide/organizing-the-window.md#buttons-and-checks-of-a-dialog) saves the
+- a [form dialog](widgets/organizing-the-window.md#form-dialogs) that edits a pipe. Its
+  [Apply button](widgets/organizing-the-window.md#buttons-and-checks-of-a-dialog) saves the
   pipe, says so in the dialog, and leaves the dialog open. The dialog checks that no other pipe has
   the name, and shows why the database refuses a pipe.
-- a [date input](user-guide/text-number-and-date-fields.md#date-input) for the installation date of
+- a [date input](widgets/text-number-and-date-fields.md#date-input) for the installation date of
   a pipe.
 - studies saved as a `.pipes` file with the views and the database. A study saved before
   pipes had an installation date gets the column, empty, when it opens, through a
@@ -1001,8 +1002,8 @@ It shows:
   the sweep after the current run.
 - a form that checks the sweep before it starts, such as a wall thinner than the minimum
   radius.
-- a [progress bar](user-guide/widgets.md#progress-bar) of the current sweep, and two
-  [tabs](user-guide/organizing-the-window.md#tabs): a [line chart](user-guide/charts.md) of the
+- a [progress bar](widgets/basic-widgets.md#progress-bar) of the current sweep, and two
+  [tabs](widgets/organizing-the-window.md#tabs): a [line chart](widgets/charts.md) of the
   runs, and a table of them.
 - the File menu, which saves and opens the runs with the views as a `.sweep` file. A study
   doesn't save the progress bar: a callback of `loaded` shows the runs of the study opened on it.
@@ -1033,15 +1034,15 @@ On the web:
 
 It shows:
 
-- a [large table](user-guide/tables.md#a-large-table): a `SourceTableView` on a
-  [`SqliteSource`](user-guide/tables.md#rows-in-sqlite) of the readings. SQLite sorts and
+- a [large table](widgets/tables.md#a-large-table): a `SourceTableView` on a
+  [`SqliteSource`](widgets/tables.md#rows-in-sqlite) of the readings. SQLite sorts and
   filters them, indexed by the columns that sort; each backend draws the rows on screen alone, and
   reads them as the user scrolls. Python keeps the shown rows' ids, never the readings.
 - a [job](user-guide/threads.md) writing the readings into the
   [SQLite model](user-guide/sqlite-model.md), a batch at a time: the window
   shows at once, and the table fills once they are written.
 - a sort by a click on a header, and the table's
-  [filter bar](user-guide/tables.md#sorting-and-filtering): a search in the text columns,
+  [filter bar](widgets/tables.md#sorting-and-filtering): a search in the text columns,
   and a filter on any column. On Qt and Textual, a job orders the rows, the window staying
   responsive. The label says how many rows pass and how long SQLite took to order them, once the
   table's `ordered` emits.
@@ -1082,26 +1083,26 @@ On the web:
 
 It shows:
 
-- a [sidebar](user-guide/organizing-the-window.md#sidebar) of
+- a [sidebar](widgets/organizing-the-window.md#sidebar) of
   [filters of the frame's columns](user-guide/dashboards.md#filters-of-a-frames-columns): a
-  [multi-combobox](user-guide/choices.md#choices-of-several-values) of the bases, a
-  [date range](user-guide/text-number-and-date-fields.md#date-range) of the days, and a
-  [range slider](user-guide/text-number-and-date-fields.md#range-slider) of the hours.
+  [multi-combobox](widgets/choices.md#choices-of-several-values) of the bases, a
+  [date range](widgets/text-number-and-date-fields.md#date-range) of the days, and a
+  [range slider](widgets/text-number-and-date-fields.md#range-slider) of the hours.
   `fill_filters` gives them their values from the whole frame, and `filtered` gives the rows that
   they keep.
 - a [loading task](user-guide/threads.md#reusable-loading-tasks) that reads the CSV file once
   for every session ([shared data](user-guide/threads.md#data-shared-by-the-sessions)), and
   two [reactive methods](user-guide/reactive-methods.md) that read its result: one fills the
   filters, the other shows the rows that they keep.
-- a row of [metrics](user-guide/showing-results.md#metric): the pickups, the bases, and the busiest
+- a row of [metrics](widgets/showing-results.md#metric): the pickups, the bases, and the busiest
   hour.
-- a [bar chart](user-guide/charts.md#kinds-of-chart) of the pickups by hour, which
+- a [bar chart](widgets/charts.md#kinds-of-chart) of the pickups by hour, which
   [`counts_of`](user-guide/dashboards.md#counts-for-a-bar-chart) counts.
-- a [map](user-guide/maps.md) of at most 10,000 of the pickups, on Qt and the web.
-- a [large table](user-guide/tables.md#a-large-table) of the rows, which
+- a [map](widgets/maps.md) of at most 10,000 of the pickups, on Qt and the web.
+- a [large table](widgets/tables.md#a-large-table) of the rows, which
   [`show_frame`](user-guide/dashboards.md#a-frame-in-a-table) shows. Its filter bar offers every
   column.
-- a [download](user-guide/download.md) of the rows as CSV, which
+- a [download](widgets/download.md) of the rows as CSV, which
   [`frame_content`](user-guide/dashboards.md#download-a-frame) writes as the user receives it.
 
 ## Uber pickups
@@ -1143,15 +1144,15 @@ It shows:
   slider: it gives the table the rows of the hour, marks the hour on the chart, and starts the
   query of the map's points. One shows the points in the map. If the query fails, the map is
   empty, and a line above it shows the error.
-- a [bar chart](user-guide/charts.md#kinds-of-chart) of the pickups per hour, which counts
+- a [bar chart](widgets/charts.md#kinds-of-chart) of the pickups per hour, which counts
   all the rows. `bar_chart`, from `composeui.core.dashboard`, sets its hours. A
-  vertical [reference line](user-guide/charts.md#reference-lines) marks the slider's hour.
+  vertical [reference line](widgets/charts.md#reference-lines) marks the slider's hour.
   The counts do not change with the slider.
-- a [sidebar](user-guide/organizing-the-window.md#sidebar) of filters: a check box, and a
-  [slider](user-guide/text-number-and-date-fields.md#slider) of the hour, 11 at the start. The
+- a [sidebar](widgets/organizing-the-window.md#sidebar) of filters: a check box, and a
+  [slider](widgets/text-number-and-date-fields.md#slider) of the hour, 11 at the start. The
   slider is a [form row](user-guide/forms.md#forms-and-their-fields) with its label, straight in the
   sidebar, without a form around it.
-- a [map](user-guide/maps.md) of the pickups of the slider's hour, on Qt and the web. The
+- a [map](widgets/maps.md) of the pickups of the slider's hour, on Qt and the web. The
   map shows at most 10,000 of them, sampled in the order of the rows. A move of the slider
   queries the saved rows again for the map only, in a task that
   [`start_latest`](user-guide/threads.md#run-the-latest-call-only) starts: the map shows the
@@ -1159,11 +1160,11 @@ It shows:
   pans or zooms.
 - an [index](user-guide/csv-import.md#a-csv-table) on the hour of each row, so that a move of
   the slider reads only the rows of that hour.
-- a `DashboardView`: a [wide main view](user-guide/organizing-the-window.md#page-width)
+- a `DashboardView`: a [wide main view](widgets/organizing-the-window.md#page-width)
   without pages. This one keeps the File menu, so that a study saves the hour.
-- the raw data in a [large table](user-guide/tables.md#a-large-table), with the rows of the
-  slider's hour. Its [`SqliteSource`](user-guide/tables.md#rows-in-sqlite) selects them with its own
-  query. Its [filter bar](user-guide/tables.md#sorting-and-filtering-a-large-table) filters them
+- the raw data in a [large table](widgets/tables.md#a-large-table), with the rows of the
+  slider's hour. Its [`SqliteSource`](widgets/tables.md#rows-in-sqlite) selects them with its own
+  query. Its [filter bar](widgets/tables.md#sorting-and-filtering-a-large-table) filters them
   further, such as by base, and keeps its filters when the hour changes. `CheckBoxMixin.shows` shows
   the table only while the sidebar's check box is checked.
 
@@ -1200,8 +1201,8 @@ On the web:
 
 It shows:
 
-- a [large table](user-guide/tables.md#a-large-table) on a
-  [`DataFrameSource`](user-guide/tables.md#rows-in-a-dataframe) of the pickups of the
+- a [large table](widgets/tables.md#a-large-table) on a
+  [`DataFrameSource`](widgets/tables.md#rows-in-a-dataframe) of the pickups of the
   slider's hour, which [`show_frame`](user-guide/dashboards.md#a-frame-in-a-table) shows:
   Polars sorts, searches, and filters them.
 - a [loading task](user-guide/threads.md#reusable-loading-tasks) that only reads the CSV
@@ -1210,9 +1211,9 @@ It shows:
   it gives the table and the map the pickups of the hour, and marks the hour on the chart. The model
   keeps no copy of the frame.
 - the status line, the chart, the map, and the sidebar of [Uber pickups](#uber-pickups).
-  The chart's series comes from [`Series.bars`](user-guide/charts.md#kinds-of-chart), and
+  The chart's series comes from [`Series.bars`](widgets/charts.md#kinds-of-chart), and
   the map's points from the frame, with
-  [`points_of`](user-guide/maps.md#coordinates-points-and-viewport).
+  [`points_of`](widgets/maps.md#coordinates-points-and-viewport).
 
 ## Figure viewer
 
@@ -1224,7 +1225,7 @@ uv run python -m examples.figureviewer   # web; or --backend qt, or textual
 
 It needs the `report` extra, for Matplotlib. An image suits a figure that the analysis already
 makes. For a chart with hover and zoom, and in a terminal, use a
-[`ChartView`](user-guide/charts.md).
+[`ChartView`](widgets/charts.md).
 
 On Qt:
 
@@ -1240,11 +1241,11 @@ On the web:
 
 It shows:
 
-- an [image](user-guide/showing-results.md#image) from a file: a logo, with a `height`.
-- an [image](user-guide/showing-results.md#image) of a Matplotlib figure, with `show_figure`.
+- an [image](widgets/showing-results.md#image) from a file: a logo, with a `height`.
+- an [image](widgets/showing-results.md#image) of a Matplotlib figure, with `show_figure`.
   Textual shows each image's description, unless it can
-  [draw the image in pixels](user-guide/showing-results.md#image).
-- a [slider](user-guide/text-number-and-date-fields.md#slider) that starts a
+  [draw the image in pixels](widgets/showing-results.md#image).
+- a [slider](widgets/text-number-and-date-fields.md#slider) that starts a
   [task](user-guide/threads.md#reusable-loading-tasks) with `start_latest`, so only the latest
   value shows.
 - `MainView.loaded`, which draws the figure again after a study opens, as a study does not save
@@ -1272,9 +1273,9 @@ On the web:
 
 It shows:
 
-- [series colors and fills](user-guide/charts.md#colors-fill-steps-and-height): a yellow oval and
+- [series colors and fills](widgets/charts.md#colors-fill-steps-and-height): a yellow oval and
   the edges of the bat in black, each series in the color of the logo, whatever the theme.
-- [clicks on a chart](user-guide/charts.md#clicks-on-a-chart): `clicked` emits the point, and the
+- [clicks on a chart](widgets/charts.md#clicks-on-a-chart): `clicked` emits the point, and the
   view says whether it is on the bat. Textual draws the logo too, but a terminal has no
   pointer to click it with.
 
@@ -1298,22 +1299,22 @@ On the web:
 
 It shows:
 
-- [the mesh and its groups](user-guide/meshes.md#the-mesh-and-its-groups): a `Mesh` of
+- [the mesh and its groups](widgets/meshes.md#the-mesh-and-its-groups): a `Mesh` of
   hexahedra built with NumPy, with a group for each end and one for the top layer.
-- [shown groups and other cells](user-guide/meshes.md#camera-groups-and-edges): the sidebar
+- [shown groups and other cells](widgets/meshes.md#camera-groups-and-edges): the sidebar
   picks the groups in color, and how the other cells show: transparent, in grey, or hidden.
   It also turns the edges on and off.
-- [a new mesh](user-guide/meshes.md#the-mesh-and-its-groups): the slider makes a beam of
+- [a new mesh](widgets/meshes.md#the-mesh-and-its-groups): the slider makes a beam of
   another length, which the view fits unless the user moved the camera.
-- [fields](user-guide/meshes.md#fields): "Color by" colors the whole beam by the displacement
+- [fields](widgets/meshes.md#fields): "Color by" colors the whole beam by the displacement
   of its points under the load, or by the bending stress at the
-  [corners of its cells](user-guide/meshes.md#values-at-the-corners-of-each-cell), with the
+  [corners of its cells](widgets/meshes.md#values-at-the-corners-of-each-cell), with the
   legend of the scale. "Component" picks DX, DY, DZ or the magnitude of the displacement. The
   stress takes a diverging scale: blue in compression, red in tension.
-- [deformation](user-guide/meshes.md#deformation): "Deformed" bends the beam by its
+- [deformation](widgets/meshes.md#deformation): "Deformed" bends the beam by its
   displacement, and "Deformation scale" magnifies it, 20 times by default.
   The view fits the bent beam unless the user moved the camera.
-- [the user's camera](user-guide/meshes.md#camera-groups-and-edges): when the user stops
+- [the user's camera](widgets/meshes.md#camera-groups-and-edges): when the user stops
   rotating the beam, the sidebar shows where the camera is. "Fit the beam" sets `camera` to
   `None`.
 
