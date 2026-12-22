@@ -31,7 +31,9 @@ The catalog below lists each view that a backend renders, grouped by family. Eac
 [API reference](api/view.md), and "How to use it" to the section that explains the view, with
 examples. Select a screenshot to see it at full size. A check mark (✓) means the backend supports
 the view and a screenshot is pending. A dash (—) means the backend has no renderer for the view.
-Textual shows window menu shortcuts in the footer.
+Textual shows window menu shortcuts in the footer. The
+[widget gallery](examples-guide.md#widget-gallery) shows each view in an app, with the code that
+makes it.
 
 ## Views
 

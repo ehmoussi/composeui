@@ -337,6 +337,12 @@ def test_the_guides_name_each_public_view() -> None:
     assert [name for name in views if re.search(rf"\b{name}\b", guide) is None] == []
 
 
+def _views_in(shown: view.View) -> Iterator[view.View]:
+    yield shown
+    for child in shown.children_views:
+        yield from _views_in(child)
+
+
 def test_each_view_of_the_widget_catalog_has_a_preview(monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("numpy")  # the mesh view's sample
     monkeypatch.syspath_prepend(str(DOCS))
@@ -351,9 +357,13 @@ def test_each_view_of_the_widget_catalog_has_a_preview(monkeypatch: pytest.Monke
         if key is None:
             continue
         try:
-            previews.preview_factory(name, view_type, key)()
+            preview = previews.preview_factory(name)()
         except Exception as error:  # noqa: BLE001 (each view that fails, not the first)
             failed.append(f"{name}: {error!r}")
+            continue
+        # the screenshot shows the view, not a stand-in such as the gallery's label
+        if not any(isinstance(shown, view_type) for shown in _views_in(preview)):
+            failed.append(f"{name}: not in its preview")
 
     assert failed == []
 

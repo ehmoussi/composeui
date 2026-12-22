@@ -467,8 +467,12 @@ uv sync --group dev --group docs --all-extras
   images in `docs/images/widgets/`. To capture specific views or form rows, pass their class
   names, for example `make widget-screenshots WIDGETS="ButtonView FormInputView"`. On Windows,
   use `.\make.ps1 widget-screenshots -Widgets ButtonView, FormInputView`. The Qt `MeshView`
-  capture needs a display with OpenGL. Add sample data to `docs/widget_previews.py` when a
-  new widget needs it. Commit the generated images with the catalog change.
+  capture needs a display with OpenGL. The samples come from the cards of the
+  [widget gallery](../examples-guide.md#widget-gallery) (`src/examples/gallery.py`):
+  `docs/widget_previews.py` puts each in a window of its own. A view of the window, such as a
+  menu, has its sample in `_samples` of `docs/widget_previews.py` instead. A new view gets its
+  card in the gallery, whose tests fail without it. Commit the generated images with the catalog
+  change.
 
 - **The user guide and the widget pages also show their Python examples.** Run
   `uv run --group browser python docs/guide_screenshots.py` to capture them in
