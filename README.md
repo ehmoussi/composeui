@@ -124,11 +124,11 @@ uv run composeui run hello.py --backend textual   # a terminal: the tui extra
 With `pip`, leave out `uv run`. The web backend serves the page at http://127.0.0.1:8000. The
 app reloads each time that you save the file.
 
-The command imports only the backend that you choose. It gives the options after the file to
-the app, and `composeui run hello.py --help` lists them. `--backend` is not in that list: it
-takes `web`, `qt`, or `textual`. To run an app without the command, or to serve it to other
-users, read
-[Running the app](https://ehmoussi.github.io/composeui/user-guide/running-the-app.html).
+The command imports only the backend that you choose. It gives the options after the file to the
+app, and `composeui run hello.py --help` lists them. `--backend` is not in that list: it takes
+`web`, `qt`, or `textual`. To run an app without the command, read
+[Running the app](https://ehmoussi.github.io/composeui/user-guide/running-the-app.html). To serve it
+to other users, read [Deploying](https://ehmoussi.github.io/composeui/deploying.html).
 
 <img alt="The quickstart on the web: a text field holds Ada, and the status bar says Hello, Ada!" src="https://raw.githubusercontent.com/ehmoussi/composeui/main/docs/images/quickstart-web.png" width="600">
 
@@ -218,6 +218,8 @@ the API reference.
   It ends with the differences between the backends, testing an app, and a skill for coding agents.
 - [Widgets](https://ehmoussi.github.io/composeui/widgets.html) shows how to use each widget, such
   as a button, a table, a chart, or a dialog, with a catalog of screenshots on each backend.
+- [Deploying](https://ehmoussi.github.io/composeui/deploying.html) explains how to serve a web app
+  to other users, on a network or behind a reverse proxy.
 - The [examples guide](https://ehmoussi.github.io/composeui/examples-guide.html) says what each
   example app shows, and how to run it.
 - The [technical guide](https://ehmoussi.github.io/composeui/technical-guide.html) explains how

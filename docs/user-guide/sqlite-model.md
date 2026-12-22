@@ -257,8 +257,9 @@ bob.close()
   page asks for them every 2 seconds. These asks don't keep the session: after `session_idle` or
   `session_ttl` without the user's own request, the page stops asking and says so. It shows the
   changes at the user's next request. To keep the session while its page is open, see
-  `MainView.keeps_live` in [Keep sessions on disk](running-the-app.md#keep-sessions-on-disk). A
-  model that no app shows, such as in a test, emits them at `Jobs.wait`.
+  `MainView.keeps_live` in
+  [Keep sessions on disk](../deploying/serving-the-app.md#keep-sessions-on-disk). A model that no
+  app shows, such as in a test, emits them at `Jobs.wait`.
 - **Not a sync of users' edits.** `changed` says that a table changed: the session reads it
   again. Two users can edit the same row: the last write wins, unless a constraint refuses it
   (`RefusedError`). To refuse a write based on rows that changed since the user read them,
@@ -341,7 +342,7 @@ class PickupsModel(cui.DatabaseModel):
 ### Record the app's users
 
 Behind a login proxy, `MainView.user` gives the user of each session, a `User` (see
-[Know the user behind a login proxy](running-the-app.md#know-the-user-behind-a-login-proxy)).
+[Know the user behind a login proxy](../deploying/deploying-behind-a-proxy.md#know-the-user-behind-a-login-proxy)).
 To keep a list of the app's users, record each user in a `shared` database. `setup_model`
 gets the main view and the model of a session once both are built, so it can write the user
 in the database:

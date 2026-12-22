@@ -161,7 +161,7 @@ On the web, a link has its page's address, such as `/run?run=42`. A click shows 
 and puts the address in the browser's history. A middle click, or a click with Ctrl, opens the
 address in a new tab. The address shows the page with its query in the new tab. Give each tab a
 session of its own with `WebSettings(session_per_tab=True)` (see
-[A session per tab](../user-guide/running-the-app.md#a-session-per-tab)): without it, the new tab
+[A session per tab](../user-guide/web-backend.md#a-session-per-tab)): without it, the new tab
 shares the first tab's session, and the first tab no longer shows what its session shows. Qt shows a
 `QLabel` with a link, and Textual underlined text: a click, or Enter, shows the page in the window.
 
@@ -567,7 +567,7 @@ cannot reach an entry without a shortcut.
 The File menu is built in (see
 [The File menu and picking a file](../user-guide/main-view.md#the-file-menu-and-picking-a-file)),
 and a [`LanguageMenu`](../user-guide/translation.md) lets the user switch languages, and a
-[`ThemeMenu`](../user-guide/running-the-app.md#let-the-user-pick-light-or-dark) between light and
+[`ThemeMenu`](../user-guide/apps-look.md#let-the-user-pick-light-or-dark) between light and
 dark. In [`src/examples/pipeform.py`](../../src/examples/pipeform.py), the Pipe menu resets the
 dimensions.
 
@@ -655,7 +655,7 @@ buttons of a router. The web puts its buttons in the page header, before the men
 
 The `icon` of an action is the path of an image file. Qt and the web show it, and a
 terminal shows the text. On the web, an SVG icon takes the color of the text (see
-[How the web differs from a window](../user-guide/running-the-app.md#how-the-web-differs-from-a-window)). The
+[How the web differs from a window](../user-guide/web-backend.md#how-the-web-differs-from-a-window)). The
 app's code sets an icon, so an icon is not study data: it is never saved, loaded, or reset.
 
 ## Ribbon

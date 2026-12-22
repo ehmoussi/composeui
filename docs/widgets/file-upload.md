@@ -52,7 +52,7 @@ What each backend does:
   each session keeps its own copy. While the file goes, the button takes no click, and
   `uploading_text` shows beside it. A click elsewhere on the page does not wait for a long upload:
   the app sees the new file only in `uploaded`. A main view's `max_upload_size` limits the size (see
-  [How the web differs from a window](../user-guide/running-the-app.md#how-the-web-differs-from-a-window)). A
+  [How the web differs from a window](../user-guide/web-backend.md#how-the-web-differs-from-a-window)). A
   [notification](../user-guide/main-view.md#notifications) says why a file is refused.
 
 ## Several files at once
@@ -190,7 +190,7 @@ a job: the session can delete the file that this thread reads.
 The copies that stay add up. When an app copies the path of each upload to another view, such as a
 table that lists them, every replaced copy stays until the session ends, and many large uploads can
 fill the disk. The limit is the main view's `min_free_disk`, the space that uploads leave free (see
-[Web backend](../user-guide/running-the-app.md#web-backend)).
+[The web backend](../user-guide/web-backend.md)).
 
 The end of the session deletes every copy, also while a job reads it. A server that stops ends
 its sessions. A server that crashes, or that the system kills, leaves the copies in the temporary

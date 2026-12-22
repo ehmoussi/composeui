@@ -124,7 +124,7 @@ A filter accepts these values:
 - In any column: `=` alone, for the empty cells.
 
 A deployed app can refuse regular expressions: see
-[What the server refuses](../user-guide/running-the-app.md#what-the-server-refuses).
+[What the server refuses](../deploying/serving-the-app.md#what-the-server-refuses).
 
 A `RecordTableView` sorts by the values of the fields, so numbers and dates sort as numbers
 and dates. A `TableView` sorts its text.

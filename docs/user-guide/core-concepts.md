@@ -149,7 +149,7 @@ A standalone signal, such as a model's signal, has no owning view. If a callback
 `view`, `main_view`, or `model` when none is available, it uses its parameter's default.
 Without a default, the call raises `ValueError`. On the web, `app.connect` refuses a view or
 a signal outside the app's main view (see
-[How the web differs from a window](running-the-app.md#how-the-web-differs-from-a-window)).
+[How the web differs from a window](web-backend.md#how-the-web-differs-from-a-window)).
 A signal keeps its callbacks, and a callback keeps alive what it refers to. For example,
 `model.changed.connect(view.show)` keeps `view` in memory until the signal is disconnected.
 A signal belongs to one view: giving it to another view, as in `b.clicked = a.clicked`,

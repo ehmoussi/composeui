@@ -402,7 +402,8 @@ files, and delete `js/vendor/`.
   import no other name. Add a name that apps use to `__all__`. The other names, also those
   that the backends import, can change in any release. `composeui/__init__.py` gives the
   names of the modules that apps use, for `import composeui as cui`: add a new such module
-  there too (`tests/test_package.py`). The user guide and the widget pages write `cui.<name>`.
+  there too (`tests/test_package.py`). The user guide, the widget pages and the pages
+  of Deploying write `cui.<name>`.
 - The docs and new example apps declare a child view with `child(PipeForm)`, or
   `attrs.field(default=child(PipeForm), metadata=...)`, never with `Factory` or `factory=`, so
   that a reader learns one way. Keep `Factory` for a field that is not a view, such as a signal or
@@ -426,7 +427,8 @@ uv sync --group dev --group docs --all-extras
   goes to that file on GitHub (`docs/conf.py`).
 - **The user and technical guides have one page per topic.** The first page of each guide lists its
   pages and their sections. Its `toctree` orders the pages. Add a new page to both lists.
-  `docs/widgets.md` lists the pages of `docs/widgets/`, without their sections.
+  `docs/widgets.md` lists the pages of `docs/widgets/`, and `docs/deploying.md` those of
+  `docs/deploying/`, without their sections.
 - **A page that moves keeps its old address.** `docs/_ext/movedpages.py` writes a page at each old
   address, which sends the reader to the new one, at the same section. Add a published page that you
   move or rename.
