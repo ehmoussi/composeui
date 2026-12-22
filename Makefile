@@ -50,7 +50,6 @@ type-coverage:
 
 # the main views of the apps with catalogs, as module:Class
 TRANSLATED_MAIN_VIEWS := examples.earthquakes.application:EarthquakesApplication \
-	examples.kelmarsh_study:KelmarshStudy \
 	examples.pipeform:PipeMainView \
 	examples.pipesweep:PipeSweepMainView \
 	examples.taskview:TaskMainView

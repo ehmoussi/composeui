@@ -6,11 +6,10 @@ has a screenshot of the example on each backend that shows it. The
 [user guide](user-guide.md) and the pages of [Widgets](widgets.md) explain each feature. The
 examples live in the repository.
 The [earthquakes dashboard](#world-earthquakes), its [application](#earthquake-sequences), the
-[data explorer](#data-explorer), the [earthquake analysis](#earthquake-analysis), the
-[Kelmarsh dashboard](#kelmarsh-wind-farm), its
-[study](#kelmarsh-wind-farm-study), [Vélib' live](#vélib-live), the
-[heat sink study](#heat-sink-study), the [heat sink results](#heat-sink-results), and the
-[widget gallery](#widget-gallery) also run as standalone scripts.
+[data explorer](#data-explorer), the [earthquake analysis](#earthquake-analysis),
+[Vélib' live](#vélib-live), the [heat sink study](#heat-sink-study), the
+[heat sink results](#heat-sink-results), and the [widget gallery](#widget-gallery) also run as
+standalone scripts.
 
 ## Contents
 
@@ -21,8 +20,6 @@ The [earthquakes dashboard](#world-earthquakes), its [application](#earthquake-s
 - [Earthquake sequences](#earthquake-sequences)
 - [Data explorer](#data-explorer)
 - [Earthquake analysis](#earthquake-analysis)
-- [Kelmarsh wind farm](#kelmarsh-wind-farm)
-- [Kelmarsh wind farm study](#kelmarsh-wind-farm-study)
 - [Vélib' live](#vélib-live)
 - [Heat sink study](#heat-sink-study)
 - [Heat sink solver](#heat-sink-solver)
@@ -65,8 +62,6 @@ options, such as `--language` and `-f FILE`.
 | [`earthquakes/application.py`](../src/examples/earthquakes/application.py) | web | The earthquakes dashboard grown into an application: pages, the aftershock sequences of a catalogue of a million events, a tree beside a record table with a menu and details on each row, a form dialog, a confirm dialog, a SQLite study, a notification, a French translation |
 | [`dataexplorer.py`](../src/examples/dataexplorer.py) | web | A profile of a CSV or Parquet file, or of the earthquake catalogue: a drop area, a reusable task, a summary of each column, a histogram, a heatmap of correlations, a large table colored by a scale and exported, pandas or Polars through Narwhals |
 | [`earthquakes/analysis_app.py`](../src/examples/earthquakes/analysis_app.py) | web | A notebook's functions given an app: a module without ComposeUI, called in a task that keeps the latest choice only, a Matplotlib figure as an image, a click on a log chart, a Markdown report downloaded with its figures |
-| [`kelmarsh.py`](../src/examples/kelmarsh.py) | web | Wind and power measurements, dashboard filters, metrics, three charts, a turbine map, a table, and a CSV download |
-| [`kelmarsh_study.py`](../src/examples/kelmarsh_study.py) | web | Dashboard pages, anomaly review, a record table with details and actions, a form dialog, SQLite studies, and a French translation |
 | [`velib.py`](../src/examples/velib.py) | web | Paris's bike-sharing stations live: a service that reads a feed for every session, a repeating task, metrics and their trend, a map and a chart updated at each reading, alarms in a table with cell states and a button, a history the app keeps |
 | [`heatsink/study.py`](../src/examples/heatsink/study.py) | web | A design study of a heat sink: a checked form and its drawing, a sweep, a grid, or a Monte-Carlo draw set in a table, a job stopped and continued, points in a SQLite study, curves with a limit, a heatmap, a histogram, a report with its figure |
 | [`heatsink/monitor.py`](../src/examples/heatsink/monitor.py) | textual | An external solver followed from a terminal: its input file written from a form, a table of the case's files, its output in a console, its residuals on a log scale as they come, a clean stop, an option of the app's own |
@@ -94,9 +89,7 @@ The tests in [`tests/`](../tests/) also run these examples, as
 
 Start with [World earthquakes](#world-earthquakes) to see how to turn a dataframe into a
 dashboard. [Earthquake sequences](#earthquake-sequences) grows it into an application, with
-pages and a review that a study saves. The [Kelmarsh wind farm](#kelmarsh-wind-farm) is another
-dashboard, and the
-[Kelmarsh wind farm study](#kelmarsh-wind-farm-study) adds pages to it and saves the user's work.
+pages and a review that a study saves.
 
 Read the examples in this order. Each one adds a few features to the ones before it:
 
@@ -425,113 +418,6 @@ To give your own notebook an app in the same way:
 
 The [analysis tests](../tests/test_earthquakes_analysis.py) find a known b-value again, then click
 on the chart, change the region, and open the report, without a window.
-
-## Kelmarsh wind farm
-
-[`kelmarsh.py`](../src/examples/kelmarsh.py) shows wind speed, power, and system availability at
-the six Kelmarsh turbines. Select turbines, dates, and a wind speed range in the sidebar.
-
-From the repository root, select the extra for the backend you want to run.
-
-```bash
-uv run --extra web python -m examples.kelmarsh
-uv run --extra pyside6 python -m examples.kelmarsh --backend qt
-uv run --extra tui python -m examples.kelmarsh --backend textual
-```
-
-From a directory with a copy of the script, run one of these commands. uv installs the
-dependencies declared in the script. The script includes data loading, archive extraction,
-and caching.
-
-```bash
-uv run kelmarsh.py
-uv run --with "composeui[pyside6]" kelmarsh.py --backend qt
-uv run --with "composeui[tui]" kelmarsh.py --backend textual
-```
-
-The [sample CSV](../src/examples/kelmarsh-sample.csv.gz) has 12,096 ten-minute records from
-1 to 14 November 2016. Keep it beside the script to run offline after uv installs the
-dependencies. If the sample is absent, the script downloads the 2016 archive and extracts the
-same dates. Add `--full` to download all seven annual SCADA archives from 2016 to 2022
-(about 2.3 GB in total). The script keeps the columns it uses in Parquet files under
-`~/.cache/composeui/kelmarsh-8252025/`.
-
-The dashboard measures energy from positive power readings at ten-minute intervals.
-Capacity factor compares this production with the rated power of 2,050 kW per turbine over
-the intervals with a power reading. System availability is the mean of the reported system
-availability. The scatter chart shows up to 3,000 measurements. The table and download include
-all rows that match the sidebar filters. Textual shows the dashboard without the map.
-On the web and Qt, the map's street tiles use an internet connection.
-
-The sample keeps the timestamps and three SCADA measurements. It adds the turbine name from
-each filename and leaves invalid values blank. The rated power and turbine positions come
-from the static data. Cubico Sustainable
-Investments Ltd published the [Kelmarsh wind farm data](https://doi.org/10.5281/zenodo.8252025)
-under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-
-| Web | Qt | Textual |
-| --- | --- | --- |
-| ![Kelmarsh on the web](images/kelmarsh-web.png) | ![Kelmarsh on Qt](images/kelmarsh-qt.png) | ![Kelmarsh on Textual](images/kelmarsh-textual.png) |
-
-It shows [dashboard filters and exports](user-guide/dashboards.md), a
-[large table](widgets/large-tables.md), and [charts](widgets/charts.md).
-
-## Kelmarsh wind farm study
-
-[`kelmarsh_study.py`](../src/examples/kelmarsh_study.py) extends the Kelmarsh dashboard with
-anomaly review. Open **Anomalies** and expand a row to see its measurements. Open the row's
-menu to annotate or dismiss it. On Qt, right-click the row. On Textual, select it and press
-**Shift+F10**. On the web, use the button at the end of the row. An annotation records a cause,
-a severity, and an optional comment. **Report** counts the periods to review, annotated periods,
-and dismissed periods for the current filters.
-
-```bash
-uv run --extra web python -m examples.kelmarsh_study
-uv run --extra pyside6 python -m examples.kelmarsh_study --backend qt
-uv run --extra tui python -m examples.kelmarsh_study --backend textual
-```
-
-For standalone use, put `kelmarsh_study.py` beside `kelmarsh.py` and the sample CSV.
-Keep `locales/kelmarsh_study/fr.json` in the same relative location for French. uv installs
-the ComposeUI revision in the script's metadata.
-
-```bash
-uv run kelmarsh_study.py --language fr
-```
-
-The study starts with the same offline sample as the dashboard. Add `--full` to start with the
-2016 to 2022 archives. The study remembers which data to load when you reopen it.
-For each turbine and 1 m/s wind speed band, the app takes the median power from readings
-with at least 95% availability. It uses reference values of at least 100 kW. An anomaly
-starts when at least three consecutive ten-minute readings fall below 60% of their reference
-power. Filters match an anomaly by turbine, start date, and mean wind speed.
-
-**File** saves the filters and the SQLite annotations in one `.kelmarsh` file. **New** and
-**Open** ask before they discard unsaved changes. Qt and Textual also save a recovery copy
-of unsaved work. The web opens and saves studies through the browser. Textual places the
-expanded details below the table and shows the overview without a map.
-
-| Web | Qt | Textual |
-| --- | --- | --- |
-| ![Anomalies on the web](images/kelmarsh_study-web.png) | ![Anomalies on Qt](images/kelmarsh_study-qt.png) | ![Anomalies on Textual](images/kelmarsh_study-textual.png) |
-
-1. Reuse the dashboard's loader, filters, and chart updates. Put the metrics and overview
-   charts on one [page](widgets/organizing-the-window.md#pages), and the power curve and
-   measurements on another. Keep the filters in the sidebar for both pages, under the
-   [side list of pages](widgets/organizing-the-window.md#pages-in-a-side-list), grouped in
-   two sections.
-2. Find periods in a loading job. Show them in a record table with
-   [row details](widgets/table-rows.md#details-under-a-row) and a
-   [row menu](widgets/table-rows.md#a-menu-on-each-row). Use a
-   [form dialog](widgets/dialogs.md#form-dialogs) to check annotation input.
-3. Use a per-session SQLite model for annotations. Let the model's change signal update the
-   review list and report. Use [study files](user-guide/saving-and-loading-state.md)
-   to save and open the model and filters together.
-4. Show the number of periods left to review in the
-   [badge](widgets/organizing-the-window.md#a-badge-on-a-pages-entry) of the Anomalies page.
-
-The [study tests](../tests/test_kelmarsh_study.py) drive the views and reopen a saved study
-without a browser.
 
 ## Vélib' live
 
