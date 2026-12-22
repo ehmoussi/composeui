@@ -13,7 +13,7 @@ the views:
 | Study | One piece of the user's work, which the File menu saves in a file and opens again: the state of the views, and the data of the model, if it has data to save. See [Studies](#studies). |
 | Backend | The toolkit that shows the views: Qt, Textual, or the web. `run(MainViewClass)` starts the app on the backend that `--backend` names. See [Backends](running-the-app.md#backends). |
 | Jobs (`composeui.core.jobs`) | `main_view.jobs`: functions that [run in worker threads](threads.md). They report their results through signals. |
-| Task | `main_view.jobs.task(work)`, or `view.build_task(work)` in another view: a job that a view runs again and again, with its state (`is_running`, `progress`, `result`), and its `changed`, `finished`, and `failed` signals. See [Reusable loading tasks](threads.md#reusable-loading-tasks). |
+| Task | `main_view.jobs.task(work)`, or `view.build_task(work)` in another view: a job that a view runs again and again, with its state (`is_running`, `progress`, `result`), and its `changed`, `finished`, and `failed` signals. See [Reusable loading tasks](tasks.md#reusable-loading-tasks). |
 
 A backend binds each view that it shows to a widget with a renderer. The renderer keeps the
 two in sync in both directions, so the app's code never calls it. The

@@ -178,7 +178,7 @@ The other terminals show the `description`. They show no image in characters, be
 is hard to read that way. For a chart in any terminal, use a [`ChartView`](charts.md).
 
 [`src/examples/figureviewer.py`](../../src/examples/figureviewer.py) shows a logo from a file, and
-a Matplotlib figure that a slider redraws in a [task](../user-guide/threads.md).
+a Matplotlib figure that a slider redraws in a [task](../user-guide/tasks.md).
 [`src/examples/earthquakes/analysis_app.py`](../../src/examples/earthquakes/analysis_app.py) shows
 a figure that a task of the app draws as PNG bytes.
 

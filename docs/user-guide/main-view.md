@@ -92,7 +92,7 @@ main_view.status_bar.show_message("Saved")  # the zones stay shown
   (see
   [React to New, Open and a restore](saving-and-loading-state.md#react-to-new-open-and-a-restore)).
 - **A value that changes on its own,** such as the memory used or the duration of a run: measure it
-  in a task that [repeats](threads.md#repeat-a-task), and set the zone in its `finished` callback.
+  in a task that [repeats](tasks.md#repeat-a-task), and set the zone in its `finished` callback.
   The web also shows the change then.
 - **On a narrow screen,** the web moves the zones to a second line when they don't fit beside the
   message. Textual keeps the bar on one line: it cuts a long message, then the last zones.

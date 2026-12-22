@@ -86,18 +86,21 @@ not in the package: run them from a clone of the repository (see
   - [Independent exports with jobs](user-guide/threads.md#independent-exports-with-jobs)
   - [Progress and canceling](user-guide/threads.md#progress-and-canceling)
   - [Run an external program](user-guide/threads.md#run-an-external-program)
-  - [Reusable loading tasks](user-guide/threads.md#reusable-loading-tasks)
-    - [A task of another view](user-guide/threads.md#a-task-of-another-view)
-    - [Run the latest call only](user-guide/threads.md#run-the-latest-call-only)
-    - [Show a task's state](user-guide/threads.md#show-a-tasks-state)
-    - [Disable views while a task runs](user-guide/threads.md#disable-views-while-a-task-runs)
-    - [Ask before a calculation is stopped](user-guide/threads.md#ask-before-a-calculation-is-stopped)
-    - [Repeat a task](user-guide/threads.md#repeat-a-task)
-  - [Data shared by the sessions](user-guide/threads.md#data-shared-by-the-sessions)
-    - [Several frames in one value](user-guide/threads.md#several-frames-in-one-value)
-  - [Services of the app](user-guide/threads.md#services-of-the-app)
   - [A limit on the jobs that run at once](user-guide/threads.md#a-limit-on-the-jobs-that-run-at-once)
   - [How jobs behave](user-guide/threads.md#how-jobs-behave)
+  - [More about threads](user-guide/threads.md#more-about-threads)
+- [Tasks](user-guide/tasks.md)
+  - [Reusable loading tasks](user-guide/tasks.md#reusable-loading-tasks)
+  - [A task of another view](user-guide/tasks.md#a-task-of-another-view)
+  - [Run the latest call only](user-guide/tasks.md#run-the-latest-call-only)
+  - [Show a task's state](user-guide/tasks.md#show-a-tasks-state)
+  - [Disable views while a task runs](user-guide/tasks.md#disable-views-while-a-task-runs)
+  - [Ask before a calculation is stopped](user-guide/tasks.md#ask-before-a-calculation-is-stopped)
+  - [Repeat a task](user-guide/tasks.md#repeat-a-task)
+- [Data and services shared by the sessions](user-guide/shared-by-sessions.md)
+  - [Data shared by the sessions](user-guide/shared-by-sessions.md#data-shared-by-the-sessions)
+    - [Several frames in one value](user-guide/shared-by-sessions.md#several-frames-in-one-value)
+  - [Services of the app](user-guide/shared-by-sessions.md#services-of-the-app)
 - [Saving and loading state](user-guide/saving-and-loading-state.md)
   - [What a study leaves out](user-guide/saving-and-loading-state.md#what-a-study-leaves-out)
   - [What a session keeps](user-guide/saving-and-loading-state.md#what-a-session-keeps)
@@ -165,6 +168,8 @@ user-guide/reactive-methods
 user-guide/dashboards
 user-guide/main-view
 user-guide/threads
+user-guide/tasks
+user-guide/shared-by-sessions
 user-guide/saving-and-loading-state
 user-guide/sqlite-model
 user-guide/csv-import

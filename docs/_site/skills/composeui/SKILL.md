@@ -344,7 +344,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   folder, build the task with `every=seconds`, not a loop of `job.sleep`: it repeats until
   `task.cancel()`, with a longer wait after failures, and New and Open stop it, so start it in
   a `loaded` callback.
-  See https://ehmoussi.github.io/composeui/user-guide/threads.html
+  See https://ehmoussi.github.io/composeui/user-guide/threads.html and
+  https://ehmoussi.github.io/composeui/user-guide/tasks.html
 - **Run an external program with `job.run_process(command, on_output=job.report_progress)`**,
   not `subprocess` by hand: it returns the exit code, and stops the program when the job is
   canceled. On Windows, it doesn't stop the programs that the program started. A Python
@@ -367,7 +368,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   the jobs of a main view that no app built, such as `MainView()`, with `running_services(...)`
   (`composeui.core.services`). At its end, each block raises `ServiceError` for a service whose
   setup still fails, or whose function failed after its `yield`.
-  See https://ehmoussi.github.io/composeui/user-guide/threads.html#services-of-the-app
+  See https://ehmoussi.github.io/composeui/user-guide/shared-by-sessions.html#services-of-the-app
 - **Limit heavy work across sessions** with a module-level `JobSlots(n)`
   (`composeui.core.jobs`): in the job's function, `with SLOTS.slot(job, on_wait=...):` runs
   the block once a slot is free, first come first served. `on_wait` gets the job's place in

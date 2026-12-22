@@ -66,10 +66,10 @@ otherwise:
   badge, which New keeps. For the main view's notification, see
   [Notifications](main-view.md#notifications).
 - **What a task sets:** whether the views of
-  [`Task.disables` and `Task.cancel_with`](threads.md#disable-views-while-a-task-runs) are
+  [`Task.disables` and `Task.cancel_with`](tasks.md#disable-views-while-a-task-runs) are
   enabled. A [`DownloadView`](../widgets/download.md) with `in_job` or `enabled_if` is such a
   view. New and Open end the run, and the task sets them again. A study saves the `is_enabled` of
-  the other views. Whether the views of [`Task.show_state`](threads.md#show-a-tasks-state) are
+  the other views. Whether the views of [`Task.show_state`](tasks.md#show-a-tasks-state) are
   visible is saved, but a change of it is no unsaved change.
 - **The `icon` of a [tree node](../widgets/basic-widgets.md#tree):** a study holds the nodes, but
   not their icons. Open replaces the nodes, so they show no icon. Set the icons again in a callback
@@ -240,7 +240,7 @@ see an object changed in place, such as a record: the study can then have unsave
 - **`ask_discard_changes(proceed)`** calls `proceed()` at once when nothing is lost, else once the
   user agrees. Call it before an action of your own replaces the study. It asks about unsaved
   changes, and about a run of a task built with `asks_before_close` (see
-  [Ask before a calculation is stopped](threads.md#ask-before-a-calculation-is-stopped)).
+  [Ask before a calculation is stopped](tasks.md#ask-before-a-calculation-is-stopped)).
 
 ```python
 from pathlib import Path

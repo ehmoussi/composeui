@@ -194,7 +194,7 @@ internet connection.
 | ![Earthquakes on the web](images/earthquakes_dashboard-web.png) | ![Earthquakes on Qt](images/earthquakes_dashboard-qt.png) | ![Earthquakes on Textual](images/earthquakes_dashboard-textual.png) |
 
 It shows [filters of a frame's columns](user-guide/dashboards.md#filters-of-a-frames-columns),
-[data shared by the sessions](user-guide/threads.md#data-shared-by-the-sessions),
+[data shared by the sessions](user-guide/shared-by-sessions.md#data-shared-by-the-sessions),
 [a frame in a table](user-guide/dashboards.md#a-frame-in-a-table) and its
 [Export CSV](widgets/large-tables.md#cells-selection-copy-and-export),
 [a map](widgets/maps.md) of
@@ -264,8 +264,8 @@ The dashboard grows into the application in these steps:
    [page](widgets/organizing-the-window.md#pages), with the filters in the sidebar under the
    [side list of pages](widgets/organizing-the-window.md#pages-in-a-side-list).
 2. Find the sequences once, in
-   [data shared by the sessions](user-guide/threads.md#data-shared-by-the-sessions). Show them in
-   a record table with [row details](widgets/table-rows.md#details-under-a-row) and a
+   [data shared by the sessions](user-guide/shared-by-sessions.md#data-shared-by-the-sessions). Show
+   them in a record table with [row details](widgets/table-rows.md#details-under-a-row) and a
    [row menu](widgets/table-rows.md#a-menu-on-each-row), beside a
    [tree](widgets/basic-widgets.md#tree) in
    [resizable panes](widgets/tabs-and-panes.md#resizable-panes).
@@ -342,7 +342,7 @@ with a memory limit.
 | ![Data explorer on the web](images/dataexplorer-web.png) | ![Data explorer on Qt](images/dataexplorer-qt.png) | ![Data explorer on Textual](images/dataexplorer-textual.png) |
 
 It shows a [drop area](widgets/file-upload.md), a
-[reusable task](user-guide/threads.md#reusable-loading-tasks) that a new file replaces,
+[reusable task](user-guide/tasks.md#reusable-loading-tasks) that a new file replaces,
 [metrics](widgets/showing-results.md#metric), [tabs](widgets/tabs-and-panes.md#tabs),
 [a frame in a table](user-guide/dashboards.md#a-frame-in-a-table) with its
 [colored columns](widgets/color-scales.md#colored-columns) and
@@ -412,11 +412,11 @@ To give your own notebook an app in the same way:
    result.
 2. Make each figure with `matplotlib.figure.Figure`, not with `pyplot`, which keeps global state
    and isn't made for threads. This is often the only change.
-3. Call the functions in a [task](user-guide/threads.md#reusable-loading-tasks), so that the app
+3. Call the functions in a [task](user-guide/tasks.md#reusable-loading-tasks), so that the app
    stays responsive. Start it with
-   [`start_latest`](user-guide/threads.md#run-the-latest-call-only): when the user moves the
+   [`start_latest`](user-guide/tasks.md#run-the-latest-call-only): when the user moves the
    slider, only the last value shows. Read the data once for every session with
-   [`shared_data`](user-guide/threads.md#data-shared-by-the-sessions).
+   [`shared_data`](user-guide/shared-by-sessions.md#data-shared-by-the-sessions).
 4. Show a figure in an [image](widgets/showing-results.md#image). Textual shows an image's
    description, unless the terminal can draw it. An image takes no click. When a figure needs one,
    draw its data in a [chart](widgets/charts.md). Here, the chart has a
@@ -574,8 +574,8 @@ uv run --extra web uvicorn examples.velib:create_app --factory
 
 It shows:
 
-- a [service](user-guide/threads.md#services-of-the-app) that reads the feed for every
-  session, with a [repeating task](user-guide/threads.md#repeat-a-task). Each session asks the
+- a [service](user-guide/shared-by-sessions.md#services-of-the-app) that reads the feed for every
+  session, with a [repeating task](user-guide/tasks.md#repeat-a-task). Each session asks the
   service for the last reading every 15 seconds. The session changes its views only when the
   reading, the alarms or a read error change.
 - [metrics](widgets/showing-results.md#metric) with their change since the previous reading.
@@ -667,8 +667,8 @@ sets the first values of both tabs and keeps the results.
 3. Set what varies in a record table, with
    [check boxes and comboboxes in its cells](widgets/table-cells.md#widgets-in-cells). Another
    reactive method changes the table's columns with the kind of study.
-4. Compute the points in a [task](user-guide/threads.md#reusable-loading-tasks), which
-   [enables and disables](user-guide/threads.md#disable-views-while-a-task-runs) the Run, Stop, and
+4. Compute the points in a [task](user-guide/tasks.md#reusable-loading-tasks), which
+   [enables and disables](user-guide/tasks.md#disable-views-while-a-task-runs) the Run, Stop, and
    Continue buttons. The task writes the points to a
    [SQLite model](user-guide/sqlite-model.md) once a second, and the model's change signal
    updates the progress bar, the charts, the table, and the report.
@@ -740,9 +740,9 @@ The app shows how to:
    output in a [console](widgets/text-editor-and-console.md#console).
 2. Read the residuals in the output, whose text can end in the middle of a line, and draw them on a
    [log axis](widgets/charts.md#axes).
-3. [Disable the form](user-guide/threads.md#disable-views-while-a-task-runs) during a run, stop the
+3. [Disable the form](user-guide/tasks.md#disable-views-while-a-task-runs) during a run, stop the
    run with a button, and
-   [ask before the app quits](user-guide/threads.md#ask-before-a-calculation-is-stopped) during a
+   [ask before the app quits](user-guide/tasks.md#ask-before-a-calculation-is-stopped) during a
    run, on Qt and Textual.
 4. Pick [each path by its row's kind](widgets/table-cells.md#paths-by-the-rows-kind), within one
    folder.
@@ -798,7 +798,7 @@ computes the displacement of a section that expands freely, with finite elements
 
 The app shows how to:
 
-1. Read a file in a [task](user-guide/threads.md#reusable-loading-tasks), and make a `Mesh` of it
+1. Read a file in a [task](user-guide/tasks.md#reusable-loading-tasks), and make a `Mesh` of it
    with [`Mesh.from_vtk`](widgets/meshes.md#meshes-from-other-libraries). A VTU file has no
    groups of cells: the app takes each array of integers on the cells that holds 0s and 1s as a
    group.
@@ -1170,8 +1170,8 @@ It shows:
   [range slider](widgets/text-number-and-date-fields.md#range-slider) of the hours.
   `fill_filters` gives them their values from the whole frame, and `filtered` gives the rows that
   they keep.
-- a [loading task](user-guide/threads.md#reusable-loading-tasks) that reads the CSV file once
-  for every session ([shared data](user-guide/threads.md#data-shared-by-the-sessions)), and
+- a [loading task](user-guide/tasks.md#reusable-loading-tasks) that reads the CSV file once for
+  every session ([shared data](user-guide/shared-by-sessions.md#data-shared-by-the-sessions)), and
   two [reactive methods](user-guide/reactive-methods.md) that read its result: one fills the
   filters, the other shows the rows that they keep.
 - a row of [metrics](widgets/showing-results.md#metric): the pickups, the bases, and the busiest
@@ -1216,7 +1216,7 @@ It shows:
   read-only. Its `fill` downloads the CSV file once, as the first session starts: on the web,
   the other sessions wait for it, then read the same rows. A study keeps only the hour and the
   check box.
-- a [loading task](user-guide/threads.md#reusable-loading-tasks) that waits for the rows in
+- a [loading task](user-guide/tasks.md#reusable-loading-tasks) that waits for the rows in
   a job (`ready`). `Task.show_state` shows its state in a status line: the count of rows read,
   or the error. It shows the chart and the map once the task has a result.
 - [reactive methods](user-guide/reactive-methods.md) that give the table, the chart, and the
@@ -1235,7 +1235,7 @@ It shows:
 - a [map](widgets/maps.md) of the pickups of the slider's hour, on Qt and the web. The
   map shows at most 10,000 of them, sampled in the order of the rows. A move of the slider
   queries the saved rows again for the map only, in a task that
-  [`start_latest`](user-guide/threads.md#run-the-latest-call-only) starts: the map shows the
+  [`start_latest`](user-guide/tasks.md#run-the-latest-call-only) starts: the map shows the
   pickups of the latest hour. The map fits the pickups, and keeps the viewport once the user
   pans or zooms.
 - an [index](user-guide/csv-import.md#a-csv-table) on the hour of each row, so that a move of
@@ -1257,12 +1257,12 @@ It shows:
 uv run python -m examples.uberpickupsframe   # web; or --backend qt, or textual
 ```
 
-It needs Polars. It reads the CSV file in a job, once per process: on the web, every session gets
-a clone of the same frame ([shared data](user-guide/threads.md#data-shared-by-the-sessions)).
-It has no File menu, because a study would keep no rows. The table shows the CSV's
-own columns. [`counts_of`](user-guide/dashboards.md#counts-for-a-bar-chart) counts the pickups
-by hour. Polars selects the pickups of the slider's hour for the table, and samples them for the
-map.
+It needs Polars. It reads the CSV file in a job, once per process: on the web, every session gets a
+clone of the same frame
+([shared data](user-guide/shared-by-sessions.md#data-shared-by-the-sessions)). It has no File menu,
+because a study would keep no rows. The table shows the CSV's own columns.
+[`counts_of`](user-guide/dashboards.md#counts-for-a-bar-chart) counts the pickups by hour. Polars
+selects the pickups of the slider's hour for the table, and samples them for the map.
 
 These screenshots use made-up rows. The street map needs a network connection for its
 tiles. Textual shows no map.
@@ -1285,7 +1285,7 @@ It shows:
   [`DataFrameSource`](widgets/large-tables.md#rows-in-a-dataframe) of the pickups of the
   slider's hour, which [`show_frame`](user-guide/dashboards.md#a-frame-in-a-table) shows:
   Polars sorts, searches, and filters them.
-- a [loading task](user-guide/threads.md#reusable-loading-tasks) that only reads the CSV
+- a [loading task](user-guide/tasks.md#reusable-loading-tasks) that only reads the CSV
   file, once for every session. Two [reactive methods](user-guide/reactive-methods.md) read its
   result, a frame, on the main thread. One gives the chart its series. The other follows the slider:
   it gives the table and the map the pickups of the hour, and marks the hour on the chart. The model
@@ -1326,7 +1326,7 @@ It shows:
   Textual shows each image's description, unless it can
   [draw the image in pixels](widgets/showing-results.md#image).
 - a [slider](widgets/text-number-and-date-fields.md#slider) that starts a
-  [task](user-guide/threads.md#reusable-loading-tasks) with `start_latest`, so only the latest
+  [task](user-guide/tasks.md#reusable-loading-tasks) with `start_latest`, so only the latest
   value shows.
 - `MainView.loaded`, which draws the figure again after a study opens, as a study does not save
   an image.
