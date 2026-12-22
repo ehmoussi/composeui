@@ -70,10 +70,10 @@ from composeui.textualcore.widgets.composetable import (
     ComposeTable,
 )
 from examples.pipeform import PipeMainView
-from examples.studyinputs import KIND, PATH, StudyInputsMainView
 from tests.horizontal import HorizontalMainView
 from tests.links import LinksMainView
 from tests.studyfiles import StudyFilesTableMainView, StudyPathsMainView
+from tests.studyinputs import KIND, PATH, StudyInputsMainView
 from tests.tables import (
     CAPPED_HEIGHT,
     ORDERS,

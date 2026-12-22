@@ -26,7 +26,6 @@ standalone scripts.
 - [Heat sink results](#heat-sink-results)
 - [Widget gallery](#widget-gallery)
 - [Pipe form](#pipe-form)
-- [Study inputs](#study-inputs)
 - [Task view](#task-view)
 - [Pipe chart](#pipe-chart)
 - [Pipe catalogue](#pipe-catalogue)
@@ -61,7 +60,6 @@ options, such as `--language` and `-f FILE`.
 | [`heatsink/results.py`](../src/examples/heatsink/results.py) | qt | The results of a computation in 3D: VTU files read with VTK, a mesh colored by its groups or by a field with its legend, a stress on the cells' corners, a group among the other cells, a deformation, preset views, two results compared under one camera, an image, and a curve along a fin's height |
 | [`gallery.py`](../src/examples/gallery.py) | web | Every public view, a page per family, each above the code that makes it: series colors, fills, steps, dots and gaps; header groups, row headers, a cell over two rows and a link in a table; a reload button; a question before a file is replaced; the window's menus, toolbar, ribbon and status zones |
 | [`pipeform.py`](../src/examples/pipeform.py) | web | Forms and their checks, pages, a menu, a confirm dialog, Markdown help, a French translation |
-| [`studyinputs.py`](../src/examples/studyinputs.py) | web | A table of a study's files: paths picked by each row's kind, relative to the study's folder; a summary saved after asking before replacing a file |
 | [`taskview.py`](../src/examples/taskview.py) | web | Jobs in threads, metrics, a progress bar, a step chart, an expander, a button and a link in a table's cells, a French translation |
 | [`pipechart.py`](../src/examples/pipechart.py) | qt | Line and scatter charts, a reference line, tabs, a table, check boxes and comboboxes in a table's cells, colored, marked, and disabled cells, cells spanning rows, a header group, row headers |
 | [`pipecatalogue.py`](../src/examples/pipecatalogue.py) | web | A SQLite model, a sidebar, a list of views, a tree, resizable panes, a form dialog, a date input |
@@ -89,8 +87,6 @@ Read the examples in this order. Each one adds a few features to the ones before
 
 The other examples each show one topic:
 
-- [Study inputs](#study-inputs): a table of a study's files, with a path widget for each row's
-  kind.
 - [Large table](#large-table): a million rows of SQLite in a large table.
 - [Uber pickups](#uber-pickups): a CSV download in a loading task, a bar chart, and a map.
 - [Data explorer](#data-explorer): a profile of a user's own file, with a summary of each
@@ -784,45 +780,6 @@ It shows:
 - the File menu, which saves and loads the study as a `.pipe` file.
 - a [French translation](user-guide/translation.md) and a Language menu. To start in
   French, add `--language fr`.
-
-## Study inputs
-
-[`studyinputs.py`](../src/examples/studyinputs.py) lists the files and folders of a study,
-which the study reads or writes.
-
-```bash
-uv run python -m examples.studyinputs --study ~/studies/beam   # web; or --backend qt, or textual
-```
-
-On Qt:
-
-![The study inputs on Qt](images/studyinputs-qt.png)
-
-On Textual:
-
-![The study inputs on Textual](images/studyinputs-textual.png)
-
-On the web:
-
-![The study inputs on the web](images/studyinputs-web.png)
-
-It shows:
-
-- a table with a [combobox](widgets/table-cells.md#widgets-in-cells) of each row's kind: an input
-  file, an input folder, an output file, or an output folder.
-- [paths by the row's kind](widgets/table-cells.md#paths-by-the-rows-kind): the "…" button of a
-  row's path picks a file, a folder, or a file to write, as its kind says. When the user
-  changes the kind, the button follows. An output file may not exist yet, and picking one
-  that exists asks first.
-- [relative paths](widgets/file-and-folder-paths.md#relative-paths): the paths start from the
-  study's folder, `--study`, whatever folder the app started in. The line under the table shows
-  where the selected row's path leads (`cell_widgets[PATH].for_row(cells).path(text)`).
-- on the web, the "…" button lists the study's folder: its `server_roots`.
-- "Save summary" writes the table's rows to the text file of the
-  [save path input](widgets/file-and-folder-paths.md#save-path-input) beside it. Over a file that
-  exists, [`write_file`](widgets/dialogs.md#replacing-a-file) asks first,
-  unless the user already agreed in the field's "…" picker. A
-  [notification](user-guide/main-view.md#notifications) says why the file can't be written.
 
 ## Task view
 

@@ -324,5 +324,5 @@ class ReportMainView(cui.MainView):
 
 Each backend shows the question as any confirmation: Qt a `QMessageBox`, Textual a modal
 screen, and the web a modal `<dialog>`. In
-[`src/examples/studyinputs.py`](../../src/examples/studyinputs.py), "Save summary" writes the
-table's rows to the file of the field beside it.
+[`src/examples/gallery.py`](../../src/examples/gallery.py), "Save" writes a file to the path of the
+field beside it.
