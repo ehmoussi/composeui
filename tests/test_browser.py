@@ -89,7 +89,6 @@ from composeui.webcore.page import PAGE_VERSION
 from composeui.webcore.webapplication import WebApplication, WebModelApplication
 from examples.pipechart import PipeChartMainView
 from examples.pipeform import PipeMainView
-from examples.taskview import TASK_COUNT, TaskMainView
 from tests.batman import BatmanMainView
 from tests.bookings import BookingMainView
 from tests.buildings import (
@@ -168,6 +167,7 @@ from tests.pages import PagesMainView, SectionsMainView, WidePageMainView
 from tests.piecharts import PiesMainView
 from tests.ranges import RangesMainView
 from tests.ribbon import RibbonMainView
+from tests.runningtasks import TASK_COUNT, RunningTasksMainView
 from tests.sidebar import SidebarMainView, SideListMainView
 from tests.splitter import SplitterMainView, VerticalSplitterMainView
 from tests.statuszones import ZonesMainView
@@ -262,17 +262,6 @@ def base_url() -> Iterator[str]:
     """Serve the hello app for the whole module."""
     with _serve(_BrowserHelloApp().create_starlette_app()) as url:
         yield url
-
-
-class _QuickTasksApp(WebApplication[TaskMainView]):
-    """The task example, its tasks short enough for a test to wait for them."""
-
-    def __init__(self) -> None:
-        super().__init__(build_main_view=TaskMainView)
-
-    @override
-    def setup_session(self, main_view: TaskMainView) -> None:
-        main_view.config.min_duration.value = main_view.config.max_duration.value = 1
 
 
 @pytest.fixture(scope="module")
@@ -619,13 +608,6 @@ def rooms_base_url() -> Iterator[str]:
 
     app = RoomsApp(build_main_view=SortedRoomsMainView).create_starlette_app()
     with _serve(app) as url:
-        yield url
-
-
-@pytest.fixture(scope="module")
-def tasks_base_url() -> Iterator[str]:
-    """Serve the task example, whose tasks run in threads, for the whole module."""
-    with _serve(_QuickTasksApp().create_starlette_app()) as url:
         yield url
 
 
@@ -2496,15 +2478,6 @@ def vertical_page(browser: Browser, vertical_base_url: str) -> Iterator[Page]:
 def grid_page(browser: Browser, grid_base_url: str) -> Iterator[Page]:
     """Open the app with views in a grid like `page`, in a session of its own."""
     context = browser.new_context(base_url=grid_base_url)
-    page = context.new_page()
-    yield page
-    context.close()
-
-
-@pytest.fixture
-def tasks_page(browser: Browser, tasks_base_url: str) -> Iterator[Page]:
-    """Open the task example like `page`, in a session of its own."""
-    context = browser.new_context(base_url=tasks_base_url)
     page = context.new_page()
     yield page
     context.close()
@@ -6766,17 +6739,22 @@ def test_the_language_menu_sets_the_page_s_language_and_title(pipe_page: Page) -
     expect(pipe_page.get_by_role("button", name="Sombre")).to_have_attribute("aria-pressed", "true")
 
 
-def test_the_page_follows_tasks_running_in_threads_until_they_end(tasks_page: Page) -> None:
-    tasks_page.goto("/")
-    with _posted(tasks_page):
-        tasks_page.get_by_role("button", name="Run").click()
-    # as the click left them: the jobs' results wait for its response to be done
-    expect(tasks_page.get_by_role("cell", name="Running")).to_have_count(TASK_COUNT)
-    # nothing else is sent: the page asks for what the jobs changed while they run
-    expect(tasks_page.get_by_role("progressbar")).to_have_attribute(
-        "value", str(TASK_COUNT), timeout=10_000
-    )
-    expect(tasks_page.get_by_role("button", name="Run")).to_be_enabled()
+def test_the_page_follows_tasks_running_in_threads_until_they_end(browser: Browser) -> None:
+    release = threading.Event()
+    app = WebApplication(build_main_view=lambda: RunningTasksMainView(release=release))
+    with _serve(app.create_starlette_app()) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        with _posted(page):
+            page.get_by_role("button", name="Run").click()
+        # as the click left them, the tasks held until the test has read them
+        expect(page.get_by_role("cell", name="Running")).to_have_count(TASK_COUNT)
+        release.set()
+        # nothing else is sent: the page asks for what the jobs changed while they run
+        expect(page.get_by_role("progressbar")).to_have_attribute(
+            "value", str(TASK_COUNT), timeout=10_000
+        )
+        expect(page.get_by_role("button", name="Run")).to_be_enabled()
 
 
 class _Signatures(SqliteTable):

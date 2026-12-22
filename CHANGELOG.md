@@ -234,6 +234,10 @@ backends' modules included, can change in any release without an entry here.
   The heat sink solver replaces `studyinputs.py`: a table of a case's files, with a path widget for
   each row's kind. For a file path input with a reload button, and a field that asks before it
   replaces a file, see the widget gallery.
+  The heat sink study and the Vélib' example replace `taskview.py`: a task with
+  its progress and a Stop button, metrics with their change, and a button in each row. "Running
+  work in threads" of the user guide starts two jobs side by side, and says how to cancel all the
+  jobs.
 - **Breaking:** `DataFrameSource.ordered_ids` gives positions, and the ids of an integer
   `id_column` without nulls, in an `array` of 64-bit integers, as `SqliteSource.ordered_ids`
   does, and other ids in a list. With NumPy installed, a new frame of a million rows shows in a

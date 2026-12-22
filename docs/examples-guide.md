@@ -26,7 +26,6 @@ standalone scripts.
 - [Heat sink results](#heat-sink-results)
 - [Widget gallery](#widget-gallery)
 - [Pipe form](#pipe-form)
-- [Task view](#task-view)
 - [Pipe chart](#pipe-chart)
 - [Pipe catalogue](#pipe-catalogue)
 - [Large table](#large-table)
@@ -60,7 +59,6 @@ options, such as `--language` and `-f FILE`.
 | [`heatsink/results.py`](../src/examples/heatsink/results.py) | qt | The results of a computation in 3D: VTU files read with VTK, a mesh colored by its groups or by a field with its legend, a stress on the cells' corners, a group among the other cells, a deformation, preset views, two results compared under one camera, an image, and a curve along a fin's height |
 | [`gallery.py`](../src/examples/gallery.py) | web | Every public view, a page per family, each above the code that makes it: series colors, fills, steps, dots and gaps; header groups, row headers, a cell over two rows and a link in a table; a reload button; a question before a file is replaced; the window's menus, toolbar, ribbon and status zones |
 | [`pipeform.py`](../src/examples/pipeform.py) | web | Forms and their checks, pages, a menu, a confirm dialog, Markdown help, a French translation |
-| [`taskview.py`](../src/examples/taskview.py) | web | Jobs in threads, metrics, a progress bar, a step chart, an expander, a button and a link in a table's cells, a French translation |
 | [`pipechart.py`](../src/examples/pipechart.py) | qt | Line and scatter charts, a reference line, tabs, a table, check boxes and comboboxes in a table's cells, colored, marked, and disabled cells, cells spanning rows, a header group, row headers |
 | [`pipecatalogue.py`](../src/examples/pipecatalogue.py) | web | A SQLite model, a sidebar, a list of views, a tree, resizable panes, a form dialog, a date input |
 | [`largetable.py`](../src/examples/largetable.py) | qt | A large table of a million rows in SQLite, read as they show, sorted by a click on a header, searched and filtered in its bar, exported as CSV |
@@ -81,9 +79,8 @@ Read the examples in this order. Each one adds a few features to the ones before
 1. [Pipe form](#pipe-form): forms and their checks, pages, menus, and a translation. It
    follows [Building views](user-guide/building-views.md) and [Forms](user-guide/forms.md) of the
    user guide.
-2. [Task view](#task-view): jobs in threads, with their progress.
-3. [Pipe chart](#pipe-chart): charts, tabs, and the widgets in the cells of a table.
-4. [Pipe catalogue](#pipe-catalogue): a SQLite model, with the views that follow it.
+2. [Pipe chart](#pipe-chart): charts, tabs, and the widgets in the cells of a table.
+3. [Pipe catalogue](#pipe-catalogue): a SQLite model, with the views that follow it.
 
 The other examples each show one topic:
 
@@ -780,46 +777,6 @@ It shows:
 - the File menu, which saves and loads the study as a `.pipe` file.
 - a [French translation](user-guide/translation.md) and a Language menu. To start in
   French, add `--language fr`.
-
-## Task view
-
-[`taskview.py`](../src/examples/taskview.py) runs 25 tasks side by side in threads.
-
-```bash
-uv run python -m examples.taskview   # web; or --backend qt, or textual
-```
-
-On Qt:
-
-![The task view on Qt](images/taskview-qt.png)
-
-On Textual:
-
-![The task view on Textual](images/taskview-textual.png)
-
-On the web:
-
-![The task view on the web](images/taskview-web.png)
-
-It shows:
-
-- [jobs](user-guide/threads.md): each task is a function that
-  runs in a thread and never touches a view. Its job emits the status of the task on the main
-  thread, where the views show it. A button cancels the jobs.
-- a configuration form with an
-  [integer input](widgets/text-number-and-date-fields.md#integer-input) and a
-  [slider](widgets/text-number-and-date-fields.md#slider).
-- a [progress bar](widgets/basic-widgets.md#progress-bar) of the tasks done. A study doesn't save
-  the bar: a callback of `loaded` counts it again from the metrics, which a study saves.
-- [metrics](widgets/showing-results.md#metric) that count the tasks. Once a run is over, they
-  show how each count changed since the last run. More failed tasks shows red.
-- a [step chart](widgets/charts.md#colors-fill-steps-and-height) of the tasks running over the
-  time of the run.
-- an [expander](widgets/basic-widgets.md#expander) with the table of the tasks, which collapses to
-  leave only the metrics and the chart.
-- [widgets in cells](widgets/table-cells.md#widgets-in-cells): the Retry button of a task
-  runs it again. The error of a failed task is a link that opens a dialog with its details.
-- a [French translation](user-guide/translation.md) and a Language menu.
 
 ## Pipe chart
 

@@ -25,7 +25,6 @@ import gzip
 import importlib
 import json
 import os
-import random
 import re
 import socket
 import subprocess
@@ -60,7 +59,6 @@ from examples import (
     pipecatalogue,
     pipechart,
     pipeform,
-    taskview,
     uberpickups,
     velib,
 )
@@ -172,16 +170,6 @@ def _pipechart(main_view: Any, _model: Optional[Model]) -> None:
         main_view.pipe.diameter.value = diameter
         main_view.add_curve()
     main_view.add_measurements()
-
-
-def _taskview(main_view: Any, _model: Optional[Model]) -> None:
-    # the same durations and failures on every backend, and from one run to the next
-    random.seed(7)
-    main_view.config.min_duration.value, main_view.config.max_duration.value = 1, 3
-    # two runs: the metrics then show how each count changed since the last one
-    for _ in range(2):
-        main_view.buttons.run.clicked.emit()
-        main_view.jobs.wait(timeout=30)
 
 
 def _largetable(main_view: Any, _model: Optional[Model]) -> None:
@@ -396,7 +384,6 @@ def _examples() -> list[Example]:
             fits_height=TALL,
         ),
         Example("pipechart", pipechart.PipeChartMainView, _pipechart, fits_height=TALL),
-        Example("taskview", taskview.TaskMainView, _taskview, fits_height=TALL),
         Example(
             "earthquakes_dashboard",
             earthquakes.EarthquakesDashboard,
