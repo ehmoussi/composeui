@@ -29,9 +29,9 @@ from composeui.textualcore.widgets.composefiltertable import (
 )
 from composeui.textualcore.widgets.composeformdialog import ComposeFormDialog
 from composeui.textualcore.widgets.composelabel import ComposeLabel
-from examples.pipeform import PipeMainView
 from tests.folderform import StudyMainView
 from tests.lonerows import LoneRowsMainView
+from tests.pipeform import PipeMainView
 from tests.textualcore.support import _app_of, _field_widget, _widget
 from tests.unlabelled import NoteMainView
 

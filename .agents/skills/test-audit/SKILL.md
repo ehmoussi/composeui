@@ -321,7 +321,7 @@ split discovery into lanes (parallel agents only when the user asks for them):
 - core (`src/composeui/core/`, `tests/test_view_state.py`,
   `tests/test_validation.py`, `tests/test_renderer_registry.py`);
 - Qt (`src/composeui/qtcore/`, `tests/qtcore/`,
-  `tests/test_pipeview.py`, `tests/test_statusbar_thread_safety.py`);
+  `tests/test_translated_app.py`, `tests/test_statusbar_thread_safety.py`);
 - Textual (`src/composeui/textualcore/`, `tests/textualcore/`);
 - web (`src/composeui/webcore/`, `tests/webcore/`, and
   `tests/test_browser.py` for the scripts in `webcore/static/` and htmx behavior);

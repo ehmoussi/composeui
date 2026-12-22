@@ -16,7 +16,7 @@ uv sync --group dev --group docs --all-extras
 ```
 
 - **The guides stay Markdown.** MyST builds the Markdown pages in `docs/` and its guide
-  directories. A link from a guide to a file outside `docs/`, such as `../src/examples/pipeform.py`,
+  directories. A link from a guide to a file outside `docs/`, such as `../src/examples/gallery.py`,
   goes to that file on GitHub (`docs/conf.py`).
 - **The user and technical guides have one page per topic.** The first page of each guide lists its
   pages and their sections. Its `toctree` orders the pages. Add a new page to both lists.

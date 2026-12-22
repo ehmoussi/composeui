@@ -130,7 +130,7 @@ if TYPE_CHECKING:
 
 
 # Generic mixins must be bound to a concrete type through a subclass (like
-# `EdgeTypeView(FormRadioGroupView[EdgeType])` in examples/pipeform.py), not by
+# `EdgeTypeView(FormRadioGroupView[EdgeType])` in tests/pipeform.py), not by
 # annotating a field directly as `RadioGroupView[str]`: attrs/cattrs' type resolution
 # machinery can't handle a subscripted generic alias used as a field's own type.
 @define_view

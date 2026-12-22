@@ -240,7 +240,10 @@ backends' modules included, can change in any release without an entry here.
   jobs.
   The earthquakes application and `uberpickups.py` replace `largetable.py`: a table of a million
   rows, sorted and filtered as the user asks, and a SQLite database of a million rows that every
-  session shares.
+  session shares. The earthquakes application and the heat sink study replace `pipeform.py`:
+  pages, a confirm dialog, a French translation, and a form with checks of several rows. The
+  earthquakes application is the example of "Translation" now. For a menu and a group form, see
+  the widget gallery.
 - The Uber pickups example runs from a copy of its script, with `uv run uberpickups.py`, as the new
   examples do. It saves its studies as `.uber` files: Open no longer offers a study saved as
   `.streamlit`. Rename such a study to `.uber`.

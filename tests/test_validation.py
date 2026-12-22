@@ -1,11 +1,11 @@
 """Tests for the validation abstraction (roadmap item 5).
 
 Before this, every form hand-rolled its own `_display_error_message`-style method
-(see the pre-existing pattern still visible in git history for `examples/pipeform.py`
+(see the pre-existing pattern still visible in git history for `tests/pipeform.py`
 and `tests/textualform.py`). `LogMixin.set_validator`/`run_validator` cover a
 single row validating itself into its own log; `FormView.add_validator`/`validate`
 cover a form combining several independent cross-field checks into its shared
-`log_view` - `PipeFormView` in `examples/pipeform.py` now uses both.
+`log_view` - `PipeFormView` in `tests/pipeform.py` now uses both.
 """
 
 from __future__ import annotations
@@ -64,6 +64,20 @@ def test_add_validator_combines_failing_messages_from_multiple_checks() -> None:
     assert form.log_view.log_message == "- first is wrong\n- second is wrong"
     assert form.log_view.log_type == LogType.ERROR
     assert form.log_view.is_visible is True
+
+
+def test_add_validator_checks_again_when_one_of_its_signals_fires() -> None:
+    form = FormView()
+    row = FormInputView()
+    form.add_validator(lambda: "required" if row.text == "" else None, row.editing_finished)
+
+    row.editing_finished.emit()
+    assert form.log_view.log_message == "- required"
+    assert form.log_view.is_visible is True
+
+    row.text = "Main line"
+    row.editing_finished.emit()
+    assert form.log_view.is_visible is False
 
 
 def test_validate_hides_the_log_once_every_validator_passes() -> None:

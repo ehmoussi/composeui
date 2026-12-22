@@ -4,7 +4,7 @@
 
 .EXAMPLE
     .\make.ps1 check test
-    .\make.ps1 screenshots -Examples pipeform, velib
+    .\make.ps1 screenshots -Examples gallery, velib
     .\make.ps1 widget-screenshots -Widgets ButtonView, FormInputView
     .\make.ps1 css -TailwindPlatform windows-x64
     .\make.ps1 js-check -TscPlatform win32-x64
@@ -45,7 +45,7 @@ Set-Location $PSScriptRoot
 # the main views of the apps with catalogs, as module:Class
 $TranslatedMainViews = @(
     'examples.earthquakes.application:EarthquakesApplication'
-    'examples.pipeform:PipeMainView'
+    'tests.pipeform:PipeMainView'
 )
 
 $TailwindVersion = '4.3.3'

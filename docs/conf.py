@@ -118,7 +118,7 @@ html_theme_options = {
     "dark_css_variables": {"color-brand-primary": "#f1f3f0", "color-brand-content": "#86aad6"},
 }
 
-# the guides link to the repository's files (`../src/examples/pipeform.py`), which the site
+# the guides link to the repository's files (`../src/examples/gallery.py`), which the site
 # does not hold: those links go to the files on GitHub
 REPOSITORY_URL = f"https://github.com/ehmoussi/composeui/blob/{_DOCS_REF}/"
 _RELATIVE_LINK = re.compile(r"\]\((\.\./[^)\s]*)\)")

@@ -21,7 +21,7 @@ A short example shows only the lines of a feature. A name that it does not defin
 earlier example of the page, or stands for something of your app, such as a view for `main_view`,
 `chart` or `table`.
 
-A command such as `uv run python -m examples.pipeform` runs an example app. The examples are
+A command such as `uv run python -m examples.gallery` runs an example app. The examples are
 not in the package: run them from a clone of the repository (see
 [Run an example](examples-guide.md#run-an-example)).
 

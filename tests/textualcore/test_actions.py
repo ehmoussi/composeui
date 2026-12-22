@@ -36,10 +36,10 @@ from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composedialog import ComposeDialog
 from composeui.textualcore.widgets.composemenubutton import ComposeMenuPopup, ComposeRibbonPopup
 from composeui.textualcore.widgets.composetoolbar import ComposeToolbar, ComposeToolbarButton
-from examples.pipeform import PipeMainView
 from tests.dialogs import DialogsMainView
 from tests.markdown import HelpMainView, HelpViewerMainView
 from tests.menubutton import MenuButtonMainView
+from tests.pipeform import PipeMainView
 from tests.ribbon import RibbonMainView
 from tests.textualcore.support import (
     _app_of,

@@ -21,9 +21,8 @@ from composeui.core.translationcheck import (
     main,
     write_catalog,
 )
-from composeui.core.view import LabelView, T, child, define_view
+from composeui.core.view import LabelView, MainView, T, child, define_view
 from examples import pipecatalogue
-from examples.pipeform import PipeMainView
 from tests.translated import TranslatedMainView
 
 
@@ -43,7 +42,10 @@ def test_composeui_s_catalogs_translate_all_its_text() -> None:
 
 
 def test_the_pipe_form_s_catalogs_translate_all_its_text() -> None:
-    reports = check_main_view(PipeMainView)
+    # imported by its name: an import that the check reads would make its text this module's
+    # apps' too, as `tests.pipeform` is in their package
+    pipe_main_view: type[MainView] = importlib.import_module("tests.pipeform").PipeMainView
+    reports = check_main_view(pipe_main_view)
 
     assert reports
     for report in reports:

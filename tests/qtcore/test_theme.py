@@ -69,9 +69,9 @@ from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.theme import _STATE_DISTANCE
 from composeui.qtcore.widgets.qconsole import QConsoleBox
 from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox
-from examples.pipeform import PipeMainView
 from tests.choices import GroupMainView
 from tests.console import RunMainView
+from tests.pipeform import PipeMainView
 from tests.qtcore.support import _field_widget, _widget
 from tests.themes import ThemeMenuMainView
 

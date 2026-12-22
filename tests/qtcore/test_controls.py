@@ -32,10 +32,10 @@ from composeui.core.view import (
 from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qrangeslider import QRangeSlider
 from composeui.qtcore.widgets.qvalueslider import QValueSlider
-from examples.pipeform import PipeMainView
 from tests.pages import (
     PagesMainView,
 )
+from tests.pipeform import PipeMainView
 from tests.ranges import RangesMainView
 from tests.switches import SwitchMainView
 from tests.workers import OpacityMainView, WorkersMainView

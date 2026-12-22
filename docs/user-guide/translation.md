@@ -83,9 +83,11 @@ base language (`fr.json`). Text that no catalog translates shows as written.
 | --- | --- |
 | ![The menu offers English and Français with English selected](../images/widgets/LanguageMenu-qt.png) | ![The browser menu offers the two languages by name](../images/widgets/LanguageMenu-web.png) |
 
-[`src/examples/pipeform.py`](../../src/examples/pipeform.py) is translated into French. Start
-it with `uv run python -m examples.pipeform --backend qt --language fr`, or switch from its
-Language menu.
+[`src/examples/earthquakes/application.py`](../../src/examples/earthquakes/application.py) is
+translated into French. Start it with
+`uv run python -m examples.earthquakes.application --backend qt --language fr`, or switch from its
+Language menu. Its first start downloads the catalogue of earthquakes (see
+[Earthquake sequences](../examples-guide.md#earthquake-sequences)).
 
 ## Checking the catalogs
 
@@ -94,7 +96,7 @@ file of the main view, or its module and class:
 
 ```bash
 uv run composeui translations app.py                           # the one MainView class of app.py
-uv run composeui translations examples.pipeform:PipeMainView   # module:Class
+uv run composeui translations examples.earthquakes.application:EarthquakesApplication   # module:Class
 ```
 
 The command imports the file as a module, not as `__main__`. So a `run` call under
@@ -115,7 +117,7 @@ It also lists the entries that no code uses any more. With `--strict`, it fails 
 for example in the app's CI, so that old entries don't pile up:
 
 ```bash
-uv run composeui translations examples.pipeform:PipeMainView --strict
+uv run composeui translations examples.earthquakes.application:EarthquakesApplication --strict
 ```
 
 The text that it checks has two parts:
@@ -138,7 +140,7 @@ To start or complete a catalog, `--write fr` first adds the text that `fr.json` 
 catalog, translated as `""` for a translator to fill. It creates the file if needed:
 
 ```bash
-uv run composeui translations examples.pipeform:PipeMainView --write fr
+uv run composeui translations examples.earthquakes.application:EarthquakesApplication --write fr
 ```
 
 - The existing entries are kept. A write that fails leaves the catalog as it was.

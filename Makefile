@@ -50,7 +50,7 @@ type-coverage:
 
 # the main views of the apps with catalogs, as module:Class
 TRANSLATED_MAIN_VIEWS := examples.earthquakes.application:EarthquakesApplication \
-	examples.pipeform:PipeMainView
+	tests.pipeform:PipeMainView
 
 # every catalog against the text its app translates, unused entries too; each app reported
 # before failing
@@ -111,7 +111,7 @@ docs:
 
 # the screenshots of the examples guide, on every backend, into docs/images/; needs the
 # browser group's Chromium (see browser-test). Pass names to take only some of them:
-# make screenshots EXAMPLES="pipeform velib"
+# make screenshots EXAMPLES="gallery velib"
 .PHONY: screenshots
 screenshots:
 	QT_QPA_PLATFORM=offscreen uv run --group browser python docs/screenshots.py $(EXAMPLES)

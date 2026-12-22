@@ -52,7 +52,6 @@ from composeui.textualcore.widgets.composeimage import ComposeImage
 from composeui.textualcore.widgets.composemarkdown import ComposeMarkdown
 from composeui.textualcore.widgets.composemetric import ComposeMetric
 from composeui.textualcore.widgets.composestatusbar import ComposeStatusBar
-from examples.pipeform import PipeMainView
 from tests.console import (
     FIVES,
     MAX_LINES,
@@ -65,6 +64,7 @@ from tests.console import (
 from tests.markdown import CAPPED_HELP_HEIGHT, HelpMainView, LongHelpMainView
 from tests.metrics import JobsMainView
 from tests.notifications import runs_main_view
+from tests.pipeform import PipeMainView
 
 if TYPE_CHECKING:
     from textual.message import Message

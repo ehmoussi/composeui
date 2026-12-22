@@ -63,8 +63,9 @@ room in its holder: no share of a row, no pane of a splitter, and no cell of a g
 
 Qt shows a `QMessageBox`, Textual a modal screen, and the web a modal `<dialog>`, wherever
 the view is in the tree. On macOS, a message box has no title: Qt shows the `title` as its
-bold text, and the `text` under it. In [`src/examples/pipeform.py`](../../src/examples/pipeform.py),
-Reset Dimensions in the Pipe menu asks for a confirmation first.
+bold text, and the `text` under it. In
+[`src/examples/earthquakes/application.py`](../../src/examples/earthquakes/application.py), Delete
+in the menu of a sequence asks for a confirmation first.
 
 ## Form dialogs
 

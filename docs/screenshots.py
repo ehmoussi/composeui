@@ -57,7 +57,6 @@ from examples import (
     gallery,
     pipecatalogue,
     pipechart,
-    pipeform,
     uberpickups,
     velib,
 )
@@ -127,22 +126,6 @@ class Example:
 def _quiet(main_view: MainView) -> None:
     # a status bar message stays: no timer thread clearing it while the image is taken
     main_view.status_bar.timeout = 0
-
-
-def _pipeform(main_view: Any, _model: Optional[Model]) -> None:
-    form = main_view.pages.inputs.pipe_form
-    form.name.text = "Junction A"
-    form.material.value = pipeform.Material.Copper
-    form.insulated.is_checked = True
-    form.insulated.toggled.emit(True)  # noqa: FBT003 (the signal's argument)
-    form.main_pipe.radius.value, form.main_pipe.width.value = 50.0, 10.0
-    form.main_pipe.half_length.value = 200.0
-    form.incident_pipe.radius.value, form.incident_pipe.width.value = 30.0, 8.0
-    form.incident_pipe.half_length.value = 120.0
-    form.edge_type.value = pipeform.EdgeType.Fillet
-    form.edge_type.value_changed.emit(pipeform.EdgeType.Fillet)
-    form.comment.text = "Cooling loop, north side.\nChecked on site in March."
-    form.check()
 
 
 def _pipecatalogue(main_view: Any, _model: Optional[Model]) -> None:
@@ -357,9 +340,6 @@ def _examples() -> list[Example]:
             _quickstart,
             backends=("web",),
             window=(900, 360),
-        ),
-        Example(
-            "pipeform", pipeform.PipeMainView, _pipeform, window=(1200, 1200), fits_height=BACKENDS
         ),
         Example(
             "pipecatalogue",

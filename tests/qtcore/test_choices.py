@@ -28,7 +28,6 @@ from composeui.qtcore.qtrenderer import QtWidgetRenderer
 from composeui.qtcore.widgets.qchecklist import QCheckList, QMultiComboBox
 from composeui.qtcore.widgets.qsearchtree import QSearchTree
 from composeui.qtcore.widgets.qvaluecombobox import QValueComboBox
-from examples.pipeform import EdgeType, PipeMainView
 from tests.buildings import CAPPED_TREE_HEIGHT, SiteMainView, TallSiteMainView, styled_site
 from tests.choices import (
     Base,
@@ -38,6 +37,7 @@ from tests.choices import (
     OrientedMainView,
 )
 from tests.filters import FiltersMainView
+from tests.pipeform import EdgeType, PipeMainView
 
 if TYPE_CHECKING:
     from pathlib import Path

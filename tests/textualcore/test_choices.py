@@ -38,7 +38,6 @@ from composeui.textualcore.widgets.composechecklist import ComposeCheckList, Com
 from composeui.textualcore.widgets.composecombobox import ComposeComboBox
 from composeui.textualcore.widgets.composeradioset import ComposeRadioSet
 from composeui.textualcore.widgets.composetree import ComposeSearchTree, ComposeTree
-from examples.pipeform import EdgeType, PipeMainView
 from tests.buildings import (
     CAPPED_TREE_HEIGHT,
     SITE,
@@ -48,6 +47,7 @@ from tests.buildings import (
 )
 from tests.choices import Base, ChoicesMainView, GroupMainView, OrientedMainView
 from tests.filters import FiltersMainView
+from tests.pipeform import EdgeType, PipeMainView
 from tests.textualcore.support import (
     _app_of,
     _click_laid_out,
@@ -225,7 +225,7 @@ async def test_textual_radio_group_with_nonnull_initial_value_mounts_without_cra
     rebuild's `remove_children()`/`mount()` are asynchronous, so selecting a button
     before that rebuild actually lands raced with it - Textual's own `RadioSet`
     then crashed trying to look up a button that had since been removed.
-    `EdgeTypeView` in `examples/pipeform.py` sets a non-None `value` right after
+    `EdgeTypeView` in `tests/pipeform.py` sets a non-None `value` right after
     `values` in `__attrs_post_init__`, which triggers exactly this path.
     """
     view = PipeMainView()

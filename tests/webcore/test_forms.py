@@ -36,9 +36,9 @@ if TYPE_CHECKING:
 
     from starlette.testclient import TestClient
 
-    from examples.pipeform import PipeMainView
     from tests.folderform import StudyMainView
     from tests.hello import HelloMainView
+    from tests.pipeform import PipeMainView
 
 
 def test_a_form_row_outside_a_form_shows_as_a_form_shows_it() -> None:

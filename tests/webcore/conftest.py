@@ -14,12 +14,12 @@ pytest.importorskip("httpx2" if sys.version_info >= (3, 11) else "httpx")
 
 from composeui.core.registry import RendererType
 from composeui.webcore.webapplication import WebApplication
-from examples.pipeform import PipeMainView
 from tests.folderform import StudyMainView
 from tests.horizontal import HorizontalMainView
 from tests.markdown import HelpMainView
 from tests.metrics import JobsMainView
 from tests.pages import PagesMainView
+from tests.pipeform import PipeMainView
 from tests.ribbon import RibbonMainView
 from tests.toolbar import ToolBarMainView
 

@@ -43,7 +43,6 @@ from composeui.qtcore.widgets.qsearchtree import QSearchTree
 from composeui.qtcore.widgets.qsourcetable import QDataFilterTable
 from composeui.qtcore.widgets.qtexteditor import QTextEditorBox
 from examples.pipecatalogue import PipeCatalogueMainView
-from examples.pipeform import PipeMainView
 from tests.expander import RecordMainView
 from tests.filling import (
     CONSOLE_HEIGHT,
@@ -78,6 +77,7 @@ from tests.pages import (
     PagesMainView,
 )
 from tests.partial import PartialMainView, UnregisteredView
+from tests.pipeform import PipeMainView
 from tests.splitter import SplitterMainView, VerticalSplitterMainView
 from tests.tabs import TabsMainView
 from tests.vertical import VerticalMainView

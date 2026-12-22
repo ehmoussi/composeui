@@ -118,7 +118,7 @@ in CI too. The technical guide ("Documentation site") explains it for contributo
   A page outside every `toctree` fails the build.
 - **Links stay relative Markdown links**, as GitHub reads them. A link between pages of
   `docs/` resolves in the site. A link to a file outside `docs/`, such as
-  `../src/examples/pipeform.py` or `../README.md`, goes to that file on GitHub
+  `../src/examples/gallery.py` or `../README.md`, goes to that file on GitHub
   (`docs/conf.py`). Do not write GitHub URLs by hand.
 - **Anchors go to level 3.** `#core-concepts` links work for `#`, `##`, and `###`
   headings only (`myst_heading_anchors = 3`). Do not link to a `####` heading. Keep each

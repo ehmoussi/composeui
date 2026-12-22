@@ -6,12 +6,11 @@ This page covers the fields of a form, and the checks of what the user enters. T
 ## Forms and their fields
 
 A `FormView` shows its rows one above the other, with their labels aligned. A
-`GroupFormView` is a form in a box with a `title`. It can be a row of another form, as the
-main pipe and the incident pipe are in `pipeform.py`.
+`GroupFormView` is a form in a box with a `title`. It can be a row of another form.
 
 | Form | Group form |
 | --- | --- |
-| ![The pipe form has Name, Radius, Material, and Insulated fields](../images/guide/form-feedback-web.png) | ![The pipe form example groups the main and incident pipe dimensions](../images/pipeform-web.png) |
+| ![The pipe form has Name, Radius, Material, and Insulated fields](../images/guide/form-feedback-web.png) | ![A group form titled Room details holds a name and a capacity](../images/widgets/GroupFormView-web.png) |
 
 Each field has two views:
 
@@ -221,5 +220,6 @@ value is good:
 ![The Name field in the pipe form shows A name is required](../images/guide/form-feedback-web.png)
 
 In a [form dialog](../widgets/dialogs.md#form-dialogs), OK stays disabled while a
-check fails. [`src/examples/pipeform.py`](../../src/examples/pipeform.py) checks its name field, and
-has two checks of several rows.
+check fails. [`src/examples/heatsink/study.py`](../../src/examples/heatsink/study.py) checks the
+range of each field, and has two checks of several rows: the fins fit on the base, and the
+component fits on it.

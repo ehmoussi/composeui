@@ -46,8 +46,8 @@ if TYPE_CHECKING:
 
     from starlette.testclient import TestClient
 
-    from examples.pipeform import PipeMainView
     from tests.pages import PagesMainView
+    from tests.pipeform import PipeMainView
 
 
 def test_a_slider_is_a_range_input_named_by_its_label_and_stopping_on_its_steps() -> None:

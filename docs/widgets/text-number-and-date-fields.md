@@ -18,7 +18,9 @@ lines, separated by `"\n"`. In a form, use `FormTextAreaView`.
 Qt shows a `QPlainTextEdit`, Textual a `TextArea`, and the web a `<textarea>`. Each one
 is four lines high.
 
-The comment of [`src/examples/pipeform.py`](../../src/examples/pipeform.py) is a text area.
+The comment of a sequence's annotation in
+[`src/examples/earthquakes/application.py`](../../src/examples/earthquakes/application.py) is a text
+area.
 
 ## Integer input
 

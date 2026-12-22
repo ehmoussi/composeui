@@ -58,8 +58,8 @@ if TYPE_CHECKING:
     from starlette.testclient import TestClient
 
     from composeui.core.jobs import Job
-    from examples.pipeform import PipeMainView
     from tests.pages import PagesMainView
+    from tests.pipeform import PipeMainView
     from tests.ribbon import RibbonMainView
     from tests.toolbar import ToolBarMainView
 

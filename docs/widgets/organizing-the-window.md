@@ -92,8 +92,8 @@ Qt and the web build a page the first time it shows, and the web sends only the 
 an app with many pages starts as fast as one with a few, and on the web each session builds only
 the pages that its user opens. A page shows every change that code made to its views before it
 was built. Its dialogs open from any page.
-[`src/examples/pipeform.py`](../../src/examples/pipeform.py) is an app with three pages: Inputs,
-Results, and Help.
+[`src/examples/earthquakes/application.py`](../../src/examples/earthquakes/application.py) is an
+app with three pages: Overview, Sequences, and Report.
 
 ### Links between pages
 
