@@ -111,10 +111,10 @@ def test_a_run_draws_the_residuals_and_writes_a_result_that_the_results_app_open
     results = cui.Application(build_main_view=HeatSinkResults).main_view
     results.controls.upload.take_file(cui.UploadedFile.of_path(result))
     results.jobs.wait()
-    mesh = results.part.mesh
+    mesh = results.parts.part.mesh
     assert mesh is not None
     assert mesh.bounds() == pytest.approx((0, 60, 0, 60, 0, 35))
-    assert results.part.shown_field == "Temperature (°C)"
+    assert results.parts.part.shown_field == "Temperature (°C)"
     metal = solution.temperatures[~np.isnan(solution.temperatures)]
     assert mesh.fields["Temperature (°C)"].values.ravel() == pytest.approx(metal)
     sizes = vtkCellSizeFilter()

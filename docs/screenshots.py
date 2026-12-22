@@ -309,6 +309,8 @@ def _heatsink_monitor(main_view: Any, _model: Optional[Model]) -> None:
 
 def _heatsink_results(main_view: Any, _model: Optional[Model]) -> None:
     main_view.loaded.emit()  # as the app's start does
+    main_view.controls.compare.value = "24 fins"
+    main_view.compare()
     main_view.jobs.wait()
 
 
@@ -486,7 +488,8 @@ def _examples() -> list[Example]:
             window=(1200, 620),
             fits_height=("web",),
             on_display=True,
-            web_ready='[data-mesh][aria-busy="false"]',
+            # the two parts, drawn
+            web_ready='[data-mesh][aria-busy="false"] >> nth=1',
             web_action=_heatsink_results_web,
         ),
         Example(
