@@ -152,7 +152,8 @@ def solve(
 
     rise = np.zeros(metal.shape)
     left = received.copy()  # the heat that no rectangle gives yet
-    first = residual = np.linalg.norm(left)
+    # a sum, not np.linalg.norm: its BLAS spreads each iteration's few cells over every core
+    first = residual = math.sqrt(float((left * left).sum()))
     direction, size, iteration = np.zeros(metal.shape), 1.0, 0
     while not residual <= TOLERANCE * first:  # also for a NaN
         if iteration == MOST_ITERATIONS:
@@ -165,7 +166,7 @@ def solve(
         step = size / (direction * heat).sum()
         rise += step * direction
         left -= step * heat
-        residual, iteration = np.linalg.norm(left), iteration + 1
+        residual, iteration = math.sqrt(float((left * left).sum())), iteration + 1
         if report is not None:
             report(iteration, float(residual / first))
     # from the center of the first row down to the heated face
