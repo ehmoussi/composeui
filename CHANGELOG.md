@@ -243,6 +243,10 @@ backends' modules included, can change in any release without an entry here.
 - On Qt, an enlarged view goes back to its place once it, or a view around it, is disabled, for
   example by a job. Before, it stayed enlarged, and its disabled button and Escape could not put
   it back until it was enabled again.
+- On Qt, a chart fits a series much narrower along x than the one before, such as x from 1 to 3
+  after x from 1 to 172,800. Before, the chart kept the old x and drew no point of the series. A
+  chart also fits a series alone on the second y axis, whatever its x. Before, the chart showed
+  only a part of it.
 - On the web, the axes of a chart and of a heatmap write their numbers in full, rather than rounded
   to 3 decimals. Before, a log axis showed 0 for 1e-8, and a linear axis could show the same number
   at several ticks. An axis writes a number nearer to 0 than 0.001, or from 1e12, with a power of

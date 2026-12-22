@@ -121,6 +121,55 @@ class _XExtent(pg.GraphicsObject):  # type: ignore[misc]
         return QRectF()
 
 
+class _Curve(pg.PlotDataItem):  # type: ignore[misc]
+    """A series' line and dots, whose x bounds take in all its points, not only those it draws.
+
+    pyqtgraph thins what it draws for the x that the view shows: a series much narrower than
+    that x keeps no point, and the view, which fits what is drawn, would never fit it.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(connect="finite")
+        #: the points and whether the x is a log, that `_x_bounds` are for
+        self._x_bounds_of: tuple[object, bool] | None = None
+        #: the bounds of all the points along x, as drawn: logs on a log axis
+        self._x_bounds: list[float] | list[None] = [None, None]
+
+    @override
+    def dataBounds(
+        self,
+        ax: int,
+        frac: float = 1.0,
+        orthoRange: object = None,
+    ) -> list[float] | list[None]:
+        # pyqtgraph's own bounds along y, which fit the points that a zoomed x shows, and for a
+        # part of the data (`frac`, `orthoRange`): its view's menu sets them
+        if ax != 0 or frac != 1.0 or orthoRange is not None:
+            return super().dataBounds(ax, frac, orthoRange)  # type: ignore[no-any-return]
+        # pyqtgraph makes new points at each `setData`; a view asks again at each paint
+        is_log = bool(self.opts["logMode"][0])
+        kept = self._x_bounds_of
+        if kept is None or kept[0] is not self._dataset or kept[1] != is_log:
+            self._x_bounds = _finite_bounds(self.getOriginalDataset()[0], is_log=is_log)
+            self._x_bounds_of = (self._dataset, is_log)
+        return self._x_bounds
+
+
+def _finite_bounds(
+    values: npt.NDArray[np.float64] | None, *, is_log: bool
+) -> list[float] | list[None]:
+    """Get the lowest and the highest of the finite `values`, or of their logs."""
+    if values is None:
+        return [None, None]
+    if is_log:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            values = np.log10(values)
+    values = values[np.isfinite(values)]
+    if len(values) == 0:
+        return [None, None]
+    return [float(values.min()), float(values.max())]
+
+
 class _LegendSample(ItemSample):  # type: ignore[misc]
     """A series' mark in the legend, whose click hides or shows the series of its `key`."""
 
@@ -625,7 +674,7 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
         if is_bars:
             item = pg.BarGraphItem(x0=[], height=[], width=1)
         else:
-            item = pg.PlotDataItem(connect="finite")
+            item = _Curve()
             # as the plot's own items, which it thins and clips itself
             item.setDownsampling(auto=True, method="peak")
             item.setClipToView(True)
