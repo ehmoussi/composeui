@@ -55,7 +55,6 @@ from composeui.textualcore.widgets.composeconsole import ComposeConsole
 from composeui.webcore.webapplication import WebApplication, WebModelApplication
 from examples import (
     batman,
-    beam,
     dataexplorer,
     gallery,
     largetable,
@@ -496,14 +495,6 @@ def _examples() -> list[Example]:
             "dataexplorer", dataexplorer.DataExplorerMainView, _dataexplorer, window=(1200, 1200)
         ),
         Example("batman", batman.BatmanMainView, fits_height=BACKENDS),
-        Example(
-            "beam",
-            beam.BeamMainView,
-            backends=("qt", "web"),
-            window=(1200, 660),
-            fits_height=("web",),
-            on_display=True,
-        ),
         Example("gallery", gallery.Gallery, _gallery, full_page=False, web_action=_gallery_web),
         Example(
             "largetable",
@@ -764,8 +755,6 @@ def web_screenshot(browser: Browser, example: Example, path: Path) -> None:
         page.wait_for_load_state("networkidle")
         if example.name == "uberpickups":
             page.locator('[data-map][aria-busy="false"]').wait_for()
-        if example.name == "beam":
-            page.locator('[data-mesh][aria-busy="false"]').wait_for()
         if example.web_ready:
             page.locator(example.web_ready).wait_for()
         if example.menu_label and example.name != "FileMenu":

@@ -277,8 +277,8 @@ view = cui.MeshView(
 - **Deformation.** A field on the corners can't deform the mesh (see
   [Deformation](#deformation)). It colors a deformed mesh as the other fields do.
 
-The [beam example](../../src/examples/beam.py) has its bending stress on the corners of its
-cells.
+The [Heat sink results](../examples-guide.md#heat-sink-results) example reads its von Mises stress
+on the corners of its cells from a VTU file, whose cells hold a component per corner.
 
 ## Deformation
 
@@ -392,13 +392,10 @@ the other built-in text. A disabled view disables its button too.
 To show a table of the groups instead on a backend without meshes, see
 [Adapt the views to the backend](../user-guide/running-the-app.md#adapt-the-views-to-the-backend).
 
-The [Cantilever beam](../examples-guide.md#cantilever-beam) example,
-[`beam.py`](../../src/examples/beam.py), shows a beam's groups, its other cells, its fields and
-its camera, picked from a sidebar.
-
 The [Heat sink results](../examples-guide.md#heat-sink-results) example,
 [`heatsink/results.py`](../../src/examples/heatsink/results.py), reads VTU files with VTK, and shows
-their temperature, their deformation and the preset views.
+their groups, their temperature, their stress on the cells' corners, their deformation and the
+preset views. Two heat sinks side by side follow each other's camera with `camera_changed`.
 
 ## More about meshes
 

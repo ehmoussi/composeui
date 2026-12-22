@@ -213,6 +213,8 @@ backends' modules included, can change in any release without an entry here.
   250 ms one at a time in Python.
 - On Qt, a `ChartView` with many series updates faster when only their values change: 240 lines
   take 0.3 s, not 1 s.
+- The cantilever beam example is removed. The heat sink results example shows a mesh's groups, its
+  fields, a field on the cells' corners, its deformation and its camera.
 - The data explorer example now profiles a CSV or Parquet file that the user drops or chooses, or
   the USGS earthquake catalogue: a summary of each column, the histogram of a column, a heatmap of
   the correlations, and the rows in a table colored by a scale, filtered and exported as CSV.

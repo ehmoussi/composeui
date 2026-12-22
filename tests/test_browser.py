@@ -1116,7 +1116,7 @@ def _beam_page(context: BrowserContext) -> tuple[Page, Locator, list[str]]:
 
 def _beam_app() -> Starlette:
     pytest.importorskip("numpy")  # the mesh extra's
-    from examples.beam import BeamMainView  # noqa: PLC0415 (NumPy's)
+    from tests.beam import BeamMainView  # noqa: PLC0415 (NumPy's)
 
     return WebApplication(build_main_view=BeamMainView).create_starlette_app()
 
@@ -1579,7 +1579,7 @@ class _HeldMeshMainView(MainView):
 
 def _held_mesh_app() -> Starlette:
     pytest.importorskip("numpy")  # the mesh extra's
-    from examples.beam import beam  # noqa: PLC0415 (NumPy's)
+    from tests.beam import beam  # noqa: PLC0415 (NumPy's)
 
     def build() -> _HeldMeshMainView:
         main_view = _HeldMeshMainView()
@@ -1618,7 +1618,7 @@ class _AxesMeshMainView(MainView):
 
 def _axes_mesh_app() -> Starlette:
     pytest.importorskip("numpy")  # the mesh extra's
-    from examples.beam import beam  # noqa: PLC0415 (NumPy's)
+    from tests.beam import beam  # noqa: PLC0415 (NumPy's)
 
     def build() -> _AxesMeshMainView:
         main_view = _AxesMeshMainView()
@@ -1639,7 +1639,7 @@ def test_a_mesh_that_fills_draws_on_the_window_s_spare_height_past_its_own(
     browser: Browser,
 ) -> None:
     pytest.importorskip("numpy")  # the mesh extra's
-    from examples.beam import beam  # noqa: PLC0415 (NumPy's)
+    from tests.beam import beam  # noqa: PLC0415 (NumPy's)
 
     def build() -> _FilledMeshMainView:
         main_view = _FilledMeshMainView()
@@ -1820,7 +1820,7 @@ class _FieldMeshMainView(MainView):
 
 def _field_mesh_app() -> Starlette:
     pytest.importorskip("numpy")  # the mesh extra's
-    from examples.beam import beam  # noqa: PLC0415 (NumPy's)
+    from tests.beam import beam  # noqa: PLC0415 (NumPy's)
 
     def build() -> _FieldMeshMainView:
         main_view = _FieldMeshMainView()
@@ -2196,7 +2196,7 @@ class _BentMeshMainView(MainView):
 def _bent_mesh_app(camera: CameraPreset | None = None) -> Starlette:
     """Get an app of a beam that bends, at a camera that stays, or fitted from a preset's side."""
     pytest.importorskip("numpy")  # the mesh extra's
-    from examples.beam import beam  # noqa: PLC0415 (NumPy's)
+    from tests.beam import beam  # noqa: PLC0415 (NumPy's)
 
     def build() -> _BentMeshMainView:
         main_view = _BentMeshMainView()

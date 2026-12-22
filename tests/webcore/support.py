@@ -459,7 +459,7 @@ _MAIN_VIEW_TYPES: list[type[MainView]] = [
     ZonesMainView,
 ]
 with contextlib.suppress(ImportError):  # the beam needs NumPy, of the mesh extra
-    from examples.beam import BeamMainView
+    from tests.beam import BeamMainView
 
     _MAIN_VIEW_TYPES.append(BeamMainView)
 with contextlib.suppress(ImportError):  # the heat sink needs NumPy too
