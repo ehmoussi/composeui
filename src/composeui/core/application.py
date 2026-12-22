@@ -597,8 +597,8 @@ class WebSettings:
 
     Pass them to `run`, which gives them to the web backend only, e.g.
     ``run(build_main_view, web_settings=WebSettings(session_ttl=8 * 3600.0))``. A
-    `WebApplication` takes them as ``settings``. "Serve the app to other users" in the user
-    guide explains when to change them.
+    `WebApplication` takes them as ``settings``. "Serving the app to other users" in
+    Deploying explains when to change them.
     """
 
     #: Seconds without a request before a session ends. Its browser then gets a new, empty

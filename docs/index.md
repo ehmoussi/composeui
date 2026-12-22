@@ -109,6 +109,8 @@ To build an app:
   shows, how to test an app, and how to use a coding agent.
 - [Widgets](widgets.md) shows how to use each widget, such as a button, a table, a chart, or a
   dialog, with a catalog of screenshots on each backend.
+- [Deploying](deploying.md) explains how to serve a web app to other users, on a network or behind a
+  reverse proxy.
 - The [examples guide](examples-guide.md) says what each example app shows, and how to run
   it.
 - The [API reference](api/index.md) documents each module of `composeui.core`, and the
@@ -127,6 +129,7 @@ To work on ComposeUI:
 
 user-guide
 widgets
+deploying
 examples-guide
 api/index
 technical-guide

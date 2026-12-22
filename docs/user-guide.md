@@ -4,7 +4,8 @@ This guide shows how to build an app with ComposeUI. It explains each feature,
 and what each backend shows. To install ComposeUI and write a first window, read the
 [README](../README.md) first. To use a widget, from a button to a 3D mesh, read its page in
 [Widgets](widgets.md), which also has a catalog of screenshots. To see the features in complete
-apps, read the [examples guide](examples-guide.md). To change ComposeUI itself, read the
+apps, read the [examples guide](examples-guide.md). To serve a web app to other users, read
+[Deploying](deploying.md). To change ComposeUI itself, read the
 [technical guide](technical-guide.md).
 
 An example that defines a main view is an app on its own. Save it in a file, and run it with
@@ -125,28 +126,21 @@ not in the package: run them from a clone of the repository (see
   - [Backends](user-guide/running-the-app.md#backends)
     - [The composeui command](user-guide/running-the-app.md#the-composeui-command)
     - [Adapt the views to the backend](user-guide/running-the-app.md#adapt-the-views-to-the-backend)
-  - [The app's look](user-guide/running-the-app.md#the-apps-look)
-    - [Give the app its own colors](user-guide/running-the-app.md#give-the-app-its-own-colors)
-    - [Let the user pick light or dark](user-guide/running-the-app.md#let-the-user-pick-light-or-dark)
-    - [Change the look of the Qt app](user-guide/running-the-app.md#change-the-look-of-the-qt-app)
-  - [The user's computer and browser](user-guide/running-the-app.md#the-users-computer-and-browser)
-    - [Open folders, files and pages for the user](user-guide/running-the-app.md#open-folders-files-and-pages-for-the-user)
-    - [Show a browser its own work](user-guide/running-the-app.md#show-a-browser-its-own-work)
-    - [Show times in the user's time zone](user-guide/running-the-app.md#show-times-in-the-users-time-zone)
   - [Reloading the app on a change](user-guide/running-the-app.md#reloading-the-app-on-a-change)
   - [Logging](user-guide/running-the-app.md#logging)
-  - [Web backend](user-guide/running-the-app.md#web-backend)
-    - [How the web differs from a window](user-guide/running-the-app.md#how-the-web-differs-from-a-window)
-    - [Serve the app to other users](user-guide/running-the-app.md#serve-the-app-to-other-users)
-    - [How long sessions last](user-guide/running-the-app.md#how-long-sessions-last)
-    - [Keep sessions on disk](user-guide/running-the-app.md#keep-sessions-on-disk)
-    - [What the server refuses](user-guide/running-the-app.md#what-the-server-refuses)
-    - [Change the server's limits](user-guide/running-the-app.md#change-the-servers-limits)
-    - [A session per tab](user-guide/running-the-app.md#a-session-per-tab)
-    - [Change the look of the web app](user-guide/running-the-app.md#change-the-look-of-the-web-app)
-    - [Deploy behind nginx](user-guide/running-the-app.md#deploy-behind-nginx)
-    - [Know the user behind a login proxy](user-guide/running-the-app.md#know-the-user-behind-a-login-proxy)
-    - [Log the user out](user-guide/running-the-app.md#log-the-user-out)
+  - [More about running the app](user-guide/running-the-app.md#more-about-running-the-app)
+- [The user's computer and browser](user-guide/users-computer-and-browser.md)
+  - [Open folders, files and pages for the user](user-guide/users-computer-and-browser.md#open-folders-files-and-pages-for-the-user)
+  - [Show a browser its own work](user-guide/users-computer-and-browser.md#show-a-browser-its-own-work)
+  - [Show times in the user's time zone](user-guide/users-computer-and-browser.md#show-times-in-the-users-time-zone)
+- [The app's look](user-guide/apps-look.md)
+  - [Give the app its own colors](user-guide/apps-look.md#give-the-app-its-own-colors)
+  - [Let the user pick light or dark](user-guide/apps-look.md#let-the-user-pick-light-or-dark)
+  - [Change the look of the Qt app](user-guide/apps-look.md#change-the-look-of-the-qt-app)
+  - [Change the look of the web app](user-guide/apps-look.md#change-the-look-of-the-web-app)
+- [The web backend](user-guide/web-backend.md)
+  - [How the web differs from a window](user-guide/web-backend.md#how-the-web-differs-from-a-window)
+  - [A session per tab](user-guide/web-backend.md#a-session-per-tab)
 - [Testing your app](user-guide/testing.md)
   - [Test the views](user-guide/testing.md#test-the-views)
   - [Test a component](user-guide/testing.md#test-a-component)
@@ -176,6 +170,9 @@ user-guide/sqlite-model
 user-guide/csv-import
 user-guide/translation
 user-guide/running-the-app
+user-guide/users-computer-and-browser
+user-guide/apps-look
+user-guide/web-backend
 user-guide/testing
 user-guide/coding-agents
 ```

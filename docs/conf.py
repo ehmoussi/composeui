@@ -148,7 +148,7 @@ def _add_site_verification(
 
 
 def _style_guide_comparisons(app: Sphinx, doctree: nodes.document) -> None:
-    if not app.env.docname.startswith(("user-guide/", "widgets/")):
+    if not app.env.docname.startswith(("user-guide/", "widgets/", "deploying/")):
         return
     for table in doctree.findall(nodes.table):
         entries = [

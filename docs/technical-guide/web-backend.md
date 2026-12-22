@@ -2,7 +2,8 @@
 
 This page explains how `composeui.webcore` handles requests, updates the browser, and manages
 sessions. The user guide's
-[Web backend](../user-guide/running-the-app.md#web-backend) section covers what users see.
+[The web backend](../user-guide/web-backend.md) page covers what users see, and
+[Deploying](../deploying.md) how to serve the app.
 
 For uploads, downloads, and streaming, see [File transfers on the web](web-file-transfers.md).
 

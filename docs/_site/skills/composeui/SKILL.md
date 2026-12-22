@@ -214,18 +214,18 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   can't work, read `main_view.client` (`can_open_on_desktop`, `shares_files`, `multi_user`),
   not the backend: a web server on the user's computer starts with `--local`, or sets
   `WebSettings(client=ClientCapabilities.local())`.
-  See https://ehmoussi.github.io/composeui/user-guide/running-the-app.html#open-folders-files-and-pages-for-the-user
+  See https://ehmoussi.github.io/composeui/user-guide/users-computer-and-browser.html#open-folders-files-and-pages-for-the-user
 - **Label what all users share with `main_view.browser_id`** to show each browser its own work,
   not with a session id or a cookie of your own: it stays across the browser's sessions for
   `WebSettings.browser_ttl`. It is the account's name on Qt and Textual. It is not a user:
   never grant access by it.
   See
-  https://ehmoussi.github.io/composeui/user-guide/running-the-app.html#show-a-browser-its-own-work
+  https://ehmoussi.github.io/composeui/user-guide/users-computer-and-browser.html#show-a-browser-its-own-work
 - **Show a time with `when.astimezone(main_view.time_zone)`,** where `when` has a time zone, not
   with `astimezone()` alone: on the web, that gives the server's hours. `time_zone` is the
   browser's on the web, and None, the computer's own, on Qt and Textual.
   See
-  https://ehmoussi.github.io/composeui/user-guide/running-the-app.html#show-times-in-the-user-s-time-zone
+  https://ehmoussi.github.io/composeui/user-guide/users-computer-and-browser.html#show-times-in-the-user-s-time-zone
 - **Read the logged-in user with `main_view.user`,** a `User` that a login proxy names in the
   header of `WebSettings(user_header=...)`: its `id`, and its `name` and `email` from
   `user_name_header` and `user_email_header`, each None when the proxy gives none. It is None
@@ -235,7 +235,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   or `close()` the session, and call `log_out()` when the user can leave. A job that logs out
   at its end starts in `on_log_out` itself, so that a second click waits for it.
   See
-  https://ehmoussi.github.io/composeui/user-guide/running-the-app.html#know-the-user-behind-a-login-proxy
+  https://ehmoussi.github.io/composeui/deploying/deploying-behind-a-proxy.html#know-the-user-behind-a-login-proxy
 - **Give the user a file with `DownloadView`**, or `main_view.download(...)` from a callback,
   not a `SavePathInputView`: on the web, a save path writes a file on the server, not on the
   user's computer. Its `content` returns the bytes, or a `DownloadedFile(filename, content,

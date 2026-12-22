@@ -51,6 +51,8 @@ Each document has one audience:
 | `docs/index.md` | Readers of the documentation site | The home page: one line per page of the site, and the `toctree` that orders them |
 | `docs/widgets.md` | App developers who look for a widget | The list of the pages of the widgets, and the widget catalog, which the `widget-catalog` directive builds from `composeui.core.view` |
 | `docs/widgets/*.md` | App developers who use a widget | One page per family of widgets, such as tables or charts: one section per widget and feature |
+| `docs/deploying.md` | People who serve a web app to other users | The list of the pages about deploying |
+| `docs/deploying/*.md` | People who serve a web app to other users | One page per subject, such as a reverse proxy: one section per setting or step |
 | `docs/api/*.md` | App developers who need the exact API | One page per module, built from its docstrings by `automodule` |
 | `docs/_site/llms.txt` | Language models | The site's `llms.txt`: a summary and one link with a one-line description per page of the site, which `html_extra_path` (`docs/_site/`) copies to the site root |
 | `docs/_site/skills/composeui/SKILL.md` | Coding agents that write a ComposeUI app | The skill that users install: the rules for an app's code, a minimal app, and links to the site |
@@ -64,10 +66,11 @@ Each document has one audience:
 
 - Keep `README.md` concise and useful to a first-time user. Explain the
   project before setup details. Make the next useful action easy to find.
-- Put detailed usage and backend information in the user guide and the widget pages, and
-  architecture and development information in the technical guide. Put what an example app shows
-  in the examples guide, and link to the user guide or the widget pages for how each feature
-  works. Add links from `README.md` where readers need them.
+- Put detailed usage and backend information in the user guide and the widget pages, how to serve a
+  web app to other users in the pages of Deploying, and architecture and development information in
+  the technical guide. Put what an example app shows in the examples guide, and link to the user
+  guide or the widget pages for how each feature works. Add links from `README.md` where readers
+  need them.
 - When you move a section from `README.md` to `docs/`, leave a link in `README.md`
   where readers expect it.
 - Give each user-facing feature its own section or document, such as "Tabs" or
@@ -108,7 +111,8 @@ Install it once with `uv sync --group docs --all-extras`. Any warning fails the 
 in CI too. The technical guide ("Documentation site") explains it for contributors.
 
 - **Every page is in a `toctree`.** Add a new page of `docs/` to the `toctree` of
-  `docs/index.md`, `docs/user-guide.md`, `docs/widgets.md`, `docs/technical-guide.md`, or
+  `docs/index.md`, `docs/user-guide.md`, `docs/widgets.md`, `docs/deploying.md`,
+  `docs/technical-guide.md`, or
   `docs/api/index.md`, and a line for it on that page. When you move a published page, add its old
   address to `docs/_ext/movedpages.py`, which redirects it.
   A page outside every `toctree` fails the build.

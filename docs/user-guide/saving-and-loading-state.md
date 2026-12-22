@@ -88,7 +88,7 @@ otherwise:
 A session keeps some of what a study leaves out, as it's saved and opened again: on a
 [reload](running-the-app.md#reloading-the-app-on-a-change), and on the web while it's idle
 (`session_idle`, see
-[Keep sessions on disk](running-the-app.md#keep-sessions-on-disk)):
+[Keep sessions on disk](../deploying/serving-the-app.md#keep-sessions-on-disk)):
 
 - **Where the user is:** the tab shown, the sizes of the panes, whether the sidebar is retracted
   and an expander open, the text typed in the search of a check list or a multi-combobox, a

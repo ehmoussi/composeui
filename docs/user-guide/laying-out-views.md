@@ -94,13 +94,13 @@ around its content (see
 [Sections without a page card](../widgets/organizing-the-window.md#sections-without-a-page-card)).
 On the web, the page and its boxes are on one surface, and a card is drawn as any other frame: to
 give cards a look of their own, select `[data-cui-card]` in a
-[web stylesheet](running-the-app.md#change-the-look-of-the-web-app). Qt and Textual draw a card
+[web stylesheet](apps-look.md#change-the-look-of-the-web-app). Qt and Textual draw a card
 frame as any other frame.
 
 Qt uses a `QGroupBox`. Textual draws a border with the title on its top edge. The web uses a
 `<fieldset>` with a `<legend>` for the title. On the web, grids and rows with stretch stack
 when the width inside the frame is less than 42rem. To change the web border,
-select `[data-cui-frame]` in a [web stylesheet](running-the-app.md#change-the-look-of-the-web-app).
+select `[data-cui-frame]` in a [web stylesheet](apps-look.md#change-the-look-of-the-web-app).
 
 With a tone, the frame's border is the tone's color, and its background a tenth of it over the
 page's, on Qt and the web. `NEUTRAL` takes the theme's gray colors on the web, and on Qt the
@@ -109,13 +109,13 @@ the style draws a plain frame's. Textual has no info color: `INFO` takes the the
 color, and each background the color's muted variant (`$error-muted`).
 
 The theme's colors change the tones on each backend (see
-[Give the app its own colors](running-the-app.md#give-the-app-its-own-colors)). To change one
+[Give the app its own colors](apps-look.md#give-the-app-its-own-colors)). To change one
 tone only, select it in the app's stylesheets:
 
 - **Qt:** `QGroupBox[cuiTone="neutral"] { background-color: #eef2ff; }` in a
-  [`QtStyle` stylesheet](running-the-app.md#change-the-look-of-the-qt-app).
+  [`QtStyle` stylesheet](apps-look.md#change-the-look-of-the-qt-app).
 - **The web:** `[data-cui-tone="neutral"] { background-color: #eef2ff; }` in a
-  [web stylesheet](running-the-app.md#change-the-look-of-the-web-app).
+  [web stylesheet](apps-look.md#change-the-look-of-the-web-app).
 
 The tone's name is in lowercase: `neutral`, `info`, `success`, `warning`, or `error`. Textual
 has no stylesheet of the app's.

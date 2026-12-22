@@ -294,7 +294,7 @@ uv run --extra tui python -m examples.dataexplorer --backend textual
 
 From a copy of the script, run one of these commands beside it. Add `--local` on the web when you
 run the app on your own computer: it then takes files of any size (see
-[Open folders, files and pages](user-guide/running-the-app.md#open-folders-files-and-pages-for-the-user)).
+[Open folders, files and pages](user-guide/users-computer-and-browser.md#open-folders-files-and-pages-for-the-user)).
 
 ```bash
 uv run dataexplorer.py
@@ -1321,7 +1321,7 @@ It shows:
 ## Web hello
 
 [`webhello.py`](../src/examples/webhello.py) is a small form on the
-[web backend](user-guide/running-the-app.md#web-backend) only.
+[web backend](user-guide/web-backend.md) only.
 
 ```bash
 uv run python -m examples.webhello

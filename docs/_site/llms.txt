@@ -24,7 +24,10 @@
 - [A SQLite model](https://ehmoussi.github.io/composeui/user-guide/sqlite-model.html): keep the app's data in SQLite with `DatabaseModel` and `SqliteDatabase`, each session's own (`per_session`) or one for every session (`shared`), for example to record the app's users
 - [Importing CSV data](https://ehmoussi.github.io/composeui/user-guide/csv-import.html): a SQLite table of an `attrs` row class, filled from a CSV file or URL
 - [Translating the app](https://ehmoussi.github.io/composeui/user-guide/translation.html): translation catalogs, and checking them
-- [Running the app](https://ehmoussi.github.io/composeui/user-guide/running-the-app.html): start an app on a backend, open folders, files and pages for its user (`ClientCapabilities`, `--local`), show a browser its own work (`browser_id`), show times in the user's time zone (`MainView.time_zone`), give it its own colors on each backend (`Theme`) and its own stylesheets on Qt (`QtStyle`), let the user pick light or dark (`ThemeMenu`), reload it on a change, log messages, and serve it on the web with its limits, the host names that it answers (`allowed_hosts`), the pages whose widgets a session keeps (`kept_pages`) and a session per tab (`WebSettings`), its look (`WebStyle`) and the user that a login proxy names (`MainView.user`) and logs out (`MainView.on_log_out`)
+- [Running the app](https://ehmoussi.github.io/composeui/user-guide/running-the-app.html): start an app on a backend, adapt the views to it, reload it on a change, and log messages
+- [The user's computer and browser](https://ehmoussi.github.io/composeui/user-guide/users-computer-and-browser.html): open folders, files and pages for the user (`ClientCapabilities`, `--local`), show a browser its own work (`browser_id`), and show times in the user's time zone (`MainView.time_zone`)
+- [The app's look](https://ehmoussi.github.io/composeui/user-guide/apps-look.html): give the app its own colors on each backend (`Theme`), let the user pick light or dark (`ThemeMenu`), its own stylesheets on Qt (`QtStyle`), and its look on the web (`WebStyle`)
+- [The web backend](https://ehmoussi.github.io/composeui/user-guide/web-backend.html): how the web differs from a window, and a session per tab (`WebSettings`)
 - [Testing your app](https://ehmoussi.github.io/composeui/user-guide/testing.html): test the views, forms, jobs, services, downloads, and a model with pytest, without a backend
 - [Using a coding agent](https://ehmoussi.github.io/composeui/user-guide/coding-agents.html): install the ComposeUI skill for coding agents
 
@@ -44,6 +47,12 @@
 - [Maps](https://ehmoussi.github.io/composeui/widgets/maps.html): geographic points on Qt Location and deck.gl maps, points colored by value with a legend, sized, and with a text on hover, tile usage, viewport signals, and saved state
 - [Meshes](https://ehmoussi.github.io/composeui/widgets/meshes.html): a 3D mesh of points, cells and groups in VTK on Qt and vtk.js on the web, meshes and their fields from other libraries, values at the corners of each cell, its camera, preset views and orientation axes, the user's rotation, fields colored by a color scale with a legend, the mesh deformed by a field at a scale, the view's image as a PNG file, and saved state
 - [Organizing the window](https://ehmoussi.github.io/composeui/widgets/organizing-the-window.html): pages, their width, pages without a card, their badges and links between them, a breadcrumb, tabs, resizable panes, a list of views, menus, buttons with a menu, toolbars, a ribbon of tabs, a sidebar and pages listed in it, and dialogs
+
+## Deploying
+
+- [Deploying](https://ehmoussi.github.io/composeui/deploying.html): the pages for the person who puts a web app where other people use it
+- [Serving the app to other users](https://ehmoussi.github.io/composeui/deploying/serving-the-app.html): what the app leaves to you, how long sessions last and the pages whose widgets a session keeps (`kept_pages`), sessions kept on disk (`session_folder`), what the server refuses (`allowed_hosts`), and its limits
+- [Deploying behind a proxy](https://ehmoussi.github.io/composeui/deploying/deploying-behind-a-proxy.html): HTTPS with nginx, the user that a login proxy names (`MainView.user`), and Log out (`MainView.on_log_out`)
 
 ## Examples
 

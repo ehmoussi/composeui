@@ -95,7 +95,7 @@ tests/           # pytest suite (pytest-qt, pytest-asyncio, Textual run_test pil
   textualcore/   # the Textual backend's tests, a module per family, as in _renderers/
   webcore/       # the web backend's tests, a module per family or per other webcore module
   contracts/     # the rules every backend follows, each test run on each backend
-docs/            # user guide, widget pages, examples guide, technical guide; Sphinx site (conf.py, api/, _ext/)
+docs/            # user guide, widget pages, deploying, examples guide, technical guide; Sphinx site (conf.py, api/, _ext/)
 ```
 
 ## Architecture rules
@@ -263,7 +263,8 @@ docs/            # user guide, widget pages, examples guide, technical guide; Sp
   Add a name that apps use to it. The other names, also those the backends import, can
   change in any release. `composeui/__init__.py` gives the names of the modules that apps
   use, for `import composeui as cui`: a new such module goes there too
-  (`tests/test_package.py`). The user guide and the widget pages write `cui.<name>`.
+  (`tests/test_package.py`). The user guide, the widget pages and the pages
+  of Deploying write `cui.<name>`.
 - The docs and new example apps declare a child view with `child(PipeForm)`, or
   `attrs.field(default=child(PipeForm), metadata=...)`, never with `Factory` or `factory=`, so
   that a reader learns one way. Keep `Factory` for a field that is not a view, such as a signal or

@@ -34,11 +34,13 @@ DOCS = ROOT / "docs"
 SITE_URL = "https://ehmoussi.github.io/composeui/"
 REPOSITORY_URL = "https://github.com/ehmoussi/composeui/blob/main/"
 GUIDES = {"user-guide": "Pages of this guide", "technical-guide": "Contents"}
+#: the parts of the site whose first page lists their pages, without their sections
+PARTS = ("widgets", "deploying")
 #: the pages with Python examples
 PAGES = [
     ROOT / "README.md",
     *sorted(DOCS.glob("*.md")),
-    *(page for part in (*GUIDES, "widgets") for page in sorted((DOCS / part).glob("*.md"))),
+    *(page for part in (*GUIDES, *PARTS) for page in sorted((DOCS / part).glob("*.md"))),
     DOCS / "_site" / "skills" / "composeui" / "SKILL.md",
 ]
 #: the skill that users install for their agents
@@ -321,7 +323,7 @@ def test_the_docs_declare_each_child_view_with_child(page: Path) -> None:
 
 
 def test_the_guides_name_each_public_view() -> None:
-    pages = [page for part in ("user-guide", "widgets") for page in (DOCS / part).glob("*.md")]
+    pages = [page for part in ("user-guide", *PARTS) for page in (DOCS / part).glob("*.md")]
     guide = "".join(page.read_text(encoding="utf-8") for page in pages)
     views = [
         name
@@ -383,11 +385,12 @@ def test_a_link_to_a_moved_page_names_its_new_address(
     ]
 
 
-def test_the_widgets_page_lists_its_pages() -> None:
+@pytest.mark.parametrize("part", PARTS)
+def test_the_first_page_of_a_part_lists_its_pages(part: str) -> None:
     # `make docs` fails on a page outside every `toctree`, but not on one that this list lacks
-    text = (DOCS / "widgets.md").read_text(encoding="utf-8")
-    listed = re.findall(r"^- \[.+?\]\(widgets/([\w-]+\.md)\)", text, re.MULTILINE)
-    assert sorted(listed) == sorted(page.name for page in (DOCS / "widgets").glob("*.md"))
+    text = (DOCS / f"{part}.md").read_text(encoding="utf-8")
+    listed = re.findall(rf"^- \[.+?\]\({part}/([\w-]+\.md)\)", text, re.MULTILINE)
+    assert sorted(listed) == sorted(page.name for page in (DOCS / part).glob("*.md"))
 
 
 def test_a_page_that_moved_sends_its_readers_to_the_new_one(
@@ -487,7 +490,8 @@ def _guide_pages_by_item(section: str) -> list[list[str]]:
     """Give the pages of the site that each item of the section's lists links to."""
     items = re.split(r"^ *(?:\d+\.|-) ", section, flags=re.MULTILINE)
     links = [
-        re.findall(r"\]\(((?:user-guide|widgets)/[\w-]+\.md(?:#[\w-]+)?)\)", item) for item in items
+        re.findall(r"\]\(((?:user-guide|widgets|deploying)/[\w-]+\.md(?:#[\w-]+)?)\)", item)
+        for item in items
     ]
     # the README has a section of its own for the coding agents
     pages = [[page for page in item if page != "user-guide/coding-agents.md"] for item in links]

@@ -24,7 +24,7 @@ _SECTIONS = {
     "PickFileAction": _FILE_MENU,
     "FileMenu": _FILE_MENU,
     "LanguageMenu": "user-guide/translation.md",
-    "ThemeMenu": "user-guide/running-the-app.md#let-the-user-pick-light-or-dark",
+    "ThemeMenu": "user-guide/apps-look.md#let-the-user-pick-light-or-dark",
     "ChartView": "widgets/charts.md",
     "PieChartView": "widgets/charts.md#pie-charts",
     "ColorLegendView": "widgets/tables.md#a-color-legend",
