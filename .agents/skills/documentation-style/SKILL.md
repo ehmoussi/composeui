@@ -163,6 +163,7 @@ A feature's or a widget's section usually has this content, in this order:
 Use only names of `composeui.__all__`.
 
 When the feature is a new widget, the widget catalog lists it from its class docstring.
+Add its card to the widget gallery (`src/examples/gallery.py`), whose tests fail without it.
 Delete its item in `ROADMAP.md`, which keeps only the work that is left. Keep the list of
 pages in
 `docs/user-guide.md` in step with the `##` and `###` headings of the pages. A new page of

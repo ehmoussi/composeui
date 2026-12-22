@@ -58,6 +58,7 @@ from examples import (
     beam,
     dataexplorer,
     figureviewer,
+    gallery,
     kelmarsh,
     kelmarsh_study,
     largetable,
@@ -432,6 +433,16 @@ _VELIB_SAMPLE = Path(velib.__file__).with_name("velib-sample.json.gz")
 _VELIB_FOLLOWED = ("3011", "14035", "15026")
 
 
+def _gallery(main_view: gallery.Gallery, _model: Optional[Model]) -> None:
+    main_view.families.navigate("charts")
+
+
+def _gallery_web(page: Page) -> None:
+    # its name holds its badge, the number of views on the page
+    page.get_by_role("navigation", name="Pages").get_by_role("link", name="Charts").click()
+    page.wait_for_timeout(1000)  # the charts
+
+
 def _velib_setup() -> None:
     """Replay the recording of the Vélib' feed fast, from its first reading: no network."""
     with gzip.open(_VELIB_SAMPLE, "rt", encoding="utf-8") as sample:
@@ -627,6 +638,7 @@ def _examples() -> list[Example]:
             fits_height=("web",),
             on_display=True,
         ),
+        Example("gallery", gallery.Gallery, _gallery, full_page=False, web_action=_gallery_web),
         Example(
             "largetable",
             largetable.LargeTableMainView,
@@ -941,7 +953,7 @@ def _widget_examples() -> list[Example]:
     return [
         Example(
             name,
-            preview_factory(name, view_type, key),
+            preview_factory(name),
             open_dialog,
             backends=tuple(backend for backend, keys in renderers.items() if key in keys),
             window=(550, 330),
@@ -1007,14 +1019,14 @@ _COMPACT_KEYS = _TOOLBAR_KEYS | {
     "status_zones",
 }
 _MENU_LABELS = {
-    "Menu": "Pipe",
+    "Menu": "Messages",
     "FileMenu": "File",
     "LanguageMenu": "Language",
     "ThemeMenu": "Theme",
     "MenuButtonView": "More",
-    "Ribbon": "Rooms",
-    "RibbonTab": "Rooms",
-    "RibbonGroup": "Rooms",
+    "Ribbon": "Show",
+    "RibbonTab": "Show",
+    "RibbonGroup": "Show",
 }
 
 

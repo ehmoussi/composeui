@@ -374,8 +374,6 @@ Not on Textual.
   4. A scientific workbench: parameters, a background computation, results and a report (exists:
      the heat sink study).
   5. A shared internal tool: login, records, permissions (Later).
-- **A widget gallery** (Now). One app that shows every widget, and makes the catalog's
-  screenshots.
 - **Notebooks** (When needed). Start with launching an app from a notebook cell.
 
 These apps are also the reference apps: the work of each horizon is checked against them.

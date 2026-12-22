@@ -9,8 +9,8 @@ The [earthquakes dashboard](#world-earthquakes), its [application](#earthquake-s
 [data explorer](#data-explorer), the [earthquake analysis](#earthquake-analysis), the
 [Kelmarsh dashboard](#kelmarsh-wind-farm), its
 [study](#kelmarsh-wind-farm-study), [Vélib' live](#vélib-live), the
-[heat sink study](#heat-sink-study), and the [heat sink results](#heat-sink-results) also run as
-standalone scripts.
+[heat sink study](#heat-sink-study), the [heat sink results](#heat-sink-results), and the
+[widget gallery](#widget-gallery) also run as standalone scripts.
 
 ## Contents
 
@@ -27,6 +27,7 @@ standalone scripts.
 - [Heat sink study](#heat-sink-study)
 - [Heat sink solver](#heat-sink-solver)
 - [Heat sink results](#heat-sink-results)
+- [Widget gallery](#widget-gallery)
 - [Pipe form](#pipe-form)
 - [Markdown viewer](#markdown-viewer)
 - [Study inputs](#study-inputs)
@@ -72,6 +73,7 @@ options, such as `--language` and `-f FILE`.
 | [`heatsink/study.py`](../src/examples/heatsink/study.py) | web | A design study of a heat sink: a checked form and its drawing, a sweep, a grid, or a Monte-Carlo draw set in a table, a job stopped and continued, points in a SQLite study, curves with a limit, a heatmap, a histogram, a report with its figure |
 | [`heatsink/monitor.py`](../src/examples/heatsink/monitor.py) | textual | An external solver followed from a terminal: its input file written from a form, a table of the case's files, its output in a console, its residuals on a log scale as they come, a clean stop, an option of the app's own |
 | [`heatsink/results.py`](../src/examples/heatsink/results.py) | qt | The results of a computation in 3D: VTU files read with VTK, a mesh colored by its groups or by a field with its legend, a group among the other cells, a deformation, preset views, an image, and a curve along a fin's height |
+| [`gallery.py`](../src/examples/gallery.py) | web | Every public view, a page per family, each above the code that makes it: series colors, fills, steps, dots and gaps; header groups, row headers, a cell over two rows and a link in a table; a reload button; a question before a file is replaced; the window's menus, toolbar, ribbon and status zones |
 | [`pipeform.py`](../src/examples/pipeform.py) | web | Forms and their checks, pages, a menu, a confirm dialog, Markdown help, a French translation |
 | [`markdownviewer.py`](../src/examples/markdownviewer.py) | web | A Markdown view, a file path input, a notification, an option of the app's own, no File menu |
 | [`studyinputs.py`](../src/examples/studyinputs.py) | web | A table of a study's files: paths picked by each row's kind, relative to the study's folder; a summary saved after asking before replacing a file |
@@ -141,6 +143,7 @@ The other examples each show one topic:
   in a terminal.
 - [Heat sink results](#heat-sink-results): the temperature and the deformation of a part in 3D, read
   from result files.
+- [Widget gallery](#widget-gallery): every public view, with the code that makes it.
 
 ## World earthquakes
 
@@ -815,6 +818,61 @@ The app shows how to:
 
 The [tests](../tests/test_heatsink_results.py) compare a fin's curve with the model, and its growth
 with the expansion of its temperature. They also open a user's file, and files that can't be read.
+
+## Widget gallery
+
+[`gallery.py`](../src/examples/gallery.py) shows every public view of ComposeUI, a page per family,
+each view in a card above the code that makes it. Its views also make the screenshots of the
+[widget catalog](widgets.md).
+
+From the repository root, select the extra for the backend you want to run.
+
+```bash
+uv run --extra web python -m examples.gallery
+uv run --extra pyside6 python -m examples.gallery --backend qt
+uv run --extra tui python -m examples.gallery --backend textual
+```
+
+For standalone use, copy `gallery.py` alone. uv installs the packages of the script's metadata,
+which has the `web` extra. For Qt or Textual, add the extra from the same revision of ComposeUI:
+
+```bash
+uv run gallery.py
+uv run --with "composeui[pyside6] @ git+https://github.com/ehmoussi/composeui.git@48edf763ec7f8282201a02c3704d3649348ee3f0" gallery.py --backend qt
+uv run --with "composeui[tui] @ git+https://github.com/ehmoussi/composeui.git@48edf763ec7f8282201a02c3704d3649348ee3f0" gallery.py --backend textual
+```
+
+| Web | Qt | Textual |
+| --- | --- | --- |
+| ![The charts of the widget gallery on the web](images/gallery-web.png) | ![The charts of the widget gallery on Qt](images/gallery-qt.png) | ![The charts of the widget gallery on Textual](images/gallery-textual.png) |
+
+The sidebar lists the pages, each with its count of views: fields, forms, buttons and links,
+text and results, tables, charts, maps, drawings and 3D, layouts, dialogs, and the window. On a
+backend that doesn't render a view, its card shows only its code: Textual has no map and no 3D
+view. Qt draws the 3D view with VTK, which the `vtk` extra installs. Without it, Qt shows the
+view's description. The cards of the Window page hold a label only: the window itself shows these
+views.
+
+The app shows how to:
+
+1. Make each view with one short method, whose source the card shows, or from a table of options,
+   for the fields and their form rows.
+2. Color a chart's series, fill under a line, draw it in steps or dashed, leave a gap at a NaN, and
+   add dots ([Colors, fill, steps, and height](widgets/charts.md#colors-fill-steps-and-height)).
+3. Put a header over two columns, a header before each row, a cell over two rows, and a link to a
+   page in a table's cells
+   ([How cells and headers look](widgets/tables.md#how-cells-and-headers-look)).
+4. Read a file again with the reload button of a
+   [file path](widgets/file-and-folder-paths.md#file-path-input), and ask before a
+   [save path](widgets/file-and-folder-paths.md#save-path-input) replaces a file, with
+   `MainView.write_file`.
+5. Open each [dialog](widgets/organizing-the-window.md#dialogs) from a button, and show views
+   built from records with a [list of views](widgets/organizing-the-window.md#a-list-of-views).
+6. Fill the window with menus, a toolbar, a ribbon, a sidebar of pages with badges, and status
+   zones ([The main view](user-guide/main-view.md)).
+
+The [tests](../tests/test_gallery.py) check that the gallery has a card for each public view, and
+that each page shows its cards on each backend.
 
 ## Pipe form
 

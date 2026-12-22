@@ -94,10 +94,12 @@ ComposeUI adds a widget.
 4. Document the widget in its page of [Widgets](../widgets.md), or of the
    [user guide](../user-guide.md) when a page there owns its topic: the form and its basic fields,
    a layout, a part of the main view, the language or theme menu.
-   Add its section to `docs/_ext/widgetguide.py`, which the catalog links to. Add a line under
-   "Unreleased" in [`CHANGELOG.md`](../../CHANGELOG.md), and add it to the summary of its page in
-   `docs/_site/llms.txt`. Delete its item in [`ROADMAP.md`](../../ROADMAP.md). When an example
-   app uses the widget, update the [examples guide](../examples-guide.md) too.
+   Add its section to `docs/_ext/widgetguide.py`, which the catalog links to, and its card to the
+   [widget gallery](../examples-guide.md#widget-gallery), from which `make widget-screenshots`
+   takes its screenshot. Add a line under "Unreleased" in [`CHANGELOG.md`](../../CHANGELOG.md),
+   and add it to the summary of its page in `docs/_site/llms.txt`. Delete its item in
+   [`ROADMAP.md`](../../ROADMAP.md). When an example app uses the widget, update the
+   [examples guide](../examples-guide.md) too.
 
 ## Add a widget from another package
 

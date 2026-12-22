@@ -87,6 +87,8 @@ backends' modules included, can change in any release without an entry here.
   it. The app writes the input file from a form, draws the residuals on a log scale as they come,
   shows the output in a console, and stops the program. The heat sink results example opens its
   result.
+- The widget gallery example shows every public view, a page per family, each view above the
+  code that makes it, on Qt, Textual, and the web. Textual has no map and no 3D view.
 - `@shared_data` shares a tuple, a named tuple or a frozen `attrs` class of frames, arrays and
   immutable values, such as a catalogue of two Polars frames. Each session gets its own copy of
   the container, with each item shared by its own rule: a frame is a clone, an array a
