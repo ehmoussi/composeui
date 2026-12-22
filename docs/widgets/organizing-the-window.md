@@ -154,8 +154,8 @@ class AppMainView(cui.MainView):
 A route of a link must be a route that a page can have. A query holds text only, and never the
 key `tab`, which the web's addresses take. The query is navigation, as the page shown is: saving,
 opening, and New leave it alone. A table's cell can be a link too (see
-[Widgets in cells](tables.md#widgets-in-cells)), with a query of values that the table doesn't
-show (see [A link's query from the record](tables.md#a-links-query-from-the-record)).
+[Widgets in cells](table-cells.md#widgets-in-cells)), with a query of values that the table doesn't
+show (see [A link's query from the record](table-cells.md#a-links-query-from-the-record)).
 
 On the web, a link has its page's address, such as `/run?run=42`. A click shows the page in the tab,
 and puts the address in the browser's history. A middle click, or a click with Ctrl, opens the

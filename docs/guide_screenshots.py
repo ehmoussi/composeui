@@ -185,8 +185,8 @@ def _documented_examples(card: str) -> list[Example]:
         "horizontal-bars": ("charts", "Horizontal bars", "languages"),
         "histogram": ("charts", "Histograms", "durations"),
         "dual-axis": ("charts", "A second y axis", "sales"),
-        "table-colors": ("tables", "Colored columns", "SamplesView"),
-        "widget-per-row": ("tables", "A widget per row", "StudyInputsMainView"),
+        "table-colors": ("color-scales", "Colored columns", "SamplesView"),
+        "widget-per-row": ("table-cells", "A widget per row", "StudyInputsMainView"),
     }
     compared = {
         "frame": ("laying-out-views", "Frame a layout", "ReportView"),
@@ -196,7 +196,7 @@ def _documented_examples(card: str) -> list[Example]:
         "drawing": ("showing-results", "Drawing", "BeamMainView"),
         "console": ("text-editor-and-console", "Console", "main_view"),
         "image": ("showing-results", "Image", "ReportMainView"),
-        "color-legend": ("tables", "A color legend", "ResultsView"),
+        "color-legend": ("color-scales", "A color legend", "ResultsView"),
     }
     dialog_target = "dialog[open] .modal-box"
     sidebar = partial(
@@ -315,7 +315,7 @@ def _documented_examples(card: str) -> list[Example]:
         ),
         Example(
             "paths-by-kind",
-            partial(guide.sample, "tables", "Paths by the row's kind", "StudyFilesMainView"),
+            partial(guide.sample, "table-cells", "Paths by the row's kind", "StudyFilesMainView"),
             backends=("web",),
             web_target=card,
         ),
@@ -335,7 +335,7 @@ def _documented_examples(card: str) -> list[Example]:
         ),
         Example(
             "source-readings",
-            partial(guide.sample, "tables", "A large table", "ReadingsMainView"),
+            partial(guide.sample, "large-tables", "A large table", "ReadingsMainView"),
             backends=("web",),
             web_target=card,
         ),
@@ -343,7 +343,7 @@ def _documented_examples(card: str) -> list[Example]:
             "table-details",
             partial(
                 guide.sample,
-                "tables",
+                "table-rows",
                 "Details under a row",
                 "OrdersMainView",
                 setup=guide.expand_order,

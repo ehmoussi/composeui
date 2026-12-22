@@ -216,11 +216,10 @@ while the rows change. The rows without a value are in no category. Give the cou
 
 ## A frame in a table
 
-`show_frame(table, frame)` shows the rows of `frame` in a
-[large table](../widgets/tables.md#a-large-table), on a
-[`DataFrameSource`](../widgets/tables.md#rows-in-a-dataframe). The table keeps its sort and its
-filters on the columns that the new frame still has. The table's filter bar offers every column.
-With `filterable=False`, the table keeps its own `filterable_columns`. A lazy frame needs a
+`show_frame(table, frame)` shows the rows of `frame` in a [large table](../widgets/large-tables.md),
+on a [`DataFrameSource`](../widgets/large-tables.md#rows-in-a-dataframe). The table keeps its sort
+and its filters on the columns that the new frame still has. The table's filter bar offers every
+column. With `filterable=False`, the table keeps its own `filterable_columns`. A lazy frame needs a
 `DataFrameSource` with its `id_column`: set the table's `source` yourself, or collect the frame
 first.
 
@@ -264,5 +263,5 @@ The file holds the rows as they are when the method runs. Name the file with the
 
 In a CSV file, a column name or a text that a spreadsheet would run as a formula gets a `'`, at
 its start or after a `;` or a carriage return, as in a table's
-[Export CSV](../widgets/tables.md#cells-selection-copy-and-export). Set
+[Export CSV](../widgets/large-tables.md#cells-selection-copy-and-export). Set
 `escapes_formulas=False` to write the exact values.

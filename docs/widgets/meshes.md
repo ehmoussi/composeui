@@ -277,7 +277,7 @@ def show_result(view: cui.MeshView, path: str) -> None:
 
 A field holds values on the points, on the cells, or on the corners of each cell of a mesh,
 such as a temperature, a displacement or a stress. The view colors the mesh by one field, through a
-[color scale](tables.md#color-scales), and shows the scale's legend under the mesh.
+[color scale](color-scales.md), and shows the scale's legend under the mesh.
 
 ![The beam is colored by the DZ component of its displacement](../images/guide/mesh-field-web.png)
 
@@ -354,7 +354,7 @@ view = cui.MeshView(
   components, for example "Displacement (DZ)" or "Displacement (Magnitude)". `magnitude_text`
   holds the text of the magnitude, "Magnitude" in English, as ComposeUI's other texts.
   `value_format` sets how the legend writes its values, such as `"{:.3g}"` for 3 significant
-  digits (see [A color legend](tables.md#a-color-legend)).
+  digits (see [A color legend](color-scales.md#a-color-legend)).
 
 ### Values at the corners of each cell
 

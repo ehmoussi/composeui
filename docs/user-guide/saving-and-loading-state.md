@@ -75,7 +75,7 @@ otherwise:
   not their icons. Open replaces the nodes, so they show no icon. Set the icons again in a callback
   of `loaded`. New sets the nodes back, with their icons.
 - **What the app gives again:** the source and the rows of a
-  [large table](../widgets/tables.md#a-large-table), and the views of a
+  [large table](../widgets/large-tables.md), and the views of a
   [list of views](../widgets/organizing-the-window.md#a-list-of-views), which belong to the model.
 - **The language** shown, which the main view or `--language` sets.
 - **The message of the [status bar](main-view.md#the-status-bar),** a passing message: New and Open

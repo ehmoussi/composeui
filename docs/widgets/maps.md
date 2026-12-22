@@ -97,7 +97,7 @@ class TurbinesMainView(cui.MainView):
 
 - **Values.** `value` is a finite number, or `None`. NaN, a dataframe's missing value, gives
   `None`. Infinity raises `ValueError`.
-- **Colors.** `color_scale` is a [`ColorScale`](tables.md#color-scales), viridis by default. A
+- **Colors.** `color_scale` is a [`ColorScale`](color-scales.md), viridis by default. A
   scale without its own `low` or `high` takes the lowest or the highest value of the points.
   The points are translucent: their color is paler than in the legend, and points that overlap
   are darker.
