@@ -690,7 +690,7 @@ pickups: cui.HeatmapView = cui.child(
   next number. So cells can have different widths. `values` can be a NumPy array of rows, and
   `columns` and `rows` NumPy arrays too. A value of `None` or NaN leaves its cell empty.
 - **Colors.** `color_scale` gives each value its color (see
-  [Color scales](tables.md#color-scales)). The scale goes from the lowest value to the highest,
+  [Color scales](color-scales.md)). The scale goes from the lowest value to the highest,
   unless it has its own `low` and `high`. `legend_title` names the values over the legend.
 - **Values in the cells.** With `show_values`, each cell writes its value, in black or white,
   whichever reads on its color. `value_format` gives the format of the values, such as

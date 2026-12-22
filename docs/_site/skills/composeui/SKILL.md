@@ -270,14 +270,14 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   column's text to `CellWidget.file_path`, `folder_path`, or `save_path`, and the cell's
   widget follows the kind the user picks. Read a cell's path with
   `table.cell_widget(row, column).path(text)`.
-  See https://ehmoussi.github.io/composeui/widgets/tables.html#paths-by-the-row-s-kind
+  See https://ehmoussi.github.io/composeui/widgets/table-cells.html#paths-by-the-row-s-kind
 - **Give each row its own cell widget by overriding `cell_widget(row, column)`** on a
   `TableView` subclass, when no cell of the row tells which. Set what it reads before `rows`.
-  See https://ehmoussi.github.io/composeui/widgets/tables.html#a-widget-per-row
+  See https://ehmoussi.github.io/composeui/widgets/table-cells.html#a-widget-per-row
 - **Give a link cell a query of values that no column shows by overriding
   `link_query(row, column)`**, such as a record's field or the study's id. Assign `records`
   again when a value that it reads changes alone.
-  See https://ehmoussi.github.io/composeui/widgets/tables.html#a-link-s-query-from-the-record
+  See https://ehmoussi.github.io/composeui/widgets/table-cells.html#a-link-s-query-from-the-record
 - **Give `allowed=AllowedUrls(hosts={...})` to `fill_from_url` for a URL from a user.** Without it,
   the import trusts the URL: any host, any redirect, and local files.
 - **Import a Parquet file with `fill_from_frame(table, frame)`**, from
@@ -391,7 +391,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   https://ehmoussi.github.io/composeui/user-guide/csv-import.html
 - **Show many rows in a `SourceTableView`,** on a `ListSource`, a `SqliteSource` (`table.source()`
   for a CSV table), or a `DataFrameSource`. Set a source's new `frame` on the main thread.
-  See https://ehmoussi.github.io/composeui/widgets/tables.html#a-large-table
+  See https://ehmoussi.github.io/composeui/widgets/large-tables.html
 - **Give a chart's axes as `Axis` objects:** `ChartView(x=Axis("Time", unit="s"),
   y=Axis(scale=Scale.LOG))`. An `Axis` does not change: set a new one, such as
   `chart.y = attrs.evolve(chart.y, scale=Scale.LOG)`. A study does not save the axes.

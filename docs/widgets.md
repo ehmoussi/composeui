@@ -13,7 +13,11 @@ These pages show how to use each widget:
 - [Download](widgets/download.md): a file that the app gives to the user
 - [Showing results](widgets/showing-results.md):
   metrics, log messages, Markdown, images, and drawings
-- [Tables](widgets/tables.md): rows to sort, filter, and edit, small or large
+- [Tables](widgets/tables.md): rows to sort, filter, and edit
+- [Widgets in table cells](widgets/table-cells.md): check boxes, paths, and links in the cells
+- [Details and menus of a row](widgets/table-rows.md): a detail under a row, and a menu of actions
+- [A large table](widgets/large-tables.md): rows read from a list, SQLite, or a dataframe
+- [Color scales](widgets/color-scales.md): cells colored by their value, with a legend
 - [Charts](widgets/charts.md): lines, dots, bars, pie charts, and heatmaps
 - [Maps](widgets/maps.md): geographic points on a map
 - [Meshes](widgets/meshes.md): 3D meshes with their fields
@@ -58,6 +62,10 @@ widgets/file-upload
 widgets/download
 widgets/showing-results
 widgets/tables
+widgets/table-cells
+widgets/table-rows
+widgets/large-tables
+widgets/color-scales
 widgets/charts
 widgets/maps
 widgets/meshes

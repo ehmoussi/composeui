@@ -191,7 +191,7 @@ internet connection.
 It shows [filters of a frame's columns](user-guide/dashboards.md#filters-of-a-frames-columns),
 [data shared by the sessions](user-guide/threads.md#data-shared-by-the-sessions),
 [a frame in a table](user-guide/dashboards.md#a-frame-in-a-table) and its
-[Export CSV](widgets/tables.md#cells-selection-copy-and-export),
+[Export CSV](widgets/large-tables.md#cells-selection-copy-and-export),
 [a map](widgets/maps.md) of
 [points that carry data](widgets/maps.md#points-that-carry-data), a
 [histogram](widgets/charts.md#histograms), and a
@@ -260,8 +260,8 @@ The dashboard grows into the application in these steps:
    [side list of pages](widgets/organizing-the-window.md#pages-in-a-side-list).
 2. Find the sequences once, in
    [data shared by the sessions](user-guide/threads.md#data-shared-by-the-sessions). Show them in
-   a record table with [row details](widgets/tables.md#details-under-a-row) and a
-   [row menu](widgets/tables.md#a-menu-on-each-row), beside a
+   a record table with [row details](widgets/table-rows.md#details-under-a-row) and a
+   [row menu](widgets/table-rows.md#a-menu-on-each-row), beside a
    [tree](widgets/basic-widgets.md#tree) in
    [resizable panes](widgets/organizing-the-window.md#resizable-panes).
 3. Check the annotation in a [form dialog](widgets/organizing-the-window.md#form-dialogs),
@@ -340,8 +340,8 @@ It shows a [drop area](widgets/file-upload.md), a
 [reusable task](user-guide/threads.md#reusable-loading-tasks) that a new file replaces,
 [metrics](widgets/showing-results.md#metric), [tabs](widgets/organizing-the-window.md#tabs),
 [a frame in a table](user-guide/dashboards.md#a-frame-in-a-table) with its
-[colored columns](widgets/tables.md#colored-columns) and
-[Export CSV](widgets/tables.md#cells-selection-copy-and-export), a
+[colored columns](widgets/color-scales.md#colored-columns) and
+[Export CSV](widgets/large-tables.md#cells-selection-copy-and-export), a
 [histogram](widgets/charts.md#histograms), a [heatmap](widgets/charts.md#heatmaps), and
 [an option of its own](user-guide/main-view.md#command-line-options-of-your-own).
 
@@ -396,7 +396,7 @@ under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 | ![Kelmarsh on the web](images/kelmarsh-web.png) | ![Kelmarsh on Qt](images/kelmarsh-qt.png) | ![Kelmarsh on Textual](images/kelmarsh-textual.png) |
 
 It shows [dashboard filters and exports](user-guide/dashboards.md), a
-[large table](widgets/tables.md#a-large-table), and [charts](widgets/charts.md).
+[large table](widgets/large-tables.md), and [charts](widgets/charts.md).
 
 ## Kelmarsh wind farm study
 
@@ -443,8 +443,8 @@ expanded details below the table and shows the overview without a map.
    [side list of pages](widgets/organizing-the-window.md#pages-in-a-side-list), grouped in
    two sections.
 2. Find periods in a loading job. Show them in a record table with
-   [row details](widgets/tables.md#details-under-a-row) and a
-   [row menu](widgets/tables.md#a-menu-on-each-row). Use a
+   [row details](widgets/table-rows.md#details-under-a-row) and a
+   [row menu](widgets/table-rows.md#a-menu-on-each-row). Use a
    [form dialog](widgets/organizing-the-window.md#form-dialogs) to check annotation input.
 3. Use a per-session SQLite model for annotations. Let the model's change signal update the
    review list and report. Use [study files](user-guide/saving-and-loading-state.md)
@@ -509,10 +509,10 @@ It shows:
   is a warning, then critical after 15 minutes. A warning ends when its station is back, and
   its "Acknowledge" button is disabled. A critical alarm stays, even once its station is back,
   until the user acknowledges it with the button of its row
-  ([Widgets in cells](widgets/tables.md#widgets-in-cells)). When its station alarms again
+  ([Widgets in cells](widgets/table-cells.md#widgets-in-cells)). When its station alarms again
   before that, the new alarm is critical at once. The sessions share the alarms: an alarm
   acknowledged in a session shows so in the others. A station closed for works raises no alarm.
-- a [large table](widgets/tables.md#a-large-table) of every station with its mechanical
+- a [large table](widgets/large-tables.md) of every station with its mechanical
   bikes, e-bikes and free docks. The stations selected in it show over time in a
   [chart](widgets/charts.md#dates-and-times).
 - a [most height](widgets/tables.md#a-table-of-records) on both tables: their rows scroll
@@ -585,7 +585,7 @@ sets the first values of both tabs and keeps the results.
 2. Draw the section with a [drawing](widgets/showing-results.md#drawing), which a
    [reactive method](user-guide/reactive-methods.md) makes again when the form changes.
 3. Set what varies in a record table, with
-   [check boxes and comboboxes in its cells](widgets/tables.md#widgets-in-cells). Another
+   [check boxes and comboboxes in its cells](widgets/table-cells.md#widgets-in-cells). Another
    reactive method changes the table's columns with the kind of study.
 4. Compute the points in a [task](user-guide/threads.md#reusable-loading-tasks), which
    [enables and disables](user-guide/threads.md#disable-views-while-a-task-runs) the Run, Stop, and
@@ -664,7 +664,7 @@ The app shows how to:
    run with a button, and
    [ask before the app quits](user-guide/threads.md#ask-before-a-calculation-is-stopped) during a
    run, on Qt and Textual.
-4. Pick [each path by its row's kind](widgets/tables.md#paths-by-the-rows-kind), within one
+4. Pick [each path by its row's kind](widgets/table-cells.md#paths-by-the-rows-kind), within one
    folder.
 5. Add a [command-line option](user-guide/main-view.md#command-line-options-of-your-own).
 6. Run one solver at a time when several sessions of a web server share the folder, with a
@@ -723,7 +723,7 @@ The app shows how to:
    groups of cells: the app takes each array of integers on the cells that holds 0s and 1s as a
    group.
 2. Color the mesh by a [field](widgets/meshes.md#fields), with its legend and its
-   [color scale](widgets/tables.md#color-scales).
+   [color scale](widgets/color-scales.md).
 3. Show a [group](widgets/meshes.md#camera-groups-and-edges) in color, and the other cells
    transparent, in grey or hidden, with a [reactive method](user-guide/reactive-methods.md) that
    reads the sidebar.
@@ -825,9 +825,9 @@ On the web:
 
 It shows:
 
-- a table with a [combobox](widgets/tables.md#widgets-in-cells) of each row's kind: an input
+- a table with a [combobox](widgets/table-cells.md#widgets-in-cells) of each row's kind: an input
   file, an input folder, an output file, or an output folder.
-- [paths by the row's kind](widgets/tables.md#paths-by-the-rows-kind): the "…" button of a
+- [paths by the row's kind](widgets/table-cells.md#paths-by-the-rows-kind): the "…" button of a
   row's path picks a file, a folder, or a file to write, as its kind says. When the user
   changes the kind, the button follows. An output file may not exist yet, and picking one
   that exists asks first.
@@ -877,7 +877,7 @@ It shows:
   time of the run.
 - an [expander](widgets/basic-widgets.md#expander) with the table of the tasks, which collapses to
   leave only the metrics and the chart.
-- [widgets in cells](widgets/tables.md#widgets-in-cells): the Retry button of a task
+- [widgets in cells](widgets/table-cells.md#widgets-in-cells): the Retry button of a task
   runs it again. The error of a failed task is a link that opens a dialog with its details.
 - a [French translation](user-guide/translation.md) and a Language menu.
 
@@ -923,7 +923,7 @@ It shows:
   - the Kept check box of a NaN row is disabled: that measurement cannot be compared with
     the model.
   - a summary under the table shows the measurements kept, with a header before each row.
-- [widgets in cells](widgets/tables.md#widgets-in-cells): the Curves tab lists every
+- [widgets in cells](widgets/table-cells.md#widgets-in-cells): the Curves tab lists every
   curve. A check box shows or hides the curve, and the box in the header shows or hides them all. A
   combobox draws the curve as a line, in steps, or as dots.
 
@@ -1034,8 +1034,8 @@ On the web:
 
 It shows:
 
-- a [large table](widgets/tables.md#a-large-table): a `SourceTableView` on a
-  [`SqliteSource`](widgets/tables.md#rows-in-sqlite) of the readings. SQLite sorts and
+- a [large table](widgets/large-tables.md): a `SourceTableView` on a
+  [`SqliteSource`](widgets/large-tables.md#rows-in-sqlite) of the readings. SQLite sorts and
   filters them, indexed by the columns that sort; each backend draws the rows on screen alone, and
   reads them as the user scrolls. Python keeps the shown rows' ids, never the readings.
 - a [job](user-guide/threads.md) writing the readings into the
@@ -1099,7 +1099,7 @@ It shows:
 - a [bar chart](widgets/charts.md#kinds-of-chart) of the pickups by hour, which
   [`counts_of`](user-guide/dashboards.md#counts-for-a-bar-chart) counts.
 - a [map](widgets/maps.md) of at most 10,000 of the pickups, on Qt and the web.
-- a [large table](widgets/tables.md#a-large-table) of the rows, which
+- a [large table](widgets/large-tables.md) of the rows, which
   [`show_frame`](user-guide/dashboards.md#a-frame-in-a-table) shows. Its filter bar offers every
   column.
 - a [download](widgets/download.md) of the rows as CSV, which
@@ -1162,11 +1162,11 @@ It shows:
   the slider reads only the rows of that hour.
 - a `DashboardView`: a [wide main view](widgets/organizing-the-window.md#page-width)
   without pages. This one keeps the File menu, so that a study saves the hour.
-- the raw data in a [large table](widgets/tables.md#a-large-table), with the rows of the
-  slider's hour. Its [`SqliteSource`](widgets/tables.md#rows-in-sqlite) selects them with its own
-  query. Its [filter bar](widgets/tables.md#sorting-and-filtering-a-large-table) filters them
-  further, such as by base, and keeps its filters when the hour changes. `CheckBoxMixin.shows` shows
-  the table only while the sidebar's check box is checked.
+- the raw data in a [large table](widgets/large-tables.md), with the rows of the slider's hour. Its
+  [`SqliteSource`](widgets/large-tables.md#rows-in-sqlite) selects them with its own query. Its
+  [filter bar](widgets/large-tables.md#sorting-and-filtering-a-large-table) filters them further,
+  such as by base, and keeps its filters when the hour changes. `CheckBoxMixin.shows` shows the
+  table only while the sidebar's check box is checked.
 
 ## Uber pickups on a dataframe
 
@@ -1201,8 +1201,8 @@ On the web:
 
 It shows:
 
-- a [large table](widgets/tables.md#a-large-table) on a
-  [`DataFrameSource`](widgets/tables.md#rows-in-a-dataframe) of the pickups of the
+- a [large table](widgets/large-tables.md) on a
+  [`DataFrameSource`](widgets/large-tables.md#rows-in-a-dataframe) of the pickups of the
   slider's hour, which [`show_frame`](user-guide/dashboards.md#a-frame-in-a-table) shows:
   Polars sorts, searches, and filters them.
 - a [loading task](user-guide/threads.md#reusable-loading-tasks) that only reads the CSV

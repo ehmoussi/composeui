@@ -116,7 +116,7 @@ A field that is not a view, such as a signal of your own or a list, takes `Facto
 `names: list[str] = Factory(list)`. [Structure an app](#structure-an-app) shows one for a signal.
 
 A subclass gives a field of its base another default by declaring the field again, such as
-a table's [`row_menu`](../widgets/tables.md#a-menu-on-each-row):
+a table's [`row_menu`](../widgets/table-rows.md#a-menu-on-each-row):
 `row_menu: Optional[cui.Menu] = cui.child(StudyMenu)`. The field keeps the checks, hooks, converter,
 and tags of the base's field, such as the [`OMIT`](saving-and-loading-state.md#what-a-session-keeps)
 tag, or a hook that freezes the field once the view is built:

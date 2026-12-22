@@ -27,7 +27,7 @@ _SECTIONS = {
     "ThemeMenu": "user-guide/apps-look.md#let-the-user-pick-light-or-dark",
     "ChartView": "widgets/charts.md",
     "PieChartView": "widgets/charts.md#pie-charts",
-    "ColorLegendView": "widgets/tables.md#a-color-legend",
+    "ColorLegendView": "widgets/color-scales.md#a-color-legend",
     "HeatmapView": "widgets/charts.md#heatmaps",
     "RadioGroupView": "user-guide/forms.md#choices-in-a-row-or-a-column",
     "ComboBoxView": _FIELDS,
@@ -92,7 +92,7 @@ _SECTIONS = {
     "BreadcrumbView": "widgets/organizing-the-window.md#links-between-pages",
     "TableView": "widgets/tables.md",
     "RecordTableView": "widgets/tables.md#a-table-of-records",
-    "SourceTableView": "widgets/tables.md#a-large-table",
+    "SourceTableView": "widgets/large-tables.md",
 }
 
 

@@ -74,7 +74,7 @@ The methods of a table read and write its rows in SQL, on a connection of the da
   turn: it neither waits for a write nor holds one up. It reads the rows committed, not those of a
   transaction still open. The connection is reused: read each query's rows to the end in the block,
   else the next reader sees the rows as they were when the query started. A large table's
-  [`SqliteSource`](../widgets/tables.md#rows-in-sqlite) reads its rows this way.
+  [`SqliteSource`](../widgets/large-tables.md#rows-in-sqlite) reads its rows this way.
 - **Settings.** The database's `pragmas` is set on the connection of every study, because
   SQLite keeps these settings per connection, not in the file. Foreign keys and recursive
   triggers are on. `synchronous` is off, because the database is a scratch copy and the study
@@ -268,7 +268,7 @@ bob.close()
 - **Text that other users wrote.** A spreadsheet runs a cell that starts with `=`, `+`, `-` or
   `@` as a formula. A table's Export CSV writes a `'` before such a character, at the start of
   a text or after a `;` or a carriage return, so that the spreadsheet reads it as text (see
-  [Export CSV](../widgets/tables.md#cells-selection-copy-and-export)). Ctrl+C copies the
+  [Export CSV](../widgets/large-tables.md#cells-selection-copy-and-export)). Ctrl+C copies the
   text as it is: check such text when a session writes it, if the users paste the rows in a
   spreadsheet.
 - **One field per database.** A model that declares the same shared database twice is refused,
