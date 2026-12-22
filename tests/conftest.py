@@ -36,7 +36,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 _SLOW_RUNNER = pytest.MonkeyPatch()
 
 
-#: the earthquakes application's catalogue, for the whole run
+#: the catalogue of the earthquakes application and analysis, for the whole run
 _CATALOGUE = pytest.MonkeyPatch()
 
 
@@ -49,6 +49,10 @@ def pytest_configure(config: pytest.Config) -> None:
 
         # the sample: the tests that start the app don't download the catalogue (21 MB)
         _CATALOGUE.setattr(application, "CATALOGUE", dashboard.SAMPLE)
+        if importlib.util.find_spec("matplotlib") is not None:
+            from examples.earthquakes import analysis_app  # noqa: PLC0415 (with Matplotlib)
+
+            _CATALOGUE.setattr(analysis_app, "CATALOGUE", dashboard.SAMPLE)
 
 
 def pytest_unconfigure() -> None:

@@ -64,6 +64,11 @@ backends' modules included, can change in any release without an entry here.
   reviews the aftershock sequences of the USGS catalogue since 1970, a million events: a tree of
   the regions and their sequences beside a table of the sequences, annotations checked in a form
   dialog, deletions confirmed, a report, a SQLite study, and a French translation.
+- The earthquake analysis example gives an app to a notebook's analysis, a module that imports
+  nothing from ComposeUI. It fits the Gutenberg-Richter law to the USGS catalogue, by region and
+  period. A task calls its functions, and the app shows a Matplotlib figure as an image. A click
+  on a chart chooses the magnitude from which the catalogue is complete, and the user downloads a
+  Markdown report with the figures.
 - The Vélib' example follows the bike-sharing stations of Paris live, on every backend (without
   the map on Textual). A service reads the feed every minute for every session. The app shows the
   bikes available, the empty and full stations with their trend, a map, alarms that the user
