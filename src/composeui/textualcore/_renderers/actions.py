@@ -9,7 +9,6 @@ from collections import Counter, deque
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from textual.content import Content
-from textual.widgets import Footer
 from typing_extensions import assert_never, override
 
 from composeui.core._views.actions import OpenFileAction, SaveAction, SaveAsAction
@@ -43,6 +42,7 @@ from composeui.textualcore.textualrenderer import (
 from composeui.textualcore.theme import DARK_THEME, LIGHT_THEME
 from composeui.textualcore.widgets.composebutton import ComposeButton
 from composeui.textualcore.widgets.composeenlarge import takes_escape
+from composeui.textualcore.widgets.composefooter import ComposeFooter
 from composeui.textualcore.widgets.composemenubutton import (
     ComposeMenuPopup,
     ComposeRibbonPopup,
@@ -523,7 +523,7 @@ class _ComposeUIApp(SharedKeysApp):
     @override
     def compose(self) -> ComposeResult:
         yield self._root
-        yield Footer()
+        yield ComposeFooter()
 
     def on_mount(self) -> None:
         self.title = self._view.title
