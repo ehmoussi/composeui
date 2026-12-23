@@ -58,6 +58,7 @@ from composeui.core.view import (
     ChartView,
     ConsoleView,
     DateInputView,
+    ExpanderView,
     FieldLocation,
     FloatInputView,
     FormLabel,
@@ -73,6 +74,7 @@ from composeui.core.view import (
     MeshCamera,
     MeshField,
     MeshView,
+    MultiComboBoxView,
     OtherCells,
     Scale,
     SelectionMode,
@@ -9836,6 +9838,49 @@ def test_a_multi_combobox_stays_open_as_its_boxes_are_checked(choices_page: Page
     expect(unter).to_be_focused()
     page.get_by_role("heading", name="Choices").click()
     expect(unter).to_be_hidden()  # closed as the focus leaves, as before the swap
+
+
+@define_view
+class _CountedBases(ExpanderView):
+    bases: MultiComboBoxView[str] = child(
+        MultiComboBoxView[str], values={"Weiter": "weiter", "Unter": "unter"}
+    )
+
+
+@define_view
+class _CountedBasesMainView(MainView):
+    """An expander whose title counts the choices made in it."""
+
+    # above the list, which covers what is under it
+    away: LabelView = child(LabelView, text="Elsewhere")
+    expander: _CountedBases = child(_CountedBases, title="Bases: 0", is_expanded=True)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.expander.bases.selected_changed.connect(self._count)
+
+    def _count(self, selected: list[str]) -> None:
+        self.expander.title = f"Bases: {len(selected)}"
+
+
+def test_a_multi_combobox_swapped_with_its_expander_closes_once_the_focus_leaves_it(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_CountedBasesMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        page.get_by_role("button", name="None").click()
+        unter = page.get_by_role("checkbox", name="Unter")
+
+        unter.check()
+
+        expect(page.get_by_text("Bases: 1")).to_be_visible()  # the expander, swapped whole
+        expect(unter).to_be_focused()
+        expect(unter).to_be_visible()
+        page.get_by_text("Elsewhere").click()
+        expect(unter).to_be_hidden()
 
 
 def test_a_combobox_s_search_takes_the_keys_and_its_list_closes_on_a_pick(

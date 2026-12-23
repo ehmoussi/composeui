@@ -29,6 +29,12 @@ backends' modules included, can change in any release without an entry here.
   `Filter.matches` can now take a cell's value without its text: the filter then writes the text
   itself, only when its operator reads it.
 
+### Fixed
+
+- On the web, the list of a `MultiComboBoxView` stayed open after the focus left it, when a choice
+  in it changed a view around it, such as the title of its `ExpanderView`. It now closes when the
+  focus leaves it.
+
 ## [0.6.0] - 2026-12-23
 
 ### Added
