@@ -273,8 +273,8 @@ VTKJS_LICENSE_SHA256 := 975132688e5330fc9bef98cf3260af11d74f7ef2ffe8309b5d10bd73
 HTMX_TYPES_SHA256 := bdd6a73baa16cc0e10e892e3d7a7ebe9119d1d6761c6c6b8b42a4f98b53a338a
 UPLOT_TYPES_SHA256 := af44374f6e808be4f7f3fa5888b9c7574dca9f8a15a66d54b6763535802c8080
 HTMX_SHA256 := 71ea67185bfa8c98c39d31717c6fce5d852370fcdfd129db4543774d3145c0de
-# htmx's file with its out-of-band swaps patched (see web-deps)
-HTMX_PATCHED_SHA256 := 100bc97069d6850f7d139a89331c09cb00f1ca0895812449e8b8a7b940bd7831
+# htmx's file once patched (see web-deps)
+HTMX_PATCHED_SHA256 := 006762aa208eac65b9170cee6ae182f2b33685a477dc755a8067eca3461d94bf
 UPLOT_SHA256 := 19c8d4c6ad88929a79f4ae49d6f7161566dfd0ba3d15cc495e974f787eb78f1f
 UPLOT_CSS_SHA256 := df630c6a8d6f8eeaff264b50f73ce5b114f646ffd9a0bb74f049b0a00135fa04
 CALLY_SHA256 := 4dcba6a3b8ec63b66ff2fbfc6cf47b7dee1eb4896eac89fe7487d82e28e15870
@@ -292,8 +292,13 @@ DAISYUI_LICENSE_SHA256 := 8709e3ac65c84637c422dc8082b893d9997fce093751c77b2f1983
 # out-of-band swap, on every element that the answer swapped so far: K²/2 events for K
 # fragments, 4.7 s for 1,000 labels. The patch fires it on the elements that the swap adds
 # (`i.elts` from `k` on; one fewer when an outerHTML swap took its target out of the list),
-# and the result is checked too (see "Requests and updates" in the technical guide).
+# and the result is checked too (see "Requests and updates" in the technical guide). To animate
+# a swap, htmx also looks, under the parent of the element swapped, for the one that each id of
+# a fragment replaces, and gives the new one its look until the swap settles. The page settles a
+# swap at once (`defaultSettleDelay`): nothing shows, and the search took 4 s for a table of
+# 10,000 rows. The second patch removes it.
 HTMX_OOB_PATCH := s|if(r\.shouldSwap){Re(t);je(s,e,e,t,i);Te()}ie(i\.elts,|const l=i.elts,k=l.length;if(r.shouldSwap){Re(t);je(s,e,e,t,i);Te()}ie(i.elts.slice(i.elts===l?k:k-(l.indexOf(e)>=0?1:0)),|
+HTMX_LOOK_PATCH := s|function u(e,t,n,r){qe(e,n,r);|function u(e,t,n,r){|
 .PHONY: web-deps
 web-deps:
 	$(call fetch,https://unpkg.com/htmx.org@$(HTMX_VERSION)/dist/htmx.esm.d.ts,js/htmx.d.ts,$(HTMX_TYPES_SHA256))
@@ -307,7 +312,8 @@ web-deps:
 			|| { rm -f $(STATIC)/vtk.min.js.tmp; exit 1; }; } \
 		&& mv $(STATIC)/vtk.min.js.tmp $(STATIC)/vtk.min.js
 	$(call fetch,https://unpkg.com/htmx.org@$(HTMX_VERSION)/dist/htmx.min.js,$(STATIC)/htmx.dist.js,$(HTMX_SHA256))
-	sed -e '$(HTMX_OOB_PATCH)' $(STATIC)/htmx.dist.js > $(STATIC)/htmx.min.js.tmp \
+	sed -e '$(HTMX_OOB_PATCH)' -e '$(HTMX_LOOK_PATCH)' $(STATIC)/htmx.dist.js \
+		> $(STATIC)/htmx.min.js.tmp \
 		&& rm -f $(STATIC)/htmx.dist.js \
 		&& { echo "$(HTMX_PATCHED_SHA256)  $(STATIC)/htmx.min.js.tmp" | $(SHA256SUM) -c \
 			|| { rm -f $(STATIC)/htmx.min.js.tmp; exit 1; }; } \

@@ -164,10 +164,10 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   (`page.py`), so the swap settles in the task that inserts the fragment, and no event of the
   user's comes in between. The page's `MutationObserver` runs after that task, on a fragment
   that is bound and has its own attributes. CSS can't animate a fragment from the old one's
-  classes to its own: the two change in one task. htmx focuses an `autofocus` button of a dialog
-  as the swap settles, before `page.js` opens the dialog. The browser then computes the closed
-  dialog's style, from which daisyUI would zoom its box in: the stylesheet opens the box without
-  a transition.
+  classes to its own (see the second patch of htmx below). htmx focuses an `autofocus` button of
+  a dialog as the swap settles, before `page.js` opens the dialog. The browser then computes the
+  closed dialog's style, from which daisyUI would zoom its box in: the stylesheet opens the box
+  without a transition.
 - **htmx patched for many out-of-band swaps.** htmx 2, up to 2.0.11 at least, fires
   `htmx:oobAfterSwap` after each out-of-band swap on every element that the answer swapped so
   far: an answer of K fragments fires K²/2 events. An answer that changes 1,000 labels took
@@ -180,6 +180,16 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   listens to it. A script that must know of each out-of-band swap listens to
   `htmx:oobBeforeSwap`, which htmx fires once per swap. htmx 4 has no such event: drop the
   patch with it.
+- **htmx patched to give a new element its own look at once.** To animate a swap, htmx 2 looks,
+  under the parent of the element swapped, for the element that each id of a fragment replaces. It
+  gives the new element the old one's `class`, `style`, `width` and `height`, and puts back its
+  own as the swap settles. Here a swap settles at once, so the animation never shows. But from the
+  second swap of a table, each of these searches read the table's rows: a click on a row of a
+  table of 10,000 rows took 6 s. A second patch of `make web-deps` removes the search, and the
+  click takes 2.3 s. The rest is the server's render, htmx binding each row, and the browser's
+  layout. An element then has its own look at `htmx:oobAfterSwap` and `htmx:afterSwap` already.
+  htmx 4 does no such search when `defaultSettleDelay` is 0: drop the patch with it, and keep the
+  setting.
 - **Changes from threads.** `call_on_main_thread` runs its callback under the session's lock,
   and keeps what it changed in the session's `pending`. They are sent with the next event's
   response or fetch (a full page drops them). While the main view's jobs run, the page's
@@ -267,8 +277,8 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   replaces the entire control.
   Each box has an id made from its key, so htmx gives it the focus back. But the dropdown is
   open only while the focus is in it, and a closed one's boxes take no focus. So `page.js` keeps
-  it open through the swap with `dropdown-open`, on the element swapped out too: htmx gives the
-  new element the old one's classes until it settles, and gives the focus back before.
+  the new element open with `dropdown-open` until the swap settles: htmx gives the focus back
+  before.
 - **Ranges.** A range slider stacks two range inputs on one track, only their handles taking
   the pointer. The lower input draws the track and the fill between the handles, from the
   handles' positions (`--range-low`, `--range-high`), as daisyUI's fill only reaches one

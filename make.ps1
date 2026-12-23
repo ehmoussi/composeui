@@ -108,11 +108,13 @@ $DeckglVersion = '9.2.6'
 $VtkjsVersion = '38.0.9'
 # vtk.js's file without its style block (see Invoke-WebDeps)
 $VtkjsStrippedSha256 = 'e264a02c45fbca3111214212fa1a0694d59b55bf0e937a5f7a2512f2e070a6ae'
-# htmx's file with its out-of-band swaps patched (see Invoke-WebDeps)
-$HtmxPatchedSha256 = '100bc97069d6850f7d139a89331c09cb00f1ca0895812449e8b8a7b940bd7831'
+# htmx's file once patched (see Invoke-WebDeps)
+$HtmxPatchedSha256 = '006762aa208eac65b9170cee6ae182f2b33685a477dc755a8067eca3461d94bf'
 $HtmxOobSwapped = 'if(r.shouldSwap){Re(t);je(s,e,e,t,i);Te()}ie(i.elts,'
 $HtmxOobPatched = 'const l=i.elts,k=l.length;if(r.shouldSwap){Re(t);je(s,e,e,t,i);Te()}' +
     'ie(i.elts.slice(i.elts===l?k:k-(l.indexOf(e)>=0?1:0)),'
+$HtmxLookGiven = 'function u(e,t,n,r){qe(e,n,r);'
+$HtmxLookPatched = 'function u(e,t,n,r){'
 $WebDeps = @(
     # the declarations of htmx and uPlot, for js-check, not in the package
     @{
@@ -461,7 +463,11 @@ function Invoke-Specs {
 # too, so a change of that block upstream fails here. htmx 2 fires `htmx:oobAfterSwap`, after
 # each out-of-band swap, on every element that the answer swapped so far: K²/2 events for K
 # fragments. The patch fires it on the elements that the swap adds, and the result is checked
-# too (see "Requests and updates" in the technical guide).
+# too (see "Requests and updates" in the technical guide). To animate a swap, htmx also looks,
+# under the parent of the element swapped, for the one that each id of a fragment replaces, and
+# gives the new one its look until the swap settles. The page settles a swap at once
+# (`defaultSettleDelay`): nothing shows, and the search took 4 s for a table of 10,000 rows. The
+# second patch removes it.
 function Invoke-WebDeps {
     foreach ($dependency in $WebDeps) {
         Save-Verified $dependency.Url $dependency.Path $dependency.Sha256
@@ -493,12 +499,13 @@ function Invoke-WebDeps {
     $htmx = [IO.File]::ReadAllText("$PSScriptRoot/$Static/htmx.dist.js")
     $patched = "$PSScriptRoot/$Static/htmx.min.js.tmp"
     # UTF-8 without a BOM, as sed writes it
-    [IO.File]::WriteAllText($patched, $htmx.Replace($HtmxOobSwapped, $HtmxOobPatched),
+    $htmx = $htmx.Replace($HtmxOobSwapped, $HtmxOobPatched)
+    [IO.File]::WriteAllText($patched, $htmx.Replace($HtmxLookGiven, $HtmxLookPatched),
         (New-Object System.Text.UTF8Encoding $false))
     Remove-Item "$Static/htmx.dist.js" -Force
     if (-not (Test-Sha256 $patched $HtmxPatchedSha256)) {
         Remove-Item $patched -Force
-        throw "The SHA-256 of htmx with its out-of-band swaps patched is not ${HtmxPatchedSha256}"
+        throw "The SHA-256 of htmx once patched is not ${HtmxPatchedSha256}"
     }
     Move-Item -Force $patched "$Static/htmx.min.js"
 }

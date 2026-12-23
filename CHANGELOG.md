@@ -11,6 +11,10 @@ backends' modules included, can change in any release without an entry here.
 
 ### Changed
 
+- On the web, a long `TableView` or `RecordTableView` answers sooner to a click on a row, a sort or
+  a search. With 10,000 rows, a click took 6 s and now takes 2.3 s. With 2,000 rows, it took 0.6 s
+  and now takes 0.5 s. A `SourceTableView` still suits a long table better: it sends only the rows
+  around those shown.
 - On Textual, an app with many views starts faster. Each view that has a key of its own, such as
   Enlarge, reports it as the app starts. The footer now makes its keys again once for a burst of
   reports, not once per report. The widget gallery starts about twice as fast.

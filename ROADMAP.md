@@ -300,7 +300,8 @@ Not on Textual.
   numbers and the protection against stale fragments move from XHR to `fetch`. The events and
   the settings change names, error answers swap, and a swap settles after 1 ms by default: it
   must still settle at once, else a click on a new fragment can be lost.
-  Remove the patch of htmx 2 then.
+  Remove the two patches of htmx 2 then. The one of a new element's look stays useless only while
+  a swap settles at once.
 
 ## Deployment and users
 

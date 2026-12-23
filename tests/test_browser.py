@@ -4857,6 +4857,73 @@ def test_an_answer_swaps_its_labels_in_a_time_that_grows_as_their_count(
     context.close()
 
 
+#: counts what a swap does for each element of its fragment: the searches by id in the page, and
+#: the changes of a row's look once it is in the page
+_COUNT_SWAP_WORK = """
+window.swapWork = {lookups: 0, restyledRows: 0};
+const search = Element.prototype.querySelector;
+Element.prototype.querySelector = function (selector) {
+  if (selector.includes("#")) window.swapWork.lookups += 1;
+  return search.call(this, selector);
+};
+document.addEventListener("DOMContentLoaded", function () {
+  new MutationObserver(function (changes) {
+    for (const change of changes) {
+      if (change.target.matches("tr")) window.swapWork.restyledRows += 1;
+    }
+  }).observe(document.body, {subtree: true, attributeFilter: ["class", "style"]});
+});
+"""
+_FEW_ROWS = 10
+
+
+@define_view
+class _TwoSizesMainView(MainView):
+    """A table, and one of 4 times its rows."""
+
+    few: TableView = child(
+        TableView, headers=["Pipe"], rows=[[f"Short {row}"] for row in range(_FEW_ROWS)]
+    )
+    many: TableView = child(
+        TableView, headers=["Pipe"], rows=[[f"Long {row}"] for row in range(4 * _FEW_ROWS)]
+    )
+
+
+def test_a_table_s_rows_are_swapped_in_as_they_stay_without_a_search_for_each(
+    browser: Browser,
+) -> None:
+    """A swap gives no row the look of the one it replaces, nor looks for that one.
+
+    htmx 2 does both, to animate the change, which a swap that settles at once doesn't show:
+    a click on a row of a table of 10,000 rows took 6 s, 2.3 s once patched (see
+    `make web-deps`).
+    """
+    app = WebApplication(build_main_view=_TwoSizesMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        context.add_init_script(_COUNT_SWAP_WORK)
+        page = context.new_page()
+        page.goto("/")
+
+        def select(name: str) -> dict[str, int]:
+            """Click a row, which swaps its whole table, and get the work that it took."""
+            before: dict[str, int] = page.evaluate("({...window.swapWork})")
+            row = page.get_by_role("row", name=name, exact=True)
+            row.click()
+            expect(row).to_have_attribute("aria-current", "true")
+            # a swap that settles later than at once does its work before this timer
+            after: dict[str, int] = page.evaluate(
+                "new Promise(done => setTimeout(done, htmx.config.defaultSettleDelay))"
+                ".then(() => window.swapWork)"
+            )
+            return {work: after[work] - before[work] for work in after}
+
+        few, many = select("Short 1"), select("Long 1")
+
+        # what a click does whatever the rows, such as marking the row that posts, is in both
+        assert many["lookups"] - few["lookups"] < _FEW_ROWS
+        assert many["restyledRows"] - few["restyledRows"] < _FEW_ROWS
+
+
 def test_a_tab_view_shows_the_tab_picked_by_a_click_or_the_arrow_keys(
     browser: Browser, tabs_base_url: str
 ) -> None:
