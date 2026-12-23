@@ -29,11 +29,13 @@ from composeui.core.view import (
     ActionView,
     MainView,
     Menu,
+    TextEditorView,
     define_view,
 )
 from composeui.textualcore._renderers.navigation import TextualMainRenderer
 from composeui.textualcore.textualrenderer import TextualWidgetRenderer
 from composeui.textualcore.widgets.composedialog import ComposeDialog
+from composeui.textualcore.widgets.composefooter import ComposeFooter
 from composeui.textualcore.widgets.composemenubutton import ComposeMenuPopup, ComposeRibbonPopup
 from composeui.textualcore.widgets.composetoolbar import ComposeToolbar, ComposeToolbarButton
 from tests.dialogs import DialogsMainView
@@ -54,8 +56,10 @@ from tests.toolbar import ToolBarMainView
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from textual.app import ComposeResult
     from textual.pilot import Pilot
-    from textual.widget import Widget
+    from textual.screen import Screen
+    from textual.widget import AwaitMount, Widget
 
     from composeui.core.jobs import Job
 
@@ -687,6 +691,90 @@ async def test_the_footer_shows_the_action_of_a_shared_key_as_its_ribbon_s_parts
         await pilot.pause(0.1)
         project.is_enabled = False
         await _wait_until(pilot, lambda: shows("Run"))
+
+
+@define_view
+class _EditorsMainView(MainView):
+    """Eight views that each have a key of their own in the footer."""
+
+    run_menu: _RunMenu = Factory(_RunMenu)
+    first: TextEditorView = Factory(TextEditorView)
+    second: TextEditorView = Factory(TextEditorView)
+    third: TextEditorView = Factory(TextEditorView)
+    fourth: TextEditorView = Factory(TextEditorView)
+    fifth: TextEditorView = Factory(TextEditorView)
+    sixth: TextEditorView = Factory(TextEditorView)
+    seventh: TextEditorView = Factory(TextEditorView)
+    eighth: TextEditorView = Factory(TextEditorView)
+
+
+@pytest.mark.asyncio
+async def test_the_footer_makes_its_keys_once_for_a_burst_of_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    view = _EditorsMainView()
+    app = _app_of(view)
+    builds: list[object] = []
+    reports: list[object] = []
+    answers: list[object] = []
+    compose, report, answer = Footer.compose, Footer.bindings_changed, ComposeFooter.recompose
+
+    def counted_compose(footer: Footer) -> ComposeResult:
+        builds.append(footer)
+        return compose(footer)
+
+    def counted_report(footer: Footer, screen: Screen[Any]) -> None:
+        reports.append(footer)
+        report(footer, screen)
+
+    async def counted_answer(footer: ComposeFooter) -> None:
+        await answer(footer)
+        answers.append(footer)
+
+    monkeypatch.setattr(Footer, "compose", counted_compose)
+    monkeypatch.setattr(Footer, "bindings_changed", counted_report)
+    monkeypatch.setattr(ComposeFooter, "recompose", counted_answer)
+
+    def shows(label: str) -> bool:
+        # each report answered: a label can show while others wait to make the keys again
+        return len(answers) == len(reports) and label in [
+            key.description for key in app.query(FooterKey)
+        ]
+
+    async with app.run_test() as pilot:
+        await _wait_until(pilot, lambda: shows("Start"))
+        # each editor reports its keys several times as the app starts, in a few bursts
+        assert len(builds) < 8
+
+        builds.clear()
+        for step in range(30):
+            view.run_menu.run.text = f"Start {step}"
+        await _wait_until(pilot, lambda: shows("Start 29"))
+        assert len(builds) < 8
+
+
+@pytest.mark.asyncio
+async def test_the_footer_shows_a_change_made_while_it_makes_its_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    view = _RunMainView()
+    run = view.run_menu.run
+    app = _app_of(view)
+    mount_all = Footer.mount_all
+
+    def changed_before_mount(footer: Footer, widgets: Any) -> AwaitMount:
+        # the keys are read, not shown yet
+        if run.text == "Again":
+            run.text = "Last"
+        return mount_all(footer, widgets)
+
+    async with app.run_test() as pilot:
+        await _wait_until(pilot, lambda: len(app.query(FooterKey)) > 0)
+        monkeypatch.setattr(Footer, "mount_all", changed_before_mount)
+        run.text = "Again"
+        await _wait_until(
+            pilot, lambda: "Last" in [key.description for key in app.query(FooterKey)]
+        )
 
 
 @pytest.mark.asyncio

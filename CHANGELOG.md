@@ -9,6 +9,12 @@ backends' modules included, can change in any release without an entry here.
 
 ## [Unreleased]
 
+### Changed
+
+- On Textual, an app with many views starts faster. Each view that has a key of its own, such as
+  Enlarge, reports it as the app starts. The footer now makes its keys again once for a burst of
+  reports, not once per report. The widget gallery starts about twice as fast.
+
 ## [0.6.0] - 2026-12-23
 
 ### Added
