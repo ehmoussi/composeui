@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import functools
 import importlib
 from typing import TYPE_CHECKING
 
@@ -213,8 +214,10 @@ def test_each_page_shows_its_cards_on_qt(qtbot: QtBot) -> None:
 
 
 @pytest.mark.asyncio
-async def test_each_page_shows_its_cards_on_textual() -> None:
+async def test_each_page_shows_its_cards_on_textual(monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("textual")
+    from textual.pilot import Pilot  # noqa: PLC0415 (the tui extra's)
+
     from composeui.textualcore.textualapplication import (  # noqa: PLC0415 (the tui extra's)
         TextualApplication,
     )
@@ -227,6 +230,13 @@ async def test_each_page_shows_its_cards_on_textual() -> None:
     main_view = TextualApplication(build_main_view=Gallery).main_view
     absent = _absent(cui.RendererType.TEXTUAL)
     assert absent == {"MapView", "MeshView"}
+    # Textual mounts the views of all the pages at the start, more than 1,600 widgets: a busy
+    # machine takes longer than the 30 s that the pilot gives it, and `run_test` has no option
+    wait_for_screen = functools.partialmethod(
+        Pilot._wait_for_screen,  # noqa: SLF001 (the only way to change its limit)
+        timeout=240.0,  # a start that hangs still fails
+    )
+    monkeypatch.setattr(Pilot, "_wait_for_screen", wait_for_screen)
     async with _app_of(main_view).run_test(size=(120, 40)) as pilot:
         pages = _families(main_view)
         for page in pages:
