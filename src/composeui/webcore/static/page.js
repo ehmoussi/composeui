@@ -837,9 +837,8 @@
   });
   /* a drop-down list swapped while the focus is in it, e.g. a multi-combobox whose choice the
      app changed: it's open only while the focus is in it, and htmx gives the focus back to
-     the element of the same id, which a closed list hides. So the list stays open through the
-     swap: on the element swapped out too, as htmx first gives the new one the old one's
-     classes, then the focus, and its own classes only as the swap settles. */
+     the element of the same id, which a closed list hides. So the new list is open
+     from the swap until it settles. */
   document.addEventListener("htmx:oobBeforeSwap", function (event) {
     var field = document.activeElement;
     if (field === null || field.id === "") return;
@@ -849,7 +848,6 @@
       swapped === null ? null : swapped.closest(".dropdown")
     );
     if (shown === null || dropdown === null) return;
-    shown.classList.add("dropdown-open");
     dropdown.classList.add("dropdown-open");
     dropdown.dataset.keptOpen = "";
   });
@@ -879,8 +877,8 @@
     });
     keptScrolls.clear();
   });
-  /* once that list settled, not another answer's element: before it, htmx would give it the
-     class again */
+  /* once that list settled, with the focus back in it: the list kept open alone, not another
+     answer's element */
   document.addEventListener("htmx:afterSettle", function (event) {
     var dropdown = event.target;
     if (!(dropdown instanceof HTMLElement) || !("keptOpen" in dropdown.dataset)) return;
