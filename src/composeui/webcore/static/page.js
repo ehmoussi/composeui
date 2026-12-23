@@ -877,13 +877,18 @@
     });
     keptScrolls.clear();
   });
-  /* once that list settled, with the focus back in it: the list kept open alone, not another
-     answer's element */
+  /* once the swap settled, with the focus back in the list kept open above: its focus alone keeps
+     it open again. It is the swapped element or in it, such as in an expander whose title
+     changed: htmx sends the event to the swapped element, not to those in it. */
   document.addEventListener("htmx:afterSettle", function (event) {
-    var dropdown = event.target;
-    if (!(dropdown instanceof HTMLElement) || !("keptOpen" in dropdown.dataset)) return;
-    dropdown.classList.remove("dropdown-open");
-    delete dropdown.dataset.keptOpen;
+    var swapped = event.target;
+    if (!(swapped instanceof Element)) return;
+    var lists = Array.from(swapped.querySelectorAll("[data-kept-open]"));
+    if (swapped.matches("[data-kept-open]")) lists.push(swapped);
+    lists.forEach(function (list) {
+      list.classList.remove("dropdown-open");
+      list.removeAttribute("data-kept-open");
+    });
   });
   /* a search of a table or a tree shows its clear button while it holds text (see
      `WebFilterBarRenderer` and `WebTreeRenderer`); the button empties it, and its `search`
