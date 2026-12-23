@@ -309,11 +309,16 @@ class Filter:
     #: lowers the cells (see `DataFrameSource`); `None` lowers `value`
     typed: Optional[str] = None
 
-    def matches(self, value: Any, text: str) -> bool:
-        """Tell whether a cell passes: its value (its text in a text column) and its text."""
+    def matches(self, value: Any, text: Optional[str] = None) -> bool:
+        """Tell whether a cell passes: its value (its text in a text column) and its text.
+
+        Without `text`, the filter writes the cell's text from `value`, as a cell shows it,
+        and only when its operator reads the text.
+        """
         if self.operator is FilterOperator.EMPTY:
-            return value is None or text == ""
+            return value is None or (_cell_text(value) if text is None else text) == ""
         if self.operator in _TEXT_MATCHES:
+            text = _cell_text(value) if text is None else text
             return bool(_TEXT_MATCHES[self.operator](self.value, text))
         if value is None:
             return False
@@ -2585,18 +2590,16 @@ class ListSource(Generic[RecordT]):
         ]
         # the records once: in a job, the main thread may assign new ones meanwhile
         rows = self._rows
-        ids = [
-            row_id
-            for row_id, record in rows.items()
-            if (
-                needle == ""
-                or any(needle in self._text(record, name).casefold() for name in searched)
-            )
-            and all(
-                row_filter.matches(self._value(record, name), self._text(record, name))
-                for name, row_filter in filters.items()
-            )
-        ]
+        ids: list[Hashable] = list(rows)
+        if needle != "":
+            ids = [
+                row_id
+                for row_id in ids
+                if any(needle in self._text(rows[row_id], name).casefold() for name in searched)
+            ]
+        for name, row_filter in filters.items():
+            # the value alone: a cell's text is slow to write, and a comparison doesn't read it
+            ids = [row_id for row_id in ids if row_filter.matches(self._value(rows[row_id], name))]
         if sort is None:
             return ids
         return _sorted_by(

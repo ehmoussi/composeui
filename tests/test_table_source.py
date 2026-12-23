@@ -30,6 +30,11 @@ class Facade:
     area: Optional[float] = None
 
 
+@attrs.frozen
+class Pump:
+    note: Optional[str]
+
+
 ROOMS = [
     Room("kitchen", 21.5, 2),
     Room("Hall", 18.0, 10),
@@ -88,6 +93,13 @@ def test_filters_keep_the_rows_each_column_s_filter_passes(source: ListSource[Ro
     assert _names(source, source.ordered_ids(None, "", empty)) == ["Attic"]
 
 
+def test_a_text_filter_reads_a_missing_text_as_an_empty_cell() -> None:
+    pumps = ListSource(Pump, {"note": "Note"}, [Pump(None), Pump("Stone"), Pump("")])
+
+    assert pumps.ordered_ids(None, "", {"note": parse_filter("one")}) == [1]  # not "None"
+    assert pumps.ordered_ids(None, "", {"note": parse_filter("!one")}) == [0, 2]
+
+
 def test_an_enum_sorts_searches_and_filters_by_its_text_and_reads_as_itself() -> None:
     facades = ListSource(
         Facade,
@@ -136,7 +148,8 @@ def test_an_order_reads_the_records_it_started_with_new_ones_assigned_meanwhile(
 
     monkeypatch.setattr(source, "_text", replacing_text)
 
-    ordered = source.ordered_ids(Sort("temperature"), "o", {})  # replaced as it searches
+    filters = {"temperature": parse_filter(">0", float)}
+    ordered = source.ordered_ids(Sort("temperature"), "o", filters)  # replaced as it searches
 
     assert [room.name for room in source.records] == ["Garage"]
     assert ordered == ["Bedroom", "Office"]  # the old rooms holding "o", sorted
