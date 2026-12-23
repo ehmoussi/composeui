@@ -2,7 +2,7 @@
 name: composeui
 description: "Use when writing or changing an app built with ComposeUI, the Python MVVM layer whose views are typed attrs classes that a Qt, Textual, or web renderer shows: when the code imports composeui, defines a MainView, a FormView, or another view with @define_view, connects a Signal, or starts an app with run(); also when choosing widgets for a screen, or judging whether ComposeUI supports a feature. Holds the rules that keep such an app correct on every backend, a minimal app, and where the documentation is."
 metadata:
-  composeui-version: "0.5"
+  composeui-version: "0.6"
 ---
 
 # ComposeUI
@@ -16,10 +16,10 @@ documentation and this skill disagree, trust the documentation.
 Full documentation: https://ehmoussi.github.io/composeui/ (an index for models is at
 https://ehmoussi.github.io/composeui/llms.txt).
 
-This file is a copy, for ComposeUI 0.5. The current skill is at
+This file is a copy, for ComposeUI 0.6. The current skill is at
 https://ehmoussi.github.io/composeui/skills/composeui/SKILL.md, published with the
 documentation of the `main` branch. `python -c "import composeui; print(composeui.__version__)"`
-gives the installed version. When it is newer than 0.5 (its first two numbers), or a name of
+gives the installed version. When it is newer than 0.6 (its first two numbers), or a name of
 this file is not in the installed `composeui`, the copy is older than the code: read the
 current skill, and tell the user to download it again.
 
@@ -34,7 +34,7 @@ When the app needs a name that no release has yet, depend on a commit of `main`:
 `[tool.uv.sources]` instead, which pip ignores. Check that the name is in that commit, and
 install the app with pip and with uv, not only in the current environment.
 
-An installed commit has a version with `.dev`, such as `0.5.1.dev4+g1a2b3c4`. Its first two
+An installed commit has a version with `.dev`, such as `0.6.1.dev4+g1a2b3c4`. Its first two
 numbers can be those of this copy, but the commit can have names that this copy does not
 know. Then read the skill of that commit, at
 https://raw.githubusercontent.com/ehmoussi/composeui/<commit>/docs/_site/skills/composeui/SKILL.md,
@@ -149,8 +149,8 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
 
 - **Import the API once, with `import composeui as cui`,** and write `cui.FormView`,
   `cui.run`, `@cui.define_view`. Each name is also in its module of `composeui.core`, as the
-  API reference shows. The example apps import the names from those modules: the objects
-  are the same.
+  API reference shows: the objects are the same. The user guide and the example apps write
+  `cui.<name>`.
 - **Never import `PySide6`, Textual, or Starlette in the app's views:** the same views must
   run on every backend. Use `qtpy` if the app needs Qt itself. To adapt a view to the
   backend, ask `cui.renders(cui.MapView)`, or `cui.current_backend()`, as the views are

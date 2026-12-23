@@ -9,6 +9,8 @@ backends' modules included, can change in any release without an entry here.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
 ### Added
 
 - `RadioGroupView` and `CheckListView`, and their form rows, lay out their choices side by side
@@ -111,8 +113,10 @@ backends' modules included, can change in any release without an entry here.
   `composeui.core` that apps use, which keep them too, and type checkers see each with its type.
   The user guide uses this form. An app that uses Ruff's `TC` rules adds `composeui.define_view`
   and `composeui.define_csv_row` to `runtime-evaluated-decorators`. An app now loads these
-  modules at its start, about 20 ms more, the SQLite model included: Narwhals and
-  `urllib.request` still load only when the app uses them.
+  modules at its start, about 20 ms more, the SQLite model included. Narwhals and
+  `urllib.request` now load only when the app uses them. Before, the dashboard helpers and
+  `DataFrameSource` loaded Narwhals, and the SQLite model loaded `urllib.request`, as soon as
+  their module was imported.
 
 ### Changed
 
@@ -177,13 +181,17 @@ backends' modules included, can change in any release without an entry here.
   where it raised a `ServiceError`.
 - **Breaking:** `@shared_data` refuses a frozen `attrs` instance that holds an attribute outside
   its fields when the load ends, such as a cached property read during the load. It refuses a
-  frozen `attrs` class with a `__new__` of its own, an exception class included. In a
-  `frozenset`, or an array or a column of Python objects, it refuses a frozen `attrs` class
-  without slots or with a cached property. It refuses a subclass of `tuple` or `frozenset` whose
-  instances can hold attributes, and a subclass of `tuple` other than a named tuple that holds a
-  value to copy. A session could change these values for all the others. Read a cached property
-  in the session's job, not in the load, and give these classes `__slots__`. A frozen `attrs`
-  class without slots, or with a cached property, is now copied for each session.
+  frozen `attrs` class with a `__new__` of its own, an exception class included. In a `frozenset`,
+  or an array or a column of Python objects, it refuses a frozen `attrs` class without slots or
+  with a cached property. It refuses a subclass of `tuple` or `frozenset` whose instances can hold
+  attributes, and a subclass of `tuple` other than a named tuple that holds a value to copy. It
+  refuses a NumPy structured array whose field of Python objects holds a value that a session
+  could change, such as a list, as it refuses an array of such objects. It refuses a NumPy void
+  scalar, such as a structured one, whose fields a session could write. A session could change
+  these values for all the others. Read a cached property in the session's job, not in the load,
+  and give these `attrs` classes and subclasses `__slots__`. In a structured array, hold tuples
+  rather than lists. In place of a void scalar, return its fields as a tuple, `value.item()`. A
+  frozen `attrs` class without slots, or with a cached property, is now copied for each session.
 - **Breaking:** when a run of `Task.start_latest` or of a repeating task fails, the task clears
   `result` and `has_result`. To keep a result to show after a failure, an app copies it in a
   `finished` callback. Before, the task kept the result of the run before. `Task.show_state` then
@@ -213,45 +221,49 @@ backends' modules included, can change in any release without an entry here.
   250 ms one at a time in Python.
 - On Qt, a `ChartView` with many series updates faster when only their values change: 240 lines
   take 0.3 s, not 1 s.
-- The cantilever beam example is removed. The heat sink results example shows a mesh's groups, its
-  fields, a field on the cells' corners, its deformation and its camera.
 - The data explorer example now profiles a CSV or Parquet file that the user drops or chooses, or
   the USGS earthquake catalogue: a summary of each column, the histogram of a column, a heatmap of
   the correlations, and the rows in a table colored by a scale, filtered and exported as CSV.
   Polars reads the files, or pandas with `--engine pandas`, and it runs with uv as a standalone
   script.
-- The examples that the new ones replace are removed. The earthquakes dashboard and application
-  replace `kelmarsh.py` and `kelmarsh_study.py`. The earthquakes dashboard also replaces
-  `uberdashboard.py` and `uberpickupsframe.py`, and "A first dashboard" of the user guide now builds
-  a smaller version of it. The heat sink study replaces `pipesweep.py`, also in the screenshots of
-  the README. The Vélib' example replaces `webhello.py`: it builds a `WebApplication` without `run`.
-  The heat sink solver replaces `textual_demo.py`: it starts on Textual. The earthquake analysis
-  replaces `figureviewer.py`: a slider redraws its Matplotlib figure. For an image from a file, see
-  the widget gallery. The heat sink solver replaces `markdownviewer.py`: an option of the app's
-  own, and a notification that says why a file can't be read. The earthquake analysis shows its
-  report in Markdown. The earthquake analysis replaces `batman.py`: a click on its chart picks a
-  magnitude. For series in their own colors and fills, see the widget gallery.
-  The heat sink solver replaces `studyinputs.py`: a table of a case's files, with a path widget for
-  each row's kind. For a file path input with a reload button, and a field that asks before it
-  replaces a file, see the widget gallery.
-  The heat sink study and the Vélib' example replace `taskview.py`: a task with
-  its progress and a Stop button, metrics with their change, and a button in each row. "Running
-  work in threads" of the user guide starts two jobs side by side, and says how to cancel all the
-  jobs.
-  The earthquakes application and `uberpickups.py` replace `largetable.py`: a table of a million
-  rows, sorted and filtered as the user asks, and a SQLite database of a million rows that every
-  session shares. The earthquakes application and the heat sink study replace `pipeform.py`:
-  pages, a confirm dialog, a French translation, and a form with checks of several rows. The
-  earthquakes application is the example of "Translation" now. For a menu and a group form, see
-  the widget gallery.
-  The heat sink study replaces `pipechart.py`: curves with a limit, a chart tab beside a table
-  tab, and check boxes and comboboxes in cells. For lines in steps and a header in groups, see the
-  widget gallery.
+- The examples that the new ones replace are removed. The heat sink results example replaces
+  `beam.py`: a mesh's groups, its fields, a field on the cells' corners, its deformation and its
+  camera. The world earthquakes and earthquake sequences examples replace `kelmarsh.py` and
+  `kelmarsh_study.py`. The world earthquakes example also replaces `uberdashboard.py` and
+  `uberpickupsframe.py`, and "A first dashboard" of the user guide now builds a smaller version of
+  it. The heat sink study replaces `pipesweep.py`, also in the screenshots of the README. The
+  Vélib' example replaces `webhello.py`: it builds a `WebApplication` without `run`. The heat sink
+  solver replaces `textual_demo.py`: it starts on Textual. The earthquake analysis replaces
+  `figureviewer.py`: a slider redraws its Matplotlib figure. For an image from a file, see the
+  widget gallery. The heat sink solver replaces `markdownviewer.py`: an option of the app's own,
+  and a notification that says why a file can't be read. The earthquake analysis shows its report
+  in Markdown. The earthquake analysis replaces `batman.py`: a click on its chart picks a
+  magnitude. For series in their own colors and fills, see the widget gallery. The heat sink
+  solver replaces `studyinputs.py`: a table of a case's files, with a path widget for each row's
+  kind. For a file path input with a reload button, and a field that asks before it replaces a
+  file, see the widget gallery. The heat sink study and the Vélib' example replace `taskview.py`:
+  a task with its progress and a Stop button, metrics with their change, and a button in each row.
+  "Running work in threads" of the user guide starts two jobs side by side, and says how to cancel
+  all the jobs. The earthquake sequences example and `uberpickups.py` replace `largetable.py`: a
+  table of a million rows, sorted and filtered as the user asks, and a SQLite database of a
+  million rows that every session shares. The earthquake sequences example and the heat sink study
+  replace `pipeform.py`: pages, a confirm dialog, a French translation, and a form with checks of
+  several rows. The earthquake sequences example is the example of "Translating the app" now. For
+  a menu and a group form, see the widget gallery. The heat sink study replaces `pipechart.py`:
+  curves with a limit, a chart tab beside a table tab, and check boxes and comboboxes in cells.
+  For lines in steps and a header in groups, see the widget gallery.
 - The Uber pickups example runs from a copy of its script, with `uv run uberpickups.py`, as the new
   examples do. It saves its studies as `.uber` files: Open no longer offers a study saved as
   `.streamlit`. Rename such a study to `.uber`.
 - The pipe catalogue example runs from a copy of its script, with `uv run pipecatalogue.py`, as
   the new examples do.
+- **Breaking:** when a callback of `loaded`, or the model's `loaded`, raises `InvalidStateError`,
+  `open_study` raises a `RuntimeError` with this error as its cause: the study is open. Before, it
+  raised the `InvalidStateError` itself, which says that the file doesn't fit the app and that
+  nothing changed. Where code around `open_study` catches the callback's `InvalidStateError`,
+  catch `RuntimeError` and read its `__cause__`.
+- From Python 3.10, ComposeUI needs Narwhals 2.28 or later, which reads a dataframe while another
+  thread imports NumPy, pandas, or Polars. On Python 3.9, it still needs 2.21 or later.
 - **Breaking:** `DataFrameSource.ordered_ids` gives positions, and the ids of an integer
   `id_column` without nulls, in an `array` of 64-bit integers, as `SqliteSource.ordered_ids`
   does, and other ids in a list. With NumPy installed, a new frame of a million rows shows in a
@@ -298,9 +310,10 @@ backends' modules included, can change in any release without an entry here.
   sets the field to its value in a new study. Before, the field kept the value of the study open
   before, so that one study showed values of another.
 - A run of a task that has `Task.disables` or `Task.cancel_with` is no longer an unsaved change of
-  the study, nor is a file that a `DownloadView` makes in a job. A study no longer saves whether
-  the task's views are enabled. Before, New, Open and Exit asked during a run about changes that
-  the user didn't make, and a study saved during a run had an unsaved change once the run was over.
+  the study, nor is a file that a `DownloadView` makes in a job. A study saved during a run holds
+  whether the task's views are enabled as it was before the run. Before, New, Open and Exit asked
+  during a run about changes that the user didn't make, and a study saved during a run had an
+  unsaved change once the run was over.
 - `Task.show_state` makes no unsaved change when it shows or hides its views. A result that the
   study holds, such as a chart's series, is still one. After New, the views stay hidden until the
   task has a result. Before, the study could have an unsaved change right after New.
@@ -309,10 +322,9 @@ backends' modules included, can change in any release without an entry here.
 - A callback of `loaded`, or the model's `loaded`, that raises leaves the study open, as before,
   and the rest of New and Open happens all the same. Before, the study counted as changed, and a
   restore of the unsaved work stopped the autosave. The web kept the name of its own copy of an
-  uploaded study, which Save then downloaded as `study`. An `InvalidStateError` from the
-  callback also said that the file couldn't open: Open now raises it as the cause of a
-  `RuntimeError`. A reload and a web session that wakes now log the error, also one
-  of `session_restored`, and go on. Before, a web session that woke lost its unsaved work.
+  uploaded study, which Save then downloaded as `study`. A reload and a web session that wakes now
+  log the error, also one of `session_restored`, and go on. Before, a web session that woke lost
+  its unsaved work.
 - On the web, an uploaded study whose callback of `loaded` starts a new study, or opens another
   one, keeps that study's name, as on Qt and Textual. Before, it took the uploaded file's name.
 - A field that a subclass declares again, such as a table's `row_menu` given a menu of the
@@ -321,11 +333,9 @@ backends' modules included, can change in any release without an entry here.
   built, and a study saved it. The field also went after the others: a page showed the view
   last, and Open refused a study of a table that redeclares `selection_mode` with several
   rows selected.
-- `@shared_data` checks the Python objects in a field of a NumPy structured array, as it checks an
-  array of objects, and refuses the array when a session could change one, such as a list. It
-  refuses a NumPy void scalar, such as a structured one, whose fields a session could write. It
-  refuses a tuple or a frozen `attrs` class that holds itself through its items, on which the
-  check never ended. A refused value leaves the app's NumPy arrays as they were before the load.
+- `@shared_data` refuses a tuple or a frozen `attrs` class that holds itself through its items.
+  Before, the check never ended. A refused value leaves the app's NumPy arrays as they were before
+  the load.
 - A `@shared_data` load no longer fails with "partially initialized module" while another
   thread imports NumPy, Polars, PyArrow or pandas. Two jobs that start together could make it
   fail.
@@ -339,9 +349,8 @@ backends' modules included, can change in any release without an entry here.
   bin. An integer edge past the range of floats no longer raises `OverflowError`.
 - `DataFrameSource`, `points_of`, `series_of`, `fill_from_frame`, and the dashboard helpers read
   a dataframe while a job imports NumPy, pandas, or Polars for the first time. Before, they could
-  fail with "partially initialized module". From Python 3.10, ComposeUI now needs Narwhals 2.28
-  or later. On Python 3.9, only NumPy is covered: import pandas and Polars when the app starts,
-  not first in a job.
+  fail with "partially initialized module". On Python 3.9, only NumPy is covered: import pandas
+  and Polars when the app starts, not first in a job.
 
 ## [0.5.0] - 2026-12-17
 
@@ -2146,7 +2155,8 @@ The first release on PyPI.
 - A skill for coding agents that write a ComposeUI app.
 - `composeui.__version__`, the version of the installed package.
 
-[Unreleased]: https://github.com/ehmoussi/composeui/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/ehmoussi/composeui/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/ehmoussi/composeui/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/ehmoussi/composeui/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/ehmoussi/composeui/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ehmoussi/composeui/compare/v0.2.0...v0.3.0
