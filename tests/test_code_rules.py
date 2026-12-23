@@ -526,7 +526,6 @@ ENUM_TABLES_LEFT = {
     ("composeui/qtcore/widgets/qdrawing.py", "LineWeight"): 1,
     ("composeui/qtcore/widgets/qdrawing.py", "TextAnchor"): 1,
     ("composeui/qtcore/widgets/qmarkicon.py", "NodeMark"): 1,
-    ("composeui/qtcore/widgets/qmesh.py", "CellType"): 1,
     ("composeui/qtcore/widgets/qtextrole.py", "TextRole"): 2,
     ("composeui/qtcore/widgets/qtexttable.py", "Tone"): 1,
     ("composeui/textualcore/_renderers/containers.py", "Align"): 1,

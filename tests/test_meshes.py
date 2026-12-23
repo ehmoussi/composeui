@@ -18,6 +18,7 @@ from composeui.core._views.meshes import (
     cells_outside,
     corner_numbers,
     field_coloring,
+    has_same_cells,
     mesh_displacement,
     mesh_fit,
     mesh_surfaces,
@@ -2348,3 +2349,21 @@ def test_a_group_s_cells_and_those_outside_groups_are_sorted_each_one_once() -> 
     assert mesh.groups["a"].tolist() == [0, 3]
     assert mesh.group_cells(["a", "b", "gone"]).tolist() == [0, 1, 3]
     assert cells_outside(mesh, ["a", "b", "gone"]).tolist() == [2, 4]
+
+
+def test_meshes_have_the_same_cells_when_they_differ_by_their_fields_alone() -> None:
+    points = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]
+    cells, groups = {CellType.QUAD: [[0, 1, 2, 3]], CellType.TETRA: [[0, 1, 2, 3]]}, {"all": [0]}
+    mesh = Mesh(points, cells, groups)
+    fields = {"T": MeshField([1, 2, 3, 4], on=FieldLocation.POINTS)}
+    assert has_same_cells(mesh, Mesh(points, cells, groups, fields))
+    others = [
+        Mesh([*points[:3], [0, 2, 0]], cells, groups),
+        Mesh(points, {**cells, CellType.QUAD: [[3, 2, 1, 0]]}, groups),
+        # the same arrays in another order of the kinds, which numbers the cells
+        Mesh(points, dict(reversed(list(cells.items()))), groups),
+        Mesh(points, cells, {"all": [1]}),
+        Mesh(points, cells, {"some": [0]}),
+        Mesh(points, cells),
+    ]
+    assert not any(has_same_cells(mesh, other) for other in others)

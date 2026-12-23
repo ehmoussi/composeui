@@ -14,10 +14,14 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   code calls `np.unique` on no array of this size: from NumPy 2.3 on, `np.unique` uses a hash
   table, and takes 20 times as long on 386,000 sorted integers as NumPy 2.0. A sort
   (`_sorted_once`) or a mark per point replaces it.
+- **Qt draws the same faces.** `mesh_faces` gives them to `qmesh.py` with each quad whole: VTK draws
+  the edges of its polygons, and would draw the diagonal between two triangles. The widget keeps
+  its last surfaces (`_surfaces_of`), and gives them the values of another field, or of another
+  deformation (`_put_values`). A new mesh that differs by its fields alone, such as the next step
+  of a computation, keeps them too (`has_same_cells`).
 - **One face at each place of a 2D cell.** A MED mesh holds its 3D cells and the 2D cells of their
   skin. Two faces of the same points flicker: the graphics card draws one or the other at each
-  pixel. `own_places` keeps the 2D cell, so that a group of faces keeps its color, and Qt calls it
-  on the surfaces that VTK finds (`_draw_own_places` in `qmesh.py`), which are faster to make.
+  pixel. `own_places` keeps the 2D cell, so that a group of faces keeps its color.
   The surface keeps two cells per face, the 2D cell and the 3D cell under it. A field's value is
   the 3D cell's, or the 2D cell's where it is NaN (`first_values`). So the geometry doesn't
   depend on the field, and a change of field sends no surface. The other cells' part is apart:
@@ -68,7 +72,7 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
   its grey. For a field on the cells' corners, the script gives each colored part's faces and
   lines points of their own, a copy of the geometry's at each corner, moved with them by a
   deformation: two faces that share a point show their own values there. Qt does the same
-  with the surface that VTK finds (`_own_corners` in `qmesh.py`). The edges keep the shared
+  with its surface (`_own_corners` in `qmesh.py`). The edges keep the shared
   points. The script sets the positions on the actors again only when the geometry, the
   field, the scale's table or the theme changes: vtk.js sends them to the GPU again, and a
   swap such as a camera's answer changes none of them. The legend is HTML under the canvas,
