@@ -155,7 +155,7 @@ The backends then find the view's renderer:
   stylesheets, so a web renderer of a package writes HTML that these scripts already handle.
 - **One minor version.** The renderers' base classes, such as `QtWidgetRenderer` and
   `WebRenderer`, are not in the API and can change in any release. Pin ComposeUI to one minor
-  version, such as `composeui>=0.5,<0.6`.
+  version, such as `composeui>=0.6,<0.7`.
 
 ## Add a backend
 
