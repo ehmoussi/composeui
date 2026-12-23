@@ -21,6 +21,9 @@ backends' modules included, can change in any release without an entry here.
   changes. It also keeps it for a new mesh with the same points, cells and groups, such as the
   next step of a computation. On a mesh of 714,000 tetrahedra, such a step takes 0.02 s instead
   of 0.4 s.
+- A `ListSource` filters a column of numbers, dates, durations or booleans about twice as fast.
+  `Filter.matches` can now take a cell's value without its text: the filter then writes the text
+  itself, only when its operator reads it.
 
 ## [0.6.0] - 2026-12-23
 
