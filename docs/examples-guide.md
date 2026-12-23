@@ -737,11 +737,28 @@ that each page shows its cards on each backend.
 ## Pipe catalogue
 
 [`pipecatalogue.py`](../src/examples/pipecatalogue.py) is a catalog of pipes, kept in a
-SQLite database.
+SQLite database. The user adds, filters, edits, and removes the pipes.
+
+From the repository root, select the extra for the backend you want to run.
 
 ```bash
-uv run python -m examples.pipecatalogue   # web; or --backend qt, or textual
+uv run --extra web python -m examples.pipecatalogue
+uv run --extra pyside6 python -m examples.pipecatalogue --backend qt
+uv run --extra tui python -m examples.pipecatalogue --backend textual
 ```
+
+From a directory with a copy of the script, run one of these commands. uv installs the
+dependencies declared in the script, and the ComposeUI revision that its metadata names. The
+script has 627 lines.
+
+```bash
+uv run pipecatalogue.py
+uv run --with "composeui[pyside6]" pipecatalogue.py --backend qt
+uv run --with "composeui[tui]" pipecatalogue.py --backend textual
+```
+
+The catalogue starts empty: add the first pipe from the form in the sidebar. The screenshots show
+four pipes added this way.
 
 On Qt:
 

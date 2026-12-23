@@ -250,6 +250,8 @@ backends' modules included, can change in any release without an entry here.
 - The Uber pickups example runs from a copy of its script, with `uv run uberpickups.py`, as the new
   examples do. It saves its studies as `.uber` files: Open no longer offers a study saved as
   `.streamlit`. Rename such a study to `.uber`.
+- The pipe catalogue example runs from a copy of its script, with `uv run pipecatalogue.py`, as
+  the new examples do.
 - **Breaking:** `DataFrameSource.ordered_ids` gives positions, and the ids of an integer
   `id_column` without nulls, in an `array` of 64-bit integers, as `SqliteSource.ordered_ids`
   does, and other ids in a list. With NumPy installed, a new frame of a million rows shows in a
