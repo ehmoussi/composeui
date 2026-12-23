@@ -51,7 +51,7 @@ database as a file named after the model's attribute, `study.sqlite` here. Give
 ComposeUI had `DatabaseModel`: `per_session(PipeDatabase, data_name="data.sqlite")`.
 
 [`src/examples/pipecatalogue.py`](../../src/examples/pipecatalogue.py) is a whole app on such a
-model, on every backend (`uv run python -m examples.pipecatalogue --backend qt`):
+model, on every backend (`uv run --extra pyside6 python -m examples.pipecatalogue --backend qt`):
 
 - The database checks the pipes of a catalog as a form in a
   [sidebar](../widgets/organizing-the-window.md#sidebar) adds them.
@@ -59,7 +59,7 @@ model, on every backend (`uv run python -m examples.pipecatalogue --backend qt`)
   beside a tree of the pipes by material.
 - A filtered query lists the pipes, with their mass from a SQL view that joins them to their
   material.
-- Each pipe has an installation date, picked with a `DateInputView`, which the list can
+- Each pipe has an installation date, picked with a `FormDateInputView`, which the list can
   filter by. Studies saved before the date column existed get the column when they open,
   through a [migration](#the-database-in-a-study).
 
@@ -179,7 +179,8 @@ A long computation can write its rows as it goes.
   an app, removes nothing.
 
 [`src/examples/heatsink/study.py`](../../src/examples/heatsink/study.py) writes the points of a
-study to its database from a job (`uv run python -m examples.heatsink.study --backend qt`).
+study to its database from a job
+(`uv run --extra pyside6 python -m examples.heatsink.study --backend qt`).
 
 ## A database shared by every session
 

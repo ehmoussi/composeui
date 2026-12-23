@@ -1,18 +1,28 @@
-"""A catalogue of pipes kept in a SQLite database, runnable on every backend.
+# /// script
+# requires-python = ">=3.9"
+# dependencies = ["attrs", "composeui[web]>=0.5", "typing-extensions>=4.12"]
+#
+# [tool.uv.sources.composeui]
+# git = "https://github.com/ehmoussi/composeui.git"
+# rev = "4e389447c1207f938dcfd62661ee19f14ca99d90"
+# ///
+"""Keep a catalogue of pipes in a SQLite database: add, filter, edit, and remove them.
 
-`python -m examples.pipecatalogue --backend qt` (or `textual`, or `web`). The pipes are
-rows of the model's database, not view state. The catalogue lists them, an expander each,
-through a query filtered by material, radius and installation date, with their mass
-computed by a SQL view joining each pipe to its material, and beside them in a tree, under
-their material (in bold), a border the user drags between the two. Each pipe there is
-marked done once its installation date is known, with a warning until then, and selecting
-it expands its expander. A form in the sidebar adds a
-pipe, which the catalogue beside it lists at once. Each pipe's Edit button changes it in a
-form dialog, whose Apply saves it and stays open, and its Delete button removes it. The
-database checks every pipe added or changed (a name, positive dimensions, a wall thinner
-than the radius) and File saves and opens the views and the database together. A study
-saved before pipes had an installation date gets the column, empty, as it opens
-(`CatalogueDatabase.migrations`).
+Run ``uv run pipecatalogue.py`` for the web. For Qt and Textual, run
+``uv run --with "composeui[pyside6]" pipecatalogue.py --backend qt`` or
+``uv run --with "composeui[tui]" pipecatalogue.py --backend textual``.
+
+The pipes are rows of the model's database, not view state. The catalogue lists them, an
+expander each, through a query filtered by material, radius and installation date, with their
+mass computed by a SQL view joining each pipe to its material. Beside them, a tree shows them
+under their material (in bold), with a border the user drags between the two. Each pipe there is
+marked done once its installation date is known, with a warning until then, and selecting it
+expands its expander. A form in the sidebar adds a pipe, which the catalogue lists at once. Each
+pipe's Edit button changes it in a form dialog, whose Apply saves it and stays open, and its
+Delete button removes it. The database checks every pipe added or changed (a name, positive
+dimensions, a wall thinner than the radius), and File saves and opens the views and the
+database together. A study saved before pipes had an installation date gets the column, empty,
+as it opens (`CatalogueDatabase.migrations`).
 """
 
 from __future__ import annotations
@@ -24,47 +34,9 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Optional
 
 import attrs
-from attrs import Factory
 from typing_extensions import override
 
-from composeui.core.application import run
-from composeui.core.sqlitemodel import (
-    DatabaseModel,
-    SqliteDatabase,
-    SqliteTable,
-    as_parameters,
-    per_session,
-    table,
-)
-from composeui.core.view import (
-    STRETCH,
-    ButtonVariant,
-    ButtonView,
-    DialogButtonView,
-    DialogKind,
-    DialogView,
-    ExpanderView,
-    FormComboBoxView,
-    FormDateInputView,
-    FormFloatInputView,
-    FormInputView,
-    FormView,
-    HorizontalView,
-    LabelView,
-    ListView,
-    MainView,
-    NodeMark,
-    PageView,
-    SidebarView,
-    SplitterView,
-    TreeNode,
-    TreeView,
-    TypedFormDialogView,
-    View,
-    child,
-    define_view,
-    format_date,
-)
+import composeui as cui
 
 if TYPE_CHECKING:
     import sqlite3
@@ -141,7 +113,7 @@ _SHOWN = """
 """
 
 
-class Pipes(SqliteTable):
+class Pipes(cui.SqliteTable):
     create = (
         """
         CREATE TABLE material(name TEXT PRIMARY KEY, density REAL NOT NULL);  -- kg/m³
@@ -180,14 +152,14 @@ class Pipes(SqliteTable):
             db.execute(
                 "INSERT INTO pipe(name, material, radius, thickness, length, installed)"
                 " VALUES (:name, :material, :radius, :thickness, :length, :installed)",
-                as_parameters(pipe),
+                cui.as_parameters(pipe),
             )
 
     def find(self, shown: Shown) -> list[ListedPipe]:
         return self.fetch(
             ListedPipe,
             f"SELECT * FROM pipe_mass WHERE {_SHOWN} ORDER BY name",  # noqa: S608 (the app's own SQL)
-            as_parameters(shown),
+            cui.as_parameters(shown),
         )
 
     def total(self, shown: Shown) -> Total:
@@ -195,7 +167,7 @@ class Pipes(SqliteTable):
             Total,
             # the app's own SQL, the user's values as parameters
             f"SELECT count(*) AS count, total(mass) AS mass FROM pipe_mass WHERE {_SHOWN}",  # noqa: S608
-            as_parameters(shown),
+            cui.as_parameters(shown),
         )
         assert total is not None  # an aggregate always has a row
         return total
@@ -213,7 +185,7 @@ class Pipes(SqliteTable):
                 "UPDATE pipe SET name = :name, material = :material, radius = :radius,"
                 " thickness = :thickness, length = :length, installed = :installed"
                 " WHERE name = :old_name",
-                {**as_parameters(pipe), "old_name": name},
+                {**cui.as_parameters(pipe), "old_name": name},
             )
 
     def delete(self, name: str) -> None:
@@ -226,7 +198,7 @@ class Pipes(SqliteTable):
         with self.connection() as db:
             removed = db.execute(
                 f"DELETE FROM pipe WHERE {_SHOWN}",  # noqa: S608 (the app's own SQL)
-                as_parameters(shown),
+                cui.as_parameters(shown),
             )
             return removed.rowcount
 
@@ -238,19 +210,19 @@ def _add_installation_dates(db: sqlite3.Connection) -> None:
     db.execute(_PIPE_MASS)
 
 
-class CatalogueDatabase(SqliteDatabase):
-    pipes = table(Pipes)
+class CatalogueDatabase(cui.SqliteDatabase):
+    pipes = cui.table(Pipes)
     # 2: the pipes' installation dates
     schema_version = 2
     migrations = MappingProxyType({1: _add_installation_dates})
 
 
-class PipeCatalogueModel(DatabaseModel):
-    study = per_session(CatalogueDatabase, data_name="data.sqlite")
+class PipeCatalogueModel(cui.DatabaseModel):
+    study = cui.per_session(CatalogueDatabase, data_name="data.sqlite")
 
 
-@define_view
-class DimensionRowView(FormFloatInputView):
+@cui.define_view
+class DimensionRowView(cui.FormFloatInputView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -258,8 +230,8 @@ class DimensionRowView(FormFloatInputView):
         self.decimals = 1
 
 
-@define_view
-class NameRowView(FormInputView):
+@cui.define_view
+class NameRowView(cui.FormInputView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -271,8 +243,8 @@ class NameRowView(FormInputView):
         return "A name is mandatory" if self.text == "" else None
 
 
-@define_view
-class MaterialRowView(FormComboBoxView[Material]):
+@cui.define_view
+class MaterialRowView(cui.FormComboBoxView[Material]):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
@@ -281,8 +253,8 @@ class MaterialRowView(FormComboBoxView[Material]):
         self.value = Material.STEEL
 
 
-@define_view
-class InstalledRowView(FormDateInputView):
+@cui.define_view
+class InstalledRowView(cui.FormDateInputView):
     """When the pipe was installed, if known: never in the future."""
 
     @override
@@ -300,14 +272,14 @@ class InstalledRowView(FormDateInputView):
         return None
 
 
-@define_view
-class PipeFormView(FormView):
-    name: NameRowView = Factory(NameRowView)
-    material: MaterialRowView = Factory(MaterialRowView)
-    radius: DimensionRowView = Factory(DimensionRowView)
-    thickness: DimensionRowView = Factory(DimensionRowView)
-    length: DimensionRowView = Factory(DimensionRowView)
-    installed: InstalledRowView = Factory(InstalledRowView)
+@cui.define_view
+class PipeFormView(cui.FormView):
+    name: NameRowView = cui.child(NameRowView)
+    material: MaterialRowView = cui.child(MaterialRowView)
+    radius: DimensionRowView = cui.child(DimensionRowView)
+    thickness: DimensionRowView = cui.child(DimensionRowView)
+    length: DimensionRowView = cui.child(DimensionRowView)
+    installed: InstalledRowView = cui.child(InstalledRowView)
 
     @override
     def __attrs_post_init__(self) -> None:
@@ -330,8 +302,8 @@ class PipeFormView(FormView):
         )
 
 
-@define_view
-class MaterialFilterRowView(FormComboBoxView[str]):
+@cui.define_view
+class MaterialFilterRowView(cui.FormComboBoxView[str]):
     """A material to show, by name, or every material ("")."""
 
     @override
@@ -342,14 +314,14 @@ class MaterialFilterRowView(FormComboBoxView[str]):
         self.value = ""
 
 
-@define_view
-class ShownFormView(FormView):
-    material: MaterialFilterRowView = Factory(MaterialFilterRowView)
-    min_radius: DimensionRowView = child(
+@cui.define_view
+class ShownFormView(cui.FormView):
+    material: MaterialFilterRowView = cui.child(MaterialFilterRowView)
+    min_radius: DimensionRowView = cui.child(
         DimensionRowView, label="Outer radius at least (mm)", placeholder="Any"
     )
-    installed_from: FormDateInputView = child(
-        FormDateInputView, label="Installed on or after", placeholder="Any"
+    installed_from: cui.FormDateInputView = cui.child(
+        cui.FormDateInputView, label="Installed on or after", placeholder="Any"
     )
 
     def shown(self) -> Shown:
@@ -361,26 +333,30 @@ class ShownFormView(FormView):
         )
 
 
-@define_view
-class PipeButtons(HorizontalView):
-    edit: ButtonView = child(ButtonView, text="Edit", variant=ButtonVariant.SECONDARY)
-    delete: ButtonView = child(ButtonView, text="Delete", variant=ButtonVariant.DANGER)
+@cui.define_view
+class PipeButtons(cui.HorizontalView):
+    edit: cui.ButtonView = cui.child(
+        cui.ButtonView, text="Edit", variant=cui.ButtonVariant.SECONDARY
+    )
+    delete: cui.ButtonView = cui.child(
+        cui.ButtonView, text="Delete", variant=cui.ButtonVariant.DANGER
+    )
 
 
-@define_view
-class PipeExpander(ExpanderView):
+@cui.define_view
+class PipeExpander(cui.ExpanderView):
     """A pipe of the catalogue: its name, material and mass, then its dimensions."""
 
-    details: LabelView = Factory(LabelView)
-    buttons: PipeButtons = Factory(PipeButtons)
+    details: cui.LabelView = cui.child(cui.LabelView)
+    buttons: PipeButtons = cui.child(PipeButtons)
 
 
-@define_view
-class PipeList(ListView[ListedPipe]):
+@cui.define_view
+class PipeList(cui.ListView[ListedPipe]):
     """The pipes shown, an expander each, told apart by their name, which is unique."""
 
     @override
-    def build_item(self, item: ListedPipe) -> View:
+    def build_item(self, item: ListedPipe) -> cui.View:
         view = PipeExpander()
         self.update_item(view, item)
         view.buttons.edit.clicked.connect(functools.partial(self._edit, item.name))
@@ -392,7 +368,7 @@ class PipeList(ListView[ListedPipe]):
         return item.name
 
     @override
-    def update_item(self, view: View, item: ListedPipe) -> bool:
+    def update_item(self, view: cui.View, item: ListedPipe) -> bool:
         # in place: an expanded pipe stays expanded
         assert isinstance(view, PipeExpander)
         # what tells the pipes apart at a glance, the rest once expanded
@@ -401,7 +377,7 @@ class PipeList(ListView[ListedPipe]):
         installed = (
             "installed on an unknown date"
             if item.installed is None
-            else f"installed {format_date(item.installed, self.tr('MM/dd/yyyy'))}"
+            else f"installed {cui.format_date(item.installed, self.tr('MM/dd/yyyy'))}"
         )
         view.details.text = (
             f"Outer radius {item.radius:g} mm, wall {item.thickness:g} mm,"
@@ -421,8 +397,8 @@ class PipeList(ListView[ListedPipe]):
         main_view.status_bar.show_message(f"Deleted {name!r}")
 
 
-@define_view
-class PipeTree(TreeView):
+@cui.define_view
+class PipeTree(cui.TreeView):
     """The pipes shown under their material, a material by its enum's name.
 
     A material's label is bold; a pipe is marked done once installed on a known date, and
@@ -432,12 +408,12 @@ class PipeTree(TreeView):
     def show(self, pipes: list[ListedPipe]) -> None:
         """Show `pipes`: what was expanded or selected and still is there stays so."""
         self.nodes = [
-            TreeNode(
+            cui.TreeNode(
                 material.value,
                 [
-                    TreeNode(
+                    cui.TreeNode(
                         pipe.name,
-                        mark=NodeMark.WARNING if pipe.installed is None else NodeMark.DONE,
+                        mark=cui.NodeMark.WARNING if pipe.installed is None else cui.NodeMark.DONE,
                     )
                     for pipe in pipes
                     if pipe.material is material
@@ -450,15 +426,15 @@ class PipeTree(TreeView):
         ]
 
 
-@define_view
-class PipeBrowser(SplitterView):
+@cui.define_view
+class PipeBrowser(cui.SplitterView):
     """The pipes shown twice: in a narrow tree by material, beside their expanders.
 
     The user drags the border between them to widen the tree.
     """
 
-    tree: PipeTree = attrs.field(factory=PipeTree, metadata={STRETCH: 1})
-    pipes: PipeList = attrs.field(factory=PipeList, metadata={STRETCH: 3})
+    tree: PipeTree = attrs.field(default=cui.child(PipeTree), metadata={cui.STRETCH: 1})
+    pipes: PipeList = attrs.field(default=cui.child(PipeList), metadata={cui.STRETCH: 3})
 
     @override
     def __attrs_post_init__(self) -> None:
@@ -474,27 +450,27 @@ class PipeBrowser(SplitterView):
                 view.is_expanded = True
 
 
-@define_view
-class CataloguePageView(PageView):
+@cui.define_view
+class CataloguePageView(cui.PageView):
     # the filter and what it shows, then the pipes it shows, however many
-    shown: ShownFormView = Factory(ShownFormView)
-    total: LabelView = Factory(LabelView)
-    remove_shown: ButtonView = child(
-        ButtonView, text="Remove the Shown Pipes", variant=ButtonVariant.DANGER
+    shown: ShownFormView = cui.child(ShownFormView)
+    total: cui.LabelView = cui.child(cui.LabelView)
+    remove_shown: cui.ButtonView = cui.child(
+        cui.ButtonView, text="Remove the Shown Pipes", variant=cui.ButtonVariant.DANGER
     )
-    browser: PipeBrowser = Factory(PipeBrowser)
+    browser: PipeBrowser = cui.child(PipeBrowser)
 
 
-@define_view
-class AddPipeSidebar(SidebarView):
+@cui.define_view
+class AddPipeSidebar(cui.SidebarView):
     """The form adding a pipe, beside the catalogue listing it."""
 
-    pipe: PipeFormView = Factory(PipeFormView)
-    add_pipe: ButtonView = child(ButtonView, text="Add the Pipe")
+    pipe: PipeFormView = cui.child(PipeFormView)
+    add_pipe: cui.ButtonView = cui.child(cui.ButtonView, text="Add the Pipe")
 
 
-@define_view
-class EditPipeDialog(TypedFormDialogView[PipeFormView]):
+@cui.define_view
+class EditPipeDialog(cui.TypedFormDialogView[PipeFormView]):
     """A pipe's values, to change: Save saves them and closes, Apply saves them and stays open.
 
     Both wait for the form's checks, and for the dialog's own: another pipe has the name.
@@ -502,8 +478,8 @@ class EditPipeDialog(TypedFormDialogView[PipeFormView]):
     why and stays open. Apply says it saved the pipe in the dialog too.
     """
 
-    form: PipeFormView = Factory(PipeFormView)
-    apply: DialogButtonView = child(DialogButtonView, text="Apply")
+    form: PipeFormView = cui.child(PipeFormView)
+    apply: cui.DialogButtonView = cui.child(cui.DialogButtonView, text="Apply")
     #: the name of the pipe edited, as the database has it; the dialog's own, not shown
     _edited_name: str = attrs.field(default="", init=False)
 
@@ -528,26 +504,26 @@ class EditPipeDialog(TypedFormDialogView[PipeFormView]):
         self.accept_text = "Save"
 
 
-@define_view
-class RemoveShownDialog(DialogView):
+@cui.define_view
+class RemoveShownDialog(cui.DialogView):
     @override
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
-        self.kind = DialogKind.CONFIRM
+        self.kind = cui.DialogKind.CONFIRM
         self.title = "Remove the shown pipes"
         self.text = "The pipes the catalogue shows are removed from it."
         self.accept_text = "Remove"
 
 
-@define_view
-class PipeCatalogueMainView(MainView):
+@cui.define_view
+class PipeCatalogueMainView(cui.MainView):
     app_title = "Pipe Catalogue"
     extension = ".pipes"
 
-    add: AddPipeSidebar = child(AddPipeSidebar, title="Add a Pipe")
-    catalogue: CataloguePageView = Factory(CataloguePageView)
-    confirm_remove: RemoveShownDialog = Factory(RemoveShownDialog)
-    edit_dialog: EditPipeDialog = Factory(EditPipeDialog)
+    add: AddPipeSidebar = cui.child(AddPipeSidebar, title="Add a Pipe")
+    catalogue: CataloguePageView = cui.child(CataloguePageView)
+    confirm_remove: RemoveShownDialog = cui.child(RemoveShownDialog)
+    edit_dialog: EditPipeDialog = cui.child(EditPipeDialog)
 
     @override
     def __attrs_post_init__(self) -> None:
@@ -640,7 +616,7 @@ class PipeCatalogueMainView(MainView):
 
 
 def main() -> None:
-    run(
+    cui.run(
         PipeCatalogueMainView,
         build_model=PipeCatalogueModel,
         setup_model=PipeCatalogueMainView.connect_model,
