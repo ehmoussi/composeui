@@ -1,10 +1,6 @@
 # /// script
 # requires-python = ">=3.9"
-# dependencies = ["composeui[pyside6,vtk,web]>=0.5", "numpy>=1.22", "typing-extensions>=4.12"]
-#
-# [tool.uv.sources.composeui]
-# git = "https://github.com/ehmoussi/composeui.git"
-# rev = "ebbb54db838bb574273b841c7b69fa537561f59d"
+# dependencies = ["composeui[pyside6,vtk,web]>=0.6", "numpy>=1.22", "typing-extensions>=4.12"]
 # ///
 """Look at heat sinks in 3D: the temperature, the stress, the deformation, two side by side.
 

@@ -1,10 +1,6 @@
 # /// script
 # requires-python = ">=3.9"
-# dependencies = ["attrs", "composeui[web]>=0.5", "numpy>=1.22", "typing-extensions>=4.12"]
-#
-# [tool.uv.sources.composeui]
-# git = "https://github.com/ehmoussi/composeui.git"
-# rev = "48edf763ec7f8282201a02c3704d3649348ee3f0"
+# dependencies = ["attrs", "composeui[web]>=0.6", "numpy>=1.22", "typing-extensions>=4.12"]
 # ///
 """Every public view of ComposeUI, a page per family, each view above the code that makes it.
 

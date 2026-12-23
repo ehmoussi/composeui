@@ -1,13 +1,9 @@
 # /// script
 # requires-python = ">=3.9"
 # dependencies = [
-#     "composeui[report,web]>=0.5.0", "matplotlib>=3.9", "polars>=1.36.1",
+#     "composeui[report,web]>=0.6", "matplotlib>=3.9", "polars>=1.36.1",
 #     "typing-extensions>=4.12",
 # ]
-#
-# [tool.uv.sources.composeui]
-# git = "https://github.com/ehmoussi/composeui.git"
-# rev = "7b46cc9b7a5dd9699a1c9c13baf84e9587608797"
 # ///
 """Give a notebook's analysis an app: the Gutenberg-Richter law of the world's earthquakes.
 

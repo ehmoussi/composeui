@@ -1,10 +1,6 @@
 # /// script
 # requires-python = ">=3.9"
-# dependencies = ["attrs", "composeui[web]>=0.5", "typing-extensions>=4.12"]
-#
-# [tool.uv.sources.composeui]
-# git = "https://github.com/ehmoussi/composeui.git"
-# rev = "4e389447c1207f938dcfd62661ee19f14ca99d90"
+# dependencies = ["attrs", "composeui[web]>=0.6", "typing-extensions>=4.12"]
 # ///
 """Keep a catalogue of pipes in a SQLite database: add, filter, edit, and remove them.
 

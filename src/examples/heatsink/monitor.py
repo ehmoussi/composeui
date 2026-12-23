@@ -1,10 +1,6 @@
 # /// script
 # requires-python = ">=3.9"
-# dependencies = ["attrs", "composeui[tui]>=0.5", "numpy>=1.22", "typing-extensions>=4.12"]
-#
-# [tool.uv.sources.composeui]
-# git = "https://github.com/ehmoussi/composeui.git"
-# rev = "7bdbbefa209f719e85422cdd8d87cc0bb71a06b9"
+# dependencies = ["attrs", "composeui[tui]>=0.6", "numpy>=1.22", "typing-extensions>=4.12"]
 # ///
 """Run a solver, an existing program, and follow how it converges.
 

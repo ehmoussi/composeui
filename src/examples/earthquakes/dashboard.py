@@ -1,10 +1,6 @@
 # /// script
 # requires-python = ">=3.9"
-# dependencies = ["composeui[web]>=0.5.0", "polars>=1.36.1", "typing-extensions>=4.12"]
-#
-# [tool.uv.sources.composeui]
-# git = "https://github.com/ehmoussi/composeui.git"
-# rev = "4e389447c1207f938dcfd62661ee19f14ca99d90"
+# dependencies = ["composeui[web]>=0.6", "polars>=1.36.1", "typing-extensions>=4.12"]
 # ///
 """Explore the world's earthquakes of 2025, filtered by magnitude, period, depth and type.
 
