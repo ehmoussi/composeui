@@ -14,9 +14,13 @@ backends' modules included, can change in any release without an entry here.
 - On Textual, an app with many views starts faster. Each view that has a key of its own, such as
   Enlarge, reports it as the app starts. The footer now makes its keys again once for a burst of
   reports, not once per report. The widget gallery starts about twice as fast.
-- On the web, a `MeshView` finds the surface of a large mesh faster. On a mesh of 714,000
-  tetrahedra, the first display takes a third of the time. The gain is largest with NumPy 2.3 or
-  later.
+- On Qt and the web, a `MeshView` finds the surface of a large mesh faster. On a mesh of 714,000
+  tetrahedra, the first display takes a third of the time on the web, and half the time on Qt.
+  The gain is largest with NumPy 2.3 or later.
+- On Qt, a `MeshView` keeps the surface that it draws while only its field or its deformation
+  changes. It also keeps it for a new mesh with the same points, cells and groups, such as the
+  next step of a computation. On a mesh of 714,000 tetrahedra, such a step takes 0.02 s instead
+  of 0.4 s.
 
 ## [0.6.0] - 2026-12-23
 

@@ -1650,6 +1650,25 @@ def first_values(values: NDArray[Any], first: NDArray[Any], second: NDArray[Any]
     return found
 
 
+def has_same_cells(mesh: Mesh, other: Mesh) -> bool:
+    """Tell whether two meshes differ by their fields alone, as the steps of a computation do.
+
+    Their surfaces are then the same. Comparing the arrays takes a tenth of the time of the
+    digest, which must be made for each new mesh.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    return mesh is other or (
+        np.array_equal(mesh.points, other.points)
+        and all(
+            # the cells are numbered in the order of their kinds
+            list(arrays) == list(others)
+            and all(map(np.array_equal, arrays.values(), others.values()))
+            for arrays, others in ((mesh.cells, other.cells), (mesh.groups, other.groups))
+        )
+    )
+
+
 def cells_outside(mesh: Mesh, names: Iterable[str]) -> NDArray[Any]:
     """Get the sorted numbers of the cells of `mesh` in none of its groups `names`."""
     import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)

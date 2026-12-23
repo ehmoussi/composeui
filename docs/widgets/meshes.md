@@ -368,7 +368,9 @@ the other built-in text. A disabled view disables its button too.
   the `vtk` extra. It draws on Linux, with X or Wayland, on Windows and on macOS. On a Qt
   platform without OpenGL windows, such as `offscreen` for tests, or without VTK, the view
   shows its title and its `description`, and logs a warning. The legend of a field is a Qt
-  widget under the mesh, also under the description.
+  widget under the mesh, also under the description. Qt keeps the surface while only the field,
+  its range or the deformation changes. It also keeps it for a new mesh with the same points,
+  cells and groups, such as the next step of a computation.
 - **The web** shows the same surface, which vtk.js draws in the browser with WebGL. The
   browser loads vtk.js once the page shows its first mesh. In a browser without WebGL, the
   view shows its title and its `description`. The legend of a field is HTML under the mesh.

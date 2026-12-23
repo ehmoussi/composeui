@@ -24,28 +24,17 @@ from qtpy.QtWidgets import QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidge
 from typing_extensions import assert_never, override
 from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray, vtk_to_numpy
 from vtkmodules.vtkCommonCore import (
-    VTK_UNSIGNED_CHAR,
     vtkCommand,
     vtkLookupTable,
     vtkPoints,
     vtkUnsignedCharArray,
 )
 from vtkmodules.vtkCommonDataModel import (
-    VTK_HEXAHEDRON,
-    VTK_LINE,
-    VTK_PYRAMID,
-    VTK_QUAD,
-    VTK_TETRA,
-    VTK_TRIANGLE,
-    VTK_WEDGE,
     vtkCellArray,
     vtkDataObject,
     vtkPolyData,
-    vtkUnstructuredGrid,
 )
-from vtkmodules.vtkFiltersCore import vtkExtractCells
 from vtkmodules.vtkFiltersGeneral import vtkWarpVector
-from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter
 from vtkmodules.vtkInteractionStyle import vtkInteractorStyleTrackballCamera
 from vtkmodules.vtkInteractionWidgets import (
     vtkCameraOrientationRepresentation,
@@ -70,14 +59,14 @@ from composeui.core._views.meshes import (
     MESH_OTHER_GREY,
     MESH_OTHER_OPACITY,
     MESH_TABLE_COLORS,
-    MeshFaces,
-    cell_dimension,
+    cells_outside,
     corner_numbers,
     first_values,
-    own_places,
+    has_same_cells,
+    mesh_faces,
 )
 from composeui.core.chartcolors import series_color
-from composeui.core.view import CellType, FieldLocation, Mesh, MeshCamera, OtherCells
+from composeui.core.view import FieldLocation, Mesh, MeshCamera, OtherCells
 from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from composeui.qtcore.widgets.qopengl import use_vtk_profile_by_default, with_vtk_profile
 from composeui.qtcore.widgets.qplaintext import plain_label
@@ -85,20 +74,11 @@ from composeui.qtcore.widgets.qplaintext import plain_label
 if TYPE_CHECKING:
     from numpy.typing import NDArray
     from qtpy.QtGui import QOffscreenSurface, QSurface
-    from vtkmodules.vtkCommonDataModel import vtkDataSet, vtkDataSetAttributes
+    from vtkmodules.vtkCommonDataModel import vtkDataSetAttributes
 
-    from composeui.core._views.meshes import FieldColoring, MeshFit
+    from composeui.core._views.meshes import FieldColoring, MeshFit, PartFaces
     from composeui.core.colorscale import ColorScale
 
-_VTK_CELL_TYPES = {
-    CellType.LINE: VTK_LINE,
-    CellType.TRIANGLE: VTK_TRIANGLE,
-    CellType.QUAD: VTK_QUAD,
-    CellType.TETRA: VTK_TETRA,
-    CellType.PYRAMID: VTK_PYRAMID,
-    CellType.WEDGE: VTK_WEDGE,
-    CellType.HEXAHEDRON: VTK_HEXAHEDRON,
-}
 #: the lightness of a color past which a background is light
 _LIGHT = 128
 #: how many pixels of a saved image a pixel of the screen gives: sharp in a document
@@ -107,156 +87,113 @@ IMAGE_SCALE = 2
 #: lies on the surface of the cells around it, and would flicker through them
 _GROUP_OFFSET = -2.0
 
-#: the name of the array of a field's positions on the scale, on the grid's points or cells
+#: the name of the array of a field's positions on the scale, on a surface's points or cells
 _FIELD_ARRAY = "composeui field"
-#: the name of the array of how far the deformation moves each of the grid's points
+#: the name of the array of how far the deformation moves each of a surface's points
 _DEFORMATION_ARRAY = "composeui deformation"
-#: the names of the arrays of the mesh's number of each of the grid's points and cells, which
-#: its surfaces keep: a field on the cells' corners finds each face's corners by them
+#: the names of the arrays of the mesh's number of each of a surface's points and cells, by
+#: which it takes the values of any field (`_put_values`, `_own_corners`)
 _POINT_ARRAY = "composeui point"
 _CELL_ARRAY = "composeui cell"
 #: the name of the array of the mesh's number of the cell whose value colors each of a surface's
-#: cells first, where 2D cells can lie on 3D ones (`_draw_own_places`)
+#: cells first, where 2D cells can lie on 3D ones (`own_places`)
 _VALUE_CELL_ARRAY = "composeui value cell"
 
 # VTK's mappers resolve faces at the same depth only in this mode, which is process-wide
 vtkMapper.SetResolveCoincidentTopologyToPolygonOffset()
 
 
-def _grid(mesh: Mesh) -> vtkUnstructuredGrid:
-    """Get the mesh as VTK's unstructured grid, its cells numbered as the mesh numbers them."""
-    points = vtkPoints()
-    points.SetData(numpy_to_vtk(mesh.points, deep=True))
-    blocks = [(kind, indices) for kind, indices in mesh.cells.items() if len(indices) > 0]
-    connectivity = np.concatenate(
-        [indices.reshape(-1) for _kind, indices in blocks] or [np.zeros(0, np.int64)]
-    )
-    sizes = np.concatenate(
-        [np.full(len(indices), kind.point_count) for kind, indices in blocks]
-        or [np.zeros(0, np.int64)]
-    )
-    offsets = np.concatenate([[0], np.cumsum(sizes)]).astype(np.int64)
-    types = np.concatenate(
-        [np.full(len(indices), _VTK_CELL_TYPES[kind], np.uint8) for kind, indices in blocks]
-        or [np.zeros(0, np.uint8)]
-    )
-    cells = vtkCellArray()
-    cells.SetData(
-        numpy_to_vtkIdTypeArray(offsets, deep=True),
-        numpy_to_vtkIdTypeArray(connectivity.astype(np.int64), deep=True),
-    )
-    grid = vtkUnstructuredGrid()
-    grid.SetPoints(points)
-    grid.SetCells(numpy_to_vtk(types, deep=True, array_type=VTK_UNSIGNED_CHAR), cells)
-    return grid
+def _put_values(
+    surface: vtkPolyData, coloring: FieldColoring | None, displacement: NDArray[Any] | None
+) -> vtkPolyData:
+    """Get `surface` with a field's positions on the scale, and how far each point moves.
 
-
-def _set_field(
-    grid: vtkUnstructuredGrid, coloring: FieldColoring | None, *, numbered: bool
-) -> None:
-    """Put a field's positions on the scale on the grid's points or cells, or take them off.
-
-    A field on the cells' corners puts the numbers of the points and cells instead: each
-    surface takes the corners' positions after it is made (`_own_corners`). `numbered` puts
-    the numbers too, which `_draw_own_places` finds the faces' points and cells by.
+    It shares the points and the cells of `surface`, which stays as it is. A field on the cells'
+    corners is not put here: it needs points of its own (`_own_corners`).
     """
-    for name in (_FIELD_ARRAY, _POINT_ARRAY, _CELL_ARRAY):
-        grid.GetPointData().RemoveArray(name)
-        grid.GetCellData().RemoveArray(name)
-    if coloring is not None:
-        if coloring.on is FieldLocation.POINTS:
-            _add_array(grid.GetPointData(), _FIELD_ARRAY, coloring.positions)
-        elif coloring.on is FieldLocation.CELLS:
-            _add_array(grid.GetCellData(), _FIELD_ARRAY, coloring.positions)
-        elif coloring.on is FieldLocation.CORNERS:
-            numbered = True
-        else:
-            assert_never(coloring.on)
-    if numbered:
-        _add_array(grid.GetPointData(), _POINT_ARRAY, np.arange(grid.GetNumberOfPoints()))
-        _add_array(grid.GetCellData(), _CELL_ARRAY, np.arange(grid.GetNumberOfCells()))
-    grid.Modified()
-
-
-def _surface(data: vtkDataSet) -> vtkPolyData:
-    """Get the outer faces of the 3D cells of `data`, its 2D cells and its lines."""
-    surface = vtkDataSetSurfaceFilter()
-    surface.SetInputData(data)
-    surface.Update()
-    output: vtkPolyData = surface.GetOutput()
+    output = vtkPolyData()
+    output.ShallowCopy(surface)
+    if surface.GetNumberOfCells() == 0:
+        return output  # `_surface` gives it no array of numbers
+    points = vtk_to_numpy(surface.GetPointData().GetArray(_POINT_ARRAY))
+    if displacement is not None:
+        _add_array(output.GetPointData(), _DEFORMATION_ARRAY, displacement[points])
+    if coloring is None or coloring.on is FieldLocation.CORNERS:
+        return output
+    if coloring.on is FieldLocation.POINTS:
+        _add_array(output.GetPointData(), _FIELD_ARRAY, coloring.positions[points])
+    elif coloring.on is FieldLocation.CELLS:
+        cells = vtk_to_numpy(surface.GetCellData().GetArray(_CELL_ARRAY))
+        first_cells = surface.GetCellData().GetArray(_VALUE_CELL_ARRAY)
+        firsts = cells if first_cells is None else vtk_to_numpy(first_cells)
+        _add_array(
+            output.GetCellData(), _FIELD_ARRAY, first_values(coloring.positions, firsts, cells)
+        )
+    else:
+        assert_never(coloring.on)
     return output
 
 
-def _is_solid(mesh: Mesh) -> NDArray[Any]:
-    """Tell whether each cell of `mesh` is a 3D one."""
-    return np.concatenate(
-        [np.zeros(0, dtype=bool)]
-        + [np.full(len(cells), cell_dimension(kind) == 3) for kind, cells in mesh.cells.items()]  # noqa: PLR2004 (a solid's)
-    )
+def _surface(mesh: Mesh, part: PartFaces) -> vtkPolyData:
+    """Get the faces and the lines of a part of `mesh`, with the points that they use.
 
-
-def _has_flat_cells(mesh: Mesh) -> bool:
-    """Tell whether `mesh` has 2D cells, which can lie on a 3D cell's face or on each other."""
-    return any(len(cells) > 0 and cell_dimension(kind) == 2 for kind, cells in mesh.cells.items())  # noqa: PLR2004 (a flat cell's)
-
-
-def _draw_own_places(
-    surfaces: list[vtkPolyData], is_solid: NDArray[Any], coloring: FieldColoring | None
-) -> None:
-    """Leave one face of `surfaces` at each place of a 2D cell (`own_places`).
-
-    The faces left out leave the surfaces, and the others take the value of the cell that
-    colors them: the positions of a field on the cells, or the numbers of these cells, which
-    `_own_corners` finds the corners of.
+    Each point and cell keeps its number in the mesh, by which the surface takes the values of
+    any field (`_put_values`). A quad stays whole: VTK draws the edges of its polygons, and would
+    draw the diagonal between two triangles.
     """
-    # VTK gives the surface of no cell no array of their numbers
-    surfaces = [surface for surface in surfaces if surface.GetNumberOfCells() > 0]
-    polygons = []
-    for surface in surfaces:
-        cells = surface.GetPolys()
-        offsets = vtk_to_numpy(cells.GetOffsetsArray()).astype(np.int64)
-        connectivity = vtk_to_numpy(cells.GetConnectivityArray()).astype(np.int64)
-        numbers = vtk_to_numpy(surface.GetCellData().GetArray(_CELL_ARRAY)).copy()
-        # a surface of a mesh's cells has lines and polygons, its cells in that order
-        first = surface.GetNumberOfLines()
-        polygons.append((offsets[:-1], np.diff(offsets), connectivity, numbers, first))
-    drawn = [np.zeros(len(starts), dtype=bool) for starts, *_rest in polygons]
-    value_cells = [numbers.copy() for *_rest, numbers, _first in polygons]
-    for size in (3, 4):
-        places = [np.flatnonzero(sizes == size) for _starts, sizes, *_rest in polygons]
-        faces = []
-        for surface, (starts, _sizes, connectivity, numbers, first), place in zip(
-            surfaces, polygons, places
-        ):
-            point_numbers = vtk_to_numpy(surface.GetPointData().GetArray(_POINT_ARRAY))
-            corners = connectivity[starts[place, None] + np.arange(size)]
-            cells = numbers[first + place]
-            faces.append(
-                MeshFaces(point_numbers[corners].astype(np.uint32), cells, is_solid[cells])
-            )
-        own_faces = own_places(faces) if len(faces) > 0 else []
-        for index, (place, own) in enumerate(zip(places, own_faces)):
-            drawn[index][place] = own.is_drawn
-            value_cells[index][polygons[index][-1] + place] = own.value_cells
-    for surface, (_starts, sizes, connectivity, numbers, first), is_drawn, first_cells in zip(
-        surfaces, polygons, drawn, value_cells
-    ):
-        kept = vtkCellArray()
-        kept.SetData(
-            numpy_to_vtkIdTypeArray(
-                np.concatenate([[0], np.cumsum(sizes[is_drawn])]).astype(np.int64), deep=True
-            ),
-            numpy_to_vtkIdTypeArray(connectivity[np.repeat(is_drawn, sizes)], deep=True),
-        )
-        surface.SetPolys(kept)
-        data = surface.GetCellData()
-        data.Initialize()
-        is_kept = np.append(np.ones(first, dtype=bool), is_drawn)
-        _add_array(data, _CELL_ARRAY, numbers[is_kept])
-        _add_array(data, _VALUE_CELL_ARRAY, first_cells[is_kept])
-        if coloring is not None and coloring.on is FieldLocation.CELLS:
-            values = first_values(coloring.positions, first_cells[is_kept], numbers[is_kept])
-            _add_array(data, _FIELD_ARRAY, values)
+    surface = vtkPolyData()
+    kept = []
+    for faces, own in part.faces:
+        drawn = np.flatnonzero(own.is_drawn)
+        drawn = drawn[np.argsort(faces.cells[drawn], kind="stable")]  # a cell's faces together
+        corners = _from_lowest(faces.points[drawn], faces.is_solid[drawn])
+        kept.append((corners, faces.cells[drawn], own.value_cells[drawn]))
+    cells = np.concatenate([part.segment_cells, *(numbers for _points, numbers, _values in kept)])
+    if len(cells) == 0:
+        return surface
+    is_used = np.zeros(len(mesh.points), dtype=bool)
+    for indices in (part.segments, *(points for points, _numbers, _values in kept)):
+        is_used[indices] = True
+    used = np.flatnonzero(is_used)
+    # each point's number among those used
+    numbers = np.cumsum(is_used) - 1
+    points = vtkPoints()
+    points.SetData(numpy_to_vtk(mesh.points[used], deep=True))
+    surface.SetPoints(points)
+    if len(part.segments) > 0:
+        surface.SetLines(_cell_array([numbers[part.segments]]))
+    surface.SetPolys(_cell_array([numbers[points] for points, _numbers, _values in kept]))
+    _add_array(surface.GetPointData(), _POINT_ARRAY, used)
+    _add_array(surface.GetCellData(), _CELL_ARRAY, cells)
+    # the cell whose value colors each cell first, where a 2D cell lies on a 3D one
+    values = np.concatenate([part.segment_cells, *(first for _points, _numbers, first in kept)])
+    if not np.array_equal(values, cells):
+        _add_array(surface.GetCellData(), _VALUE_CELL_ARRAY, values)
+    return surface
+
+
+def _from_lowest(points: NDArray[Any], is_solid: NDArray[Any]) -> NDArray[Any]:
+    """Get the faces with the lowest point of each 3D cell's first, in the same turn.
+
+    The first corner sets the diagonal that VTK splits a quad at to color it: so does its own
+    filter of surfaces, and two cells' views of one face are then split alike.
+    """
+    first = np.where(is_solid, points.argmin(axis=1), 0)
+    turns = (first[:, None] + np.arange(points.shape[1])) % points.shape[1]
+    return np.take_along_axis(points, turns, axis=1)
+
+
+def _cell_array(blocks: list[NDArray[Any]]) -> vtkCellArray:
+    """Get VTK's cells of `blocks`, each an array of a row of points per cell."""
+    sizes = np.concatenate([np.full(len(block), block.shape[1]) for block in blocks])
+    cells = vtkCellArray()
+    cells.SetData(
+        numpy_to_vtkIdTypeArray(np.append(0, np.cumsum(sizes)).astype(np.int64), deep=True),
+        numpy_to_vtkIdTypeArray(
+            np.concatenate([block.reshape(-1) for block in blocks]).astype(np.int64), deep=True
+        ),
+    )
+    return cells
 
 
 def _add_array(data: vtkDataSetAttributes, name: str, values: NDArray[Any]) -> None:
@@ -342,17 +279,6 @@ def _own_corners(surface: vtkPolyData, mesh: Mesh, positions: NDArray[Any]) -> v
     return output
 
 
-def _set_displacement(grid: vtkUnstructuredGrid, displacement: NDArray[Any] | None) -> None:
-    """Put how far the deformation moves each point on the grid's points, or take it off."""
-    data = grid.GetPointData()
-    data.RemoveArray(_DEFORMATION_ARRAY)
-    if displacement is not None:
-        array = numpy_to_vtk(displacement, deep=True)
-        array.SetName(_DEFORMATION_ARRAY)
-        data.AddArray(array)
-    grid.Modified()
-
-
 def _fill_table(table: vtkLookupTable, scale: ColorScale) -> None:
     """Put the colors of `scale` from 0 to 1 in `table`, as VTK maps a field's positions."""
     colors = scale.table(MESH_TABLE_COLORS)
@@ -368,16 +294,6 @@ def _same_positions(coloring: FieldColoring | None, other: FieldColoring | None)
         return coloring is other
     # by identity: a renderer keeps the positions while only the colors change
     return coloring.positions is other.positions and coloring.on is other.on
-
-
-def _extract(grid: vtkUnstructuredGrid, numbers: NDArray[Any]) -> vtkDataSet:
-    """Get the cells `numbers` of `grid`."""
-    extract = vtkExtractCells()
-    extract.SetInputData(grid)
-    extract.SetCellIds(numbers.tolist(), len(numbers))
-    extract.Update()
-    output: vtkDataSet = extract.GetOutput()
-    return output
 
 
 #: the OpenGL constants that the canvas uses with Qt's functions
@@ -620,7 +536,10 @@ class QMesh(QWidget):
         #: each actor shown, with its series color's index, or None for the other cells' grey
         self.actors: list[vtkActor] = []
         self._colors: list[int | None] = []
-        self._grid: tuple[Mesh, vtkUnstructuredGrid] | None = None
+        #: the last surfaces made (`_surfaces_of`): their mesh, what of it they show, and them
+        self._surfaces: (
+            tuple[Mesh, tuple[tuple[str, ...], bool], list[tuple[vtkPolyData, int | None]]] | None
+        ) = None
         self._shown: tuple[Mesh | None, tuple[str, ...], OtherCells, FieldColoring | None] = (
             None,
             (),
@@ -688,7 +607,9 @@ class QMesh(QWidget):
         if coloring is not None and scale is not None:
             self.lookup_table = vtkLookupTable()
             _fill_table(self.lookup_table, scale)
-        if mesh is not None:
+        if mesh is None:
+            self._surfaces = None  # let go of a mesh that no longer shows
+        else:
             self._add_actors(mesh, groups, other_cells, coloring)
         self.canvas.update()
 
@@ -700,29 +621,36 @@ class QMesh(QWidget):
         coloring: FieldColoring | None,
     ) -> None:
         """Add the actors of `mesh`, or of its `groups` and of the other cells."""
-        if self._grid is None or self._grid[0] is not mesh:
-            self._grid = (mesh, _grid(mesh))
-        grid = self._grid[1]
         field = coloring if self.lookup_table is not None else None
-        has_flat_cells = _has_flat_cells(mesh)
-        _set_field(grid, field, numbered=has_flat_cells)
-        _set_displacement(grid, self._deformation[0])
-        is_solid = _is_solid(mesh) if has_flat_cells else None
-        surfaces = [_surface(_extract(grid, mesh.group_cells([name]))) for name in groups]
-        if len(groups) == 0:
-            surfaces = [_surface(grid)]
-        if is_solid is not None:
-            _draw_own_places(surfaces, is_solid, field)
-        for index, surface in enumerate(surfaces):
-            self._add_actor(surface, index)
+        for surface, index in self._surfaces_of(mesh, groups, other_cells):
+            shown = _put_values(surface, None if index is None else field, self._deformation[0])
+            self._add_actor(shown, index, other_cells)
+
+    def _surfaces_of(
+        self, mesh: Mesh, groups: list[str], other_cells: OtherCells
+    ) -> list[tuple[vtkPolyData, int | None]]:
+        """Get the surfaces drawn, each with its color's index, or None for the other cells.
+
+        The last ones made are kept: they take long to make, and a change of field, of its
+        range, of the deformation, or a mesh that differs by its fields alone, keeps them.
+        """
+        cells = (tuple(groups), other_cells is OtherCells.HIDDEN)
+        kept = self._surfaces
+        if kept is not None and kept[1] == cells and has_same_cells(kept[0], mesh):
+            self._surfaces = (mesh, cells, kept[2])  # lets go of the mesh before
+            return kept[2]
+        parts = [mesh.group_cells([name]) for name in groups] or [np.arange(mesh.cell_count)]
+        drawn: list[tuple[vtkPolyData, int | None]] = [
+            (_surface(mesh, part), index) for index, part in enumerate(mesh_faces(mesh, parts))
+        ]
         if len(groups) > 0 and other_cells is not OtherCells.HIDDEN:
-            numbers = np.setdiff1d(np.arange(mesh.cell_count), mesh.group_cells(groups))
+            numbers = cells_outside(mesh, groups)
             if len(numbers) > 0:
                 # apart from the groups' surfaces, which come forward of it (`_GROUP_OFFSET`)
-                surface = _surface(_extract(grid, numbers))
-                if is_solid is not None:
-                    _draw_own_places([surface], is_solid, None)
-                self._add_actor(surface, None, other_cells)
+                (others,) = mesh_faces(mesh, [numbers])
+                drawn.append((_surface(mesh, others), None))
+        self._surfaces = (mesh, cells, drawn)
+        return drawn
 
     def set_canvas_height(self, height: int) -> None:
         """Give the canvas this height, the stretch under it the rest: undo `fill`."""
@@ -785,7 +713,7 @@ class QMesh(QWidget):
             table is not None
             and coloring is not None
             and coloring.on is FieldLocation.CORNERS
-            and surface.GetNumberOfCells() > 0  # else VTK gives it no array
+            and surface.GetNumberOfCells() > 0  # else it has no array of numbers
         ):
             assert mesh is not None  # a coloring has a mesh
             surface = _own_corners(surface, mesh, coloring.positions)

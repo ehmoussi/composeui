@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import gc
 import logging
 import math
+import weakref
 from importlib.util import find_spec
 from typing import TYPE_CHECKING, Any
 
@@ -1203,3 +1205,101 @@ def test_a_user_saves_the_mesh_view_s_image_light_and_twice_as_large_under_a_dar
     view.mesh.is_enabled = False
     assert not button.isEnabled()
     widget.setParent(None)  # the test's own widget again, which pytest-qt closes
+
+
+def _drawn_surface(widget: Any) -> Any:
+    """Get the surface that the first actor draws, moved by the deformation if any."""
+    mapper = widget.actors[0].GetMapper()
+    mapper.Update()
+    return mapper.GetInput()
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_a_mesh_view_keeps_its_surface_while_only_values_change(qtbot: QtBot) -> None:
+    """Making the surface of a large mesh takes long: a computation's next step keeps it."""
+    view, widget = _shown_mesh(qtbot)
+    cubes = _fielded_cubes()
+    view.mesh.mesh = cubes
+    view.mesh.shown_groups = ["left"]
+    faces = _drawn_surface(widget).GetPolys()
+
+    view.mesh.shown_field = "Cell"
+    assert _drawn_surface(widget).GetPolys() is faces
+    assert _field_scalars(widget.actors[0]) == [0.0] * 6
+    view.mesh.field_range = (-1, 1)
+    assert _drawn_surface(widget).GetPolys() is faces
+    assert _field_scalars(widget.actors[0]) == [0.5] * 6
+    view.mesh.deformation = "Displacement"
+    assert _drawn_surface(widget).GetPolys() is faces
+    fields = {**cubes.fields, "Cell": MeshField([1, 0], on=FieldLocation.CELLS)}
+    view.mesh.mesh = Mesh(cubes.points, cubes.cells, cubes.groups, fields)
+    assert _drawn_surface(widget).GetPolys() is faces
+    assert _field_scalars(widget.actors[0]) == [1.0] * 6
+    view.mesh.shown_field = view.mesh.deformation = None
+    assert _drawn_surface(widget).GetPointData().GetArray("composeui deformation") is None
+    assert widget.lookup_table is None
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_a_mesh_view_draws_another_surface_once_its_groups_points_or_cells_change(
+    qtbot: QtBot,
+) -> None:
+    view, widget = _shown_mesh(qtbot)
+    cubes = _two_cubes()
+    view.mesh.mesh = cubes
+    view.mesh.shown_groups = ["left"]
+    left = _drawn_surface(widget).GetBounds()
+
+    # one change at a time, each from the mesh before
+    view.mesh.shown_groups = ["right"]
+    right = _drawn_surface(widget).GetBounds()
+    assert right != left
+    groups = {"right": cubes.groups["left"]}
+    view.mesh.mesh = Mesh(cubes.points, cubes.cells, groups)
+    assert _drawn_surface(widget).GetBounds() == left
+    cells = {CellType.HEXAHEDRON: cubes.cells[CellType.HEXAHEDRON][::-1]}
+    view.mesh.mesh = Mesh(cubes.points, cells, groups)
+    assert _drawn_surface(widget).GetBounds() == right
+    view.mesh.mesh = Mesh(cubes.points * 2, cells, groups)
+    assert _drawn_surface(widget).GetBounds() == tuple(2 * bound for bound in right)
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_a_mesh_view_lets_go_of_a_mesh_that_another_one_or_none_replaces(qtbot: QtBot) -> None:
+    """A large mesh takes hundreds of megabytes: the surfaces kept don't keep theirs."""
+    view, _widget = _shown_mesh(qtbot)
+    for next_mesh in (_two_cubes(), None):
+        view.mesh.mesh = None  # else the surfaces kept may be those of an equal mesh before
+        shown = _two_cubes()
+        view.mesh.mesh = shown
+        points = weakref.ref(shown.points)
+        del shown
+        view.mesh.mesh = next_mesh
+        gc.collect()
+        assert points() is None
+
+
+@pytest.mark.usefixtures("vtk_shown")
+def test_a_quad_starts_at_a_3d_cell_s_lowest_point_and_at_a_2d_cell_s_own_first(
+    qtbot: QtBot,
+) -> None:
+    """The first corner sets the diagonal that splits the quad, so how its colors blend.
+
+    VTK's own surfaces start there too.
+    """
+    view, widget = _shown_mesh(qtbot)
+    # the cube's points numbered in no order, so that its faces start at any of them
+    numbers = [5, 2, 7, 0, 3, 6, 1, 4]
+    corners = dict(zip(numbers, _HEXAHEDRON))
+    points = [list(corners[number]) for number in range(8)]
+    points += [[3, 0, 0], [4, 0, 0], [4, 1, 0], [3, 1, 0]]
+    view.mesh.mesh = Mesh(points, {CellType.HEXAHEDRON: [numbers], CellType.QUAD: [[10, 11, 8, 9]]})
+    surface = _drawn_surface(widget)
+    quads = [
+        [surface.GetCell(index).GetPointIds().GetId(corner) for corner in range(4)]
+        for index in range(surface.GetNumberOfCells())
+    ]
+    solid = [quad for quad in quads if max(quad) < 8]
+    assert len(solid) == 6
+    assert all(quad[0] == min(quad) for quad in solid)
+    assert [quad for quad in quads if quad not in solid] == [[10, 11, 8, 9]]
