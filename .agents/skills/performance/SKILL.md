@@ -162,7 +162,14 @@ Ask of each piece of code: how many times does it run, and on how much data?
    more.
 5. **For an app's speed,** use `benchmarks/` (see its README). The roadmap's budgets are
    measured there, and each result names its commit in `benchmarks/results/`.
-6. **Report the numbers** in the pull request: before, after, the size, the machine.
+6. **With the oldest and the newest locked version of the library that does the work,** such as
+   NumPy or VTK. `uv.lock` holds several, one per range of Python versions, and the default
+   environment, Python 3.9, gets the oldest. A function can change its algorithm between two
+   versions: a gain on one can be a loss on the other. `np.unique` on 386,000
+   sorted integers takes 5 ms with NumPy 2.0 and 107 ms with 2.5, which the default environment
+   never shows.
+7. **Report the numbers** in the pull request: before, after, the size, the machine, the
+   library's versions.
 
 ## Test
 
