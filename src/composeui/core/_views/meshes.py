@@ -323,7 +323,7 @@ class Mesh:
         if array.min() < 0 or array.max() >= cell_count:
             msg = f"Cannot make the group {name!r} of cells outside 0 to {cell_count - 1}."
             raise ValueError(msg)
-        return _read_only(np.unique(array.astype(np.int64)))
+        return _read_only(_sorted_once(array.astype(np.int64)))
 
     def __copy__(self) -> Mesh:
         return self  # read-only: a copy would be the same
@@ -387,7 +387,7 @@ class Mesh:
         import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 
         arrays = [self._groups[name] for name in names if name in self._groups]
-        return np.unique(np.concatenate(arrays)) if arrays else np.zeros(0, dtype=np.int64)
+        return _sorted_once(np.concatenate(arrays)) if arrays else np.zeros(0, dtype=np.int64)
 
     @classmethod
     def from_meshlane(cls, mesh: MeshioMeshLike, fields: Optional[Iterable[str]] = None) -> Mesh:
@@ -1552,7 +1552,7 @@ def cell_dimension(kind: CellType) -> int:
 
 
 class MeshSurface(NamedTuple):
-    """The surface of some of a mesh's cells, as a backend draws it: indices of its points.
+    """The surface of some of a mesh's cells, as the web draws it: indices of its points.
 
     A face shared by two of the cells is inside them, and left out.
     """
@@ -1650,8 +1650,42 @@ def first_values(values: NDArray[Any], first: NDArray[Any], second: NDArray[Any]
     return found
 
 
-def mesh_surfaces(mesh: Mesh, parts: Sequence[ArrayLike]) -> list[MeshSurface]:
-    """Get the surfaces of `parts`, the numbers of some cells of `mesh` each.
+def cells_outside(mesh: Mesh, names: Iterable[str]) -> NDArray[Any]:
+    """Get the sorted numbers of the cells of `mesh` in none of its groups `names`."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    is_outside = np.ones(mesh.cell_count, dtype=bool)
+    is_outside[mesh.group_cells(names)] = False
+    return np.flatnonzero(is_outside)
+
+
+def _sorted_once(numbers: NDArray[Any]) -> NDArray[Any]:
+    """Get the numbers sorted, each one once, as `np.unique` does.
+
+    From NumPy 2.3 on, `np.unique` finds them with a hash table, which takes several times longer.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    ordered: NDArray[Any] = np.sort(numbers)
+    is_first = np.ones(len(ordered), dtype=bool)
+    is_first[1:] = ordered[1:] != ordered[:-1]
+    kept: NDArray[Any] = ordered[is_first]
+    return kept
+
+
+class PartFaces(NamedTuple):
+    """The faces drawn of some of a mesh's cells, and its line cells, as indices of its points."""
+
+    #: the faces of 3 points, then those of 4, each with which of them are drawn
+    faces: list[tuple[MeshFaces, OwnPlaces]]
+    #: the line cells, an array of shape (s, 2)
+    segments: NDArray[Any]
+    #: the number of the cell of each segment, an array of shape (s,)
+    segment_cells: NDArray[Any]
+
+
+def mesh_faces(mesh: Mesh, parts: Sequence[ArrayLike]) -> list[PartFaces]:
+    """Get the faces of `parts`, the numbers of some cells of `mesh` each.
 
     A 3D cell gives its faces that no other cell of its part shares, a 2D cell itself, and a
     line cell a segment. A 2D cell takes the place of the faces that it lies on, in any part
@@ -1663,12 +1697,17 @@ def mesh_surfaces(mesh: Mesh, parts: Sequence[ArrayLike]) -> list[MeshSurface]:
     part_faces = [_part_faces(mesh, numbers) for numbers in chosen]
     places = [own_places([faces[size] for faces in part_faces]) for size in _FACE_SIZES]
     return [
-        _triangulated(
+        PartFaces(
             [(faces[size], own[index]) for size, own in zip(_FACE_SIZES, places)],
             *_segments(mesh, numbers),
         )
         for index, (numbers, faces) in enumerate(zip(chosen, part_faces))
     ]
+
+
+def mesh_surfaces(mesh: Mesh, parts: Sequence[ArrayLike]) -> list[MeshSurface]:
+    """Get the faces of `parts` (`mesh_faces`) as triangles, with their edges."""
+    return [_triangulated(*part) for part in mesh_faces(mesh, parts)]
 
 
 #: how many points a face has: a triangle or a quad
@@ -1722,9 +1761,12 @@ def _segments(mesh: Mesh, chosen: NDArray[Any]) -> tuple[NDArray[Any], NDArray[A
     """Get the points and the numbers of the line cells among `chosen`."""
     import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 
-    for kind, cells, cell_numbers in _chosen_cells(mesh, chosen):
-        if kind is CellType.LINE:
-            return cells.astype(np.int64), cell_numbers
+    first = 0
+    for kind, indices in mesh.cells.items():
+        if kind is CellType.LINE:  # the others aren't read: a solid mesh has none
+            cell_numbers = chosen[(chosen >= first) & (chosen < first + len(indices))]
+            return indices[cell_numbers - first], cell_numbers
+        first += len(indices)
     return np.zeros((0, 2), dtype=np.int64), np.zeros(0, dtype=np.int64)
 
 
@@ -1752,7 +1794,7 @@ def _triangulated(
         edges.extend(
             _pair_keys(points[:, corner], points[:, (corner + 1) % size]) for corner in range(size)
         )
-    keys = np.unique(np.concatenate(edges))
+    keys = _sorted_once(np.concatenate(edges))
     numbers, value_numbers = np.concatenate(triangle_cells), np.concatenate(value_cells)
     return MeshSurface(
         triangles=np.concatenate(triangles).astype(np.int64),
@@ -1800,23 +1842,37 @@ def _pair_keys(first: NDArray[Any], second: NDArray[Any]) -> NDArray[Any]:
     """Get a key per pair of points, the same in either order."""
     import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 
-    low, high = np.minimum(first, second), np.maximum(first, second)
-    keys: NDArray[Any] = (low.astype(np.uint64) << _INDEX_BITS) | high.astype(np.uint64)
+    return _ordered_keys(np.minimum(first, second), np.maximum(first, second))
+
+
+def _ordered_keys(low: NDArray[Any], high: NDArray[Any]) -> NDArray[Any]:
+    """Get a key per pair of points, the lower one first."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    keys: NDArray[Any] = low.astype(np.uint64)
+    keys <<= np.uint64(_INDEX_BITS)
+    keys |= high.astype(np.uint64)
     return keys
 
 
 def _face_keys(points: NDArray[Any]) -> tuple[NDArray[Any], NDArray[Any]]:
-    """Get two keys per face, the same for two faces of the same points in any order.
-
-    Sorting them puts such faces side by side, faster than np.unique on the rows.
-    """
+    """Get two keys per face, both equal only for faces of the same points, in any order."""
     import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
 
-    corners = np.sort(points, axis=1)
-    high = _pair_keys(corners[:, 0], corners[:, 1])
+    # each face's points in order, by columns: np.sort on the rows takes several times longer
+    first, second, third = (np.ascontiguousarray(points[:, corner]) for corner in range(3))
+    first, second = np.minimum(first, second), np.maximum(first, second)
     if points.shape[1] > _PLANE + 1:
-        return high, _pair_keys(corners[:, 2], corners[:, 3])
-    return high, corners[:, 2].copy()  # a copy: room for the sort, without the other columns
+        fourth = np.ascontiguousarray(points[:, 3])
+        third, fourth = np.minimum(third, fourth), np.maximum(third, fourth)
+        first, third = np.minimum(first, third), np.maximum(first, third)
+        second, fourth = np.minimum(second, fourth), np.maximum(second, fourth)
+        return _ordered_keys(first, np.minimum(second, third)), _ordered_keys(
+            np.maximum(second, third), fourth
+        )
+    second, third = np.minimum(second, third), np.maximum(second, third)
+    first, second = np.minimum(first, second), np.maximum(first, second)
+    return _ordered_keys(first, second), third
 
 
 def _outer_faces(
@@ -1827,15 +1883,75 @@ def _outer_faces(
 
     points = np.concatenate([face for face, _numbers in parts])
     cell_numbers = np.concatenate([numbers for _face, numbers in parts])
-    high, low = _face_keys(points)
-    order = np.lexsort((low, high))
-    high, low = high[order], low[order]
-    same = (high[1:] == high[:-1]) & (low[1:] == low[:-1])
-    alone = np.ones(len(order), dtype=bool)
-    alone[1:] &= ~same
-    alone[:-1] &= ~same
-    kept = np.sort(order[alone])
+    kept = _lone_faces(*_face_keys(points))
     return points[kept], cell_numbers[kept]
+
+
+def _lone_faces(high: NDArray[Any], low: NDArray[Any]) -> NDArray[Any]:
+    """Get the sorted numbers of the faces that no other one equals, by their `_face_keys`.
+
+    A sort of one number per face, a mix of its keys then its own number, puts equal faces side
+    by side, in a fraction of the time that sorting by both keys takes for a mesh numbered in no
+    order. The mix only brings them together: the keys themselves tell whether two are equal, and
+    the few faces beside different ones of the same mix are sorted by their keys. The result is
+    exact, whatever the mix.
+    """
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    count = len(high)
+    if count == 0:
+        return np.zeros(0, dtype=np.int64)
+    bits = np.uint64(count.bit_length())
+    values = _face_mix(high, low) >> bits << bits
+    values |= np.arange(count, dtype=np.uint64)
+    values.sort()
+    order = (values & ((np.uint64(1) << bits) - np.uint64(1))).astype(np.int64)
+    values >>= bits
+    has_same_mix = values[1:] == values[:-1]
+    is_equal = _equals_next(high, low, order)
+    is_lone = _has_no_equal(is_equal)
+    is_mixed_up = has_same_mix & ~is_equal
+    if is_mixed_up.any():
+        # different faces of the same mix: equal ones may be apart among them
+        runs = np.concatenate([[0], np.cumsum(~has_same_mix)])
+        is_unsure = np.zeros(runs[-1] + 1, dtype=bool)
+        is_unsure[runs[1:][is_mixed_up]] = True
+        places = np.flatnonzero(is_unsure[runs])
+        faces = order[places]
+        by_keys = np.lexsort((low[faces], high[faces]))
+        is_lone[places[by_keys]] = _has_no_equal(_equals_next(high, low, faces[by_keys]))
+    return np.sort(order[is_lone])
+
+
+def _face_mix(high: NDArray[Any], low: NDArray[Any]) -> NDArray[Any]:
+    """Get a number of 64 bits per face, equal for equal keys, its first bits spread out."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    # a product spreads a number over the bits above its own: shifted, then mixed again
+    mixed: NDArray[Any] = high * np.uint64(0x9E3779B97F4A7C15)
+    mixed ^= mixed >> np.uint64(32)
+    mixed += low
+    mixed *= np.uint64(0xC2B2AE3D27D4EB4F)
+    return mixed
+
+
+def _equals_next(high: NDArray[Any], low: NDArray[Any], order: NDArray[Any]) -> NDArray[Any]:
+    """Tell whether each face in `order`, but the last one, has the keys of the next one."""
+    sorted_high, sorted_low = high[order], low[order]
+    is_equal: NDArray[Any] = (sorted_high[1:] == sorted_high[:-1]) & (
+        sorted_low[1:] == sorted_low[:-1]
+    )
+    return is_equal
+
+
+def _has_no_equal(is_equal: NDArray[Any]) -> NDArray[Any]:
+    """Tell whether each element equals neither neighbour, as `_equals_next` compares them."""
+    import numpy as np  # noqa: PLC0415 (the mesh extra's: the core imports without it)
+
+    is_lone = np.ones(len(is_equal) + 1, dtype=bool)
+    is_lone[1:] &= ~is_equal
+    is_lone[:-1] &= ~is_equal
+    return is_lone
 
 
 def _check_vector(

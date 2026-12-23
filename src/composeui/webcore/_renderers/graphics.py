@@ -26,6 +26,7 @@ from composeui.core._views.meshes import (
     FieldColorings,
     MeshDisplacements,
     MeshFit,
+    cells_outside,
     corner_numbers,
     first_values,
     mesh_fit,
@@ -271,7 +272,7 @@ def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _
     else:
         cells = [mesh.group_cells([name]) for name in groups]
         if other_cells is not OtherCells.HIDDEN:
-            cells.append(np.setdiff1d(np.arange(mesh.cell_count), mesh.group_cells(groups)))
+            cells.append(cells_outside(mesh, groups))
     # the other cells apart: the groups' faces already come forward of theirs (`meshes.js`)
     group_count = max(1, len(groups))
     surfaces = mesh_surfaces(mesh, cells[:group_count])
@@ -281,17 +282,16 @@ def _geometry(mesh: Mesh, groups: tuple[str, ...], other_cells: OtherCells) -> _
     edges = [
         surface.edges if shown else surface.edges[:0] for surface, shown in zip(surfaces, has_edges)
     ]
-    used = np.unique(
-        np.concatenate(
-            [np.zeros(0, dtype=np.int64)]
-            + [s.triangles.reshape(-1) for s in surfaces]
-            + [e.reshape(-1) for e in edges]
-            + [s.segments.reshape(-1) for s in surfaces]
-        )
-    )
+    is_used = np.zeros(len(mesh.points), dtype=bool)
+    for indices in (*(s.triangles for s in surfaces), *edges, *(s.segments for s in surfaces)):
+        is_used[indices] = True
+    used = np.flatnonzero(is_used)
+    # each point's number among those used
+    numbers = (np.cumsum(is_used, dtype=np.int64) - 1).astype("<u4")
 
     def numbered(indices: NDArray[Any]) -> bytes:
-        return np.searchsorted(used, indices).astype("<u4").tobytes()
+        body: bytes = numbers[indices].tobytes()
+        return body
 
     header = json.dumps(
         {

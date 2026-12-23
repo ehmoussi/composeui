@@ -13,7 +13,9 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from composeui.core._views import meshes
 from composeui.core._views.meshes import (
+    cells_outside,
     corner_numbers,
     field_coloring,
     mesh_displacement,
@@ -40,7 +42,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
-    from numpy.typing import ArrayLike
+    from numpy.typing import ArrayLike, NDArray
 
     from composeui.core._views.meshes import MeshSurface
 
@@ -788,8 +790,14 @@ def test_the_surface_draws_what_vtk_s_surface_filter_draws() -> None:
 def test_a_block_s_surface_is_closed_and_has_the_block_s_faces(
     first: tuple[int, int, int], size: tuple[int, int, int], tetrahedra: bool, order: Any
 ) -> None:
-    """Any block of a grid of cubes, or of tetrahedra, numbered after a line, in any order."""
+    """Any block of a grid of cubes, or of tetrahedra, numbered after a line, in any order.
+
+    So are the points: the faces then hold their points' numbers in any order too.
+    """
     points, hexahedra = _grid((4, 4, 4))
+    places = list(range(len(points)))
+    order.shuffle(places)
+    points, hexahedra = points[places], np.argsort(places)[hexahedra]
     cube = np.arange(64).reshape(4, 4, 4)
     numbers = cube[tuple(slice(f, f + s) for f, s in zip(first, size))].reshape(-1)
     cells = _split(hexahedra, _TETRAHEDRA) if tetrahedra else hexahedra
@@ -2292,3 +2300,51 @@ def test_vtk_s_other_datasets_become_grids_and_its_polygons_and_blocks_raise() -
         Mesh.from_vtk(pentagon)
     with pytest.raises(TypeError, match="of a vtkMultiBlockDataSet: give a vtkDataSet"):
         Mesh.from_vtk(vtkMultiBlockDataSet())
+
+
+@given(
+    st.lists(st.tuples(*[st.integers(0, 6)] * 4), min_size=1, max_size=20),
+    st.sets(st.integers(0, 19)),
+)
+def test_a_surface_has_the_faces_that_one_cell_alone_has(
+    cells: list[tuple[int, int, int, int]], numbers: set[int]
+) -> None:
+    chosen = sorted(number for number in numbers if number < len(cells))
+    points = np.arange(21).reshape(7, 3)
+    surface = _surface(Mesh(points, {CellType.TETRA: cells}), chosen)
+    corners = ((0, 1, 3), (1, 2, 3), (2, 0, 3), (0, 2, 1))
+    faces = [tuple(sorted(cells[cell][at] for at in face)) for cell in chosen for face in corners]
+    drawn = sorted(tuple(sorted(triangle)) for triangle in surface.triangles.tolist())
+    assert drawn == sorted(face for face in faces if faces.count(face) == 1)
+    sides = {tuple(sorted(pair)) for a, b, c in drawn for pair in ((a, b), (b, c), (a, c))}
+    assert surface.edges.tolist() == [list(side) for side in sorted(sides)]
+
+
+@pytest.mark.parametrize("mixes", [1, 3])
+def test_a_surface_is_exact_when_faces_share_their_mix(
+    monkeypatch: pytest.MonkeyPatch, mixes: int
+) -> None:
+    """The mix of a face's points only sorts the faces: it never tells that two are equal."""
+    points, hexahedra = _grid((3, 3, 2))
+    mesh = Mesh(points, {CellType.HEXAHEDRON: hexahedra})
+    expected = _surface(mesh, range(mesh.cell_count))
+    # one mix for all the faces, or for a third of them, the others keeping their own
+    shared = np.uint64(1 << 63)  # sorted among the others, not before them
+    faces_mix = meshes._face_mix  # noqa: SLF001 (no mesh that a test can hold has such faces)
+
+    def mix(high: NDArray[Any], low: NDArray[Any]) -> NDArray[Any]:
+        own = faces_mix(high, low)
+        mixed: NDArray[Any] = np.where(own % np.uint64(mixes) == 0, shared, own)
+        return mixed
+
+    monkeypatch.setattr(meshes, "_face_mix", mix)
+    surface = _surface(mesh, range(mesh.cell_count))
+    assert surface.triangles.tolist() == expected.triangles.tolist()
+    assert surface.triangle_cells.tolist() == expected.triangle_cells.tolist()
+
+
+def test_a_group_s_cells_and_those_outside_groups_are_sorted_each_one_once() -> None:
+    mesh = Mesh([[0, 0], [1, 0]], {CellType.LINE: [[0, 1]] * 5}, {"a": [3, 0, 3], "b": [1, 0]})
+    assert mesh.groups["a"].tolist() == [0, 3]
+    assert mesh.group_cells(["a", "b", "gone"]).tolist() == [0, 1, 3]
+    assert cells_outside(mesh, ["a", "b", "gone"]).tolist() == [2, 4]

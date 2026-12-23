@@ -6,9 +6,14 @@ renderer (`WebMeshRenderer`) and `meshes.js` keep it out of the fragments, which
 
 - **The core makes the surface.** `mesh_surfaces` in `core/_views/meshes.py` turns sets of
   cells into triangles, the faces' edges without the diagonals of split quads, and the line
-  cells. It keeps the faces that one cell of the set has, as VTK's `vtkDataSetSurfaceFilter`
-  does on Qt, and sorts two keys per face to find the shared ones (`np.unique` on rows took
-  three times as long). The renderer makes a part per shown group, then one for the other cells.
+  cells. It keeps the faces that one cell of the set has. To find them, it mixes each face's
+  points in one number and sorts these numbers. The mix only puts equal faces side by side:
+  their points are then compared, so the surface is exact whatever the mix. The renderer makes a
+  part per shown group, then one for the other cells. On a mesh of 714,000 tetrahedra that Gmsh
+  made, the whole takes 0.16 s, against 0.55 s with a sort of the faces by their points. The
+  code calls `np.unique` on no array of this size: from NumPy 2.3 on, `np.unique` uses a hash
+  table, and takes 20 times as long on 386,000 sorted integers as NumPy 2.0. A sort
+  (`_sorted_once`) or a mark per point replaces it.
 - **One face at each place of a 2D cell.** A MED mesh holds its 3D cells and the 2D cells of their
   skin. Two faces of the same points flicker: the graphics card draws one or the other at each
   pixel. `own_places` keeps the 2D cell, so that a group of faces keeps its color, and Qt calls it
