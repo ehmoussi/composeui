@@ -50,8 +50,7 @@ class ImageSaving(Widget):
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action == "save_image":
             return chartimage.is_available()  # matplotlib draws the image
-        # Textual asks a widget about its own bindings only
-        return super().check_action(action, parameters)  # pragma: no cover
+        return super().check_action(action, parameters)
 
     def action_save_image(self) -> None:
         filters = Filters(

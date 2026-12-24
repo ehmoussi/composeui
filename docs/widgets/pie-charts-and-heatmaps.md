@@ -101,7 +101,7 @@ pickups: cui.HeatmapView = cui.child(
   axes, without bounds: a log axis, a time axis, or bounds raise `ValueError`.
 - **Hover and clicks.** Qt and the web show the labels and the value of the cell under the
   pointer. A click on a cell emits its column and its row from `clicked`, as indexes of the
-  labels, for example to filter a table. Textual has no pointer.
+  labels, for example to filter a table. Textual does neither.
 - **What a study saves.** Nothing of a heatmap: its grid, its scale, its axes, and how it
   writes its values belong to the app.
 
@@ -115,5 +115,8 @@ which `region` holds (see [The part shown](chart-interactions.md#the-part-shown)
   moves what the heatmap shows, as its [toolbar](chart-interactions.md#the-toolbar) says. A double
   click zooms back out. The legend under the plot shows the cell under the pointer.
 - **Textual** draws each cell as colored characters, as large as the room allows, without zoom.
+  Each cell is at least one character. When the grid needs more room than it has, the cells scroll
+  with the arrow keys, Page Up, Page Down or the mouse wheel. The labels follow their rows and
+  columns, and the titles stay in place. A value or a label that an edge cuts is not written.
 - **The legend** of the colors is under the cells on each backend, as a `ColorLegendView` shows
   it.

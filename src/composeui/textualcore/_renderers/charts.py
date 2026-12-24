@@ -330,11 +330,11 @@ class HeatmapViewLike(ViewLike, Protocol):
 
 
 #: the rows a heatmap's cells take at least, with their labels and titles
-MIN_HEATMAP_ROWS = 4
+MIN_HEATMAP_ROWS = 5
 
 
 class TextualHeatmapRenderer(TextualWidgetRenderer[HeatmapViewLike, ComposeHeatmap]):
-    """Cells of colored characters: no pointer, so `clicked` never emits."""
+    """Cells of colored characters, which take no click: `clicked` never emits."""
 
     def __init__(self, view: HeatmapViewLike) -> None:
         super().__init__(view)
@@ -351,7 +351,7 @@ class TextualHeatmapRenderer(TextualWidgetRenderer[HeatmapViewLike, ComposeHeatm
                 "value_color": self._refresh_value_color,
                 "save_image_text": self._refresh_save_image_text,
                 "height": self._refresh_height,
-                # a terminal shows all the cells, and has no mouse: its keys do the rest
+                # a terminal has no zoom: the cells scroll, and its keys do the rest
                 **dict.fromkeys(("region", *_TOOLBAR_FIELDS), self._ignore),
             }
         )
