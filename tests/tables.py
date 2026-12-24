@@ -33,6 +33,7 @@ from composeui.core.view import (
     T,
     TableView,
     Tone,
+    ToolBar,
     TypedFormDialogView,
     child,
     define_view,
@@ -342,6 +343,49 @@ class MillionRowsMainView(MainView):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
         self.table.source = MillionSource()
+
+
+class MeasuresSource(MillionSource):
+    """Ten thousand rows, the scroll bar standing for each, whose values `measure` changes."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.size = 10_000
+        self.measured = 0
+
+    def measure(self, rows: int = 0) -> None:
+        """Give each row its next value, and add `rows` rows."""
+        self.measured += 1
+        self.size += rows
+        self.changed.emit()
+
+    @override
+    def cells(self, ids: Sequence[int], columns: Sequence[str]) -> dict[int, list[float]]:
+        return {row_id: [row_id, self.measured] for row_id in ids if row_id < self.size}
+
+
+@define_view
+class _MeasuresToolBar(ToolBar):
+    measure: ActionView = child(ActionView, text="Measure", shortcut="Ctrl+m")
+    add: ActionView = child(ActionView, text="Add rows", shortcut="Ctrl+a")
+    clear: ActionView = child(ActionView, text="Clear", shortcut="Ctrl+l")
+
+
+@define_view
+class MeasuresMainView(MainView):
+    """A large table whose data the actions of a toolbar change."""
+
+    toolbar: _MeasuresToolBar = child(_MeasuresToolBar)
+    table: SourceTableView = child(SourceTableView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        source = MeasuresSource()
+        self.table.source = source
+        self.toolbar.measure.triggered.connect(source.measure)
+        self.toolbar.add.triggered.connect(lambda: source.measure(rows=500))
+        self.toolbar.clear.triggered.connect(lambda: source.measure(rows=-source.size))
 
 
 @define_view

@@ -180,6 +180,7 @@ What each backend shows:
   - A cursor marks a row. The arrow keys, Page Up, Page Down, Home, and End move it.
   - Space selects the row of the cursor, and Shift+Space or Shift+click a range. Enter or
     a double click activates the row.
+  - When the rows change, the cursor keeps its position, or goes to the last row.
   - The header of the sorted column ends with ▲ or ▼.
   - The key `e` asks where to export the rows as CSV.
   - While a job orders the rows, Textual's loading indicator covers them.
@@ -187,7 +188,10 @@ What each backend shows:
   - Once the user stops scrolling, the page asks for the rows shown. Past 400,000 rows,
     the scroll bar keeps the height of 400,000 rows, and its position maps to a row by its
     ratio.
-  - Each header is a button, with `aria-sort`. A sort scrolls back to the top.
+  - Each header is a button, with `aria-sort`.
+  - A sort, a search, a filter or a new `source` scrolls back to the top. New data in the same
+    source, such as new `records`, keeps the scroll position. The keyboard's focus stays on the
+    header, or on the row at the same position.
   - A click or Enter on a row selects it (`aria-selected`, or `aria-current` for one row
     at most). A double click or Enter then activates it. The web selects no range.
   - The "Export CSV" link above the frame downloads the rows. The server streams them, a

@@ -163,13 +163,14 @@ left a state.
 - **An upload whose field is gone.** The app can replace a file field while its page is freed. The
   session keeps the field's upload until the page shows again, or until the session ends, as for
   a record that a list removed.
-- **The counts of rows are the view's.** A post names a row by its place in the rows of a version,
-  and `tables.js` keeps where the user scrolled for a version (see
-  [Tables on the web](web-backend.md#tables-on-the-web)). The rows can change while the page is
-  freed, with no renderer to count it. So the view counts the changes (`_rows_version`), as a
-  console counts the lines it showed (`_mark_shows`). The same rows have the same version after a
-  build, and the table goes back where the user scrolled it. Other rows never have an older version,
-  whose posts are refused.
+- **The counts of rows are the view's.** A post names a row by its place in the rows of a
+  version (`_rows_version`). `tables.js` keeps where the user scrolled a large table for one sort,
+  search, set of filters and source (`_asked_version`, see
+  [Tables on the web](web-backend.md#tables-on-the-web)). Both can change while the page is freed,
+  with no renderer to count them. So the view counts them, as a console counts the lines it showed
+  (`_mark_shows`). After a build, a large table with the same settings and source goes back where
+  the user scrolled it, also with new data. With fewer rows than those scrolled to, it shows the
+  last ones. Other rows never have an older version, whose posts are refused.
 - **A build that raises** leaves the page freed: its ids and the states kept wait for the next one.
 
 `test_an_example_s_pages_show_the_same_once_freed_and_built_again` compares each page of the

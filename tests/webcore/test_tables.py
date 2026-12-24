@@ -1627,6 +1627,116 @@ def test_a_large_table_s_header_sorts_by_its_column_from_the_top(
     assert refused.status_code == 400
 
 
+@pytest.mark.parametrize(
+    ("size", "first"),
+    [
+        (1_000_000, "482"),
+        (1_000_001, "482"),
+        (300, "202"),  # fewer rows: the last hundred
+        (50, "2"),
+    ],
+)
+def test_a_large_table_s_new_data_comes_back_where_the_user_scrolled(
+    million_views: list[MillionRowsMainView],
+    million_client: TestClient,
+    size: int,
+    first: str,
+) -> None:
+    page = million_client.get("/").text
+    (main_view,) = million_views
+    table = main_view.table
+    table_id = _widget_id(table.renderer)
+    source = table.source
+    assert isinstance(source, MillionSource)
+
+    def change_data() -> None:
+        source.size = size
+        source.changed.emit()
+
+    table.row_activated.connect(change_data)
+    url, version = f"/_composeui/widget/{table_id}", _version(page, f"{table_id}-rows")
+    million_client.post(url, data={"event": "scroll", "start": "500"})
+    response = million_client.post(
+        url, data={"event": "activate_row", "row": "500", "version": version}
+    )
+
+    assert _window(response.text, table_id)[0].get("aria-rowindex") == first
+    assert _find(response.text, f"{table_id}-frame") is None  # a scroll under way goes on
+    # a row clicked before the new data came is another row's position now
+    assert _version(response.text, f"{table_id}-rows") != version
+
+
+@pytest.mark.parametrize("asked", ["descending", "search", "filter", "source"])
+def test_a_large_table_s_new_order_asked_starts_from_its_first_row(
+    million_views: list[MillionRowsMainView], million_client: TestClient, asked: str
+) -> None:
+    million_client.get("/")
+    (main_view,) = million_views
+    table = main_view.table
+    table.filterable_columns = ["value"]
+    table.sort_column = "value"
+    page = million_client.get("/").text
+    table_id = _widget_id(table.renderer)
+
+    def ask() -> None:
+        if asked == "descending":
+            table.sort_descending = True
+        elif asked == "search":
+            table.search = "2"
+        elif asked == "filter":
+            table.filters = {"value": ">1"}
+        else:
+            table.source = MillionSource()
+
+    table.row_activated.connect(ask)
+    url, version = f"/_composeui/widget/{table_id}", _version(page, f"{table_id}-rows")
+    million_client.post(url, data={"event": "scroll", "start": "500"})
+    response = million_client.post(
+        url, data={"event": "activate_row", "row": "500", "version": version}
+    )
+
+    assert _window(response.text, table_id)[0].get("aria-rowindex") == "2"
+    # and the page forgets where it was scrolled
+    place = "data-virtual-scroll"
+    frames = [_element(text, f"{table_id}-frame") for text in (page, response.text)]
+    assert frames[0].attributes[place] != frames[1].attributes[place]
+
+
+def test_a_large_table_sorted_in_another_tab_answers_a_scroll_with_its_new_frame(
+    million_views: list[MillionRowsMainView], million_client: TestClient
+) -> None:
+    page = million_client.get("/").text
+    (main_view,) = million_views
+    table_id = _widget_id(main_view.table.renderer)
+    asked = _element(page, f"{table_id}-frame").attributes["data-virtual-scroll"]
+    assert asked is not None
+    url = f"/_composeui/widget/{table_id}"
+    million_client.post(url, data={"event": "sort", "column": "value"})  # the other tab
+
+    response = million_client.post(url, data={"event": "scroll", "start": "500", "asked": asked})
+    frame = _element(response.text, f"{table_id}-frame")
+    assert frame.attributes["data-virtual-scroll"] != asked
+    assert _window(response.text, table_id)[0].get("aria-rowindex") == "2"
+
+
+def test_a_large_table_scrolled_where_it_was_answers_only_a_page_without_its_rows(
+    million_views: list[MillionRowsMainView], million_client: TestClient
+) -> None:
+    million_client.get("/")
+    (main_view,) = million_views
+    table_id = _widget_id(main_view.table.renderer)
+
+    def scroll(drawn: str) -> str:
+        form = {"event": "scroll", "start": "500", "offset": "500", "drawn": drawn}
+        response: httpx.Response = million_client.post(f"/_composeui/widget/{table_id}", data=form)
+        return response.text
+
+    first = _window(scroll("0"), table_id)[0].get("aria-rowindex")
+    assert first is not None
+    assert scroll(str(int(first) - 2)) == ""  # the headers' row is the first, and counts from 1
+    assert _window(scroll("0"), table_id)[0].get("aria-rowindex") == first  # its answer was lost
+
+
 def test_a_large_table_s_row_selected_by_a_click_keeps_the_focus(
     million_views: list[MillionRowsMainView], million_client: TestClient
 ) -> None:
@@ -2400,9 +2510,9 @@ def test_a_table_built_again_refuses_an_index_of_the_rows_before(
     assert activated == ([1] if changed == "never" else [])
 
 
-@pytest.mark.parametrize("changed", [False, True])
-def test_a_large_table_built_again_shows_its_place_in_the_same_order_alone(
-    left_pages: tuple[WebSession, PipePage], *, changed: bool
+@pytest.mark.parametrize("change", ["none", "sort", "data", "fewer rows"])
+def test_a_large_table_built_again_shows_its_place_until_another_sort(
+    left_pages: tuple[WebSession, PipePage], change: str
 ) -> None:
     session, page = left_pages
     table = page.readings
@@ -2413,20 +2523,27 @@ def test_a_large_table_built_again_shows_its_place_in_the_same_order_alone(
     before = _element(session.page_html(), f"{table_id}-rows")
 
     _leave_for_long(session)
-    if changed:
+    source = table.source
+    assert isinstance(source, MillionSource)
+    if change == "sort":
         table.sort_by("value")
+    elif change != "none":
+        source.size = 300 if change == "fewer rows" else source.size
+        source.changed.emit()
     html = _show_pages(session, "pipe")
 
     after = _element(html, f"{table_id}-rows")
     version = before.attributes["data-version"]
     assert version is not None
-    assert (after.attributes["data-version"] == version) != changed
+    assert (after.attributes["data-version"] == version) == (change == "none")
+    # the page goes back where it was scrolled, except in another order
+    assert (after.attributes["data-asked"] == before.attributes["data-asked"]) == (change != "sort")
     # the rows that the page scrolled to, and the fillers' heights around them
-    assert (after.descendants == before.descendants) != changed
-    if changed:
-        assert _window(html, table_id)[0].get("aria-rowindex") == "2"
+    assert (after.descendants == before.descendants) == (change in ("none", "data"))
+    first = {"sort": "2", "fewer rows": "202"}.get(change, "499982")
+    assert _window(html, table_id)[0].get("aria-rowindex") == first
     session.handle_event(table_id, "activate_row", {"row": "500000", "version": version})
-    assert activated == ([] if changed else [500_000])
+    assert activated == ([500_000] if change == "none" else [])
 
 
 def test_a_row_s_menu_of_a_table_built_again_refuses_an_entry_of_an_older_list(

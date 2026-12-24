@@ -114,6 +114,12 @@ backends' modules included, can change in any release without an entry here.
   most of its points. On Qt, with 200,000 points, nothing was left of it. On the web, with 20,000
   points, only a few marks were left. Both now draw the whole line, and a gap takes its own room
   only. A gap narrower than a pixel does not show.
+- On the web, a `SourceTableView` stays where the user scrolled it when its data changes, such as
+  each new result of a study. It went back to the first row at each change. The keyboard's focus
+  stays too, on the header or on the row at the same position. A sort, a search, a filter or a new
+  `source` still starts from the first row.
+- On the web, a late answer of the server no longer shows older rows in a `SourceTableView` over
+  those of a later answer. A table scrolled again before its rows came no longer stays blank.
 
 ## [0.6.0] - 2026-12-23
 

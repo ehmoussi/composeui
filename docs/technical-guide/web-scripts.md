@@ -236,7 +236,7 @@ swaps that the scripts handle.
 - **A row opened from an older page.** A click selects its row before `tables.js` posts the
   row's opening, and a selection's callback can give the table new rows meanwhile. The row's
   index, or its position in a large table, then names another row. Each table's `<tbody>`
-  carries the version of its rows (`data-version`), which the renderer counts up with each new
+  carries the version of its rows (`data-version`), which the view counts up with each new
   `rows` or order, and the opening posts it. The server opens the row selected when the version
   posted is older: the selection follows its row. A double click posts the version that its
   first click saw. When that click's answer gives new rows before the second click, the second

@@ -1972,6 +1972,8 @@ class SourceTableViewLike(ViewLike, Protocol):
     _rows_version: int
 
     @property
+    def _asked_version(self) -> int: ...
+    @property
     def headers(self) -> list[str]: ...
     @property
     def column_names(self) -> list[str]: ...
@@ -2012,8 +2014,11 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
     (`aria-rowindex` of `aria-rowcount`). With `shows_row_numbers` False, the position is
     hidden (`sr-only`), out of the columns: it stays the row's header for screen readers.
 
-    A new order of the rows (a sort, a search, a filter, the source changed) swaps the
-    whole frame, scrolled to the top. A header is a button sorting by its column
+    A sort, a search, a filter or another source swaps the whole frame, scrolled to the top.
+    New data in the same source swaps the rows alone, the scroll position kept (`_reorder`).
+    The `<tbody>` holds the number of rows, which `tables.js` gives the `<table>`, and which
+    frame it goes in (`_order_asked`): another tab of the session, whose frame has the headers
+    of the order before, asks for the new one. A header is a button sorting by its column
     (`SourceTableView.sort_by`), keeping the focus as it comes back (`autofocus`). A click
     on a row, or Enter on it, selects it (`select_at`): only the rows come back, the row
     keeping the focus. A double click on a row, or Enter, then activates it (`activate_at`,
@@ -2042,6 +2047,8 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         #: the filler's height above the window, in rows' heights, where the page scrolled
         #: to; None: its rows scaled (`_scale`)
         self._before: float | None = None
+        #: the `_order_asked` of the frame that the page scrolled
+        self._place = self._order_asked
         #: the column whose header takes the focus as it comes back: the user sorted by it
         self._focused_header: str | None = None
         #: the position of the row that takes the focus as it comes back: the user selected it
@@ -2108,24 +2115,44 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         bar = super().kept_state()
         if bar is None and (self._start, self._before) == (0, None):
             return None
-        return bar, self._start, self._before, self._version
+        return bar, self._start, self._before, self._place
 
     @override
     def restore_state(self, state: Any) -> None:
-        bar, start, before, version = state
+        bar, start, before, place = state
         if bar is not None:
             super().restore_state(bar)
         # the page keeps where the user scrolled for the same order alone
-        if version == self._version:
+        if place == self._order_asked:
             self._start, self._before = start, before
+            self._keep_rows_in_window()
+
+    @property
+    def _order_asked(self) -> int:
+        """Get the number of the source, sort, search and filters shown: new data keeps it."""
+        return self._view._asked_version  # noqa: SLF001 (the view's count, for its renderers)
+
+    def _keep_rows_in_window(self) -> None:
+        """Draw the last window when the new data has fewer rows than those scrolled to."""
+        last_start = max(self._view.row_count - SOURCE_TABLE_WINDOW_ROWS, 0)
+        if self._start > last_start:
+            self._start, self._before = last_start, None
 
     def _mark_rows(self, _view: SourceTableViewLike, _rendered_object: str, _value: Any) -> None:
         self._mark_parts("rows")
 
     def _reorder(self, _view: SourceTableViewLike, _rendered_object: str, _value: Any) -> None:
-        """Show a new order of the rows from its first: the frame comes back to the top."""
-        self._start, self._before = 0, None
-        self._mark_parts("frame", "count")
+        """Show the rows from the first for a new source or settings; new data, where it was.
+
+        New data comes without the user, e.g. each second while a study runs: only the rows
+        come back, so that the frame stays, and a scroll under way goes on.
+        """
+        if self._place != self._order_asked:
+            self._start, self._before, self._place = 0, None, self._order_asked
+            self._mark_parts("frame", "count")
+        else:
+            self._keep_rows_in_window()
+            self._mark_parts("rows", "count")
 
     _parts_inside = MappingProxyType({**_BAR_PARTS_INSIDE, "frame": ("rows",)})
 
@@ -2214,8 +2241,13 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
 
         The page posts the row under the headers (`start`) and how far down the frame it
         is (`offset`, in rows' heights). The filler above the window gets the height that
-        keeps that row there, the frame's scroll position kept.
+        keeps that row there, the frame's scroll position kept. From a frame of an older sort,
+        search, filter or source (`asked`), it gets the new one back. The rows come back too
+        when the page draws others (`drawn`): it may have dropped a late answer.
         """
+        if form.get("asked", str(self._order_asked)) != str(self._order_asked):
+            self._mark_parts("frame", "count")
+            return
         shown = form.get("start", "")
         if not shown.isdigit():
             return
@@ -2226,7 +2258,8 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         except ValueError:
             offset = math.nan
         before = offset - (int(shown) - start) if math.isfinite(offset) else None
-        if (start, before) != (self._start, self._before):
+        is_drawn = form.get("drawn", str(start)) == str(start)
+        if (start, before) != (self._start, self._before) or not is_drawn:
             self._start, self._before = start, before
             self._mark_parts("rows")
 
@@ -2264,17 +2297,20 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         """Get the rows each row's height of the scroll bar stands for: 1 up to the cap."""
         return max(self._view.row_count / SOURCE_TABLE_SCROLLED_ROWS, 1.0)
 
-    def _header_html(self, name: str, header: str, *, is_focused: bool) -> Markup:
+    def _header_html(self, index: int, name: str, header: str, *, is_focused: bool) -> Markup:
         """Render a column's header: a button sorting by the column, its order after it."""
         view = self._view
         order = view.sort_descending if view.sort_column == name else None
         arrow = {None: "", False: " ▲", True: " ▼"}[order]
         return Html(
             '<th scope="col" aria-sort="{aria_sort}" class="p-0">'
-            '<button type="button" class="btn btn-ghost btn-sm w-full justify-start'
+            '<button type="button" id="{widget_id}-sort-{index}"'
+            ' class="btn btn-ghost btn-sm w-full justify-start'
             ' font-semibold"{post}{disabled}{autofocus}>'
             '{header}<span aria-hidden="true">{arrow}</span></button></th>'
         ).format(
+            widget_id=self.widget_id,
+            index=index,
             aria_sort=_ARIA_SORT[order],
             post=self._post({"event": "sort", "column": name}),
             disabled="" if self.is_enabled else " disabled",
@@ -2310,8 +2346,10 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
                 position + 2, selected, content
             )
         return Html(
-            '<tr class="h-9 cursor-pointer" tabindex="0" aria-rowindex="{index}"'
-            '{selected}{autofocus} data-window-row hx-post="/_composeui/widget/{widget_id}"'
+            # its id: htmx gives the focus back to the row at this position, new data shown
+            '<tr id="{widget_id}-row-{position}" class="h-9 cursor-pointer" tabindex="0"'
+            ' aria-rowindex="{index}"{selected}{autofocus} data-window-row'
+            ' hx-post="/_composeui/widget/{widget_id}"'
             """ hx-trigger="activate" hx-vals='{vals}'"""
             ' hx-swap="none"'
             # a double click, Enter, or a click then activates it (see `tables.js`)
@@ -2344,19 +2382,21 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         view = self._view
         focused, self._focused_header = self._focused_header, None
         head = Markup("").join(
-            self._header_html(name, header, is_focused=name == focused)
-            for name, header in zip(view.column_names, view.headers)
+            self._header_html(index, name, header, is_focused=name == focused)
+            for index, (name, header) in enumerate(zip(view.column_names, view.headers))
         )
         return Html(
             '<div id="{widget_id}-frame" class="max-h-[36rem] overflow-y-auto rounded-box'
             # rows swapped, one with the focus, would else move the scroll position: to the end
             ' border border-base-300" style="overflow-anchor: none{capped}" tabindex="0"'
-            " data-virtual-scroll data-enlarge-body{oob}>"
+            ' data-virtual-scroll="{place}" data-enlarge-body{oob}>'
             '<input type="hidden" name="offset" id="{widget_id}-offset" data-scroll-offset>'
+            '<input type="hidden" name="drawn" id="{widget_id}-drawn" data-scroll-drawn>'
             '<input type="hidden" name="start" data-scroll-start'
             ' hx-post="/_composeui/widget/{widget_id}" hx-trigger="scroll-window"'
-            ' hx-include="#{widget_id}-offset"'
-            """ hx-vals='{{"event": "scroll"}}' hx-swap="none" hx-sync="this:replace">"""
+            ' hx-include="#{widget_id}-offset, #{widget_id}-drawn"'
+            """ hx-vals='{{"event": "scroll", "asked": "{place}"}}' hx-swap="none"""
+            '" hx-sync="this:replace">'
             '<table class="table table-zebra table-sm" aria-rowcount="{row_count}">'
             '<thead class="sticky top-0 z-10 bg-base-100"><tr aria-rowindex="1"><td{number}></td>'
             "{head}</tr></thead>{rows_html}</table></div>"
@@ -2366,6 +2406,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             capped=Markup()
             if view.max_height is None
             else _CAP_JOIN + max_height_style(view.max_height),
+            place=self._order_asked,
             row_count=view.row_count + 1,
             number=Markup() if view.shows_row_numbers else Markup(' class="sr-only"'),
             head=head,
@@ -2401,9 +2442,14 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
                 after=self._filler_html(after, width),
             )
         return self._table_part(
-            Html('<tbody id="{}-rows" data-version="{}"{}>{}</tbody>').format(
+            Html(
+                '<tbody id="{}-rows" data-version="{}" data-asked="{}" data-row-count="{}"{}>'
+                "{}</tbody>"
+            ).format(
                 self.widget_id,
                 self._version,
+                self._order_asked,
+                view.row_count,
                 Markup(' hx-swap-oob="true"') if oob else Markup(),
                 body,
             ),

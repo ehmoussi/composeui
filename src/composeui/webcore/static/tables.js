@@ -222,7 +222,8 @@
   });
   /* a large table draws the rows around the view alone (see `WebSourceTableRenderer`): once
      the user stops scrolling its frame outside them, post the row under the headers and
-     how far down the rows it is, in rows' heights, which the frame's hidden fields take.
+     how far down the rows it is, in rows' heights, which the frame's hidden fields take,
+     with the first row drawn: the rows that the server sent last may never have come.
      A filler stands for its rows, scaled past the rows the scroll bar's height stands for:
      the row is where the scroll position falls among the rows each filler stands for.
      Scrolling doesn't bubble: captured. */
@@ -258,6 +259,8 @@
     }
     var offset = /** @type {HTMLInputElement} */ (frame.querySelector("[data-scroll-offset]"));
     offset.value = String(at / first.height);
+    var held = /** @type {HTMLInputElement} */ (frame.querySelector("[data-scroll-drawn]"));
+    held.value = String(drawn);
     var start = /** @type {HTMLInputElement} */ (frame.querySelector("[data-scroll-start]"));
     start.value = String(Math.min(Math.max(Math.floor(shown), 0), Math.max(count - 1, 0)));
     window.ComposeUI.dispatch(start, "scroll-window");
@@ -267,12 +270,13 @@
     clearTimeout(frame.windowTimer);
     frame.windowTimer = setTimeout(function () { fetchWindow(frame); }, WINDOW_SCROLL_MS);
   }
-  /* where the user scrolled each frame, by its id, and the version of the rows it showed: a
-     frame drawn again, such as when its page shows again, is at its top, and goes back
-     there. The rows in a new order start from the first. Kept for this tab while it loads the
-     page again, and for one session: another one's frames have the same ids. */
+  /* where the user scrolled each frame, by its id, and what the frame's `data-virtual-scroll`
+     held: a frame drawn again, such as when its page shows again, is at its top, and goes back
+     there. The server changes that value with the sort, the search, the filters or the source,
+     whose rows start from the first. Kept for this tab while it loads the page again, and for
+     one session: another one's frames have the same ids. */
   var SCROLLED_KEY = "cui-scrolled";
-  /** @type {{[id: string]: {version: string | undefined, top: number}}} */
+  /** @type {{[id: string]: {place: string | undefined, top: number}}} */
   var scrolled = {};
   var isLoaded = false;
   function loadScrolled() {
@@ -284,22 +288,24 @@
       }
     } catch (error) { /* no storage */ }
   }
-  /** @param {HTMLElement} frame @returns {string | undefined} */
-  function rowsVersion(frame) {
-    return /** @type {HTMLElement} */ (frame.querySelector("tbody")).dataset.version;
-  }
   document.addEventListener("scroll", function (event) {
     var target = event.target;
     if (!(target instanceof HTMLElement) || !("virtualScroll" in target.dataset)) return;
-    scrolled[target.id] = { version: rowsVersion(target), top: target.scrollTop };
+    scrolled[target.id] = { place: target.dataset.virtualScroll, top: target.scrollTop };
     fetchWindowSoon(target);
   }, true);
   /** @param {Element} root */
   function placeFrames(root) {
-    root.querySelectorAll("[data-virtual-scroll]").forEach(function (element) {
+    var frames = Array.from(root.querySelectorAll("[data-virtual-scroll]"));
+    if (root.matches("[data-virtual-scroll]")) frames.push(root);  // swapped alone
+    frames.forEach(function (element) {
       var frame = /** @type {HTMLElement} */ (element);
-      var place = scrolled[frame.id];
-      if (place !== undefined && place.version === rowsVersion(frame)) frame.scrollTop = place.top;
+      var kept = scrolled[frame.id];
+      if (kept !== undefined && kept.place === frame.dataset.virtualScroll) {
+        frame.scrollTop = kept.top;
+        // fewer rows since: not back there once there are more. A frame hidden has no scroll
+        if (frame.clientHeight > 0) kept.top = frame.scrollTop;
+      }
       fetchWindow(frame);  // the server may draw others, such as those of another tab
     });
   }
@@ -307,9 +313,21 @@
     var elt = event.detail.elt;
     if (!isLoaded) loadScrolled();  // the page's own first load
     placeFrames(elt);
-    /* the rows alone, which the server drew around where another tab of the session scrolled */
+    /* the rows alone, new ones or those around where another tab of the session scrolled. This
+       tab's frame can have the headers of an older sort, or a late answer brings the rows of
+       one: the page then asks for the frame, whichever of the two is the older */
     if (elt.matches("[data-virtual-scroll] tbody")) {
-      fetchWindowSoon(/** @type {HTMLElement} */ (elt.closest("[data-virtual-scroll]")));
+      var rows = /** @type {HTMLElement} */ (elt);
+      var frame = /** @type {HTMLElement} */ (rows.closest("[data-virtual-scroll]"));
+      var table = /** @type {Element} */ (rows.closest("table"));
+      table.setAttribute("aria-rowcount", String(Number(rows.dataset.rowCount) + 1));
+      if (rows.dataset.asked === frame.dataset.virtualScroll) {
+        fetchWindowSoon(frame);
+      } else {
+        var start = /** @type {Element} */ (frame.querySelector("[data-scroll-start]"));
+        start.setAttribute("hx-vals", '{"event": "scroll", "asked": ""}');  // no sort's number
+        window.ComposeUI.dispatch(start, "scroll-window");
+      }
     }
   });
   window.addEventListener("pagehide", function () {
