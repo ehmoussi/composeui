@@ -66,8 +66,10 @@ from composeui.core.view import (
     FormFileUploadView,
     FormInputView,
     FormLabel,
+    FormView,
     GridPosition,
     GridView,
+    GroupFormView,
     HeatmapGrid,
     HeatmapView,
     HorizontalView,
@@ -5068,6 +5070,70 @@ def test_a_narrow_grid_or_row_of_fields_alone_keeps_the_columns_that_fit(browser
         assert _box(days)["width"] == pytest.approx(low["width"], abs=2)
         assert high["x"] - (low["x"] + low["width"]) == pytest.approx(24, abs=1)
         assert not is_stacked("Name", "Find")
+
+
+@define_view
+class _FieldGroup(GroupFormView):
+    start: FormInputView = child(FormInputView, label="Begin")
+    skipped: FormInputView = child(FormInputView, label="Skipped", is_visible=False)
+    stop: FormInputView = child(FormInputView, label="Finish")
+
+
+@define_view
+class _FieldForm(FormView):
+    above: FormInputView = child(FormInputView, label="Above")
+    absent: FormInputView = child(FormInputView, label="Absent", is_visible=False)
+    below: FormInputView = child(FormInputView, label="Below")
+    last: FormInputView = child(FormInputView, label="Last")
+
+
+@define_view
+class _HiddenFieldRow(HorizontalView):
+    place: FormInputView = child(FormInputView, label="Place")
+    gone: FormInputView = child(FormInputView, label="Gone", is_visible=False)
+    locate: ButtonView = child(ButtonView, text="Locate")
+
+
+@define_view
+class _HiddenFieldsMainView(MainView):
+    form: _FieldForm = child(_FieldForm)
+    group: _FieldGroup = child(_FieldGroup)
+    row: _HiddenFieldRow = child(_HiddenFieldRow)
+
+
+def test_a_hidden_field_leaves_no_gap_until_it_is_shown(browser: Browser) -> None:
+    def build() -> _HiddenFieldsMainView:
+        main_view = _HiddenFieldsMainView()
+
+        def show_absent() -> None:
+            main_view.form.absent.is_visible = True
+
+        main_view.row.locate.clicked.connect(show_absent)
+        return main_view
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.set_viewport_size({"width": 500, "height": 900})
+        page.goto("/")
+        main = page.get_by_role("main")
+
+        def field(label: str) -> FloatRect:
+            return _box(main.get_by_label(label, exact=True))
+
+        locate = main.get_by_role("button", name="Locate")
+        assert field("Below")["y"] - field("Above")["y"] == pytest.approx(
+            field("Last")["y"] - field("Below")["y"], abs=1
+        )
+        assert field("Finish")["y"] == pytest.approx(field("Begin")["y"], abs=1)
+        # stacked in a narrow row, with the row's gap alone between them
+        place = field("Place")
+        assert _box(locate)["y"] - (place["y"] + place["height"]) == pytest.approx(24, abs=1)
+
+        # its fragment alone comes back: its row shows again
+        locate.click()
+        expect(main.get_by_label("Absent", exact=True)).to_be_visible()
+        assert field("Above")["y"] < field("Absent")["y"] < field("Below")["y"]
 
 
 def test_framed_rows_and_grids_reflow_with_the_space_inside_the_frame(browser: Browser) -> None:

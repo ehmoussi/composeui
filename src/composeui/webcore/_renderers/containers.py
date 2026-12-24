@@ -480,7 +480,8 @@ def _holds_only_fields(views: Iterable[View]) -> bool:
 
 #: a cell of a row whose views take shares of its width
 _CELL: Final = Html(
-    '<div class="{}has-[>[hidden]]:hidden @2xl:flex-(--share)" style="--share: {}">{}</div>'
+    '<div class="cui-cell {}has-[>[hidden]]:hidden @2xl:flex-(--share)" style="--share: {}">'
+    "{}</div>"
 )
 #: a cell of a view that fills a row that fills: as tall as the row, whatever its alignment,
 #: and some height when the row has little, or stacks on a narrow screen: the page scrolls then
@@ -519,7 +520,8 @@ class WebHorizontalRenderer(_WebLayoutRenderer[HorizontalView]):
             # container query would measure them as 0 wide
             cells = Markup("").join(
                 Html(
-                    '<div class="min-w-0 max-w-full has-[>[hidden]]:hidden" style="flex: none">'
+                    '<div class="cui-cell min-w-0 max-w-full has-[>[hidden]]:hidden"'
+                    ' style="flex: none">'
                     "{}</div>"
                 ).format(_view_html(view))
                 for view, _ in stretched_views
@@ -1121,7 +1123,7 @@ class WebGridRenderer(_WebLayoutRenderer[GridView]):
         column_count = self._view.column_count
         cells = Markup("").join(
             Html(
-                '<div class="{whole_line}min-w-0 has-[>[hidden]]:hidden'
+                '<div class="cui-cell {whole_line}min-w-0 has-[>[hidden]]:hidden'
                 ' @2xl:[grid-area:var(--area)]"'
                 ' style="--area: {value} / {value2} / span {row_span} / span {column_span}">'
                 "{to_html}</div>"
