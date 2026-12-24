@@ -900,9 +900,10 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
         view = self._view
         return Html('<span id="{}-name"{} aria-live="polite"{}>{}</span>').format(
             self.widget_id,
-            Markup(' class="col-start-2 min-w-0 text-sm text-base-content/70"')
+            # a long name without a space breaks anywhere, rather than widen a phone's page
+            Markup(' class="col-start-2 min-w-0 text-sm wrap-anywhere text-base-content/70"')
             if view.drop_area
-            else Markup(' class="ms-2 empty:ms-0"'),
+            else Markup(' class="ms-2 min-w-0 wrap-anywhere empty:ms-0"'),
             Markup(' hx-swap-oob="true"') if oob else Markup(),
             upload_summary(view) if view.files or not view.drop_area else "",
         )
@@ -917,7 +918,7 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
         types = ",".join(self.file_types)
         return Html(
             '<div {root_attributes}{row_attributes} role="group"{area_attributes}>{area_texts}'
-            '<button type="button" class="btn{browse_classes}" data-file-browse{disabled}>'
+            '<button type="button" class="btn{browse_classes} shrink-0" data-file-browse{disabled}>'
             "{browse}</button>"
             # emptied once sent: picking the same file again is a change too. Hidden by its
             # attribute, as the other file inputs: the browser hides it without the page's
@@ -926,7 +927,7 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
             ' aria-hidden="true" hx-post="/_composeui/widget/{widget_id}/file"'
             ' hx-encoding="multipart/form-data" hx-trigger="change" hx-swap="none"'
             ' data-clear-after-post data-uploading-text="{uploading}" autocomplete="off"{disabled}>'
-            "{name}</div>"
+            "{name_beside}</div>"
         ).format(
             root_attributes=self._root_attributes(oob=oob),
             row_attributes=self._row_attributes(),
@@ -934,29 +935,28 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
             area_texts=self._area_texts(),
             disabled=disabled,
             browse=self._view.browse_text,
-            # in a drop area, at its end, beside its texts and the file's name
-            browse_classes=" btn-soft col-start-3 row-span-3 row-start-1"
-            if self._view.drop_area
-            else "",
+            # in a drop area, at its end, beside its texts and the file's name, or on a line of
+            # its own under them, as wide as the area
+            browse_classes=" grow btn-soft" if self._view.drop_area else "",
             multiple=Markup(" multiple") if self._view.multiple else "",
             accept=Html(' accept="{}"').format(types) if types else "",
             widget_id=self.widget_id,
             uploading=self._view.uploading_text,
-            name=self._name_html(),
+            name_beside="" if self._view.drop_area else self._name_html(),
         )
 
     def _area_attributes(self) -> Markup:
         """Get the root's class: a row, or with `drop_area` the area, marked for the script."""
         if not self._view.drop_area:
             return Markup(' class="flex items-center"')
-        # a row: the icon, the texts and the file's name in a column, the button at the end
+        # a row: the texts, then the button at the end, or under them when they lack room
         return Markup(
-            ' data-drop-area class="grid grid-cols-[auto_1fr_auto] items-center gap-x-3.5'
-            ' gap-y-0.5 rounded-box border border-dashed border-base-300 px-4 py-3.5"'
+            ' data-drop-area class="flex flex-wrap items-center gap-x-3.5 gap-y-2.5'
+            ' rounded-box border border-dashed border-base-300 px-4 py-3.5"'
         )
 
     def _area_texts(self) -> Markup:
-        """Get the icon and texts before the button, with `drop_area`: `drop_text`, the hint."""
+        """Get what is before the button, with `drop_area`: the icon, the texts, the file's name."""
         view = self._view
         if not view.drop_area:
             return Markup()
@@ -967,10 +967,13 @@ class WebFileUploadRenderer(WebRenderer[FileUploadViewLike]):
             if view.drop_hint_text
             else Markup()
         )
+        # they take all the width that the button leaves (`grow-999`)
         return Html(
+            '<div class="grid min-w-0 grow-999 basis-48 grid-cols-[auto_1fr] items-center'
+            ' gap-x-3.5 gap-y-0.5">'
             '<span class="row-span-3 row-start-1 text-base-content/55">{}</span>'
-            '<span class="col-start-2 row-start-1 min-w-0 font-medium">{}</span>{}'
-        ).format(_icon("upload", "size-8"), view.drop_text, hint)
+            '<span class="col-start-2 row-start-1 min-w-0 font-medium">{}</span>{}{}</div>'
+        ).format(_icon("upload", "size-8"), view.drop_text, hint, self._name_html())
 
     @property
     def upload_view(self) -> FileUploadViewLike:

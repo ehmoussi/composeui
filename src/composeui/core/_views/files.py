@@ -350,7 +350,7 @@ class FileUploadMixin:
     #: `MAX_DROP_ENTRIES` files and folders; a file of another type refuses the drop, as do a
     #: folder that can't be read and more than one file without `multiple`
     drop_area: bool = attrs.field(default=False, metadata={OMIT: True})
-    #: the area's text, above the button, with `drop_area`
+    #: the area's text, before the button, with `drop_area`
     drop_text: str = attrs.field(default=T("Drop files here"), metadata={UI_TEXT: True})
     #: shown below `drop_text`, such as the types the area takes; nothing while empty
     drop_hint_text: str = attrs.field(default="", metadata={UI_TEXT: True})

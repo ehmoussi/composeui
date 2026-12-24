@@ -113,8 +113,9 @@ What each backend does:
 
 Set `drop_area=True` to show the view as an area that takes the files the user drops on it, with
 the button inside. Use it for the first step of a task, such as the files of a new study. On the
-web, the area is a row: an icon, its texts, and the button at its end. Its texts already say what
-to drop, so it shows no `empty_text`, only the files' names once it holds some.
+web, the area is a row: an icon, its texts, and the button at its end, or under the texts in a
+narrow area, such as on a phone. Its texts already say what to drop, so it shows no `empty_text`,
+only the files' names once it holds some.
 
 ![An outlined upload area contains a Choose files button](../images/guide/file-drop-area-web.png)
 

@@ -98,7 +98,7 @@ def test_a_drop_area_shows_its_icon_and_the_files_name_only_once_it_holds_files(
 
     _pick_file(session, field.widget_id, "roads.shp", b"1")
     element = _element(field.to_html(), field.widget_id)
-    assert element.text.endswith("Choose a fileroads.shp")
+    assert element.text.endswith("or their folderroads.shpChoose a file")
 
 
 def test_a_file_upload_holds_its_file_until_the_next_one_or_the_session_s_end() -> None:
