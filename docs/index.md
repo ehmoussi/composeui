@@ -62,7 +62,9 @@ The [heat sink study](examples-guide.md#heat-sink-study) example is one set of v
      [Dashboards from a dataframe](user-guide/dashboards.md), then
      [Tables](widgets/tables.md) and [Charts](widgets/charts.md).
    - **You have a solver or a computation to run.** Read
-     [Run an external program](user-guide/threads.md#run-an-external-program), then
+     [Run an external program](user-guide/threads.md#run-an-external-program) for a program, or
+     [Call a function in another process](user-guide/threads.md#call-a-function-in-another-process)
+     for a Python function, then
      [Charts](widgets/charts.md) and [Meshes](widgets/meshes.md). The
      [heat sink study](examples-guide.md#heat-sink-study) is a complete app of this kind, the
      [heat sink solver](examples-guide.md#heat-sink-solver) follows an existing program, and the

@@ -219,6 +219,47 @@ its inputs:
 
 `tests/test_reactivity.py` tests each of these rules.
 
+## Functions in another process
+
+`Job.call_in_process` calls a Python function in a process that belongs to the job.
+`core/_functionprocess.py` holds the app's side, and `core/_functionworker.py` what the process
+runs.
+
+- **Not `ProcessPoolExecutor`.** Stopping one of its processes breaks the pool: the computations of
+  the other sessions fail too. Its processes run the app's main file again, and so import ComposeUI,
+  about 20 MB more each. Under `composeui run`, they run `composeui.cli` instead, and don't find the
+  functions of the app's file.
+- **A process per job.** The first call starts it. `Jobs._work` ends it with the job's
+  thread, and `_Run` of `core/shared.py` with a shared load. So no state goes from a job to
+  another, a reload needs nothing, and the memory comes back. It is
+  registered in `_RUNNING` with the programs of `run_program`, and stops as they do.
+- **The standard library only.** The worker's file runs by its path, as importing it by its name
+  would import ComposeUI. `sys.path` is set to the app's before any import: the worker finds the
+  modules that the app finds, and the current folder, which `python -c` adds, can't replace a module
+  of the standard library.
+- **Frames on the pipes.** A call, or the kind of an answer, or its content, is a frame: its size,
+  then its bytes. A line, `READY`, comes before the first frame: the app skips what Python's start
+  printed before it. The worker keeps copies of the two pipes, then gives the functions an empty
+  input and sends what they print to the errors. A thread of the app prints it: on Textual, a
+  process that writes to the terminal would write over the app.
+- **A call that has no answer ends the process.** After a cancel or an error of `on_progress`,
+  `FunctionProcess.is_calling` stays true: an answer could still come, and the next call would take
+  it for its own. An exception of the function is an answer: the process goes on.
+- **The process that dies.** The end of the pipe says it. A process that the function forked can
+  hold the pipe open: a call that waits also looks at whether its process still runs.
+- **A call is sent by a thread.** Large arguments fill the pipe until the process reads them. The
+  job's thread looks meanwhile at whether the job was canceled.
+- **Large data is held once.** Each side drops the bytes of a call or of an answer as soon as it
+  has read or sent them. The app reads 16 answers ahead at most (`_MOST_ANSWERS`): then the pipe
+  fills, and the function waits at its next `yield`. `FunctionProcess.close` empties the queue, as
+  the thread that reads the answers could wait for room in it.
+- **The app that dies.** The worker reads its calls in a thread. When the pipe closes during a call,
+  the app is gone, and the process exits, once the function lets another Python thread run. On Linux
+  and macOS, it stops its group first, with the programs that the function started. When it closes
+  between two calls, the process ends normally, with its `atexit` functions.
+
+`tests/test_job_function.py` tests the life of the process, its answers and its stops.
+
 ## Shared data
 
 `composeui.core.shared` loads a value once per process for the jobs of every session
@@ -309,7 +350,7 @@ rule: the service's thread is the main thread of its jobs, as a toolkit's is for
   function's end starts are dropped without a signal, as their callbacks would start others. A
   setup that fails doesn't wait, so that its next try comes on time: the service's thread waits
   for those jobs, and the jobs that the function's end started, as it ends. The thread waits
-  without a limit. The limit is in `_stop`: it gives the runs 5 seconds, stops the programs that
+  without a limit. The limit is in `_stop`: it gives the runs 5 seconds, stops the processes that
   jobs still run, then gives 1 second more. For a thread still alive, `_stop` logs one of two
   warnings: the service's jobs still run (`_Run.waits_for_jobs`), or the service doesn't stop. It
   leaves the thread, a daemon.

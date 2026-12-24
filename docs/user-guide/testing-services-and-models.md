@@ -86,7 +86,7 @@ def test_the_station_gives_a_temperature() -> None:
   their jobs end, then their function goes on after its `yield`. After the block, no job of a
   service still runs, unless the log says so. For example, a job in a command that the test
   replaces with a fake has ended before the test removes the fake. The block waits about 5
-  seconds for the services, then stops the programs that jobs still run, and waits 1 second
+  seconds for the services, then stops the processes that jobs still run, and waits 1 second
   more. It logs a service that doesn't end in time, or whose jobs still run: its thread and
   theirs go on.
 - **A service that failed.** At its end, the block raises one `ServiceError` that names each

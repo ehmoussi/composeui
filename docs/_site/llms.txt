@@ -19,7 +19,7 @@
 - [Reactive methods](https://ehmoussi.github.io/composeui/user-guide/reactive-methods.html): view methods that run again when a view field they read changes, with slow work in a task
 - [Dashboards from a dataframe](https://ehmoussi.github.io/composeui/user-guide/dashboards.html): a dashboard's main view, a tutorial of a first dashboard, filters of a frame's columns, counts for a bar chart, a frame in a table, a user's CSV or Parquet file, and a frame's download
 - [The main view](https://ehmoussi.github.io/composeui/user-guide/main-view.html): the main view's settings, its status bar and the zones that stay in it, notifications and system notifications, the app's icon, command-line options of the app's own, the File menu and `PickFileAction`
-- [Running work in threads](https://ehmoussi.github.io/composeui/user-guide/threads.html): jobs or tasks, jobs, their progress and failures, external programs, a limit on the jobs that run at once, and how jobs behave
+- [Running work in threads](https://ehmoussi.github.io/composeui/user-guide/threads.html): jobs or tasks, jobs, their progress and failures, external programs, Python functions called in another process, a limit on the jobs that run at once, and how jobs behave
 - [Tasks](https://ehmoussi.github.io/composeui/user-guide/tasks.html): reusable loading tasks, a task of another view, runs that follow the latest input, a task's state, views disabled while it runs, a question before a calculation is stopped, and tasks that repeat with a backoff after errors
 - [Data and services shared by the sessions](https://ehmoussi.github.io/composeui/user-guide/shared-by-sessions.html): data loaded once and shared by the sessions, and services that start and stop with the app
 - [Saving and loading state](https://ehmoussi.github.io/composeui/user-guide/saving-and-loading-state.html): what a study holds and leaves out, what a session keeps, the `loaded` and `session_restored` signals, a main view with arguments, unsaved changes, autosave, versions of the state
@@ -79,7 +79,7 @@
 ## Contributing
 
 - [Technical guide](https://ehmoussi.github.io/composeui/technical-guide.html): index of the pages below
-- [Architecture](https://ehmoussi.github.io/composeui/technical-guide/architecture.html): project layout, the registry, views and renderers, signals, reactive methods, shared data, services, and view state
+- [Architecture](https://ehmoussi.github.io/composeui/technical-guide/architecture.html): project layout, the registry, views and renderers, signals, reactive methods, functions in another process, shared data, services, and view state
 - [Design of the web backend](https://ehmoussi.github.io/composeui/technical-guide/web-backend.html): requests, page updates, tables, widget ids, and web tests
 - [Sessions on the web](https://ehmoussi.github.io/composeui/technical-guide/web-sessions.html): the order of a page's posts, sessions, reloaded pages, cookies, the user and Log out, and sessions on disk
 - [The page's scripts](https://ehmoussi.github.io/composeui/technical-guide/web-scripts.html): how the scripts load, the charts, maps, the text editor, notifications, listeners, tables, and types

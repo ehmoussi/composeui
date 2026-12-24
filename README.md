@@ -148,8 +148,11 @@ to other users, read [Deploying](https://ehmoussi.github.io/composeui/deploying.
      then [Tables](https://ehmoussi.github.io/composeui/widgets/tables.html) and
      [Charts](https://ehmoussi.github.io/composeui/widgets/charts.html).
    - **You have a solver or a computation to run.** Read
-     [Run an external program](https://ehmoussi.github.io/composeui/user-guide/threads.html#run-an-external-program),
-     then [Charts](https://ehmoussi.github.io/composeui/widgets/charts.html) and
+     [Run an external program](https://ehmoussi.github.io/composeui/user-guide/threads.html#run-an-external-program)
+     for a program, or
+     [Call a function in another process](https://ehmoussi.github.io/composeui/user-guide/threads.html#call-a-function-in-another-process)
+     for a Python function, then
+     [Charts](https://ehmoussi.github.io/composeui/widgets/charts.html) and
      [Meshes](https://ehmoussi.github.io/composeui/widgets/meshes.html). The
      [heat sink study](https://ehmoussi.github.io/composeui/examples-guide.html#heat-sink-study)
      is a complete app of this kind, the

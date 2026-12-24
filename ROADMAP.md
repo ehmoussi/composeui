@@ -106,6 +106,10 @@ What an app needs to follow work that runs outside it, such as a solver or a clu
 - **Programs that outlive the app** (To research). A `Job.run_program` variant whose program
   keeps running after the app closes, found again by its stored identity when the study opens.
   Only if a local-solver app, such as Code_Aster Studio, needs it.
+- **Memory shared by the processes of `Job.call_in_process`** (When needed). On Linux, one process
+  that imports the computation's module once, then forks for each job. Ten jobs with NumPy took
+  53 MB instead of 192 MB in a prototype. First find how a library that starts threads as it is
+  imported, such as Polars, behaves in the fork.
 
 ## An LLM assistant
 
@@ -345,6 +349,8 @@ Not on Textual.
 
 - **Packaged apps** (Next). A tested PyInstaller recipe for Qt, built and started in CI on
   Linux, Windows and macOS, and a section on Textual apps installed as commands.
+  Make `Job.call_in_process` work there: today it raises `RuntimeError`, as a packaged app has no
+  Python to start.
 - **A desktop web backend** (Next). The web renderers in a native window through pywebview,
   with a local server that only the window can reach.
 - **Recent folders** (Next). The picker of the server's files opens at the last folder, with a
@@ -357,8 +363,9 @@ Not on Textual.
 - **Reload keeps the widgets' state** (Next). Scroll positions, column widths and focus survive
   a reload on Qt. First, measure the memory that each reload keeps.
 - **Textual reload in place** (When needed). After the Qt reload keeps its widgets' state.
-- **Stopping a program's children on Windows** (Later). `Job.run_program` stops only the
-  program that it started: the programs that this one started go on. A Windows job object stops
+- **Stopping a program's children on Windows** (Later). `Job.run_program` and
+  `Job.call_in_process` stop only the process that they started: the programs that this one
+  started go on. A Windows job object stops
   them all.
 - **PyQt6** (When needed). When an existing PyQt6 app wants to use ComposeUI.
 
