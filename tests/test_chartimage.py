@@ -99,9 +99,38 @@ def test_the_title_and_log_axes_are_drawn_when_asked() -> None:
 
     assert axes.get_title() == "Decay"
     assert (axes.get_xscale(), axes.get_yscale()) == ("log", "log")
-    (line,) = axes.get_lines()
+    line, dots = axes.get_lines()
     assert list(np.asarray(line.get_xdata())) == [1, 10, 100]  # no x of 0 on a log axis
     assert math.isnan(np.asarray(line.get_ydata())[1])  # no y of -1 either: a gap
+    # alone on each side of it, which the line can't show: dots in its color, not in the legend
+    assert (dots.get_marker(), dots.get_linestyle()) == ("o", "None")
+    assert dots.get_color() == line.get_color()
+    assert np.asarray(dots.get_xydata()).tolist() == [[1, 1000], [100, 10]]
+    legend = axes.get_legend()
+    assert legend is not None
+    assert [text.get_text() for text in legend.get_texts()] == ["Activity"]
+
+
+@pytest.mark.parametrize(
+    ("y", "step", "dots"),
+    [
+        ([], False, []),
+        ([5], False, [[0, 5]]),
+        ([5, 6], False, []),
+        ([1, math.nan, 3, math.inf, 5, 6], False, [[0, 1], [2, 3]]),
+        ([1, 2, math.nan, math.nan, 5], False, [[4, 5]]),
+        ([1, math.nan, 5], True, [[2, 5]]),  # 1 is held until the next x
+    ],
+)
+def test_a_line_s_points_without_a_point_next_to_them_are_dots(
+    y: list[float], step: bool, dots: list[list[float]]
+) -> None:
+    chart = ChartView(series=[Series.line("Run", range(len(y)), y, step=step)])
+
+    (axes,) = chart_figure(chart).axes
+
+    _line, *others = axes.get_lines()
+    assert [place for other in others for place in np.asarray(other.get_xydata()).tolist()] == dots
 
 
 def test_a_bar_chart_draws_a_group_of_bars_per_category() -> None:

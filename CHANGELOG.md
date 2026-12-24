@@ -74,6 +74,9 @@ backends' modules included, can change in any release without an entry here.
   web answered with an HTTP error 500, Textual ended the app, and Qt kept the old value. Such a
   field also takes a NumPy array, which raised `ValueError`. The error stays for a child view
   replaced by another one, and its message now says what to do.
+- A line of a `ChartView` did not show a point without a point next to it, such as the only
+  computation done among failed ones, or the only point of a line. Qt, the web and report images now
+  show it as a dot, as Textual did.
 - A long line of a `ChartView` with many small gaps, such as a missing value every 10 points, lost
   most of its points. On Qt, with 200,000 points, nothing was left of it. On the web, with 20,000
   points, only a few marks were left. Both now draw the whole line, and a gap takes its own room

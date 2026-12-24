@@ -115,7 +115,10 @@
         options.gaps = function (chart, seriesIndex) {
           return drawnGaps(chart, seriesIndex, series.step ? uPlot.pxRatio : 0);
         };
-        options.points = { show: false };
+        // its points that the line can't show alone, as dots without a ring
+        options.points = {
+          show: false, size: LONE_DOT, fill: color, width: 0, filter: lonePoints,
+        };
         // each value held until the next point; its fill, a step area
         if (series.step) {
           var stepped = /** @type {uPlot.Series.SteppedPathBuilderFactory} */ (uPlot.paths.stepped);
@@ -968,6 +971,33 @@
     });
     return gaps;
   }
+  /* the points of a line that it can't show, as dots: the last one of each run of points narrower
+     than a pixel between two gaps that show (see `drawnGaps`), such as a point alone. By the
+     pixels, not by the points: a small gap on each side of a point leaves the line whole */
+  /** @param {uPlot} chart @param {number} seriesIndex @returns {number[] | null} */
+  function lonePoints(chart, seriesIndex) {
+    var ys = /** @type {(number | null | undefined)[]} */ (chart.data[seriesIndex]);
+    /** @type {number[]} */
+    var lone = [];
+    var first = -1;
+    var last = -1;
+    var isInGap = false;
+    function endRun() {
+      if (first >= 0 && !areApart(chart, first, last)) lone.push(last);
+    }
+    ys.forEach(function (y, index) {
+      if (y === null) isInGap = true;
+      if (y === null || y === undefined) return;
+      if (first < 0 || (isInGap && areApart(chart, last, index))) {
+        endRun();
+        first = index;
+      }
+      last = index;
+      isInGap = false;
+    });
+    endRun();
+    return lone.length > 0 ? lone : null;
+  }
   /* a line's dash pattern, by its style, in CSS pixels: a series' or a reference line's */
   /** @type {Record<LineStyleName, number[]>} */
   var LINE_DASHES = { solid: [], dashed: [6, 4], dotted: [2, 3], dash_dot: [6, 3, 2, 3] };
@@ -1502,8 +1532,10 @@
       if (spec.horizontal && index === 0) return;
       axis.size = index === 0 || spec.horizontal ? 60 : 90;
     });
-    options.series.slice(1).forEach(function (series) {
+    options.series.slice(1).forEach(function (series, index) {
       var points = /** @type {uPlot.Series.Points} */ (series.points);
+      var isLine = /** @type {ChartSeriesSpec} */ (spec.series[index]).kind === "line";
+      if (isLine) points.size = 1.75 * LONE_DOT;  // as the dots of a scatter series
       if (points.show) points.size = 14;
       else if (series.paths === undefined) series.width = 3;
     });
@@ -1574,6 +1606,8 @@
   var WHOLE = { x: null, y: null, y2: null };
   /* a drag past this many pixels across both axes selects a rectangle, else along one */
   var FLAT_DRAG = 20;
+  /* a line's lone point, a dot as wide as three times its line, in CSS pixels */
+  var LONE_DOT = 6;
   /** @param {uPlot} chart */
   function placeOf(chart) {
     return /** @type {ChartPlace} */ (places.get(chart));
