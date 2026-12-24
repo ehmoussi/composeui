@@ -61,7 +61,9 @@ def _series_dashes(curve: LineSeries, index: int) -> dict[str, Any]:
     """Get the dashes of a line series' pen: its style's, else past the palette, dashed."""
     if curve.style is not None:
         return {"style": pen_style(curve.style)}
-    return {"dash": [6, 4]} if is_dashed(index) else {}
+    # in the pen's widths, 2 pixels: the web's 6 and 4 pixels. The mark in the legend, 20 pixels
+    # wide, holds two dashes: with one, it looks like a line without any
+    return {"dash": [3, 2]} if is_dashed(index) else {}
 
 
 def _format(value: float, unit: str, *, is_whole: bool = False) -> str:

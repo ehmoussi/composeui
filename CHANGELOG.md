@@ -91,6 +91,8 @@ backends' modules included, can change in any release without an entry here.
 - On the web, the PNG that the page draws without matplotlib names every series of a `ChartView`.
   Its legend had one row, which cut the names past about ten series. It now takes the rows that it
   needs, and the image is taller for them.
+- On Qt, the legend of a `ChartView` shows the dashes of a line past the eighth series. Its mark
+  held one dash, which looked like a line without any. The dashes are now as short as the web's.
 - A line of a `ChartView` did not show a point without a point next to it, such as the only
   computation done among failed ones, or the only point of a line. Qt, the web and report images now
   show it as a dot, as Textual did.
