@@ -63,6 +63,7 @@ from composeui.core.view import (
     ExpanderView,
     FieldLocation,
     FloatInputView,
+    FloatSliderView,
     FormDateRangeInputView,
     FormFileUploadView,
     FormInputView,
@@ -89,11 +90,13 @@ from composeui.core.view import (
     OtherCells,
     PageView,
     PageWidth,
+    RangeSliderView,
     Router,
     Scale,
     SelectionMode,
     Series,
     SidebarView,
+    SliderView,
     StreamContent,
     TableView,
     TextAreaView,
@@ -8053,6 +8056,196 @@ def test_a_character_being_composed_is_posted_after_a_pause_or_once_it_is_done(
         with _posted(page):
             page.clock.run_for(1)
         assert texts == ["ni", "\u4f60"]
+
+
+@define_view
+class _MovedMainView(MainView):
+    """A slider and a range slider, and a button that uses their values."""
+
+    count: SliderView = child(SliderView, maximum=20)
+    hours: RangeSliderView = child(RangeSliderView, maximum=23, value=(8, 18))
+    use: ButtonView = child(ButtonView, text="Use")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.heard: list[object] = []
+        self.count.value_changed.connect(self.heard.append)
+        self.hours.value_changed.connect(self.heard.append)
+        self.use.clicked.connect(
+            lambda: self.heard.append(("used", self.count.value, self.hours.value))
+        )
+
+
+@pytest.mark.parametrize(
+    ("position", "heard"),
+    [
+        (0, [1, 3, ("used", 3, (8, 18))]),
+        (1, [(9, 18), (11, 18), ("used", 0, (11, 18))]),
+        (2, [(8, 19), (8, 21), ("used", 0, (8, 21))]),
+    ],
+)
+def test_a_click_sees_the_slider_moved_while_an_older_move_waits_for_its_answer(
+    browser: Browser, position: int, heard: list[object]
+) -> None:
+    main_view = _MovedMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        posts = _HeldPosts(page)
+        slider = page.get_by_role("slider").nth(position)
+        slider.press("ArrowRight")
+        posts.expect_count(1)
+
+        slider.press("ArrowRight")  # one post at a time, whatever the keys
+        slider.press("ArrowRight")
+        page.get_by_role("button", name="Use").click()
+        posts.expect_count(3)  # the last value, then the click
+        for _ in range(3):
+            posts.let_go()
+
+        assert main_view.heard == heard
+
+
+def test_a_slider_dragged_posts_once_its_handle_rests_then_at_once_on_release(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_MovedMainView).create_starlette_app()
+    with _serve(app) as url, _paused_page(browser, url) as (page, values):
+        track = _box(page.get_by_role("slider").first)
+        middle = track["y"] + track["height"] / 2
+
+        def drag_to(part: float) -> None:
+            page.mouse.move(track["x"] + track["width"] * part, middle)
+
+        drag_to(0.25)
+        page.mouse.down()
+        page.clock.run_for(100)  # shorter than the pause
+        drag_to(0.5)
+        page.clock.run_for(100)
+        with _posted(page):
+            page.clock.run_for(50)
+        drag_to(1)
+        with _posted(page):
+            page.mouse.up()
+            page.clock.run_for(1)
+
+        assert values == ["10", "20"]
+
+
+@define_view
+class _RatioSection(ExpanderView):
+    ratio: FloatSliderView = child(FloatSliderView, maximum=5.0, step=0.5, value=2.5)
+
+
+@define_view
+class _RatioMainView(MainView):
+    """A decimal slider in a section whose title shows its value, and a button that uses it."""
+
+    section: _RatioSection = child(_RatioSection, title="No move", is_expanded=True)
+    use: ButtonView = child(ButtonView, text="Use")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.used: list[float] = []
+        ratio = self.section.ratio
+        ratio.value_changed.connect(lambda value: setattr(self.section, "title", f"At {value}"))
+        self.use.clicked.connect(lambda: self.used.append(ratio.value))
+
+
+def test_a_decimal_slider_on_a_whole_value_posts_it_once(browser: Browser) -> None:
+    main_view = _RatioMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        posts = _HeldPosts(page)
+        page.get_by_role("slider").press("ArrowRight")
+        posts.expect_count(1)
+        posts.let_go()  # the answer brings the slider with "3.0", which the browser reads as "3"
+        expect(page.get_by_text("At 3.0", exact=True)).to_be_visible()
+
+        page.get_by_role("button", name="Use").click()
+        posts.expect_count(1)
+        posts.let_go()
+        assert main_view.used == [3.0]  # the click's post, not the value again
+
+
+@define_view
+class _MovedSection(ExpanderView):
+    count: SliderView = child(SliderView, maximum=20)
+    hours: RangeSliderView = child(RangeSliderView, maximum=23, value=(8, 18))
+
+
+@define_view
+class _MovedSectionMainView(MainView):
+    """Sliders in a section whose title shows each value, which brings it again whole."""
+
+    section: _MovedSection = child(_MovedSection, title="No move", is_expanded=True)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        for slider in (self.section.count, self.section.hours):
+            slider.value_changed.connect(
+                lambda value: setattr(self.section, "title", f"Moved to {value}")
+            )
+
+
+@pytest.mark.parametrize(
+    ("position", "shown", "title"),
+    [(0, "3", "Moved to 3"), (1, "11 \u2013 18", "Moved to (11, 18)")],
+)
+def test_a_slider_keeps_the_moves_made_before_an_answer_that_swaps_the_view_around_it(
+    browser: Browser, position: int, shown: str, title: str
+) -> None:
+    app = WebApplication(build_main_view=_MovedSectionMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        posts = _HeldPosts(page)
+        slider = page.get_by_role("slider").nth(position)
+        slider.press("ArrowRight")
+        posts.expect_count(1)
+        slider.press("ArrowRight")
+        slider.press("ArrowRight")
+
+        posts.let_go()
+        posts.expect_count(1)  # one post for both keys
+        expect(page.locator("output").nth(min(position, 1))).to_have_text(shown)
+        posts.let_go()
+        expect(page.get_by_text(title, exact=True)).to_be_visible()
+        expect(slider).to_be_focused()
+
+
+def test_a_range_slider_keeps_both_ends_moved_before_an_answer_that_swaps_the_view_around_it(
+    browser: Browser,
+) -> None:
+    main_view = _MovedSectionMainView()
+    main_view.section.hours.value = (8, 9)
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        posts = _HeldPosts(page)
+        high = page.get_by_role("slider", name="To")
+        high.press("ArrowRight")
+        posts.expect_count(1)
+        high.press("ArrowRight")
+        high.press("ArrowRight")
+        low = page.get_by_role("slider", name="From")
+        for _ in range(3):  # past the high end of the first answer
+            low.press("ArrowRight")
+
+        posts.expect_count(3)  # the high end's last move goes before the low one's first
+        posts.let_go()  # moved to (8, 10)
+        expect(page.locator("output").nth(1)).to_have_text("11 \u2013 12")
+        posts.expect_count(3)  # and the low one's last before the section says that it is open
+        for _ in range(3):
+            posts.let_go()
+        expect(page.get_by_text("Moved to (11, 12)", exact=True)).to_be_visible()
 
 
 @define_view

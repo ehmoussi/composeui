@@ -81,6 +81,10 @@ backends' modules included, can change in any release without an entry here.
   with an older text of the field: a shortcut pressed less than 300 ms after the last key, or a
   click while the server or the network was slow. The text typed now always reaches the app first,
   also when the network lost the field's first request.
+- On the web, a click right after moving a slider or a range slider could run with an older value,
+  when the server or the network was slow. The last value now always reaches the app first. A move
+  made while an answer was on its way is no longer lost when that answer changes a view around the
+  slider.
 - On the web, a text field lost the keys typed while the app's answer was on its way, when that
   answer changed the field's text, such as to capitals, or a view around the field. It now keeps
   them. Such a field emitted `editing_finished` as the answer came, then never again: it now emits

@@ -413,6 +413,10 @@ reproducible.
   sooner than with a pause of 300 ms. Above, an answer takes more than 100 ms, and the field waits
   for that pause ([a text field's
   posts](docs/technical-guide/web-scripts.md#listeners-tables-and-types)).
+- **A slider's drag stops when its section is redrawn.** On the web, when an answer redraws the
+  view around a slider while the user drags its handle, the handle stops following the pointer
+  until the user presses it again. The last value reached before is kept. A fix would hold the
+  answer until the user releases the handle.
 
 ## Stable release (Later)
 

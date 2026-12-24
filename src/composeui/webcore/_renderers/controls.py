@@ -265,11 +265,11 @@ class SliderViewLike(ViewLike, Protocol):
 class WebSliderRenderer(WebRenderer[SliderViewLike]):
     """A range input posting the handle's moves, its value in an `<output>` on its right.
 
-    The browser stops the handle on each step. The moves are posted debounced
-    (`input`) and on release (`change`); meanwhile the page's script keeps the value
-    in step (see `page.js`). Beside the track rather than above the handle, and in a
-    slot as wide as the widest value. So the row is as tall as a text field's and the
-    track keeps its length. The root is a `<div>` holding both, so a row's label names
+    The browser stops the handle on each step. The page's script posts the moves, once the
+    handle rests or on release, one post at a time and before any other post. Meanwhile it
+    keeps the value in step (see `page.js`). The value is beside the track rather than above the
+    handle, and in a slot as wide as the widest value. So the row is as tall as a text field's
+    and the track keeps its length. The root is a `<div>` holding both, so a row's label names
     the input with `aria-labelledby`. Like every control, never swapped back after a
     move; it is when the server changes it.
     """
@@ -311,8 +311,8 @@ class WebSliderRenderer(WebRenderer[SliderViewLike]):
             ' data-decimals="{decimals}"{fill} class="range range-primary" name="value"'
             ' min="{minimum}" max="{top}" step="{step}" value="{value}"'
             ' hx-post="/_composeui/widget/{widget_id}"'
-            ' hx-trigger="input changed delay:{delay}ms, change"'
-            ' data-post-event hx-swap="none" hx-sync="this:queue all"'
+            ' data-typed-text data-moved-pause="{pause}" hx-trigger="typed"'
+            ' data-post-event hx-swap="none"'
             ' autocomplete="off"{disabled}>'
             # read out by the input itself, as its value
             '<output for="{input_id}" class="cui-slider-value" aria-hidden="true">{text}</output>'
@@ -320,7 +320,7 @@ class WebSliderRenderer(WebRenderer[SliderViewLike]):
         ).format(
             root_attributes=self._root_attributes(oob=oob),
             digits=digits,
-            delay=DRAG_REPORT_DELAY_MS,
+            pause=DRAG_REPORT_DELAY_MS,
             input_id=input_id,
             row_attributes=self._row_attributes(),
             minimum=minimum,
@@ -359,7 +359,7 @@ class WebSliderRenderer(WebRenderer[SliderViewLike]):
         minimum, maximum, step = self._view.minimum, self._view.maximum, self._view.step
         position = self._steps.position(posted, minimum, maximum, step)
         value = self._steps.value_at(position, minimum, step)
-        # `change` posts the value of a still-debounced `input` too: emitted once
+        # the page can post a value again, e.g. after a post that failed: emitted once
         if value == self._view.value:
             return
         with self.stop_refresh():
@@ -397,7 +397,7 @@ class WebRangeSliderRenderer(WebRenderer[RangeSliderViewLike]):
 
     The inputs count steps (0 to the last), so the browser stops each handle on a step,
     and a decimal step needs no decimal arithmetic in the page. Each posts both positions
-    (`hx-include`), debounced and on release, as the page shows them. Meanwhile the page's
+    (`hx-include`), when a slider's would, as the page shows them. Meanwhile the page's
     script stops a handle on the other, and keeps the fill and the ends in step (see
     `page.js`). The server takes the positions by `RangeSliderMixin.moved`. The root is a
     `<div>`: a row's label names the group, and each input its end's text.
@@ -437,12 +437,12 @@ class WebRangeSliderRenderer(WebRenderer[RangeSliderViewLike]):
                 ' name="{name}" min="0" max="{last}" step="1" value="{position}"'
                 ' aria-label="{label}" aria-valuetext="{text}" data-range-end="{name}"'
                 ' hx-post="/_composeui/widget/{widget_id}"'
-                ' hx-trigger="input changed delay:{delay}ms, change"'
+                ' data-typed-text data-moved-pause="{pause}" hx-trigger="typed"'
                 ' hx-include="closest .cui-range-track" data-post-event hx-swap="none"'
-                ' hx-sync="closest .cui-range-track:queue all" autocomplete="off"{disabled}>'
+                ' autocomplete="off"{disabled}>'
             ).format(
                 widget_id=self.widget_id,
-                delay=DRAG_REPORT_DELAY_MS,
+                pause=DRAG_REPORT_DELAY_MS,
                 name=name,
                 last=last,
                 position=position,
@@ -493,7 +493,7 @@ class WebRangeSliderRenderer(WebRenderer[RangeSliderViewLike]):
         last = self._range.step_rules.last_position(view.minimum, view.maximum, view.step)
         low, high = (min(max(0, position), last) for position in positions)
         value = self._range.moved(view.value, (low, high), view.minimum, view.maximum, view.step)
-        # `change` posts the positions of a still-debounced `input` too: emitted once
+        # each handle posts both positions, which the other's post can hold: emitted once
         if value == view.value:
             return
         with self.stop_refresh():

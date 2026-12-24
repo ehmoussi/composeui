@@ -228,6 +228,11 @@ swaps that the scripts handle.
   in the new field, and the server gets it next. The server renders the text that the user typed,
   also one half typed, such as `-`: the value's own text would erase it. A page that loads shows
   the value (`WebRenderer.page_loads`).
+- **A slider's moves.** A slider's handle posts as a text field does, its value as its text, and
+  has the same rules for a click and for a swap. `data-moved-pause` gives its pause, 150 ms
+  (`DRAG_REPORT_DELAY_MS`) after the last move. As the user releases the handle, or moves it with
+  a key, it posts without the pause, but still one post at a time for each handle: a key held down
+  doesn't fill the line of posts. Each post of a range slider holds both ends.
 - **A row opened from an older page.** A click selects its row before `tables.js` posts the
   row's opening, and a selection's callback can give the table new rows meanwhile. The row's
   index, or its position in a large table, then names another row. Each table's `<tbody>`
