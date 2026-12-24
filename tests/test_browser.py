@@ -3973,6 +3973,47 @@ def test_files_chosen_together_are_uploaded_together_unless_too_large_together(
         context.close()
 
 
+@define_view
+class _UploadsMainView(MainView):
+    area: FormFileUploadView = child(
+        FormFileUploadView, label="Area", drop_area=True, drop_hint_text="A .csv file"
+    )
+    plain: FormFileUploadView = child(FormFileUploadView, label="Plain")
+
+
+def test_a_long_file_name_stays_in_its_upload_on_a_phone(browser: Browser) -> None:
+    name = "heat_sink_of_24_fins_refined_boundary_layer_final_version_2026.csv"
+    app = WebApplication(build_main_view=_UploadsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.set_viewport_size({"width": 320, "height": 800})
+        page.goto("/")
+        area, plain = (page.get_by_role("group", name=label) for label in ("Area", "Plain"))
+        for upload in (area, plain):
+            upload.locator("input[type=file]").set_input_files(
+                {"name": name, "mimeType": "text/csv", "buffer": b"1"}
+            )
+            expect(upload).to_contain_text(name)
+
+        assert page.evaluate("document.documentElement.scrollWidth") == 320
+        for upload in (area, plain):
+            shown = upload.get_by_text(name)
+            assert _right_of(shown) <= _right_of(upload)
+            # its text too, which can spill out of its box
+            assert shown.evaluate("name => name.scrollWidth - name.clientWidth") <= 0
+        assert _box(plain.get_by_text(name))["x"] >= _right_of(plain.get_by_role("button"))
+        # too narrow for the texts beside the button: it goes under them, as wide as the area
+        text, button = area.get_by_text("Drop files here"), area.get_by_role("button")
+        long_name = _box(area.get_by_text(name))
+        assert _box(button)["y"] >= long_name["y"] + long_name["height"]
+        assert _box(button)["width"] > _box(area)["width"] * 0.8
+
+        page.set_viewport_size({"width": 700, "height": 800})
+        assert _box(button)["x"] >= _right_of(text)
+        assert _box(button)["y"] < _box(text)["y"] + _box(area)["height"] / 2
+        assert _box(button)["width"] < 200
+
+
 class _DropAreasApp(WebApplication[DataFileMainView]):
     """The data files app, its dataset's upload too a drop area, which takes one file."""
 
