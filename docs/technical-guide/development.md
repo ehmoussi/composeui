@@ -100,7 +100,9 @@ A test's place says which code it protects. Some places have rules of their own.
 - A new web route that acts, such as a post or a poll, gets a row in `_ACTING` of
   `tests/webcore/test_routes.py`: a fake browser follows its answer, as htmx does, and checks
   that the page shows what the app's code changed (a view, the page, the language). A route
-  that only reads gets its reason in `_READING`. A test fails on a route in neither.
+  that only reads gets its reason in `_READING`. A test fails on a route in neither. A route
+  that answers fragments renders them inside `answering(...)` and sends them with `_answered`,
+  which number the answer: the fake browser checks it.
 - Preserve the browser tests' `_no_browser_error` guard. It checks every page in each context
   for unhandled JavaScript errors and unexpected Content Security Policy (CSP) violations,
   even when visible assertions pass. An expected exception needs a narrow, explained

@@ -81,7 +81,7 @@
 - [Technical guide](https://ehmoussi.github.io/composeui/technical-guide.html): index of the pages below
 - [Architecture](https://ehmoussi.github.io/composeui/technical-guide/architecture.html): project layout, the registry, views and renderers, signals, reactive methods, functions in another process, shared data, services, and view state
 - [Design of the web backend](https://ehmoussi.github.io/composeui/technical-guide/web-backend.html): requests, page updates, tables, widget ids, and web tests
-- [Sessions on the web](https://ehmoussi.github.io/composeui/technical-guide/web-sessions.html): the order of a page's posts, sessions, reloaded pages, cookies, the user and Log out, and sessions on disk
+- [Sessions on the web](https://ehmoussi.github.io/composeui/technical-guide/web-sessions.html): the order of a page's posts and of its answers, sessions, reloaded pages, cookies, the user and Log out, and sessions on disk
 - [The page's scripts](https://ehmoussi.github.io/composeui/technical-guide/web-scripts.html): how the scripts load, the charts, maps, the text editor, notifications, listeners, tables, and types
 - [The mesh view on the web](https://ehmoussi.github.io/composeui/technical-guide/web-mesh-view.html): how the page draws a mesh with vtk.js
 - [Pages, dialogs, and the header on the web](https://ehmoussi.github.io/composeui/technical-guide/web-pages-and-header.html): pages, tabs, and dialogs, pages freed and built again, and the header, icons, and images

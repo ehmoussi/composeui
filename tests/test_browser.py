@@ -37,6 +37,7 @@ pytest.importorskip("playwright.sync_api")
 import uvicorn
 from playwright.sync_api import Browser, Error, expect, sync_playwright
 from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
 from starlette.responses import HTMLResponse, PlainTextResponse
 from starlette.routing import Route as StarletteRoute
 
@@ -59,6 +60,7 @@ from composeui.core.view import (
     CellType,
     ChartRegion,
     ChartView,
+    CheckBoxView,
     ConsoleView,
     DateInputView,
     ExpanderView,
@@ -109,6 +111,7 @@ from composeui.core.view import (
     grid_cell,
 )
 from composeui.core.webstyle import Palette, Theme, WebStyle
+from composeui.webcore.order import ORDER_TIMEOUT
 from composeui.webcore.page import PAGE_VERSION
 from composeui.webcore.webapplication import WebApplication, WebModelApplication
 from tests.batman import BatmanMainView
@@ -221,7 +224,7 @@ from tests.vertical import VerticalMainView
 from tests.workers import OpacityMainView, WorkersMainView
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable, Iterator
+    from collections.abc import Callable, Generator, Iterable, Iterator, Sized
     from typing import BinaryIO
 
     from playwright.sync_api import (
@@ -3608,11 +3611,18 @@ def _wait_for(page: Page, is_true: Callable[[], bool]) -> None:
     """Wait, bounded, until `is_true`: Playwright calls a page's routes between calls."""
     deadline = time.monotonic() + 10
     while not is_true() and time.monotonic() < deadline:
-        page.evaluate("() => new Promise(requestAnimationFrame)")
+        # a turn of the page's loop, not a frame, which a stopped clock never gives
+        page.evaluate(
+            """() => new Promise(done => {
+              const channel = new MessageChannel();
+              channel.port1.onmessage = () => { channel.port1.close(); done(); };
+              channel.port2.postMessage(0);
+            })"""
+        )
     assert is_true()
 
 
-def _wait_for_held(page: Page, held: list[tuple[Route, APIResponse]], count: int) -> None:
+def _wait_for_held(page: Page, held: Sized, count: int) -> None:
     """Wait until `count` answers are held."""
     _wait_for(page, lambda: len(held) == count)
 
@@ -3830,10 +3840,10 @@ def test_an_older_answer_s_long_wait_doesn_t_replace_the_poll_s_shorter_one(
 ) -> None:
     held = _long_wait_answered_during_a_poll(browser, comes_late=comes_late)
     with held as (page, polls, view, let_answer_go):
-        polls[0].continue_()  # its answer's poller asks in 2 s, for the run just started
-        if comes_late:  # between two polls
-            poller = page.locator("[hx-get='/_composeui/jobs']:not(.htmx-request)")
-            expect(poller).to_have_attribute("hx-trigger", "load delay:2000ms")
+        # its answer's poller asks in 2 s, for the run just started
+        with page.expect_response("**/_composeui/jobs"):
+            polls[0].continue_()
+        if comes_late:  # the page shows the poll's answer after it
             let_answer_go()
         view.next_ends.set()
 
@@ -7971,29 +7981,22 @@ def test_a_field_shows_the_text_that_the_app_set_after_a_post_whose_answer_is_la
     main_view = _SetFieldMainView()
     app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
     with _serve(app) as url, browser.new_context(base_url=url) as context:
-        page = context.new_page()
-        page.goto("/")
-        late: list[tuple[Route, APIResponse]] = []
-
-        def hold_the_first_answer(route: Route) -> None:
-            if late or _reports_permission(route.request):
-                route.continue_()
-            else:
-                late.append((route, route.fetch()))  # handled by the server
-
-        page.route("**/_composeui/widget/**", hold_the_first_answer)
+        page = _clocked_page(context)
+        held = _hold_the_first(page)
         field = page.get_by_placeholder("Name")
-        with page.expect_request("**/_composeui/widget/**"):
-            field.press_sequentially("a")
-        page.get_by_role("button", name="Set").click()
+        field.press_sequentially("a")
+        _wait_for_held(page, held, 1)
+        _pause_clock(page)
+        with _received(page):
+            page.get_by_role("button", name="Set").click()
+        page.clock.run_for(5000)
         expect(field).to_have_value("Basel")
 
-        ((route, answer),) = late
-        with page.expect_response(lambda response: response.request == route.request):
-            route.fulfill(response=answer)
+        field.press("End")
+        _let_go(page, held, is_paused=True)
         with _posted(page):
-            field.press("End")
             field.press_sequentially("!")
+            page.clock.run_for(1000)
         assert main_view.name.text == "Basel!"
 
 
@@ -8561,6 +8564,38 @@ class _TwoAnswersMainView(MainView):
         self.second.clicked.connect(lambda: setattr(self.answer, "text", "second"))
 
 
+def _clocked_page(context: BrowserContext) -> Page:
+    """Open the app in a page whose clock a test can stop, and that counts its answers."""
+    page = context.new_page()
+    page.clock.install()
+    _open_counted(page)
+    return page
+
+
+def _open_counted(page: Page) -> None:
+    """Open the app in a page that counts the answers that it takes (`_received`)."""
+    page.add_init_script(
+        """
+        window.answers = 0;
+        document.addEventListener("htmx:beforeSend", event => {
+          event.detail.xhr.addEventListener("loadend", () => { window.answers += 1; });
+        });
+        """
+    )
+    page.goto("/")
+    # the answer to the permission of notifications, which the page reports by itself as it loads:
+    # one that came later would pass for the answer that a test waits for
+    page.wait_for_function("() => window.answers > 0")
+
+
+@contextlib.contextmanager
+def _received(page: Page) -> Generator[None, None, None]:
+    """Wait until the page (`_open_counted`) took the whole next answer, not its headers alone."""
+    answers = page.evaluate("window.answers")
+    yield
+    page.wait_for_function("answers => window.answers > answers", arg=answers)
+
+
 def _hold_the_first(page: Page) -> list[tuple[Route, APIResponse]]:
     """Keep the answer to the page's next post of a widget from it, once the server made it."""
     held: list[tuple[Route, APIResponse]] = []
@@ -8576,51 +8611,737 @@ def _hold_the_first(page: Page) -> list[tuple[Route, APIResponse]]:
     return held
 
 
-def _let_go(page: Page, held: list[tuple[Route, APIResponse]]) -> None:
-    """Give the page the answer that `_hold_the_first` kept, and wait until it shows."""
+def _let_go(page: Page, held: list[tuple[Route, APIResponse]], *, is_paused: bool = False) -> None:
+    """Give the page the answer that `_hold_the_first` kept, and wait until it shows.
+
+    With `is_paused`, the clock of a `_clocked_page` is stopped: no frame comes until it runs.
+    """
     ((route, answer),) = held
-    with page.expect_response(lambda response: response.request == route.request):
-        route.fulfill(response=answer)
-    page.evaluate("new Promise(requestAnimationFrame)")
+    if is_paused:
+        with _received(page):
+            route.fulfill(response=answer)
+        page.clock.run_for(100)
+    else:
+        with page.expect_response(lambda response: response.request == route.request):
+            route.fulfill(response=answer)
+        page.evaluate("new Promise(requestAnimationFrame)")
     # it didn't load again, which would show the views whatever the scripts did
     assert page.evaluate("window.isSamePage")
 
 
-def test_a_late_answer_does_not_overwrite_a_newer_one(browser: Browser) -> None:
+def test_a_small_change_shows_before_an_earlier_answer_which_does_not_overwrite_it(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_TwoAnswersMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        held = _hold_the_first(page)
+        page.get_by_role("button", name="First").click()
+        _wait_for_held(page, held, 1)
+        page.get_by_role("button", name="Second").click()
+        expect(page.get_by_text("second", exact=True)).to_be_visible()
+
+        _let_go(page, held)
+        expect(page.get_by_text("second", exact=True)).to_be_visible()
+
+
+def test_a_widget_that_asks_for_itself_shows_although_another_answer_replaced_it(
+    browser: Browser,
+) -> None:
     views: list[_TwoAnswersMainView] = []
 
-    def build_view() -> _TwoAnswersMainView:
+    def build() -> _TwoAnswersMainView:
         views.append(_TwoAnswersMainView())
         return views[-1]
 
-    app = WebApplication(build_main_view=build_view).create_starlette_app()
+    app = WebApplication(build_main_view=build).create_starlette_app()
     with _serve(app) as url, browser.new_context(base_url=url) as context:
         page = context.new_page()
+        page.goto("/")
+        main_view = views[-1]
+        status_bar = main_view.status_bar
+        asks: list[Route] = []
+
+        def hold(route: Route) -> None:
+            if route.request.method == "GET":
+                asks.append(route)
+            else:
+                route.continue_()
+
+        page.route("**/_composeui/widget/**", hold)
+        status_bar.timeout = 0.1
+        main_view.first.clicked.connect(lambda: status_bar.show_message("one"))
+        page.get_by_role("button", name="First").click()
+        _wait_for_held(page, asks, 1)  # the status bar's, once its message ends
+        status_bar.timeout = 0
+        main_view.second.clicked.connect(lambda: status_bar.show_message("two"))
+        page.get_by_role("button", name="Second").click()
+        expect(page.get_by_role("status").last).to_contain_text("two")
+
+        status_bar.show_message("three")  # as a timer's thread does
+        asks[0].continue_()
+        expect(page.get_by_role("status").last).to_contain_text("three")
+
+
+@define_view
+class _RenamedTableMainView(MainView):
+    """A button that changes a header, which draws the whole table; a table to sort."""
+
+    rename: ButtonView = child(ButtonView, text="Rename")
+    table: TableView = child(TableView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.table.headers = ["Name"]
+        self.table.rows = [["b"], ["a"]]
+        self.table.sortable_columns = [0]
+        self.rename.clicked.connect(lambda: setattr(self.table, "headers", ["Room"]))
+
+
+def test_a_late_answer_with_a_whole_table_keeps_the_sort_made_since(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_RenamedTableMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        held = _hold_the_first(page)
+        page.get_by_role("button", name="Rename").click()
+        _wait_for_held(page, held, 1)
+        with _posted(page):
+            page.locator("th").get_by_role("button").click()
+
+        _let_go(page, held)
+        expect(page.locator("th[aria-sort=ascending]")).to_contain_text("Room")
+        expect(page.locator("tbody tr").first).to_contain_text("a")
+
+
+@define_view
+class _TwoLinesMainView(MainView):
+    """Two buttons that each add a line to a console."""
+
+    first: ButtonView = child(ButtonView, text="First")
+    second: ButtonView = child(ButtonView, text="Second")
+    console: ConsoleView = child(ConsoleView)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.console.append("start\n")
+        self.first.clicked.connect(lambda: self.console.append("one\n"))
+        self.second.clicked.connect(lambda: self.console.append("two\n"))
+
+
+def test_a_console_keeps_its_lines_in_order_after_a_late_answer(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_TwoLinesMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        held = _hold_the_first(page)
+        page.get_by_role("button", name="First").click()
+        _wait_for_held(page, held, 1)
+        with _posted(page):
+            page.get_by_role("button", name="Second").click()
+
+        _let_go(page, held)
+        console = page.locator("[data-cui=console]")
+        expect(console).to_contain_text(re.compile(r"start\s*one\s*two"))
+
+
+@define_view
+class _ThreeAnswersMainView(_TwoAnswersMainView):
+    before: ButtonView = child(ButtonView, text="Before")
+    other: LabelView = child(LabelView, text="nothing")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.before.clicked.connect(lambda: setattr(self.other, "text", "done"))
+
+
+def _hold_all_but_the_last(page: Page, names: list[str]) -> list[tuple[Route, APIResponse]]:
+    """Click each button in turn, and keep the answers from the page, except the last one's."""
+    held: list[tuple[Route, APIResponse]] = []
+    page.evaluate("window.isSamePage = true")
+
+    def hold(route: Route) -> None:
+        if len(held) == len(names) - 1 or _reports_permission(route.request):
+            route.continue_()
+        else:
+            held.append((route, route.fetch()))
+
+    page.route("**/_composeui/widget/**", hold)
+    for count, name in enumerate(names[:-1], start=1):
+        page.get_by_role("button", name=name).click()
+        _wait_for_held(page, held, count)
+    with _received(page):
+        page.get_by_role("button", name=names[-1]).click()
+    return held
+
+
+@pytest.mark.parametrize("is_in_turn", [True, False])
+def test_a_small_change_stays_over_an_earlier_answer_that_comes_while_another_is_late(
+    browser: Browser, *, is_in_turn: bool
+) -> None:
+    app = WebApplication(build_main_view=_ThreeAnswersMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = _clocked_page(context)
+        # First's answer comes next: in its turn, or itself before the one of Before
+        earlier = ["First", "Before"] if is_in_turn else ["Before", "First"]
+        held = _hold_all_but_the_last(page, [*earlier, "Second"])
+        _pause_clock(page)  # the page's wait for a late answer never ends
+        expect(page.get_by_text("second", exact=True)).to_be_visible()
+
+        first = held.pop(earlier.index("First"))
+        _let_go(page, [first], is_paused=True)
+        assert page.get_by_text("second", exact=True).is_visible()
+
+        _let_go(page, held, is_paused=True)
+        expect(page.get_by_text("done", exact=True)).to_be_visible()
+        assert page.get_by_text("second", exact=True).is_visible()
+
+
+def test_an_answer_that_came_while_the_page_was_busy_is_not_late(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_ThreeAnswersMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        _open_counted(page)
+        held = _hold_all_but_the_last(page, ["Before", "First", "Second"])
+        # the swap of the first answer lasts past the wait, as a very large one does
+        page.evaluate(
+            """() => {
+              window.handled = 0;
+              document.addEventListener("htmx:afterRequest", () => { window.handled += 1; });
+              document.addEventListener("htmx:oobBeforeSwap", () => {
+                const end = performance.now() + 5500;
+                while (performance.now() < end) { /* busy */ }
+              }, {once: true});
+            }"""
+        )
+        for route, answer in held:
+            route.fulfill(response=answer)
+        page.wait_for_function("() => window.handled === 3", timeout=15_000)
+        assert page.evaluate("window.isSamePage")
+        assert page.get_by_text("second", exact=True).is_visible()
+
+
+def test_a_field_whose_answer_comes_too_late_still_posts_its_text(browser: Browser) -> None:
+    main_view = _SetFieldMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = _clocked_page(context)
+        held = _hold_the_first(page)
+        field = page.get_by_placeholder("Name")
+        field.press_sequentially("a")
+        _wait_for_held(page, held, 1)
+        _pause_clock(page)
+        with _received(page):
+            field.press("Enter")
+        page.clock.run_for(5000)
+        _let_go(page, held, is_paused=True)
+
+        with _posted(page):
+            field.press_sequentially("b")
+            page.clock.run_for(1000)
+        assert main_view.name.text == "ab"
+        assert page.evaluate("window.isSamePage")  # the user is still in the field
+
+
+@define_view
+class _RunLinesMainView(_TwoLinesMainView):
+    """The two buttons, and a run that adds a line when the test says so (`goes_on`)."""
+
+    run: ButtonView = child(ButtonView, text="Run")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.goes_on = threading.Event()
+        self.has_reported = threading.Event()
+        self.solver = self.build_task(self._compute)
+        self.solver.progress_reported.connect(self.console.append)
+        self.run.clicked.connect(self._start)
+
+    def _start(self) -> None:
+        self.solver.start()
+
+    def _compute(self, job: Job[None, str]) -> None:
+        self.goes_on.wait(30)
+        job.report_progress("two\n")
+        self.has_reported.set()
+
+
+def test_a_poll_answered_after_a_click_shows_after_it(browser: Browser) -> None:
+    main_view = _RunLinesMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = _clocked_page(context)
+        polled: list[str] = []
+
+        def answer_poll(route: Route) -> None:
+            answer = route.fetch()
+            route.fulfill(response=answer)
+            if "two" in answer.text():
+                polled.append(answer.text())
+
+        page.route("**/_composeui/jobs", answer_poll)
+        _pause_clock(page)  # no poll leaves until the test runs it
+        with _received(page):
+            page.get_by_role("button", name="Run").click()
+        held = _hold_the_first(page)
+        page.get_by_role("button", name="First").click()
+        _wait_for_held(page, held, 1)
+        main_view.goes_on.set()
+        assert main_view.has_reported.wait(10)
+        with _received(page):
+            page.clock.run_for(1000)  # the poll, but not the end of the wait for the click's answer
+        _wait_for_held(page, polled, 1)
+        console = page.locator("[data-cui=console]")
+        expect(console).not_to_contain_text("two")
+
+        _let_go(page, held, is_paused=True)
+        expect(console).to_contain_text(re.compile(r"start\s*one\s*two"))
+
+
+@define_view
+class _CheckedMainView(_TwoAnswersMainView):
+    is_ready: CheckBoxView = child(CheckBoxView, text="Ready")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.second.clicked.connect(lambda: setattr(self.is_ready, "is_checked", True))
+
+
+def test_a_field_waits_for_an_earlier_answer(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_CheckedMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = _clocked_page(context)
+        held = _hold_all_but_the_last(page, ["First", "Second"])
+        _pause_clock(page)  # the page's wait for a late answer never ends
+        ready = page.get_by_role("checkbox", name="Ready")
+        assert not ready.is_checked()  # else the user could change it before its turn
+
+        _let_go(page, held, is_paused=True)
+        expect(ready).to_be_checked()
+
+
+def test_a_page_opened_waits_for_an_earlier_answer_with_its_address(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_NotedPagesMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = _clocked_page(context)
+        held = _hold_all_but_the_last(page, ["Note", "Other page"])
+        _pause_clock(page)  # the page's wait for a late answer never ends
+        assert page.get_by_placeholder("Name").is_visible()
+
+        _let_go(page, held, is_paused=True)
+        expect(page.get_by_role("button", name="Use")).to_be_visible()
+        expect(page).to_have_url(re.compile("/other$"))
+
+
+def test_an_answer_lost_on_its_way_holds_no_later_one(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_TwoLinesMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = _clocked_page(context)
+        held = _hold_the_first(page)
+        page.get_by_role("button", name="First").click()
+        _wait_for_held(page, held, 1)
+        _pause_clock(page)  # the page's wait for a late answer never ends
+        with _received(page):
+            page.get_by_role("button", name="Second").click()
+        held[0][0].abort()
+        expect(page.locator("[data-cui=console]")).to_contain_text("two")
+
+
+def _start_slow_answer(page: Page, parts: threading.Semaphore, name: str) -> None:
+    """Click on `name`, answered by `_SlowBody`: the page got the first part (`window.heard`)."""
+    page.evaluate(
+        """() => {
+          window.heard = 0;
+          document.addEventListener("htmx:beforeSend", event => {
+            event.detail.xhr.addEventListener("progress", () => { window.heard += 1; });
+          }, {once: true});
+        }"""
+    )
+    page.set_extra_http_headers({_SlowBody.SLOW: "1"})
+    page.get_by_role("button", name=name).click()
+    parts.release()
+    page.wait_for_function("() => window.heard >= 1")
+    page.set_extra_http_headers({})
+
+
+@define_view
+class _SavedLinesMainView(_TwoLinesMainView):
+    """The two buttons, a third one that adds a line too, and Save."""
+
+    extension = ".lines"
+
+    third: ButtonView = child(ButtonView, text="Third")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.third.clicked.connect(lambda: self.console.append("three\n"))
+
+
+def test_an_answer_waits_for_no_later_one(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_SavedLinesMainView).create_starlette_app()
+    parts = threading.Semaphore(0)
+    app.add_middleware(_SlowBody, parts=parts)
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = _clocked_page(context)
         held: list[tuple[Route, APIResponse]] = []
 
-        def hold_the_first(route: Route) -> None:
-            if len(held) == 0 and route.request.method == "POST":
+        def hold(route: Route) -> None:
+            if len(held) == 2 or _reports_permission(route.request):
+                route.continue_()
+            else:
                 held.append((route, route.fetch()))
+
+        page.route("**/_composeui/widget/**", hold)
+        page.get_by_role("button", name="First").click()
+        _wait_for_held(page, held, 1)
+        page.get_by_role("button", name="Second").click()
+        _wait_for_held(page, held, 2)
+        try:
+            _start_slow_answer(page, parts, "Third")
+            _pause_clock(page)  # the page's wait for a late answer never ends
+            with _received(page):
+                held[0][0].abort()
+            with _received(page):
+                held[1][0].fulfill(response=held[1][1])
+            expect(page.locator("[data-cui=console]")).to_contain_text("two")
+        finally:
+            parts.release(3)
+
+
+def test_a_page_waits_for_a_missing_answer_only_so_long_then_loads_again_if_it_comes(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_TwoLinesMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = _clocked_page(context)
+        console = page.locator("[data-cui=console]")
+        held = _hold_the_first(page)
+        page.get_by_role("button", name="First").click()
+        _wait_for_held(page, held, 1)
+        _pause_clock(page)
+        with _received(page):
+            page.get_by_role("button", name="Second").click()
+        page.clock.run_for(4999)
+        expect(console).not_to_contain_text("two")
+        page.clock.run_for(1)
+        expect(console).to_contain_text("two")
+
+        search = page.get_by_role("searchbox")
+        search.fill("t")
+        _let_go(page, held, is_paused=True)
+        page.clock.run_for(1000)
+        assert page.evaluate("window.isSamePage")  # the user still edits the search
+
+        with page.expect_navigation():
+            search.blur()
+            page.clock.run_for(1000)
+        expect(console).to_contain_text(re.compile(r"start\s*one\s*two"))
+
+
+def test_another_answer_does_not_lengthen_the_wait_for_a_missing_one(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_SavedLinesMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = _clocked_page(context)
+        held = _hold_the_first(page)
+        page.get_by_role("button", name="First").click()
+        _wait_for_held(page, held, 1)
+        _pause_clock(page)
+        with _received(page):
+            page.get_by_role("button", name="Second").click()
+        page.clock.run_for(4900)
+        with _received(page):
+            page.get_by_role("button", name="Third").click()
+        page.clock.run_for(100)
+        expect(page.locator("[data-cui=console]")).to_contain_text("two")
+
+
+def test_a_page_that_its_session_forgot_still_shows_its_answers(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("composeui.webcore.order.MAX_ANSWERED_PAGES", 1)
+    app = WebApplication(build_main_view=_TwoAnswersMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        for name in ("First", "Second"):
+            page.get_by_role("button", name=name).click()
+            expect(page.get_by_text(name.lower(), exact=True)).to_be_visible()
+        other = context.new_page()
+        other.goto("/")
+        with _posted(other):
+            other.get_by_role("button", name="Second").click()
+
+        page.evaluate("window.isSamePage = true")
+        page.get_by_role("button", name="First").click()
+        expect(page.get_by_text("first", exact=True)).to_be_visible()
+        assert page.evaluate("window.isSamePage")
+
+
+def _answer_late(page: Page, held: list[tuple[Route, APIResponse]]) -> None:
+    """Give the page the answer held, once its wait for it, on a stopped clock, is over."""
+    page.clock.run_for(5000)
+    ((route, answer),) = held
+    route.fulfill(response=answer)
+
+
+def _expect_no_reload(page: Page, console: Locator) -> None:
+    """Check that the page, whose late answer came, stays for now, without what it holds."""
+    page.clock.run_for(1000)
+    assert page.evaluate("window.isSamePage")
+    expect(console).not_to_contain_text("one")
+
+
+def test_a_page_that_loads_again_waits_for_a_post_and_for_save(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_SavedLinesMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        other = context.new_page()  # answers while Save holds the page (below)
+        page = _clocked_page(context)
+        console = page.locator("[data-cui=console]")
+        held = _hold_the_first(page)
+        page.get_by_role("button", name="First").click()
+        _wait_for_held(page, held, 1)
+        _pause_clock(page)
+        with _received(page):
+            page.get_by_role("button", name="Second").click()
+        page.clock.run_for(5000)
+        saves: list[Route] = []
+        posts: list[Route] = []
+
+        def hold(route: Route) -> None:
+            (saves if route.request.url.endswith("/state/download") else posts).append(route)
+
+        page.route("**/_composeui/state/download", hold)
+        page.route("**/_composeui/widget/**", hold)
+        page.get_by_role("button", name="Second").click()
+        _wait_for_held(page, posts, 1)
+        late = held[0][0].request
+        with page.expect_event("requestfinished", lambda request: request == late):
+            _answer_late(page, held)
+        _expect_no_reload(page, console)
+
+        # Save's post is a navigation: until its answer, Chromium runs no command on the page,
+        # whose scripts go on. Its own requests tell the time, and whether it loads again
+        beats: list[Route] = []
+        documents: list[str] = []
+
+        def beat(route: Route) -> None:
+            beats.append(route)
+            route.fulfill(status=204)
+
+        def note_document(request: PageRequest) -> None:
+            if request.is_navigation_request():
+                documents.append(request.url)
+
+        page.route("**/beat", beat)
+        page.on("request", note_document)
+        page.clock.resume()
+        page.evaluate("() => { setInterval(() => fetch('/beat'), 500); }")
+        page.keyboard.press("Alt+Shift+KeyS")
+        _wait_for(other, lambda: len(saves) == 1)
+        posted = posts[0].request
+        with page.expect_event("requestfinished", lambda request: request == posted):
+            posts[0].continue_()
+        count = len(beats) + 3  # the page checks as often whether it can load again
+        _wait_for(other, lambda: len(beats) >= count or len(documents) > 1)
+        assert documents == [saves[0].request.url]
+
+        with page.expect_download():
+            saves[0].continue_()
+        expect(console).to_contain_text(re.compile(r"start\s*one\s*two\s*two"))
+
+
+@define_view
+class _EditedLinesMainView(_TwoLinesMainView):
+    """The two buttons, with what the user can be editing as an answer comes too late."""
+
+    count: SliderView = child(SliderView, maximum=20)
+    places: TableView = child(
+        TableView, headers=["Place"], rows=[["Lake"], ["Sea"]], filterable_columns=[0]
+    )
+
+
+def test_a_page_that_loads_again_waits_for_the_end_of_a_drag(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_EditedLinesMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = _clocked_page(context)
+        held = _hold_the_first(page)
+        page.get_by_role("button", name="First").click()
+        _wait_for_held(page, held, 1)
+        slider = page.get_by_role("slider")
+        track = _box(slider)
+        middle = track["y"] + track["height"] / 2
+        page.mouse.move(track["x"] + track["width"] / 4, middle)
+        with _received(page):
+            page.mouse.down()
+            _pause_clock(page)  # which runs a second of the page's timers
+            page.clock.run_for(200)  # the handle rests, still held
+        with _received(page):
+            _answer_late(page, held)
+        page.clock.run_for(1000)
+        assert page.evaluate("window.isSamePage")
+
+        with page.expect_navigation():
+            page.mouse.up()
+            page.clock.run_for(1000)
+        expect(slider).to_have_value("5")
+
+
+def test_a_page_that_loads_again_waits_for_the_end_of_a_table_s_filter(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_EditedLinesMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = _clocked_page(context)
+        with _received(page):
+            page.get_by_role("button", name="+ Filter", exact=True).click()
+        held = _hold_the_first(page)
+        page.get_by_role("button", name="First").click()
+        _wait_for_held(page, held, 1)
+        _pause_clock(page)
+        with _received(page):
+            page.get_by_role("button", name="Second").click()
+        page.locator("form input[name=value]").fill("Lake")
+        add = page.get_by_role("button", name="Add", exact=True)
+        add.focus()
+        with _received(page):
+            _answer_late(page, held)
+        page.clock.run_for(1000)
+        assert page.evaluate("window.isSamePage")
+
+        with _received(page):
+            add.click()  # its answer closes the form
+        with page.expect_navigation():
+            page.clock.run_for(1000)
+        expect(page.get_by_role("row").filter(has_text="Sea")).to_have_count(0)
+
+
+@define_view
+class _NotedPagesMainView(_NamePagesMainView):
+    note: ButtonView = child(ButtonView, text="Note")
+    switch: ButtonView = child(ButtonView, text="Switch")
+    noted: LabelView = child(LabelView, text="nothing")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.note.clicked.connect(lambda: setattr(self.noted, "text", "noted"))
+        self.switch.clicked.connect(lambda: self.router.navigate("other", replace=True))
+
+
+@pytest.mark.parametrize(
+    ("click", "next_click", "route", "steps"),
+    [
+        ("Other page", "Note", "other", 1),
+        ("Switch", "Note", "other", 0),  # in the place of the page left
+        ("Other page", "Back to the name", "name", 1),
+    ],
+)
+def test_a_page_that_an_answer_opens_too_late_loads_unless_another_one_opened_since(
+    browser: Browser, click: str, next_click: str, route: str, steps: int
+) -> None:
+    app = WebApplication(build_main_view=_NotedPagesMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = _clocked_page(context)
+        before = page.evaluate("history.length")
+        held = _hold_the_first(page)
+        page.get_by_role("button", name=click).click()
+        _wait_for_held(page, held, 1)
+        _pause_clock(page)
+        with _received(page):
+            page.get_by_role("button", name=next_click).click()
+        with page.expect_navigation():
+            _answer_late(page, held)
+            page.clock.run_for(1000)
+        page.wait_for_function("() => window.isSamePage === undefined")
+        shown = {
+            "other": page.get_by_role("button", name="Use"),
+            "name": page.get_by_placeholder("Name"),
+        }
+        expect(shown[route]).to_be_visible()
+        assert page.evaluate("history.length") == before + steps
+
+
+class _SlowBody:
+    """Answers a request that asks for it (`SLOW`) in three parts, each let go by the test."""
+
+    SLOW = "x-slow"
+
+    def __init__(self, app: ASGIApp, parts: threading.Semaphore) -> None:
+        self._app = app
+        self._parts = parts
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        is_slow = (self.SLOW.encode(), b"1") in scope.get("headers", [])
+
+        async def send_slowly(message: Message) -> None:
+            if not is_slow or message["type"] != "http.response.body":
+                await send(message)
+                return
+            body = message.get("body", b"")
+            for index in range(3):
+                await run_in_threadpool(self._parts.acquire)
+                part = body[index * len(body) // 3 : (index + 1) * len(body) // 3]
+                await send({**message, "body": part, "more_body": index < 2})
+
+        await self._app(scope, receive, send_slowly)
+
+
+def test_an_answer_that_still_comes_holds_the_later_one_until_nothing_more_does(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_TwoLinesMainView).create_starlette_app()
+    parts = threading.Semaphore(0)
+    app.add_middleware(_SlowBody, parts=parts)
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = _clocked_page(context)
+        console = page.locator("[data-cui=console]")
+        try:
+            _start_slow_answer(page, parts, "First")
+            _pause_clock(page)
+            with _received(page):
+                page.get_by_role("button", name="Second").click()
+            page.clock.run_for(4000)
+            heard = page.evaluate("window.heard")
+            parts.release()
+            page.wait_for_function("heard => window.heard > heard", arg=heard)
+            page.clock.run_for(4000)  # 8 s after the later answer, 4 s after the last part
+            expect(console).not_to_contain_text("two")
+            page.clock.run_for(1000)
+            expect(console).to_contain_text("two")
+        finally:
+            parts.release(3)
+
+
+def test_an_answer_that_the_server_made_last_shows_although_its_request_left_first(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_TwoAnswersMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        held: list[Route] = []
+
+        def hold_the_first(route: Route) -> None:
+            if len(held) == 0 and not _reports_permission(route.request):
+                held.append(route)
             else:
                 route.continue_()
 
         page.route("**/widget/*", hold_the_first)
         page.goto("/")
         page.get_by_role("button", name="First").click()
-        for _ in range(600):  # frames: the server answers it, and the test keeps the answer
-            if len(held) > 0:
-                break
-            page.evaluate("new Promise(requestAnimationFrame)")
-        page.get_by_role("button", name="Second").click()
-        expect(page.get_by_text("second", exact=True)).to_be_visible()
+        _wait_for_held(page, held, 1)
+        page.get_by_role("button", name="Second").click()  # the server stops waiting for it
+        expect(page.get_by_text("second", exact=True)).to_be_visible(
+            timeout=(ORDER_TIMEOUT + 5) * 1000
+        )
 
-        route, answer = held[0]
-        with page.expect_response(lambda response: response.request.method == "POST"):
-            route.fulfill(response=answer)
-        page.evaluate("new Promise(requestAnimationFrame)")
-
-        expect(page.get_by_text("second", exact=True)).to_be_visible()
-        assert views[-1].answer.text == "second"
+        held[0].continue_()
+        expect(page.get_by_text("first", exact=True)).to_be_visible()
 
 
 def test_a_chart_draws_its_series_with_their_legend(chart_page: Page) -> None:
@@ -11625,13 +12346,51 @@ def test_a_large_table_scrolled_away_and_back_before_an_answer_shows_its_rows(
         page.evaluate(
             "window.asks = 0; addEventListener('scroll-window', () => { window.asks += 1 }, true)"
         )
-        for asks, distance in enumerate((100_000, -100_000), start=1):
-            page.mouse.wheel(0, distance)
-            page.wait_for_function("asks => window.asks === asks", arg=asks)
+        page.mouse.wheel(0, 100_000)
+        page.wait_for_function("() => window.asks === 1")
+        page.mouse.wheel(0, -100_000)
+        page.evaluate(
+            """() => new Promise(done => {
+              const frame = document.querySelector("[data-virtual-scroll]");
+              // the timer of the frame's scroll, set before this one, ends before it
+              const look = () => frame.scrollTop === 100000
+                ? setTimeout(done, 200) : requestAnimationFrame(look);
+              look();
+            })"""
+        )
+        assert page.evaluate("window.asks") == 1  # the rows asked first are still on their way
         ((route, answer),) = held
-        if route.request.failure is None:
-            route.fulfill(response=answer)
+        route.fulfill(response=answer)
         _wait_for_rows(page, 100_000)
+
+
+def test_a_large_table_scrolled_twice_asks_once_for_each_place(browser: Browser) -> None:
+    app = WebApplication(build_main_view=MillionRowsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        held: list[tuple[Route, APIResponse]] = []
+
+        def hold(route: Route) -> None:
+            if "event=scroll" in (route.request.post_data or ""):
+                held.append((route, route.fetch()))
+            else:
+                route.continue_()
+
+        page.route("**/_composeui/widget/**", hold)
+        page.locator("[data-virtual-scroll]").hover()
+        for count in (1, 2):
+            # far down a million rows, where a row's place depends on the rows drawn
+            page.mouse.wheel(0, 4_000_000)
+            _wait_for_held(page, held, count)
+        for place in range(2):
+            (route, answer) = held[place]
+            with page.expect_response("**/_composeui/widget/**"):
+                route.fulfill(response=answer)
+            # longer than the pause after which a table looks for the rows that it lacks
+            page.evaluate("() => new Promise(done => setTimeout(done, 300))")
+        assert len(held) == 2
+        _wait_for_rows(page, 8_000_000)
 
 
 def test_a_large_table_s_late_rows_stay_out_of_the_table_drawn_whole_since(
@@ -11656,9 +12415,9 @@ def test_a_large_table_s_late_rows_stay_out_of_the_table_drawn_whole_since(
             table.shows_row_numbers = False
 
         views[-1].toolbar.add.triggered.connect(hide_row_numbers)
-        page.keyboard.press("Alt+Shift+KeyA")  # no row is selected: the table alone comes back
+        with _posted(page):
+            page.keyboard.press("Alt+Shift+KeyA")  # no row is selected: the table alone comes back
         numbers = page.locator("tr[data-window-row] th:not(.sr-only)")
-        expect(numbers).to_have_count(0)
 
         _let_go(page, held)
         expect(numbers).to_have_count(0)
@@ -12603,6 +13362,34 @@ def test_a_row_s_menu_shows_whole_past_the_table_s_frame_and_closes_as_the_focus
         page.keyboard.press("Shift+Tab")  # the focus out of the menu, back to the row
         expect(bernard).to_be_focused()
         expect(clear).to_be_hidden()
+
+
+def test_a_late_answer_doesn_t_open_a_row_s_menu_beside_the_one_opened_since(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=OrderMenusMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        rows = page.locator("tbody tr")
+        menus = page.locator("tbody [role=menu]")
+
+        def open_menu(row: int) -> None:
+            rows.nth(row).focus()
+            page.keyboard.press("Shift+F10")
+
+        with _posted(page):
+            open_menu(0)
+        expect(menus).to_have_count(1)
+        held = _hold_the_first(page)
+        open_menu(1)  # its answer closes the first row's menu, and opens its own
+        _wait_for_held(page, held, 1)
+        with _posted(page):
+            open_menu(2)
+
+        _let_go(page, held)
+        expect(menus).to_have_count(1)
+        expect(rows.nth(2).get_by_role("menu")).to_be_visible()
 
 
 class _RefreshingOrdersApp(WebApplication[OrderMenusMainView]):

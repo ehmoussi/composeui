@@ -50,7 +50,7 @@ from composeui.webcore._renderers.tables import WebTableRenderer
 from composeui.webcore.page import SESSION_TAG_FIELD, TAB_HEADER
 from composeui.webcore.rendertarget import TAB_QUERY
 from composeui.webcore.routes import SESSION_KEY
-from composeui.webcore.session import Moved, WebSession
+from composeui.webcore.session import Answer, WebSession
 from composeui.webcore.webapplication import WebApplication
 from composeui.webcore.webrenderer import (
     WebRenderer,
@@ -527,7 +527,7 @@ def _pick_file(
     name: str,
     content: bytes,
     media_type: str = "",
-) -> tuple[str, Moved | None] | None:
+) -> Answer | None:
     """Hand the session a file as the route does, once the file has arrived."""
     with tempfile.TemporaryDirectory() as directory:
         received = Path(directory, "upload")
@@ -537,7 +537,7 @@ def _pick_file(
 
 def _pick_cell_file(
     session: WebSession, table: View, row: int, name: str, content: bytes
-) -> tuple[str, Moved | None] | None:
+) -> Answer | None:
     """Hand the session a file for a table's cell, of the row and column 1, as the route does."""
     values = {"row": str(row), "column": "1", "cells": _cells(table.renderer, row)}
     with tempfile.TemporaryDirectory() as directory:

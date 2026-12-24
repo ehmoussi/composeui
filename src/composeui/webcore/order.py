@@ -1,9 +1,12 @@
-"""A page's posts, handled in the order the page sent them.
+"""A page's posts, handled in the order the page sent them, and its answers, numbered.
 
 A page sends each request as the user acts, from the control the user used: a field's
 value as it loses the focus, then the click on the button that took the focus. Both may
 reach the server in the other order, and the click would see the old value. The page
 numbers its posts (`page.js`), and each one waits here for the one before it.
+
+The answers may cross on their way back too: the session numbers those of each page, and
+the page shows them in that order.
 """
 
 from __future__ import annotations
@@ -29,6 +32,9 @@ ORDER_TIMEOUT = 2.0
 #: the pages a session keeps the order of; past them, the one used least recently is
 #: forgotten, e.g. a page reloaded since: one of its posts would wait for nothing
 MAX_PAGES = 32
+#: the pages a session numbers the answers of; one forgotten, the least recently answered,
+#: loads again at its next answer. Many more than the tabs of a browser: a number each
+MAX_ANSWERED_PAGES = 256
 _PAGE_PATTERN = re.compile(r"[0-9a-f]{32}")
 _POST_PATTERN = re.compile(r"[1-9][0-9]{0,8}")
 #: how many numbers not come yet, below a page's highest, are kept, e.g. that of a post
@@ -198,6 +204,22 @@ class PostOrder:
         return kept
 
 
+class AnswerOrder:
+    """The numbers of a session's answers, from 1 for each of its pages."""
+
+    def __init__(self) -> None:
+        #: each page's last number, the page answered least recently first
+        self._last: OrderedDict[str, int] = OrderedDict()
+
+    def number(self, page: str) -> int:
+        """Get the number of the next answer to `page`."""
+        number = self._last.pop(page, 0) + 1
+        self._last[page] = number
+        if len(self._last) > MAX_ANSWERED_PAGES:
+            self._last.popitem(last=False)
+        return number
+
+
 def form_order(form: Mapping[str, object]) -> dict[str, str]:
     """Get the headers of a post submitted as a form, from its fields (see `PAGE_FIELD`)."""
     fields = {PAGE_HEADER: form.get(PAGE_FIELD), POST_HEADER: form.get(POST_FIELD)}
@@ -206,8 +228,14 @@ def form_order(form: Mapping[str, object]) -> dict[str, str]:
 
 def post_of(headers: Mapping[str, str]) -> tuple[str, int] | None:
     """Get a post's page and number from its `headers`; None without both, or invalid."""
-    page = headers.get(PAGE_HEADER, "")
+    page = page_of(headers)
     number = headers.get(POST_HEADER, "")
-    if _PAGE_PATTERN.fullmatch(page) is None or _POST_PATTERN.fullmatch(number) is None:
+    if page is None or _POST_PATTERN.fullmatch(number) is None:
         return None
     return page, int(number)
+
+
+def page_of(headers: Mapping[str, str]) -> str | None:
+    """Get the id of the page that sent `headers`; None without one, or invalid."""
+    page = headers.get(PAGE_HEADER, "")
+    return page if _PAGE_PATTERN.fullmatch(page) is not None else None

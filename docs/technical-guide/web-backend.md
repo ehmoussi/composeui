@@ -215,7 +215,7 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   `Job.call_in_process` see the cancel within 50 ms.
 - **A poller waits for the poll under way.** When a response brings a poller while the one shown is
   asking, `page.js` swaps the new one in only once the answer came, or failed. Two polls under way
-  could answer in another order, and leave the older text on the page. Of the new poller and that
+  would ask for the same changes twice. Of the new poller and that
   answer's own, the one that asks sooner stays, as either can be the older. The poll that follows a
   Save waits in the same way. Between two polls too, a response's poller replaces the one shown only
   if it asks sooner: a poll too soon costs one request, and its answer brings the right wait. After
@@ -342,8 +342,7 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   in `sessionStorage` while the page loads again, for one value of the frame's
   `data-virtual-scroll`. The server changes this value with the sort, the search, the filters or
   the source. The `<tbody>` holds it too (`data-asked`). It differs from the frame's when another
-  tab sorted the table, or when the rows of an older sort come late: the page then asks for the
-  frame again.
+  tab sorted the table: the page then asks for the frame again.
 - **A table's parts.** A sort, a search, or a filter swaps only what it changes (the headers'
   row, the `<tbody>`, the count, the filter bar), never the search field being typed in. The
   bar goes last in the response: it may hold the element that sent the request (the filter

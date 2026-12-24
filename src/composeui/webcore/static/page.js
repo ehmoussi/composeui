@@ -20,9 +20,12 @@
     else location.replace(withoutTimeZone);
     return;
   }
-  /* what the page's other scripts share: `dispatch`, `fetch` and `saveFile` from here, then
-     `charts`, `maps` and `meshes`, which their scripts add once loaded */
-  window.ComposeUI = {dispatch: dispatch, fetch: fetchOwn, saveFile: saveFile};
+  /* the event that a request gets once its answer shows, or once it failed (`showAnswers`) */
+  var ANSWER_SHOWN = "composeui:answer-shown";
+  /* what the page's other scripts share: `dispatch`, `fetch`, `saveFile` and `ANSWER_SHOWN` from
+     here, then `charts`, `maps` and `meshes`, which their scripts add once loaded */
+  window.ComposeUI = {dispatch: dispatch, fetch: fetchOwn, saveFile: saveFile,
+    ANSWER_SHOWN: ANSWER_SHOWN};
   /* the most bytes of files that the page sends together: no limit without the attribute,
      on a server of one user (`upload_limit`) */
   function maxUpload() {
@@ -399,21 +402,21 @@
   });
   /* the server handles the page's posts in the order they leave (see `webcore/order.py`): a
      field's value, sent as it loses the focus, may else come after the click on the button
-     that took it. Each post carries the page's id and its number, set as it leaves. Those
-     replacing each other on purpose (`hx-sync` "replace": a large table's scroll windows)
-     carry none, as one replaced may never reach the server, which would wait for it. */
+     that took it. Each request carries the page's id, by which the server numbers its answer,
+     and each post its number, set as it leaves. None replaces another one under way
+     (`hx-sync` "replace"): the server would wait for one that never came, or take what its
+     answer holds as shown. */
   var PAGE_ID = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (byte) {
     return ("0" + byte.toString(16)).slice(-2);
   }).join("");
   var postNumber = 0;
   document.addEventListener("htmx:beforeSend", function (event) {
+    event.detail.xhr.setRequestHeader("X-ComposeUI-Page", PAGE_ID);
     if (event.detail.requestConfig.verb !== "post") return;
-    if (/:\s*replace$/.test(event.detail.elt.getAttribute("hx-sync") || "")) return;
     keepTypedPost(event.detail.elt, event.detail.xhr);
     postTypedTexts();
     postNumber += 1;
     event.detail.xhr.composeuiPost = postNumber;
-    event.detail.xhr.setRequestHeader("X-ComposeUI-Page", PAGE_ID);
     event.detail.xhr.setRequestHeader("X-ComposeUI-Post", String(postNumber));
   });
   /* The text fields that the user types in (`data-typed-text`). A field posts its text on a
@@ -431,11 +434,11 @@
      page is heavy, or the network slow. The next keys then wait for the pause, rather than make
      the app work, and the page freeze, at each of them. */
   var SLOW_ANSWER_MS = 100;
-  /** @typedef {{sent: string, posts: XMLHttpRequest[], answered: number, hasFailed: boolean,
+  /** @typedef {{sent: string, posts: XMLHttpRequest[], hasFailed: boolean,
    *   isSlow: boolean, isEdited: boolean, typedAt: number, isComposing: boolean,
    *   timer: number | undefined}} TypedText `sent`: the last text posted, or that the server
-   *   showed; `posts`: those not answered yet; `answered`: the latest request of the
-   *   others (`composeuiNumber`); `hasFailed`: the last one got no answer;
+   *   showed; `posts`: those whose answer doesn't show yet; `hasFailed`: the last one got
+   *   no answer;
    *   `isSlow`: the last answer to a new text took more than `SLOW_ANSWER_MS`;
    *   `isEdited`: typed in since the last `change` posted;
    *   `isComposing`: the last key didn't end a character, such as an accented or a Chinese
@@ -451,7 +454,7 @@
     if (!("typedText" in field.dataset)) return;
     var text = typedTexts.get(field.id);
     if (text === undefined) {
-      text = {sent: field.defaultValue, posts: [], answered: 0, hasFailed: false,
+      text = {sent: field.defaultValue, posts: [], hasFailed: false,
         isSlow: false, isEdited: false, typedAt: 0, isComposing: false, timer: undefined};
       typedTexts.set(field.id, text);
     }
@@ -565,10 +568,9 @@
     text.posts.push(post);
     /* the request's own event, after the swap of its answer: htmx's don't reach the document
        once a swap took the element away */
-    post.addEventListener("loadend", function () {
+    post.addEventListener(ANSWER_SHOWN, function () {
       if ("typedCopy" in element.dataset) element.remove();
       kept.posts = kept.posts.filter(function (other) { return other !== post; });
-      kept.answered = Math.max(kept.answered, post.composeuiNumber || 0);
       /* a `change` with a text that the app has makes it do little: it tells nothing */
       if (isNew) kept.isSlow = performance.now() - postedAt > SLOW_ANSWER_MS;
       /* not sent again by itself, without end, but before the next post */
@@ -590,7 +592,6 @@
        one that only removes elements. */
     queueMicrotask(function () { isSwapping = false; });
     var known = swapped === null ? 0 : swapped.composeuiPost || 0;
-    var number = swapped === null ? 0 : swapped.composeuiNumber || 0;
     if (typedTexts.size === 0) return;
     /** @type {HTMLInputElement[]} */
     var kept = [];
@@ -605,8 +606,7 @@
         typedTexts.delete(id);
         return;
       }
-      /* also not an older answer that comes after the one to the field's last post */
-      var isKnown = field.value === text.sent && text.answered <= number &&
+      var isKnown = field.value === text.sent &&
         text.posts.every(function (post) { return (post.composeuiPost || 0) <= known; });
       if (isKnown) {
         /* as the browser reads it: a decimal slider's "3.0" is "3" there */
@@ -847,49 +847,230 @@
       return response;
     });
   }
-  /* Answers can arrive in another order than the requests left: a fragment already shown
-     from a later request isn't replaced by an older answer. The rest of it still applies,
-     each answer sending what it changed alone. Polls count, as their fragments age too. A
-     large table's rows come in a `<template>` (`_table_part`), and the page asks for them again
-     when it lacks some (`tables.js`). Another table's parts always apply: the server can handle
-     a poll before a post sent earlier, whose change would be lost. */
-  var requestNumber = 0;
-  /** @type {Record<string, number>} the number of the latest request that showed each fragment */
-  var fragmentNumbers = {};
-  /** Whether a later request showed the fragment, or, for a large table's rows, what holds them.
-      @param {Element} fragment @param {number} sent @param {boolean} isPart */
-  function isShownSince(fragment, sent, isPart) {
-    if ((fragmentNumbers[fragment.id] || 0) > sent) return true;
-    var holder = isPart ? document.getElementById(fragment.id) : null;
-    while (holder !== null && (fragmentNumbers[holder.id] || 0) <= sent) {
-      holder = holder.parentElement;
+  /* Answers can arrive in another order than the server made them, which numbers those of
+     each page from 1 (`ANSWER_HEADER`). Shown as they come, an earlier one would put older
+     rows over newer ones, or a console's lines in another order. So one that comes too early
+     waits for those before it, while a request under way may bring them: `ANSWER_WAIT_MS` at
+     most, counted again from the last part received of an earlier answer that still comes.
+     htmx takes the request of an answer that waits as still under way. */
+  var ANSWER_WAIT_MS = 5000;
+  /* A small change that comes too early shows at once, and again in its turn, over the earlier
+     answers: a click doesn't wait for the thousands of rows of the click before it. Only parts
+     that each replace a whole one, which twice leaves as once: not lines added to a console.
+     Nor a field, which the user can edit between the two. Larger ones cost too much twice. */
+  var EARLY_LENGTH = 20000;
+  var NOT_EARLY = "input, select, textarea, dialog, [hx-trigger^=load]";
+  /* The wait ends with a time of its own: the answers that came while the page was busy, such as
+     with a large swap, are read first. */
+  var LAST_WAIT_MS = 200;
+  var lastWait = {number: 0, end: 0}; /* that time, for the answer that it is the end of */
+  var nextAnswer = 1;
+  /** @type {Map<number, {request: XMLHttpRequest, show: () => void, since: number,
+   *   isShown: boolean}>}
+   *   the answers that wait, by number: when each came, and whether it showed early */
+  var earlyAnswers = new Map();
+  var isOverEarly = false; /* an answer shown in its turn may cover one shown early */
+  /** @type {Map<XMLHttpRequest, number>} the requests under way, and when each last brought a
+      part of its answer */
+  var requestsUnderWay = new Map();
+  var answerTimer = 0;
+  /** An answer's number; 0 for one that shows as it comes, such as a reload.
+      @param {XMLHttpRequest} request */
+  function answerNumber(request) {
+    return Number(request.getResponseHeader("X-ComposeUI-Answer"));
+  }
+  /** When an answer stops waiting for those before it: `-Infinity` once none can come.
+      @param {number} number @param {number} since */
+  function waitEnd(number, since) {
+    var last = -Infinity;
+    if (number <= nextAnswer) return last;
+    requestsUnderWay.forEach(function (heardAt, request) {
+      var isAnswered = request.readyState >= XMLHttpRequest.HEADERS_RECEIVED;
+      var other = isAnswered ? answerNumber(request) : 0;
+      if (isAnswered && (other < nextAnswer || other > number)) return;
+      last = Math.max(last, since, isAnswered ? heardAt : since);
+    });
+    return last + ANSWER_WAIT_MS;
+  }
+  /** @param {boolean} [isLast] whether the end of the wait had its time (`LAST_WAIT_MS`) */
+  function showAnswers(isLast) {
+    clearTimeout(answerTimer);
+    if (earlyAnswers.size === 0) return;
+    var number = Math.min.apply(null, Array.from(earlyAnswers.keys()));
+    var answer = earlyAnswers.get(number);
+    if (answer === undefined) return;
+    var now = performance.now();
+    var left = waitEnd(number, answer.since) - now;
+    if (left > (isLast ? 1 : -Infinity)) { /* a timer can be early by less than 1 ms */
+      var isNearEnd = left <= LAST_WAIT_MS;
+      if (!isNearEnd) lastWait.number = 0;
+      else if (lastWait.number !== number) lastWait = {number: number, end: now + LAST_WAIT_MS};
+      answerTimer = window.setTimeout(function () { showAnswers(isNearEnd); },
+        isNearEnd ? Math.max(lastWait.end - now, left, 0) : left - LAST_WAIT_MS);
+      if (isOverEarly) showEarly(number);
+      isOverEarly = false;
+      return;
     }
-    return holder !== null;
+    earlyAnswers.delete(number);
+    nextAnswer = number + 1;
+    isOverEarly = true;
+    try {
+      answer.show();
+    } finally {
+      showAnswers();
+    }
+  }
+  /** @param {XMLHttpRequest} request @param {string} body its answer, or the part to show
+      @param {string} [selected] the target alone, which a widget that asks for itself gets,
+      such as the status bar: it is no fragment */
+  function swapAnswer(request, body, selected) {
+    swapped = request;
+    htmx.swap(document.body, body, {
+      swapStyle: "none", swapDelay: 0, settleDelay: 0,
+    }, {selectOOB: selected});
+  }
+  /** Show an answer that waits, if it is small, then the later ones shown already over it.
+      @param {number} number */
+  function showEarly(number) {
+    Array.from(earlyAnswers.keys()).sort(function (a, b) { return a - b; }).forEach(
+      function (other) {
+        var answer = earlyAnswers.get(other);
+        if (answer === undefined || other < number) return;
+        if (other > number && !answer.isShown) return;
+        var body = earlyBody(answer.request);
+        if (body === "") return;
+        answer.isShown = true;
+        swapAnswer(answer.request, body);
+      }
+    );
+  }
+  /** What an answer can show before its turn; "" for nothing.
+      @param {XMLHttpRequest} request */
+  function earlyBody(request) {
+    if (request.responseText.length > EARLY_LENGTH || newAddress(request) !== "") return "";
+    var answer = document.createElement("template");
+    answer.innerHTML = request.responseText;
+    /* the jobs' poller, which comes with the answer that starts or stops a job, waits its turn */
+    var poller = answer.content.querySelector("#cui-jobs");
+    if (poller !== null) poller.remove();
+    var isWhole = Array.from(answer.content.children).every(function (part) {
+      return part.getAttribute("hx-swap-oob") === "true" && part.hasAttribute("data-cui") &&
+        document.getElementById(part.id) !== null;
+    });
+    return isWhole && answer.content.querySelector(NOT_EARLY) === null ? answer.innerHTML : "";
+  }
+  /** The address that an answer gives the page; "" for none.
+      @param {XMLHttpRequest} request */
+  function newAddress(request) {
+    return request.getResponseHeader("HX-Push-Url") ||
+      request.getResponseHeader("HX-Replace-Url") || "";
+  }
+  /* An answer that comes once the page went on without it: only the server has it all. The page
+     loads again once nothing would be lost: the user edits no field, a table's filter included,
+     nor moves a slider, and no post, such as a file that goes up, nor Save is under way. */
+  var RELOAD_CHECK_MS = 500;
+  var EDITED = "input:not([type=checkbox], [type=radio], [type=range]), select, textarea, "
+    + "form[hx-post] *";
+  var reloadTimer = 0;
+  var lateAddress = ""; /* where such an answer took the page, unless a later one took it on */
+  var isLateReplaced = false; /* that address replaces the page's in the browser's history */
+  var addressAnswer = 0; /* the number of the last answer that gave the page an address */
+  function reloadOnceIdle() {
+    if (reloadTimer !== 0) return;
+    function check() {
+      var isEditing = document.activeElement !== null &&
+        document.activeElement.matches(EDITED);
+      typedTexts.forEach(function (text, id) {
+        var field = typedField(id);
+        if (field === null) return;
+        if (text.isEdited || text.hasFailed || field.value !== text.sent) isEditing = true;
+      });
+      var isPosting = Array.from(requestsUnderWay.keys()).some(function (request) {
+        return request.composeuiPost !== undefined;
+      });
+      if (isEditing || isPosting || saving !== null) return;
+      clearInterval(reloadTimer);
+      if (lateAddress === "") location.reload();
+      else if (isLateReplaced) location.replace(lateAddress);
+      else location.assign(lateAddress);
+    }
+    reloadTimer = window.setInterval(check, RELOAD_CHECK_MS);
+    check();
   }
   document.addEventListener("htmx:beforeSend", function (event) {
-    requestNumber += 1;
-    event.detail.xhr.composeuiNumber = requestNumber;
-  });
-  document.addEventListener("htmx:beforeSwap", function (event) {
-    var number = event.detail.xhr.composeuiNumber;
-    if (number === undefined) return;
-    var sent = number;
-    var answer = document.createElement("template");
-    answer.innerHTML = event.detail.serverResponse;
-    var isStale = false;
-    Array.from(answer.content.children).forEach(function (part) {
-      var fragment = part instanceof HTMLTemplateElement
-        ? part.content.querySelector("tbody[data-asked]") : part;
-      if (fragment === null || fragment.id === "" || !fragment.hasAttribute("hx-swap-oob")) return;
-      if (fragment.id === "cui-jobs") return;  // the jobs' poller stays by its wait
-      if (isShownSince(fragment, sent, fragment !== part)) {
-        part.remove();
-        isStale = true;
-      } else {
-        fragmentNumbers[fragment.id] = sent;
-      }
+    var request = event.detail.xhr;
+    var element = event.detail.elt;
+    var target = event.detail.target;
+    var sentAt = nextAnswer;
+    var handle = /** @type {(event: ProgressEvent) => void} */ (request.onload);
+    function note() { requestsUnderWay.set(request, performance.now()); }
+    note();
+    request.addEventListener("readystatechange", function () {
+      if (request.readyState === XMLHttpRequest.HEADERS_RECEIVED) note();
     });
-    if (isStale) event.detail.serverResponse = answer.innerHTML;
+    request.addEventListener("progress", note);
+    /* what waits for an answer waits until it shows (`ANSWER_SHOWN`), not until it comes */
+    function tellShown() { request.dispatchEvent(new Event(ANSWER_SHOWN)); }
+    request.onload = function (loaded) {
+      requestsUnderWay.delete(request);
+      function show() {
+        /* a swap may have replaced the element since (e.g. a row clicked before the answer to
+           a click on another row): htmx looks for the fragments from it, and finds none. Read
+           before htmx handles the answer, which may swap it out itself. */
+        var isReplaced = !element.isConnected;
+        try {
+          handle.call(request, loaded);
+          if (isReplaced && request.status === 200) {
+            var isGet = event.detail.requestConfig.verb === "get";
+            swapAnswer(request, request.responseText, isGet ? "#" + target.id : undefined);
+          }
+        } finally {
+          tellShown();
+        }
+      }
+      /* htmx frees the element for its next request, and shows nothing */
+      function drop() {
+        /** @param {Event} answered */
+        function ignore(answered) { answered.preventDefault(); }
+        element.addEventListener("htmx:beforeOnLoad", ignore);
+        try {
+          handle.call(request, loaded);
+        } finally {
+          element.removeEventListener("htmx:beforeOnLoad", ignore);
+          tellShown();
+        }
+      }
+      var number = answerNumber(request);
+      if (number > 0 && number < sentAt && sentAt <= nextAnswer) {
+        /* below those that the page had as the request left: the session forgot the page, which
+           many others followed, and numbers its answers from 1 again */
+        nextAnswer = 1;
+        addressAnswer = 0;
+      }
+      if (number > addressAnswer && newAddress(request) !== "") {
+        addressAnswer = number;
+        lateAddress = number < nextAnswer ? newAddress(request) : "";
+        isLateReplaced = request.getResponseHeader("HX-Replace-Url") !== null;
+      }
+      if (number === 0) {
+        show();
+      } else if (number < nextAnswer) {
+        drop();
+        reloadOnceIdle();
+      } else {
+        earlyAnswers.set(number,
+          {request: request, show: show, since: performance.now(), isShown: false});
+      }
+      showAnswers();
+      var waiting = earlyAnswers.get(number);
+      if (waiting !== undefined && !waiting.isShown) showEarly(number);
+    };
+    // one that failed no longer holds the others
+    request.addEventListener("loadend", function () {
+      requestsUnderWay.delete(request);
+      if (request.status === 0) tellShown();
+      showAnswers();
+    });
   });
   /* Save and Save As submit a form, which carries no header: its fields carry the same */
   document.addEventListener("submit", function (event) {
@@ -1040,26 +1221,6 @@
     dropdown.classList.remove("dropdown-end");
     list.style.left = -Math.min(overflow, left) + "px";
   });
-  /* the answer to a request whose element a swap has since replaced (e.g. a row clicked
-     before the answer to a click on another row) still swaps its fragments: htmx looks
-     for them from the element, which is no longer in the page. Whether it is, is read
-     before htmx handles the answer, which may swap it out itself. */
-  document.addEventListener("htmx:beforeRequest", function (event) {
-    var element = event.detail.elt;
-    var request = event.detail.xhr;
-    var isReplaced = false;
-    request.addEventListener("readystatechange", function () {
-      if (request.readyState === XMLHttpRequest.DONE) isReplaced = !element.isConnected;
-    });
-    request.addEventListener("load", function () {
-      if (isReplaced && request.status === 200) {
-        swapped = request;
-        htmx.swap(document.body, request.responseText, {
-          swapStyle: "none", swapDelay: 0, settleDelay: 0,
-        });
-      }
-    });
-  });
   /* one poll of the jobs at a time: another answer, such as Stop's, or a Save can bring a new
      poller while a poll is under way. It takes its place once that poll's answer came, or
      failed: two polls under way could answer in another order, the older text shown last.
@@ -1118,7 +1279,7 @@
   document.addEventListener("htmx:oobBeforeSwap", function (event) {
     var poller = event.detail.fragment.querySelector("#cui-jobs");
     if (poller === null) return;
-    // either can be the older: nothing says which one the server made last. A poll too soon
+    // the answer to the poll under way can be the older or the newer of the two. A poll too soon
     // brings the right wait, one too late leaves a job's changes unseen
     var wait = isPolling ? pollerWait(nextPoller) : shownWait();
     var asksSooner = pollerWait(poller.outerHTML) < wait;

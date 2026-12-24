@@ -26,6 +26,7 @@ from composeui.webcore.order import (
     PAGE_HEADER,
     POST_FIELD,
     POST_HEADER,
+    AnswerOrder,
     DuplicatePostError,
     PostOrder,
 )
@@ -474,3 +475,13 @@ def test_a_page_forgotten_for_newer_ones_waits_for_nothing(
         return handled
 
     assert asyncio.run(handle_all()) == [(other_page, 1), (_PAGE, 2)]
+
+
+def test_the_answers_of_each_page_are_numbered_apart(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("composeui.webcore.order.MAX_ANSWERED_PAGES", 2)
+    order = AnswerOrder()
+
+    assert [order.number(page) for page in "abab"] == [1, 1, 2, 2]
+    order.number("a")
+    order.number("c")  # one page too many: the least recently answered is forgotten
+    assert [order.number(page) for page in "acb"] == [4, 2, 1]

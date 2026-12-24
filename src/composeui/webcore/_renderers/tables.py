@@ -2243,7 +2243,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         is (`offset`, in rows' heights). The filler above the window gets the height that
         keeps that row there, the frame's scroll position kept. From a frame of an older sort,
         search, filter or source (`asked`), it gets the new one back. The rows come back too
-        when the page draws others (`drawn`): it may have dropped a late answer.
+        when the page draws others (`drawn`): their answer may have failed, or another tab scrolled.
         """
         if form.get("asked", str(self._order_asked)) != str(self._order_asked):
             self._mark_parts("frame", "count")
@@ -2395,8 +2395,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             '<input type="hidden" name="start" data-scroll-start'
             ' hx-post="/_composeui/widget/{widget_id}" hx-trigger="scroll-window"'
             ' hx-include="#{widget_id}-offset, #{widget_id}-drawn"'
-            """ hx-vals='{{"event": "scroll", "asked": "{place}"}}' hx-swap="none"""
-            '" hx-sync="this:replace">'
+            """ hx-vals='{{"event": "scroll", "asked": "{place}"}}' hx-swap="none">"""
             '<table class="table table-zebra table-sm" aria-rowcount="{row_count}">'
             '<thead class="sticky top-0 z-10 bg-base-100"><tr aria-rowindex="1"><td{number}></td>'
             "{head}</tr></thead>{rows_html}</table></div>"
