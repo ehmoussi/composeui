@@ -50,6 +50,12 @@ backends' modules included, can change in any release without an entry here.
   columns as fit when it is narrower than 42rem. Each column is at least 11rem wide. It stacked
   them in one column, also in a panel of a large screen. With another view, such as a chart or a
   button, it still stacks.
+- On the web, a text, number or parsed field of one line sends each key to the app at once: a page
+  that follows a value shows it about 10 ms after the last key on a local server, instead of 300
+  ms. `text_edited` and `text_changed` now also report texts in between, such as `"2"` before
+  `"21"`. They can still skip one: while an answer is on its way, only the last text follows.
+  After an answer that takes more than 100 ms, the field waits until the user stops typing for 300
+  ms, as before. Text areas, text editors, date fields and path fields still wait for that pause.
 - A `ListSource` filters a column of numbers, dates, durations or booleans about twice as fast.
   `Filter.matches` can now take a cell's value without its text: the filter then writes the text
   itself, only when its operator reads it.
@@ -80,6 +86,8 @@ backends' modules included, can change in any release without an entry here.
   them. Such a field emitted `editing_finished` as the answer came, then never again: it now emits
   it when the user presses Enter or leaves the field. A number or a date half typed, such as `-`,
   also stays when a view around its field changes.
+- On the web, the app ignored a large file when the user made more than 64 edits or clicks while
+  the browser sent it. It now takes the file.
 - On Qt, the Export of a `HeatmapView`'s context menu writes the cells and their values to an SVG
   file. It wrote the axes only. With PySide 6.11 or later, pyqtgraph 0.14.0 still fails to write an
   SVG file, for every chart: use Save Image instead, with the `report` extra.

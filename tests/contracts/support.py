@@ -50,7 +50,7 @@ class Driver(Protocol):
         ...
 
     def edits(self, text: str) -> list[str]:
-        """Get the texts that typing `text` reports, each once: each key's, or one post's."""
+        """Get the texts that typing `text` reports, each once: each key's, or the last one's."""
         ...
 
     async def toggle(self, view: View) -> None:

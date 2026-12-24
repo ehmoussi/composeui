@@ -78,7 +78,7 @@ class WebDriver:
         return _shown_text(self._text_boxes(view)[part])
 
     def edits(self, text: str) -> list[str]:
-        return [text]  # the page posts the field's text once
+        return [text]  # posted once, as a page whose answers are slow does
 
     async def toggle(self, view: View) -> None:
         # an unchecked box posts no value

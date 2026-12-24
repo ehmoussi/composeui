@@ -78,10 +78,18 @@ rows only.
   `text_changed`, and each callback gets the text typed. On Qt, an `IntInputView` emits
   `text_changed` only for text that it takes: a lone `-` emits `text_edited` only. A date
   field's `value` can still hold the last valid date, as the text typed may not be a date
-  yet. The order of the two signals differs between the backends: do not rely on it. On the
-  web, `text_edited` waits until the user stops typing for 300 ms, leaves the field, or acts,
-  such as with a click or a shortcut. A callback can then get `"abc"` only, not `"a"`
-  and `"ab"` before it.
+  yet. The order of the two signals differs between the backends: do not rely on it.
+- **On the web, `text_edited` and `text_changed` can skip texts.** A text, number or parsed field
+  of one line sends each key at once, but one text at a time: while the app answers, the keys
+  wait, and the last text goes next. A callback can then get `"a"` and `"abc"`, not `"ab"`. When
+  the last answer took more than 100 ms, such as for a slow callback or a heavy page, the field
+  waits until the user stops typing for 300 ms. A text area, a text editor, a date field and a
+  path field always wait for that pause. Leaving the field, or an action such as a click, sends
+  the text at once. Enter does too, except in a text area or a text editor, where it starts a new
+  line.
+- **A slow callback** of `text_edited` runs several times while the user types one word, and holds
+  the page's other answers meanwhile. Connect it to `editing_finished` to run it once, or [run it
+  in a task](tasks.md#run-the-latest-call-only).
 - **A date range** has no text signals. `value_changed` gives the pair of dates, the start
   and the end, either one `None`.
 - **A file upload** gives each file as an `UploadedFile`: its `name`, its `size`, and the

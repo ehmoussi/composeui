@@ -31,10 +31,10 @@ ORDER_TIMEOUT = 2.0
 MAX_PAGES = 32
 _PAGE_PATTERN = re.compile(r"[0-9a-f]{32}")
 _POST_PATTERN = re.compile(r"[1-9][0-9]{0,8}")
-#: the numbers below a page's highest that it may still send, e.g. a post overtaken by the
-#: next one: a number lower still is taken as sent, and a post with it refused. A page posts
-#: once per gesture, and a late post holds the next ones only `ORDER_TIMEOUT`: 64 later posts
-#: never overtake one
+#: how many numbers not come yet, below a page's highest, are kept, e.g. that of a post
+#: overtaken by the next one: past it, the lowest are taken as sent, and a post with one is
+#: refused. The limit is on their count, not on how far below they are: a large upload takes
+#: its turn once received, when the user may have typed hundreds of keys, a post each
 _MAX_HOLES = 64
 
 
@@ -66,17 +66,12 @@ class _Page:
     def admit(self, number: int) -> None:
         """Admit the post with `number`; raise `DuplicatePostError` for one admitted before."""
         if number > self.highest:
-            # kept: the holes among the `_MAX_HOLES` numbers below this one
-            lowest = number - _MAX_HOLES
-            holes = self.holes if self.holes is not None and self.highest > lowest else {}
-            while holes:
-                # numbers come in order: the first holes are the lowest
-                first = next(iter(holes))
-                if first >= lowest:
-                    break
-                del holes[first]
+            holes = self.holes if self.holes is not None else {}
             # the numbers skipped may still come: e.g. a field's post, overtaken by a click's
-            holes.update(dict.fromkeys(range(max(self.highest + 1, lowest), number)))
+            lowest = max(self.highest + 1, number - _MAX_HOLES)
+            holes.update(dict.fromkeys(range(lowest, number)))
+            while len(holes) > _MAX_HOLES:
+                del holes[next(iter(holes))]  # the first: numbers come in order
             self.holes = holes or None
             self.highest = number
         elif self.holes is not None and number in self.holes:

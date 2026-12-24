@@ -58,7 +58,7 @@ class _WebTextFieldRenderer(WebRenderer[TTextField]):
             ' name="value" value="{text}"'
             ' placeholder="{placeholder}"{extra_attributes}'
             ' hx-post="/_composeui/widget/{widget_id}"'
-            ' data-typed-text hx-trigger="typed"'
+            ' data-typed-text data-live-text hx-trigger="typed"'
             ' data-post-event hx-swap="none"'
             # the browser must not refill the field on reload: the server's value wins
             ' autocomplete="off"'
@@ -135,7 +135,7 @@ class WebInputRenderer(_WebTextFieldRenderer[InputViewLike]):
 
 
 class WebTextAreaRenderer(WebInputRenderer):
-    """A `<textarea>`, posting its edits as `WebInputRenderer` does.
+    """A `<textarea>`, posting its edits once the user stops typing, not at each key.
 
     Its `change`, when it loses the focus after a change, emits `editing_finished`: Enter
     starts a new line, and posts nothing.
@@ -664,9 +664,10 @@ class WebDateInputRenderer(WebRenderer[DateInputViewLike]):
     The root is daisyUI's field holding both. So the button takes the field's colors in
     every theme, and the field's border marks the row invalid (see `css/app.css`). A row's
     label names the text field with `aria-labelledby`, as a `<div>` can't be labelled. The
-    text posts like a number's (see `_WebNumberFieldRenderer`): text that isn't a date is
-    ignored. Left (`change`), it is swapped back showing the date as the format writes it, or
-    the date back for text that isn't one.
+    text posts once the user stops typing, not at each key, and is read like a number's (see
+    `_WebNumberFieldRenderer`): text that isn't a date is ignored. Left (`change`), it is
+    swapped back showing the date as the format writes it, or the date back for text that
+    isn't one.
 
     The button opens a popover holding Cally's calendar (`<calendar-date>`, which daisyUI
     styles in the theme's colors), its months and days in the page's language (see

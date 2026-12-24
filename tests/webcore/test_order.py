@@ -196,34 +196,50 @@ def test_a_post_older_than_the_holes_its_page_keeps_is_refused(
     async def handle_all() -> list[tuple[str, int]]:
         order = PostOrder()
         handled: list[tuple[str, int]] = []
-        # 3 and 4 overtake 1 and 2: only 2 is kept as a post that may still come
-        for number in (3, 4):
+        # 4 overtakes 1, 2 and 3: only 2 and 3 are kept as posts that may still come
+        for number in (4, 5):
             await asyncio.wait_for(await _send(order, handled, _PAGE, number), 10)
         with pytest.raises(DuplicatePostError):
             await asyncio.wait_for(await _send(order, handled, _PAGE, 1), 10)
         await asyncio.wait_for(await _send(order, handled, _PAGE, 2), 10)
         return handled
 
-    assert asyncio.run(handle_all()) == [(_PAGE, 3), (_PAGE, 4), (_PAGE, 2)]
+    assert asyncio.run(handle_all()) == [(_PAGE, 4), (_PAGE, 5), (_PAGE, 2)]
+
+
+def test_a_post_that_hundreds_of_later_ones_overtook_is_handled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("composeui.webcore.order.ORDER_TIMEOUT", 0)  # no post waits
+
+    async def handle_all() -> list[tuple[str, int]]:
+        order = PostOrder()
+        handled: list[tuple[str, int]] = []
+        # 1 is a file's, which takes its turn once received; the user types meanwhile
+        for number in (*range(2, 500), 1):
+            await asyncio.wait_for(await _send(order, handled, _PAGE, number), 10)
+        return handled
+
+    assert asyncio.run(handle_all())[-1] == (_PAGE, 1)
 
 
 @given(st.lists(st.tuples(st.sampled_from([_PAGE, "f" * 32]), st.integers(1, 10)), max_size=16))
 def test_a_post_is_refused_only_when_its_number_came_before_or_left_the_holes_kept(
     arrivals: list[tuple[str, int]],
 ) -> None:
-    holes = 3  # a window the numbers drawn go past
+    holes = 3  # few: the numbers drawn leave more holes than that
 
     def expected() -> list[bool]:
-        """Refuse a number admitted before, or more than `holes` below its page's highest."""
+        """Refuse a number admitted before, or dropped: more than `holes` were awaited."""
         highest: dict[str, int] = {}
-        admitted: set[tuple[str, int]] = set()
+        done: set[tuple[str, int]] = set()  # admitted, or no longer awaited
         refused: list[bool] = []
         for page, number in arrivals:
-            top = highest.get(page, 0)
-            refused.append((page, number) in admitted or number < top - holes)
-            if not refused[-1]:
-                admitted.add((page, number))
-                highest[page] = max(top, number)
+            refused.append((page, number) in done)
+            done.add((page, number))
+            highest[page] = max(highest.get(page, 0), number)
+            awaited = [other for other in range(1, highest[page]) if (page, other) not in done]
+            done.update((page, other) for other in awaited[:-holes])
         return refused
 
     async def is_refused(order: PostOrder, page: str, number: int) -> bool:
