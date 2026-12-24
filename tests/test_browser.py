@@ -9629,6 +9629,81 @@ def test_the_legend_of_a_chart_s_png_takes_the_rows_that_its_series_need(
     assert all(46 <= length <= 48 and start + length < 1540 for start, length in marks)
 
 
+@define_view
+class _DotsMainView(MainView):
+    """A chart of nine series of dots: the ninth, on the second y axis, in the first's color."""
+
+    app_title = "Dots"
+    chart: ChartView = child(
+        ChartView,
+        title="Dots",
+        series=[
+            Series.scatter("S0", [0, 1, 2, 3], [0] * 4, color="#204080"),
+            *(Series.scatter(f"S{index}", [0, 1, 2, 3], [index] * 4) for index in range(1, 8)),
+            Series.scatter(
+                "S8", [0, 1, 2, 3], [3, 1.5, float("nan"), -3], color="#204080", on_y2=True
+            ),
+        ],
+    )
+
+
+#: how wide a color is, in canvas pixels, on the fourth row above and below each point given:
+#: its series (from 1), its x and its y, on a screen of two canvas pixels each
+_DOT_WIDTHS = """(element, [points, color]) => {
+    const chart = ComposeUI.charts.drawn.get(element);
+    return points.map(([index, atX, atY]) => {
+        const x = Math.round(chart.valToPos(atX, "x", true));
+        const y = Math.round(chart.valToPos(atY, chart.series[index].scale, true));
+        return [y - 4, y + 3].map(row => {
+            const pixels = chart.ctx.getImageData(x - 10, row, 20, 1).data;
+            let count = 0;
+            for (let i = 0; i < pixels.length; i += 4)
+                if (pixels.slice(i, i + 3).join() === color) count += 1;
+            return count;
+        });
+    });
+}"""
+
+
+def test_dots_past_the_colors_are_triangles_in_the_plot_and_the_legends(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(chartimage, "is_available", lambda: False)
+    app = WebApplication(build_main_view=_DotsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url, device_scale_factor=2) as context:
+        page = context.new_page()
+        page.goto("/")
+        plot = page.locator("[data-chart]")
+        expect(plot.locator("canvas")).to_have_count(1)
+        # the ninth's last one: where its missing value would show as a 0
+        points = [[1, 1, 0], [9, 1, 1.5], [9, 0, 3], [9, 2, 0]]
+        first, ninth, at_the_edge, missing = plot.evaluate(_DOT_WIDTHS, [points, "32,64,128"])
+        expect(page.locator(".u-marker polygon")).to_have_count(1)
+        mark = page.locator(".u-legend .u-series").filter(has_text="S8").locator("polygon")
+        expect(mark).to_have_css("fill", "rgb(32, 64, 128)")
+        # at the cursor, each over its dot and the dot's ring: a triangle over a triangle
+        plot.locator(".u-over").hover(position={"x": 20, "y": 20})  # by the first points
+        cursor_points = page.locator(".u-cursor-pt")
+        expect(cursor_points.first).to_have_css("width", "8px")
+        expect(cursor_points.first).to_have_css("clip-path", "none")
+        expect(cursor_points.last).to_have_css("width", re.compile(r"^10\.\d+px$"))
+        expect(cursor_points.last).to_have_css("clip-path", re.compile("^polygon"))
+        image = _saved_png(page)
+        # the legend's marks, 24 pixels high, near their top, then near their bottom
+        _height, tops = page.evaluate(_PNG_RUNS, [image, 35 + 9, "32,64,128"])
+        _height, bottoms = page.evaluate(_PNG_RUNS, [image, 35 - 9, "32,64,128"])
+
+    # a circle is as wide above its middle as below, a triangle narrows
+    assert first[0] == first[1] > 0
+    assert ninth[0] > 2 * ninth[1] > 0
+    assert at_the_edge == ninth
+    assert missing == [0, 0]
+    (_x, first_top), (_x, ninth_top) = tops
+    (_x, first_bottom), (_x, ninth_bottom) = bottoms
+    assert first_top == first_bottom >= 22  # less its blended edges
+    assert ninth_top > 2 * ninth_bottom > 0
+
+
 #: how many of a chart's canvas pixels near a row of a y axis' value have a CSS color, from
 #: one x to another of the x axis: [x_from, x_to, y, color, scale], the scale "y" or "y2".
 #: Opaque ones alone: a grid line is the text's color, faint

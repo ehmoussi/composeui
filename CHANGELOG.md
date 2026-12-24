@@ -112,6 +112,9 @@ backends' modules included, can change in any release without an entry here.
 - On the web, the PNG that the page draws without matplotlib names every series of a `ChartView`.
   Its legend had one row, which cut the names past about ten series. It now takes the rows that it
   needs, and the image is taller for them.
+- On the web, the dots of a `ChartView` past the eighth series are triangles, as on Qt, in the plot
+  and in the legend. They looked the same as the dots whose color they repeat. The PNG that the
+  page draws without matplotlib shows the triangles too.
 - On Qt, the legend of a `ChartView` shows the dashes of a line past the eighth series. Its mark
   held one dash, which looked like a line without any. The dashes are now as short as the web's.
 - On Textual, a line or the dots of a `ChartView` past the eighth series are drawn in larger dots

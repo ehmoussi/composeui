@@ -95,10 +95,11 @@ swaps that the scripts handle.
 - **A chart's legend.** uPlot's legend shows each series' color in a square. A CSS border can dash
   the square, but CSS has no dash-dot style. `charts.js` puts a piece of the line in the square
   instead: an SVG with the dashes of the plot, over the area of a filled line (`lineMark`). Two
-  lines can have one color, and the dashes tell them apart. uPlot draws no legend on its canvas, so
-  `composePng` draws the legend of the PNG that the page saves: each line's mark without its area,
-  in as many rows as the names need (`pngLegendRows`). Each row past the first makes the image
-  taller.
+  lines can have one color, and the dashes tell them apart. Past the eighth series, dots are
+  triangles, in the plot (`trianglePaths`) and in the legend (`triangleMark`). uPlot draws no legend
+  on its canvas, so `composePng` draws the legend of the PNG that the page saves: each line's mark
+  without its area, the dots' square or triangle, in as many rows as the names need
+  (`pngLegendRows`). Each row past the first makes the image taller.
 - **A chart's bars.** The server places the bars: the JSON of a chart holds each bar series'
   offset and width (`ChartView.bar_slots`), and the room between two bars' x. A series of
   another kind takes no room, so a line stands at the categories, over the bars. Without
