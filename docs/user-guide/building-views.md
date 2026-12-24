@@ -180,7 +180,8 @@ Larger views have sections of their own:
 - `SidebarView` for a [sidebar](../widgets/organizing-the-window.md#sidebar).
 - `ListView` for [a list of views](../widgets/tabs-and-panes.md#a-list-of-views), and `Menu`
   for [menus](../widgets/menus-and-toolbars.md#menus).
-- `TableView`, `RecordTableView`, and `SourceTableView` for [tables](../widgets/tables.md).
+- `TableView`, `RecordTableView`, and `SourceTableView` for [tables](../widgets/tables.md)
+  ([Choose a table](../widgets/tables.md#choose-a-table)).
 - `ChartView` for [charts](../widgets/charts.md), `PieChartView` for
   [pie charts](../widgets/pie-charts-and-heatmaps.md#pie-charts), `HeatmapView` for
   [heatmaps](../widgets/pie-charts-and-heatmaps.md#heatmaps), `MapView` for

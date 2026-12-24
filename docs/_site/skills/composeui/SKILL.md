@@ -390,8 +390,10 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   `fill_from_url`) commit once their generator is read to the end. Pass only trusted URLs.
   See https://ehmoussi.github.io/composeui/user-guide/sqlite-model.html and
   https://ehmoussi.github.io/composeui/user-guide/csv-import.html
-- **Show many rows in a `SourceTableView`,** on a `ListSource`, a `SqliteSource` (`table.source()`
-  for a CSV table), or a `DataFrameSource`. Set a source's new `frame` on the main thread.
+- **Show more than about 1,000 rows in a `SourceTableView`,** on a `ListSource`, a `SqliteSource`
+  (`table.source()` for a CSV table), or a `DataFrameSource`. A `TableView` or a `RecordTableView`
+  is then slow on the web and Textual. A `SourceTableView`'s cells take no edit and no widget.
+  Set a source's new `frame` on the main thread.
   See https://ehmoussi.github.io/composeui/widgets/large-tables.html
 - **Give a chart's axes as `Axis` objects:** `ChartView(x=Axis("Time", unit="s"),
   y=Axis(scale=Scale.LOG))`. An `Axis` does not change: set a new one, such as

@@ -5,6 +5,42 @@ A table shows records that the user sorts, filters, and edits. Its cells can hol
 ([Details and menus of a row](table-rows.md)). [A large table](large-tables.md) reads its rows
 from a source, and [Color scales](color-scales.md) color cells by their value.
 
+## Choose a table
+
+Choose the table by the number of rows, and by what the user does in a row:
+
+| | `TableView`, `RecordTableView` | `SourceTableView` |
+| --- | --- | --- |
+| Rows | Up to about 1,000 | From a few to a million |
+| Rows that a click sends to the web page | All the rows shown | A window of 100 rows |
+| Edit in a cell | Yes | No: edit the record in a [form dialog](dialogs.md#form-dialogs) |
+| [Widgets in the cells](table-cells.md), and [menus on the rows](table-rows.md#a-menu-on-each-row) | Yes | No |
+| [Details under a row](table-rows.md#details-under-a-row) | `RecordTableView` only | No |
+| [Marks, badges, and header groups](#how-cells-and-headers-look) | Yes | No |
+| [Copy the rows and export them as CSV](large-tables.md#cells-selection-copy-and-export) | No | Yes |
+
+A `RecordTableView` takes a list of `attrs` records. For a longer list, keep the records and give
+them to a [`SourceTableView`](large-tables.md) in a `ListSource`. A study then no longer saves the
+records: the app gives them to the source again.
+
+The limit is for the web and Textual. There, a sort draws all the rows of a `RecordTableView` again,
+and on the web, so does a click on a row. These times are until the result shows, for a table of 6
+columns of text and numbers, with the server and the browser on the same computer:
+
+| Rows | Click on the web | Sort on the web | Sort on Textual |
+| --- | --- | --- | --- |
+| 500 | 0.12 s | 0.13 s | 0.15 s |
+| 1,000 | 0.23 s | 0.21 s | 0.26 s |
+| 2,000 | 0.46 s | 0.46 s | 0.45 s |
+| 10,000 | 2.3 s | 2.2 s | 2.0 s |
+
+With a check box and a menu in each row, a click on the web takes 1.0 s for 2,000 rows. A
+`SourceTableView` takes about 0.05 s at each of these sizes.
+
+Textual also takes 5 s to show 10,000 rows in a `RecordTableView` at first, and less than 1 s in a
+`SourceTableView`. Qt sorts these 10,000 rows in 0.03 s in a `RecordTableView`, which suits them in
+an app for Qt only.
+
 ## A table of records
 
 A `TableView` shows text that the app formats itself. A `RecordTableView` shows `attrs`

@@ -1818,7 +1818,10 @@ class TableMixin:
 
 @define_view
 class TableView(EnlargeMixin, TableMixin, View):
-    """A table of text that the app formats cell by cell (see `TableMixin`)."""
+    """A table of text that the app formats cell by cell (see `TableMixin`).
+
+    On the web and Textual, it suits up to about 1,000 rows. Show more in a `SourceTableView`.
+    """
 
     _renderer_key = "table"
 
@@ -2770,6 +2773,9 @@ def _compact_ids(ids: Sequence[Any]) -> Sequence[Any]:
 @define_view
 class SourceTableView(EnlargeMixin, View):
     """A large table, whose rows a source keeps and the table reads a window at a time.
+
+    On the web and Textual, choose it over a `TableView` past about 1,000 rows. The user
+    doesn't edit its cells.
 
     `source` (a `TableSource`) sorts, searches and filters the rows. For each
     `sort_column`, `sort_descending`, `search` and `filters`, the view asks it once for

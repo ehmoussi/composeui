@@ -2,7 +2,8 @@
 
 A `SourceTableView` shows the rows of a source, such as a million results of a study. It
 never reads all the rows. It reads only the rows that it shows, a window at a time. A
-`TableView` keeps every row as text, which suits a small table that the user edits.
+`TableView` keeps every row as text. It suits a table of up to about 1,000 rows, and a table whose
+cells the user edits. [Choose a table](tables.md#choose-a-table) compares the two.
 
 ![The source table shows sensor readings formatted to two decimal places](../images/guide/source-readings-web.png)
 
