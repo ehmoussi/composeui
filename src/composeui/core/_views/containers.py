@@ -129,6 +129,8 @@ class HorizontalView(_FramedView):
     `align` packs them at the row's start, middle or end: a subclass sets
     ``align = Align.END``, and the views that don't fit the row's width go on the next
     line. When a view takes a share, a row narrower than 42rem stacks its views on the web.
+    A row that holds only form fields, such as `FormInputView`, puts as many on each line
+    as fit there instead.
 
     A view shorter than the row, e.g. a line of text beside a button, sits at the row's
     top. A subclass sets ``vertical_align = Align.CENTER`` to center it on the row's
@@ -405,7 +407,8 @@ class GridView(_FramedView):
     opens over the window. A view shorter than its row stays at its
     top. A view with no share of a row (`default_stretch` 0, e.g. a button) keeps its
     content's width, at its cell's start. On the web, a grid narrower than 42rem stacks
-    its views in one column, row by row.
+    its views in one column, row by row. A grid that holds only form fields, such as
+    `FormInputView`, keeps as many columns there as fit.
     """
 
     _renderer_key = "grid"

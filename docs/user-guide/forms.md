@@ -6,7 +6,10 @@ This page covers the fields of a form, and the checks of what the user enters. T
 ## Forms and their fields
 
 A `FormView` shows its rows one above the other, with their labels aligned. A
-`GroupFormView` is a form in a box with a `title`. It can be a row of another form.
+`GroupFormView` is a form in a box with a `title`. It can be a row of another form. On the web, a
+group puts its fields in as many columns as fit, each at least 11rem wide, and in one column on a
+phone. To choose the columns, put the fields in a
+[grid](laying-out-views.md#form-fields-in-a-narrow-panel).
 
 | Form | Group form |
 | --- | --- |

@@ -111,7 +111,9 @@ them once the user drops the border. It never reports them when code sets `sizes
 Qt shows a `QSplitter`. Textual shows a row of panes with a `│` border between two panes.
 The web shows an ARIA window splitter. Side by side, each pane is at least 12rem wide, so
 that its text stays readable: the border stops there. When a splitter is narrower than 42rem,
-the web stacks its panes without borders. It stacks the views of a row in the same way.
+the web stacks its panes without borders. It stacks the views of a row in the same way, but
+puts a row of [form fields](../user-guide/laying-out-views.md#form-fields-in-a-narrow-panel) in
+columns.
 [`src/examples/pipecatalogue.py`](../../src/examples/pipecatalogue.py) shows its tree of pipes
 by material in a splitter, beside the expanders of the pipes.
 

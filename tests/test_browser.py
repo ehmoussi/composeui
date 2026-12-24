@@ -50,6 +50,7 @@ from composeui.core.colorscale import ColorScale
 from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTable, shared, table
 from composeui.core.view import (
     FILL,
+    STRETCH,
     Axis,
     ButtonView,
     CameraPreset,
@@ -61,9 +62,15 @@ from composeui.core.view import (
     ExpanderView,
     FieldLocation,
     FloatInputView,
+    FormDateRangeInputView,
+    FormFileUploadView,
+    FormInputView,
     FormLabel,
+    GridPosition,
+    GridView,
     HeatmapGrid,
     HeatmapView,
+    HorizontalView,
     ImageView,
     LabelView,
     LineStyle,
@@ -76,6 +83,7 @@ from composeui.core.view import (
     MeshView,
     MultiComboBoxView,
     OtherCells,
+    PageWidth,
     Scale,
     SelectionMode,
     Series,
@@ -85,6 +93,7 @@ from composeui.core.view import (
     View,
     child,
     define_view,
+    grid_cell,
 )
 from composeui.core.webstyle import Palette, Theme, WebStyle
 from composeui.webcore.page import PAGE_VERSION
@@ -4691,6 +4700,185 @@ def test_a_narrow_grid_view_stacks_its_views_row_by_row(grid_page: Page) -> None
     # back in their cells
     assert first["y"] == pytest.approx(button["y"], abs=1)
     assert spanning["width"] > 2 * first["width"]
+
+
+@define_view
+class _FieldGrid(GridView):
+    """Fields alone in four columns, a hidden one among them."""
+
+    width: FormInputView = grid_cell((0, 0), FormInputView, label="Width")
+    hidden: FormInputView = grid_cell((0, 1), FormInputView, label="Hidden", is_visible=False)
+    depth: FormInputView = grid_cell((0, 2), FormInputView, label="Depth")
+    height: FormInputView = grid_cell((0, 3), FormInputView, label="Height")
+    power: FormInputView = grid_cell((1, 0), FormInputView, label="Power")
+
+
+@define_view
+class _LimitsGrid(GridView):
+    """A column of least values and one of greatest: a field in the other one would mislead."""
+
+    low_x: FormInputView = grid_cell((0, 0), FormInputView, label="Least x")
+    high_x: FormInputView = grid_cell((0, 1), FormInputView, label="Most x", is_visible=False)
+    low_y: FormInputView = grid_cell((1, 0), FormInputView, label="Least y")
+    high_y: FormInputView = grid_cell((1, 1), FormInputView, label="Most y")
+    # hidden, it needs no line of its own: the others keep their columns
+    dates: FormDateRangeInputView = grid_cell(
+        (2, 0), FormDateRangeInputView, label="Dates", is_visible=False
+    )
+
+
+@define_view
+class _PointsGrid(GridView):
+    """Three columns, with an empty cell and a hidden field."""
+
+    x: FormInputView = grid_cell((0, 0), FormInputView, label="Point x")
+    y: FormInputView = grid_cell((0, 1), FormInputView, label="Point y", is_visible=False)
+    z: FormInputView = grid_cell((0, 2), FormInputView, label="Point z")
+    size: FormInputView = grid_cell((1, 1), FormInputView, label="Point size")
+
+
+@define_view
+class _WideFieldsGrid(GridView):
+    """Two columns, with fields too wide for one of 11rem."""
+
+    first: FormInputView = grid_cell((0, 0), FormInputView, label="First")
+    period: FormDateRangeInputView = grid_cell((0, 1), FormDateRangeInputView, label="Period")
+    second: FormInputView = grid_cell((1, 0), FormInputView, label="Second")
+    third: FormInputView = grid_cell((1, 1), FormInputView, label="Third")
+    fourth: FormInputView = grid_cell((2, 0), FormInputView, label="Fourth")
+    mesh: FormFileUploadView = grid_cell((2, 1), FormFileUploadView, label="Mesh")
+    note: FormInputView = grid_cell(GridPosition(3, 0, column_span=2), FormInputView, label="Note")
+
+
+@define_view
+class _FieldRow(HorizontalView):
+    """Fields alone, one twice as wide as another, a hidden one between them."""
+
+    low: FormInputView = child(FormInputView, label="Low")
+    unseen: FormInputView = child(FormInputView, label="Unseen", is_visible=False)
+    high: FormInputView = attrs.field(
+        default=child(FormInputView, label="High"), metadata={STRETCH: 2}
+    )
+    days: FormDateRangeInputView = child(FormDateRangeInputView, label="Days")
+
+
+@define_view
+class _FieldAndButton(GridView):
+    name: FormInputView = grid_cell((0, 0), FormInputView, label="Name")
+    find: ButtonView = grid_cell((0, 1), ButtonView, text="Find")
+
+
+@define_view
+class _FieldAndButtonRow(HorizontalView):
+    place: FormInputView = child(FormInputView, label="Place")
+    locate: ButtonView = child(ButtonView, text="Locate")
+
+
+@define_view
+class _FieldLayoutsMainView(MainView):
+    width = PageWidth.FULL
+
+    grid: _FieldGrid = child(_FieldGrid)
+    limits: _LimitsGrid = child(_LimitsGrid)
+    points: _PointsGrid = child(_PointsGrid)
+    wide_fields: _WideFieldsGrid = child(_WideFieldsGrid)
+    row: _FieldRow = child(_FieldRow)
+    mixed_grid: _FieldAndButton = child(_FieldAndButton)
+    mixed_row: _FieldAndButtonRow = child(_FieldAndButtonRow)
+
+
+def _right_of(locator: Locator) -> float:
+    box = _box(locator)
+    return box["x"] + box["width"]
+
+
+def _field_layouts_main_view() -> _FieldLayoutsMainView:
+    main_view = _FieldLayoutsMainView()
+
+    def drop_a_mesh() -> None:
+        main_view.wide_fields.mesh.drop_area = True
+
+    main_view.mixed_row.locate.clicked.connect(drop_a_mesh)
+    return main_view
+
+
+def test_a_narrow_grid_or_row_of_fields_alone_keeps_the_columns_that_fit(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_field_layouts_main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        main = page.locator("main")
+
+        def lines(*labels: str) -> list[list[str]]:
+            """Get the fields of `labels` in the lines they are on, left to right."""
+            found: dict[float, list[tuple[float, str]]] = {}
+            for label in labels:
+                box = _box(main.get_by_label(label, exact=True))
+                found.setdefault(round(box["y"]), []).append((box["x"], label))
+            return [[label for _, label in sorted(line)] for _, line in sorted(found.items())]
+
+        def is_stacked(label: str, button: str) -> bool:
+            field = _box(main.get_by_label(label, exact=True))
+            below = _box(main.get_by_role("button", name=button))
+            return below["y"] >= field["y"] + field["height"]
+
+        def spans_the_line(field: Locator, page_width: int) -> bool:
+            box = _box(field)
+            left = _box(main.get_by_label("Width", exact=True))["x"]
+            right = page_width - left
+            return abs(box["x"] - left) <= 1 and abs(box["x"] + box["width"] - right) <= 1
+
+        fields = ("Width", "Depth", "Height", "Power")
+        limits = ("Least x", "Least y", "Most y")
+        period, mesh, days = (
+            main.get_by_role("group", name=name, exact=True) for name in ("Period", "Mesh", "Days")
+        )
+        note = main.get_by_label("Note", exact=True)
+
+        # the wide field becomes a drop area after its grid is drawn
+        main.get_by_role("button", name="Locate").click()
+        expect(mesh).to_contain_text("Drop files here")
+
+        # a phone, in the page's card: two columns would be narrower than 11rem
+        page.set_viewport_size({"width": 430, "height": 900})
+        assert lines(*fields) == [["Width"], ["Depth"], ["Height"], ["Power"]]
+        assert lines("Low", "High") == [["Low"], ["High"]]
+
+        # the hidden field leaves no hole
+        page.set_viewport_size({"width": 500, "height": 900})
+        assert lines(*fields) == [["Width", "Depth"], ["Height", "Power"]]
+        assert lines("Low", "High") == [["Low", "High"]]
+        # unless all the grid's own columns fit: each field then stays in its own
+        assert lines(*limits) == [["Least x"], ["Least y", "Most y"]]
+        # those too wide for a column, and one that spans them all
+        assert all(spans_the_line(field, 500) for field in (period, mesh, note, days))
+
+        # room for three columns: no more than the grid's own, and a row's line is full
+        page.set_viewport_size({"width": 700, "height": 900})
+        assert lines(*fields) == [["Width", "Depth", "Height"], ["Power"]]
+        assert lines("Point x", "Point z", "Point size") == [["Point x", "Point z"], ["Point size"]]
+        assert lines("First", "Second", "Third", "Fourth") == [
+            ["First"],
+            ["Second", "Third"],
+            ["Fourth"],
+        ]
+        assert lines("Low", "High") == [["Low", "High"]]
+        high = _box(main.get_by_label("High", exact=True))
+        assert high["x"] + high["width"] == pytest.approx(_right_of(days), abs=1)
+        # beside another view, a field stacks as before
+        assert is_stacked("Name", "Find")
+        assert is_stacked("Place", "Locate")
+
+        # from 42rem, each in its cell, the hidden one's empty, and each with its share
+        page.set_viewport_size({"width": 1000, "height": 900})
+        assert lines(*fields) == [["Width", "Depth", "Height"], ["Power"]]
+        width, depth = (_box(main.get_by_label(label, exact=True)) for label in ("Width", "Depth"))
+        assert depth["x"] - width["x"] > 2 * width["width"]
+        low, high = (_box(main.get_by_label(label, exact=True)) for label in ("Low", "High"))
+        assert high["width"] == pytest.approx(2 * low["width"], abs=2)
+        assert _box(days)["width"] == pytest.approx(low["width"], abs=2)
+        assert high["x"] - (low["x"] + low["width"]) == pytest.approx(24, abs=1)
+        assert not is_stacked("Name", "Find")
 
 
 def test_framed_rows_and_grids_reflow_with_the_space_inside_the_frame(browser: Browser) -> None:
