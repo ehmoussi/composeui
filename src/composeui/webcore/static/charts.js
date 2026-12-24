@@ -1570,7 +1570,9 @@
   var PNG_WIDTH = 1600;
   var PNG_HEIGHT = 1000;
   var PNG_TITLE_HEIGHT = 80;
+  /* with one row, and what each other row adds */
   var PNG_LEGEND_HEIGHT = 70;
+  var PNG_LEGEND_ROW = 40;
   document.addEventListener("click", function (event) {
     var button = /** @type {Element} */ (event.target).closest("[data-chart-png]");
     if (!(button instanceof HTMLElement)) return;
@@ -1633,16 +1635,18 @@
   }
   /**
    * @param {HTMLCanvasElement} plotCanvas @param {string} title
-   * @param {{name: string, mark: LegendMark}[]} entries @param {string} ink
+   * @param {LegendEntry[]} entries @param {string} ink
    * @param {number} titleHeight
    */
   function composePng(plotCanvas, title, entries, ink, titleHeight) {
     var canvas = document.createElement("canvas");
-    canvas.width = PNG_WIDTH;
-    canvas.height = PNG_HEIGHT;
     var context = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
+    // taller for each row past the first: the plot keeps its size. A new size clears its font
+    var rows = pngLegendRows(context, entries);
+    canvas.width = PNG_WIDTH;
+    canvas.height = PNG_HEIGHT + Math.max(0, rows.length - 1) * PNG_LEGEND_ROW;
     context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, PNG_WIDTH, PNG_HEIGHT);
+    context.fillRect(0, 0, canvas.width, canvas.height);
     context.fillStyle = ink;
     context.textBaseline = "middle";
     if (title !== "") {
@@ -1652,23 +1656,45 @@
     }
     var plotHeight = PNG_HEIGHT - titleHeight - PNG_LEGEND_HEIGHT;
     context.drawImage(plotCanvas, 0, titleHeight, PNG_WIDTH, plotHeight);
-    // the legend in a row, centered: each series' mark, then its name
-    context.font = "28px system-ui, sans-serif";
+    // the legend, each row centered: each series' mark, then its name
+    context.font = PNG_LEGEND_FONT;
     context.textAlign = "left";
-    var widths = entries.map(function (entry) {
-      return pngMarkWidth(entry.mark) + 12 + context.measureText(entry.name).width;
-    });
-    var gap = 40;
-    var total = widths.reduce(function (sum, width) { return sum + width; }, 0);
-    var x = Math.max(0, (PNG_WIDTH - total - gap * (entries.length - 1)) / 2);
-    var y = PNG_HEIGHT - PNG_LEGEND_HEIGHT / 2;
-    entries.forEach(function (entry, index) {
-      drawPngMark(context, entry.mark, x, y);
-      context.fillStyle = ink;
-      context.fillText(entry.name, x + pngMarkWidth(entry.mark) + 12, y);
-      x += /** @type {number} */ (widths[index]) + gap;
+    rows.forEach(function (row, index) {
+      var x = Math.max(PNG_LEGEND_MARGIN, (PNG_WIDTH - row.width) / 2);
+      var y = PNG_HEIGHT - PNG_LEGEND_HEIGHT / 2 + index * PNG_LEGEND_ROW;
+      row.entries.forEach(function (entry) {
+        drawPngMark(context, entry.mark, x, y);
+        context.fillStyle = ink;
+        context.fillText(entry.name, x + pngMarkWidth(entry.mark) + 12, y);
+        x += entry.width + PNG_LEGEND_GAP;
+      });
     });
     return canvas;
+  }
+  var PNG_LEGEND_FONT = "28px system-ui, sans-serif";
+  var PNG_LEGEND_GAP = 40;
+  var PNG_LEGEND_MARGIN = 20;
+  /** @typedef {{name: string, mark: LegendMark}} LegendEntry */
+  /** @typedef {{entries: (LegendEntry & {width: number})[], width: number}} LegendRow */
+  /* an image's legend in rows, as many entries in each as its width holds */
+  /** @param {CanvasRenderingContext2D} context @param {LegendEntry[]} entries */
+  function pngLegendRows(context, entries) {
+    context.font = PNG_LEGEND_FONT;
+    /** @type {LegendRow[]} */
+    var rows = [];
+    entries.forEach(function (entry) {
+      var width = pngMarkWidth(entry.mark) + 12 + context.measureText(entry.name).width;
+      var measured = { name: entry.name, mark: entry.mark, width: width };
+      var row = rows[rows.length - 1];
+      var widened = row === undefined ? 0 : row.width + PNG_LEGEND_GAP + width;
+      if (row === undefined || widened > PNG_WIDTH - 2 * PNG_LEGEND_MARGIN) {
+        rows.push({ entries: [measured], width: width });
+      } else {
+        row.entries.push(measured);
+        row.width = widened;
+      }
+    });
+    return rows;
   }
   /** @param {LegendMark} mark */
   function pngMarkWidth(mark) {

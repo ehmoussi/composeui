@@ -109,6 +109,9 @@ backends' modules included, can change in any release without an entry here.
   series, the colors come around again on dashed lines, but the legend showed the color alone: two
   lines looked the same there. The PNG that the page draws without matplotlib shows each line's
   style too.
+- On the web, the PNG that the page draws without matplotlib names every series of a `ChartView`.
+  Its legend had one row, which cut the names past about ten series. It now takes the rows that it
+  needs, and the image is taller for them.
 - A line of a `ChartView` did not show a point without a point next to it, such as the only
   computation done among failed ones, or the only point of a line. Qt, the web and report images now
   show it as a dot, as Textual did.

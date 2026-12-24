@@ -9588,6 +9588,47 @@ def test_the_legend_of_a_chart_s_png_shows_each_line_in_its_style(
     assert all(length < solid / 2 for _x, length in dashes)
 
 
+@define_view
+class _ManyRunsMainView(MainView):
+    """A chart of more lines than one row of an image's legend holds, all in one color."""
+
+    app_title = "Many runs"
+    chart: ChartView = child(
+        ChartView,
+        title="Runs",
+        series=[
+            Series.line(
+                f"Run {index}", [0, 1], [index, index], color="#204080", style=LineStyle.SOLID
+            )
+            for index in range(1, 17)
+        ],
+    )
+
+
+def test_the_legend_of_a_chart_s_png_takes_the_rows_that_its_series_need(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(chartimage, "is_available", lambda: False)
+    app = WebApplication(build_main_view=_ManyRunsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        image = _saved_png(page)
+        height, _runs = page.evaluate(_PNG_RUNS, [image, 35, "32,64,128"])
+        # the rows from the last, 40 pixels apart: the image is taller for each past the first
+        row_count = 1 + (height - 1000) // 40
+        marks = [
+            run
+            for row in range(row_count)
+            for run in page.evaluate(_PNG_RUNS, [image, 35 + 40 * row, "32,64,128"])[1]
+        ]
+
+    assert row_count > 1
+    assert len(marks) == 16
+    # each whole, less its blended ends, with room for its name before the image's edge
+    assert all(46 <= length <= 48 and start + length < 1540 for start, length in marks)
+
+
 #: how many of a chart's canvas pixels near a row of a y axis' value have a CSS color, from
 #: one x to another of the x axis: [x_from, x_to, y, color, scale], the scale "y" or "y2".
 #: Opaque ones alone: a grid line is the text's color, faint
