@@ -251,12 +251,15 @@ missing float as NaN, which `histogram` skips.
 
 The view holds data and labels. Each backend draws the series in the same eight colors, in order,
 each stepped for the light or the dark theme, and told apart with color blindness too. Past the
-eighth series, the colors come around again, dashed, unless a line has a style of its own. The
-legend shows each line in its color and its style. The
-theme gives the rest: the text, the grid
-and the background. A `Theme` changes no series' color, as its colors name roles such as an
-error, not series. On the web, the chart has a frame of its own: a hairline around its title,
-plot and legend. These are the exceptions:
+eighth series, the colors come around again, dashed, unless a line has a style of its own. A
+terminal has no dashes: Textual draws these lines in larger dots (`•`), except one whose style is
+`SOLID`. The legend shows each line as the plot draws it. A series of dots has no dashes
+either. Past the eighth series, Qt draws it in triangles, Textual in larger dots, and the web as it
+draws the first ones.
+
+The theme gives the rest: the text, the grid and the background. A `Theme` changes no series'
+color, as its colors name roles such as an error, not series. On the web, the chart has a frame of
+its own: a hairline around its title, plot and legend. These are the exceptions:
 
 - **A color of its own.** A series can have a `color` (`"#rrggbb"`), the same in every theme, for
   example the color of a logo.
@@ -266,8 +269,9 @@ plot and legend. These are the exceptions:
 - **Line style.** A line with `style` (a `LineStyle`) is drawn `DASHED`, `DOTTED`, `DASH_DOT`
   or `SOLID`, for example a forecast dashed after the measured values:
   `Series.line("Forecast", days, values, style=LineStyle.DASHED)`. The default, `None`, leaves
-  the style to the backend. Textual draws each line solid, because a terminal has no dashes. A
-  report image draws a line without a style in the pattern of its place in the chart.
+  the style to the backend. A terminal has no dashes: on Textual, a style matters only past the
+  eighth series, where `SOLID` keeps the fine dots. A report image draws a line without a style in
+  the pattern of its place in the chart.
 - **Steps.** A line with `step=True` holds each value until its next point, for example the number
   of jobs running over time. With `fill`, it draws a step area. When the user hovers over the
   series, the chart shows the value held at the cursor.

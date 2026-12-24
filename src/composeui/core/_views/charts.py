@@ -115,7 +115,7 @@ class DragMode(enum.Enum):
 class LineStyle(enum.Enum):
     """How a line is drawn: a series', a reference line's or a shape's.
 
-    A terminal draws each solid.
+    A terminal has no dashes: it draws each without gaps.
     """
 
     SOLID = enum.auto()
@@ -299,7 +299,8 @@ class LineSeries(Series):
         default=None, kw_only=True, validator=[_check_series_color]
     )
     #: how its line is drawn, e.g. dashed for a forecast; None: the backend's way, solid on
-    #: screen until the series' colors come around again, then dashed
+    #: screen until the series' colors come around again, then dashed, or in larger dots in a
+    #: terminal
     style: Optional[LineStyle] = attrs.field(default=None, kw_only=True)
 
     @property
