@@ -472,7 +472,9 @@ These rules hold for every job, and for the jobs of a task.
   ends without it. When the user closes the window on Qt, the tasks emit no `changed`: the app
   has ended. `MainView.close`, as the Exit action, emits it.
 - **On the web,** while any job runs, the page asks the server every 300 ms for the changes
-  of the jobs. It stops once they are over.
+  of the jobs. It stops once they are over. When a click cancels a job, such as on a Stop button,
+  the page asks again after 50 ms, so that it shows soon that the job stopped. While the job goes
+  on, the page then waits longer each time, up to 300 ms.
 - **Tests.** When no toolkit shows a main view, its jobs emit their results when the test
   calls `main_view.jobs.wait()`, on the thread of the test (see
   [Test the jobs](testing.md#test-the-jobs)).

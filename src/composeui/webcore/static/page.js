@@ -506,9 +506,7 @@
     window.clearInterval(saveTimer);
     saveTimer = undefined;
     if (saving === "submitted") saving = null;
-    // a failed request, such as to a server that stopped, leaves them to the next answer
-    htmx.ajax("get", "/_composeui/jobs", {target: "#cui-jobs", swap: "outerHTML"})
-      .catch(function () {});
+    showPoller(POLLER_AT_ONCE);
   }
   document.addEventListener("pointerdown", function (event) {
     var target = /** @type {Element} */ (event.target);
@@ -834,6 +832,51 @@
         });
       }
     });
+  });
+  /* one poll of the jobs at a time: another answer, such as Stop's, or a Save can bring a new
+     poller while a poll is under way. It takes its place once that poll's answer came, or
+     failed: two polls under way could answer in another order, the older text shown last.
+     It comes after the poller of that answer, which can be from before Stop. One that asks
+     nothing isn't kept: that answer's poller, if it asks, does so once more. */
+  var isPolling = false;
+  /** @type {string | null} the poller that waits for the answer to the poll under way */
+  var nextPoller = null;
+  /* asks for what Save's action changed; the answer brings the poller that the jobs need */
+  var POLLER_AT_ONCE = '<div id="cui-jobs" hx-get="/_composeui/jobs" hx-trigger="load"'
+    + ' hx-swap="outerHTML" hidden></div>';
+  /* how long the page waits, after a poll that didn't reach the server, to ask again: as long
+     as the page is open, since nothing else says that the network or the server is back */
+  var POLL_RETRY_MS = 2000;
+  /** @param {string} poller */
+  function showPoller(poller) {
+    if (isPolling) nextPoller = poller;
+    else htmx.swap("#cui-jobs", poller, {swapStyle: "outerHTML", swapDelay: 0, settleDelay: 0});
+  }
+  document.addEventListener("htmx:beforeSend", function (event) {
+    var element = event.detail.elt;
+    if (element.id !== "cui-jobs") return;
+    var request = event.detail.xhr;
+    isPolling = true;
+    request.addEventListener("loadend", function () {
+      var poller = nextPoller;
+      isPolling = false;
+      nextPoller = null;
+      // no answer (0), or a proxy's for a server that it didn't reach: an element asks once,
+      // and the server, which believes that the page still asks, sends no other poller
+      if (poller === null && [0, 502, 503, 504].indexOf(request.status) >= 0) {
+        element.setAttribute("hx-trigger", "load delay:" + POLL_RETRY_MS + "ms");
+        poller = element.outerHTML;
+      }
+      if (poller !== null) showPoller(poller);
+    });
+  });
+  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+    if (!isPolling) return;
+    var poller = event.detail.fragment.querySelector("#cui-jobs");
+    if (poller === null) return;
+    event.preventDefault();
+    if (nextPoller === POLLER_AT_ONCE) return;  // Save's asks for more, and sooner
+    nextPoller = poller.hasAttribute("hx-get") ? poller.outerHTML : null;
   });
   /* a drop-down list swapped while the focus is in it, e.g. a multi-combobox whose choice the
      app changed: it's open only while the focus is in it, and htmx gives the focus back to

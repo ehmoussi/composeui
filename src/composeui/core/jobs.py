@@ -182,6 +182,8 @@ class Job(Generic[R, ProgressT]):
         #: progress values reported by the worker, on the main thread
         self.progress = Signal[ProgressT]()
         self._canceled = threading.Event()
+        # when `cancel` was first called (`Jobs._seconds_since_cancel`), None before
+        self._canceled_at: float | None = None
         # set by `Jobs.drop`: its outcome no longer counts, though its thread goes on
         self._dropped = False
         # set before `_canceled` when a newer run replaces it (`Task.start_latest`)
@@ -221,6 +223,8 @@ class Job(Generic[R, ProgressT]):
 
     def cancel(self) -> None:
         """Ask the function to stop; it still finishes, as soon as it notices."""
+        if self._canceled_at is None:
+            self._canceled_at = time.monotonic()
         self._canceled.set()
 
     def sleep(self, seconds: float) -> bool:
@@ -1329,8 +1333,10 @@ def _stop_sessions(running: Mapping[subprocess.Popen[bytes], float]) -> None:  #
     """
     started = time.monotonic()
     left = [process for process in running if _signal_group(process, signal.SIGTERM)]
+    pause = _FIRST_STOP_POLL  # longer each time: most processes end at once
     while len(left) > 0:
-        time.sleep(_PROCESS_POLL)
+        time.sleep(pause)
+        pause = min(pause * 2, _PROCESS_POLL)
         elapsed = time.monotonic() - started
         stopping = []
         for process in left:
@@ -1351,10 +1357,12 @@ _RUNNING: dict[subprocess.Popen[bytes], float] = {}
 _RUNNING_LOCK = threading.Lock()
 # a job's thread is a daemon: Python doesn't wait for it to stop its process
 atexit.register(stop_running_processes)
-#: seconds between two checks of a process running, or stopping
+#: seconds between two checks of a process running, and the most between two of one stopping
 _PROCESS_POLL = 0.05
 #: seconds that the process of `Job.call_in_process` has to end after SIGTERM, on POSIX
 _FUNCTION_GRACE = 5.0
+#: seconds before the first check of a process stopping
+_FIRST_STOP_POLL = 0.001
 #: the most bytes of a process's output read at once
 _OUTPUT_CHUNK = 65536
 #: on POSIX, the most reads of a pipe once its process's session is gone: more than a pipe
@@ -1505,6 +1513,12 @@ class Jobs:
         """Get the runs, by their task that `asks_before_close`, that weren't asked to stop."""
         jobs = {task: task._job for task in self._live_tasks() if task.asks_before_close}  # noqa: SLF001 (shared task lifecycle)
         return {task: job for task, job in jobs.items() if job is not None and not job.is_canceled}
+
+    @property
+    def _seconds_since_cancel(self) -> float | None:
+        """Get the seconds since the last cancel of a job still running, or None without one."""
+        times = [job._canceled_at for job in self._running if job._canceled_at is not None]  # noqa: SLF001 (the jobs' own bookkeeping)
+        return time.monotonic() - max(times) if len(times) > 0 else None
 
     @property
     def repeat_every(self) -> float | None:

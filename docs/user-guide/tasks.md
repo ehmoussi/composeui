@@ -471,10 +471,10 @@ main_view.checker.cancel()
 - **Start again.** While the task repeats, `start` returns `False`. `start_latest` replaces the
   current run and the arguments of the next ones, and the waits start again from its run.
 - **On the web.** While a task only waits, the page asks the server for its changes once each
-  `every`, and every 300 ms during a run. A run then shows on the page at most one `every`
-  after it starts. A session that goes to disk (`session_idle`) or ends starts no more runs.
-  When a session comes back from disk, its `loaded` callbacks start its tasks again: start a
-  repeating task there, not only from a button.
+  `every`, and every 300 ms during a run, or sooner just after the run is canceled. A run then
+  shows on the page at most one `every` after it starts. A session that goes to
+  disk (`session_idle`) or ends starts no more runs. When a session comes back from disk, its
+  `loaded` callbacks start its tasks again: start a repeating task there, not only from a button.
 - **Without a toolkit.** `jobs.wait()` emits the outcome of the run in progress. A later call
   starts a run that is due. To wait for a later run, give `wait` a condition that the run
   makes true, such as `jobs.wait(until=lambda: len(values) == 3)` for a `finished` callback

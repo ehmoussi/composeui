@@ -250,6 +250,22 @@ def test_a_process_stopping_on_sigterm_gets_its_last_output_to_on_output() -> No
 
 
 @posix_only
+def test_a_process_that_ends_at_once_is_not_waited_for_longer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # longer than the job's outcome is waited for: a first wait of this length fails the test
+    monkeypatch.setattr("composeui.core.jobs._PROCESS_POLL", 60.0)
+
+    def work(job: Job[int]) -> int:
+        def on_output(_text: str) -> None:
+            job.cancel()
+
+        return job.run_program([sys.executable, "-c", _WAITS], on_output=on_output)
+
+    assert isinstance(outcome_of(work), JobCanceledError)
+
+
+@posix_only
 def test_a_child_ignoring_sigterm_is_killed_after_the_grace_time() -> None:
     ignoring = (
         "import os, signal, time\n"
