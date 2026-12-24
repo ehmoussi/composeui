@@ -204,6 +204,8 @@ from tests.tables import (
     DataFilesTableMainView,
     EditableTableMainView,
     LongCellsMainView,
+    MeasuresMainView,
+    MeasuresSource,
     MillionRowsMainView,
     MillionRowsPageMainView,
     MillionSource,
@@ -8343,6 +8345,31 @@ class _TwoAnswersMainView(MainView):
         self.second.clicked.connect(lambda: setattr(self.answer, "text", "second"))
 
 
+def _hold_the_first(page: Page) -> list[tuple[Route, APIResponse]]:
+    """Keep the answer to the page's next post of a widget from it, once the server made it."""
+    held: list[tuple[Route, APIResponse]] = []
+
+    def hold(route: Route) -> None:
+        if len(held) == 0 and not _reports_permission(route.request):
+            held.append((route, route.fetch()))
+        else:
+            route.continue_()
+
+    page.route("**/_composeui/widget/**", hold)
+    page.evaluate("window.isSamePage = true")
+    return held
+
+
+def _let_go(page: Page, held: list[tuple[Route, APIResponse]]) -> None:
+    """Give the page the answer that `_hold_the_first` kept, and wait until it shows."""
+    ((route, answer),) = held
+    with page.expect_response(lambda response: response.request == route.request):
+        route.fulfill(response=answer)
+    page.evaluate("new Promise(requestAnimationFrame)")
+    # it didn't load again, which would show the views whatever the scripts did
+    assert page.evaluate("window.isSamePage")
+
+
 def test_a_late_answer_does_not_overwrite_a_newer_one(browser: Browser) -> None:
     views: list[_TwoAnswersMainView] = []
 
@@ -11206,7 +11233,7 @@ def _show_by_links(page: Page, *names: str) -> None:
 def test_a_large_table_whose_widgets_were_freed_comes_back_where_it_was_scrolled(
     browser: Browser,
 ) -> None:
-    """The page's script keeps the place by the widget's id and the version of its rows."""
+    """The page's script keeps the place by the widget's id, its settings and its source."""
     app = _LeftPagesApp()
     with (
         _serve(app.create_starlette_app()) as base_url,
@@ -11278,6 +11305,254 @@ def test_a_large_table_starts_from_its_first_row_in_a_new_order(scrolled_page: P
     _wait_for_rows(page, 0)
     page.reload()
     _wait_for_rows(page, 0)
+
+
+def test_a_large_table_s_new_data_leaves_the_user_on_the_rows_they_read(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=MeasuresMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        page.locator("[data-virtual-scroll]").hover()
+        with _posted(page):
+            page.mouse.wheel(0, 100_000)
+        _wait_for_rows(page, 100_000)
+        first = page.locator("tr[data-window-row]").first
+        index = first.get_attribute("aria-rowindex")
+        assert index is not None
+
+        # as many rows as before, then more of them
+        for measured, key in enumerate(["KeyM", "KeyA", "KeyM"], start=1):
+            page.keyboard.press(f"Alt+Shift+{key}")
+            expect(first.get_by_role("cell").last).to_have_text(str(measured))
+            _wait_for_rows(page, 100_000)
+            expect(first).to_have_attribute("aria-rowindex", index)
+        expect(page.get_by_role("table")).to_have_attribute("aria-rowcount", "10501")
+
+        page.reload()
+        _wait_for_rows(page, 100_000)
+        with _posted(page):
+            page.get_by_role("button", name="Half").click()
+        _wait_for_rows(page, 0)
+
+
+@pytest.mark.parametrize("cleared_in", ["this tab", "another tab"])
+def test_a_large_table_emptied_starts_from_its_first_row_as_it_fills_again(
+    browser: Browser, cleared_in: str
+) -> None:
+    app = WebApplication(build_main_view=MeasuresMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        page.locator("[data-virtual-scroll]").hover()
+        with _posted(page):
+            page.mouse.wheel(0, 100_000)
+        _wait_for_rows(page, 100_000)
+
+        if cleared_in == "this tab":
+            page.keyboard.press("Alt+Shift+KeyL")
+        else:
+            other = context.new_page()
+            other.goto("/")
+            with _posted(other):
+                other.keyboard.press("Alt+Shift+KeyL")
+            page.reload()
+        expect(page.locator("tr[data-window-row]")).to_have_count(0)
+        page.keyboard.press("Alt+Shift+KeyA")
+        _wait_for_rows(page, 0)
+        page.reload()
+        _wait_for_rows(page, 0)
+
+
+def test_a_large_table_s_late_answer_leaves_the_rows_scrolled_to_since(browser: Browser) -> None:
+    app = WebApplication(build_main_view=MeasuresMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        held = _hold_the_first(page)
+        page.keyboard.press("Alt+Shift+KeyM")
+        _wait_for_held(page, held, 1)
+        page.locator("[data-virtual-scroll]").hover()
+        with _posted(page):
+            page.mouse.wheel(0, 100_000)
+
+        _let_go(page, held)  # its rows are the first ones
+        _wait_for_rows(page, 100_000)
+
+
+def test_a_large_table_scrolled_away_and_back_before_an_answer_shows_its_rows(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=MeasuresMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        held: list[tuple[Route, APIResponse]] = []
+        kept: list[Route] = []
+
+        def hold(route: Route) -> None:
+            if "event=scroll" not in (route.request.post_data or ""):
+                route.continue_()
+            elif len(held) == 0:
+                held.append((route, route.fetch()))
+            elif len(kept) == 0:
+                kept.append(route)  # never reaches the server, if the page sends it
+            else:
+                route.continue_()
+
+        page.route("**/_composeui/widget/**", hold)
+        frame = page.locator("[data-virtual-scroll]")
+        frame.hover()
+        page.mouse.wheel(0, 100_000)
+        _wait_for_held(page, held, 1)
+        page.evaluate(
+            "window.asks = 0; addEventListener('scroll-window', () => { window.asks += 1 }, true)"
+        )
+        for asks, distance in enumerate((100_000, -100_000), start=1):
+            page.mouse.wheel(0, distance)
+            page.wait_for_function("asks => window.asks === asks", arg=asks)
+        ((route, answer),) = held
+        if route.request.failure is None:
+            route.fulfill(response=answer)
+        _wait_for_rows(page, 100_000)
+
+
+def test_a_large_table_s_late_rows_stay_out_of_the_table_drawn_whole_since(
+    browser: Browser,
+) -> None:
+    views: list[MeasuresMainView] = []
+
+    def build() -> MeasuresMainView:
+        views.append(MeasuresMainView())
+        return views[-1]
+
+    app = WebApplication(build_main_view=build).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        table = views[-1].table
+        held = _hold_the_first(page)
+        page.keyboard.press("Alt+Shift+KeyM")
+        _wait_for_held(page, held, 1)
+
+        def hide_row_numbers() -> None:
+            table.shows_row_numbers = False
+
+        views[-1].toolbar.add.triggered.connect(hide_row_numbers)
+        page.keyboard.press("Alt+Shift+KeyA")  # no row is selected: the table alone comes back
+        numbers = page.locator("tr[data-window-row] th:not(.sr-only)")
+        expect(numbers).to_have_count(0)
+
+        _let_go(page, held)
+        expect(numbers).to_have_count(0)
+
+
+@pytest.mark.parametrize("late", ["new data", "scroll"])
+def test_a_large_table_s_late_rows_stay_out_of_the_frame_of_a_newer_sort(
+    browser: Browser, late: str
+) -> None:
+    app = WebApplication(build_main_view=MeasuresMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        held = _hold_the_first(page)
+        if late == "new data":
+            page.keyboard.press("Alt+Shift+KeyM")
+        else:  # posted from the frame, which the sort replaces
+            page.locator("[data-virtual-scroll]").hover()
+            page.mouse.wheel(0, 100_000)
+        _wait_for_held(page, held, 1)
+        with _posted(page):
+            page.get_by_role("button", name="Half").click()
+
+        _let_go(page, held)
+        # the rows of the frame's sort, not the late ones
+        page.wait_for_function(
+            """() => {
+              const frame = document.querySelector("[data-virtual-scroll]");
+              return frame.querySelector("tbody").dataset.asked === frame.dataset.virtualScroll;
+            }"""
+        )
+        expect(page.locator("th[aria-sort=ascending]")).to_have_count(1)
+        _wait_for_rows(page, 0)
+
+
+def test_a_large_table_s_new_data_in_another_tab_brings_its_rows_count_and_headers(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=MeasuresMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page, other = context.new_page(), context.new_page()
+        for tab in (page, other):
+            tab.goto("/")
+        with _posted(page):
+            page.keyboard.press("Alt+Shift+KeyA")
+        other.keyboard.press("Alt+Shift+KeyM")
+        expect(other.get_by_role("table")).to_have_attribute("aria-rowcount", "10501")
+
+        half = page.get_by_role("button", name="Half")
+        with _posted(page):
+            half.click()
+        other.keyboard.press("Alt+Shift+KeyM")
+        expect(other.locator("th[aria-sort=ascending]")).to_have_count(1)
+
+        with _posted(page):
+            half.click()
+        expect(page.locator("th[aria-sort=descending]")).to_have_count(1)
+        page.locator("[data-virtual-scroll]").hover()
+        with _posted(page):
+            page.mouse.wheel(0, 100_000)
+        _wait_for_rows(page, 100_000)
+        other.keyboard.press("Alt+Shift+KeyM")
+        expect(other.locator("th[aria-sort=descending]")).to_have_count(1)
+        _wait_for_rows(other, 0)  # not where the first tab scrolled
+
+        with _posted(page):
+            half.click()  # in no order
+        focused = other.get_by_role("button", name="Half")
+        focused.focus()
+        other.locator("[data-virtual-scroll]").hover()
+        other.mouse.wheel(0, 100_000)  # in the older sort: the server answers with the new one
+        expect(other.locator("th[aria-sort=descending]")).to_have_count(0)
+        _wait_for_rows(other, 0)
+        expect(focused).to_be_focused()
+
+
+class _MeasuringApp(WebApplication[MeasuresMainView]):
+    """A job gives a large table new data, and more rows, once `release` is set."""
+
+    def __init__(self) -> None:
+        super().__init__(build_main_view=MeasuresMainView)
+        self.release = threading.Event()
+
+    @override
+    def setup_session(self, main_view: MeasuresMainView) -> None:
+        source = main_view.table.source
+        assert isinstance(source, MeasuresSource)
+        measuring = main_view.jobs.task(lambda _job: self.release.wait(10))
+        measuring.finished.connect(lambda: source.measure(rows=500))
+        measuring.start()
+
+
+@pytest.mark.parametrize("focused", ["row", "header"])
+def test_a_large_table_s_new_data_leaves_the_keyboard_where_it_was(
+    browser: Browser, focused: str
+) -> None:
+    app = _MeasuringApp()
+    with (
+        _serve(app.create_starlette_app()) as url,
+        browser.new_context(base_url=url) as context,
+    ):
+        page = context.new_page()
+        page.goto("/")
+        row = page.locator("tr[data-window-row]").nth(3)
+        reached = row if focused == "row" else page.get_by_role("button", name="Half")
+        reached.focus()
+        expect(row.get_by_role("cell").last).to_have_text("0")  # focused before the new data
+        app.release.set()
+        expect(row.get_by_role("cell").last).to_have_text("1")
+        expect(reached).to_be_focused()
 
 
 def test_a_large_table_starts_from_its_first_row_in_another_session(scrolled_page: Page) -> None:

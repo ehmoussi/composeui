@@ -849,10 +849,23 @@
   }
   /* Answers can arrive in another order than the requests left: a fragment already shown
      from a later request isn't replaced by an older answer. The rest of it still applies,
-     each answer sending what it changed alone. Polls count, as their fragments age too. */
+     each answer sending what it changed alone. Polls count, as their fragments age too. A
+     large table's rows come in a `<template>` (`_table_part`), and the page asks for them again
+     when it lacks some (`tables.js`). Another table's parts always apply: the server can handle
+     a poll before a post sent earlier, whose change would be lost. */
   var requestNumber = 0;
   /** @type {Record<string, number>} the number of the latest request that showed each fragment */
   var fragmentNumbers = {};
+  /** Whether a later request showed the fragment, or, for a large table's rows, what holds them.
+      @param {Element} fragment @param {number} sent @param {boolean} isPart */
+  function isShownSince(fragment, sent, isPart) {
+    if ((fragmentNumbers[fragment.id] || 0) > sent) return true;
+    var holder = isPart ? document.getElementById(fragment.id) : null;
+    while (holder !== null && (fragmentNumbers[holder.id] || 0) <= sent) {
+      holder = holder.parentElement;
+    }
+    return holder !== null;
+  }
   document.addEventListener("htmx:beforeSend", function (event) {
     requestNumber += 1;
     event.detail.xhr.composeuiNumber = requestNumber;
@@ -864,10 +877,12 @@
     var answer = document.createElement("template");
     answer.innerHTML = event.detail.serverResponse;
     var isStale = false;
-    Array.from(answer.content.children).forEach(function (fragment) {
-      if (fragment.id === "" || !fragment.hasAttribute("hx-swap-oob")) return;
-      if ((fragmentNumbers[fragment.id] || 0) > sent) {
-        fragment.remove();
+    Array.from(answer.content.children).forEach(function (part) {
+      var fragment = part instanceof HTMLTemplateElement
+        ? part.content.querySelector("tbody[data-asked]") : part;
+      if (fragment === null || fragment.id === "" || !fragment.hasAttribute("hx-swap-oob")) return;
+      if (isShownSince(fragment, sent, fragment !== part)) {
+        part.remove();
         isStale = true;
       } else {
         fragmentNumbers[fragment.id] = sent;

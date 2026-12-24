@@ -314,15 +314,25 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   Browsers cap an element's height: past `SOURCE_TABLE_SCROLLED_ROWS`, a filler's row height
   stands for more than one row. The page maps the scroll position through the fillers as drawn,
   and posts the row under the headers with its offset. The server sizes the filler above the
-  new window so that this row stays there, the frame's height kept. A new order swaps the whole
-  frame, back at the top. Any other new frame, such as when its page shows again, goes back to
-  where the user scrolled: `tables.js` keeps the scroll position of each frame, in
-  `sessionStorage` while the page loads again. The session keeps one window for all its tabs.
-  So when the rows that come do not cover the frame, the page posts where it is scrolled to.
-  The frame turns scroll anchoring off (`overflow-anchor`): the browser, which follows the row
-  that has the focus as it is swapped, would scroll to the end.
+  new window so that this row stays there, the frame's height kept. The page also posts the first
+  row that it draws (`drawn`): when the rows sent last never came, the server sends them again.
+  The session keeps one window for all its tabs. So when the rows that come do not cover the
+  frame, the page posts where it is scrolled to. The frame turns scroll anchoring off
+  (`overflow-anchor`): the browser, which follows the row that has the focus as it is swapped,
+  would scroll to the end.
   With `shows_row_numbers` False, each row keeps its position as its header, hidden with
   `sr-only`: a screen reader still names the row, and the cell takes no column.
+- **A large table's new rows.** A new sort, search, filter or source swaps the whole frame, back
+  at the top. New data in the same source swaps only the `<tbody>`, so the frame stays, and a
+  scroll under way goes on. The `<tbody>` holds the number of rows, which `tables.js` writes in the
+  table's `aria-rowcount`. Each row that takes the focus has an id, of its position: htmx gives the
+  focus back to the row at that position. A frame that is drawn again, such as when its page shows
+  again, goes back to where the user scrolled. `tables.js` keeps the scroll position of each frame,
+  in `sessionStorage` while the page loads again, for one value of the frame's
+  `data-virtual-scroll`. The server changes this value with the sort, the search, the filters or
+  the source. The `<tbody>` holds it too (`data-asked`). It differs from the frame's when another
+  tab sorted the table, or when the rows of an older sort come late: the page then asks for the
+  frame again.
 - **A table's parts.** A sort, a search, or a filter swaps only what it changes (the headers'
   row, the `<tbody>`, the count, the filter bar), never the search field being typed in. The
   bar goes last in the response: it may hold the element that sent the request (the filter

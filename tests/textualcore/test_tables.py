@@ -1186,10 +1186,14 @@ async def test_a_large_table_draws_the_lines_on_screen_reading_only_their_window
         assert table.render_line(0).text.split() == ["Value", "Half"]  # still on top
         assert len(source.read) < 10 * SOURCE_TABLE_WINDOW
 
-        source.size = 3
-        source.changed.emit()
-        await pilot.pause()
-        assert table.virtual_size.height == 4
+        table.focus()
+        await pilot.press("home", "down", "down")
+        for size, cursor in ((3, 2), (2, 1)):  # at its position, or on the last row
+            source.size = size
+            source.changed.emit()
+            await pilot.pause()
+            assert table.virtual_size.height == size + 1
+            assert table.cursor == cursor
 
 
 @pytest.mark.asyncio

@@ -2772,6 +2772,16 @@ def _compact_ids(ids: Sequence[Any]) -> Sequence[Any]:
     return list(ids)
 
 
+@attrs.frozen
+class _Asked:
+    """What gives the rows of a large table their order, and the first version of them."""
+
+    source: Optional[TableSource[Any]]
+    #: the sort, the search and the filters
+    settings: tuple[Any, ...]
+    version: int
+
+
 @define_view
 class SourceTableView(EnlargeMixin, View):
     """A large table, whose rows a source keeps and the table reads a window at a time.
@@ -3103,6 +3113,10 @@ class SourceTableView(EnlargeMixin, View):
     #: whether the source of `_row_ids_scope` had no rows, so that its ids named none
     _scope_had_no_rows: bool = attrs.field(
         default=False, init=False, repr=False, metadata={OMIT: True}
+    )
+    #: the source and the settings of the rows shown; None: no rows read yet
+    _asked: Optional[_Asked] = attrs.field(
+        default=None, init=False, repr=False, eq=False, metadata={OMIT: True}
     )
     #: the range each colored column colors by, by name; None: no number to color
     _color_ranges: dict[str, Optional[tuple[float, float]]] = attrs.field(
@@ -3549,10 +3563,22 @@ class SourceTableView(EnlargeMixin, View):
         if isinstance(renderer, (Renderer, RendererContainer)):
             renderer.refresh_attribute("is_ordering", is_ordering)
 
+    @property
+    def _asked_version(self) -> int:
+        """Get the `_rows_version` at which the source or the settings last changed.
+
+        New data in the same source keeps it: the web keeps where the user scrolled for it.
+        """
+        return 0 if self._asked is None else self._asked.version
+
     def _refresh_order(self) -> None:
         """Give the renderer the new `row_count`: it shows the rows from their new order."""
         self._anchor = None  # a position of the old order
         self._rows_version += 1
+        source, asked = self.source, self._asked
+        settings = (self.sort_column, self.sort_descending, self.search, dict(self.filters))
+        if asked is None or asked.source is not source or asked.settings != settings:
+            self._asked = _Asked(source, settings, self._rows_version)
         renderer = self.renderer
         if isinstance(renderer, (Renderer, RendererContainer)):
             renderer.refresh_attribute("row_count", self.row_count)
