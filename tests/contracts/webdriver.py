@@ -224,6 +224,11 @@ class WebDriver:
         looks = dict(part.split(": ") for part in style.split("; "))
         return looks["background-color"], looks["color"]
 
+    def row_texts(self, view: View, position: int) -> list[str]:
+        finder = _RowFinder(f"{_widget_id(view.renderer)}-rows")
+        finder.feed(self._page())
+        return finder.rows[position]
+
     def table_texts(self, view: View) -> list[str]:
         # as swapped in the page, not asked again: what the language changed must be sent
         table = _find(self._page(), _widget_id(view.renderer))
@@ -685,3 +690,38 @@ class _CellFinder(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == "tbody":
             self._in_body = False
+
+
+class _RowFinder(HTMLParser):
+    """Find the text of each cell that shows in the `<tbody>` of an id, row by row."""
+
+    def __init__(self, body_id: str) -> None:
+        super().__init__()
+        self.rows: list[list[str]] = []
+        self._body_id = body_id
+        self._in_body = False
+        self._is_shown = False  # in a cell that shows
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+        attributes = dict(attrs)
+        if tag == "tbody":
+            self._in_body = attributes.get("id") == self._body_id
+        elif self._in_body and tag == "tr" and "data-window-row" in attributes:
+            self.rows.append([])
+        elif self._in_body and tag in {"th", "td"} and len(self.rows) > 0:
+            self._is_shown = "sr-only" not in (attributes.get("class") or "").split()
+            if self._is_shown:
+                self.rows[-1].append("")
+
+    @override
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "tbody":
+            self._in_body = False
+        elif tag in {"th", "td"}:
+            self._is_shown = False
+
+    @override
+    def handle_data(self, data: str) -> None:
+        if self._in_body and self._is_shown:
+            self.rows[-1][-1] += data

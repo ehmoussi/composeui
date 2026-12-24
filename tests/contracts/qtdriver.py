@@ -272,6 +272,14 @@ class QtDriver:
         )
         return background, text
 
+    def row_texts(self, view: View, position: int) -> list[str]:
+        widget = _widget(view)
+        assert isinstance(widget, QDataFilterTable)
+        model, header = widget.table.model(), widget.table.verticalHeader()
+        number = [model.headerData(position, Qt.Orientation.Vertical)] if header.isVisible() else []
+        columns = range(model.columnCount())
+        return number + [model.index(position, column).data() for column in columns]
+
     def table_texts(self, view: View) -> list[str]:
         widget = _widget(view)
         assert isinstance(widget, (QDataFilterTable, QFilterTable))

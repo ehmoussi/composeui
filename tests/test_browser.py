@@ -9329,6 +9329,48 @@ def test_a_large_table_draws_the_rows_scrolled_to_keeping_the_focus(
     assert int(first) > 1_000
 
 
+def test_a_large_table_s_hidden_row_numbers_take_no_place_and_stay_the_rows_headers(
+    browser: Browser,
+) -> None:
+    class _UnnumberedApp(WebApplication[MillionRowsMainView]):
+        @override
+        def setup_session(self, main_view: MillionRowsMainView) -> None:
+            main_view.table.shows_row_numbers = False
+
+    app = _UnnumberedApp(build_main_view=MillionRowsMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        frame = page.locator("[data-virtual-scroll]")
+        row = page.locator("tr[data-window-row]").nth(3)
+        expect(row.get_by_role("rowheader")).to_have_text("4")
+
+        # each column under its header, the first at the frame's edge, the last at the other
+        def edges(cells: Locator) -> list[tuple[float, float]]:
+            boxes = [cell.bounding_box() for cell in cells.all()]
+            return [(box["x"], box["x"] + box["width"]) for box in boxes if box is not None]
+
+        columns = edges(frame.get_by_role("columnheader"))
+        assert edges(row.get_by_role("cell")) == columns
+        assert len(columns) == 2
+        inside = frame.evaluate(
+            "frame => { const left = frame.getBoundingClientRect().left + frame.clientLeft;"
+            " return [left, left + frame.clientWidth]; }"
+        )
+        assert [columns[0][0], columns[-1][1]] == pytest.approx(inside, abs=1)
+
+        # nor do they come with the text of the rows that the user selects
+        first, last = (row.get_by_role("cell").nth(column).bounding_box() for column in (0, 1))
+        assert first is not None
+        assert last is not None
+        middle = first["y"] + first["height"] / 2
+        page.mouse.move(first["x"] + 1, middle - first["height"])  # the row above
+        page.mouse.down()
+        page.mouse.move(last["x"] + last["width"] - 2, middle)
+        page.mouse.up()
+        assert page.evaluate("getSelection().toString()").split() == ["4", "1.0", "6", "1.5"]
+
+
 @pytest.mark.parametrize("activates_on_click", [False, True])
 def test_a_double_click_whose_first_click_gave_new_rows_opens_the_row_it_selected(
     browser: Browser, *, activates_on_click: bool

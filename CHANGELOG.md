@@ -16,6 +16,9 @@ backends' modules included, can change in any release without an entry here.
   A generator function reports its progress: `on_progress` gets each value that it yields. An
   exception of the function is raised in the job, with its traceback. See
   [Call a function in another process](https://ehmoussi.github.io/composeui/user-guide/threads.html#call-a-function-in-another-process).
+- `SourceTableView.shows_row_numbers` set to `False` hides the position that starts each row, on
+  every backend. Use it when the rows have a number of their own. By default, the positions show, as
+  before.
 
 ### Changed
 

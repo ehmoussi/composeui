@@ -356,3 +356,42 @@ async def test_a_path_cell_takes_the_normalized_text_of_a_path_in_its_roots(
             "./beam/beam.export",
         ]
         assert table.rows == [["Mesh", "~studies/beam"]]
+
+
+@attrs.frozen
+class _Point:
+    number: int
+    flow: float
+
+
+@define_view
+class _PointsMainView(MainView):
+    points: SourceTableView = attrs.Factory(
+        lambda: SourceTableView(
+            source=ListSource(
+                _Point,
+                {"number": "Point", "flow": "Flow"},
+                [_Point(7, 1.5), _Point(8, 0.5)],
+                id_field="number",
+            ),
+            sort_column="flow",
+            shows_row_numbers=False,
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_large_table_hides_the_position_of_its_rows(driver: Driver) -> None:
+    main_view = _PointsMainView()
+    points = main_view.points
+    async with driver.open(main_view):
+        assert [driver.row_texts(points, row) for row in (0, 1)] == [["8", "0.5"], ["7", "1.5"]]
+        async with driver.by_code():
+            points.shows_row_numbers = True
+        assert [driver.row_texts(points, row) for row in (0, 1)] == [
+            ["1", "8", "0.5"],
+            ["2", "7", "1.5"],
+        ]
+        async with driver.by_code():
+            points.shows_row_numbers = False
+        assert driver.row_texts(points, 0) == ["8", "0.5"]

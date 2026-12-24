@@ -1213,6 +1213,10 @@ async def test_a_large_table_s_header_clicks_sort_by_its_column_marking_the_orde
         await pilot.click(ComposeSourceTable, offset=(15, 2))  # on a row: nothing
         assert view.table.sort_column == "half"
 
+        view.table.shows_row_numbers = False  # the first column takes their place
+        await pilot.click(ComposeSourceTable, offset=(3, 0))
+        assert view.table.sort_column == "value"
+
 
 @pytest.mark.asyncio
 async def test_a_large_table_s_cursor_and_clicks_select_its_rows_and_activate_one() -> None:

@@ -74,6 +74,16 @@ a [table of records](tables.md#a-table-of-records), the height counts the header
 terminal line is about 16 pixels, and an enlarged table takes the whole window. A study does not
 save `max_height`.
 
+Each row starts with its position among the rows shown, from 1. A sort moves the rows, but the
+positions stay in order. If your rows have a number of their own, hide the positions:
+
+```python
+runs: cui.SourceTableView = cui.child(cui.SourceTableView, shows_row_numbers=False)
+```
+
+On the web, a hidden position stays the header of its row for screen readers. A study does not
+save `shows_row_numbers`.
+
 ## Sorting and filtering a large table
 
 These settings of the view name the columns of the source:
@@ -158,7 +168,7 @@ the app gives the view its source again, for example from its command line or it
 What each backend shows:
 
 - **Qt** shows a `QTableView`. Its model asks the view only for the rows that Qt draws.
-  - Each row starts with its position, and the header shows Qt's sort indicator.
+  - The header of the sorted column shows Qt's sort indicator.
   - A selected row has the highlight colors. Shift+click selects the rows from the row
     clicked last. Space selects the current row, and Enter activates it.
   - "Export CSV…", above the rows and in their context menu, asks where to save the file.
