@@ -7628,6 +7628,15 @@ class _GapsMainView(MainView):
             )
         ],
     )
+    lone: ChartView = child(
+        ChartView,
+        title="Lone",
+        series=[
+            Series.line(
+                "Run", range(9), [2, math.nan, 3, 3, math.nan, 5, math.nan, 4, 4], color="#d00000"
+            )
+        ],
+    )
 
 
 @pytest.fixture(scope="module")
@@ -7641,7 +7650,7 @@ def gaps_page(browser: Browser, gaps_base_url: str) -> Iterator[Page]:
     with browser.new_context(base_url=gaps_base_url) as context:
         page = context.new_page()
         page.goto("/")
-        expect(page.locator(".uplot")).to_have_count(3)
+        expect(page.locator(".uplot")).to_have_count(4)
         yield page
 
 
@@ -7679,6 +7688,37 @@ def test_a_step_line_does_not_rise_across_a_gap(gaps_page: Page) -> None:
     # of the x from 0 to 20: 1 up to 6, nothing up to 13, then 5
     assert max(_red_heights(step, 0.32, 0.63)) == 0
     assert 0 < max(_red_heights(step, 0.63, 0.98)) <= 4
+
+
+def test_a_point_alone_between_two_gaps_shows_as_a_dot_in_the_page_and_its_image(
+    gaps_page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lone = _figure(gaps_page, "Lone")
+    # of the x from 0 to 8: the point at 5, and nothing around it; half the dot of the one at 0
+    assert max(_red_heights(lone, 0.61, 0.64)) > 4
+    assert max(_red_heights(lone, 0.4, 0.6) + _red_heights(lone, 0.65, 0.85)) == 0
+    assert max(_red_heights(lone, 0, 0.01)) > 4
+    # at the top of its curve, a long line whose small gaps don't show is no thicker for them
+    assert max(_red_heights(_figure(gaps_page, "Small"), 0.23, 0.24)) <= 4
+
+    monkeypatch.setattr(chartimage, "is_available", lambda: False)  # the page draws the image
+    gaps_page.reload()
+    expect(gaps_page.locator(".uplot")).to_have_count(4)
+    with gaps_page.expect_download() as download_info:
+        lone.get_by_role("button", name="Save Image (PNG)").click()
+    reds = gaps_page.evaluate(
+        """async (bytes) => {
+          const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+          const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+          context.drawImage(image, 0, 0);
+          const { data } = context.getImageData(0, 0, image.width, image.height / 4);
+          return data.filter(
+            (red, at) => at % 4 === 0 && red > 150 && data[at + 1] < 120 && data[at + 2] < 120
+          ).length;
+        }""",
+        list(Path(download_info.value.path()).read_bytes()),
+    )
+    assert reds > 40  # the point at 5, over the others, which are at 4 or less
 
 
 @define_view

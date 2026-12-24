@@ -120,6 +120,9 @@ swaps that the scripts handle.
   gives uPlot only the gaps wider than a pixel. The server's thinning (`_thin`) keeps one gap of
   each bucket, with the point on each side of it. With the bucket's extremes alone, the gap would
   reach from one to the other.
+- **A line's points alone.** A line can't show a run of points narrower than a pixel between two of
+  the gaps that `drawnGaps` keeps. `lonePoints` shows it as a dot. It counts in pixels, not in
+  points, so that a small gap on each side of a point leaves the line whole.
 - **A chart's horizontal bars.** `charts.js` turns the x scale upright (uPlot's `ori: 1`,
   with `dir: -1` for the first category at the top) and the y scale along the bottom, and puts
   their axes at the left and the bottom. uPlot's bars' builder then draws the bars along the y,

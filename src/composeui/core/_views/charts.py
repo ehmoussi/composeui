@@ -144,7 +144,8 @@ class Series(abc.ABC):
     Make one with `line`, `scatter`, `bars` or `histogram`, each of its own class:
     `LineSeries`, `ScatterSeries`, `BarSeries` or `HistogramSeries`, with its kind's options
     alone. A chart draws its series over the same axes, e.g. a line over bars. A point whose
-    x or y is NaN is not drawn: a line has a gap there.
+    x or y is NaN is not drawn: a line has a gap there, and shows a point without a point next
+    to it as a dot.
 
     Its `key`, its name unless given, says which series it is from one list of series to the
     next (see `ChartView.hidden_series`). Give one to a series whose name changes, e.g. with

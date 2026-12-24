@@ -16,6 +16,7 @@ import contextlib
 import datetime
 import importlib.util
 import io
+import math
 import threading
 from typing import TYPE_CHECKING, Any, Union
 
@@ -515,6 +516,17 @@ def _draw_series(sides: dict[bool, Axes], chart: ChartView) -> list[Artist | Con
                 # each value held until the next point
                 drawstyle="steps-post" if series.step else "default",
             )
+            # a line can't show a point alone between two gaps: a dot, out of the legend
+            lone = _lone_points(x, y, is_step=series.step)
+            if len(lone) > 0:
+                axes.plot(
+                    [x[at] for at in lone],
+                    [y[at] for at in lone],
+                    linestyle="none",
+                    marker="o",
+                    markersize=3,
+                    color=color,
+                )
             if series.fill:  # down to 0, e.g. a shape
                 axes.fill_between(
                     x,
@@ -527,6 +539,20 @@ def _draw_series(sides: dict[bool, Axes], chart: ChartView) -> list[Artist | Con
         else:
             assert_never(series)
     return handles
+
+
+def _lone_points(xs: list[float], ys: list[float], *, is_step: bool) -> list[int]:
+    """Get the indexes of a line's points with a gap, or no point, on each side.
+
+    A step line holds each value until the next x: only its last point can be alone.
+    """
+    drawn = [math.isfinite(x) and math.isfinite(y) for x, y in zip(xs, ys)]
+    sides = zip([False, *drawn], drawn, [*drawn[1:], False])
+    return [
+        index
+        for index, (before, is_drawn, after) in enumerate(sides)
+        if is_drawn and not before and not after and not (is_step and index + 1 < len(xs))
+    ]
 
 
 def _lay_out_axes(sides: dict[bool, Axes], chart: ChartView, *, x_log: bool) -> None:

@@ -686,6 +686,97 @@ def test_a_long_series_with_many_small_gaps_is_drawn_whole(qtbot: QtBot, missing
     assert (np.nanmin(drawn_y), np.nanmax(drawn_y)) == pytest.approx((-1, 1), abs=1e-3)
 
 
+def _dots(chart: QChart) -> list[pg.SpotItem]:
+    """Get the dots that the only series of a chart shows."""
+    (item,) = _plot_item(chart).listDataItems()
+    return [
+        dot
+        for child in item.childItems()
+        if isinstance(child, pg.ScatterPlotItem) and child.isVisible()
+        for dot in child.points()
+    ]
+
+
+def _places(dots: list[pg.SpotItem]) -> list[tuple[float, float]]:
+    return [(dot.pos().x(), dot.pos().y()) for dot in dots]
+
+
+def test_a_line_shows_a_point_alone_between_two_gaps_as_a_dot(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view_box = _view_box(chart)
+    view.chart.reference_lines = []
+    y = [2, math.nan, 3, 9, math.nan, 5, math.nan, 1]
+
+    view.chart.series = [Series.line("Run", range(8), y, color="#d00000")]
+    qtbot.waitUntil(lambda: view_box.viewRange()[0][1] > 7)
+
+    assert _places(_dots(chart)) == [(0, 2), (5, 5), (7, 1)]
+    assert _dots(chart)[0].brush().color().name() == "#d00000"
+    ((sample, _label),) = _legend_entries(chart)
+    assert sample.item.opts["symbol"] is None  # its mark in the legend stays a line
+    # the y axis is fitted to the whole line, not to its dots
+    chart.grab()
+    assert view_box.viewRange()[1][1] > 9
+    view_box.setXRange(4, 6, padding=0)  # pyqtgraph draws the item again
+    assert (5, 5) in _places(_dots(chart))
+    view_box.enableAutoRange()
+
+    view.chart.x = Axis(scale=Scale.LOG)
+    view.chart.y = Axis(scale=Scale.LOG)
+    qtbot.waitUntil(lambda: math.log10(7) < view_box.viewRange()[0][1] < 1)
+    # at 0, a log axis has no point
+    assert _places(_dots(chart)) == [
+        pytest.approx((math.log10(5), math.log10(5))),
+        pytest.approx((math.log10(7), 0)),
+    ]
+
+    view.chart.x = Axis()
+    view.chart.y = Axis()
+    view.chart.series = [Series.scatter("Run", [3], [5])]
+    qtbot.waitUntil(lambda: view_box.viewRange()[0][0] < 3 < view_box.viewRange()[0][1])
+    assert _places(_dots(chart)) == [(3, 5)]  # its own dot alone
+    view.chart.series = [Series.line("Run", range(8), range(1, 9))]
+    assert _dots(chart) == []
+
+
+@pytest.mark.parametrize(
+    ("x", "y"),
+    [
+        ([0, 1, 1, 0, 0], [0, 0, 1, 1, 0]),  # it ends where it starts
+        ([0, 0, 1, 1, 2, 2], [1, 5, math.nan, math.nan, 2, 7]),  # as pyqtgraph's thinning gives
+    ],
+    ids=["closed", "upright"],
+)
+def test_a_line_s_parts_with_a_length_have_no_dot(
+    qtbot: QtBot, x: list[float], y: list[float]
+) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.reference_lines = []
+    view.chart.series = [Series.line("Run", x, y)]
+    qtbot.waitUntil(lambda: x[-1] < _view_box(chart).viewRange()[0][1] < 3)
+
+    assert _dots(chart) == []
+
+
+def test_a_long_line_shows_as_dots_only_what_it_cannot_draw(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.reference_lines = []
+    count = 200_000
+    y = [math.nan] * count
+    y[0] = y[-3] = 1  # pyqtgraph's thinning leaves the last points out
+    y[count // 2 : count // 2 + 3] = [5, 5.001, 5.002]  # far less than a pixel wide
+
+    view.chart.series = [Series.line("Run", range(count), y)]
+    qtbot.waitUntil(lambda: _view_box(chart).viewRange()[0][1] > count)
+    _start, (x, top), end = _places(_dots(chart))
+    assert (x, top) == (pytest.approx(count / 2, abs=100), pytest.approx(5, abs=0.01))
+    assert end == (count - 3, 1)
+
+    # each point is alone, but the line, thinned, shows them all
+    view.chart.series = [Series.line("Run", range(count), [1, math.nan] * (count // 2))]
+    assert _dots(chart) == []
+
+
 def test_a_series_alone_on_the_second_y_axis_is_fitted_whole(qtbot: QtBot) -> None:
     view, chart = _rendered_chart(qtbot)
     view_box = _view_box(chart)

@@ -46,7 +46,8 @@ Four functions make a series. Each series is of one kind, and each kind has its 
 with the options of that kind only:
 
 - `Series.line(name, x, y)` makes a `LineSeries`, which joins the points with a line. A NaN
-  leaves a gap in the line.
+  leaves a gap in the line. A point without a point next to it, such as one between two gaps, shows
+  as a dot.
 - `Series.scatter(name, x, y)` makes a `ScatterSeries`, which draws the points as dots, for
   example measurements over the curve of a model.
 - `Series.bars(name, values)` makes a `BarSeries`, which draws a bar for each value.

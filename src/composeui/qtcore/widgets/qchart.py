@@ -49,6 +49,8 @@ _DARK_LIGHTNESS = 128
 _SIZE_HINT = (600, 480)
 #: a scatter's dots, in pixels
 _DOT_SIZE = 8
+#: a line's points alone between two gaps, in pixels: three times its width
+_LONE_DOT_SIZE = 6
 #: the pixels that a drag moves at most along x, to select no range
 _CLICK_SLOP = 3
 #: the pixels that each tick of a log axis takes, up a side and along the bottom
@@ -139,19 +141,73 @@ class _GappedValues(np.ndarray[Any, np.dtype[Any]]):
         return np.fmin.reduce(np.asarray(self), *args, **options)
 
 
+def _parts(is_drawn: npt.NDArray[np.bool_]) -> tuple[Any, Any]:
+    """Get where each part of a line between two gaps starts, and its last point."""
+    edges = np.flatnonzero(np.diff(is_drawn, prepend=False, append=False))
+    return edges[::2], edges[1::2] - 1
+
+
 class _Curve(pg.PlotDataItem):  # type: ignore[misc]
     """A series' line and dots, whose x bounds take in all its points, not only those it draws.
 
     pyqtgraph thins what it draws for the x that the view shows: a series much narrower than
     that x keeps no point, and the view, which fits what is drawn, would never fit it.
+
+    A line's points alone between two gaps show as dots too.
     """
 
     def __init__(self) -> None:
+        #: a line's points alone, not in its own `scatter`: that one hides at each zoom of a line,
+        #: and pyqtgraph 0.14 would fit the y axis to it. Made first: its `__init__` draws
+        self._lone_dots = pg.ScatterPlotItem(symbol="o", size=_LONE_DOT_SIZE, pen=None)
         super().__init__(connect="finite")
+        self._lone_dots.setParentItem(self)
         #: the points and whether the x is a log, that `_x_bounds` are for
         self._x_bounds_of: tuple[object, bool] | None = None
         #: the bounds of all the points along x, as drawn: logs on a log axis
         self._x_bounds: list[float] | list[None] = [None, None]
+
+    @override
+    def updateItems(self, styleUpdate: bool = True) -> None:
+        super().updateItems(styleUpdate)
+        self._show_lone_points()
+
+    def _show_lone_points(self) -> None:
+        """Show as dots the parts of a line that have no length, which a line can't show.
+
+        By the points that pyqtgraph draws at this zoom, few of a long series: it thins the points
+        of a bucket to two at the same x, so a part within a bucket has no length either.
+        """
+        self._lone_dots.hide()
+        # a scatter series has its own dots; a curve without points is hidden
+        if self.opts["symbol"] is not None or not self.curve.isVisibleTo(self):
+            return
+        xs, ys = self.curve.getData()
+        if len(xs) == 0:  # all thinned out, for an x that the view still shows
+            return
+        first, last = _parts(np.isfinite(xs) & np.isfinite(ys))
+        bucket = self._adsLastValue  # the points that pyqtgraph thins to two: 1, not thinned
+        is_move = xs[1:] != xs[:-1]
+        if bucket == 1:
+            is_move |= ys[1:] != ys[:-1]
+        # the moves before each point: a closed line ends where it starts, but it has moved
+        moves = np.append(0, np.cumsum(is_move))
+        at = last[moves[first] == moves[last]]
+        lone_xs, lone_ys = xs[at], ys[at]
+        if bucket > 1 and not np.isfinite(ys[-1]):
+            # the thinning leaves out the points past its last whole bucket
+            points = self._datasetMapped
+            end_xs, end_ys = points.x[1 - bucket :], points.y[1 - bucket :]
+            end = np.flatnonzero(np.isfinite(end_xs) & np.isfinite(end_ys))[-1:]
+            lone_xs, lone_ys = np.append(lone_xs, end_xs[end]), np.append(lone_ys, end_ys[end])
+        # those near the x that the view shows: before it first fits a long series, pyqtgraph draws
+        # all its points, and a dot takes much longer than a point of a line
+        low, high = self.getViewBox().viewRange()[0]
+        is_near = np.abs(lone_xs - (low + high) / 2) < 2 * (high - low)
+        lone_xs, lone_ys = lone_xs[is_near], lone_ys[is_near]
+        if len(lone_xs) > 0:
+            self._lone_dots.setData(x=lone_xs, y=lone_ys, brush=pg.mkPen(self.opts["pen"]).color())
+            self._lone_dots.show()
 
     @override
     def _getDisplayDataset(self) -> Any:
