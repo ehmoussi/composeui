@@ -469,27 +469,30 @@ class WebSession(RenderTarget):
         #: `loaded` was emitted: the sources are noted again once its reactions are done
         self._is_loaded_again = False
         main_view.loaded.connect(self._mark_loaded_again)
-        with self.lock, rendering_into(self), self.numbering_fields():
-            main_view.render(RendererType.WEB)
-            assert isinstance(main_view.renderer, WebMainRenderer)  # the web's main renderer
-            main_view.renderer.logout_url = logout_url
-            for view in main_view.children_views:  # which no renderer adopts
-                for renderer in _own_renderers(view):
-                    renderer.check_session(self)
-        #: the route and query of the page at the browser's address: a response that
-        #: brings another page puts its address in the history (`_moved_to`)
-        self._address = self._shown()
-        #: a navigation since the browser's address was set adds an entry to the history,
-        #: rather than replace its current one (`Router.navigate`'s `replace`)
-        self._adds_entry = False
-        router = self._router
-        if router is not None:
-            router._settled.append(self._note_navigated)  # noqa: SLF001 (the web's history)
-        #: the language, title and jobs' poller that the page shows, as the last page or
-        #: answer sent them: each answer sends those that changed since (`_changed_parts`),
-        #: whatever changed them, such as a job's callback or Save's action, whose answer is a
-        #: file
-        self._page_parts = self._parts()
+        # to the end: once the main view is rendered, a job that the app's build started hands
+        # over what it changes, on its thread
+        with self.lock:
+            with rendering_into(self), self.numbering_fields():
+                main_view.render(RendererType.WEB)
+                assert isinstance(main_view.renderer, WebMainRenderer)  # the web's main renderer
+                main_view.renderer.logout_url = logout_url
+                for view in main_view.children_views:  # which no renderer adopts
+                    for renderer in _own_renderers(view):
+                        renderer.check_session(self)
+            #: the route and query of the page at the browser's address: a response that
+            #: brings another page puts its address in the history (`_moved_to`)
+            self._address = self._shown()
+            #: a navigation since the browser's address was set adds an entry to the history,
+            #: rather than replace its current one (`Router.navigate`'s `replace`)
+            self._adds_entry = False
+            router = self._router
+            if router is not None:
+                router._settled.append(self._note_navigated)  # noqa: SLF001 (the web's history)
+            #: the language, title and jobs' poller that the page shows, as the last page or
+            #: answer sent them: each answer sends those that changed since (`_changed_parts`),
+            #: whatever changed them, such as a job's callback or Save's action, whose answer is a
+            #: file
+            self._page_parts = self._parts()
 
     def _mark_loaded_again(self) -> None:
         self._is_loaded_again = True
