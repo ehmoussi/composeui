@@ -548,8 +548,8 @@ class _WebPathInputRenderer(_WebTextFieldRenderer[TPathView]):
             ' class="input w-full" type="text" name="value"'
             ' value="{text}" placeholder="{placeholder}"'
             ' hx-post="/_composeui/widget/{widget_id}"'
-            ' hx-trigger="input changed delay:300ms, change"'
-            ' data-post-event hx-swap="none" hx-sync="this:queue all"'
+            ' data-typed-text hx-trigger="typed"'
+            ' data-post-event hx-swap="none"'
             ' autocomplete="off"{disabled}>'
             "{picker}{after}</div>"
         ).format(

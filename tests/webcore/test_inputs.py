@@ -16,7 +16,17 @@ from typing import TYPE_CHECKING, Any
 
 from composeui.core._views.inputs import MAX_HIGHLIGHT_SIZE
 from composeui.core.registry import RendererType
-from composeui.core.view import ButtonView, DateRangeInputView, MainView, child, define_view
+from composeui.core.view import (
+    ButtonView,
+    DateInputView,
+    DateRangeInputView,
+    ExpanderView,
+    FloatInputView,
+    IntInputView,
+    MainView,
+    child,
+    define_view,
+)
 from composeui.webcore._renderers.forms import WebFormLabelRenderer
 from composeui.webcore._renderers.inputs import WebFloatInputRenderer
 from composeui.webcore.changes import collect_dirty
@@ -103,7 +113,7 @@ def test_change_event_applies_the_text_and_finishes_editing_once(
     greeting.text_edited.connect(edited.append)
     input_id = _field_id(greeting)
 
-    # a `change` can overtake a still-debounced `input` carrying the same value
+    # a `change` can overtake an `input` not posted yet, which carries the same value
     client.post(f"/_composeui/widget/{input_id}", data={"value": "Ann", "event": "change"})
     client.post(f"/_composeui/widget/{input_id}", data={"value": "Ann", "event": "input"})
 
@@ -313,6 +323,49 @@ def test_a_parsed_field_writes_its_value_again_once_left_or_keeps_text_it_can_t_
     assert (memory.text, memory.value) == ("4 XB", None)
     # not put back, as an int field's is: the user fixes it
     assert _find(fragments, field.widget_id) is None
+
+
+@define_view
+class _TypedSection(ExpanderView):
+    count: IntInputView = child(IntInputView, value=8)
+    ratio: FloatInputView = child(FloatInputView, value=8.0)
+    day: DateInputView = child(DateInputView, value=FIRST_DAY)
+    days: DateRangeInputView = child(DateRangeInputView, value=(FIRST_DAY, LAST_DAY))
+
+
+@define_view
+class _TypedSectionMainView(MainView):
+    """Fields in a section, whose title each change can bring again with them."""
+
+    section: _TypedSection = child(_TypedSection, title="Section", is_expanded=True)
+
+
+@pytest.mark.parametrize(
+    ("name", "part", "text", "end"),
+    [
+        ("count", "", "-", {}),
+        ("ratio", "", "1", {}),  # the value's own text is "1.0"
+        ("day", "-field", "09/1", {}),
+        ("days", "-end-field", "09/1", {"end": "1"}),
+    ],
+)
+def test_a_text_half_typed_comes_again_with_the_view_around_its_field_until_the_page_loads(
+    name: str, part: str, text: str, end: dict[str, str]
+) -> None:
+    main_view = _TypedSectionMainView()
+    session = WebSession(main_view)
+    section = main_view.section
+    field_id = _widget_id(getattr(section, name).renderer)
+    before = _element(session.page_html(), field_id + part).attributes["value"]
+    session.handle_event(field_id, "input", {"value": text, **end})
+
+    with collect_dirty() as dirty:
+        section.title = "Renamed"
+
+    assert _element(render_dirty(dirty), field_id + part).attributes["value"] == text
+    # a page that loads has no edit under way: nothing would put the value back
+    shown = "1.0" if name == "ratio" else before
+    assert _element(session.page_html(), field_id + part).attributes["value"] == shown
 
 
 def test_a_date_range_swaps_the_end_that_followed_never_the_one_typed_in() -> None:

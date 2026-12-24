@@ -809,6 +809,8 @@ class WebSession(RenderTarget):
             self._catch_up()
             for renderer in self.take_pending().values():
                 renderer.page_sent()  # the whole page shows them
+            for renderer in self.renderers.values():
+                renderer.page_loads()
             self._page_parts = self._parts()
             self._address = self._shown()  # the page's own: it loads at its address
             self._settle_pages()

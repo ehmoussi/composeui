@@ -6,16 +6,21 @@ and Log out, and the sessions on disk.
 The server handles the posts of a page in order, in the session that its cookie or its
 address names.
 
-- **Order.** The server handles a page's posts in the order that the page sends them
-  (`order.py`). Without it, a field's value, posted as a click on a button blurs the field, can
-  reach the server after the click. `page.js` sets a page id and a number on each post in
-  `htmx:beforeSend`. The routes await its turn on the event loop, no thread held, for at most
-  `ORDER_TIMEOUT` (2 s) for a post that never comes. Scroll windows (`hx-sync="this:replace"`)
-  carry none: one that is replaced may never be sent. A session keeps the order of `MAX_PAGES`
-  (32) pages. Save's form (`cui-save`), submitted without htmx, carries no header: `page.js`
-  sets its hidden `page` and `post` fields as it is submitted. Holding the posts back in
-  `page.js` fails instead: htmx drops a held request whose element a swap has since replaced,
-  and gives no promise to wait on for a trigger's request.
+- **Order.** The server handles a page's posts in the order that the page sends them (`order.py`).
+  Without it, a field's value, posted as a click on a button blurs the field, can reach the server
+  after the click. `page.js` sets a page id and a number on each post in `htmx:beforeSend`. The
+  routes await its turn on the event loop, no thread held, for at most `ORDER_TIMEOUT` (2 s) for a
+  post that never comes. The posts that came after the missing one wait for it together: when
+  their waits end, they still start in their order, so a text goes before the click that followed
+  it. While a callback is slow, the posts that wait behind it start one by one, `ORDER_TIMEOUT`
+  apart. A change wakes the lowest post that waits only: waking them all cost the square of their
+  number. Scroll windows (`hx-sync="this:replace"`) carry none: one that is replaced may never be
+  sent. A session keeps the order of `MAX_PAGES` (32) pages. Save's form (`cui-save`), submitted
+  without htmx, carries no header: `page.js` sets its hidden `page` and `post` fields as it is
+  submitted. The text typed since a field's last post goes before any other numbered post (see "A
+  text field left" in [Listeners, tables, and types](web-scripts.md#listeners-tables-and-types)).
+  Holding the posts back in `page.js` fails instead: htmx drops a held request whose element a
+  swap has since replaced, and gives no promise to wait on for a trigger's request.
 - **Sessions.** A signed cookie maps to a `WebSession`, which holds its renderers by id and an
   `RLock` (the timers of the status bar and of the notification take it through
   `call_on_main_thread`). A request whose session is gone answers `HX-Refresh`. The tabs of a

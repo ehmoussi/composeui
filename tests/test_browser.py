@@ -51,6 +51,7 @@ from composeui.core.sqlitemodel import DatabaseModel, SqliteDatabase, SqliteTabl
 from composeui.core.view import (
     FILL,
     STRETCH,
+    ActionView,
     Axis,
     ButtonView,
     CameraPreset,
@@ -74,6 +75,7 @@ from composeui.core.view import (
     HeatmapView,
     HorizontalView,
     ImageView,
+    InputView,
     LabelView,
     LineStyle,
     ListView,
@@ -85,13 +87,17 @@ from composeui.core.view import (
     MeshView,
     MultiComboBoxView,
     OtherCells,
+    PageView,
     PageWidth,
+    Router,
     Scale,
     SelectionMode,
     Series,
     SidebarView,
     StreamContent,
     TableView,
+    TextAreaView,
+    ToolBar,
     View,
     child,
     define_view,
@@ -178,7 +184,7 @@ from tests.pages import PagesMainView, SectionsMainView, WidePageMainView
 from tests.piecharts import PiesMainView
 from tests.pipechart import PipeChartMainView
 from tests.pipeform import PipeMainView
-from tests.ranges import RangesMainView
+from tests.ranges import FIRST_DAY, RangesMainView
 from tests.ribbon import RibbonMainView
 from tests.runningtasks import TASK_COUNT, RunningTasksMainView
 from tests.sidebar import SidebarMainView, SideListMainView
@@ -2875,8 +2881,9 @@ def test_a_reload_server_s_page_reloads_on_its_session_once_the_server_restarts(
         context = browser.new_context(base_url=base_url)
         page = context.new_page()
         page.goto("/")
-        with _posted(page):
-            page.get_by_label("Name").press_sequentially("Bob")
+        page.get_by_label("Name").press_sequentially("Bob")
+        # the answer to the text typed, before the server stops
+        expect(page.locator("footer")).to_have_text("Hello, Bob!")
     # stopped, e.g. for a change: the page's asks fail meanwhile, and are asked again
     with serve(urlsplit(base_url).port), page.expect_event("load"):
         pass  # the next process answers an ask: the page reloads by itself
@@ -2894,8 +2901,9 @@ def test_a_page_of_a_restarted_server_reloads_once_another_tab_has_a_new_session
         context = browser.new_context(base_url=base_url)
         page = context.new_page()
         page.goto("/")
-        with _posted(page):
-            page.get_by_label("Name").press_sequentially("Bob")
+        page.get_by_label("Name").press_sequentially("Bob")
+        # the answer to the text typed, before the server stops
+        expect(page.locator("footer")).to_have_text("Hello, Bob!")
     # restarted, e.g. for a change: its sessions are gone
     with _serve(_BrowserHelloApp().create_starlette_app(), urlsplit(base_url).port):
         other = context.new_page()
@@ -3029,8 +3037,8 @@ def test_save_pressed_as_its_page_must_reload_says_that_the_study_wasn_t_saved(
         context = browser.new_context(base_url=base_url)
         page = context.new_page()
         page.goto("/")
-        with _posted(page):
-            page.get_by_label("Name").press_sequentially("Bob")  # changed, still focused
+        page.get_by_label("Name").press_sequentially("Bob")  # changed, still focused
+        expect(page.locator("footer")).to_have_text("Hello, Bob!")  # the answer to the text typed
     # restarted, e.g. for an upgrade: its sessions are gone
     with _serve(_BrowserHelloApp().create_starlette_app(), urlsplit(base_url).port):
         box = page.get_by_role("button", name="Save").bounding_box()
@@ -5511,7 +5519,7 @@ def test_a_form_dialog_s_ok_follows_its_form_as_the_user_types(
     with _posted(page):
         name.fill("")  # answered before the next edit, whose answer the next block waits for
     with _posted(page):
-        name.press_sequentially("R")  # a debounced edit at a time
+        name.press_sequentially("R")  # one post
     with _posted(page):
         name.press("Backspace")
     expect(ok).to_be_disabled()
@@ -6209,7 +6217,7 @@ def test_a_text_editor_colors_the_text_typed_never_older_text_and_searches_it(
     field.press("Control+End")
     field.press_sequentially('\nx = "')
     held_count(1)
-    field.press_sequentially('beam"')  # the next edit waits behind it (`hx-sync`)
+    field.press_sequentially('beam"')  # the next edit waits for its answer
     expect(shown).to_have_text(f'{COMM}\nx = "beam"')  # shown at once, plain
 
     # the colors of the older text come: the text typed since stays shown, plain
@@ -7366,6 +7374,593 @@ def _drag_x(figure: Locator, start: float, end: float) -> None:
     mouse.down()
     mouse.move(box["x"] + last, y, steps=5)
     mouse.up()
+
+
+@define_view
+class _TypedMainView(MainView):
+    """Two text fields, a button that uses their texts, and what the app hears of them."""
+
+    name: InputView = child(InputView, placeholder="Name")
+    note: TextAreaView = child(TextAreaView, placeholder="Note")
+    use: ButtonView = child(ButtonView, text="Use")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.heard: list[tuple[str, str]] = []
+        for field in (self.name, self.note):
+            field.text_edited.connect(lambda text: self.heard.append(("edited", text)))
+            field.editing_finished.connect(
+                functools.partial(lambda field: self.heard.append(("finished", field.text)), field)
+            )
+        self.use.clicked.connect(
+            lambda: self.heard.append(("used", self.name.text + self.note.text))
+        )
+
+
+@define_view
+class _RunToolbar(ToolBar):
+    run: ActionView = child(ActionView, text="Run", shortcut="Ctrl+r")
+
+
+@define_view
+class _TypedActionMainView(MainView):
+    """A text field, and an action that uses its text."""
+
+    toolbar: _RunToolbar = child(_RunToolbar)
+    name: InputView = child(InputView, placeholder="Name")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.used: list[str] = []
+        self.toolbar.run.triggered.connect(lambda: self.used.append(self.name.text))
+
+
+@define_view
+class _RewritingMainView(MainView):
+    """A name that the app writes in capitals as the user types it."""
+
+    name: InputView = child(InputView, placeholder="Name")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.finished: list[str] = []
+        self.name.text_edited.connect(self._write_in_capitals)
+        self.name.editing_finished.connect(lambda: self.finished.append(self.name.text))
+
+    def _write_in_capitals(self, text: str) -> None:
+        self.name.text = text.upper()
+
+
+@define_view
+class _NamedSection(ExpanderView):
+    name: InputView = child(InputView, placeholder="Name")
+
+
+@define_view
+class _RenamedSectionMainView(MainView):
+    """A name shown in the title of its section, which comes again whole at each change."""
+
+    section: _NamedSection = child(_NamedSection, title="No name", is_expanded=True)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.section.name.text_edited.connect(lambda text: setattr(self.section, "title", text))
+
+
+class _HeldPosts:
+    """The posts of a page to its widgets, each held until the test lets it go.
+
+    Not those that the page sends by itself: the permission of notifications as it loads, and
+    a section's report that it is open, as it comes in expanded.
+    """
+
+    def __init__(self, page: Page) -> None:
+        self._page = page
+        self._held: list[Route] = []
+        page.route("**/_composeui/widget/**", self._hold)
+
+    def _hold(self, route: Route) -> None:
+        if _reports_permission(route.request) or "event=toggle" in (route.request.post_data or ""):
+            route.continue_()
+        else:
+            self._held.append(route)
+
+    def expect_count(self, count: int) -> None:
+        """Wait, bounded, until `count` posts are held."""
+        for _ in range(600):  # frames: Playwright calls `_hold` between two calls of the test
+            if len(self._held) >= count:
+                break
+            self._page.evaluate("new Promise(requestAnimationFrame)")
+        assert len(self._held) == count
+
+    def let_go(self, position: int = 0) -> None:
+        """Let a post, the oldest by default, reach the server, and wait for its answer."""
+        route = self._held.pop(position)
+        # not the answer to one that isn't held
+        with self._page.expect_response(lambda response: response.request == route.request):
+            route.continue_()
+
+    def let_go_and_answer_last(self) -> None:
+        """Let the oldest post reach the server, and its answer the page after the others'."""
+        route = self._held.pop(0)
+        answer = route.fetch()
+        while self._held:
+            self.let_go()
+        route.fulfill(response=answer)
+
+
+@pytest.mark.parametrize("label", ["Name", "Note"])
+def test_a_click_sees_the_text_typed_while_an_older_one_waits_for_its_answer(
+    browser: Browser, label: str
+) -> None:
+    main_view = _TypedMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        posts = _HeldPosts(page)
+        field = page.get_by_placeholder(label)
+        field.press_sequentially("a")
+        posts.expect_count(1)
+
+        field.press_sequentially("bcde")
+        page.get_by_role("button", name="Use").click()
+        posts.expect_count(3)  # the field left, then the click
+        for _ in range(3):
+            posts.let_go()
+
+        assert main_view.heard == [
+            ("edited", "a"),
+            ("edited", "abcde"),
+            ("finished", "abcde"),
+            ("used", "abcde"),
+        ]
+
+
+def test_a_shortcut_right_after_typing_sees_the_text_typed(browser: Browser) -> None:
+    main_view = _TypedActionMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        posts = _HeldPosts(page)
+        name = page.get_by_placeholder("Name")
+        name.press_sequentially("a")
+        posts.expect_count(1)
+        name.press_sequentially("bc")
+        page.keyboard.press("Alt+Shift+R")  # the action, then its menu closes: the field left
+        posts.expect_count(4)
+        for _ in range(4):
+            posts.let_go()
+
+        assert main_view.used == ["abc"]
+
+
+def test_enter_then_more_keys_finish_the_edit_with_the_text_entered(browser: Browser) -> None:
+    main_view = _TypedMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        posts = _HeldPosts(page)
+        field = page.get_by_placeholder("Name")
+        field.press_sequentially("a")
+        posts.expect_count(1)
+
+        field.press_sequentially("bcde")
+        field.press("Enter")
+        field.press_sequentially("f")
+        posts.expect_count(2)
+        posts.let_go()
+        field.press_sequentially("g")  # Enter's post still waits for its answer
+        posts.let_go()
+        posts.expect_count(1)  # one post for both keys, once the others are answered
+        posts.let_go()
+
+        assert main_view.heard == [
+            ("edited", "a"),
+            ("edited", "abcde"),
+            ("finished", "abcde"),
+            ("edited", "abcdefg"),
+        ]
+
+
+def test_a_field_that_the_app_rewrites_keeps_the_keys_typed_before_the_answer(
+    browser: Browser,
+) -> None:
+    main_view = _RewritingMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        posts = _HeldPosts(page)
+        field = page.get_by_placeholder("Name")
+        field.press_sequentially("b")
+        posts.expect_count(1)
+
+        field.press_sequentially("eam")
+        posts.let_go()
+        posts.expect_count(1)  # the keys typed since, in the field that came with the answer
+        expect(field).to_have_value("beam")
+        posts.let_go()
+
+        expect(field).to_have_value("BEAM")
+        field.press_sequentially("s")  # still focused, the caret at its place
+        posts.expect_count(1)
+        posts.let_go()
+        expect(field).to_have_value("BEAMS")
+        assert main_view.finished == []  # not at the swap, which sends a `change` too
+
+        # the field swapped in has no `change` of its own
+        field.press("Enter")
+        posts.expect_count(1)
+        posts.let_go()
+        assert main_view.finished == ["BEAMS"]
+
+
+def test_a_field_keeps_the_keys_typed_before_an_answer_that_swaps_the_view_around_it(
+    browser: Browser,
+) -> None:
+    main_view = _RenamedSectionMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        posts = _HeldPosts(page)
+        field = page.get_by_placeholder("Name")
+        field.press_sequentially("H")
+        posts.expect_count(1)
+
+        field.press_sequentially("all")
+        posts.let_go()
+        expect(page.get_by_text("H", exact=True)).to_be_visible()
+        expect(field).to_have_value("Hall")
+        posts.expect_count(1)
+        posts.let_go()
+
+        expect(page.get_by_text("Hall", exact=True)).to_be_visible()
+        expect(field).to_be_focused()
+
+
+@define_view
+class _InitialSectionMainView(MainView):
+    """A name whose first letter shows in the title of its section."""
+
+    section: _NamedSection = child(_NamedSection, title="No name", is_expanded=True)
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.section.name.text_edited.connect(
+            lambda text: setattr(self.section, "title", f"Under {text[:1]}")
+        )
+
+
+def test_a_field_keeps_its_text_when_an_older_answer_arrives_after_the_last_one(
+    browser: Browser,
+) -> None:
+    main_view = _InitialSectionMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        posts = _HeldPosts(page)
+        field = page.get_by_placeholder("Name")
+        field.press_sequentially("H")
+        posts.expect_count(1)
+        field.press_sequentially("all")
+        field.press("Enter")
+        posts.expect_count(2)
+
+        posts.let_go_and_answer_last()
+        expect(page.get_by_text("Under H", exact=True)).to_be_visible()  # the older answer is in
+        expect(field).to_have_value("Hall")
+        assert main_view.section.name.text == "Hall"
+
+
+def test_a_field_keeps_the_text_entered_when_the_answer_to_an_older_one_swaps_it(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_RenamedSectionMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        posts = _HeldPosts(page)
+        field = page.get_by_placeholder("Name")
+        field.press_sequentially("H")
+        posts.expect_count(1)
+        field.press_sequentially("all")
+        field.press("Enter")
+        posts.expect_count(2)
+
+        posts.let_go()
+        expect(page.get_by_text("H", exact=True)).to_be_visible()  # the older answer is in
+        assert field.input_value() == "Hall"
+        posts.let_go()
+        expect(page.get_by_text("Hall", exact=True)).to_be_visible()
+
+
+@define_view
+class _ReplacedSection(ExpanderView):
+    name: InputView = child(InputView, placeholder="Name")
+
+
+@define_view
+class _ReplacedFieldMainView(MainView):
+    """A name that the app writes in capitals, in a section that a button renames."""
+
+    section: _ReplacedSection = child(_ReplacedSection, title="Section", is_expanded=True)
+    rename: ButtonView = child(ButtonView, text="Rename")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.section.name.text_edited.connect(self._write_in_capitals)
+        self.rename.clicked.connect(lambda: setattr(self.section, "title", "Renamed"))
+
+    def _write_in_capitals(self, text: str) -> None:
+        self.section.name.text = text.upper()
+
+
+def test_a_field_replaced_while_its_post_waits_shows_the_app_s_text_and_posts_the_next_keys(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_ReplacedFieldMainView).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        posts = _HeldPosts(page)
+        page.get_by_role("button", name="Rename").click()
+        field = page.get_by_placeholder("Name")
+        field.press_sequentially("a")
+        posts.expect_count(2)
+
+        posts.let_go()  # the click's answer brings the section, with a new field
+        expect(page.get_by_text("Renamed")).to_be_visible()
+        expect(field).to_have_value("a")
+        posts.let_go()  # the answer to the field that is gone
+        expect(field).to_have_value("A")
+        field.press_sequentially("b")
+        posts.expect_count(1)
+        posts.let_go()
+        expect(field).to_have_value("AB")
+
+
+@define_view
+class _SetFieldMainView(MainView):
+    """A name that a button sets, and that the app disables once it is "off"."""
+
+    name: InputView = child(InputView, placeholder="Name")
+    set_name: ButtonView = child(ButtonView, text="Set")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.name.text_edited.connect(lambda text: setattr(self.name, "is_enabled", text != "off"))
+        self.set_name.clicked.connect(lambda: setattr(self.name, "text", "Basel"))
+
+
+def test_a_field_shows_the_text_that_the_app_set_after_a_post_whose_answer_is_late(
+    browser: Browser,
+) -> None:
+    main_view = _SetFieldMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        late: list[tuple[Route, APIResponse]] = []
+
+        def hold_the_first_answer(route: Route) -> None:
+            if late or _reports_permission(route.request):
+                route.continue_()
+            else:
+                late.append((route, route.fetch()))  # handled by the server
+
+        page.route("**/_composeui/widget/**", hold_the_first_answer)
+        field = page.get_by_placeholder("Name")
+        with page.expect_request("**/_composeui/widget/**"):
+            field.press_sequentially("a")
+        page.get_by_role("button", name="Set").click()
+        expect(field).to_have_value("Basel")
+
+        ((route, answer),) = late
+        with page.expect_response(lambda response: response.request == route.request):
+            route.fulfill(response=answer)
+        with _posted(page):
+            field.press("End")
+            field.press_sequentially("!")
+        assert main_view.name.text == "Basel!"
+
+
+def test_a_field_that_an_answer_disables_shows_the_app_s_text(browser: Browser) -> None:
+    main_view = _SetFieldMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        posts = _HeldPosts(page)
+        field = page.get_by_placeholder("Name")
+        with page.expect_request("**/_composeui/widget/**"):
+            field.press_sequentially("o")
+        posts.expect_count(1)
+        field.press_sequentially("ff")
+        posts.let_go()
+        posts.expect_count(1)
+        field.press_sequentially("line")
+        posts.let_go()
+
+        expect(field).to_be_disabled()
+        expect(field).to_have_value("off")
+        assert main_view.name.text == "off"
+
+
+def test_an_action_sees_the_text_whose_own_post_failed(browser: Browser) -> None:
+    main_view = _TypedActionMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        page.route(
+            "**/_composeui/widget/**",
+            lambda route: (
+                route.continue_()
+                if "event=input" not in (route.request.post_data or "")
+                else route.abort()
+            ),
+            times=1,
+        )
+        # Playwright can report the failure before the page hears of it: ask the page
+        page.evaluate(
+            "() => { window.failed = new Promise((done) => document.addEventListener("
+            "'htmx:sendError', () => setTimeout(done))); }"
+        )
+        page.get_by_placeholder("Name").press_sequentially("a")
+        page.evaluate("window.failed")
+        with page.expect_response(
+            lambda response: "event=triggered" in (response.request.post_data or "")
+        ):
+            page.keyboard.press("Alt+Shift+R")
+
+        assert main_view.used == ["a"]
+
+
+@define_view
+class _RemovedReadingMainView(MainView):
+    """A reading that a button removes, and a name."""
+
+    readings: _Readings = child(_Readings)
+    remove: ButtonView = child(ButtonView, text="Remove")
+    name: InputView = child(InputView, placeholder="Name")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.readings.items = [1]
+        self.finished: list[str] = []
+        self.name.editing_finished.connect(lambda: self.finished.append(self.name.text))
+        self.remove.clicked.connect(lambda: setattr(self.readings, "items", []))
+
+
+def test_leaving_a_field_finishes_its_edit_after_an_answer_that_only_removed_a_view(
+    browser: Browser,
+) -> None:
+    main_view = _RemovedReadingMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        page.get_by_role("button", name="Remove").click()
+        expect(page.get_by_text("Sensor 1")).to_have_count(0)
+        page.get_by_placeholder("Name").press_sequentially("Hall")
+        with page.expect_response(
+            lambda response: "event=change" in (response.request.post_data or "")
+        ):
+            page.keyboard.press("Tab")
+
+        assert main_view.finished == ["Hall"]
+
+
+def test_leaving_the_end_of_a_date_range_sets_that_end(browser: Browser) -> None:
+    main_view = RangesMainView()
+    app = WebApplication(build_main_view=lambda: main_view).create_starlette_app()
+    with _serve(app) as url, browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.goto("/")
+        page.get_by_label("End", exact=True).press_sequentially("09/20/2014")
+        with page.expect_response(
+            lambda response: "event=change" in (response.request.post_data or "")
+        ):
+            page.keyboard.press("Tab")
+
+        assert main_view.days.value == (FIRST_DAY, datetime.date(2014, 9, 20))
+
+
+@define_view
+class _NamePage(PageView):
+    route = "name"
+    page_title = "Name"
+
+    name: InputView = child(InputView, placeholder="Name")
+
+
+@define_view
+class _OtherPage(PageView):
+    route = "other"
+    page_title = "Other"
+
+    use: ButtonView = child(ButtonView, text="Use")
+
+
+@define_view
+class _NameRouter(Router):
+    first: _NamePage = child(_NamePage)
+    second: _OtherPage = child(_OtherPage)
+
+
+@define_view
+class _NamePagesMainView(MainView):
+    """A page with a name, which the app changes from the other page."""
+
+    router: _NameRouter = child(_NameRouter)
+    other: ButtonView = child(ButtonView, text="Other page")
+    back: ButtonView = child(ButtonView, text="Back to the name")
+
+    @override
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.other.clicked.connect(lambda: self.router.navigate("other"))
+        self.back.clicked.connect(self._go_back)
+
+    def _go_back(self) -> None:
+        self.router.first.name.text = "Basel"
+        self.router.navigate("name")
+
+
+def test_a_page_shown_again_doesn_t_post_the_text_that_the_app_set_meanwhile(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_NamePagesMainView).create_starlette_app()
+    with _serve(app) as url, _paused_page(browser, url) as (page, texts):
+        name = page.get_by_placeholder("Name")
+        name.press_sequentially("a")
+        with _posted(page):
+            page.clock.run_for(300)
+        page.get_by_role("button", name="Other page").click()
+        expect(name).to_have_count(0)
+        page.clock.run_for(1_000)
+        page.get_by_role("button", name="Back to the name").click()
+        expect(name).to_have_value("Basel")
+        page.clock.run_for(1_000)
+
+        name.press("End")
+        name.press_sequentially("!")
+        with _posted(page):
+            page.clock.run_for(300)
+        assert texts == ["a", "a", "Basel!"]  # the key, the field left, the last key
+
+
+@contextlib.contextmanager
+def _paused_page(browser: Browser, url: str) -> Generator[tuple[Page, list[str]], None, None]:
+    """Open the page at `url` with its clock stopped; yield it, and the texts that it posts.
+
+    `page.clock.run_for` alone fires its timers: so a pause ends only when the test says so.
+    """
+    with browser.new_context(base_url=url) as context:
+        page = context.new_page()
+        page.clock.install(time=datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc))
+        page.goto("/")
+        page.clock.pause_at(datetime.datetime(2026, 1, 1, 1, tzinfo=datetime.timezone.utc))
+        texts: list[str] = []
+
+        def keep(request: PageRequest) -> None:
+            texts.extend(parse_qs(request.post_data or "").get("value", []))
+
+        page.on("request", keep)
+        yield page, texts
 
 
 @define_view

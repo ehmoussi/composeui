@@ -79,8 +79,9 @@ rows only.
   `text_changed` only for text that it takes: a lone `-` emits `text_edited` only. A date
   field's `value` can still hold the last valid date, as the text typed may not be a date
   yet. The order of the two signals differs between the backends: do not rely on it. On the
-  web, `text_edited` waits until the user stops typing for 300 ms, or leaves the field. A
-  callback can then get `"abc"` only, not `"a"` and `"ab"` before it.
+  web, `text_edited` waits until the user stops typing for 300 ms, leaves the field, or acts,
+  such as with a click or a shortcut. A callback can then get `"abc"` only, not `"a"`
+  and `"ab"` before it.
 - **A date range** has no text signals. `value_changed` gives the pair of dates, the start
   and the end, either one `None`.
 - **A file upload** gives each file as an `UploadedFile`: its `name`, its `size`, and the

@@ -327,7 +327,9 @@
     var element = /** @type {HTMLInputElement & HTMLDetailsElement} */ (event.detail.elt);
     var parameters = event.detail.parameters;
     var triggering = event.detail.triggeringEvent;
-    if ("postEvent" in element.dataset) parameters.event = triggering.type;
+    if ("postEvent" in element.dataset) {
+      parameters.event = triggering.type === "typed" ? "input" : triggering.type;
+    }
     if ("postPicked" in element.dataset) {
       parameters.picked = /** @type {HTMLInputElement} */ (triggering.target).value;
     }
@@ -407,9 +409,169 @@
   document.addEventListener("htmx:beforeSend", function (event) {
     if (event.detail.requestConfig.verb !== "post") return;
     if (/:\s*replace$/.test(event.detail.elt.getAttribute("hx-sync") || "")) return;
+    keepTypedPost(event.detail.elt, event.detail.xhr);
+    postTypedTexts();
     postNumber += 1;
+    event.detail.xhr.composeuiPost = postNumber;
     event.detail.xhr.setRequestHeader("X-ComposeUI-Page", PAGE_ID);
     event.detail.xhr.setRequestHeader("X-ComposeUI-Post", String(postNumber));
+  });
+  /* The text fields that the user types in (`data-typed-text`). A field posts its text on a
+     `typed` event, a pause after the last key, and one post at a time: a post waiting for an
+     answer isn't followed by one per key, but by one with the last text. As the user leaves
+     the field or presses Enter, and before any other post, such as a click's, the text goes at
+     once, also while an older one waits for its answer: a copy of the field posts it, as htmx
+     sends one request at a time per element. So the server, which handles the posts in their
+     order, always has the text typed before the click. */
+  var TYPING_PAUSE_MS = 300;
+  /** @typedef {{sent: string, posts: XMLHttpRequest[], answered: number, hasFailed: boolean,
+   *   isEdited: boolean, typedAt: number, timer: number | undefined}} TypedText
+   *   `sent`: the last text posted, or that the server showed; `posts`: those not answered yet;
+   *   `answered`: the latest request of the others (`composeuiNumber`); `hasFailed`: the last
+   *   one got no answer;
+   *   `isEdited`: typed in since the last `change` posted */
+  /** @type {Map<string, TypedText>} by the field's id, which a swap keeps */
+  var typedTexts = new Map();
+  /** @param {string} id @returns {HTMLInputElement | null} */
+  function typedField(id) {
+    return /** @type {HTMLInputElement | null} */ (document.getElementById(id));
+  }
+  document.addEventListener("input", function (event) {
+    var field = /** @type {HTMLInputElement} */ (event.target);
+    if (!("typedText" in field.dataset)) return;
+    var text = typedTexts.get(field.id);
+    if (text === undefined) {
+      text = {sent: field.defaultValue, posts: [], answered: 0, hasFailed: false,
+        isEdited: false, typedAt: 0, timer: undefined};
+      typedTexts.set(field.id, text);
+    }
+    text.typedAt = performance.now();
+    text.isEdited = true;
+    postAfterPause(field.id, text);
+  });
+  /** @param {string} id @param {TypedText} text */
+  function postAfterPause(id, text) {
+    clearTimeout(text.timer);
+    text.timer = window.setTimeout(function () {
+      var field = typedField(id);
+      /* the page left, and shown again since, has another text */
+      if (field === null || typedTexts.get(id) !== text) return;
+      if (text.posts.length > 0 || field.value === text.sent) return;
+      htmx.trigger(field, "typed");
+    }, Math.max(text.typedAt + TYPING_PAUSE_MS - performance.now(), 0));
+  }
+  /* The fields swapped in with a text to post: htmx takes their `typed` event only once
+     they settled. An answer can swap a thousand elements: look at these fields only. */
+  /** @type {Set<string>} */
+  var fieldsToSettle = new Set();
+  document.addEventListener("htmx:afterSettle", function (event) {
+    fieldsToSettle.forEach(function (id) {
+      var field = typedField(id);
+      if (field !== null && !(/** @type {Element} */ (event.target).contains(field))) return;
+      fieldsToSettle.delete(id);
+      var text = typedTexts.get(id);
+      if (text !== undefined) postAfterPause(id, text);
+    });
+  });
+  /* The user is done with the field. The browser's `change` alone doesn't tell it: a field
+     swapped in as the user types has no change of its own, and a swap that takes away the
+     field typed in sends one. */
+  /** @param {Event} event */
+  function finishEdit(event) {
+    var field = /** @type {HTMLInputElement} */ (event.target);
+    var text = typedTexts.get(field.id);
+    if (text === undefined || !text.isEdited || isSwapping) return;
+    text.isEdited = false;
+    postTypedCopy(field, "change");
+  }
+  document.addEventListener("change", finishEdit);
+  document.addEventListener("focusout", finishEdit);
+  document.addEventListener("keydown", function (event) {
+    var isLine = /** @type {Element} */ (event.target).tagName === "INPUT";
+    if (event.key === "Enter" && isLine && !event.isComposing) finishEdit(event);
+  });
+  function postTypedTexts() {
+    typedTexts.forEach(function (text, id) {
+      var field = typedField(id);
+      if (field === null) typedTexts.delete(id); /* its page or its dialog was left */
+      else if (field.value !== text.sent || text.hasFailed) postTypedCopy(field, "typed");
+    });
+  }
+  /** @param {HTMLInputElement} field @param {string} type */
+  function postTypedCopy(field, type) {
+    var copy = document.createElement("input");
+    copy.type = "hidden";
+    copy.name = field.name;
+    copy.value = field.value;
+    ["hx-post", "hx-vals", "hx-swap", "data-post-event"].forEach(function (name) {
+      var value = field.getAttribute(name);
+      if (value !== null) copy.setAttribute(name, value);
+    });
+    copy.setAttribute("hx-trigger", type);
+    copy.dataset.typedCopy = field.id;
+    document.body.append(copy);
+    htmx.process(copy);
+    htmx.trigger(copy, type);
+  }
+  /** @param {HTMLElement} element @param {XMLHttpRequest} post */
+  function keepTypedPost(element, post) {
+    var id = element.dataset.typedCopy || element.id;
+    var text = typedTexts.get(id);
+    if (text === undefined) return;
+    var kept = text;
+    var sent = /** @type {HTMLInputElement} */ (element).value;
+    clearTimeout(text.timer);
+    text.sent = sent;
+    text.hasFailed = false;
+    text.posts.push(post);
+    /* the request's own event, after the swap of its answer: htmx's don't reach the document
+       once a swap took the element away */
+    post.addEventListener("loadend", function () {
+      if ("typedCopy" in element.dataset) element.remove();
+      kept.posts = kept.posts.filter(function (other) { return other !== post; });
+      kept.answered = Math.max(kept.answered, post.composeuiNumber || 0);
+      /* not sent again by itself, without end, but before the next post */
+      if (post.status === 0 && kept.sent === sent) kept.hasFailed = true;
+      postAfterPause(id, kept);
+    });
+  }
+  /* An answer that brings a field again, as the app changed its text or a view around it,
+     knows only the text posted before its own request: the field keeps the text typed or
+     posted since, which the server gets next. A field that takes no more typing shows the
+     app's text. */
+  var isSwapping = false;
+  /** @type {XMLHttpRequest | null} the request whose answer is swapped in */
+  var swapped = null;
+  document.addEventListener("htmx:beforeSwap", function (event) { swapped = event.detail.xhr; });
+  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+    isSwapping = true;
+    /* the swap runs within the same task. No event of htmx ends each swap: it sends none for
+       one that only removes elements. */
+    queueMicrotask(function () { isSwapping = false; });
+    var known = swapped === null ? 0 : swapped.composeuiPost || 0;
+    var number = swapped === null ? 0 : swapped.composeuiNumber || 0;
+    if (typedTexts.size === 0) return;
+    event.detail.fragment.querySelectorAll("[data-typed-text]").forEach(function (element) {
+      var next = /** @type {HTMLInputElement} */ (element);
+      var id = next.id;
+      var field = typedField(id);
+      var text = typedTexts.get(id);
+      if (text === undefined) return;
+      if (field === null || next.disabled || next.readOnly) {
+        /* `field` is null on a page left and shown again: the server's text, not one typed */
+        typedTexts.delete(id);
+        return;
+      }
+      /* also not an older answer that comes after the one to the field's last post */
+      var isKnown = field.value === text.sent && text.answered <= number &&
+        text.posts.every(function (post) { return (post.composeuiPost || 0) <= known; });
+      if (isKnown) {
+        text.sent = next.defaultValue;
+      } else {
+        next.defaultValue = field.value;
+        fieldsToSettle.add(id);
+      }
+    });
   });
   /* each request names the session that served the page (`SESSION_TAG_HEADER`): a tab left
      open on a page of an ended session (e.g. before the server restarted) shares its cookie
@@ -671,6 +833,7 @@
     var form = /** @type {HTMLFormElement} */ (event.target);
     if (form.id !== "cui-save") return;
     saving = "submitted";
+    postTypedTexts(); /* this post doesn't go through htmx */
     postNumber += 1;
     savePost = postNumber;
     window.clearInterval(saveTimer);
@@ -827,6 +990,7 @@
     });
     request.addEventListener("load", function () {
       if (isReplaced && request.status === 200) {
+        swapped = request;
         htmx.swap(document.body, request.responseText, {
           swapStyle: "none", swapDelay: 0, settleDelay: 0,
         });

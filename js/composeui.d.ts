@@ -37,6 +37,8 @@ declare global {
   interface XMLHttpRequest {
     /* the page's number of the request (`page.js`) */
     composeuiNumber?: number;
+    /* its number among the page's posts, which the server handles in order */
+    composeuiPost?: number;
   }
 
   /* the events of htmx that the scripts handle: their `detail`, in part */

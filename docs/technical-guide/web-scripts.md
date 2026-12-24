@@ -161,11 +161,11 @@ swaps that the scripts handle.
   points share the default: a map without data sends only the coordinates. deck.gl writes the
   hovered point's text as its tooltip's `text`, never as HTML. The legend is HTML under the
   canvas, as a `ColorLegendView` is.
-- **A text editor's Copy all and Save.** `page.js` copies the `<textarea>`'s value, and saves
-  it as a file made in the page (a `Blob` URL with the `download` name of `export_filename`),
-  not by a route of the server. The field posts an edit after a pause, or as it loses the
-  focus: a click on Save fires that post, which a download from the server could overtake.
-  The `Blob` URL is a top-level download, not a fetch, so the page's policy allows it.
+- **A text editor's Copy all and Save.** `page.js` copies the `<textarea>`'s value, and saves it
+  as a file made in the page (a `Blob` URL with the `download` name of `export_filename`), not by
+  a route of the server. The field posts an edit after a pause, or as it loses the focus, and a
+  download carries no number that would put it after that post: one from the server could overtake
+  it. The `Blob` URL is a top-level download, not a fetch, so the page's policy allows it.
 - **A text editor's colors.** The `<textarea>`'s own text is transparent, over a `<pre>` that shows
   the text: a `<textarea>` can't color its text or highlight a search's matches, which the Custom
   Highlight API draws in the `<pre>`. Both have the same font, line height and padding, and
@@ -203,6 +203,24 @@ swaps that the scripts handle.
   dispatches `activate`, which selects a row, before `tables.js` activates it. A cell's Escape is
   captured: else the sidebar's Escape in `page.js` would first move the focus, and the cell
   would post the text typed.
+- **A text field's posts.** A renderer marks a text field with `data-typed-text`, and `page.js`
+  decides when it posts. 300 ms after the last key, `page.js` sends the field a `typed` event.
+  htmx posts on it, and `page.js` names the post `input`. While a post waits for its answer, no
+  other one follows a key: the last text goes after the answer.
+- **A text field left.** As the user leaves the field or presses Enter, a copy of the field, a
+  hidden `<input>`, posts the text as `change`. A copy also posts the text not sent yet before any
+  other post that carries a number, such as the one of a shortcut, and before Save's form. htmx
+  sends one request at a time per element: from the field itself, the text would wait for the
+  older answer, and a click would leave before it. The server would then run the click with the
+  older text. The browser's own `change` is not enough: a field swapped in as the user types has
+  none, and a swap that takes away the field typed in sends one. So `page.js` also listens to
+  `focusout` and Enter, and posts one `change` per edit.
+- **A text field swapped in.** An answer can bring the field that the user types in, when the app
+  sets its text or changes a view around it. Such an answer knows only the posts up to its own
+  number (`X-ComposeUI-Post`). When the user typed or posted another text since, `page.js` puts it
+  in the new field, and the server gets it next. The server renders the text that the user typed,
+  also one half typed, such as `-`: the value's own text would erase it. A page that loads shows
+  the value (`WebRenderer.page_loads`).
 - **A row opened from an older page.** A click selects its row before `tables.js` posts the
   row's opening, and a selection's callback can give the table new rows meanwhile. The row's
   index, or its position in a large table, then names another row. Each table's `<tbody>`

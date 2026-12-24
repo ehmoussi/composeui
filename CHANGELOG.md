@@ -71,6 +71,15 @@ backends' modules included, can change in any release without an entry here.
 - On the web, the long name of a file that a `FileUploadView` holds goes on several lines. It
   covered the button and widened the page on a phone. In a narrow drop area, the button now goes
   under the texts. It squeezed them.
+- On the web, a click or a shortcut, such as Save's, right after typing in a text field could run
+  with an older text of the field: a shortcut pressed less than 300 ms after the last key, or a
+  click while the server or the network was slow. The text typed now always reaches the app first,
+  also when the network lost the field's first request.
+- On the web, a text field lost the keys typed while the app's answer was on its way, when that
+  answer changed the field's text, such as to capitals, or a view around the field. It now keeps
+  them. Such a field emitted `editing_finished` as the answer came, then never again: it now emits
+  it when the user presses Enter or leaves the field. A number or a date half typed, such as `-`,
+  also stays when a view around its field changes.
 - On Qt, the Export of a `HeatmapView`'s context menu writes the cells and their values to an SVG
   file. It wrote the axes only. With PySide 6.11 or later, pyqtgraph 0.14.0 still fails to write an
   SVG file, for every chart: use Save Image instead, with the `report` extra.
