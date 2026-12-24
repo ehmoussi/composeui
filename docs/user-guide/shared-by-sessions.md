@@ -240,11 +240,12 @@ The rules of a service:
   wait that doubles, up to 1 minute. Meanwhile, the jobs that ask get a `ServiceError`.
 - **The stop.** On the web, the service stops after the sessions. The app cancels the service's
   jobs, and drops their results. A canceled job goes on until it next looks whether it was
-  canceled: `run_program` stops its program at once, but a command run in another way goes on
-  to its end. The service waits for the threads of its jobs. Then the function goes on after
-  its `yield`, so that it closes nothing that a job still uses. The services have 5 seconds to
-  end. Then the app stops the programs that jobs still run with `run_program`, those of the
-  sessions' jobs included, which can take their `grace`, and waits 1 second more. The app logs a
+  canceled: `run_program` and `call_in_process` stop their process at once, but a command run in
+  another way goes on to its end. The service waits for the threads of its jobs. Then the
+  function goes on after its `yield`, so that it closes nothing that a job still uses. The
+  services have 5 seconds to end. Then the app stops the processes that jobs still run with
+  `run_program` or `call_in_process`, those of the sessions' jobs included, and waits 1 second
+  more. These processes can take the `grace` of `run_program`, or 5 seconds. The app logs a
   service that takes longer, or whose jobs still run, and ends without it. The app logs an error
   that the function raises after its `yield`. A long setup can read `context.is_stopping`, and
   raise to leave early.

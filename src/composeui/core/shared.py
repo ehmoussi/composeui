@@ -210,6 +210,7 @@ class _Run(Generic[R, ProgressT]):
         finally:
             # a canceled load's part isn't kept: its last waiter left, detaching it
             self.shared._settle(self)  # noqa: SLF001 (its own run)
+            self.job._end_function_process()  # noqa: SLF001 (its own job)
 
 
 class _LoadJob(Job[R, ProgressT]):

@@ -20,7 +20,7 @@ import subprocess
 import threading
 import time
 import weakref
-from typing import IO, TYPE_CHECKING, Any, Callable, Generic, Optional
+from typing import IO, TYPE_CHECKING, Any, Callable, Generic, Optional, overload
 
 from typing_extensions import (
     Concatenate,
@@ -31,6 +31,7 @@ from typing_extensions import (
     assert_never,
 )
 
+from composeui.core._functionprocess import FunctionProcess
 from composeui.core.model import RefusedError
 from composeui.core.reactivity import Source, batch, check_change, follow
 from composeui.core.renderer import MainRenderer
@@ -38,7 +39,7 @@ from composeui.core.signal import Signal, SignalNoArgs
 from composeui.core.translation import T
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 
     from composeui.core.model import Model
     from composeui.core.renderer import Renderer, RendererContainer
@@ -53,6 +54,9 @@ R = TypeVar("R")
 ProgressT = TypeVar("ProgressT", default=None)
 P = ParamSpec("P")
 Ts = TypeVarTuple("Ts")
+# what a function called in another process returns and yields (`Job.call_in_process`)
+ReturnT = TypeVar("ReturnT")
+YieldT = TypeVar("YieldT")
 
 #: the job a thread runs, in a job's thread (see `Jobs.start`)
 _CURRENT = threading.local()
@@ -191,6 +195,8 @@ class Job(Generic[R, ProgressT]):
         self._waits_for: str | None = None
         # the services of the app of its main view, which its calls ask (`Jobs._services`)
         self._services: RunningServices | None = None
+        # the process of its calls (`call_in_process`), from the first one to the job's end
+        self._function_process: FunctionProcess | None = None
 
     @property
     def is_dropped(self) -> bool:
@@ -308,6 +314,77 @@ class Job(Generic[R, ProgressT]):
             raise
         _end_process(process, grace, output)
         return process.returncode
+
+    @overload
+    def call_in_process(
+        self,
+        function: Callable[[Unpack[Ts]], Generator[YieldT, None, ReturnT]],
+        *args: Unpack[Ts],
+        on_progress: Callable[[YieldT], object] | None = None,
+    ) -> ReturnT: ...
+
+    @overload
+    def call_in_process(
+        self, function: Callable[[Unpack[Ts]], ReturnT], *args: Unpack[Ts]
+    ) -> ReturnT: ...
+
+    def call_in_process(
+        self,
+        function: Callable[[Unpack[Ts]], Any],
+        *args: Unpack[Ts],
+        on_progress: Callable[[Any], object] | None = None,
+    ) -> Any:
+        """Call ``function(*args)`` in another process and wait for it; return its result.
+
+        For a long computation in Python, which would slow the app down in the job's thread.
+        The job's first call starts the process. Its next calls use the same one, which ends
+        with the job. Call it in the job's function, in its thread.
+
+        `function` is defined at the level of a module that the process can import, not in the
+        app's main file. Its arguments and its result are pickled. An exception that it raises
+        is raised here, its traceback in the process as its cause. What it prints goes to the
+        app's errors.
+
+        A generator function reports its progress: `on_progress` gets each value that it yields,
+        in this thread, e.g. ``on_progress=job.report_progress``. The call returns what the
+        generator returns.
+
+        Once the job is canceled, the process is stopped and `JobCanceledError` raised, as
+        `run_program` does. An error of `on_progress` stops it too. A process that ends before
+        its result raises `ChildProcessError`.
+        """
+        if current_job() is not self:
+            msg = "Job.call_in_process must be called in the function of its job, in its thread"
+            raise RuntimeError(msg)
+        self.raise_if_canceled()
+        process = self._function_process
+        if process is None:
+            process = self._function_process = FunctionProcess()
+            with _RUNNING_LOCK:
+                _RUNNING[process.process] = _FUNCTION_GRACE
+        elif process.is_calling:
+            msg = "The job's process already runs a function: on_progress can't call another one"
+            raise RuntimeError(msg)
+        try:
+            return process.call(
+                function,
+                args,
+                on_progress=on_progress or _ignore_progress,
+                raise_if_canceled=self.raise_if_canceled,
+            )
+        finally:
+            if process.is_calling:  # canceled, `on_progress` failed, or the process is gone
+                self._function_process = None
+                _stop(process.process, _FUNCTION_GRACE)
+                process.close()
+
+    def _end_function_process(self) -> None:
+        """End the process of `call_in_process`, if any: the job's function is over."""
+        process, self._function_process = self._function_process, None
+        if process is not None:
+            process.finish()
+            _stop(process.process, _FUNCTION_GRACE)
+            process.close()
 
 
 class Task(Generic[R, P, ProgressT]):
@@ -930,6 +1007,10 @@ def _ignore_place(_place: int) -> None:
     """Report nothing: a job given to `JobSlots.slot` without `on_wait` waits silently."""
 
 
+def _ignore_progress(_value: object) -> None:
+    """Drop a value that a function called in a process yielded, without `on_progress`."""
+
+
 @contextlib.contextmanager
 def starting_study(jobs: Jobs) -> Iterator[None]:
     """Tag the jobs this thread starts in the block as the study's start's.
@@ -1208,7 +1289,7 @@ def _end_process(
 
 
 def _stop(process: subprocess.Popen[bytes], grace: float) -> None:
-    """Stop `process`, run by `Job.run_program`, and forget it."""
+    """Stop `process`, which a job runs, and forget it."""
     _STOP_PROCESSES({process: grace})
     with _RUNNING_LOCK:
         _RUNNING.pop(process, None)
@@ -1263,15 +1344,17 @@ def _stop_sessions(running: Mapping[subprocess.Popen[bytes], float]) -> None:  #
     _kill(running)
 
 
-# how the processes run by `Job.run_program` stop, with the processes they started where it can
+# how the processes that jobs run stop, with the processes they started where it can
 _STOP_PROCESSES = _stop_sessions if os.name == "posix" else _kill
-#: the processes that `Job.run_program` runs, with their grace time
+#: the processes of `Job.run_program` and `Job.call_in_process`, with their grace time
 _RUNNING: dict[subprocess.Popen[bytes], float] = {}
 _RUNNING_LOCK = threading.Lock()
 # a job's thread is a daemon: Python doesn't wait for it to stop its process
 atexit.register(stop_running_processes)
 #: seconds between two checks of a process running, or stopping
 _PROCESS_POLL = 0.05
+#: seconds that the process of `Job.call_in_process` has to end after SIGTERM, on POSIX
+_FUNCTION_GRACE = 5.0
 #: the most bytes of a process's output read at once
 _OUTPUT_CHUNK = 65536
 #: on POSIX, the most reads of a pipe once its process's session is gone: more than a pipe
@@ -1530,7 +1613,10 @@ class Jobs:
         try:
             self._run(job, work, args, kwargs)
         finally:
-            self._worker_ended()
+            try:
+                job._end_function_process()  # noqa: SLF001 (the jobs' own bookkeeping)
+            finally:
+                self._worker_ended()
 
     def _worker_ended(self) -> None:
         """Count a job's thread as over, and call `after_workers`' callbacks if it was the last."""

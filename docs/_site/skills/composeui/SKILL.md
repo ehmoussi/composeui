@@ -351,6 +351,11 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   canceled. On Windows, it doesn't stop the programs that the program started. A Python
   program sends its output late through a pipe: set `PYTHONUNBUFFERED=1` in its `env`.
   See https://ehmoussi.github.io/composeui/user-guide/threads.html#run-an-external-program
+- **Call a long Python computation with `job.call_in_process(function, *args)`**, not a
+  `ProcessPoolExecutor`: it returns the function's result, and stops the process when the job is
+  canceled. Put the function in a module of its own, not in the app's main file. For its
+  progress, make it a generator, and pass `on_progress=job.report_progress`. See
+  https://ehmoussi.github.io/composeui/user-guide/threads.html#call-a-function-in-another-process
 - **Load the data every user reads once,** with `@shared_data` (`composeui.core.shared`) on a
   function that takes only its job, passed to `self.jobs.task`. Never load a user's private
   data with it, nor take the session's input. Return a Polars frame (each session gets a

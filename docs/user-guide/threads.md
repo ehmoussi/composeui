@@ -95,7 +95,9 @@ acknowledges.
     before the job's outcome. It uses the same [thread as the job's signals](#how-jobs-behave).
     A dropped job does not run pending callbacks.
 - **Canceling.** `job.cancel()`, or `jobs.cancel()` for all the jobs, asks the functions to
-  stop. Python cannot stop a thread, so each function checks `job.is_canceled`, or waits with
+  stop. Python cannot stop a thread (it can stop
+  [another process](#call-a-function-in-another-process)), so each function checks
+  `job.is_canceled`, or waits with
   `job.sleep(seconds)`, which returns False once the job is canceled. The function still
   finishes, and `finished` emits what it returned.
   - `job.raise_if_canceled()` raises `JobCanceledError` once the job is canceled. Call it
@@ -137,7 +139,9 @@ main_view.jobs.wait()  # Only for a main view with no toolkit; apps use their ev
 
 In the [function of a job](#running-work-in-threads), `job.run_program(command)` runs a program,
 such as a solver, and waits for it to exit. It returns the exit code of the program. Canceling the
-job stops the program. To show the output of the program, pass `on_output=job.report_progress`,
+job stops the program. For a function in Python, see
+[Call a function in another process](#call-a-function-in-another-process). To show the output of the
+program, pass `on_output=job.report_progress`,
 and append each value to a [`ConsoleView`](../widgets/text-editor-and-console.md#console).
 
 This app runs a small solver, a Python script that prints its residuals. For your program, replace
@@ -249,6 +253,102 @@ The [Heat sink solver](../examples-guide.md#heat-sink-solver) example,
 [`heatsink/monitor.py`](../../src/examples/heatsink/monitor.py), writes a solver's input file from a
 form, and draws the residuals that it reads in the output.
 
+## Call a function in another process
+
+A long computation in Python shares the interpreter with the app: in a thread, it slows down the
+window, or the pages of every user. In the [function of a job](#running-work-in-threads),
+`job.call_in_process(solve, case)` calls `solve(case)` in another process, waits for it, and
+returns its result. Canceling the job stops the computation at once.
+
+| Your computation is | Use |
+| --- | --- |
+| A Python function | `job.call_in_process(solve, case)`, which returns its result. |
+| A program | [`job.run_program(command)`](#run-an-external-program), which returns its exit code. |
+
+Write the computation in a module of its own, here `heat.py`, which doesn't need ComposeUI:
+
+```python
+from collections.abc import Generator
+
+
+def cool_down(start: float, steps: int) -> Generator[int, None, float]:
+    temperature = start
+    for step in range(1, steps + 1):
+        temperature -= 0.1 * (temperature - 20.0)  # A long computation, one step.
+        yield step  # Its progress.
+    return temperature  # Its result.
+```
+
+The app is in another file of the same folder:
+
+```python
+import composeui as cui
+from heat import cool_down
+
+
+def compute(job: cui.Job[float, int], start: float) -> float:  # in its thread
+    return job.call_in_process(cool_down, start, 50, on_progress=job.report_progress)
+
+
+@cui.define_view
+class CoolingView(cui.MainView):
+    has_file_menu = False  # nothing to save
+
+    start: cui.ButtonView = cui.child(cui.ButtonView, text="Compute")
+    stop: cui.ButtonView = cui.child(cui.ButtonView, text="Stop")
+    status: cui.LabelView = cui.child(cui.LabelView)
+
+    def __attrs_post_init__(self) -> None:
+        super().__attrs_post_init__()
+        self.solver = self.jobs.task(compute)
+        self.solver.disables(self.start)
+        self.solver.cancel_with(self.stop)
+        self.solver.progress_reported.connect(self._show_step)
+        self.solver.finished.connect(self._show_result)
+        self.start.clicked.connect(lambda: self.solver.start(90.0))
+
+    def _show_step(self, step: int) -> None:
+        self.status.text = f"Step {step}"
+
+    def _show_result(self, temperature: float) -> None:
+        self.status.text = f"{temperature:.1f} °C"
+
+
+if __name__ == "__main__":
+    cui.run(CoolingView)
+```
+
+- **Progress.** Write the function as a generator: `on_progress` gets each value that it yields,
+  in the thread of the job, and the call returns what the function returns. Without
+  `on_progress`, the values are dropped. A function that yields faster than `on_progress` takes the
+  values waits for it. The app learns nothing during one long call of a library:
+  yield between two calls.
+- **One process per job.** The first call of a job starts the process, which takes a fraction of a
+  second. The next calls of the job use it again, so a study can make one call per point. The
+  process ends with the job, and gives its memory back. Each running job has its own: limit them
+  with [`JobSlots`](#a-limit-on-the-jobs-that-run-at-once).
+- **What it can call.** A function defined at the level of a module, not a `lambda` or a function
+  defined in another one. The process imports that module, but doesn't run the main file of the
+  app: a function, or the class of an argument, that the main file defines raises `TypeError`. Its
+  memory stays small when the module doesn't import ComposeUI.
+- **Arguments and results.** They are copied with `pickle`: numbers, texts, lists, arrays, frames,
+  and `attrs` classes work. A view, a database connection, or the `job` itself does not. The
+  arguments go by position: for one by its name, use `functools.partial(solve, tolerance=1e-6)`.
+  Pass large data as an array, a frame, or the path of a file: the app freezes for a part of a
+  second while a list of a million rows is copied.
+- **Errors.** An exception of the function is raised by the call, with its traceback in the
+  process as its cause. The process stays ready for the next call. An exception that `pickle` can't
+  copy becomes a `RuntimeError` with its class and its text. A process that ends before its result,
+  such as one that lacks memory, raises `ChildProcessError`.
+- **What it prints** goes to the errors of the app (`sys.stderr`). It reads no input.
+- **Stopping.** The process stops when the job is canceled, when `on_progress` raises, and when the
+  app ends, also when the system kills the app. On Linux and macOS, the programs that the function
+  started stop too, as with `run_program`. On Windows, they go on. After a kill of the app, a
+  function in a library that lets no other Python thread run stops only once the library
+  returns.
+- **Packaged apps.** An app packaged in one program, such as with PyInstaller, has no Python to
+  start: the call raises `RuntimeError`.
+
 ## A limit on the jobs that run at once
 
 `JobSlots`, from `composeui.core.jobs`, lets at most a number of jobs run a block at once. The
@@ -316,7 +416,7 @@ assert main_view.output.text == "Done\n"
 - **Freed.** The slot is free again when the block ends, also when it raises. Code before or
   after the block, such as preparing the files of a run, takes no slot. A job canceled in the
   block keeps its slot until the block ends, as its work may still run: `job.run_program`
-  stops its program, other code reads `job.is_canceled`.
+  stops its program, `job.call_in_process` its process, other code reads `job.is_canceled`.
 - **One slot per job.** A job that asks for a second slot raises `RuntimeError`, also from
   `on_wait` while it waits: without a slot left, it would wait for itself. Call `slot` in the
   function of its job only. Called on the main thread, it raises `RuntimeError`, as the app

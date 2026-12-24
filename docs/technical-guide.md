@@ -24,6 +24,7 @@ This guide explains how ComposeUI works and how to contribute to it. To build an
     [Views and renderers](technical-guide/architecture.md#views-and-renderers)
   - [Signals](technical-guide/architecture.md#signals)
   - [Reactive methods](technical-guide/architecture.md#reactive-methods)
+  - [Functions in another process](technical-guide/architecture.md#functions-in-another-process)
   - [Shared data](technical-guide/architecture.md#shared-data)
   - [Services](technical-guide/architecture.md#services)
   - [View state](technical-guide/architecture.md#view-state)

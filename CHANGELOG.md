@@ -9,6 +9,14 @@ backends' modules included, can change in any release without an entry here.
 
 ## [Unreleased]
 
+### Added
+
+- `Job.call_in_process(function, *args)` calls a Python function in another process, so that a long
+  computation doesn't slow the app down, and returns its result. Canceling the job stops it at once.
+  A generator function reports its progress: `on_progress` gets each value that it yields. An
+  exception of the function is raised in the job, with its traceback. See
+  [Call a function in another process](https://ehmoussi.github.io/composeui/user-guide/threads.html#call-a-function-in-another-process).
+
 ### Changed
 
 - **Breaking:** `Job.run_process` is now `Job.run_program`, as it runs a program. Its arguments and

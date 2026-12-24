@@ -5,6 +5,8 @@ that the user runs again, and tracks their progress and results. These sections 
 one, show its state, ask before it is stopped, and repeat it. To choose between a
 job and a task, see [Job or task](threads.md#job-or-task-which-should-you-use).
 [Progress and canceling](threads.md#progress-and-canceling) explains the jobs that a task runs.
+For a long computation in Python, see
+[Call a function in another process](threads.md#call-a-function-in-another-process).
 
 ## Reusable loading tasks
 

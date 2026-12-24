@@ -86,6 +86,7 @@ not in the package: run them from a clone of the repository (see
   - [Independent exports with jobs](user-guide/threads.md#independent-exports-with-jobs)
   - [Progress and canceling](user-guide/threads.md#progress-and-canceling)
   - [Run an external program](user-guide/threads.md#run-an-external-program)
+  - [Call a function in another process](user-guide/threads.md#call-a-function-in-another-process)
   - [A limit on the jobs that run at once](user-guide/threads.md#a-limit-on-the-jobs-that-run-at-once)
   - [How jobs behave](user-guide/threads.md#how-jobs-behave)
   - [More about threads](user-guide/threads.md#more-about-threads)
