@@ -881,6 +881,7 @@
       var fragment = part instanceof HTMLTemplateElement
         ? part.content.querySelector("tbody[data-asked]") : part;
       if (fragment === null || fragment.id === "" || !fragment.hasAttribute("hx-swap-oob")) return;
+      if (fragment.id === "cui-jobs") return;  // the jobs' poller stays by its wait
       if (isShownSince(fragment, sent, fragment !== part)) {
         part.remove();
         isStale = true;
@@ -1062,17 +1063,32 @@
   /* one poll of the jobs at a time: another answer, such as Stop's, or a Save can bring a new
      poller while a poll is under way. It takes its place once that poll's answer came, or
      failed: two polls under way could answer in another order, the older text shown last.
-     It comes after the poller of that answer, which can be from before Stop. One that asks
-     nothing isn't kept: that answer's poller, if it asks, does so once more. */
+     Of it and that answer's own poller, the one that asks sooner stays: either answer can be
+     the older one, and its wait too long for what runs now. One that asks nothing isn't
+     kept: that answer's poller, if it asks, does so once more. */
   var isPolling = false;
   /** @type {string | null} the poller that waits for the answer to the poll under way */
   var nextPoller = null;
   /* asks for what Save's action changed; the answer brings the poller that the jobs need */
   var POLLER_AT_ONCE = '<div id="cui-jobs" hx-get="/_composeui/jobs" hx-trigger="load"'
     + ' hx-swap="outerHTML" hidden></div>';
-  /* how long the page waits, after a poll that didn't reach the server, to ask again: as long
-     as the page is open, since nothing else says that the network or the server is back */
+  /* how long the page waits, after a poll that failed, to ask again: as long as the page is
+     open, since nothing else says that the network or the server is back */
   var POLL_RETRY_MS = 2000;
+  /**
+   * @param {string | null} poller
+   * @returns {number} the milliseconds that it waits, or Infinity if it asks nothing
+   */
+  function pollerWait(poller) {
+    if (poller === null || poller.indexOf("hx-get") < 0) return Infinity;
+    var delay = /load delay:(\d+)ms/.exec(poller);
+    return delay === null ? 0 : Number(delay[1]);
+  }
+  /** @returns {number} what `pollerWait` gives for the page's own poller */
+  function shownWait() {
+    var shown = document.getElementById("cui-jobs");
+    return shown === null ? Infinity : pollerWait(shown.outerHTML);
+  }
   /** @param {string} poller */
   function showPoller(poller) {
     if (isPolling) nextPoller = poller;
@@ -1087,22 +1103,27 @@
       var poller = nextPoller;
       isPolling = false;
       nextPoller = null;
-      // no answer (0), or a proxy's for a server that it didn't reach: an element asks once,
-      // and the server, which believes that the page still asks, sends no other poller
-      if (poller === null && [0, 502, 503, 504].indexOf(request.status) >= 0) {
+      // no answer (0), or an error of the server or of a proxy before it: an element asks
+      // once, and the server, which believes that the page still asks, sends no other poller
+      var failed = request.status === 0 || request.status >= 400;
+      if (failed && pollerWait(poller) > POLL_RETRY_MS) {
         element.setAttribute("hx-trigger", "load delay:" + POLL_RETRY_MS + "ms");
         poller = element.outerHTML;
       }
-      if (poller !== null) showPoller(poller);
+      // the same element once a poll failed: it asked already
+      var wait = document.getElementById("cui-jobs") === element ? Infinity : shownWait();
+      if (poller !== null && pollerWait(poller) < wait) showPoller(poller);
     });
   });
   document.addEventListener("htmx:oobBeforeSwap", function (event) {
-    if (!isPolling) return;
     var poller = event.detail.fragment.querySelector("#cui-jobs");
     if (poller === null) return;
-    event.preventDefault();
-    if (nextPoller === POLLER_AT_ONCE) return;  // Save's asks for more, and sooner
-    nextPoller = poller.hasAttribute("hx-get") ? poller.outerHTML : null;
+    // either can be the older: nothing says which one the server made last. A poll too soon
+    // brings the right wait, one too late leaves a job's changes unseen
+    var wait = isPolling ? pollerWait(nextPoller) : shownWait();
+    var asksSooner = pollerWait(poller.outerHTML) < wait;
+    if (isPolling || !asksSooner) event.preventDefault();
+    if (isPolling && asksSooner) nextPoller = poller.outerHTML;
   });
   /* a drop-down list swapped while the focus is in it, e.g. a multi-combobox whose choice the
      app changed: it's open only while the focus is in it, and htmx gives the focus back to

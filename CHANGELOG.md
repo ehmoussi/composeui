@@ -16,6 +16,12 @@ backends' modules included, can change in any release without an entry here.
   A generator function reports its progress: `on_progress` gets each value that it yields. An
   exception of the function is raised in the job, with its traceback. See
   [Call a function in another process](https://ehmoussi.github.io/composeui/user-guide/threads.html#call-a-function-in-another-process).
+- `DisplayDelay` sets how long a web page waits before it asks for what a task's run changed. Give
+  it to a task: `self.build_task(work, display_delay=cui.DisplayDelay(longest=0.1))` shows a chart
+  that changes all the time about 9 times per second instead of 3. `longest` is the longest wait,
+  `first` the wait before the first request, and `growth` sets how fast the wait gets longer from
+  `first` to `longest`. See
+  [Show a run sooner on the web](https://ehmoussi.github.io/composeui/user-guide/tasks.html#show-a-run-sooner-on-the-web).
 - `SourceTableView.shows_row_numbers` set to `False` hides the position that starts each row, on
   every backend. Use it when the rows have a number of their own. By default, the positions show, as
   before.
@@ -28,6 +34,9 @@ backends' modules included, can change in any release without an entry here.
   a search. With 10,000 rows, a click took 6 s and now takes 2.3 s. With 2,000 rows, it took 0.6 s
   and now takes 0.5 s. A `SourceTableView` still suits a long table better: it sends only the rows
   around those shown.
+- On the web, when the user starts a short job, the page shows its result sooner. It first asks for
+  it 0.05 s after the start, then waits longer each time, up to 0.3 s. A job of 0.02 s shows after
+  about 0.06 s instead of 0.3 s.
 - On the web, the page shows sooner that a job stopped once it is canceled, such as by a Stop
   button. For a program that `Job.run_program` runs, it takes about 0.09 s instead of about 0.2 s,
   and up to 0.4 s, before. On every backend, on Linux and macOS, `Job.run_program` also ends up to
@@ -67,7 +76,11 @@ backends' modules included, can change in any release without an entry here.
 ### Fixed
 
 - On the web, a page stopped showing what a job does, until the user's next action, when one of its
-  requests didn't reach the server, such as during a short network cut. It now asks again after 2 s.
+  requests failed, such as during a short network cut or on an error of the server. It now asks
+  again after 2 s at most.
+- A task refuses an `every` that is infinite or not a number. On the web, the app's pages failed
+  while such a task waited for its next run. On Windows, an `every` of more than 49 days stopped
+  each repeating task of the app after its current run.
 - On the web, the list of a `MultiComboBoxView` stayed open after the focus left it, when a choice
   in it changed a view around it, such as the title of its `ExpanderView`. It now closes when the
   focus leaves it.

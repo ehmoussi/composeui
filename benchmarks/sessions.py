@@ -41,7 +41,7 @@ HEADERS = {"Sec-Fetch-Site": "same-origin"}
 #: in a response, what shows that the main view's jobs still run
 RUNNING = 'hx-get="/_composeui/jobs"'
 SLIDER = re.compile(r'type="range"[^>]*hx-post="([^"]+)"')
-#: seconds between two polls during a load, as the page does (`JOBS_POLL_MS`)
+#: seconds between two polls during a load, as the page does at most by default (`DisplayDelay`)
 LOAD_POLL = 0.3
 #: seconds between two polls after a move: shorter than the page's, to time the job's end
 MOVE_POLL = 0.05

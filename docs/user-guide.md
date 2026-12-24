@@ -99,6 +99,7 @@ not in the package: run them from a clone of the repository (see
   - [Show a task's state](user-guide/tasks.md#show-a-tasks-state)
   - [Disable views while a task runs](user-guide/tasks.md#disable-views-while-a-task-runs)
   - [Ask before a calculation is stopped](user-guide/tasks.md#ask-before-a-calculation-is-stopped)
+  - [Show a run sooner on the web](user-guide/tasks.md#show-a-run-sooner-on-the-web)
   - [Repeat a task](user-guide/tasks.md#repeat-a-task)
 - [Data and services shared by the sessions](user-guide/shared-by-sessions.md)
   - [Data shared by the sessions](user-guide/shared-by-sessions.md#data-shared-by-the-sessions)

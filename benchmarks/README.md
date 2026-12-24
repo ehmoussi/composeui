@@ -29,8 +29,8 @@ report the differences between the workloads rather than credit every gap to the
 model.
 
 The hour move's budget is measured as `uber.py` measures it, with the 200 ms debounce of the
-map's job. A browser can get the map's points up to 300 ms later, at its next poll of
-`/_composeui/jobs`.
+map's job. A browser gets the map's points later, at its next poll of `/_composeui/jobs`: 50 ms
+after the debounce at the soonest.
 
 ## The Uber pickups benchmark
 
@@ -139,8 +139,8 @@ an hour move does more work.
 | Close | 11 ms | 10 ms | | |
 
 On the web, a step lasts until no job runs after a poll of `/_composeui/jobs`. On main, the SQLite
-example's hour move therefore includes the job that samples the map's points. A browser polls
-every 300 ms (`JOBS_POLL_MS`), so it gets the points up to 300 ms later.
+example's hour move therefore includes the job that samples the map's points. A browser waits
+between two polls, 300 ms at most by default (`DisplayDelay`), so it gets the points later.
 
 ### The Polars example
 
@@ -217,7 +217,8 @@ again.
   the map's points. A profile of one run on the core gives 19 to 49 ms for the points' queries,
   and 8 to 47 ms for the rest of the move.
 - **A browser can get the points later.** The times above stop after a poll of
-  `/_composeui/jobs`, sent as soon as the job ends. A browser polls every 300 ms.
+  `/_composeui/jobs`, sent as soon as the job ends. A browser waits between two polls,
+  300 ms at most by default (`DisplayDelay`).
 - **A study costs more.** In one separate measurement, the saved database grows from 51.6 to
   62.4 MiB, and opening a study takes 1.64 s instead of 0.35 s. `benchmarks/uber.py` does not
   measure this.

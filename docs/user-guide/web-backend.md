@@ -92,8 +92,9 @@ for a server that you start yourself, such as `uvicorn examples.velib:create_app
   Material icon. PNG, JPEG, GIF, WebP, and ICO files show as they are.
 - **No push from the server.** The page changes in response to the user's own actions, with two
   exceptions. A status bar message clears itself after its timeout. While
-  [jobs](threads.md) run, the page asks every 300 ms for the
-  changes from their results, and sooner just after a job is canceled.
+  [jobs](threads.md) run, the page asks again and again for the changes from their results, 300 ms
+  apart at most by default (see
+  [Show a run sooner on the web](tasks.md#show-a-run-sooner-on-the-web)).
 
 ## A session per tab
 
