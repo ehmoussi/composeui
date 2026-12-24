@@ -252,6 +252,7 @@ missing float as NaN, which `histogram` skips.
 The view holds data and labels. Each backend draws the series in the same eight colors, in order,
 each stepped for the light or the dark theme, and told apart with color blindness too. Past the
 eighth series, the colors come around again, dashed, unless a line has a style of its own. The
+legend shows each line in its color and its style. The
 theme gives the rest: the text, the grid
 and the background. A `Theme` changes no series' color, as its colors name roles such as an
 error, not series. On the web, the chart has a frame of its own: a hairline around its title,
