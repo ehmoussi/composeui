@@ -46,6 +46,11 @@ backends' modules included, can change in any release without an entry here.
   With 240 rows of 240 cells, each takes about 5 ms instead of 300 ms. New values take 40 ms
   instead of 600 ms, and the first display 100 ms instead of 1.7 s. With NumPy installed, the web
   server prepares such a heatmap 3 to 5 times faster.
+- On the web, a `GridView` or a `HorizontalView` that holds only form fields shows them in as many
+  columns as fit when it is narrower than 42rem. Each column is at least 11rem wide. It stacked
+  them in one column, also in a panel of a large screen. With another view, such as a chart or a
+  button, it still stacks. A hidden field of such a row now leaves its width to the others, at any
+  width of the row.
 - A `ListSource` filters a column of numbers, dates, durations or booleans about twice as fast.
   `Filter.matches` can now take a cell's value without its text: the filter then writes the text
   itself, only when its operator reads it.

@@ -16,7 +16,8 @@ room they take. To split the window into pages, see
   width of its text (`default_stretch = 0`). When no view takes a share, `align` packs them at the
   start, the middle (`Align.CENTER`), or the end of the row, and the views that don't fit the row
   go on the next line, for example a row of buttons on a phone. When a view takes a share, a row
-  narrower than 42rem stacks its views on the web.
+  narrower than 42rem stacks its views on the web, unless it holds only
+  [form fields](#form-fields-in-a-narrow-panel).
 - **A view shorter than its row sits at the row's top.** Set
   `vertical_align = Align.CENTER` to put it in the middle of the row's height, for example a
   line of text beside a button, or `Align.END` to put it at the bottom. On the web, the
@@ -35,6 +36,53 @@ room they take. To split the window into pages, see
 
 For panes that the user resizes, see
 [Resizable panes](../widgets/tabs-and-panes.md#resizable-panes).
+
+### Form fields in a narrow panel
+
+On the web, a grid, or a row where a view takes a share, stacks its views in one column when it is
+narrower than 42rem (672 pixels). It does so on a phone and in a panel of a large screen. A table
+or a chart then stays wide enough to read.
+
+A grid or a row that holds only form fields, such as `FormFloatInputView`, needs less room. Below
+42rem, it puts its fields in as many columns as fit, each at least 11rem wide (176 pixels), and
+never more columns than its own. For example, this grid of four columns puts its fields in two
+columns in a panel of 450 pixels beside a chart, and in one column on a phone, in the page's card:
+
+```python
+import composeui as cui
+
+
+@cui.define_view
+class Dimensions(cui.GridView):
+    width: cui.FormFloatInputView = cui.grid_cell(
+        (0, 0), cui.FormFloatInputView, label="Width (mm)", value=60
+    )
+    depth: cui.FormFloatInputView = cui.grid_cell(
+        (0, 1), cui.FormFloatInputView, label="Depth (mm)", value=60
+    )
+    height: cui.FormFloatInputView = cui.grid_cell(
+        (0, 2), cui.FormFloatInputView, label="Height (mm)", value=30
+    )
+    power: cui.FormFloatInputView = cui.grid_cell(
+        (0, 3), cui.FormFloatInputView, label="Power (W)", value=60
+    )
+```
+
+- **The order.** While a grid is narrower than 42rem, its fields follow each other row by row, and
+  its spans and empty cells don't apply. A grid of two or three columns puts each field in its cell
+  as soon as its columns all fit. From 42rem, every grid does. A row puts as many fields on each
+  line as fit, and gives them their shares from 42rem.
+- **A hidden field.** It leaves its place to the fields after it. Once a grid puts each field in its
+  cell, the hidden field's cell stays empty.
+- **A wide field.** A `FormDateRangeInputView`, a `FormFileUploadView` with a `drop_area`, and a
+  field that spans all the columns take a line of their own. A grid that holds one of the first two
+  keeps its cells only from 42rem.
+- **Any other view.** A button, a label, a table, or a form in the grid or the row makes it stack
+  in one column. Put it outside the grid of fields.
+- **A group.** A [`GroupFormView`](forms.md#forms-and-their-fields) also puts its fields in as many
+  columns as fit, at any width, in a box with a title.
+
+Qt and Textual keep the columns of a grid and a row at any width.
 
 ## Frame a layout
 
@@ -100,7 +148,8 @@ frame as any other frame.
 
 Qt uses a `QGroupBox`. Textual draws a border with the title on its top edge. The web uses a
 `<fieldset>` with a `<legend>` for the title. On the web, grids and rows with stretch stack
-when the width inside the frame is less than 42rem. To change the web border,
+when the width inside the frame is less than 42rem, except those of
+[form fields](#form-fields-in-a-narrow-panel). To change the web border,
 select `[data-cui-frame]` in a [web stylesheet](apps-look.md#change-the-look-of-the-web-app).
 
 With a tone, the frame's border is the tone's color, and its background a tenth of it over the

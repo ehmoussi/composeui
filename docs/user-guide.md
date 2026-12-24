@@ -43,6 +43,7 @@ not in the package: run them from a clone of the repository (see
   - [What to read next](user-guide/building-views.md#what-to-read-next)
 - [Laying out views](user-guide/laying-out-views.md)
   - [Rows, columns, and grids](user-guide/laying-out-views.md#rows-columns-and-grids)
+    - [Form fields in a narrow panel](user-guide/laying-out-views.md#form-fields-in-a-narrow-panel)
   - [Frame a layout](user-guide/laying-out-views.md#frame-a-layout)
   - [Fill the window's height](user-guide/laying-out-views.md#fill-the-windows-height)
   - [Enlarge a view](user-guide/laying-out-views.md#enlarge-a-view)

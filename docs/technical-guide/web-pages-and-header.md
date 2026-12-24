@@ -68,6 +68,18 @@ pages that a session frees and builds again, and the header, icons, and images o
   script: `page.js` opens each one swapped in shown, once. A button closes its dialog in the
   browser first, so the focus returns where it was, then posts its answer. The server swaps it
   closed.
+- **Fields in a narrow grid or row** (`_holds_only_fields`). Below 42rem, a grid or a row stacks its
+  views, but one of form rows alone keeps several columns, each at least 11rem wide, as in a group
+  form. A row (`cui-field-row`) wraps its fields onto lines that they fill. A grid
+  (`cui-field-grid`) puts them in reading order, in no more columns than its own. In reading order,
+  a hidden field or an empty cell shifts the fields after it. In a grid with a column of minimums
+  beside a column of maximums, a maximum would then go under the minimums. A grid of two or three
+  columns that all fit therefore puts each field in its cell (`data-columns`). With more
+  columns, a grid takes its own columns from 42rem only, where they can be narrower than 11rem. The
+  rules read the width of the layout, not of the window, so a phone and a panel as narrow look the
+  same. 11rem keeps one column on a phone held upright, in a page's card: two columns need 23.5rem.
+  The threshold is not a setting of the view, as a container query reads no CSS variable, and the
+  page's policy refuses a `<style>` element.
 - **A view that fills the window** (`FILL`) is in a box of its own (`.cui-fill`, see
   `_column_html`), which a swap of the view leaves in place. The stylesheet gives the window
   its height through `:has(.cui-fill)`: each element from `#app` down to the box is a column

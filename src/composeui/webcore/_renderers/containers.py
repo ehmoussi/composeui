@@ -19,6 +19,7 @@ from composeui.core.view import (
     Align,
     DialogView,
     ExpanderView,
+    FormRowView,
     GridView,
     HorizontalView,
     ListView,
@@ -468,6 +469,15 @@ _WIDE_JUSTIFY = {
 _WIDE_ITEMS = {Align.START: "", Align.CENTER: " @2xl:items-center", Align.END: " @2xl:items-end"}
 
 
+def _holds_only_fields(views: Iterable[View]) -> bool:
+    """Tell whether a row or a grid of `views` shows form rows alone.
+
+    They fit in narrower columns than a table or a chart: below 42rem, they go in as many
+    columns as there is room for (see `.cui-field-row` in `app.css`), rather than in one.
+    """
+    return all(isinstance(view, FormRowView) for view in views if _is_shown(view))
+
+
 #: a cell of a row whose views take shares of its width
 _CELL: Final = Html(
     '<div class="{}has-[>[hidden]]:hidden @2xl:flex-(--share)" style="--share: {}">{}</div>'
@@ -493,7 +503,8 @@ class WebHorizontalRenderer(_WebLayoutRenderer[HorizontalView]):
     42rem stacks its views instead, as a column, unless none has a share (e.g. buttons):
     the share is a variable only the wide row's cells use. A cell without a share is as
     wide as its view, or narrower down to its view's minimum. When no view has a share,
-    each keeps its own width, and those that don't fit the row go on the next line.
+    each keeps its own width, and those that don't fit the row go on the next line. A row
+    of form rows alone goes on several lines instead of stacking (see `_holds_only_fields`).
     """
 
     _role = "horizontal"
@@ -540,8 +551,9 @@ class WebHorizontalRenderer(_WebLayoutRenderer[HorizontalView]):
             )
         # stacked on a narrow screen, at the column's left as a page's views
         align = _WIDE_JUSTIFY[self._view.align] + _WIDE_ITEMS[self._view.vertical_align]
-        content = Html('<div class="flex flex-col gap-6 @2xl:flex-row{}">{}</div>').format(
-            align, Markup("").join(shared_cells)
+        holds_only_fields = _holds_only_fields(view for view, _ in stretched_views)
+        content = Html('<div class="{}flex flex-col gap-6 @2xl:flex-row{}">{}</div>').format(
+            "cui-field-row " if holds_only_fields else "", align, Markup("").join(shared_cells)
         )
         return self._layout_html(content, "@container", oob=oob)
 
@@ -1098,19 +1110,23 @@ class WebGridRenderer(_WebLayoutRenderer[GridView]):
     The columns and each view's cell are variables rather than a class per count; a cell
     placed rather than flowed stays where it is when an earlier one hides. A grid
     narrower than 42rem stacks its views instead, in one column, row by row: only the
-    wide grid uses the variables.
+    wide grid uses the variables. A grid of form rows alone keeps several columns there
+    (see `_holds_only_fields`).
     """
 
     _role = "grid"
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
+        column_count = self._view.column_count
         cells = Markup("").join(
             Html(
-                '<div class="min-w-0 has-[>[hidden]]:hidden @2xl:[grid-area:var(--area)]"'
+                '<div class="{whole_line}min-w-0 has-[>[hidden]]:hidden'
+                ' @2xl:[grid-area:var(--area)]"'
                 ' style="--area: {value} / {value2} / span {row_span} / span {column_span}">'
                 "{to_html}</div>"
             ).format(
+                whole_line="cui-whole-line " if column_span == column_count else "",
                 value=row + 1,
                 value2=column + 1,
                 row_span=row_span,
@@ -1120,9 +1136,16 @@ class WebGridRenderer(_WebLayoutRenderer[GridView]):
             for view, (row, column, row_span, column_span) in self._view.positioned_views
             if _is_shown(view)
         )
-        columns = f"repeat({self._view.column_count}, minmax(0, 1fr))"
+        columns = f"repeat({column_count}, minmax(0, 1fr))"
+        holds_only_fields = _holds_only_fields(view for view, _ in self._view.positioned_views)
         content = Html(
-            '<div class="grid grid-cols-1 items-start gap-6 @2xl:grid-cols-(--columns)"'
-            ' style="--columns: {columns}">{cells}</div>'
-        ).format(columns=columns, cells=cells)
+            '<div class="{fields}grid grid-cols-1 items-start gap-6 @2xl:grid-cols-(--columns)"'
+            ' data-columns="{column_count}"'
+            ' style="--columns: {columns}; --column-count: {column_count}">{cells}</div>'
+        ).format(
+            fields="cui-field-grid " if holds_only_fields else "",
+            columns=columns,
+            column_count=column_count,
+            cells=cells,
+        )
         return self._layout_html(content, "@container", oob=oob)

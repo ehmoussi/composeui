@@ -197,6 +197,61 @@ html {
   grid-column: 1 / -1;
 }
 
+/* a row or a grid of form rows alone (`_holds_only_fields`), below 42rem (a row's `@2xl`): as many
+   fields on a line as fit, each as wide as a group's at least, in reading order. Two dates with
+   their buttons, or a drop area's texts, are cut in one column: they take a line of their own */
+@container (width < 42rem) {
+  .cui-field-row {
+    flex-flow: row wrap;
+  }
+  .cui-field-row > * {
+    flex: 1 1 11rem;
+    min-width: 0;
+  }
+  .cui-field-row > :has(> [data-cui="row"] > :is([data-cui="date_range_input"], [data-drop-area]):not([hidden])) {
+    flex-basis: 100%;
+  }
+  /* no more columns than its own: their width is less a pixel, as rounded up, they would not
+     all fit */
+  .cui-field-grid {
+    --own-width: calc((100% - (var(--column-count) - 1) * 1.5rem) / var(--column-count) - 1px);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(11rem, var(--own-width))), 1fr));
+  }
+  .cui-field-grid > * {
+    min-width: 0;
+  }
+  .cui-field-grid
+    > :is(.cui-whole-line, :has(> [data-cui="row"] > :is([data-cui="date_range_input"], [data-drop-area]):not([hidden]))) {
+    grid-column: 1 / -1;
+  }
+}
+/* a grid whose own columns of 11rem all fit, with their gaps: each field in its cell, unless one
+   needs a line of its own */
+@container (23.5rem <= width < 42rem) {
+  .cui-field-grid[data-columns="2"]:not(
+      :has(> * > [data-cui="row"] > :is([data-cui="date_range_input"], [data-drop-area]):not([hidden]))
+    ) {
+    grid-template-columns: var(--columns);
+    & > * {
+      grid-area: var(--area);
+    }
+  }
+}
+@container (36rem <= width < 42rem) {
+  .cui-field-grid[data-columns="3"]:not(
+      :has(> * > [data-cui="row"] > :is([data-cui="date_range_input"], [data-drop-area]):not([hidden]))
+    ) {
+    grid-template-columns: var(--columns);
+    & > * {
+      grid-area: var(--area);
+    }
+  }
+}
+/* a cell hides with its field, whose parts hide each on their own: no hole among the others */
+:is(.cui-field-row, .cui-field-grid) > :not(:has(> [data-cui="row"] > :not([hidden]))) {
+  display: none;
+}
+
 /* a table's or a tree's search: its own clear button (`WebFilterBarRenderer`,
    `WebTreeRenderer`), the same in every browser, rather than the browser's, which Firefox
    doesn't draw */
