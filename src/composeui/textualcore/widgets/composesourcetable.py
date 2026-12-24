@@ -41,6 +41,8 @@ def _is_csv(path: Path) -> bool:
 class SourceTableLike(Protocol):
     """What the widget reads from a `SourceTableView`."""
 
+    shows_row_numbers: bool
+
     @property
     def headers(self) -> list[str]: ...
     @property
@@ -55,9 +57,9 @@ class ComposeSourceTable(ScrollView, can_focus=True):
 
     Textual asks for the lines it draws (`render_line`), and the view reads their rows
     from its source a window at a time: the widget keeps no row. Each line starts with
-    its row's position, from 1; the columns share the rest of the width, a cell too long
-    cut short. `reset` shows a new order of the rows, `repaint` the same rows formatted
-    or selected again.
+    its row's position, from 1, unless `shows_row_numbers` is False; the columns share
+    the rest of the width, a cell too long cut short. `reset` shows a new order of the
+    rows, `repaint` the same rows formatted or selected again.
 
     `header_clicked` emits the column whose header the user clicked; the header shows
     the order `set_sort` gives (▲ or ▼ after its header), the table never sorting its
@@ -257,7 +259,7 @@ class ComposeSourceTable(ScrollView, can_focus=True):
         if len(rows) == 0:
             return Strip.blank(width, self.rich_style)
         row_id, cells = rows[0]
-        position = f"{row + 1:,}".rjust(number_width - 1) + " "
+        position = f"{row + 1:,}".rjust(number_width - 1) + " " if number_width > 0 else ""
         style = self.rich_style
         is_selected = self._table.is_selected(row_id)
         if is_selected:
@@ -297,7 +299,9 @@ class ComposeSourceTable(ScrollView, can_focus=True):
         return self.scrollable_content_region.width
 
     def _number_width(self) -> int:
-        """Get the width of the rows' positions, before their cells."""
+        """Get the width of the rows' positions, before their cells: 0 when hidden."""
+        if not self._table.shows_row_numbers:
+            return 0
         return len(f"{self._table.row_count:,}") + 1
 
     @classmethod

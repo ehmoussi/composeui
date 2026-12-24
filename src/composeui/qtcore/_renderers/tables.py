@@ -164,6 +164,7 @@ class QtSourceTableRenderer(QtWidgetRenderer[SourceTableViewLike, QDataFilterTab
                 "texts": self._refresh_texts,
                 "export_filename": self._refresh_export_filename,
                 "is_ordering": self._refresh_is_ordering,
+                "shows_row_numbers": self._refresh_shows_row_numbers,
                 # read by each export
                 "csv_escapes_formulas": lambda _view, _table, _value: None,
             }
@@ -246,6 +247,13 @@ class QtSourceTableRenderer(QtWidgetRenderer[SourceTableViewLike, QDataFilterTab
         _view: SourceTableViewLike, rendered_object: QDataFilterTable, value: bool
     ) -> None:
         rendered_object.table.set_activates_on_click(activates=value)
+
+    @staticmethod
+    def _refresh_shows_row_numbers(
+        _view: SourceTableViewLike, rendered_object: QDataFilterTable, value: bool
+    ) -> None:
+        # hidden, the header still sets the rows' height
+        rendered_object.table.verticalHeader().setVisible(value)
 
     @staticmethod
     def _refresh_texts(

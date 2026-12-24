@@ -2822,6 +2822,10 @@ class SourceTableView(EnlargeMixin, View):
     without it needs scales with a `low` and a `high`.
     `fill_legend` shows a column's scale in a `ColorLegendView`.
 
+    Each row starts with its position among the rows shown, from 1. The positions stay in
+    order when a sort moves the rows. `shows_row_numbers` False hides them, e.g. when the
+    rows have a number of their own.
+
     While `filterable_columns` names columns, a filter bar shows above the rows, as a
     `TableView`'s: a search, "+ Filter" opening an editor of a column and a value, and the
     filters as chips. It counts the rows shown while some are hidden (`count_text`).
@@ -3045,6 +3049,9 @@ class SourceTableView(EnlargeMixin, View):
     row_activated: Signal[Any] = attrs.Factory(Signal[Any])
     #: whether a click opens a row too, instead of a double click: the app's, not a study's
     activates_on_click: bool = attrs.field(default=False, metadata={OMIT: True})
+    #: whether each row shows its position, from 1, before its first column; the app's, not a
+    #: study's
+    shows_row_numbers: bool = attrs.field(default=True, metadata={OMIT: True})
     #: the rows shown have a new order, e.g. to show `row_count`: a sort, a search, a
     #: filter, the source's change
     ordered: SignalNoArgs = attrs.Factory(SignalNoArgs)

@@ -161,6 +161,13 @@ class Driver(Protocol):
         """
         ...
 
+    def row_texts(self, view: View, position: int) -> list[str]:
+        """Read what the user sees of a row of `view`'s large table, from left to right.
+
+        The row's position if it shows, then its cells, whose text has no space.
+        """
+        ...
+
     def table_texts(self, view: View) -> list[str]:
         """Read `view`'s table: its header and first rows, then its filters and its count."""
         ...

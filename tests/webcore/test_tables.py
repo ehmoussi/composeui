@@ -1879,6 +1879,50 @@ def test_a_large_table_s_bar_searches_and_filters_its_columns_by_name(
     assert (main_view.rooms.filters, main_view.rooms.row_count) == ({}, 3)
 
 
+def test_hiding_a_large_table_s_row_numbers_swaps_its_headers_with_its_rows(
+    rooms_data_views: list[RoomsDataMainView], rooms_data_client: TestClient
+) -> None:
+    rooms_data_client.get("/")
+    (main_view,) = rooms_data_views
+    rooms = main_view.rooms
+    table_id = _widget_id(rooms.renderer)
+    rooms.selection_changed.connect(lambda: setattr(rooms, "shows_row_numbers", False))
+    answer = rooms_data_client.post(
+        f"/_composeui/widget/{table_id}", data={"event": "select", "position": "1"}
+    ).text
+    # the rows alone would leave the numbers' column in the page's headers
+    table = _swapped(answer, table_id)
+    hidden = [
+        tag
+        for tag, attributes in table.descendants
+        if "sr-only" in (attributes.get("class") or "").split() and tag in {"th", "td"}
+    ]
+    assert hidden == ["td", "th", "th", "th"]
+
+
+def test_a_large_table_s_empty_row_spans_its_columns_alone_without_row_numbers(
+    rooms_data_views: list[RoomsDataMainView], rooms_data_client: TestClient
+) -> None:
+    rooms_data_client.get("/")
+    (main_view,) = rooms_data_views
+    table_id = _widget_id(main_view.rooms.renderer)
+
+    def empty_row_span() -> str | None:
+        page = rooms_data_client.get("/").text
+        cells = [
+            attributes
+            for tag, attributes in _element(page, f"{table_id}-rows").descendants
+            if tag == "td"
+        ]
+        assert len(cells) == 1
+        return cells[0]["colspan"]
+
+    main_view.rooms.search = "nowhere"
+    assert empty_row_span() == "4"  # the numbers' column, and the three of the source
+    main_view.rooms.shows_row_numbers = False
+    assert empty_row_span() == "3"
+
+
 def test_ctrl_c_answers_a_large_table_s_selected_rows_for_the_clipboard(
     million_views: list[MillionRowsMainView], million_client: TestClient
 ) -> None:

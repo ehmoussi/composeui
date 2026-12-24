@@ -309,6 +309,8 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
   So when the rows that come do not cover the frame, the page posts where it is scrolled to.
   The frame turns scroll anchoring off (`overflow-anchor`): the browser, which follows the row
   that has the focus as it is swapped, would scroll to the end.
+  With `shows_row_numbers` False, each row keeps its position as its header, hidden with
+  `sr-only`: a screen reader still names the row, and the cell takes no column.
 - **A table's parts.** A sort, a search, or a filter swaps only what it changes (the headers'
   row, the `<tbody>`, the count, the filter bar), never the search field being typed in. The
   bar goes last in the response: it may hold the element that sent the request (the filter

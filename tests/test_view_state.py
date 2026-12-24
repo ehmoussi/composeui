@@ -932,6 +932,10 @@ def test_a_chart_s_toolbar_and_its_drag_mode_aren_t_a_study_s() -> None:
     assert {"show_toolbar", "drag_mode"}.isdisjoint(CONVERTER.unstructure(chart))
 
 
+def test_a_large_table_s_row_numbers_aren_t_a_study_s() -> None:
+    assert "shows_row_numbers" not in CONVERTER.unstructure(SourceTableView())
+
+
 def test_what_a_region_can_t_outlive_clears_it() -> None:
     region = ChartRegion(x=(1, 2), y=(3, 4))
     chart = ChartView(region=region, series=[Series.bars("Count", [1, 2])])

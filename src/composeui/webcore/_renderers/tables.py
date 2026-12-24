@@ -1959,6 +1959,7 @@ def _click_marker(action: ClickAction) -> Markup:
 
 class SourceTableViewLike(ViewLike, Protocol):
     max_height: int | None
+    shows_row_numbers: bool
     texts: dict[str, str]
     sort_column: str | None
     sort_descending: bool
@@ -2008,7 +2009,8 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
     Past `SOURCE_TABLE_SCROLLED_ROWS` rows, the fillers stop growing: a filler's height
     stands for more rows than as many drawn ones (`_fillers`).
     Each row starts with its position, from 1, and tells screen readers where it is
-    (`aria-rowindex` of `aria-rowcount`).
+    (`aria-rowindex` of `aria-rowcount`). With `shows_row_numbers` False, the position is
+    hidden (`sr-only`), out of the columns: it stays the row's header for screen readers.
 
     A new order of the rows (a sort, a search, a filter, the source changed) swaps the
     whole frame, scrolled to the top. A header is a button sorting by its column
@@ -2057,6 +2059,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
                         "filterable_columns",
                         "export_filename",
                         "max_height",
+                        "shows_row_numbers",
                     ),
                     self._mark_dirty,
                 ),
@@ -2291,9 +2294,10 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             )
         else:
             selected = Markup(' aria-current="true"') if is_selected else Markup()
-        content = Html(
-            '<th scope="row" class="tabular-nums whitespace-nowrap">{position}</th>{cells}'
-        ).format(
+        content = Html('<th scope="row" class="{number_class}">{position}</th>{cells}').format(
+            number_class="tabular-nums whitespace-nowrap"
+            if self._view.shows_row_numbers
+            else "sr-only select-none",  # nor in the text that the user selects and copies
             position=f"{position + 1:,}",
             cells=Markup("").join(
                 self._source_cell_html(cell, color)
@@ -2354,7 +2358,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             ' hx-include="#{widget_id}-offset"'
             """ hx-vals='{{"event": "scroll"}}' hx-swap="none" hx-sync="this:replace">"""
             '<table class="table table-zebra table-sm" aria-rowcount="{row_count}">'
-            '<thead class="sticky top-0 z-10 bg-base-100"><tr aria-rowindex="1"><td></td>'
+            '<thead class="sticky top-0 z-10 bg-base-100"><tr aria-rowindex="1"><td{number}></td>'
             "{head}</tr></thead>{rows_html}</table></div>"
         ).format(
             widget_id=self.widget_id,
@@ -2363,6 +2367,7 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
             if view.max_height is None
             else _CAP_JOIN + max_height_style(view.max_height),
             row_count=view.row_count + 1,
+            number=Markup() if view.shows_row_numbers else Markup(' class="sr-only"'),
             head=head,
             rows_html=self._rows_html(),
         )
@@ -2375,7 +2380,8 @@ class WebSourceTableRenderer(WebFilterBarRenderer[SourceTableViewLike]):
         view = self._view
         start = min(self._start, max(view.row_count - 1, 0))
         rows = view.rows(start, start + SOURCE_TABLE_WINDOW_ROWS)
-        width = len(view.headers) + 1
+        # at least 1, the least that HTML takes: a table without a source has no column
+        width = max(len(view.headers) + (1 if view.shows_row_numbers else 0), 1)
         if len(rows) == 0:
             empty = view.filter_texts.get("no_match", "") if view.count_text else ""
             body = Html('<tr><td colspan="{}" class="text-center opacity-70">{}</td></tr>').format(

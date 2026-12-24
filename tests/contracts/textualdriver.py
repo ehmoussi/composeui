@@ -296,6 +296,13 @@ class TextualDriver:
         assert style.color is not None
         return style.bgcolor.get_truecolor().hex, style.color.get_truecolor().hex
 
+    def row_texts(self, view: View, position: int) -> list[str]:
+        widget = _widget(view)
+        assert isinstance(widget, ComposeDataFilterTable)
+        # as last drawn, under the headers' line
+        lines = widget.table.render_lines(Region(0, 0, *widget.table.size))
+        return lines[position + 1].text.split()
+
     def table_texts(self, view: View) -> list[str]:
         widget = _widget(view)
         assert isinstance(widget, (ComposeDataFilterTable, ComposeFilterTable))
