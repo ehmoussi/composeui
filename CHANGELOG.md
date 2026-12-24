@@ -114,6 +114,8 @@ backends' modules included, can change in any release without an entry here.
   needs, and the image is taller for them.
 - On Qt, the legend of a `ChartView` shows the dashes of a line past the eighth series. Its mark
   held one dash, which looked like a line without any. The dashes are now as short as the web's.
+- On Textual, a line or the dots of a `ChartView` past the eighth series are drawn in larger dots
+  (`•`), in the plot and in the legend. They looked the same as the series whose color they repeat.
 - A line of a `ChartView` did not show a point without a point next to it, such as the only
   computation done among failed ones, or the only point of a line. Qt, the web and report images now
   show it as a dot, as Textual did.

@@ -9,7 +9,7 @@ from textual.color import Color
 from textual_plotext import PlotextPlot
 from typing_extensions import assert_never, override
 
-from composeui.core.chartcolors import series_color
+from composeui.core.chartcolors import is_dashed, series_color
 from composeui.core.view import (
     Axis,
     BarMode,
@@ -18,6 +18,7 @@ from composeui.core.view import (
     ChartView,
     HistogramSeries,
     LineSeries,
+    LineStyle,
     ScatterSeries,
 )
 from composeui.textualcore.widgets.composechartimage import ImageSaving
@@ -191,6 +192,16 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
     def _label(self, index: int) -> str | None:
         """Get a series' name in the legend, None to leave it out."""
         return None if index in self._unnamed else self.series[index].name
+
+    def _marker(self, index: int) -> str:
+        """Get what draws a line or dots, in the plot and in the legend.
+
+        Past the palette, around again in larger dots: a terminal has no dashes. A line that
+        the app wants solid keeps the fine ones.
+        """
+        curve = self.series[index]
+        is_solid = isinstance(curve, LineSeries) and curve.style is LineStyle.SOLID
+        return "•" if is_dashed(index) and not is_solid else "braille"
 
     def _fill_figure(self) -> None:
         """Give plotext the chart's title, labels and series: the bars, then what is over them."""
@@ -493,7 +504,7 @@ class ComposeChart(ImageSaving, Enlargeable, PlotextPlot):
                 y,
                 label=self._label(index),
                 color=colors[index],
-                marker="braille",
+                marker=self._marker(index),
                 # down to y = 0, e.g. a shape
                 fillx=fill and fill_color is None,
                 yside=side,

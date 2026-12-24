@@ -17,7 +17,7 @@ from textual.widget import Widget
 from textual.widgets import Input
 
 from composeui.core import chartimage
-from composeui.core.chartcolors import REST_COLORS, series_color
+from composeui.core.chartcolors import REST_COLORS, SERIES_COLORS, series_color
 from composeui.core.colorscale import ColorScale
 from composeui.core.registry import RendererType
 from composeui.core.view import (
@@ -28,6 +28,7 @@ from composeui.core.view import (
     ChartRegion,
     HeatmapGrid,
     HeatmapView,
+    LineStyle,
     ReferenceLine,
     Scale,
     Series,
@@ -158,6 +159,39 @@ async def test_a_series_fill_color_paints_its_area_under_a_line_of_its_own_color
         assert [colors[0] for colors in plotted.color] == [area, line]
         assert [fill is not False for fill in plotted.fillx] == [True, False]  # the line is last
         assert text.count("Load") == 1  # one entry in the legend
+
+
+@pytest.mark.asyncio
+async def test_a_line_past_the_colors_has_a_mark_of_its_own_in_the_plot_and_the_legend() -> None:
+    view = PipeChartMainView()
+    view.render(RendererType.TEXTUAL)
+    assert isinstance(view.renderer, TextualMainRenderer)
+    app = view.renderer.app
+    assert app is not None
+    assert isinstance(view.chart.renderer, TextualWidgetRenderer)
+    chart = view.chart.renderer.widget
+    assert isinstance(chart, ComposeChart)
+    count = len(SERIES_COLORS[False])
+
+    async with app.run_test(size=(120, 60)) as pilot:
+        await pilot.pause()
+        view.chart.series = [
+            *(Series.line(f"Run {index}", [0, 1], [index, index]) for index in range(count)),
+            # each in rows of its own
+            Series.line("Late", [0, 1], [2 * count, 2 * count]),
+            Series.line("Target", [0, 1], [3 * count, 3 * count], style=LineStyle.SOLID),
+            Series.line("Forecast", [0, 1], [4 * count, 4 * count], style=LineStyle.DASHED),
+            Series.scatter("Measured", [0, 1], [5 * count, 5 * count]),
+        ]
+        await pilot.pause()
+        text = chart.render().plain  # type: ignore[union-attr]
+        assert text.count("•• Late") == 1
+        assert "•••" in text  # in the plot: a legend's mark is two dots
+        assert "•• Forecast" in text
+        assert "•• Measured" in text
+        # in fine dots (braille): the first line, and one past the colors that the app wants solid
+        assert re.search(r"[\u2801-\u28ff]{2} Run 0", text) is not None
+        assert re.search(r"[\u2801-\u28ff]{2} Target", text) is not None
 
 
 @pytest.mark.asyncio
