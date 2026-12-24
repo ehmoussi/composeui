@@ -245,7 +245,7 @@ class Job(Generic[R, ProgressT]):
         """
         self.call_on_main_thread(functools.partial(self.progress.emit, value))
 
-    def run_process(  # noqa: PLR0913 (the options of a process, each by its name)
+    def run_program(  # noqa: PLR0913 (the options of a process, each by its name)
         self,
         command: Sequence[str | os.PathLike[str]],
         *,
@@ -1208,7 +1208,7 @@ def _end_process(
 
 
 def _stop(process: subprocess.Popen[bytes], grace: float) -> None:
-    """Stop `process`, run by `Job.run_process`, and forget it."""
+    """Stop `process`, run by `Job.run_program`, and forget it."""
     _STOP_PROCESSES({process: grace})
     with _RUNNING_LOCK:
         _RUNNING.pop(process, None)
@@ -1263,9 +1263,9 @@ def _stop_sessions(running: Mapping[subprocess.Popen[bytes], float]) -> None:  #
     _kill(running)
 
 
-# how the processes run by `Job.run_process` stop, with the processes they started where it can
+# how the processes run by `Job.run_program` stop, with the processes they started where it can
 _STOP_PROCESSES = _stop_sessions if os.name == "posix" else _kill
-#: the processes that `Job.run_process` runs, with their grace time
+#: the processes that `Job.run_program` runs, with their grace time
 _RUNNING: dict[subprocess.Popen[bytes], float] = {}
 _RUNNING_LOCK = threading.Lock()
 # a job's thread is a daemon: Python doesn't wait for it to stop its process
@@ -1279,7 +1279,7 @@ _OUTPUT_CHUNK = 65536
 _OUTPUT_END_READS = 16
 #: on Windows, seconds to read the rest of a process's output, once it's stopped
 _OUTPUT_END_WAIT = 2.0
-# how the output of a process run by `Job.run_process` is read
+# how the output of a process run by `Job.run_program` is read
 _PROCESS_OUTPUT = _SelectedOutput if os.name == "posix" else _ThreadedOutput
 
 

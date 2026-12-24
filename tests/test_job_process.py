@@ -1,4 +1,4 @@
-"""Tests of `Job.run_process`: a process run by a job, its output, and how it stops."""
+"""Tests of `Job.run_program`: a process run by a job, its output, and how it stops."""
 
 from __future__ import annotations
 
@@ -94,7 +94,7 @@ def test_a_process_s_output_and_errors_reach_on_output_and_its_exit_code_is_retu
     script = "import sys; print('Step 1', flush=True); sys.stderr.write('warning\\n'); sys.exit(3)"
 
     def work(job: Job[int]) -> int:
-        return job.run_process([sys.executable, "-c", script], on_output=output.append)
+        return job.run_program([sys.executable, "-c", script], on_output=output.append)
 
     assert _outcome(work) == 3
     assert "".join(output).replace("\r\n", "\n") == "Step 1\nwarning\n"
@@ -113,7 +113,7 @@ def test_with_on_errors_the_errors_go_apart_from_the_output() -> None:
 
     def work(job: Job[int]) -> int:
         command = [sys.executable, "-c", script]
-        return job.run_process(command, on_output=output.append, on_errors=errors.append)
+        return job.run_program(command, on_output=output.append, on_errors=errors.append)
 
     assert _outcome(work) == 0
     assert "".join(output).replace("\r\n", "\n") == "x,y\n1,2\n"
@@ -142,7 +142,7 @@ def test_a_character_whose_bytes_come_in_two_reads_reaches_on_output_whole(
 
     def work(job: Job[int]) -> int:
         command = [sys.executable, "-c", script, str(first_part)]
-        return job.run_process(command, on_output=on_output)
+        return job.run_program(command, on_output=on_output)
 
     assert _outcome(work) == 0
     assert "".join(output).replace("\r\n", "\n") == "café\n"
@@ -159,7 +159,7 @@ def test_the_output_is_decoded_from_the_encoding_given(encoding: str, text: str)
 
     def work(job: Job[int]) -> int:
         command = [sys.executable, "-c", script]
-        return job.run_process(command, on_output=output.append, encoding=encoding)
+        return job.run_program(command, on_output=output.append, encoding=encoding)
 
     assert _outcome(work) == 0
     assert "".join(output) == text
@@ -168,7 +168,7 @@ def test_the_output_is_decoded_from_the_encoding_given(encoding: str, text: str)
 def test_an_unknown_encoding_starts_nothing() -> None:
     def work(job: Job[int]) -> int:
         # a program that doesn't exist: starting it would raise `FileNotFoundError`
-        return job.run_process(["composeui-no-such-program"], encoding="no-such-encoding")
+        return job.run_program(["composeui-no-such-program"], encoding="no-such-encoding")
 
     assert isinstance(_outcome(work), LookupError)
 
@@ -192,8 +192,8 @@ def test_a_process_is_stopped_when_its_job_stops(stop: str, error: type[Exceptio
 
         if stop == "raise errors":
             command = [sys.executable, "-c", _WAITS_ON_ERRORS]
-            return job.run_process(command, on_errors=on_text)
-        return job.run_process([sys.executable, "-c", _WAITS], on_output=on_text)
+            return job.run_program(command, on_errors=on_text)
+        return job.run_program([sys.executable, "-c", _WAITS], on_output=on_text)
 
     assert isinstance(_outcome(work), error)
     pid = _pid("".join(output))
@@ -205,7 +205,7 @@ def test_a_process_is_stopped_when_its_job_stops(stop: str, error: type[Exceptio
 
 def test_a_process_running_past_its_timeout_is_stopped() -> None:
     def work(job: Job[int]) -> int:
-        return job.run_process([sys.executable, "-c", _WAITS], timeout=0.5)
+        return job.run_program([sys.executable, "-c", _WAITS], timeout=0.5)
 
     # it would sleep 60 s: `_outcome` waits 20 s at most
     assert isinstance(_outcome(work), subprocess.TimeoutExpired)
@@ -215,7 +215,7 @@ def test_a_job_canceled_before_its_process_starts_doesn_t_start_it() -> None:
     def work(job: Job[int]) -> int:
         job.cancel()
         # a program that doesn't exist: starting it would raise `FileNotFoundError`
-        return job.run_process(["composeui-no-such-program"])
+        return job.run_program(["composeui-no-such-program"])
 
     assert isinstance(_outcome(work), JobCanceledError)
 
@@ -231,7 +231,7 @@ def test_a_process_left_holding_the_output_doesn_t_hold_the_job() -> None:
     output: list[str] = []
 
     def work(job: Job[int]) -> int:
-        return job.run_process([sys.executable, "-c", script], on_output=output.append)
+        return job.run_program([sys.executable, "-c", script], on_output=output.append)
 
     # it holds the output for 60 s: `_outcome` waits 20 s at most
     assert _outcome(work) == 0
@@ -248,7 +248,7 @@ def test_a_process_still_running_when_python_exits_is_stopped() -> None:
         "    print(text, end='', flush=True)\n"
         "    started.set()\n"
         "def work(job):\n"
-        f"    return job.run_process([sys.executable, '-c', {_WAITS!r}], on_output=show)\n"
+        f"    return job.run_program([sys.executable, '-c', {_WAITS!r}], on_output=show)\n"
         "MainView().jobs.start(work)\n"
         "assert started.wait(20)\n"
     )
@@ -272,7 +272,7 @@ def test_a_process_s_children_left_when_it_exits_are_stopped() -> None:
     output: list[str] = []
 
     def work(job: Job[int]) -> int:
-        return job.run_process([sys.executable, "-c", script], on_output=output.append)
+        return job.run_program([sys.executable, "-c", script], on_output=output.append)
 
     assert _outcome(work) == 0
     pid = _pid("".join(output))
@@ -305,7 +305,7 @@ def test_a_process_stopping_on_sigterm_gets_its_last_output_to_on_output() -> No
 
         # a busy machine can be slow to run the handler: no SIGKILL before it does
         command = [sys.executable, "-c", script]
-        return job.run_process(command, on_output=on_output, grace=grace)
+        return job.run_program(command, on_output=on_output, grace=grace)
 
     # past the grace time: a late handler still runs, and one that never runs gets SIGKILL
     # and fails on the output, not on the wait
@@ -335,7 +335,7 @@ def test_a_child_ignoring_sigterm_is_killed_after_the_grace_time() -> None:
                 job.cancel()
 
         command = [sys.executable, "-c", script]
-        return job.run_process(command, on_output=on_output, grace=1.0)
+        return job.run_program(command, on_output=on_output, grace=1.0)
 
     assert isinstance(_outcome(work), JobCanceledError)
     pid = _pid("".join(output))

@@ -346,7 +346,7 @@ See https://ehmoussi.github.io/composeui/user-guide/building-views.html#structur
   a `loaded` callback.
   See https://ehmoussi.github.io/composeui/user-guide/threads.html and
   https://ehmoussi.github.io/composeui/user-guide/tasks.html
-- **Run an external program with `job.run_process(command, on_output=job.report_progress)`**,
+- **Run an external program with `job.run_program(command, on_output=job.report_progress)`**,
   not `subprocess` by hand: it returns the exit code, and stops the program when the job is
   canceled. On Windows, it doesn't stop the programs that the program started. A Python
   program sends its output late through a pipe: set `PYTHONUNBUFFERED=1` in its `env`.

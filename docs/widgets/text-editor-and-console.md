@@ -142,7 +142,7 @@ SOLVER = "print('Step 1'); print('50%', end='\\r'); print('Done')"
 
 
 def run_solver(job: cui.Job[int, str], command: list[str]) -> int:
-    return job.run_process(command, on_output=job.report_progress)
+    return job.run_program(command, on_output=job.report_progress)
 
 
 @cui.define_view
@@ -162,7 +162,7 @@ assert main_view.output.text == "Step 1\nDone\n"
 ```
 
 - **Lines.** "\n" ends a line. "\r" starts the line again: the next text replaces it, as a
-  terminal shows a progress line. "\r\n" ends the line. `job.run_process` keeps each "\r" of
+  terminal shows a progress line. "\r\n" ends the line. `job.run_program` keeps each "\r" of
   the output.
 - **The last lines.** The view keeps the last `max_lines` lines (10,000 by default) and drops
   the oldest. `lines` holds them, and `last_line` the line being written. `line_count` counts
