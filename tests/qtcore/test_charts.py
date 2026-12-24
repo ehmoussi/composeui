@@ -1264,6 +1264,32 @@ def test_a_series_fill_color_paints_its_area_under_a_line_of_its_own_color(qtbot
     assert pg.mkBrush(load.opts["fillBrush"]).color().name() == "#e2ebf7"
 
 
+def test_a_filled_line_with_gaps_fills_under_each_part_alone(qtbot: QtBot) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view.chart.reference_lines = []
+    y = [2, math.nan, 3, 4, math.nan, 4, 3, math.nan, 2]
+    view.chart.series = [
+        Series.line("Load", range(9), y, color="#0000d0", fill=True, fill_color="#d00000")
+    ]
+    qtbot.waitUntil(lambda: 8 < _view_box(chart).viewRange()[0][1] < 10)
+
+    def is_filled(x: float, y: float) -> bool:
+        image = chart.grab().toImage()  # first: it fits the axes
+        place = chart.mapFromScene(_view_box(chart).mapViewToScene(QPointF(x, y)))
+        color = image.pixelColor(place)
+        # the grid, over the area, darkens it
+        return bool(color.red() > 120 and color.green() < 60 and color.blue() < 60)
+
+    # under the two parts of the line, from 2 to 3 and from 5 to 6, and nowhere else
+    filled = [x for x in (0.3, 1.3, 2.3, 2.7, 3.3, 4.3, 5.3, 5.7, 6.3, 7.3) if is_filled(x, 2.5)]
+    assert filled == [2.3, 2.7, 5.3, 5.7]
+    assert not is_filled(2.3, 3.7)  # over the line
+    assert not is_filled(4.5, 0.5)  # pyqtgraph's own area, from the first point to the last
+
+    view.chart.series = [Series.line("Load", range(9), y, color="#0000d0")]
+    assert not is_filled(2.3, 2.5)
+
+
 def test_reference_lines_are_styled_labeled_and_in_range(qtbot: QtBot) -> None:
     view, chart = _rendered_chart(qtbot)
     plot = _plot_item(chart)

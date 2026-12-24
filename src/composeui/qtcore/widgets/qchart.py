@@ -153,15 +153,20 @@ class _Curve(pg.PlotDataItem):  # type: ignore[misc]
     pyqtgraph thins what it draws for the x that the view shows: a series much narrower than
     that x keeps no point, and the view, which fits what is drawn, would never fit it.
 
-    A line's points alone between two gaps show as dots too.
+    A line's points alone between two gaps show as dots too, and each of its parts has its own area.
     """
 
     def __init__(self) -> None:
         #: a line's points alone, not in its own `scatter`: that one hides at each zoom of a line,
         #: and pyqtgraph 0.14 would fit the y axis to it. Made first: its `__init__` draws
         self._lone_dots = pg.ScatterPlotItem(symbol="o", size=_LONE_DOT_SIZE, pen=None)
+        #: the area under a line with gaps: pyqtgraph 0.13 fills such a line in one piece, from its
+        #: first point to its last, over the gaps
+        self._area = pg.PlotCurveItem(pen=None, fillLevel="enclosed", connect="finite")
         super().__init__(connect="finite")
         self._lone_dots.setParentItem(self)
+        self._area.setParentItem(self)
+        self._area.setZValue(-1)  # under the line
         #: the points and whether the x is a log, that `_x_bounds` are for
         self._x_bounds_of: tuple[object, bool] | None = None
         #: the bounds of all the points along x, as drawn: logs on a log axis
@@ -171,6 +176,7 @@ class _Curve(pg.PlotDataItem):  # type: ignore[misc]
     def updateItems(self, styleUpdate: bool = True) -> None:
         super().updateItems(styleUpdate)
         self._show_lone_points()
+        self._fill_parts()
 
     def _show_lone_points(self) -> None:
         """Show as dots the parts of a line that have no length, which a line can't show.
@@ -208,6 +214,28 @@ class _Curve(pg.PlotDataItem):  # type: ignore[misc]
         if len(lone_xs) > 0:
             self._lone_dots.setData(x=lone_xs, y=lone_ys, brush=pg.mkPen(self.opts["pen"]).color())
             self._lone_dots.show()
+
+    def _fill_parts(self) -> None:
+        """Fill the area under each part of a line with gaps, apart from the others."""
+        self._area.hide()
+        base, brush = self.opts["fillLevel"], self.opts["fillBrush"]
+        if base is None or brush is None or not self.curve.isVisibleTo(self):
+            return
+        xs, ys = self.curve.getData()
+        is_drawn = np.isfinite(xs) & np.isfinite(ys)
+        if is_drawn.all():
+            return
+        first, last = _parts(is_drawn)
+        # after each part, down to the base, back under its start, then a gap
+        level, gap = np.full(len(first), float(base)), np.full(len(first), np.nan)
+        at = np.repeat(last + 1, 3)
+        self._area.setData(
+            x=np.insert(xs, at, np.column_stack([xs[last], xs[first], gap]).ravel()),
+            y=np.insert(ys, at, np.column_stack([level, level, gap]).ravel()),
+            brush=brush,
+        )
+        self._area.show()
+        self.curve.setBrush(None)  # its level stays, which the bounds along y take in
 
     @override
     def _getDisplayDataset(self) -> Any:
