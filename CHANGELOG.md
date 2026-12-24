@@ -77,6 +77,8 @@ backends' modules included, can change in any release without an entry here.
 - A line of a `ChartView` did not show a point without a point next to it, such as the only
   computation done among failed ones, or the only point of a line. Qt, the web and report images now
   show it as a dot, as Textual did.
+- On Qt with pyqtgraph 0.13, a filled line of a `ChartView` with gaps painted one band from its
+  first point to its last, over the gaps. Each part of the line now has its own area, as on the web.
 - A long line of a `ChartView` with many small gaps, such as a missing value every 10 points, lost
   most of its points. On Qt, with 200,000 points, nothing was left of it. On the web, with 20,000
   points, only a few marks were left. Both now draw the whole line, and a gap takes its own room
