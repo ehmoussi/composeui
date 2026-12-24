@@ -311,7 +311,8 @@ def _array_positions(values: Any, low: float, high: float, middle: Optional[floa
     import numpy as np  # noqa: PLC0415 (optional: the scale needs no NumPy)
 
     values = np.clip(values, low, high)
-    with np.errstate(divide="ignore", invalid="ignore"):  # in the branches not taken
+    # NumPy computes each branch for every value: the errors are in the branches not taken
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
         if middle is None:
             positions = (
                 np.full(values.shape, 0.5)
@@ -340,7 +341,9 @@ def _array_colors(
     start, stop = stops[index], stops[index + 1]
     rgb = np.rint(start + (stop - start) * fraction[..., None])
     is_number = ~np.isnan(positions)
+    # each color as one integer: writing it takes much less time than writing its three parts
+    packed = np.where(is_number[..., None], rgb, 0).astype(np.int64) @ np.array([0x10000, 0x100, 1])
     return [
-        f"#{int(red):02x}{int(green):02x}{int(blue):02x}" if keep else None
-        for (red, green, blue), keep in zip(rgb.tolist(), is_number.tolist())
+        f"#{color:06x}" if keep else None
+        for color, keep in zip(packed.tolist(), is_number.tolist())
     ]

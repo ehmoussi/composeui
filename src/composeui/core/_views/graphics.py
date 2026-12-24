@@ -145,7 +145,7 @@ def map_marks(points: Sequence[MapPoint], scale: ColorScale) -> MapMarks:
         return MapMarks([MAP_POINT_COLOR] * len(values), radii, texts, None)
     low, high = scale.range(min(known), max(known))
     try:
-        import numpy as np  # noqa: PLC0415 (optional: an array colors 3 to 5 times faster)
+        import numpy as np  # noqa: PLC0415 (optional: an array colors 10 times faster)
     except ImportError:  # pragma: no cover (NumPy is in every test environment)
         colors = scale.colors_of(values, low=low, high=high)
     else:

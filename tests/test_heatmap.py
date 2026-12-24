@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 from typing import Any
 
 import numpy as np
@@ -100,6 +101,32 @@ def test_the_colors_span_the_values_unless_the_scale_has_its_own_range() -> None
     empty = HeatmapGrid([[None]], columns=["a"], rows=["r"])
     assert HeatmapView.color_range(empty, ColorScale.sequential()) is None
     assert HeatmapView.cell_colors(empty, ColorScale.sequential()) == [[None]]
+
+
+@pytest.mark.parametrize(
+    ("scale", "unit"),
+    [
+        (ColorScale.sequential(), 1.0),
+        (ColorScale.diverging(low=0.0, middle=1e-300, high=1e308), 1e306),  # NumPy overflows
+    ],
+)
+def test_many_cells_take_the_colors_of_their_values_one_by_one(
+    scale: ColorScale, unit: float
+) -> None:
+    """NumPy colors the cells of a large grid: the same colors, without its warnings."""
+    values = [[unit * (row * column % 97) for column in range(70)] for row in range(50)]
+    values[3][4] = math.nan
+    grid = HeatmapGrid(values, columns=range(70), rows=range(50))
+    span = HeatmapView.color_range(grid, scale)
+    assert span is not None
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        colors = HeatmapView.cell_colors(grid, scale)
+
+    assert colors == [
+        [scale.color(value, low=span[0], high=span[1]) for value in row] for row in values
+    ]
 
 
 @pytest.mark.parametrize(

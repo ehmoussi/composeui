@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import attrs
+import numpy as np
 import pyqtgraph as pg
 from qtpy.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from qtpy.QtCore import Signal as QtSignal
-from qtpy.QtGui import QAction, QColor, QPainter, QPalette
+from qtpy.QtGui import QAction, QColor, QImage, QPainter, QPalette
 from qtpy.QtWidgets import QVBoxLayout, QWidget
 from typing_extensions import override
 
@@ -20,6 +22,8 @@ from composeui.qtcore.widgets.qcolorlegend import QColorLegend
 from composeui.qtcore.widgets.qplotbox import QPlotBox
 
 if TYPE_CHECKING:
+    from numpy.typing import NDArray
+    from qtpy.QtGui import QTransform
     from qtpy.QtWidgets import QStyleOptionGraphicsItem
 
 #: the hover's rate, per second: a mouse sends far more moves than that
@@ -30,32 +34,51 @@ _SIZE_HINT = (600, 480)
 _TEXT_MARGIN = 2
 
 
+@attrs.frozen
+class _Writing:
+    """How the cells write their values."""
+
+    value_format: str
+    #: None: black or white, which reads on each cell
+    color: str | None
+
+
 class _Cells(pg.GraphicsObject):  # type: ignore[misc]
     """The cells of a grid, each a rectangle of its color, its value written in it if it fits.
 
-    Drawn in the screen's pixels: a value's text keeps its size at any zoom.
+    Painted as one image, which takes as long for many cells as for a few. It is made again at
+    each paint, a color per pixel of the screen: a grid's own pixels, scaled by Qt, would place
+    cells of uneven sizes wrong. No image is kept between paints: only each cell's color.
     """
 
     def __init__(self) -> None:
         super().__init__()
-        self.grid = HeatmapGrid()
-        self.colors: list[list[str | None]] = []
-        #: the texts written in the cells, by row; empty: none
-        self.texts: list[list[str]] = []
-        self.inks: list[list[str]] = []
-        self._columns: list[float] = []
-        self._rows: list[float] = []
+        self._grid = HeatmapGrid()
+        self._colors: list[list[str | None]] = []
+        self._writing: _Writing | None = None
+        self._columns: NDArray[np.float64] = np.empty(0)
+        self._rows: NDArray[np.float64] = np.empty(0)
+        #: the colors as an image's pixels, by row; 0, see-through, for an empty cell
+        self._pixels: NDArray[np.uint32] = np.empty((0, 0), dtype=np.uint32)
 
-    def set_cells(
-        self,
-        grid: HeatmapGrid,
-        colors: list[list[str | None]],
-        texts: list[list[str]],
-        inks: list[list[str]],
-    ) -> None:
+    def set_writing(self, writing: _Writing | None) -> None:
+        """Write the cells' values as `writing` says; None: not."""
+        self._writing = writing
+        self.update()
+
+    def set_cells(self, grid: HeatmapGrid, colors: list[list[str | None]]) -> None:
+        """Show `grid`'s cells in `colors`."""
         self.prepareGeometryChange()
-        self.grid, self.colors, self.texts, self.inks = grid, colors, texts, inks
-        self._columns, self._rows = grid.column_edges(), grid.row_edges()
+        self._grid, self._colors = grid, colors
+        self._columns = np.array(grid.column_edges(), dtype=float)
+        self._rows = np.array(grid.row_edges(), dtype=float)
+        self._pixels = np.array(
+            [
+                [0 if color is None else 0xFF000000 | int(color[1:], 16) for color in row]
+                for row in colors
+            ],
+            dtype=np.uint32,
+        )
         self.informViewBoundsChanged()
         self.update()
 
@@ -73,39 +96,106 @@ class _Cells(pg.GraphicsObject):  # type: ignore[misc]
     def paint(
         self, painter: QPainter, _option: QStyleOptionGraphicsItem, _widget: QWidget | None = None
     ) -> None:
-        transform = painter.transform()
-        # in pixels from here: the cells' edges and their texts at any zoom
+        if len(self._columns) == 0 or len(self._rows) == 0:
+            return
+        view, to_device = painter.transform(), painter.deviceTransform()
+        # in the widget's pixels from here: a value's text keeps its size at any zoom
         painter.resetTransform()
-        painter.setPen(Qt.PenStyle.NoPen)
-        visible = painter.viewport()
+        # the widget's pixels to the screen's, which can be smaller, e.g. at a scale of 150%
+        screen = painter.deviceTransform()
+        painted = screen.mapRect(
+            painter.clipBoundingRect() if painter.hasClipping() else QRectF(painter.viewport())
+        ).toAlignedRect()
+        left, columns = _cells_shown(
+            self._columns,
+            to_device.m11(),
+            to_device.dx(),
+            start=painted.left(),
+            stop=painted.right() + 1,
+        )
+        top, rows = _cells_shown(
+            self._rows,
+            to_device.m22(),
+            to_device.dy(),
+            start=painted.top(),
+            stop=painted.bottom() + 1,
+        )
+        if len(columns) == 0 or len(rows) == 0:
+            return
+        first_row = min(rows[0], rows[-1])
+        shown_rows = self._pixels[first_row : max(rows[0], rows[-1]) + 1]
+        # the rows last: `take` copies each one whole
+        pixels = np.take(np.take(shown_rows, columns, axis=1), rows - first_row, axis=0)
+        image = pg.functions.ndarray_to_qimage(pixels, QImage.Format.Format_ARGB32_Premultiplied)
+        image.setDevicePixelRatio(screen.m11())
+        corner = QPointF((left - screen.dx()) / screen.m11(), (top - screen.dy()) / screen.m22())
+        painter.drawImage(corner, image)
+        if self._writing is not None:
+            self._write_values(
+                painter,
+                view,
+                self._writing,
+                columns=np.unique(columns).tolist(),
+                rows=np.unique(rows).tolist(),
+            )
+
+    def _write_values(
+        self,
+        painter: QPainter,
+        view: QTransform,
+        writing: _Writing,
+        *,
+        columns: list[int],
+        rows: list[int],
+    ) -> None:
+        """Write its value in each cell of `columns` and `rows` where the value fits."""
         metrics = painter.fontMetrics()
-        cells = self.cell_rects(transform)
-        for row, (row_colors, row_rects) in enumerate(zip(self.colors, cells)):
-            for column, (color, rect) in enumerate(zip(row_colors, row_rects)):
-                if color is not None and rect.intersects(QRectF(visible)):
-                    painter.fillRect(rect, QColor(color))
-                    text = self.texts[row][column] if len(self.texts) > 0 else ""
-                    if text != "" and self.fits(
-                        metrics.horizontalAdvance(text), metrics.height(), rect
-                    ):
-                        painter.setPen(QColor(self.inks[row][column]))
-                        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
-                        painter.setPen(Qt.PenStyle.NoPen)
+        xs = (self._columns * view.m11() + view.dx()).tolist()
+        ys = (self._rows * view.m22() + view.dy()).tolist()
+        # no text to measure in the cells too small for any
+        columns = [index for index in columns if _fits(1, abs(xs[index + 1] - xs[index]))]
+        for row in rows:
+            if metrics.height() > abs(ys[row + 1] - ys[row]):
+                continue
+            for column in columns:
+                color = self._colors[row][column]
+                if color is None:
+                    continue
+                text = HeatmapView.value_text(self._grid.values[row][column], writing.value_format)
+                width = abs(xs[column + 1] - xs[column])
+                if _fits(metrics.horizontalAdvance(text), width):
+                    rect = QRectF(
+                        QPointF(xs[column], ys[row]), QPointF(xs[column + 1], ys[row + 1])
+                    ).normalized()
+                    painter.setPen(QColor(HeatmapView.value_ink(color, writing.color)))
+                    painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
 
-    def cell_rects(self, transform: Any) -> list[list[QRectF]]:
-        """Get each cell's rectangle in pixels, by row, through the view's `transform`."""
-        return [
-            [
-                transform.mapRect(QRectF(QPointF(left, bottom), QPointF(right, top))).normalized()
-                for left, right in zip(self._columns, self._columns[1:])
-            ]
-            for bottom, top in zip(self._rows, self._rows[1:])
-        ]
 
-    @staticmethod
-    def fits(width: float, height: float, rect: QRectF) -> bool:
-        """Tell whether a text of `width` and `height` fits in a cell of `rect`, with a margin."""
-        return width + 2 * _TEXT_MARGIN <= rect.width() and height <= rect.height()
+def _fits(text_width: float, cell_width: float) -> bool:
+    """Tell whether a text fits across a cell, with a margin."""
+    return text_width + 2 * _TEXT_MARGIN <= cell_width
+
+
+def _cells_shown(
+    edges: NDArray[np.float64], scale: float, offset: float, *, start: int, stop: int
+) -> tuple[int, NDArray[np.intp]]:
+    """Get the first pixel of the cells from `start` to `stop`, then the cell of each pixel.
+
+    `scale` and `offset` give a pixel from an edge; `scale` is negative for an axis from the
+    bottom. A cell's edge is rounded to the nearest pixel, as Qt fills a rectangle: a cell that
+    holds no pixel's center doesn't show.
+    """
+    with np.errstate(over="ignore", invalid="ignore"):
+        ends = edges * scale + offset
+    if np.isnan(ends).any():  # cells too narrow for a float to give their scale
+        return start, np.empty(0, dtype=np.intp)
+    is_reversed = scale < 0
+    # cut at the part painted first: far from it, an end is too large for an integer, and an
+    # error in a paint ends the app
+    ends = np.floor(np.clip(ends[::-1] if is_reversed else ends, start, stop) + 0.5)
+    first = int(ends[0])
+    cells = np.searchsorted(ends, np.arange(first, int(ends[-1])), side="right") - 1
+    return first, len(ends) - 2 - cells if is_reversed else cells
 
 
 class QHeatmap(QWidget):
@@ -134,9 +224,7 @@ class QHeatmap(QWidget):
         self._x = Axis()
         self._y = Axis()
         self._legend_title = ""
-        self._show_values = False
         self._value_format = ""
-        self._value_color: str | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         #: the part shown as the app and the heatmap last told each other
@@ -204,6 +292,8 @@ class QHeatmap(QWidget):
         self._hover.setVisible(False)
 
     def set_scale(self, scale: ColorScale) -> None:
+        if scale == self._scale:
+            return  # e.g. the first render, which sets each field: the grid colored the cells
         self._scale = scale
         self._draw()
 
@@ -213,27 +303,13 @@ class QHeatmap(QWidget):
 
     def set_values_shown(self, *, shown: bool, value_format: str, color: str | None) -> None:
         """Write each value in its cell, in `value_format`, in `color` or black or white."""
-        self._show_values, self._value_format, self._value_color = shown, value_format, color
-        self._draw()
+        self._value_format = value_format  # the hover's too
+        self._cells.set_writing(_Writing(value_format, color) if shown else None)
 
     def _draw(self) -> None:
         grid = self._grid
         colors = HeatmapView.cell_colors(grid, self._scale)
-        texts: list[list[str]] = []
-        inks: list[list[str]] = []
-        if self._show_values:
-            texts = [
-                [HeatmapView.value_text(value, self._value_format) for value in row]
-                for row in grid.values
-            ]
-            inks = [
-                [
-                    "" if color is None else HeatmapView.value_ink(color, self._value_color)
-                    for color in row
-                ]
-                for row in colors
-            ]
-        self._cells.set_cells(grid, colors, texts, inks)
+        self._cells.set_cells(grid, colors)
         span = HeatmapView.color_range(grid, self._scale)
         self.legend.show_scale(self._scale, *(span or (None, None)))
 

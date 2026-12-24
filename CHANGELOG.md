@@ -25,6 +25,10 @@ backends' modules included, can change in any release without an entry here.
   changes. It also keeps it for a new mesh with the same points, cells and groups, such as the
   next step of a computation. On a mesh of 714,000 tetrahedra, such a step takes 0.02 s instead
   of 0.4 s.
+- On Qt, a `HeatmapView` with many cells moves, zooms and shows the hovered cell without a delay.
+  With 240 rows of 240 cells, each takes about 5 ms instead of 300 ms. New values take 40 ms
+  instead of 600 ms, and the first display 100 ms instead of 1.7 s. With NumPy installed, the web
+  server prepares such a heatmap 3 to 5 times faster.
 - A `ListSource` filters a column of numbers, dates, durations or booleans about twice as fast.
   `Filter.matches` can now take a cell's value without its text: the filter then writes the text
   itself, only when its operator reads it.
