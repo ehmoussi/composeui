@@ -213,8 +213,10 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
 - **Timelines** (Next). Intervals on a time axis, one row per category.
 - **Points added to a series** (Now). The web sends the browser only the points added at the
   end of a series, or the points that a moving window adds and removes, for live data such as a
-  solver's residual. The page gets the whole chart again when it doesn't have the version that
-  the change starts from.
+  solver's residual. The web also sends only the values that fill the gaps of a series, for a
+  parameter study, whose points all have their x from the start. The page gets the whole chart
+  again when it doesn't have the version that the change starts from. A series with only gaps
+  counts as whole numbers: its first value with decimals must no longer draw the chart again.
 - **Full resolution on zoom** (Next). The web fetches the points of the range shown (`region`), for
   long series.
 
