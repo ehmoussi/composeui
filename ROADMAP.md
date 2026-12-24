@@ -189,6 +189,9 @@ sees. `composeui.core` depends on no LLM library: the app connects the model tha
 
 - **Moving rows** (Next). Move up and Move down in small tables, by keys or commands, and by drag
   and drop on Qt.
+- **A large table that follows its new rows** (Next). An option for a table that fills while a
+  study runs: at the bottom, it scrolls to each new row; scrolled up, it stays where the user reads,
+  as a console does. For rows added at the end without a sort, on the three backends.
 - **Editing cells of a large table** (When needed).
 - **A column whose text wraps** (When needed). An option of `Column`, such as `wraps=True`, that
   shows a cell's whole text over lines, not cut with "…", on the three backends. Small tables
