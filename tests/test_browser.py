@@ -7591,6 +7591,97 @@ def test_a_zoom_out_while_the_zoom_s_answer_is_on_its_way_is_the_last_word(
 
 
 @define_view
+class _GapsMainView(MainView):
+    """Red lines with gaps: many small ones, and wide ones whose x another series fills in."""
+
+    small: ChartView = child(
+        ChartView,
+        title="Small",
+        series=[
+            Series.line(
+                "Run",
+                range(20_000),
+                [math.nan if x % 10 == 0 else math.sin(x / 3000) for x in range(20_000)],
+                color="#d00000",
+            )
+        ],
+    )
+    wide: ChartView = child(
+        ChartView,
+        title="Wide",
+        series=[
+            Series.line(
+                "Run",
+                range(2001),
+                [math.nan if 800 < x < 1200 else 1 for x in range(2001)],
+                color="#d00000",
+            ),
+            Series.line("Other", [x + 0.5 for x in range(2000)], [2] * 2000, color="#0000d0"),
+        ],
+    )
+    step: ChartView = child(
+        ChartView,
+        title="Step",
+        series=[
+            Series.line(
+                "Run", range(21), [1] * 7 + [math.nan] * 6 + [5] * 8, color="#d00000", step=True
+            )
+        ],
+    )
+
+
+@pytest.fixture(scope="module")
+def gaps_base_url() -> Iterator[str]:
+    with _serve(WebApplication(build_main_view=_GapsMainView).create_starlette_app()) as url:
+        yield url
+
+
+@pytest.fixture
+def gaps_page(browser: Browser, gaps_base_url: str) -> Iterator[Page]:
+    with browser.new_context(base_url=gaps_base_url) as context:
+        page = context.new_page()
+        page.goto("/")
+        expect(page.locator(".uplot")).to_have_count(3)
+        yield page
+
+
+def _red_heights(figure: Locator, start: float, end: float) -> list[int]:
+    """Get how many red pixels each column of the plot has, between two shares of its width."""
+    heights: list[int] = figure.locator("[data-chart]").evaluate(
+        """element => {
+          const chart = ComposeUI.charts.drawn.get(element);
+          const { left, top, width, height } = chart.bbox;
+          const { data } = chart.ctx.getImageData(left, top, width, height);
+          const heights = Array(width).fill(0);
+          for (let at = 0; at < data.length; at += 4) {
+            if (data[at] > 150 && data[at + 1] < 120 && data[at + 2] < 120 && data[at + 3] > 60) {
+              heights[(at / 4) % width] += 1;
+            }
+          }
+          return heights;
+        }"""
+    )
+    return heights[round(start * len(heights)) : round(end * len(heights))]
+
+
+def test_a_line_with_many_small_gaps_is_drawn_whole_and_a_wide_gap_stays_empty(
+    gaps_page: Page,
+) -> None:
+    assert min(_red_heights(_figure(gaps_page, "Small"), 0.02, 0.98)) > 0
+    wide = _figure(gaps_page, "Wide")
+    assert min(_red_heights(wide, 0.02, 0.38)) > 0
+    assert max(_red_heights(wide, 0.42, 0.58)) == 0
+    assert min(_red_heights(wide, 0.62, 0.98)) > 0
+
+
+def test_a_step_line_does_not_rise_across_a_gap(gaps_page: Page) -> None:
+    step = _figure(gaps_page, "Step")
+    # of the x from 0 to 20: 1 up to 6, nothing up to 13, then 5
+    assert max(_red_heights(step, 0.32, 0.63)) == 0
+    assert 0 < max(_red_heights(step, 0.63, 0.98)) <= 4
+
+
+@define_view
 class _ToolbarMainView(MainView):
     """Charts of each kind of axis, and what the app hears of the first one."""
 

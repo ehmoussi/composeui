@@ -664,6 +664,28 @@ def test_a_series_far_narrower_than_the_last_one_is_fitted_and_drawn(qtbot: QtBo
     assert list(drawn_x) == [1, 1.5, 3]
 
 
+@pytest.mark.parametrize("missing", [math.nan, math.inf])
+def test_a_long_series_with_many_small_gaps_is_drawn_whole(qtbot: QtBot, missing: float) -> None:
+    view, chart = _rendered_chart(qtbot)
+    view_box = _view_box(chart)
+    view.chart.reference_lines = []
+    count = 200_000
+    y = [missing if index % 10 == 0 else math.sin(index / 9000) for index in range(count)]
+    y[50_000:60_000] = [missing] * 10_000
+
+    view.chart.series = [Series.line("Run", range(count), y)]
+    qtbot.waitUntil(lambda: view_box.viewRange()[0][1] > count)
+
+    (curve,) = _plot_item(chart).listDataItems()
+    drawn_x, drawn_y = curve.getData()
+    assert len(drawn_x) < count / 4  # thinned: a gap in each bucket of points
+    is_drawn = np.isfinite(drawn_y)
+    is_in_gap = (drawn_x > 50_100) & (drawn_x < 59_900)
+    assert not is_drawn[is_in_gap].any()  # the wide gap stays a gap
+    assert is_drawn[(drawn_x < 49_900) | (drawn_x > 60_100)].all()
+    assert (np.nanmin(drawn_y), np.nanmax(drawn_y)) == pytest.approx((-1, 1), abs=1e-3)
+
+
 def test_a_series_alone_on_the_second_y_axis_is_fitted_whole(qtbot: QtBot) -> None:
     view, chart = _rendered_chart(qtbot)
     view_box = _view_box(chart)

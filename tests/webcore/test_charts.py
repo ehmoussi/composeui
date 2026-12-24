@@ -277,6 +277,22 @@ def test_a_long_series_is_thinned_keeping_its_peaks_and_gaps() -> None:
     assert ys[xs.index(30_000)] is None  # the gap stays a gap
 
 
+def test_a_long_series_with_many_small_gaps_keeps_each_gap_to_its_own_room() -> None:
+    count = 100_000
+    y = [math.nan if index % 10 == 0 else math.sin(index / 9000) for index in range(count)]
+    chart = ChartView(series=[Series.line("Signal", range(count), y)])
+    chart.render(RendererType.WEB)
+    assert isinstance(chart.renderer, WebChartRenderer)
+
+    xs, ys = json.loads(chart.renderer.chart_json())["data"]
+
+    assert len(xs) <= CHART_MAX_POINTS
+    gaps = [index for index, value in enumerate(ys) if value is None]
+    assert len(gaps) > 100
+    # from the point before to the one after: wider, the gaps would take the place of the line
+    assert all(xs[index + 1] - xs[index - 1] == 2 for index in gaps[1:])
+
+
 def test_a_histogram_is_sent_with_where_its_bins_end_and_how_opaque_over_another() -> None:
     main_view = ChartPagesMainView()
     main_view.render(RendererType.WEB)

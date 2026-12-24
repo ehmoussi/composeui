@@ -123,6 +123,22 @@ class _XExtent(pg.GraphicsObject):  # type: ignore[misc]
         return QRectF()
 
 
+class _GappedValues(np.ndarray[Any, np.dtype[Any]]):
+    """A series' y whose highest and lowest leave its gaps (NaN) out, as NumPy's own don't.
+
+    pyqtgraph thins a long series to the highest and the lowest of each bucket of its points: a
+    gap of one point would take its whole bucket out, and one in each bucket the whole series.
+    """
+
+    @override
+    def max(self, *args: Any, **options: Any) -> Any:
+        return np.fmax.reduce(np.asarray(self), *args, **options)
+
+    @override
+    def min(self, *args: Any, **options: Any) -> Any:
+        return np.fmin.reduce(np.asarray(self), *args, **options)
+
+
 class _Curve(pg.PlotDataItem):  # type: ignore[misc]
     """A series' line and dots, whose x bounds take in all its points, not only those it draws.
 
@@ -136,6 +152,13 @@ class _Curve(pg.PlotDataItem):  # type: ignore[misc]
         self._x_bounds_of: tuple[object, bool] | None = None
         #: the bounds of all the points along x, as drawn: logs on a log axis
         self._x_bounds: list[float] | list[None] = [None, None]
+
+    @override
+    def _getDisplayDataset(self) -> Any:
+        # `setData` makes plain arrays of its own
+        if self._dataset is not None:
+            self._dataset.y = self._dataset.y.view(_GappedValues)
+        return super()._getDisplayDataset()
 
     @override
     def dataBounds(
@@ -663,7 +686,9 @@ class QChart(pg.PlotWidget):  # type: ignore[misc]
                 x, y = ChartView.step_points(x, y)
             # the plot tells its own items their log; the second view's are told here
             item.setLogMode(x_log, y_log)
-            item.setData(np.asarray(x, dtype=float), np.asarray(y, dtype=float))
+            ys = np.array(y, dtype=float)
+            ys[~np.isfinite(ys)] = np.nan  # an infinite y is a gap too
+            item.setData(np.asarray(x, dtype=float), ys)
             item.opts["name"] = curve.name
         ticks = [list(enumerate(self._categories))] if len(self._categories) > 0 else None
         x_side, y_side = ("left", "bottom") if self._horizontal else ("bottom", "left")
