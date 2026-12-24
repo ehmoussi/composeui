@@ -10,13 +10,15 @@ pytest.importorskip("textual_fspicker")
 
 import math
 import re
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from rich.style import Style
+from textual.widget import Widget
 from textual.widgets import Input
 
 from composeui.core import chartimage
 from composeui.core.chartcolors import REST_COLORS, series_color
+from composeui.core.colorscale import ColorScale
 from composeui.core.registry import RendererType
 from composeui.core.view import (
     AnySeries,
@@ -49,6 +51,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from rich.text import Text
+    from textual.pilot import Pilot
 
     from composeui.core.chartimage import ImageOptions
     from composeui.core.view import ChartView
@@ -1197,11 +1200,14 @@ def _heatmap_widgets(view: HeatmapsMainView) -> tuple[ComposeHeatmap, ComposeHea
     return pickups, sweep
 
 
+def _heatmap_lines(heatmap: ComposeHeatmap) -> list[Text]:
+    """Get the lines shown: the cells in view, the labels and the titles."""
+    return [heatmap.cells.line(y) for y in range(heatmap.cells.scrollable_size.height)]
+
+
 def _cell_line(heatmap: ComposeHeatmap, name: str) -> Text:
     """Get the line of the cells that writes the row's `name` at their left."""
-    (line,) = (
-        line for line in heatmap.cells.render().split() if line.plain.lstrip().startswith(name)
-    )
+    (line,) = (line for line in _heatmap_lines(heatmap) if line.plain.lstrip().startswith(name))
     return line
 
 
@@ -1209,7 +1215,7 @@ def _written_values(heatmap: ComposeHeatmap) -> list[str]:
     """Get the values that the cells write, by row as shown: the text of each colored cell."""
     return [
         text
-        for line in heatmap.cells.render().split()
+        for line in _heatmap_lines(heatmap)
         for span in line.spans
         if (text := line.plain[span.start : span.end].strip()) != ""
     ]
@@ -1225,7 +1231,7 @@ async def test_a_heatmap_colors_its_cells_writes_the_values_that_fit_and_its_leg
 
     async with app.run_test(size=(80, 60)) as pilot:
         await pilot.pause()
-        lines = [line.plain for line in pickups.cells.render().split()]
+        lines = [line.plain for line in _heatmap_lines(pickups)]
         assert lines[0] == "Day"  # the y title over the rows' names
         # the first row of names at the top, each named on its middle line
         assert [line.split()[0] for line in lines if line[:3] in ("Mon", "Tue", "Wed")] == [
@@ -1254,7 +1260,7 @@ async def test_a_heatmap_colors_its_cells_writes_the_values_that_fit_and_its_leg
             "100",
         ]
         # numbers: the first row at the bottom, each cell as wide as its share of the axis
-        sweep_lines = sweep.cells.render().split()
+        sweep_lines = _heatmap_lines(sweep)
         named = [line.plain.split()[0] for line in sweep_lines if line.plain[:2] in ("10", "20")]
         assert named == ["20", "10"]
         assert _written_values(sweep) == []  # values not shown
@@ -1295,7 +1301,7 @@ async def test_a_heatmap_without_titles_gives_their_lines_to_its_cells_and_space
         view.heatmaps.pickups.grid = HeatmapGrid([list(range(30))], columns=hours, rows=["Mon"])
         await pilot.pause()
 
-        *cells, labels = pickups.cells.render().split()
+        *cells, labels = _heatmap_lines(pickups)
         # no title's line: the cells from the first line to the labels'
         assert len(cells) == pickups.cells.size.height - 1
         assert all(len(line.spans) == 30 for line in cells)
@@ -1317,9 +1323,240 @@ async def test_an_empty_heatmap_draws_no_cell_and_no_legend_mark() -> None:
         view.heatmaps.pickups.grid = HeatmapGrid()  # values shown: none to write
         await pilot.pause()
 
-        assert pickups.cells.render().plain == ""
+        assert {line.plain for line in _heatmap_lines(pickups)} == {""}
         assert _written_values(pickups) == []
         assert pickups.legend.bar.marks == []
+
+
+def _shown_texts(heatmap: ComposeHeatmap) -> list[str]:
+    """Get the text that the screen shows of the cells, their labels and titles, line by line."""
+    region = heatmap.cells.scrollable_content_region
+    strips = heatmap.app.screen._compositor.render_strips()  # noqa: SLF001 (the real screen)
+    return [strips[y].crop(region.x, region.right).text for y in range(region.y, region.bottom)]
+
+
+def _large_grid(rows: int, columns: int) -> HeatmapGrid:
+    """Get a grid whose value names its cell: 1203 in row 12, column 3."""
+    return HeatmapGrid(
+        [[row * 100 + column for column in range(columns)] for row in range(rows)],
+        columns=[f"c{column}" for column in range(columns)],
+        rows=[f"r{row}" for row in range(rows)],
+    )
+
+
+async def _wait_until_drawn(
+    pilot: Pilot[Any], heatmap: ComposeHeatmap, *, scrollbars: tuple[bool, bool]
+) -> None:
+    """Wait until the screen shows the cells as they are now, with these scrollbars.
+
+    `scrollbars` says whether the one down and the one across show. Textual places a widget
+    from a timer, which a slow machine runs late.
+    """
+
+    def is_drawn() -> bool:
+        width = heatmap.cells.scrollable_size.width
+        lines = [line.plain[:width].ljust(width) for line in _heatmap_lines(heatmap)]
+        return (
+            heatmap.cells.scrollbars_enabled == scrollbars
+            and lines != []
+            and _shown_texts(heatmap) == lines
+        )
+
+    await _wait_until(pilot, is_drawn)
+
+
+@pytest.mark.asyncio
+async def test_the_keys_scroll_a_heatmap_larger_than_its_room_under_labels_that_stay() -> None:
+    view = HeatmapsMainView()
+    view.render(RendererType.TEXTUAL)
+    app = _app_of(view)
+    pickups, _sweep = _heatmap_widgets(view)
+
+    async with app.run_test(size=(40, 60)) as pilot:
+        cells = pickups.cells
+        await _wait_until_drawn(pilot, pickups, scrollbars=(False, False))  # it fits
+        view.heatmaps.pickups.grid = _large_grid(rows=30, columns=4)
+
+        await _wait_until_drawn(pilot, pickups, scrollbars=(True, False))
+        title, first, *_, labels, hour = _shown_texts(pickups)
+        assert (title.strip(), hour.strip()) == ("Day", "Hour")
+        assert first.split() == ["r0", "0", "1", "2", "3"]
+        assert labels.split() == ["c0", "c1", "c2", "c3"]
+        for scale in (ColorScale.diverging(), ColorScale.sequential()):
+            view.heatmaps.pickups.color_scale = scale
+            assert [_background(span.style) for span in cells.line(1).spans] == (
+                HeatmapView.cell_colors(view.heatmaps.pickups.grid, scale)[0]
+            )
+
+        cells.focus()
+        await pilot.press("down")
+        await _wait_until(pilot, lambda: cells.scroll_offset.y == 1)
+        await _wait_until_drawn(pilot, pickups, scrollbars=(True, False))
+        assert _shown_texts(pickups)[1].split() == ["r1", "100", "101", "102", "103"]
+        await pilot.press("end")
+        await _wait_until(pilot, lambda: cells.scroll_offset.y == cells.max_scroll_y)
+        await _wait_until_drawn(pilot, pickups, scrollbars=(True, False))
+        title, *_, last, labels, hour = _shown_texts(pickups)
+        assert (title.strip(), hour.strip()) == ("Day", "Hour")
+        assert last.split() == ["r29", "2900", "2901", "2902", "2903"]
+        assert labels.split() == ["c0", "c1", "c2", "c3"]
+
+        await pilot.press("home")
+        await _wait_until(pilot, lambda: cells.scroll_offset.y == 0)
+        await pilot.press("end")
+        await _wait_until(pilot, lambda: cells.scroll_offset.y == cells.max_scroll_y)
+        view.heatmaps.pickups.grid = PICKUPS  # smaller: all of it, no longer scrolled
+
+        await _wait_until_drawn(pilot, pickups, scrollbars=(False, False))
+        assert _cell_line(pickups, "Mon").plain.split() == ["Mon", "10", "20", "30", "40"]
+
+
+@pytest.mark.asyncio
+async def test_a_wide_heatmap_scrolls_each_label_with_its_column_and_cuts_no_text() -> None:
+    view = HeatmapsMainView()
+    view.render(RendererType.TEXTUAL)
+    app = _app_of(view)
+    pickups, _sweep = _heatmap_widgets(view)
+    # the first two columns share most of the axis, the 59 others are a character each
+    columns = [0.0, *(1000.0 + number for number in range(60))]
+    grid = HeatmapGrid([[5000.0, *range(60)]] * 2, columns=columns, rows=["a", "b"])
+
+    async with app.run_test(size=(40, 60)) as pilot:
+        view.heatmaps.pickups.value_format = "{:.0f}"
+        view.heatmaps.pickups.grid = grid
+        cells = pickups.cells
+        await _wait_until_drawn(pilot, pickups, scrollbars=(False, True))
+        colors = HeatmapView.cell_colors(grid, view.heatmaps.pickups.color_scale)[0]
+        value_place = _cell_line(pickups, "a").plain.index("5000")
+        labeled = set()
+
+        for x in range(cells.max_scroll_x + 1):
+            cells.scroll_to(x=x, animate=False)
+            await _wait_until_drawn(pilot, pickups, scrollbars=(False, True))
+            assert cells.scroll_offset.x == x
+            line = _cell_line(pickups, "a")
+            shown = [_background(span.style) for span in line.spans]
+            assert shown == colors[-len(shown) - (cells.max_scroll_x - x) :][: len(shown)]
+            # whole at its place, or not at all
+            assert line.plain.find("5000") in {value_place - x, -1}
+            assert {"5000", *map(str, range(10))} >= set(_written_values(pickups))
+            for label in re.finditer(r"\S+", _shown_texts(pickups)[-2]):
+                # whole, over its column: the last one ends the cells
+                column = columns.index(float(label[0]))
+                place = cells.virtual_size.width - len(columns) + column - x
+                assert column < 2 or label.start() <= place < label.end()
+                labeled.add(column)
+
+        assert max(labeled) > 50
+        assert _shown_texts(pickups)[-1] == "Hour".center(cells.scrollable_size.width)
+
+
+@pytest.mark.asyncio
+async def test_a_low_heatmap_of_long_names_still_shows_cells_and_scrolls_them() -> None:
+    view = HeatmapsMainView()
+    view.render(RendererType.TEXTUAL)
+    app = _app_of(view)
+    pickups, _sweep = _heatmap_widgets(view)
+    grid = attrs.evolve(
+        _large_grid(rows=1, columns=80), rows=["a name wider than all the room" * 2]
+    )
+
+    async with app.run_test(size=(40, 60)) as pilot:
+        view.heatmaps.pickups.height = 1
+        view.heatmaps.pickups.grid = grid
+        cells = pickups.cells
+        await _wait_until(pilot, lambda: cells.size.height == MIN_HEATMAP_ROWS)
+        await _wait_until_drawn(pilot, pickups, scrollbars=(False, True))
+        colors = HeatmapView.cell_colors(grid, view.heatmaps.pickups.color_scale)[0]
+
+        assert _shown_texts(pickups)[1].split("…")[0] == "a name wider than all the room"[:28]
+        shown = [_background(span.style) for span in cells.line(1).spans]
+        assert shown == colors[: len(shown)] != []
+        cells.scroll_to(x=cells.max_scroll_x, animate=False)
+        await _wait_until(pilot, lambda: cells.scroll_offset.x == cells.max_scroll_x)
+        assert [_background(span.style) for span in cells.line(1).spans] == colors[-len(shown) :]
+
+
+@pytest.mark.parametrize("width", range(5, 13))
+@pytest.mark.asyncio
+async def test_a_heatmap_a_few_characters_wide_still_scrolls_to_each_cell(width: int) -> None:
+    view = HeatmapsMainView()
+    view.render(RendererType.TEXTUAL)
+    app = _app_of(view)
+    pickups, _sweep = _heatmap_widgets(view)
+    grid = attrs.evolve(_large_grid(rows=9, columns=9), rows=[f"a long name {n}" for n in range(9)])
+    colors = HeatmapView.cell_colors(grid, ColorScale.sequential())
+
+    async with app.run_test(size=(40, 60)) as pilot:
+        cells = pickups.cells
+        cells.styles.width = width
+        view.heatmaps.pickups.height = 1
+        view.heatmaps.pickups.grid = grid
+        await _wait_until(pilot, lambda: cells.size == (width, MIN_HEATMAP_ROWS))
+        # the width comes before the event that places the cells in it
+        await _wait_until(pilot, lambda: cells.line(1).spans != [])
+        await _wait_until_drawn(pilot, pickups, scrollbars=(True, True))
+
+        for row, column in ((0, 0), (8, 8)):
+            cells.scroll_to(x=column, y=row, animate=False)
+            await _wait_until_drawn(pilot, pickups, scrollbars=(True, True))
+            shown = [_background(span.style) for span in cells.line(1).spans]
+            assert shown == colors[row][cells.scroll_offset.x :][: len(shown)] != []
+            assert colors[row][column] in shown
+
+
+@pytest.mark.asyncio
+async def test_end_and_home_scroll_the_page_around_cells_that_do_not_scroll_down() -> None:
+    view = HeatmapsMainView()
+    view.render(RendererType.TEXTUAL)
+    app = _app_of(view)
+    pickups, _sweep = _heatmap_widgets(view)
+
+    async with app.run_test(size=(40, 24)) as pilot:
+        view.heatmaps.pickups.grid = _large_grid(rows=2, columns=80)
+        cells = pickups.cells
+        await _wait_until_drawn(pilot, pickups, scrollbars=(False, True))
+        page = next(
+            node
+            for node in cells.ancestors
+            if isinstance(node, Widget) and node.allow_vertical_scroll
+        )
+        cells.focus()
+        await pilot.press("end")
+        await _wait_until(pilot, lambda: page.scroll_offset.y == page.max_scroll_y)
+        assert page.max_scroll_y > 0
+        await pilot.press("home")
+        await _wait_until(pilot, lambda: page.scroll_offset.y == 0)
+
+
+@pytest.mark.asyncio
+async def test_a_grid_of_exactly_its_room_has_no_scrollbar_and_a_cell_more_is_reached() -> None:
+    view = HeatmapsMainView()
+    view.render(RendererType.TEXTUAL)
+    app = _app_of(view)
+    pickups, _sweep = _heatmap_widgets(view)
+    cells = pickups.cells
+
+    async with app.run_test(size=(40, 60)) as pilot:
+        await _wait_until_drawn(pilot, pickups, scrollbars=(False, False))
+        width, height = cells.content_size
+        # exactly the room: "rNN " at the left, the titles and the labels around
+        rows, columns = height - 3, width - 4
+        for more_rows, more_columns, scrollbars in (
+            (0, 0, (False, False)),
+            (1, 0, (True, True)),
+            (0, 1, (True, True)),
+        ):
+            view.heatmaps.pickups.grid = _large_grid(rows + more_rows, columns + more_columns)
+
+            await _wait_until_drawn(pilot, pickups, scrollbars=scrollbars)
+            cells.scroll_to(x=cells.max_scroll_x, y=cells.max_scroll_y, animate=False)
+            await _wait_until_drawn(pilot, pickups, scrollbars=scrollbars)
+            last = _cell_line(pickups, f"r{rows + more_rows - 1}")
+            colors = HeatmapView.cell_colors(
+                view.heatmaps.pickups.grid, view.heatmaps.pickups.color_scale
+            )
+            assert _background(last.spans[-1].style) == colors[-1][-1]
 
 
 @pytest.mark.parametrize(("picked", "saved"), [("pickups.svg", ["pickups.svg"]), (None, [])])

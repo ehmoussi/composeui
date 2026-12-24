@@ -41,6 +41,10 @@ backends' modules included, can change in any release without an entry here.
 - On Qt, the Export of a `HeatmapView`'s context menu writes the cells and their values to an SVG
   file. It wrote the axes only. With PySide 6.11 or later, pyqtgraph 0.14.0 still fails to write an
   SVG file, for every chart: use Save Image instead, with the `report` extra.
+- On Textual, a `HeatmapView` with more rows or columns than its room scrolls. It hid the last ones
+  without a sign, with the columns' labels. The labels and the titles now stay in view. Only
+  the cells in view are drawn: a new grid of 240 rows of 240 cells takes about 40 ms instead of
+  390 ms.
 
 ## [0.6.0] - 2026-12-23
 
