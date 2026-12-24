@@ -45,7 +45,7 @@
 - [File upload](https://ehmoussi.github.io/composeui/widgets/file-upload.html): uploads of one or several files, chosen or dropped on an area
 - [Download](https://ehmoussi.github.io/composeui/widgets/download.html): files for the user to download, made at the click or in a job, and large files written as they are sent (`StreamContent`)
 - [Showing results](https://ehmoussi.github.io/composeui/widgets/showing-results.html): metrics, log messages, Markdown, images, and drawings
-- [Tables](https://ehmoussi.github.io/composeui/widgets/tables.html): a table of records with sorting, filtering, values shown as text, how cells and headers look, and running or queued cells with badges
+- [Tables](https://ehmoussi.github.io/composeui/widgets/tables.html): which table to choose by its number of rows, a table of records with sorting, filtering, values shown as text, how cells and headers look, and running or queued cells with badges
 - [Widgets in table cells](https://ehmoussi.github.io/composeui/widgets/table-cells.html): widgets in cells, paths by the row's kind, a widget per row, and a link's query from the record
 - [Details and menus of a row](https://ehmoussi.github.io/composeui/widgets/table-rows.html): a detail under a row, and a menu on each row
 - [A large table](https://ehmoussi.github.io/composeui/widgets/large-tables.html): a table read from a list, SQLite, or a dataframe, its sorting, filtering, selection, copy and export, and how to edit a SQLite record in a form dialog
