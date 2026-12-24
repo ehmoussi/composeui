@@ -37,7 +37,7 @@ TTextField = TypeVar("TTextField", bound=TextFieldViewLike)
 
 
 class _WebTextFieldRenderer(WebRenderer[TTextField]):
-    """A text field posting debounced edits (`input`) and committed edits (`change`)."""
+    """A text field posting its edits as the user types (`input`) and once done (`change`)."""
 
     @override
     def to_html(self, *, oob: bool = False) -> Markup:
@@ -47,9 +47,10 @@ class _WebTextFieldRenderer(WebRenderer[TTextField]):
 
     def _field_html(self, attributes: Markup, classes: str) -> Markup:
         """Get the `<input>` the user types in, with `attributes` and `classes`."""
-        # `hx-swap="none"`: the field being typed in is never swapped back (it would
-        # reset the caret); everything else arrives out of band. `queue all` keeps a
-        # `change` from being dropped behind an in-flight debounced edit.
+        # `hx-swap="none"`: the answer to a post doesn't replace the field typed in, which
+        # would reset the caret. What the app changed arrives out of band, the field too when
+        # the app set its text or changed a view around it. The page's script says when the
+        # field posts its text (`data-typed-text`, see `page.js`).
         disabled = "" if self.is_enabled else " disabled"
         return Html(
             "<input {attributes}"
@@ -57,15 +58,16 @@ class _WebTextFieldRenderer(WebRenderer[TTextField]):
             ' name="value" value="{text}"'
             ' placeholder="{placeholder}"{extra_attributes}'
             ' hx-post="/_composeui/widget/{widget_id}"'
-            ' hx-trigger="input changed delay:300ms, change"'
-            ' data-post-event hx-swap="none" hx-sync="this:queue all"'
+            ' data-typed-text hx-trigger="typed"'
+            ' data-post-event hx-swap="none"'
             # the browser must not refill the field on reload: the server's value wins
             ' autocomplete="off"'
             "{disabled}>"
         ).format(
             attributes=attributes,
             classes=classes,
-            text=self._text(),
+            # also one half typed, such as "-" of "-5", when a view around the field is swapped
+            text=self._posted_text(),
             placeholder=self._view.placeholder,
             extra_attributes=self._extra_attributes(),
             widget_id=self.widget_id,
@@ -76,7 +78,7 @@ class _WebTextFieldRenderer(WebRenderer[TTextField]):
     def dispatch(self, event: str, form: Mapping[str, str]) -> None:
         if event not in ("input", "change"):
             super().dispatch(event, form)
-        # `change` carries the text too: it can overtake a still-debounced `input`,
+        # `change` carries the text too: it can overtake an `input` not posted yet,
         # which then posts the same text again and must not re-emit
         text = form.get("value", "")
         if text != self._posted_text():
@@ -149,8 +151,8 @@ class WebTextAreaRenderer(WebInputRenderer):
             ' class="textarea w-full" rows="4"'
             ' name="value" placeholder="{placeholder}"'
             ' hx-post="/_composeui/widget/{widget_id}"'
-            ' hx-trigger="input changed delay:300ms, change"'
-            ' data-post-event hx-swap="none" hx-sync="this:queue all"'
+            ' data-typed-text hx-trigger="typed"'
+            ' data-post-event hx-swap="none"'
             ' autocomplete="off"'
             # the parser drops a new line just after the tag: this one, not the text's
             "{disabled}>\n{text}</textarea>"
@@ -266,8 +268,8 @@ class WebTextEditorRenderer(WebTextAreaRenderer):
             ' wrap="off" spellcheck="false" data-text-editor="{widget_id}-colors"'
             ' aria-labelledby="{widget_id}-name" name="value" placeholder="{placeholder}"'
             ' hx-post="/_composeui/widget/{widget_id}"'
-            ' hx-trigger="input changed delay:300ms, change"'
-            ' data-post-event hx-swap="none" hx-sync="this:queue all"'
+            ' data-typed-text hx-trigger="typed"'
+            ' data-post-event hx-swap="none"'
             ' autocomplete="off"'
             # the parser drops a new line just after the tag: this one, not the text's
             "{disabled}{read_only}>\n{text}</textarea></div></div></div>"
@@ -458,6 +460,10 @@ class _WebNumberFieldRenderer(_WebTextFieldRenderer[TNumberField]):
             return
         super().dispatch(event, form)
 
+    @override
+    def page_loads(self) -> None:
+        self._last_posted_text = None
+
     def _refresh_value(self, view: TNumberField, rendered_object: str, value: Any) -> None:
         self._last_posted_text = None  # the server's value wins over what was typed
         self._mark_dirty(view, rendered_object, value)
@@ -564,11 +570,13 @@ class _DateTextsLike(Protocol):
 
 
 class _DateField(NamedTuple):
-    """A date field of a renderer: its date and the text of its posts."""
+    """A date field of a renderer: its date, its text and what its posts add."""
 
     #: what its elements' ids start with
     field_id: str
     value: datetime.date | None
+    #: the date as shown, or the text half typed
+    text: str
     placeholder: str
     #: added to its posts, e.g. which end of a range it is
     vals: Mapping[str, str]
@@ -585,7 +593,7 @@ def _date_field_html(
 
     It posts to `owner`, the renderer holding it (see `WebDateInputRenderer`).
     """
-    field_id, value, placeholder, vals = field
+    field_id, value, text, placeholder, vals = field
     widget_id = owner.widget_id
     disabled = "" if owner.is_enabled else " disabled"
     pick = view.pick_text
@@ -604,11 +612,11 @@ def _date_field_html(
             '<div {root_attributes} class="input relative w-full pe-1">'
             '<input id="{field_id}-field"{row_attributes}'
             ' class="min-w-0 grow" type="text" name="value"'
-            ' value="{shown_text}"'
+            ' value="{text}"'
             ' placeholder="{date_hint}"'
             ' hx-post="/_composeui/widget/{widget_id}"'
-            ' hx-trigger="input changed delay:300ms, change"'
-            '{field_vals} data-post-event hx-swap="none" hx-sync="this:queue all"'
+            ' data-typed-text hx-trigger="typed"'
+            '{field_vals} data-post-event hx-swap="none"'
             ' autocomplete="off"{disabled}>'
             '<button id="{field_id}-pick" type="button"'
             ' class="btn btn-ghost btn-sm btn-square"'
@@ -632,7 +640,7 @@ def _date_field_html(
             field_id=field_id,
             widget_id=widget_id,
             row_attributes=row_attributes,
-            shown_text=view.shown_text(value),
+            text=text,
             date_hint=date_hint(placeholder, view.date_format),
             field_vals=field_vals,
             disabled=disabled,
@@ -656,9 +664,9 @@ class WebDateInputRenderer(WebRenderer[DateInputViewLike]):
     The root is daisyUI's field holding both. So the button takes the field's colors in
     every theme, and the field's border marks the row invalid (see `css/app.css`). A row's
     label names the text field with `aria-labelledby`, as a `<div>` can't be labelled. The
-    text posts like a number's (see `_WebNumberFieldRenderer`): never swapped back while
-    typed in, text that isn't a date ignored. Left (`change`), it is swapped back showing
-    the date as the format writes it, or the date back for text that isn't one.
+    text posts like a number's (see `_WebNumberFieldRenderer`): text that isn't a date is
+    ignored. Left (`change`), it is swapped back showing the date as the format writes it, or
+    the date back for text that isn't one.
 
     The button opens a popover holding Cally's calendar (`<calendar-date>`, which daisyUI
     styles in the theme's colors), its months and days in the page's language (see
@@ -695,7 +703,7 @@ class WebDateInputRenderer(WebRenderer[DateInputViewLike]):
         view = self._view
         return _date_field_html(
             view,
-            _DateField(self.widget_id, view.value, view.placeholder, {}),
+            _DateField(self.widget_id, view.value, self._posted_text(), view.placeholder, {}),
             self,
             self._root_attributes(oob=oob),
             self._row_attributes(),
@@ -716,7 +724,7 @@ class WebDateInputRenderer(WebRenderer[DateInputViewLike]):
             # the field shows it: swapped back, as the button had the focus, not the field
             self._refresh_value(self._view, self.widget_id, self._view.value)
             return
-        # `change` carries the text too: it can overtake a still-debounced `input`, which
+        # `change` carries the text too: it can overtake an `input` not posted yet, which
         # then posts the same text again and must not report it again
         text = form.get("value", "")
         if text != self._posted_text():
@@ -746,6 +754,10 @@ class WebDateInputRenderer(WebRenderer[DateInputViewLike]):
         if self._last_posted_text is not None:
             return self._last_posted_text
         return self._view.shown_text(self._view.value)
+
+    @override
+    def page_loads(self) -> None:
+        self._last_posted_text = None
 
     def _refresh_value(self, view: DateInputViewLike, rendered_object: str, value: Any) -> None:
         self._last_posted_text = None  # the server's date wins over what was typed
@@ -816,6 +828,10 @@ class WebDateRangeInputRenderer(WebRenderer[DateRangeInputViewLike]):
         self._last_posted_texts = [None, None]  # the server's dates win over what was typed
         super()._mark_dirty(view, rendered_object, value)
 
+    @override
+    def page_loads(self) -> None:
+        self._last_posted_texts = [None, None]
+
     def _mark_end(self, index: int) -> None:
         """Swap the field of the end `index`, as the view's date: only an event marks one."""
         self._last_posted_texts[index] = None
@@ -846,7 +862,9 @@ class WebDateRangeInputRenderer(WebRenderer[DateRangeInputViewLike]):
         text = (view.start_text, view.end_text)[index]
         return _date_field_html(
             view,
-            _DateField(field_id, view.value[index], text, {"end": str(index)}),
+            _DateField(
+                field_id, view.value[index], self._posted_text(index), text, {"end": str(index)}
+            ),
             self,
             Html('id="{}"{}').format(field_id, Markup(' hx-swap-oob="true"') if oob else Markup()),
             Html(' aria-label="{}"').format(text),
@@ -864,7 +882,7 @@ class WebDateRangeInputRenderer(WebRenderer[DateRangeInputViewLike]):
             # the field shows it: swapped back, as the button had the focus, not the field
             self._mark_end(index)
             return
-        # `change` carries the text too: it can overtake a still-debounced `input`
+        # `change` carries the text too: it can overtake an `input` not posted yet
         text = form.get("value", "")
         if text != self._posted_text(index):
             self._last_posted_texts[index] = text

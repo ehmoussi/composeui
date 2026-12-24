@@ -10,7 +10,8 @@ yourself (see
 
 The server renders the pages and updates them with [htmx](https://htmx.org/). When the user
 edits a field, the page posts it. The response swaps in every part of the page that changed,
-such as the status bar. It never swaps the field that the user types in.
+such as the status bar. It swaps the field that the user types in only when the app changes its
+text or a view around it. The field then keeps the keys typed since its last post.
 
 The app itself serves the styles ([daisyUI](https://daisyui.com/) on Tailwind), htmx, and
 the scripts of charts, calendars, and maps. These assets work offline.

@@ -122,8 +122,8 @@ a form. `jobs_poll` runs no event: its response sends the changes that the threa
 - **No code in the markup.** The page's `Content-Security-Policy` (`headers.py`) runs script
   files only, and htmx runs without `allowEval`: no inline handler, `hx-on`, `js:` value, or
   trigger filter. A renderer marks its element (`data-post-event`, `data-close-dialog`, ...) or
-  triggers on a custom event (`enter-key`, `escape-key`, `activate`), and the page's scripts do
-  the rest (see [The page's scripts](web-scripts.md)).
+  triggers on a custom event (`enter-key`, `escape-key`, `activate`, `typed`), and the page's
+  scripts do the rest (see [The page's scripts](web-scripts.md)).
 - **Compressed answers.** `_GZipMiddleware` compresses the pages and the fragments at gzip level 1,
   on the event loop that every session shares. On a page of 8 charts of 4,000 points, level 6 took
   3.5 times as long, and level 1 sends 3% more bytes (20% at 1,000 points). The extra bytes cost

@@ -29,9 +29,12 @@ from composeui.webcore.order import (
     DuplicatePostError,
     PostOrder,
 )
+from tests.growth import growth
 from tests.webcore.support import _action_id, _field_id
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from starlette.testclient import TestClient
 
     from tests.hello import HelloMainView
@@ -314,6 +317,127 @@ def test_a_post_waits_for_a_missing_one_only_so_long(monkeypatch: pytest.MonkeyP
         return handled
 
     assert asyncio.run(handle_all()) == [(_PAGE, 2), (_PAGE, 1), (_PAGE, 3)]
+
+
+def test_posts_that_wait_for_a_missing_one_are_handled_in_their_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("composeui.webcore.order.ORDER_TIMEOUT", 0.05)
+    steps: list[tuple[str, int]] = []
+
+    async def post(order: PostOrder, number: int) -> None:
+        async with order.turn({PAGE_HEADER: _PAGE, POST_HEADER: str(number)}):
+            steps.append(("start", number))
+            await asyncio.sleep(0)  # as a route does, which hands its work to a thread
+            steps.append(("end", number))
+
+    async def send_all() -> None:
+        order = PostOrder()
+        # the first one never comes, e.g. lost by the network; the last one arrives first
+        await asyncio.wait_for(asyncio.gather(*(post(order, n) for n in (4, 3, 2))), 30)
+
+    asyncio.run(send_all())
+
+    assert steps == [(step, number) for number in (2, 3, 4) for step in ("start", "end")]
+
+
+def test_a_post_waits_for_a_long_one_only_so_long(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("composeui.webcore.order.ORDER_TIMEOUT", 0.05)
+
+    async def handle_all() -> list[tuple[str, int]]:
+        order = PostOrder()
+        handled: list[tuple[str, int]] = []
+        async with order.turn({PAGE_HEADER: _PAGE, POST_HEADER: "1"}):  # e.g. a slow callback
+            await asyncio.wait_for(await _send(order, handled, _PAGE, 2), 30)
+        return handled
+
+    assert asyncio.run(handle_all()) == [(_PAGE, 2)]
+
+
+def test_a_post_no_longer_waits_for_one_whose_request_is_canceled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    other_page = "f" * 32
+
+    async def handle_all() -> list[tuple[str, int]]:
+        order = PostOrder()
+        handled: list[tuple[str, int]] = []
+        # the first one never comes: the second one waits for it, longer than the third one,
+        # which then waits for the second one alone
+        monkeypatch.setattr("composeui.webcore.order.ORDER_TIMEOUT", 60)
+        second = await _send(order, handled, _PAGE, 2)
+        monkeypatch.setattr("composeui.webcore.order.ORDER_TIMEOUT", 0.05)
+        third = await _send(order, handled, _PAGE, 3)
+        same_wait = await _send(order, handled, other_page, 2)
+        monkeypatch.setattr("composeui.webcore.order.ORDER_TIMEOUT", 60)
+        await asyncio.wait_for(same_wait, 30)  # begun after the third one's: that one is over
+        await asyncio.wait([third], timeout=0.05)
+        assert not third.done()
+
+        second.cancel()
+        await asyncio.wait_for(third, 30)
+        return handled
+
+    assert asyncio.run(handle_all()) == [(other_page, 2), (_PAGE, 3)]
+
+
+def test_a_text_goes_before_the_click_that_came_first_behind_a_slow_callback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("composeui.webcore.order.ORDER_TIMEOUT", 0.05)
+
+    async def handle_all() -> list[tuple[str, int]]:
+        order = PostOrder()
+        handled: list[tuple[str, int]] = []
+        async with order.turn({PAGE_HEADER: _PAGE, POST_HEADER: "1"}):  # longer than both waits
+            click = await _send(order, handled, _PAGE, 3)
+            text = await _send(order, handled, _PAGE, 2)
+            await asyncio.wait_for(asyncio.gather(click, text), 30)
+        return handled
+
+    assert asyncio.run(handle_all()) == [(_PAGE, 2), (_PAGE, 3)]
+
+
+def test_a_text_that_comes_late_goes_before_the_click_that_waits_for_a_slow_callback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("composeui.webcore.order.ORDER_TIMEOUT", 0.5)
+    other_page = "f" * 32
+
+    async def handle_all() -> list[tuple[str, int]]:
+        order = PostOrder()
+        handled: list[tuple[str, int]] = []
+        async with order.turn({PAGE_HEADER: _PAGE, POST_HEADER: "1"}):  # longer than the waits
+            click = await _send(order, handled, _PAGE, 3)
+            same_wait = await _send(order, handled, other_page, 2)
+            await asyncio.wait_for(same_wait, 30)
+            # the click no longer waits for the text, which never came, but for the callback
+            text = await _send(order, handled, _PAGE, 2)
+            await asyncio.wait_for(asyncio.gather(click, text), 30)
+        return handled
+
+    assert asyncio.run(handle_all()) == [(other_page, 2), (_PAGE, 2), (_PAGE, 3)]
+
+
+def test_the_posts_of_a_page_that_wait_cost_the_same_each_however_many() -> None:
+    def handle(count: int) -> Callable[[], None]:
+        async def handle_all() -> None:
+            order = PostOrder()
+            handled: list[tuple[str, int]] = []
+
+            async def post(number: int) -> None:
+                async with order.turn({PAGE_HEADER: _PAGE, POST_HEADER: str(number)}):
+                    if number == 1:
+                        await asyncio.sleep(0)  # the others come, and wait for it
+                    handled.append((_PAGE, number))
+
+            await asyncio.gather(*(post(number) for number in range(1, count + 1)))
+            assert handled == [(_PAGE, number) for number in range(1, count + 1)]
+
+        return lambda: asyncio.run(handle_all())
+
+    with mock.patch("composeui.webcore.order.ORDER_TIMEOUT", 60):
+        assert growth(handle, 250) < 8
 
 
 def test_a_page_forgotten_for_newer_ones_waits_for_nothing(

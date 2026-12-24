@@ -1,6 +1,6 @@
 """The web driver: the posts the page sends, through the Starlette test client.
 
-The page posts a field's text on `input`, debounced, and again on `change`, when the field
+The page posts a field's text on `input`, as the user types, and again on `change`, when the field
 loses the focus after a change, with the values of its box (`hx-vals`, a date range's end),
 and a text area's line breaks as the form encodes them, CRLF. A check box posts on
 `change`, and a slider its value, or a range its two positions, on `input` and `change`.

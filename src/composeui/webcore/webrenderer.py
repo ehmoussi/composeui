@@ -415,6 +415,13 @@ class WebRenderer(Renderer[TView, str]):
         Nothing by default: a fragment shows the view as it is when it goes out.
         """
 
+    def page_loads(self) -> None:
+        """Forget what only the page being replaced showed: the browser loads the whole page.
+
+        Nothing by default. A number or date field forgets the text half typed, which no edit of
+        the new page would put back, and shows its value.
+        """
+
     @override
     def call_on_main_thread(self, callback: Callable[[], None]) -> None:
         call_in_session(self._target, callback)

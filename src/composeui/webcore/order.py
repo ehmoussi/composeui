@@ -11,11 +11,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import re
+import sys
 from collections import OrderedDict
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Mapping
+    from collections.abc import AsyncIterator, Callable, Mapping
 
 #: the headers of a post: its page's id, made as the page loads, and its number there, from 1
 PAGE_HEADER = "X-ComposeUI-Page"
@@ -48,7 +49,7 @@ class _Page:
     order, rather than a number per post.
     """
 
-    __slots__ = ("highest", "holes", "next")
+    __slots__ = ("handled", "highest", "holes", "next", "waiting")
 
     def __init__(self) -> None:
         #: the number of the post whose turn it is
@@ -57,6 +58,10 @@ class _Page:
         self.highest = 0
         #: the numbers below `highest` not admitted yet, the lowest first: None for none
         self.holes: dict[int, None] | None = None
+        #: the posts admitted that wait for their turn, each woken by its future
+        self.waiting: dict[int, asyncio.Future[None]] = {}
+        #: the numbers of those being handled
+        self.handled: set[int] = set()
 
     def admit(self, number: int) -> None:
         """Admit the post with `number`; raise `DuplicatePostError` for one admitted before."""
@@ -81,6 +86,17 @@ class _Page:
         else:
             raise DuplicatePostError
 
+    def wake(self) -> None:
+        """Have the lowest post that waits look at its turn again, after a change.
+
+        It alone: no later one goes before it, and it wakes the next one as it goes. To wake
+        them all at each change would cost the square of their number.
+        """
+        if self.waiting:
+            future = self.waiting[min(self.waiting)]
+            if not future.done():
+                future.set_result(None)
+
 
 class PostOrder:
     """The order of a session's posts: the next number to handle, for each of its pages."""
@@ -88,45 +104,89 @@ class PostOrder:
     def __init__(self) -> None:
         #: each page's posts, the page used least recently first
         self._pages: OrderedDict[str, _Page] = OrderedDict()
-        # made in the event loop, by the first post that waits its turn
-        self._turn: asyncio.Condition | None = None
 
     @contextlib.asynccontextmanager
     async def turn(self, headers: Mapping[str, str]) -> AsyncIterator[None]:
         """Wait for the turn of the post with `headers`, then let the block handle it.
 
-        At most `ORDER_TIMEOUT`: then the post is handled anyway. A post without the
-        headers, or with invalid ones, has no turn to wait for. Raises `DuplicatePostError`
-        for a number seen before: it neither waits, nor moves the later posts' turns.
+        At most `ORDER_TIMEOUT` for a post that never comes, then as long again for each
+        post before it, while one being handled takes long: then the post is handled anyway,
+        never before one that came and waits too. A post without the headers, or with invalid
+        ones, has no turn to wait for. Raises `DuplicatePostError` for a number seen before:
+        it neither waits, nor moves the later posts' turns.
+
+        The event loop runs all of it but the block, and no `await` splits a change of a
+        page's posts: they need no lock.
         """
         post = post_of(headers)
         if post is None:
             yield
             return
         page, number = post
-        if self._turn is None:
-            self._turn = asyncio.Condition()
-        turn = self._turn
-        # no `await` since the check: two arrivals can't both pass it
-        self._page(page).admit(number)
-        async with turn:
-            # a page forgotten meanwhile has no turn to wait for
-            with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(
-                    turn.wait_for(lambda: self._is_turn(page, number)), ORDER_TIMEOUT
-                )
+        arrived = self._page(page)
+        arrived.admit(number)
+        try:
+            await self._wait(arrived, number)
+            arrived.handled.add(number)
+        finally:
+            # also when its request is canceled: the later ones don't wait for it
+            arrived.waiting.pop(number, None)
+            arrived.wake()
         try:
             yield
         finally:
-            async with turn:
-                # one handled after its turn timed out leaves the later ones' turns
-                kept = self._pages.get(page)
-                if kept is None:
-                    # forgotten meanwhile: known again from this post
-                    kept = self._page(page)
-                    kept.admit(number)
-                kept.next = max(kept.next, number + 1)
-                turn.notify_all()
+            arrived.handled.discard(number)
+            # one handled after its turn timed out leaves the later ones' turns
+            kept = self._pages.get(page)
+            if kept is None:
+                # forgotten meanwhile: known again from this post
+                kept = self._page(page)
+                kept.admit(number)
+            kept.next = max(kept.next, number + 1)
+            kept.wake()
+
+    async def _wait(self, posts: _Page, number: int) -> None:
+        """Wait until the post with `number` can be handled."""
+
+        def is_turn() -> bool:
+            return posts.next >= number
+
+        if await self._until(is_turn, posts, number, ORDER_TIMEOUT):
+            return
+
+        # A post before it never came. Those that came wait for it too, and their waits end at
+        # about the same time: each still goes before the later ones, e.g. a text before a
+        # click. No limit: each of them ends its own wait.
+        def is_first() -> bool:
+            return is_turn() or min(posts.waiting) == number
+
+        while True:
+            await self._until(is_first, posts, number, None)
+            # those being handled, which can take long
+            await self._until(
+                lambda: is_turn() or min(posts.handled, default=number) >= number,
+                posts,
+                number,
+                ORDER_TIMEOUT,
+            )
+            if is_first():  # else one before it came meanwhile
+                return
+
+    async def _until(
+        self, is_ready: Callable[[], bool], posts: _Page, number: int, timeout: float | None
+    ) -> bool:
+        """Wait at most `timeout` seconds until `is_ready`; get whether it is."""
+        loop = asyncio.get_running_loop()
+        end = None if timeout is None else loop.time() + timeout
+        # among those that wait before the first look, which can need the lowest
+        future = posts.waiting[number] = loop.create_future()
+        while not is_ready():
+            left = None if end is None else max(0.0, end - loop.time())
+            woken, _ = await asyncio.wait({future}, timeout=left)
+            if not woken:
+                return is_ready()
+            future = posts.waiting[number] = loop.create_future()
+        return True
 
     def _page(self, page: str) -> _Page:
         """Get `page`'s posts, now its most recently used; past `MAX_PAGES`, forget one."""
@@ -134,14 +194,13 @@ class PostOrder:
         if kept is None:
             kept = self._pages[page] = _Page()
             if len(self._pages) > MAX_PAGES:
-                self._pages.popitem(last=False)
+                _, forgotten = self._pages.popitem(last=False)
+                # its posts that wait have no turn to wait for
+                forgotten.next = sys.maxsize
+                forgotten.wake()
         else:
             self._pages.move_to_end(page)
         return kept
-
-    def _is_turn(self, page: str, number: int) -> bool:
-        kept = self._pages.get(page)
-        return kept is None or kept.next >= number
 
 
 def form_order(form: Mapping[str, object]) -> dict[str, str]:
