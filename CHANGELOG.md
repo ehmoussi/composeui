@@ -134,6 +134,9 @@ backends' modules included, can change in any release without an entry here.
   `source` still starts from the first row.
 - On the web, a late answer of the server no longer shows older rows in a `SourceTableView` over
   those of a later answer. A table scrolled again before its rows came no longer stays blank.
+- On Qt, a `SourceTableView` keeps the current row at its position when its rows change, or goes to
+  the last row when fewer are left. It forgot it at each change, so the arrow keys started again
+  from the first row.
 
 ## [0.6.0] - 2026-12-23
 

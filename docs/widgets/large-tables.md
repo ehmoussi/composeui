@@ -171,6 +171,8 @@ What each backend shows:
   - The header of the sorted column shows Qt's sort indicator.
   - A selected row has the highlight colors. Shift+click selects the rows from the row
     clicked last. Space selects the current row, and Enter activates it.
+  - When the rows change, also after a sort, a search or a filter, the scroll and the current row
+    keep their position in the table.
   - "Export CSV…", above the rows and in their context menu, asks where to save the file.
   - While a job orders the rows, the cursor over them is busy.
 - **Textual** draws the headers on the first line, then only the lines on screen.

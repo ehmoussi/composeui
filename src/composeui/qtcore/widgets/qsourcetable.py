@@ -204,6 +204,23 @@ class QSourceTableView(QTableView):
         else:
             super().keyPressEvent(event)
 
+    def reset_rows(self) -> None:
+        """Show the rows read again, the current one at the same position, or the last one.
+
+        Qt's reset of the model forgets the current row, which the keyboard moves.
+        """
+        current = self.currentIndex()
+        self.data_model.reset()
+        row = min(current.row(), self.data_model.rowCount() - 1)
+        column = min(current.column(), self.data_model.columnCount() - 1)
+        if row < 0 or column < 0:
+            return
+        # else the rows would scroll to it, away from where the user scrolled them
+        scrolls = self.hasAutoScroll()
+        self.setAutoScroll(False)
+        self.setCurrentIndex(self.data_model.index(row, column))
+        self.setAutoScroll(scrolls)
+
     def set_activates_on_click(self, *, activates: bool) -> None:
         self._activates_on_click = activates
         self._hover.set_active(is_active=activates)
