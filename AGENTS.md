@@ -274,19 +274,20 @@ docs/            # user guide, widget pages, deploying, examples guide, technica
 ## Plan before you change the code
 
 - Before you change code, tests or documentation, give the user a plan, discuss it, and wait
-  for their approval. The plan says what changes in the API and in each backend, which tests
-  the change needs and the behavior each one protects, and which documentation pages and
-  `CHANGELOG.md` line it changes. For a bug fix, the plan is the cause that you found, the fix,
-  and its test.
-- Write the plan so that the user can judge it without the code or the documentation in mind.
-  Start with the problem as a short story: what a user of the app does, step by step, what the
-  screen shows, and why it is wrong or what is missing. Then give the solution on the same
-  example. Say in plain words what changes for them, what can go wrong, and what can't be
-  checked before the merge. Compare it with the simplest option, which can be to change nothing.
-  Put rare cases, rejected designs, and tests at the end of the plan.
-- Before the plan uses the name of a function, a class, a file or a rule, say in one line what
-  it does. Give an example for each change that the user must judge: a few lines of an app's
-  code, what the screen shows, or the same case before and after the change.
+  for their approval. Keep it short, in this order:
+  1. The problem, on a small example: what a user of the app does, expects and gets.
+  2. The change, on the real code: what happens today, step by step, with the cause for a bug,
+     and what you change there. Say why a simpler option, such as no change, is not enough.
+  3. The rest, in a line each: the API, the backends, the risks, what can't be checked before the
+     merge, the tests and the behavior each one protects, the documentation and the changelog.
+  4. One question, on the main change, with what each answer gives and costs. Settle the details
+     yourself, and say what you chose.
+- The user does not have this code in mind. Be concrete: say what a name does in this change, not
+  what it means in general.
+- Keep the same example and the same words from one message to the next. When you leave out
+  something that you said before, say so.
+- When the user did not understand, do not repeat the plan or make it vaguer. Explain only the
+  part that they did not understand, with a more concrete example.
 - Once the user approves the plan, do all of it, tests and documentation included, without
   asking again. Ask again only when the work must leave the plan: another design, or a test or
   a page to delete.
