@@ -2882,7 +2882,7 @@ def test_a_reload_server_s_page_reloads_on_its_session_once_the_server_restarts(
         page = context.new_page()
         page.goto("/")
         page.get_by_label("Name").press_sequentially("Bob")
-        # the answer to the text typed, before the server stops
+        # each key posts: the last one's answer, before the server stops
         expect(page.locator("footer")).to_have_text("Hello, Bob!")
     # stopped, e.g. for a change: the page's asks fail meanwhile, and are asked again
     with serve(urlsplit(base_url).port), page.expect_event("load"):
@@ -2902,7 +2902,7 @@ def test_a_page_of_a_restarted_server_reloads_once_another_tab_has_a_new_session
         page = context.new_page()
         page.goto("/")
         page.get_by_label("Name").press_sequentially("Bob")
-        # the answer to the text typed, before the server stops
+        # each key posts: the last one's answer, before the server stops
         expect(page.locator("footer")).to_have_text("Hello, Bob!")
     # restarted, e.g. for a change: its sessions are gone
     with _serve(_BrowserHelloApp().create_starlette_app(), urlsplit(base_url).port):
@@ -3038,7 +3038,7 @@ def test_save_pressed_as_its_page_must_reload_says_that_the_study_wasn_t_saved(
         page = context.new_page()
         page.goto("/")
         page.get_by_label("Name").press_sequentially("Bob")  # changed, still focused
-        expect(page.locator("footer")).to_have_text("Hello, Bob!")  # the answer to the text typed
+        expect(page.locator("footer")).to_have_text("Hello, Bob!")  # the last key's answer
     # restarted, e.g. for an upgrade: its sessions are gone
     with _serve(_BrowserHelloApp().create_starlette_app(), urlsplit(base_url).port):
         box = page.get_by_role("button", name="Save").bounding_box()
@@ -7961,6 +7961,98 @@ def _paused_page(browser: Browser, url: str) -> Generator[tuple[Page, list[str]]
 
         page.on("request", keep)
         yield page, texts
+
+
+def test_a_field_of_one_line_posts_each_key_at_once_and_a_text_area_after_a_pause(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_TypedMainView).create_starlette_app()
+    with _serve(app) as url, _paused_page(browser, url) as (page, texts):
+        name = page.get_by_placeholder("Name")
+        for key in "ab":
+            name.press_sequentially(key)
+            with _posted(page):
+                page.clock.run_for(1)
+        assert texts == ["a", "ab"]
+
+        texts.clear()
+        note = page.get_by_placeholder("Note")
+        note.press_sequentially("a")
+        page.clock.run_for(200)
+        note.press_sequentially("b")
+        page.clock.run_for(200)  # a new pause since the last key
+        assert texts == ["ab"]  # the name's, left for the note
+        with _posted(page):
+            page.clock.run_for(100)
+        assert texts == ["ab", "ab"]
+
+
+def test_a_field_of_one_line_waits_for_a_pause_after_a_slow_answer(browser: Browser) -> None:
+    app = WebApplication(build_main_view=_TypedMainView).create_starlette_app()
+    with _serve(app) as url, _paused_page(browser, url) as (page, texts):
+        held: list[Route] = []
+
+        def hold(route: Route) -> None:
+            held.append(route)
+
+        page.route("**/_composeui/widget/**", hold)
+        name = page.get_by_placeholder("Name")
+
+        def answer_after(milliseconds: int) -> None:
+            """Answer the post that waits, once the page's clock went on."""
+            page.clock.run_for(milliseconds)
+            route = held.pop()
+            with page.expect_event("requestfinished", lambda request: request == route.request):
+                route.continue_()
+
+        name.press_sequentially("a")
+        with page.expect_request("**/_composeui/widget/**"):
+            page.clock.run_for(1)
+        answer_after(150)  # a heavy page, or a slow network
+        with page.expect_request("**/_composeui/widget/**"):
+            name.press("Enter")  # the text that the app has: its quick answer tells nothing
+        answer_after(0)
+        for key in "bc":
+            name.press_sequentially(key)
+            page.clock.run_for(250)  # shorter than the pause
+        with page.expect_request("**/_composeui/widget/**"):
+            page.clock.run_for(50)
+        answer_after(50)  # quick again
+        name.press_sequentially("d")
+        with page.expect_request("**/_composeui/widget/**"):
+            page.clock.run_for(1)
+        answer_after(0)
+        assert texts == ["a", "a", "abc", "abcd"]
+
+
+def test_a_character_being_composed_is_posted_after_a_pause_or_once_it_is_done(
+    browser: Browser,
+) -> None:
+    app = WebApplication(build_main_view=_TypedMainView).create_starlette_app()
+    with _serve(app) as url, _paused_page(browser, url) as (page, texts):
+        keyboard = page.context.new_cdp_session(page)
+        page.get_by_placeholder("Name").focus()
+
+        def compose(text: str) -> None:
+            """Show `text` as an input method does before the user picks the characters."""
+            keyboard.send(
+                "Input.imeSetComposition",
+                {"text": text, "selectionStart": len(text), "selectionEnd": len(text)},
+            )
+
+        compose("n")
+        page.clock.run_for(1)
+        compose("ni")
+        page.clock.run_for(1)
+        assert texts == []
+        with _posted(page):
+            page.clock.run_for(300)  # a pause among the characters
+        assert texts == ["ni"]
+
+        keyboard.send("Input.insertText", {"text": "\u4f60"})  # the character picked
+        with _posted(page):
+            page.clock.run_for(1)
+        assert texts == ["ni", "\u4f60"]
 
 
 @define_view

@@ -205,8 +205,15 @@ swaps that the scripts handle.
   would post the text typed.
 - **A text field's posts.** A renderer marks a text field with `data-typed-text`, and `page.js`
   decides when it posts. 300 ms after the last key, `page.js` sends the field a `typed` event.
-  htmx posts on it, and `page.js` names the post `input`. While a post waits for its answer, no
-  other one follows a key: the last text goes after the answer.
+  htmx posts on it, and `page.js` names the post `input`. A text, number or parsed field
+  (`data-live-text`) posts at once instead: its text is one short line. The other fields keep the
+  pause. A text area and a text editor post their whole text, and an editor's answer colors it
+  again. A path field's callback can read the file system, and a date half typed is no date yet.
+  While a post waits for its answer, no other one follows a key: the last text goes after the
+  answer. After an answer to a new text that took more than 100 ms, its swap included, such a
+  field waits 300 ms too. Without that wait, a table of 2,000 rows that follows a value freezes
+  the page for 3 s while the user types a word of 10 letters. With it, the page freezes for less
+  than 1 s. It also waits while an input method composes a character, or a word on a phone.
 - **A text field left.** As the user leaves the field or presses Enter, a copy of the field, a
   hidden `<input>`, posts the text as `change`. A copy also posts the text not sent yet before any
   other post that carries a number, such as the one of a shortcut, and before Save's form. htmx

@@ -21,9 +21,15 @@ from composeui.core.view import (
     DateInputView,
     DateRangeInputView,
     ExpanderView,
+    FilePathInputView,
     FloatInputView,
+    InputView,
     IntInputView,
     MainView,
+    ParsedInputView,
+    TextAreaView,
+    TextEditorView,
+    View,
     child,
     define_view,
 )
@@ -42,7 +48,7 @@ from tests.bookings import BookingMainView
 from tests.deck import DECK_HEIGHT, EXPORT, DeckMainView, SizedDeckMainView
 from tests.hours import HoursMainView
 from tests.leftpages import LeftPagesMainView
-from tests.memory import MemoryMainView
+from tests.memory import MemoryMainView, memory_mb, memory_text
 from tests.ranges import FIRST_DAY, LAST_DAY, RangesMainView
 from tests.webcore.support import (
     _Browser,
@@ -58,7 +64,7 @@ from tests.webcore.support import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from starlette.testclient import TestClient
 
@@ -366,6 +372,34 @@ def test_a_text_half_typed_comes_again_with_the_view_around_its_field_until_the_
     # a page that loads has no edit under way: nothing would put the value back
     shown = "1.0" if name == "ratio" else before
     assert _element(session.page_html(), field_id + part).attributes["value"] == shown
+
+
+@pytest.mark.parametrize(
+    ("build", "is_live"),
+    [
+        (InputView, True),
+        (IntInputView, True),
+        (FloatInputView, True),
+        (lambda: ParsedInputView(parse=memory_mb, format=memory_text), True),
+        # these post a whole text, or read a file system or a half-typed date
+        (TextAreaView, False),
+        (TextEditorView, False),
+        (DateInputView, False),
+        (DateRangeInputView, False),
+        (FilePathInputView, False),
+    ],
+)
+def test_only_the_fields_of_one_line_of_text_post_each_key_at_once(
+    build: Callable[[], View], is_live: bool
+) -> None:
+    view = build()
+    view.render(RendererType.WEB)
+
+    assert isinstance(view.renderer, WebRenderer)
+    page = view.renderer.to_html()
+
+    assert "data-typed-text" in page
+    assert ("data-live-text" in page) is is_live
 
 
 def test_a_date_range_swaps_the_end_that_followed_never_the_one_typed_in() -> None:

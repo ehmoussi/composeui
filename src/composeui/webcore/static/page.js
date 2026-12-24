@@ -417,19 +417,27 @@
     event.detail.xhr.setRequestHeader("X-ComposeUI-Post", String(postNumber));
   });
   /* The text fields that the user types in (`data-typed-text`). A field posts its text on a
-     `typed` event, a pause after the last key, and one post at a time: a post waiting for an
+     `typed` event, a pause after the last key, or at once (`data-live-text`: a text, number or
+     parsed field, whose text is one short line), and one post at a time: a post waiting for an
      answer isn't followed by one per key, but by one with the last text. As the user leaves
      the field or presses Enter, and before any other post, such as a click's, the text goes at
      once, also while an older one waits for its answer: a copy of the field posts it, as htmx
      sends one request at a time per element. So the server, which handles the posts in their
      order, always has the text typed before the click. */
   var TYPING_PAUSE_MS = 300;
+  /* An answer to a field's post is slow above this time, its swap included: the callback or the
+     page is heavy, or the network slow. The next keys then wait for the pause, rather than make
+     the app work, and the page freeze, at each of them. */
+  var SLOW_ANSWER_MS = 100;
   /** @typedef {{sent: string, posts: XMLHttpRequest[], answered: number, hasFailed: boolean,
-   *   isEdited: boolean, typedAt: number, timer: number | undefined}} TypedText
-   *   `sent`: the last text posted, or that the server showed; `posts`: those not answered yet;
-   *   `answered`: the latest request of the others (`composeuiNumber`); `hasFailed`: the last
-   *   one got no answer;
-   *   `isEdited`: typed in since the last `change` posted */
+   *   isSlow: boolean, isEdited: boolean, typedAt: number, isComposing: boolean,
+   *   timer: number | undefined}} TypedText `sent`: the last text posted, or that the server
+   *   showed; `posts`: those not answered yet; `answered`: the latest request of the
+   *   others (`composeuiNumber`); `hasFailed`: the last one got no answer;
+   *   `isSlow`: the last answer to a new text took more than `SLOW_ANSWER_MS`;
+   *   `isEdited`: typed in since the last `change` posted;
+   *   `isComposing`: the last key didn't end a character, such as an accented or a Chinese
+   *   one, or on a phone a word */
   /** @type {Map<string, TypedText>} by the field's id, which a swap keeps */
   var typedTexts = new Map();
   /** @param {string} id @returns {HTMLInputElement | null} */
@@ -442,23 +450,35 @@
     var text = typedTexts.get(field.id);
     if (text === undefined) {
       text = {sent: field.defaultValue, posts: [], answered: 0, hasFailed: false,
-        isEdited: false, typedAt: 0, timer: undefined};
+        isSlow: false, isEdited: false, typedAt: 0, isComposing: false, timer: undefined};
       typedTexts.set(field.id, text);
     }
     text.typedAt = performance.now();
     text.isEdited = true;
+    text.isComposing = /** @type {InputEvent} */ (event).isComposing;
     postAfterPause(field.id, text);
+  });
+  /* after the last `input` of the characters composed */
+  document.addEventListener("compositionend", function (event) {
+    var id = /** @type {Element} */ (event.target).id;
+    var text = typedTexts.get(id);
+    if (text === undefined) return;
+    text.isComposing = false;
+    postAfterPause(id, text);
   });
   /** @param {string} id @param {TypedText} text */
   function postAfterPause(id, text) {
     clearTimeout(text.timer);
+    var typed = typedField(id);
+    var isLive = typed !== null && "liveText" in typed.dataset && !text.isSlow &&
+      !text.isComposing;
     text.timer = window.setTimeout(function () {
       var field = typedField(id);
       /* the page left, and shown again since, has another text */
       if (field === null || typedTexts.get(id) !== text) return;
       if (text.posts.length > 0 || field.value === text.sent) return;
       htmx.trigger(field, "typed");
-    }, Math.max(text.typedAt + TYPING_PAUSE_MS - performance.now(), 0));
+    }, isLive ? 0 : Math.max(text.typedAt + TYPING_PAUSE_MS - performance.now(), 0));
   }
   /* The fields swapped in with a text to post: htmx takes their `typed` event only once
      they settled. An answer can swap a thousand elements: look at these fields only. */
@@ -520,6 +540,8 @@
     if (text === undefined) return;
     var kept = text;
     var sent = /** @type {HTMLInputElement} */ (element).value;
+    var isNew = sent !== text.sent;
+    var postedAt = performance.now();
     clearTimeout(text.timer);
     text.sent = sent;
     text.hasFailed = false;
@@ -530,6 +552,8 @@
       if ("typedCopy" in element.dataset) element.remove();
       kept.posts = kept.posts.filter(function (other) { return other !== post; });
       kept.answered = Math.max(kept.answered, post.composeuiNumber || 0);
+      /* a `change` with a text that the app has makes it do little: it tells nothing */
+      if (isNew) kept.isSlow = performance.now() - postedAt > SLOW_ANSWER_MS;
       /* not sent again by itself, without end, but before the next post */
       if (post.status === 0 && kept.sent === sent) kept.hasFailed = true;
       postAfterPause(id, kept);

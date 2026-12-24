@@ -465,7 +465,7 @@ _PATH_CHECKS = ("restrict_to_roots", "normalize_text", "outside_roots_text")
 class _WebPathInputRenderer(_WebTextFieldRenderer[TPathView]):
     """A text field typing a path, then a "…" button, and what a subclass adds after it.
 
-    The field posts as a text input's (see `_WebTextFieldRenderer`). The root is a
+    The field posts once the user stops typing, not at each key. The root is a
     `<div>` holding them, so a row's label names the field with `aria-labelledby`. With
     `server_roots`, the button opens the list of the server's files (see `_ServerFiles`),
     a path of which it puts in the field.

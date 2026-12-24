@@ -408,6 +408,11 @@ reproducible.
   web, a move takes 0.40 s with one session and 0.53 s with 4 at once, at the median. Loads no
   longer slow down: the sessions share one database, and 4 load in 9.6 s, as one does
   ([a shared database](benchmarks/README.md#a-shared-database)).
+- **Keys lag above a table of 600 to 1,200 rows.** On the web, when each key typed in a one-line
+  field redraws a table of about this size, the keys show 0.2 to 0.25 s late, and the table no
+  sooner than with a pause of 300 ms. Above, an answer takes more than 100 ms, and the field waits
+  for that pause ([a text field's
+  posts](docs/technical-guide/web-scripts.md#listeners-tables-and-types)).
 
 ## Stable release (Later)
 
